@@ -4,12 +4,12 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::Side;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use futures_util::future::join_all;
-use jiff::SignedDuration;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -111,7 +111,7 @@ async fn partial_return_refunds_proportionally_restocks_and_reverses_revenue() {
         order::Entity::update_many()
             .col_expr(
                 order::Column::DeliveredAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_hours(24 * 8)),
+                Expr::value(Timestamp::now() - Span::from_hours(24 * 8)),
             )
             .filter(order::Column::Id.eq(id))
             .scoped(&tenant)

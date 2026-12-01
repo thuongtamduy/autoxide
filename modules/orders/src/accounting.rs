@@ -43,7 +43,7 @@ pub(crate) fn subscriptions(service: &Arc<OrdersService>) -> Vec<Subscription> {
 
 struct Refunded(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Refunded {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(refund) =
@@ -91,7 +91,7 @@ pub(crate) fn receivable_of(row: &order::Model, book: OrgId, currency: Currency)
 
 struct Revenue(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Revenue {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(order) =

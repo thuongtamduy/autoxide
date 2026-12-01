@@ -27,7 +27,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 ## Rules that decide most reviews
 
 1. **Both databases.** Anything that touches the database (migration, query, test) must work on SQLite and
-   PostgreSQL. Never skip a test for one of them. Run database tests on PostgreSQL too (`TEST_DATABASE_URL`).
+   PostgreSQL. Never skip a test for one of them. Until 1.0, run the tests you touch on SQLite locally and let
+   CI of the `develop` → `main` pull request run them on PostgreSQL (D-20261201-sqlite-local-until-1-0); nothing
+   reaches `main` before CI is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service
    layer. REST and MCP tools call the same service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no foreign key across

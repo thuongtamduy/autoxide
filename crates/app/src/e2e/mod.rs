@@ -22,6 +22,7 @@ pub(crate) mod idle_polling;
 pub(crate) mod inventory;
 pub(crate) mod invoices;
 pub(crate) mod invoices_drafts;
+pub(crate) mod invoices_price_mode;
 pub(crate) mod invoices_print;
 pub(crate) mod ledger_flows;
 pub(crate) mod media;

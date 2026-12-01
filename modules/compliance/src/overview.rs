@@ -7,6 +7,7 @@ use autoxide_kernel::routes;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
@@ -96,11 +97,14 @@ impl ComplianceService {
         let may = |permission: &Permission| principal.has(permission);
 
         let kyc = if may(&KYC_READ) {
-            let count = |status: &str| {
-                kyc_profile::Entity::find()
-                    .scoped(tenant)
-                    .filter(kyc_profile::Column::Status.eq(status))
-                    .count(read)
+            let db_read = tenant.db().read();
+            let count = async |status: &str| -> Result<u64, Error> {
+                let found = db_read
+                    .find::<kyc_profile::Model>()
+                    .filter(kyc_profile::Model::STATUS.eq(status.to_owned()))
+                    .count()
+                    .await?;
+                Ok(found.unsigned_abs())
             };
             Some(KycCounts {
                 pending: count("pending").await?,

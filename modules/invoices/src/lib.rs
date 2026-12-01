@@ -13,6 +13,7 @@ mod http;
 mod http_documents;
 mod http_print;
 mod issue;
+mod line_tax;
 mod migration;
 mod permissions;
 mod print;

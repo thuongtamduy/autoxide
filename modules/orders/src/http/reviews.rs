@@ -6,22 +6,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{review, review_summary};
 use crate::reviews::{PublicFilter, ReviewInput, StaffFilter};
 use crate::service::OrdersService;
 
 /// A review to write or edit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersReviewRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReviewRequest {
@@ -43,7 +40,7 @@ impl From<ReviewRequest> for ReviewInput {
 }
 
 /// A product review.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReview)]
 pub(crate) struct ReviewResponse {
     id: Uuid,
@@ -95,10 +92,10 @@ impl ReviewResponse {
 ///
 /// Signed in: a line of an order you placed that was delivered; one review per line. Published at
 /// once (reviews are not held for approval).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/lines/{line_id}/review",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "create_my_review",
     params(
         ("id" = Uuid, Path, description = "Id of the order."),
@@ -131,10 +128,10 @@ pub(crate) async fn create_review(
 ///
 /// Signed in: your review of this order line, within `AUTOXIDE_ORDERS_REVIEW_EDIT_DAYS` of writing
 /// it.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/me/orders/{id}/lines/{line_id}/review",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "edit_my_review",
     params(
         ("id" = Uuid, Path, description = "Id of the order."),
@@ -161,7 +158,7 @@ pub(crate) async fn edit_review(
 }
 
 /// Filters of the public review list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicReviewQuery {
     /// Only reviews with this many stars (1 to 5).
@@ -176,10 +173,10 @@ pub(crate) struct PublicReviewQuery {
 ///
 /// Public. Published reviews, newest first unless `sort=helpful`. Signed in, each review says
 /// whether you voted for it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products/{product_id}/reviews",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_product_reviews",
     security((), ("bearer" = [])),
     params(("product_id" = Uuid, Path, description = "Id of the product."), PublicReviewQuery, PageQuery),
@@ -234,7 +231,7 @@ pub(crate) async fn public_reviews(
 }
 
 /// Star counts and the approved AI summary of a product's reviews.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReviewStats)]
 pub(crate) struct StatsResponse {
     count: i64,
@@ -250,7 +247,7 @@ pub(crate) struct StatsResponse {
 }
 
 /// Reviews of one variant.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReviewVariantStats)]
 pub(crate) struct VariantStatsResponse {
     variant_id: Uuid,
@@ -268,7 +265,7 @@ fn average(sum: i64, count: i64) -> Option<String> {
 }
 
 /// A summary of reviews written with AI and approved by staff.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReviewSummary)]
 pub(crate) struct SummaryResponse {
     id: Uuid,
@@ -304,7 +301,7 @@ impl From<review_summary::Model> for SummaryResponse {
 }
 
 /// Language of the summary.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct LocaleQuery {
     /// `vi` (default) or `en`.
@@ -315,10 +312,10 @@ pub(crate) struct LocaleQuery {
 ///
 /// Public. Counts of published reviews, the average, and the AI summary approved by staff (with
 /// its AI label), if any.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products/{product_id}/reviews/stats",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_product_review_stats",
     security(()),
     params(("product_id" = Uuid, Path, description = "Id of the product."), LocaleQuery),
@@ -357,7 +354,7 @@ pub(crate) fn stats_response(stats: crate::review_stats::Stats) -> StatsResponse
 }
 
 /// "Helpful" votes of a review.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReviewHelpful)]
 pub(crate) struct HelpfulResponse {
     helpful_count: i32,
@@ -368,10 +365,10 @@ pub(crate) struct HelpfulResponse {
 ///
 /// Signed in. One vote per person; voting again changes nothing. Not for your own reviews, nor for
 /// moderators of the shop selling the product. There is no "not helpful" vote.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/public/reviews/{id}/helpful",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "vote_review_helpful",
     params(("id" = Uuid, Path, description = "Id of the review.")),
     responses(
@@ -396,10 +393,10 @@ pub(crate) async fn vote_helpful(
 /// Take back a "helpful" vote.
 ///
 /// Signed in. Without a vote, nothing changes.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/public/reviews/{id}/helpful",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "unvote_review_helpful",
     params(("id" = Uuid, Path, description = "Id of the review.")),
     responses(
@@ -419,7 +416,7 @@ pub(crate) async fn unvote_helpful(
 }
 
 /// Filters of the staff review list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct StaffReviewQuery {
     /// `published` or `hidden`.
@@ -443,10 +440,10 @@ impl StaffReviewQuery {
 /// List reviews to moderate.
 ///
 /// Requires `orders.reviews.moderate` (reviews of shops in your scope), newest first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reviews",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "list_reviews",
     params(StaffReviewQuery, PageQuery),
     responses(
@@ -472,7 +469,7 @@ pub(crate) async fn staff_reviews(
 }
 
 /// A count of reviews.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReviewCount)]
 pub(crate) struct CountResponse {
     count: u64,
@@ -482,10 +479,10 @@ pub(crate) struct CountResponse {
 ///
 /// Requires `orders.reviews.moderate`. With `created_after` set to the time you last looked
 /// (`/api/v1/me/flags` key `orders.reviews.seen_at`), the number of new reviews.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reviews/count",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "count_reviews",
     params(StaffReviewQuery),
     responses(
@@ -505,7 +502,7 @@ pub(crate) async fn count_reviews(
 }
 
 /// Hide or reopen a review.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersModerateReviewRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ModerationRequest {
@@ -524,10 +521,10 @@ pub(crate) struct ModerationRequest {
 /// `compliance` module is installed and the tenant's jurisdiction has that rule (Consumer Protection
 /// Law 19/2023: reviews are not blocked or hidden otherwise); the author is told. Votes are kept and
 /// come back on reopening.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/reviews/{id}/moderation",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "moderate_review",
     params(("id" = Uuid, Path, description = "Id of the review.")),
     request_body = ModerationRequest,
@@ -564,7 +561,7 @@ pub(crate) async fn moderate(
 }
 
 /// The shop's answer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersReplyReviewRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReplyRequest {
@@ -575,10 +572,10 @@ pub(crate) struct ReplyRequest {
 /// Answer a review publicly.
 ///
 /// Requires `orders.reviews.moderate` at the shop. A new answer replaces the old one.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/reviews/{id}/reply",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "reply_review",
     params(("id" = Uuid, Path, description = "Id of the review.")),
     request_body = ReplyRequest,
@@ -602,7 +599,7 @@ pub(crate) async fn reply(
 }
 
 /// Ask for an AI summary draft.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = OrdersSummaryRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryRequest {
@@ -616,10 +613,10 @@ pub(crate) struct SummaryRequest {
 /// Requires `orders.reviews.moderate`. A background job asks the AI model for a draft
 /// (`status: pending` → `draft`); it is shown publicly only after staff approve it, with an AI
 /// label (D-109).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products/{product_id}/review-summaries",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "request_review_summary",
     params(("product_id" = Uuid, Path, description = "Id of the product.")),
     request_body = SummaryRequest,
@@ -647,10 +644,10 @@ pub(crate) async fn request_summary(
 /// Approve an AI summary draft.
 ///
 /// Requires `orders.reviews.moderate`. It replaces the summary shown for the product and language.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/review-summaries/{id}/approve",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "approve_review_summary",
     params(("id" = Uuid, Path, description = "Id of the summary.")),
     responses(
@@ -674,10 +671,10 @@ pub(crate) async fn approve_summary(
 /// Reject an AI summary draft.
 ///
 /// Requires `orders.reviews.moderate`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/review-summaries/{id}/reject",
-    extensions(("x-permissions" = json!(["orders.reviews.moderate"]))),
+    permission = "orders.reviews.moderate",
     operation_id = "reject_review_summary",
     params(("id" = Uuid, Path, description = "Id of the summary.")),
     responses(

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
@@ -765,16 +766,17 @@ impl ComplianceService {
     // Không dùng `self` (cả `export_user`): module đang tắt (chế độ "nghỉ", bước 70 P9) gọi được mà không
     // có service.
     pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        account_verification::Entity::delete_many()
-            .filter(account_verification::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        // Một transaction cho cả bảng đã chuyển sang lớp `db` lẫn bảng còn SeaORM: `TenantTx` cũng là kết nối SeaORM.
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<account_verification::Model>()
+            .filter(account_verification::Model::USER_ID.eq(user))
+            .exec()
             .await?;
-        phone_challenge::Entity::delete_many()
-            .filter(phone_challenge::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<phone_challenge::Model>()
+            .filter(phone_challenge::Model::USER_ID.eq(user))
+            .exec()
             .await?;
         crate::entity::cookie_consent::Entity::update_many()
             .col_expr(
@@ -821,7 +823,7 @@ impl ComplianceService {
         subject: &crate::api::ConsentSubject,
     ) -> Result<u64, Error> {
         let (kind, key, _, _) = crate::consents::subject_columns(subject);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let mut changed = consent::Entity::update_many()
             .col_expr(consent::Column::SubjectValue, Expr::value(Option::<String>::None))
             .filter(consent::Column::SubjectKind.eq(kind))
@@ -831,15 +833,14 @@ impl ComplianceService {
             .await?
             .rows_affected;
         if let crate::api::ConsentSubject::Phone(phone) = subject {
-            changed += account_verification::Entity::delete_many()
+            changed += transaction
+                .delete::<account_verification::Model>()
                 .filter(
-                    account_verification::Column::PhoneKey
+                    account_verification::Model::PHONE_KEY
                         .eq(autoxide_kernel::secret::sha256(phone)),
                 )
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+                .exec()
+                .await?;
         }
         transaction.commit().await?;
         Ok(changed)
@@ -847,11 +848,12 @@ impl ComplianceService {
 
     /// Dữ liệu `compliance` giữ về người dùng `user_id` (bản xuất dữ liệu cá nhân).
     pub(crate) async fn export_user(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
+        let db_read = tenant.db().read();
         let read = tenant.database().read();
-        let verification = account_verification::Entity::find()
-            .scoped(tenant)
-            .filter(account_verification::Column::UserId.eq(user_id))
-            .one(read)
+        let verification = db_read
+            .find::<account_verification::Model>()
+            .filter(account_verification::Model::USER_ID.eq(user_id))
+            .one()
             .await?;
         let consents = consent::Entity::find()
             .scoped(tenant)
@@ -860,11 +862,11 @@ impl ComplianceService {
             .order_by_asc(consent::Column::Id)
             .all(read)
             .await?;
-        let kyc = kyc_profile::Entity::find()
-            .scoped(tenant)
-            .filter(kyc_profile::Column::SubjectKind.eq("user"))
-            .filter(kyc_profile::Column::SubjectId.eq(user_id.to_string()))
-            .one(read)
+        let kyc = db_read
+            .find::<kyc_profile::Model>()
+            .filter(kyc_profile::Model::SUBJECT_KIND.eq("user".to_owned()))
+            .filter(kyc_profile::Model::SUBJECT_ID.eq(user_id.to_string()))
+            .one()
             .await?;
         let acceptances = acceptance::Entity::find()
             .scoped(tenant)

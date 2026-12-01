@@ -1,18 +1,18 @@
-//! Kiểu trả về của REST (`ToSchema`, chép vào OpenAPI). Doc comment `///` ở đây viết tiếng Anh cho
+//! Kiểu trả về của REST (`Schema`, chép vào OpenAPI). Doc comment `///` ở đây viết tiếng Anh cho
 //! người gọi API.
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_promotions::api::{AppliedPromotion, RejectedCode};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::carts::{CartView, ShipTo};
 use crate::pricing::{LineProblem, QuotedLine};
 
 /// Why a cart line cannot be ordered now.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersLineProblem)]
 pub(crate) struct LineProblemResponse {
     /// `orders.variant_unavailable`, `orders.out_of_stock` or `orders.preorder_closed`.
@@ -22,7 +22,7 @@ pub(crate) struct LineProblemResponse {
 }
 
 /// Pre-order information shown before ordering.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPreorderInfo)]
 pub(crate) struct PreorderResponse {
     /// Expected date the item arrives (shop time zone).
@@ -32,7 +32,7 @@ pub(crate) struct PreorderResponse {
 }
 
 /// One cart line, priced again by the server.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartLine)]
 pub(crate) struct CartLineResponse {
     /// Line key: the variant id, or `gift:<promotion>:<variant>` for a free gift.
@@ -109,7 +109,7 @@ impl CartLineResponse {
 }
 
 /// A way to deliver the cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersShippingOption)]
 pub(crate) struct ShippingOptionResponse {
     /// Send it back in `PUT /carts/{id}/delivery` to choose this option.
@@ -130,7 +130,7 @@ pub(crate) struct ShippingOptionResponse {
 }
 
 /// Delivery part of a cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartShipping)]
 pub(crate) struct ShippingResponse {
     /// Some item must be delivered.
@@ -143,7 +143,7 @@ pub(crate) struct ShippingResponse {
 }
 
 /// Where the cart goes.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartShipTo)]
 pub(crate) struct ShipToResponse {
     /// An address of your address book.
@@ -165,7 +165,7 @@ impl From<ShipTo> for ShipToResponse {
 }
 
 /// Money totals of a cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartTotals)]
 pub(crate) struct TotalsResponse {
     subtotal: Money,
@@ -179,7 +179,7 @@ pub(crate) struct TotalsResponse {
 }
 
 /// Referral of the cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersAttribution)]
 pub(crate) struct AttributionResponse {
     click_id: Option<Uuid>,
@@ -188,7 +188,7 @@ pub(crate) struct AttributionResponse {
 }
 
 /// A cart with its quote, computed again by the server on every read.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCart)]
 pub(crate) struct CartResponse {
     id: Uuid,
@@ -241,7 +241,7 @@ pub(crate) struct CartResponse {
 }
 
 /// The most a way to pay can cover for a cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartTenderLimit)]
 pub(crate) struct CartTenderLimitResponse {
     /// The tender, as sent in `tenders[].kind` at checkout: `points`, `store_credit`…
@@ -255,7 +255,7 @@ pub(crate) struct CartTenderLimitResponse {
 }
 
 /// Advance payment terms of a cart with pre-ordered items.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartAdvance)]
 pub(crate) struct CartAdvanceResponse {
     /// Paid when ordering: items in stock and the advance.
@@ -274,7 +274,7 @@ pub(crate) struct CartAdvanceResponse {
 }
 
 /// The advance of one pre-ordered line.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartAdvanceLine)]
 pub(crate) struct CartAdvanceLineResponse {
     line_key: String,
@@ -385,7 +385,7 @@ impl CartResponse {
 }
 
 /// A cart in a staff list (no quote).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCartSummary)]
 pub(crate) struct CartSummaryResponse {
     id: Uuid,
@@ -415,7 +415,7 @@ impl From<crate::entity::cart::Model> for CartSummaryResponse {
 }
 
 /// A line of an order (as ordered).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersOrderLine)]
 pub(crate) struct OrderLineResponse {
     id: Uuid,
@@ -435,7 +435,7 @@ pub(crate) struct OrderLineResponse {
 }
 
 /// Money totals of an order.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersOrderTotals)]
 pub(crate) struct OrderTotalsResponse {
     subtotal: Money,
@@ -449,7 +449,7 @@ pub(crate) struct OrderTotalsResponse {
 }
 
 /// An order.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersOrder)]
 pub(crate) struct OrderResponse {
     id: Uuid,
@@ -501,7 +501,7 @@ pub(crate) struct OrderResponse {
 }
 
 /// The advance payment plan of an order.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersOrderAdvance)]
 pub(crate) struct OrderAdvanceResponse {
     advance: Money,
@@ -515,7 +515,7 @@ pub(crate) struct OrderAdvanceResponse {
 }
 
 /// An order waiting in store.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPickup)]
 pub(crate) struct PickupResponse {
     /// `ready`, `picked_up` or `expired`.
@@ -646,7 +646,7 @@ impl OrderResponse {
 }
 
 /// What the buyer does next to pay one amount.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPaymentAction)]
 pub(crate) struct PaymentActionResponse {
     order_id: Uuid,
@@ -680,7 +680,7 @@ pub(crate) struct PaymentActionResponse {
 }
 
 /// Why a payment could not be started.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPaymentStartError)]
 pub(crate) struct PaymentStartError {
     /// Stable error code, as in a `Problem` (e.g. `momo.return_url_required`).
@@ -732,7 +732,7 @@ impl PaymentActionResponse {
 }
 
 /// Result of a checkout.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCheckoutResult)]
 pub(crate) struct CheckoutResponse {
     pub orders: Vec<OrderResponse>,
@@ -741,7 +741,7 @@ pub(crate) struct CheckoutResponse {
 }
 
 /// Public status of a payment.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPublicPayment)]
 pub(crate) struct PublicPaymentResponse {
     /// `pending`, `succeeded`, `failed`, `expired`.
@@ -768,7 +768,7 @@ impl PublicPaymentResponse {
 }
 
 /// A cart at the counter, priced (nothing is saved).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPosQuote)]
 pub(crate) struct PosQuoteResponse {
     lines: Vec<CartLineResponse>,

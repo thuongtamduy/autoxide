@@ -104,6 +104,17 @@ pub struct NewDocumentLine {
     pub discount: Option<Money>,
     /// Tax category (`GET /api/v1/tax/categories`), required on sales documents.
     pub tax_category: Option<String>,
+    /// Price mode of this line: `true` when its price includes tax, `false` when it does not. Empty: the
+    /// document's `prices_include_tax`. One document can mix both (e.g. goods priced without tax and a
+    /// shipping fee that includes it).
+    pub prices_include_tax: Option<bool>,
+    /// Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales
+    /// document. Kept when the tax computed for the line on the document's tax date is above zero and within one
+    /// minor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the
+    /// computed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%
+    /// line never keeps it. With a tax-inclusive price, the line
+    /// total stays the line amount and the tax is taken out of it; otherwise the tax is added to it.
+    pub fixed_tax: Option<Money>,
 }
 
 fn goods() -> String {
@@ -125,7 +136,23 @@ impl NewDocumentLine {
             unit_price: Some(unit_price),
             discount: None,
             tax_category: None,
+            prices_include_tax: None,
+            fixed_tax: None,
         }
+    }
+
+    /// Sets the price mode of this line (`true`: its price includes tax), whatever the document's.
+    #[must_use]
+    pub fn prices_include_tax(mut self, include: bool) -> Self {
+        self.prices_include_tax = Some(include);
+        self
+    }
+
+    /// The tax already computed for this line by the selling module; see [`NewDocumentLine::fixed_tax`].
+    #[must_use]
+    pub fn fixed_tax(mut self, tax: Money) -> Self {
+        self.fixed_tax = Some(tax);
+        self
     }
 
     #[must_use]
@@ -258,6 +285,10 @@ pub struct DocumentLine {
     pub rate_percent: Option<String>,
     pub tax: Money,
     pub total: Money,
+    /// The line's own price mode (`true`: its price includes tax); `null`: the document's.
+    pub prices_include_tax: Option<bool>,
+    /// The tax the selling module gave for this line; `tax` equals it unless it did not match the computed tax.
+    pub fixed_tax: Option<Money>,
 }
 
 /// An accounting document (invoice, receipt, note…).

@@ -148,7 +148,7 @@ struct Notice {
     kind: NotificationKind,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Notice {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(notifier) = &self.service.notifier else { return Ok(()) };

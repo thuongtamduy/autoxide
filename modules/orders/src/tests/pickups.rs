@@ -3,10 +3,10 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -126,12 +126,12 @@ async fn pickup_reminds_once_then_expires_per_policy() {
         let id = store_order(&shop).await;
         boss(&shop, &format!("/{id}/pickup/ready"), None).await;
         // Còn dưới 24 giờ: nhắc đúng một lần.
-        age(&shop, id, Timestamp::now() + SignedDuration::from_hours(5)).await;
+        age(&shop, id, Timestamp::now() + Span::from_hours(5)).await;
         run_job(&shop, crate::jobs::EXPIRE_PICKUPS).await;
         run_job(&shop, crate::jobs::EXPIRE_PICKUPS).await;
         assert_eq!(count_events(&shop, "orders.pickup_reminder").await, 1);
         // Quá hạn, mặc định `cancel_refund`: huỷ.
-        age(&shop, id, Timestamp::now() - SignedDuration::from_hours(1)).await;
+        age(&shop, id, Timestamp::now() - Span::from_hours(1)).await;
         run_job(&shop, crate::jobs::EXPIRE_PICKUPS).await;
         assert_eq!(status_of(&shop, id).await, "cancelled");
         assert_eq!(count_events(&shop, "orders.pickup_expired").await, 1);
@@ -140,7 +140,7 @@ async fn pickup_reminds_once_then_expires_per_policy() {
         shop.orgs.set(shop.tree.a, "orders.pickup_expired_action", json!("keep_waiting"));
         let second = store_order(&shop).await;
         boss(&shop, &format!("/{second}/pickup/ready"), None).await;
-        age(&shop, second, Timestamp::now() - SignedDuration::from_hours(1)).await;
+        age(&shop, second, Timestamp::now() - Span::from_hours(1)).await;
         run_job(&shop, crate::jobs::EXPIRE_PICKUPS).await;
         assert_eq!(status_of(&shop, second).await, "preparing");
         let (_, mine) =

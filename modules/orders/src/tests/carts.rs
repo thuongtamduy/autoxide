@@ -3,10 +3,10 @@
 use super::CatalogExt as _;
 use super::money;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt};
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
-use jiff::SignedDuration;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
@@ -286,10 +286,7 @@ async fn gio_bo_do_phat_event_mot_lan_va_nhan_vien_xem_theo_pham_vi() {
             .await;
         let tenant = shop.default_tenant();
         cart::Entity::update_many()
-            .col_expr(
-                cart::Column::UpdatedAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_hours(3)),
-            )
+            .col_expr(cart::Column::UpdatedAt, Expr::value(Timestamp::now() - Span::from_hours(3)))
             .filter(cart::Column::Status.eq("active"))
             .scoped(&tenant)
             .exec(shop.database().write())

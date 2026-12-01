@@ -9,8 +9,8 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
@@ -177,8 +177,8 @@ impl OrdersService {
         for (tenant_id, id, org, delivered_at) in due {
             let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
             let policy = self.policy(&tenant, OrgId::from_uuid(org)).await?;
-            let ends = delivered_at
-                .map(|at| at + SignedDuration::from_hours(24 * policy.return_window_days));
+            let ends =
+                delivered_at.map(|at| at + Duration::from_hours(24 * policy.return_window_days));
             if ends.is_none_or(|ends| ends > crate::service::now()) {
                 continue;
             }
@@ -227,8 +227,7 @@ impl OrdersService {
             if policy.acceptance_hours == 0 {
                 continue;
             }
-            let ends =
-                confirmed_at.map(|at| at + SignedDuration::from_hours(policy.acceptance_hours));
+            let ends = confirmed_at.map(|at| at + Duration::from_hours(policy.acceptance_hours));
             if ends.is_none_or(|ends| ends > crate::service::now()) {
                 continue;
             }
@@ -312,7 +311,7 @@ impl OrdersService {
 }
 
 /// Hoãn hoàn tất đơn (tranh chấp của bước 46, yêu cầu trả hàng).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::OrderHolds for OrdersService {
     async fn hold_completion(
         &self,

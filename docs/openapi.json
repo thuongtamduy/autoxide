@@ -50704,6 +50704,17 @@
           "discount": {
             "$ref": "#/components/schemas/Money"
           },
+          "fixed_tax": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "The tax the selling module gave for this line; `tax` equals it unless it did not match the computed tax."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "item_ref": {
             "type": [
               "string",
@@ -50720,6 +50731,13 @@
           "net": {
             "$ref": "#/components/schemas/Money",
             "description": "Amount before taxes."
+          },
+          "prices_include_tax": {
+            "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "quantity": {
             "type": "string"
@@ -50784,6 +50802,17 @@
               }
             ]
           },
+          "fixed_tax": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "item_ref": {
             "description": "Your id of the item (product code…).",
             "type": [
@@ -50794,6 +50823,13 @@
           "kind": {
             "description": "`goods`, `service` or `note` (text only, no amount).",
             "type": "string"
+          },
+          "prices_include_tax": {
+            "description": "Price mode of this line: `true` when its price includes tax, `false` when it does not. Empty: the\ndocument's `prices_include_tax`. One document can mix both (e.g. goods priced without tax and a\nshipping fee that includes it).",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "quantity": {
             "oneOf": [
@@ -235391,6 +235427,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "List orders.",
         "tags": [
           "orders"
@@ -235593,6 +235637,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "List carts, like abandoned carts.",
         "tags": [
           "orders"
@@ -236488,6 +236540,19 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -236538,6 +236603,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Merge a guest cart into your cart.",
         "tags": [
           "orders"
@@ -236825,6 +236898,19 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -236895,6 +236981,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Use vouchers of your wallet for the cart.",
         "tags": [
           "orders"
@@ -237185,6 +237279,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Your orders.",
         "tags": [
           "orders"
@@ -237216,6 +237318,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -237278,6 +237393,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Attach your guest orders to your account.",
         "tags": [
           "orders"
@@ -237362,6 +237485,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "One of your orders.",
         "tags": [
           "orders"
@@ -237394,6 +237525,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -237476,6 +237620,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Cancel one of your orders.",
         "tags": [
           "orders"
@@ -237617,6 +237769,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Documents of one of your orders.",
         "tags": [
           "orders"
@@ -237725,6 +237885,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Print a document of one of your orders.",
         "tags": [
           "orders"
@@ -237757,6 +237925,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -237839,6 +238020,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Ask for the invoice of one of your orders.",
         "tags": [
           "orders"
@@ -237881,6 +238070,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -237971,6 +238173,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Review an item you received.",
         "tags": [
           "orders"
@@ -238011,6 +238221,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -238093,6 +238316,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Edit your review of an item.",
         "tags": [
           "orders"
@@ -238245,6 +238476,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Start the payment of your order again.",
         "tags": [
           "orders"
@@ -238277,6 +238516,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -238349,6 +238601,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Pay the balance of your order.",
         "tags": [
           "orders"
@@ -238382,6 +238642,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -238472,6 +238745,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Ask to return items.",
         "tags": [
           "orders"
@@ -238504,6 +238785,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -238586,6 +238880,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Preview a return.",
         "tags": [
           "orders"
@@ -238710,6 +239012,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Open a support ticket about one of your orders.",
         "tags": [
           "orders"
@@ -238794,6 +239104,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "One of your returns.",
         "tags": [
           "orders"
@@ -238914,6 +239232,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Your warranties.",
         "tags": [
           "orders"
@@ -239036,6 +239362,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Look up a product by barcode at the counter.",
         "tags": [
           "orders"
@@ -239060,6 +239394,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -239142,6 +239489,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Price a cart at the counter.",
         "tags": [
           "orders"
@@ -239166,6 +239521,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -239266,6 +239634,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Sell at the counter.",
         "tags": [
           "orders"
@@ -239290,6 +239666,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -239370,6 +239759,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Open a cash register shift.",
         "tags": [
           "orders"
@@ -239404,6 +239801,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -239476,6 +239886,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Approve the cash difference of a shift.",
         "tags": [
           "orders"
@@ -239511,6 +239929,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -239593,6 +240024,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Close a cash register shift.",
         "tags": [
           "orders"
@@ -239627,6 +240066,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -239707,6 +240159,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Write an AI summary draft of a product's reviews.",
         "tags": [
           "orders"
@@ -241418,6 +241878,19 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -241468,6 +241941,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Take back a \"helpful\" vote.",
         "tags": [
           "orders"
@@ -241498,6 +241979,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -241578,6 +242072,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Vote a review \"helpful\".",
         "tags": [
           "orders"
@@ -241736,6 +242238,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Sales report.",
         "tags": [
           "orders"
@@ -241920,6 +242430,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "List returns.",
         "tags": [
           "orders"
@@ -242033,6 +242551,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Read a return.",
         "tags": [
           "orders"
@@ -242067,6 +242593,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -242167,6 +242706,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Move a return forward.",
         "tags": [
           "orders"
@@ -242201,6 +242748,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -242263,6 +242823,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Approve an AI summary draft.",
         "tags": [
           "orders"
@@ -242297,6 +242865,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -242359,6 +242940,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Reject an AI summary draft.",
         "tags": [
           "orders"
@@ -242510,6 +243099,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "List reviews to moderate.",
         "tags": [
           "orders"
@@ -242632,6 +243229,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Count reviews to moderate.",
         "tags": [
           "orders"
@@ -242666,6 +243271,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -242738,6 +243356,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Hide or reopen a review.",
         "tags": [
           "orders"
@@ -242772,6 +243398,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -242844,6 +243483,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Answer a review publicly.",
         "tags": [
           "orders"
@@ -242929,6 +243576,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Delivery statistics of a buyer.",
         "tags": [
           "orders"
@@ -243051,6 +243706,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "List active cash-on-delivery blocks.",
         "tags": [
           "orders"
@@ -243082,6 +243745,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -243152,6 +243828,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Block a buyer from paying on delivery.",
         "tags": [
           "orders"
@@ -243186,6 +243870,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -243248,6 +243945,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Lift a cash-on-delivery block.",
         "tags": [
           "orders"
@@ -243371,6 +244076,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "List cash-on-delivery rules.",
         "tags": [
           "orders"
@@ -243402,6 +244115,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -243472,6 +244198,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Add a cash-on-delivery rule.",
         "tags": [
           "orders"
@@ -243506,6 +244240,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -243568,6 +244315,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "End a cash-on-delivery rule.",
         "tags": [
           "orders"
@@ -243709,6 +244464,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Look up warranties.",
         "tags": [
           "orders"
@@ -243754,6 +244517,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -243844,6 +244620,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Receive a product for warranty.",
         "tags": [
           "orders"
@@ -243878,6 +244662,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -243960,6 +244757,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Move a warranty claim on.",
         "tags": [
           "orders"
@@ -244054,6 +244859,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Read an order.",
         "tags": [
           "orders"
@@ -244088,6 +244901,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -244170,6 +244996,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Ask for the invoice of an order (staff).",
         "tags": [
           "orders"
@@ -244214,6 +245048,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -244286,6 +245133,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Record serial numbers of an order line.",
         "tags": [
           "orders"
@@ -244320,6 +245175,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -244382,6 +245250,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Resend the payment of an order.",
         "tags": [
           "orders"
@@ -244416,6 +245292,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -244498,6 +245387,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Hand an order over at the counter.",
         "tags": [
           "orders"
@@ -244532,6 +245429,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -244594,6 +245504,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Mark an order ready for collection.",
         "tags": [
           "orders"
@@ -244736,6 +245654,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Refunds of an order.",
         "tags": [
           "orders"
@@ -244777,6 +245703,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -244905,6 +245844,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Refund an order.",
         "tags": [
           "orders"
@@ -244940,6 +245887,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -245022,6 +245982,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Request a shipment for an order.",
         "tags": [
           "orders"
@@ -245065,6 +246033,19 @@
               "examples": [
                 "vi"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
               "type": "string"
             }
           }
@@ -245175,6 +246156,14 @@
             "$ref": "#/components/responses/Problem"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
         "summary": "Move an order through its lifecycle.",
         "tags": [
           "orders"

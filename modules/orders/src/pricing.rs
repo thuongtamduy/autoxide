@@ -9,8 +9,8 @@
 //! cách giao, kết quả khuyến mại). Đặt hàng tính lại và so: khác → `orders.quote_changed`. Sửa hạn
 //! trong token không có lợi gì — giá vẫn tính lại ở máy chủ.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -263,7 +263,7 @@ pub(crate) async fn quote(
         &shipping_options,
         subtotal.checked_sub(discount)?,
     )?;
-    let expires_at = input.at + SignedDuration::from_mins(ttl_minutes);
+    let expires_at = input.at + Duration::from_mins(ttl_minutes);
     let mut quote = Quote {
         lines,
         subtotal,

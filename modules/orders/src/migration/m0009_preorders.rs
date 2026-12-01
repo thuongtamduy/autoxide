@@ -23,7 +23,7 @@ const ADDED: [(&str, &str); 4] = [
     ("orders_orders", "preorder_accepted_at"),
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

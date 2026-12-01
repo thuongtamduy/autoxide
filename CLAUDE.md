@@ -159,7 +159,8 @@ bởi người:
 
 ## Chia agent và subagent
 
-Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước (cách đo, cách chia).
+Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước (cách đo, cách chia). Giao việc dùng Opus, effort
+thấp / trung bình / cao theo độ khó (D-20261201-develop-branch).
 Luật cứng: số agent theo CPU/RAM còn rảnh, không ghi số đo của máy nào vào repo; mỗi agent
 biên dịch một worktree riêng, file dùng chung do agent chính giữ; agent chính kiểm lại báo
 cáo của subagent và chạy gate trên bản đã gộp trước khi commit.
@@ -178,16 +179,17 @@ Hai mức (D-173), các bước và biến môi trường ghi ở đầu `gate.s
 > định) | `off`. Chủ dự án chọn — đặt biến ở cấu hình môi trường cloud, hoặc nói "tắt gate" / "bật gate" trong phiên
 > (phiên điều phối chuyển lời cho phiên con); agent không tự tắt. Lệnh vẫn là một: `./gate.sh --quick`. Khi `off` nó chạy
 > fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test (D-20261126-light-gate-clippy); agent chạy thêm
-> `cargo xtask regen --check` khi đổi API hay cấu hình và chỉ các bài test vừa viết hay sửa (bài chạm database thêm trên
-> Postgres nếu nhanh), gộp `origin/main`, rồi push; **không** chạy bộ test tổng (`cargo test -p autoxide`, test toàn
+> `cargo xtask regen --check` khi đổi API hay cấu hình và chỉ các bài test vừa viết hay sửa (chỉ SQLite tới bản 1.0,
+> D-20261201-sqlite-local-until-1-0), gộp `origin/develop`, rồi push nhánh của mình (D-20261201-develop-branch); **không** chạy bộ test tổng (`cargo test -p autoxide`, test toàn
 > crate hay toàn workspace) trên máy — CI chạy (D-20261126-no-local-full-tests). Khi `off`, **CI xanh trên pull request thay "gate
 > nhanh xanh"** ở mọi luật bên dưới: không merge khi CI chưa xanh, không push thẳng `main`. Gate đầy đủ trước phát hành không đổi.
 
 - **`./gate.sh --quick`** — trước mỗi commit, và đủ để đánh dấu một bước xong và merge vào
   `main`: test của crate bị sửa và crate phụ thuộc vào chúng, chỉ trên SQLite (D-300).
 - **`./gate.sh`** — gate đầy đủ, cả SQLite và Postgres. **Bắt buộc xanh trước khi phát hành**
-  (D-300, chủ dự án quyết); không chạy ở mỗi lần merge. Viết hay sửa code chạm database thì
-  chạy riêng bài test đó trên Postgres trong lúc làm (D-263) — rẻ, và bắt lỗi sớm.
+  (D-300, chủ dự án quyết); không chạy ở mỗi lần merge. **Tới bản 1.0** (chủ dự án quyết,
+  D-20261201-sqlite-local-until-1-0): trên máy chỉ chạy test của crate đang sửa trên SQLite, Postgres để CI của PR
+  `develop` → `main` kiểm; gom các sửa vào một lần push; kiểm độc lập giữ nguyên.
 
 Trong các test đó có ba bài giữ tài liệu khớp code: `.env.example` (cấu hình),
 `docs/openapi.json` (hợp đồng API, kèm kiểm mỗi endpoint đủ mô tả) và luật sở hữu
@@ -215,12 +217,12 @@ SDK, mục lục quyết định); gate trên máy kiểm sớm bằng `cargo xt
   `cargo xtask check` chặn cả file rời lẫn file quên khai `mod`.
 - Thay đổi người dùng thấy ghi bằng một file mảnh `changelog.d/<tên>.<mục>.md`, **không sửa
   `CHANGELOG.md`** — gộp lúc phát hành bằng `cargo xtask changelog` (D-20261119-changelog-fragments).
-- Nhiều phiên song song: mỗi phiên một PR cho một cụm việc, gate nhanh xanh thì push, không chờ CI; phiên điều phối
-  ghép lô: gộp PR, sinh lại file tự động, chạy `cargo xtask check` + `cargo xtask sdk --check`, push PR lô (tiêu đề
-  không cần đặc biệt, CI chạy đủ) rồi **chờ CI xanh mới merge** (D-20261121-ci-batch-release-faster, thay phần "kiểm
-  trên máy" của D-20261119-merge-batches và D-20261120-batch-postgres); PR chỉ xung đột ở file sinh tự động thì không
-  cần gộp `main` lại (D-20261119-merge-batches). Phát hành dùng lại CI xanh của đúng commit trên `main`; merge PR phát hành là đủ, tag và Release tự chạy
-  (D-20261121-auto-release).
+- Nhiều phiên song song (D-20261201-develop-branch, chủ dự án quyết): việc gom vào nhánh `develop` (push vào đó không
+  chạy CI). Phiên con làm nhánh riêng tách từ `develop`, gate theo `GATE_LOCAL`, push nhánh, **không mở PR**, báo phiên
+  điều phối. Chỉ phiên điều phối push `develop`: kiểm báo cáo, gộp, `cargo xtask regen`, `cargo xtask check` +
+  `cargo xtask sdk --check`. Gộp `develop` → `main` bằng một PR, CI chạy đủ ở đó, đỏ thì sửa trên `develop`, **chờ CI xanh
+  mới merge**. PR chỉ xung đột ở file sinh tự động thì không cần gộp lại (D-20261119-merge-batches). Phát hành dùng lại CI
+  xanh của đúng commit trên `main`; merge PR phát hành là đủ, tag và Release tự chạy (D-20261121-auto-release).
 - Xong một mục: đánh dấu trong `docs/ROADMAP.md`, rồi `git commit` cục bộ. Xong trọn một
   bước (mọi mục `[x]`, gate nhanh xanh) thì merge vào `main`, **không** phát hành: gom nhiều
   bước thành một bản lớn, phát hành khi xong một giai đoạn của lộ trình hay khi chủ dự án bảo

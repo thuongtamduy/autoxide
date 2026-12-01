@@ -5,16 +5,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{cod_block, cod_rule};
 use crate::reports::GroupBy;
@@ -22,7 +19,7 @@ use crate::risk::NewRule;
 use crate::service::OrdersService;
 
 /// Delivery statistics of a buyer, in this shop only.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersBuyerRisk)]
 pub(crate) struct BuyerRiskResponse {
     delivered: i64,
@@ -38,7 +35,7 @@ pub(crate) struct BuyerRiskResponse {
 }
 
 /// Look up a buyer by phone.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BuyerQuery {
     /// Phone number of the buyer.
@@ -49,10 +46,10 @@ pub(crate) struct BuyerQuery {
 ///
 /// Requires `orders.risk.manage`. Only orders of this shop (tenant) count; nothing is shared
 /// between tenants.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/risk/buyers",
-    extensions(("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
     operation_id = "get_buyer_risk",
     params(BuyerQuery),
     responses(
@@ -82,7 +79,7 @@ pub(crate) async fn buyer_risk(
 }
 
 /// A cash-on-delivery rule.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCodRule)]
 pub(crate) struct RuleResponse {
     id: Uuid,
@@ -119,10 +116,10 @@ impl RuleResponse {
 ///
 /// Requires `orders.risk.manage` (rules of nodes in your scope). Newest first unless `order=asc`;
 /// paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/risk/cod-rules",
-    extensions(("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
     operation_id = "list_cod_rules",
     params(PageQuery),
     responses(
@@ -147,7 +144,7 @@ pub(crate) async fn list_rules(
 }
 
 /// A new cash-on-delivery rule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersCodRuleRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RuleRequest {
@@ -169,10 +166,10 @@ pub(crate) struct RuleRequest {
 /// Requires `orders.risk.manage` at the node. A buyer whose failed and refused deliveries reach the
 /// ratio (after `min_orders`), or an order above `max_order_value`, must pay in advance. Rules are
 /// never edited: end one (`DELETE`) and add another.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/risk/cod-rules",
-    extensions(("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
     operation_id = "create_cod_rule",
     request_body = RuleRequest,
     responses(
@@ -206,10 +203,11 @@ pub(crate) async fn create_rule(
 /// Requires `orders.risk.manage` at the node. The rule stops applying now; it is kept.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/risk/cod-rules/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
+    approval = "agent",
     operation_id = "end_cod_rule",
     params(("id" = Uuid, Path, description = "Id of the rule.")),
     responses(
@@ -230,7 +228,7 @@ pub(crate) async fn end_rule(
 }
 
 /// A buyer blocked from paying on delivery.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCodBlock)]
 pub(crate) struct BlockResponse {
     id: Uuid,
@@ -261,10 +259,10 @@ impl From<cod_block::Model> for BlockResponse {
 ///
 /// Requires `orders.risk.manage`. Blocks of this tenant only, expiring soonest first (`order=desc`
 /// reverses it); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/risk/cod-blocks",
-    extensions(("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
     operation_id = "list_cod_blocks",
     params(NaturalOrderPageQuery),
     responses(
@@ -287,7 +285,7 @@ pub(crate) async fn list_blocks(
 }
 
 /// Block a buyer from paying on delivery.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersCodBlockRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BlockRequest {
@@ -309,10 +307,10 @@ pub(crate) struct BlockRequest {
 ///
 /// Requires `orders.risk.manage`. Needs a listed reason and an end date; the buyer must pay in
 /// advance until then. Applies in this tenant only.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/risk/cod-blocks",
-    extensions(("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
     operation_id = "create_cod_block",
     request_body = BlockRequest,
     responses(
@@ -347,10 +345,11 @@ pub(crate) async fn create_block(
 /// Requires `orders.risk.manage`. Lifting again changes nothing.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/risk/cod-blocks/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["orders.risk.manage"]))),
+    permission = "orders.risk.manage",
+    approval = "agent",
     operation_id = "lift_cod_block",
     params(("id" = Uuid, Path, description = "Id of the block.")),
     responses(
@@ -371,7 +370,7 @@ pub(crate) async fn lift_block(
 }
 
 /// Sales report filters.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SalesQuery {
     /// `org`, `channel`, `product`, `day` or `month` (days and months in UTC).
@@ -385,7 +384,7 @@ pub(crate) struct SalesQuery {
 }
 
 /// A row of the sales report.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersSalesRow)]
 pub(crate) struct SalesRowResponse {
     /// Shop id, channel code, product id, `YYYY-MM-DD` or `YYYY-MM`.
@@ -407,10 +406,10 @@ pub(crate) struct SalesRowResponse {
 /// neither waiting for payment nor cancelled. By shop, channel or product: biggest `gross` first,
 /// then by `key` (`order=desc` reverses it). By day or month: oldest first (`order=desc`: newest
 /// first). Paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reports/sales",
-    extensions(("x-permissions" = json!(["orders.reports.read"]))),
+    permission = "orders.reports.read",
     operation_id = "sales_report",
     params(SalesQuery, NaturalOrderPageQuery),
     responses(

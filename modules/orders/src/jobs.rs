@@ -73,7 +73,7 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 
 struct MarkAbandoned(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for MarkAbandoned {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.mark_abandoned(&job.database).await.map(|_| ())
@@ -82,7 +82,7 @@ impl JobHandler for MarkAbandoned {
 
 struct Purge(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Purge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.purge_carts(&job.database).await.map(|_| ())
@@ -91,7 +91,7 @@ impl JobHandler for Purge {
 
 struct ExpireUnpaid(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireUnpaid {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_unpaid(&job.database).await.map(|_| ())
@@ -100,7 +100,7 @@ impl JobHandler for ExpireUnpaid {
 
 struct Recover(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Recover {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.recover_checkouts(&job.database).await.map(|_| ())
@@ -109,7 +109,7 @@ impl JobHandler for Recover {
 
 struct Complete(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Complete {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.complete_delivered(&job.database).await.map(|_| ())
@@ -118,7 +118,7 @@ impl JobHandler for Complete {
 
 struct Unaccepted(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Unaccepted {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_unaccepted(&job.database).await.map(|_| ())
@@ -127,7 +127,7 @@ impl JobHandler for Unaccepted {
 
 struct Pickups(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Pickups {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_pickups(&job.database).await.map(|_| ())
@@ -136,7 +136,7 @@ impl JobHandler for Pickups {
 
 struct Warranties(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Warranties {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_warranties(&job.database).await.map(|_| ())
@@ -145,7 +145,7 @@ impl JobHandler for Warranties {
 
 struct Balances(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Balances {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_preorder_balances(&job.database).await.map(|_| ())

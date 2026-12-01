@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::OrderStatus;
 use crate::http::dto::OrderResponse;
@@ -26,7 +25,7 @@ use crate::returns::ReturnFilter;
 use crate::service::OrdersService;
 
 /// Orders to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersListOrdersInput)]
 pub(crate) struct ListOrdersInput {
@@ -46,7 +45,7 @@ pub(crate) struct ListOrdersInput {
 }
 
 /// One order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersOrderIdInput)]
 pub(crate) struct OrderIdInput {
@@ -54,7 +53,7 @@ pub(crate) struct OrderIdInput {
 }
 
 /// A status change of an order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersTransitionOrderInput)]
 pub(crate) struct TransitionOrderInput {
@@ -67,7 +66,7 @@ pub(crate) struct TransitionOrderInput {
 }
 
 /// A shipment to request.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersRequestShipmentInput)]
 pub(crate) struct RequestShipmentInput {
@@ -78,7 +77,7 @@ pub(crate) struct RequestShipmentInput {
 }
 
 /// A refund of an order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersRefundOrderInput)]
 pub(crate) struct RefundOrderInput {
@@ -94,7 +93,7 @@ pub(crate) struct RefundOrderInput {
 }
 
 /// Returns to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersListReturnsInput)]
 pub(crate) struct ListReturnsInput {
@@ -111,7 +110,7 @@ pub(crate) struct ListReturnsInput {
 }
 
 /// A step of a return.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersDecideReturnInput)]
 pub(crate) struct DecideReturnInput {
@@ -129,7 +128,7 @@ pub(crate) struct DecideReturnInput {
 }
 
 /// Warranties to find.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersLookupWarrantyInput)]
 pub(crate) struct LookupWarrantyInput {
@@ -148,7 +147,7 @@ pub(crate) struct LookupWarrantyInput {
 }
 
 /// A status change of a warranty claim.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersUpdateWarrantyClaimInput)]
 pub(crate) struct UpdateWarrantyClaimInput {

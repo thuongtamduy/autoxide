@@ -15,7 +15,7 @@ impl MigrationName for Migration {
 
 const TABLES: [&str; 3] = ["orders_pos_sales", "orders_pos_shifts", "orders_invoice_links"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

@@ -17,9 +17,9 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::numbering;
 use autoxide_kernel::reference::{self, Submitted};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_promotions::api::ReserveRequest as PromotionHold;
-use jiff::SignedDuration;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
@@ -385,7 +385,7 @@ impl OrdersService {
 
         // 4–5. Giữ chỗ ngoài transaction.
         let org = OrgId::from_uuid(row.org_id);
-        let hold_until = now + SignedDuration::from_mins(self.config.hold_minutes);
+        let hold_until = now + Duration::from_mins(self.config.hold_minutes);
         let mut holds = Holds::default();
         let held = self
             .hold_all(tenant, order_id, org, None, &quote, &price_input, hold_until, &mut holds)
@@ -439,9 +439,7 @@ impl OrdersService {
             funds_flow,
             holds: &holds,
             due: now
-                + SignedDuration::from_mins(
-                    self.config.hold_minutes - self.config.hold_grace_minutes,
-                ),
+                + Duration::from_mins(self.config.hold_minutes - self.config.hold_grace_minutes),
             buyer_key,
             custom_fields,
             advance,

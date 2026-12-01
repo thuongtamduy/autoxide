@@ -2,11 +2,11 @@
 //! hàng (keyset trên tổng của nhóm, cùng tổng thì theo khoá), tra bảo hành qua REST và tool MCP cùng trang.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::CallToolRequestParams;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
 use sea_orm::{ActiveModelTrait, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -76,7 +76,7 @@ async fn quy_tac_va_danh_sach_chan_cod_theo_trang() {
         // Danh sách chặn: hết hạn sớm nhất trước.
         let mut blocks = Vec::new();
         for (days, phone) in [(30, "0977000111"), (10, "0977000222"), (20, "0977000333")] {
-            let expires = Timestamp::now() + SignedDuration::from_hours(24 * days);
+            let expires = Timestamp::now() + Span::from_hours(24 * days);
             let block = json!({"phone": phone, "reason_code": "fake_orders", "expires_at": expires});
             let (status, created) = boss.send("POST", "/risk/cod-blocks", Some(block)).await;
             assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -99,8 +99,8 @@ async fn bao_cao_ban_hang_theo_trang_tren_tong_cua_nhom() {
         for org in [shop.tree.a, shop.tree.a, shop.tree.b] {
             order_at(&shop, org).await;
         }
-        let from = urlencode(&(Timestamp::now() - SignedDuration::from_hours(24)).to_rfc3339());
-        let to = urlencode(&(Timestamp::now() + SignedDuration::from_hours(24)).to_rfc3339());
+        let from = urlencode(&(Timestamp::now() - Span::from_hours(24)).to_rfc3339());
+        let to = urlencode(&(Timestamp::now() + Span::from_hours(24)).to_rfc3339());
         let uri = |group: &str, extra: &str| {
             format!("/reports/sales?group_by={group}&from={from}&to={to}&limit=1{extra}")
         };
@@ -166,7 +166,7 @@ async fn tool_tra_bao_hanh_tra_dung_trang_nhu_rest() {
                 buyer_user_id: Set(None),
                 buyer_key: Set(None),
                 starts_at: Set(Timestamp::now()),
-                ends_at: Set(Timestamp::now() + SignedDuration::from_hours(24 * 365)),
+                ends_at: Set(Timestamp::now() + Span::from_hours(24 * 365)),
                 status: Set("active".to_owned()),
                 created_at: Set(Timestamp::now()),
             }

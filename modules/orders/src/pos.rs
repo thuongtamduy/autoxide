@@ -27,10 +27,10 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
 };
-use jiff::SignedDuration;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
@@ -641,7 +641,7 @@ impl OrdersService {
         let order_id = Uuid::now_v7();
         let org = OrgId::from_uuid(shift.org_id);
         let mut holds = Holds::default();
-        let until = now() + SignedDuration::from_mins(self.config.hold_minutes);
+        let until = now() + Duration::from_mins(self.config.hold_minutes);
         if let Err(error) =
             self.hold_all(tenant, order_id, org, Some(org), &quote, &input, until, &mut holds).await
         {

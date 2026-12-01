@@ -1,6 +1,7 @@
 //! Hoá đơn của đơn so với số đơn đã chốt (LG-10, kiểm độc lập #575 V2–V5) trên chương trình thật — `orders`,
-//! `catalog`, `shipping`, `tax`, `invoices` (cả SQLite và Postgres): phí giao trên hoá đơn giá chưa thuế, lệch làm
-//! tròn tối đa 1 đồng, đơn trộn hai chế độ giá, hàng chịu hai tầng thuế (TTĐB rồi GTGT).
+//! `catalog`, `shipping`, `tax`, `invoices` (cả SQLite và Postgres): phí giao trên hoá đơn giá chưa thuế, đơn trộn hai
+//! chế độ giá — hoá đơn mang chế độ giá của từng dòng và thuế cố định của phí giao nên ra đúng số khách trả
+//! (D-20261130-invoice-line-price-mode) —, hàng chịu hai tầng thuế (TTĐB rồi GTGT).
 
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -138,8 +139,8 @@ fn amount(value: &Value) -> i64 {
     value["amount"].as_str().unwrap().parse().unwrap()
 }
 
-/// Giá chưa thuế, phí giao 30.000 đ (V2): hoá đơn ghi phí giao bằng phần trước thuế, tổng hoá đơn bằng tổng khách
-/// trả; phí 28.000 đ (V3): hoá đơn lệch tối đa 1 đồng do làm tròn, cờ vẫn `false`.
+/// Giá chưa thuế, phí giao 30.000 đ (V2): dòng phí giao giá gồm thuế, thuế cố định bằng thuế đơn đã chốt, tổng hoá
+/// đơn bằng tổng khách trả; phí 28.000 đ (V3, trước đây lệch 1 đồng do làm tròn): giờ cũng khớp từng đồng.
 #[tokio::test]
 async fn gia_chua_thue_co_phi_giao_hoa_don_khop_don() {
     TestDatabase::run(async |test| {
@@ -155,32 +156,33 @@ async fn gia_chua_thue_co_phi_giao_hoa_don_khop_don() {
         assert_eq!(document["differs_from_order"], false, "{document}");
         assert_eq!(amount(&document["total"]), 195_000, "{document}");
         assert_eq!(invoice["prices_include_tax"], false, "{invoice}");
+        assert_eq!(amount(&invoice["total"]), 195_000, "{invoice}");
         let shipping = invoice["lines"]
             .as_array()
             .unwrap()
             .iter()
             .find(|line| line["item_ref"].is_null())
-            .cloned();
-        assert_eq!(
-            amount(&shipping.unwrap_or_else(|| panic!("{invoice}"))["total"]),
-            30_000,
-            "{invoice}"
-        );
+            .cloned()
+            .unwrap_or_else(|| panic!("{invoice}"));
+        assert_eq!(amount(&shipping["total"]), 30_000, "{invoice}");
+        assert_eq!(shipping["prices_include_tax"], true, "{invoice}");
+        assert_eq!(amount(&shipping["fixed_tax"]), amount(&shipping["tax"]), "{invoice}");
 
         shipping_fee(&app, 28_000).await;
         let (order, document, invoice) = invoiced_order(&app, "net-2", &[(&variant, 1)]).await;
         assert_eq!(amount(&order["totals"]["total"]), 193_000, "{order}");
-        assert!((amount(&invoice["total"]) - 193_000).abs() <= 1, "{invoice}");
+        assert_eq!(amount(&invoice["total"]), 193_000, "{invoice}");
+        assert_eq!(amount(&invoice["tax"]), amount(&order["totals"]["tax"]), "{invoice} {order}");
         assert_eq!(document["differs_from_order"], false, "{document}");
     })
     .await
     .unwrap();
 }
 
-/// Đơn trộn dòng giá chưa thuế (A 150.000) và gồm thuế (B 110.000), GTGT 10% (V5): hoá đơn chỉ có một chế độ giá
-/// nên không khớp đơn — cờ luôn `true`.
+/// Đơn trộn dòng giá chưa thuế (A 150.000) và gồm thuế (B 110.000), GTGT 10% (V5): hoá đơn mang chế độ giá của từng
+/// dòng nên khớp đơn từng đồng — cờ `false` (trước đây hoá đơn một chế độ giá, cờ luôn `true`).
 #[tokio::test]
-async fn don_tron_hai_che_do_gia_bao_khac() {
+async fn don_tron_hai_che_do_gia_hoa_don_khop_don() {
     TestDatabase::run(async |test| {
         let (app, _gateway, net_variant, gross_list) = shop(test, &[]).await;
         series(&app).await;
@@ -190,11 +192,22 @@ async fn don_tron_hai_che_do_gia_bao_khac() {
         price(&app, &gross_list, &gross_variant, 110_000).await;
         vietnam_profile(&app).await;
 
-        let (order, document, _) =
+        let (order, document, invoice) =
             invoiced_order(&app, "mixed-1", &[(&net_variant, 1), (&gross_variant, 1)]).await;
         // 165.000 + 110.000 + phí giao 30.000.
         assert_eq!(amount(&order["totals"]["total"]), 305_000, "{order}");
-        assert_eq!(document["differs_from_order"], true, "{document}");
+        assert_eq!(amount(&invoice["total"]), 305_000, "{invoice}");
+        assert_eq!(amount(&invoice["tax"]), amount(&order["totals"]["tax"]), "{invoice} {order}");
+        let modes: Vec<(Value, Value)> = invoice["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| (line["item_ref"].clone(), line["prices_include_tax"].clone()))
+            .collect();
+        assert!(modes.contains(&(json!("CUP-1"), json!(true))), "{invoice}");
+        assert!(modes.contains(&(Value::Null, json!(true))), "{invoice}");
+        assert!(modes.iter().any(|(_, mode)| *mode == json!(false)), "{invoice}");
+        assert_eq!(document["differs_from_order"], false, "{document}");
     })
     .await
     .unwrap();

@@ -16,7 +16,7 @@ impl MigrationName for Migration {
 
 const TABLES: [&str; 2] = ["orders_returns", "orders_refunds"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         refunds(manager).await?;
