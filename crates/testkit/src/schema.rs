@@ -61,11 +61,19 @@ impl SchemaSnapshot {
 pub async fn schema_snapshot(
     connection: &DatabaseConnection,
 ) -> Result<SchemaSnapshot, TestDatabaseError> {
-    schema_snapshot_where(connection, |_| true).await
+    snapshot_where(connection, |_| true).await
 }
 
-/// Like [`schema_snapshot`], only the tables whose name `keep` accepts (e.g. the tables of one module).
+/// Like [`schema_snapshot`], on `database` (its write connection), only the tables whose name `keep` accepts (e.g.
+/// the tables of one module).
 pub async fn schema_snapshot_where(
+    database: &autoxide_kernel::database::Database,
+    keep: impl Fn(&str) -> bool,
+) -> Result<SchemaSnapshot, TestDatabaseError> {
+    snapshot_where(database.write(), keep).await
+}
+
+async fn snapshot_where(
     connection: &DatabaseConnection,
     keep: impl Fn(&str) -> bool,
 ) -> Result<SchemaSnapshot, TestDatabaseError> {
@@ -222,7 +230,7 @@ async fn constraints(
         "SELECT id, \"from\", \"table\", \"to\", on_delete FROM pragma_foreign_key_list('{table}') \
          ORDER BY id, seq"
     );
-    let mut keys: Vec<(i64, Vec<String>, String, Vec<String>, String)> = Vec::new();
+    let mut keys: Vec<ForeignKey> = Vec::new();
     for row in &rows(connection, sql).await? {
         let id = row.try_get_by_index::<i64>(0)?;
         let from = row.try_get_by_index::<String>(1)?;
@@ -230,23 +238,34 @@ async fn constraints(
         let to = row.try_get_by_index::<Option<String>>(3)?.unwrap_or_default();
         let on_delete = row.try_get_by_index::<String>(4)?;
         match keys.last_mut() {
-            Some(key) if key.0 == id => {
-                key.1.push(from);
-                key.3.push(to);
+            Some(key) if key.id == id => {
+                key.from.push(from);
+                key.to.push(to);
             }
-            _ => keys.push((id, vec![from], target, vec![to], on_delete)),
+            _ => keys.push(ForeignKey { id, from: vec![from], target, to: vec![to], on_delete }),
         }
     }
     Ok(keys
         .into_iter()
-        .map(|(_, from, target, to, on_delete)| {
+        .map(|key| {
             format!(
-                "FOREIGN KEY ({}) REFERENCES {target}({}) ON DELETE {on_delete}",
-                from.join(", "),
-                to.join(", ")
+                "FOREIGN KEY ({}) REFERENCES {}({}) ON DELETE {}",
+                key.from.join(", "),
+                key.target,
+                key.to.join(", "),
+                key.on_delete
             )
         })
         .collect())
+}
+
+// Một khoá ngoại của SQLite, gom từ các dòng (mỗi cột một dòng) của `pragma_foreign_key_list`.
+struct ForeignKey {
+    id: i64,
+    from: Vec<String>,
+    target: String,
+    to: Vec<String>,
+    on_delete: String,
 }
 
 #[cfg(test)]

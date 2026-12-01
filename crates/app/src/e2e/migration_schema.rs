@@ -37,7 +37,7 @@ fn owned_by(module: &str) -> impl Fn(&str) -> bool + '_ {
 }
 
 async fn tables_of(database: &Database, module: &str) -> SchemaSnapshot {
-    schema_snapshot_where(database.write(), owned_by(module)).await.unwrap()
+    schema_snapshot_where(database, owned_by(module)).await.unwrap()
 }
 
 /// Tên index do database đặt (khoá chính, `UNIQUE` của cột) — đổi theo cách viết câu, không theo schema.
