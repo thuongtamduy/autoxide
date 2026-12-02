@@ -1,23 +1,15 @@
 //! Bảng `bookings_service_resources`.
 
-use sea_orm::entity::prelude::*;
+use autoxide_kernel::db::{Record, TenantKey};
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "bookings_service_resources")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "bookings_service_resources", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub service_id: Uuid,
     pub resource_id: Uuid,
     pub role: String,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

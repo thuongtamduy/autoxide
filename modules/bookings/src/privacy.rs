@@ -6,12 +6,11 @@
 //!   chú và mối nối tới tài khoản; nhân viên gắn tài khoản đó thôi gắn (tài nguyên vẫn còn cho lịch
 //!   của cửa hàng).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -24,11 +23,13 @@ pub(crate) struct BookingPrivacy;
 #[async_trait::async_trait]
 impl PersonalData for BookingPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let rows = booking::Entity::find()
-            .filter(booking::Column::CustomerUserId.eq(user_id))
-            .scoped(tenant)
-            .order_by_asc(booking::Column::Id)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<booking::Model>()
+            .filter(booking::Model::CUSTOMER_USER_ID.eq(Some(user_id)))
+            .order_asc(booking::Model::ID)
+            .all()
             .await?;
         let bookings: Vec<Value> = rows
             .iter()
@@ -64,31 +65,31 @@ impl EventHandler for BookingPrivacy {
             return Ok(());
         };
         let tenant = &event.tenant;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let now = now();
-        let bookings = booking::Entity::update_many()
-            .col_expr(booking::Column::CustomerName, Expr::value(""))
-            .col_expr(booking::Column::CustomerPhone, Expr::value(Option::<String>::None))
-            .col_expr(booking::Column::CustomerEmail, Expr::value(Option::<String>::None))
-            .col_expr(booking::Column::Note, Expr::value(""))
-            .col_expr(booking::Column::CustomerUserId, Expr::value(Option::<Uuid>::None))
-            .col_expr(booking::Column::UpdatedAt, Expr::value(now))
-            .filter(booking::Column::CustomerUserId.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let bookings = transaction
+            .update::<booking::Model>()
+            .set(booking::Model::CUSTOMER_NAME, String::new())
+            .set(booking::Model::CUSTOMER_PHONE, None)
+            .set(booking::Model::CUSTOMER_EMAIL, None)
+            .set(booking::Model::NOTE, String::new())
+            .set(booking::Model::CUSTOMER_USER_ID, None)
+            .set(booking::Model::UPDATED_AT, now)
+            .filter(booking::Model::CUSTOMER_USER_ID.eq(Some(user_id)))
+            .exec()
             .await?;
-        let staff = resource::Entity::update_many()
-            .col_expr(resource::Column::UserId, Expr::value(Option::<Uuid>::None))
-            .col_expr(resource::Column::UpdatedAt, Expr::value(now))
-            .filter(resource::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let staff = transaction
+            .update::<resource::Model>()
+            .set(resource::Model::USER_ID, None)
+            .set(resource::Model::UPDATED_AT, now)
+            .filter(resource::Model::USER_ID.eq(Some(user_id)))
+            .exec()
             .await?;
         transaction.commit().await?;
         tracing::info!(
             user_id = %user_id,
-            bookings = bookings.rows_affected,
-            staff = staff.rows_affected,
+            bookings,
+            staff,
             "booking data of a deleted user removed"
         );
         Ok(())

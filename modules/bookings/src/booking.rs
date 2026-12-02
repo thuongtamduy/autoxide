@@ -10,18 +10,16 @@
 //!   gọi mạng trong transaction).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{
+    Expr, Handle, InTenant, Queries as _, TenantKey, TenantTx, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter,
-    Set, SqlErr,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -136,11 +134,8 @@ fn resource_not_offered(id: Uuid) -> Error {
 }
 
 /// Vi phạm khoá duy nhất → `slot_taken`; lỗi khác giữ nguyên.
-pub(crate) fn taken(error: sea_orm::DbErr) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => slot_taken(),
-        _ => Error::from(error),
-    }
+pub(crate) fn taken(error: Error) -> Error {
+    if is_unique_violation(&error) { slot_taken() } else { error }
 }
 
 /// Những gì audit cần biết về một lịch (không gồm số điện thoại, email).
@@ -202,7 +197,7 @@ pub(crate) fn check_start(problems: &mut Vec<FieldError>, field: &str, start: Ti
 /// Giữ ô giờ của một lịch trong `transaction`: sức chứa 1 → ô giờ của lịch; lớp học → chỗ trong buổi
 /// (mở buổi nếu chưa có). Trả ID buổi (lớp học).
 pub(crate) async fn reserve(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     service: &ServiceView,
     resource_id: Uuid,
@@ -218,52 +213,52 @@ pub(crate) async fn reserve(
         insert_cells(transaction, tenant, &owners, occupied, Some(booking_id), None).await?;
         return Ok(None);
     }
-    let found = session::Entity::find()
-        .filter(session::Column::ServiceId.eq(service.row.id))
-        .filter(session::Column::ResourceId.eq(resource_id))
-        .filter(session::Column::StartsAt.eq(start))
-        .scoped(tenant)
-        .one(transaction)
+    let found = transaction
+        .find::<session::Model>()
+        .filter(session::Model::SERVICE_ID.eq(service.row.id))
+        .filter(session::Model::RESOURCE_ID.eq(resource_id))
+        .filter(session::Model::STARTS_AT.eq(start))
+        .one()
         .await?;
     let session_id = match found {
         Some(found) => found.id,
         None => {
             let id = Uuid::now_v7();
-            session::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                service_id: Set(service.row.id),
-                resource_id: Set(resource_id),
-                starts_at: Set(start),
-                ends_at: Set(shape.service_span(start).end),
-                capacity: Set(service.row.capacity),
-                booked: Set(0),
-            }
-            .insert(transaction)
-            .await
-            .map_err(taken)?;
+            transaction
+                .insert(session::Model {
+                    id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    service_id: service.row.id,
+                    resource_id,
+                    starts_at: start,
+                    ends_at: shape.service_span(start).end,
+                    capacity: service.row.capacity,
+                    booked: 0,
+                })
+                .exec()
+                .await
+                .map_err(taken)?;
             insert_cells(transaction, tenant, &owners, occupied, None, Some(id)).await?;
             id
         }
     };
     // Đếm chỗ bằng câu lệnh có điều kiện: hai người cùng lấy chỗ cuối thì một bên được 0 dòng.
-    let updated = session::Entity::update_many()
-        .col_expr(session::Column::Booked, Expr::col(session::Column::Booked).add(seats))
-        .filter(session::Column::Id.eq(session_id))
-        .filter(
-            Expr::col(session::Column::Booked).add(seats).lte(Expr::col(session::Column::Capacity)),
-        )
-        .scoped(tenant)
-        .exec(transaction)
+    let booked = session::Model::BOOKED.expr() + Expr::value(seats);
+    let updated = transaction
+        .update::<session::Model>()
+        .set_expr(session::Model::BOOKED, session::Model::BOOKED.expr() + Expr::value(seats))
+        .filter(session::Model::ID.eq(session_id))
+        .filter(booked.lte(session::Model::CAPACITY))
+        .exec()
         .await?;
-    if updated.rows_affected == 0 {
+    if updated == 0 {
         return Err(capacity_full());
     }
     Ok(Some(session_id))
 }
 
 async fn insert_cells(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     owners: &[Uuid],
     span: Span,
@@ -271,57 +266,53 @@ async fn insert_cells(
     session_id: Option<Uuid>,
 ) -> Result<(), Error> {
     let starts = cells(span);
-    let rows: Vec<slot::ActiveModel> = owners
+    let rows: Vec<slot::Model> = owners
         .iter()
         .flat_map(|owner| starts.iter().map(move |start| (*owner, *start)))
-        .map(|(owner, start)| slot::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            resource_id: Set(owner),
-            slot_start: Set(start),
-            booking_id: Set(booking_id),
-            session_id: Set(session_id),
+        .map(|(owner, start)| slot::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            resource_id: owner,
+            slot_start: start,
+            booking_id,
+            session_id,
         })
         .collect();
     if rows.is_empty() {
         return Ok(());
     }
-    slot::Entity::insert_many(rows).exec(transaction).await.map_err(taken)?;
+    transaction.insert_many(rows).exec().await.map_err(taken)?;
     Ok(())
 }
 
 /// Trả chỗ của `row` trong `transaction`: xoá ô giờ của lịch, hay bớt chỗ trong buổi (buổi hết
 /// người thì xoá buổi và ô giờ của nó).
-pub(crate) async fn release(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    row: &Booking,
-) -> Result<(), Error> {
+pub(crate) async fn release(transaction: &TenantTx, row: &Booking) -> Result<(), Error> {
     let Some(session_id) = row.session_id else {
-        slot::Entity::delete_many()
-            .filter(slot::Column::BookingId.eq(row.id))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .delete::<slot::Model>()
+            .filter(slot::Model::BOOKING_ID.eq(Some(row.id)))
+            .exec()
             .await?;
         return Ok(());
     };
-    session::Entity::update_many()
-        .col_expr(session::Column::Booked, Expr::col(session::Column::Booked).sub(row.seats))
-        .filter(session::Column::Id.eq(session_id))
-        .scoped(tenant)
-        .exec(transaction)
+    transaction
+        .update::<session::Model>()
+        .set_expr(session::Model::BOOKED, session::Model::BOOKED.expr() - Expr::value(row.seats))
+        .filter(session::Model::ID.eq(session_id))
+        .exec()
         .await?;
-    let emptied = session::Entity::delete_many()
-        .filter(session::Column::Id.eq(session_id))
-        .filter(session::Column::Booked.lte(0))
-        .scoped(tenant)
-        .exec(transaction)
+    let emptied = transaction
+        .delete::<session::Model>()
+        .filter(session::Model::ID.eq(session_id))
+        .filter(session::Model::BOOKED.lte(0))
+        .exec()
         .await?;
-    if emptied.rows_affected > 0 {
-        slot::Entity::delete_many()
-            .filter(slot::Column::SessionId.eq(session_id))
-            .scoped(tenant)
-            .exec(transaction)
+    if emptied > 0 {
+        transaction
+            .delete::<slot::Model>()
+            .filter(slot::Model::SESSION_ID.eq(Some(session_id)))
+            .exec()
             .await?;
     }
     Ok(())
@@ -330,9 +321,9 @@ pub(crate) async fn release(
 impl BookingsService {
     /// Nhân viên có thể nhận lịch lúc `start`: chỉ định (phải làm được dịch vụ) hay mọi người, theo
     /// thứ tự ID, chỉ người trong giờ làm (cả phòng / thiết bị cần). Không ai → `outside_hours`.
-    pub(crate) async fn candidates<C: ConnectionTrait>(
+    pub(crate) async fn candidates<H: Handle<Access = InTenant>>(
         &self,
-        connection: &C,
+        connection: &H,
         tenant: &TenantContext,
         service: &ServiceView,
         resource_id: Option<Uuid>,
@@ -347,7 +338,6 @@ impl BookingsService {
         let span = shape.occupied_span(start);
         let loaded = Self::load(
             connection,
-            tenant,
             service,
             None,
             resource_id,
@@ -357,12 +347,12 @@ impl BookingsService {
         .await?;
         let zone_of =
             |org: Uuid| async move { self.settings.timezone(tenant, OrgId::from_uuid(org)).await };
-        let rows = resource::Entity::find()
+        let rows = connection
+            .find::<resource::Model>()
             .filter(
-                resource::Column::Id.is_in(loaded.performers.iter().map(|plan| plan.resource_id)),
+                resource::Model::ID.is_in(loaded.performers.iter().map(|plan| plan.resource_id)),
             )
-            .scoped(tenant)
-            .all(connection)
+            .all()
             .await?;
         let mut found = Vec::new();
         for plan in &loaded.performers {
@@ -392,8 +382,8 @@ impl BookingsService {
         let mut problems = Vec::new();
         check_customer(&mut problems, &mut input.customer, &input.note);
         check_start(&mut problems, "starts_at", input.starts_at);
-        let read = tenant.database().read();
-        let service = Self::service_view(read, tenant, input.service_id).await?;
+        let read = tenant.db().read();
+        let service = Self::service_view(&read, input.service_id).await?;
         if !service.row.active {
             return Err(service_not_found(input.service_id));
         }
@@ -405,7 +395,7 @@ impl BookingsService {
         }
         finish(problems)?;
         let candidates =
-            self.candidates(read, tenant, &service, input.resource_id, input.starts_at).await?;
+            self.candidates(&read, tenant, &service, input.resource_id, input.starts_at).await?;
         let price = service.price()?;
         let total = price.checked_mul(i64::from(input.seats))?;
         let deposit = match origin {
@@ -474,7 +464,7 @@ impl BookingsService {
         actor: Actor,
     ) -> Result<Booking, Error> {
         let id = Uuid::now_v7();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if origin == Origin::Shop {
             let principal =
                 principal.ok_or_else(|| Error::internal("a shop booking needs a principal"))?;
@@ -486,40 +476,39 @@ impl BookingsService {
             reserve(&transaction, tenant, service, performer.id, input.starts_at, input.seats, id)
                 .await?;
         let at_now = now();
-        let row = booking::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(performer.org_id),
-            service_id: Set(service.row.id),
-            resource_id: Set(performer.id),
-            session_id: Set(session_id),
-            seats: Set(input.seats),
-            starts_at: Set(input.starts_at),
-            ends_at: Set(shape_of(service).service_span(input.starts_at).end),
-            status: Set(status.to_owned()),
-            customer_user_id: Set(input.customer.user_id),
-            customer_name: Set(input.customer.name.trim().to_owned()),
-            customer_phone: Set(input.customer.phone.clone()),
-            customer_email: Set(input.customer.email.clone()),
-            note: Set(input.note.trim().to_owned()),
-            locale: Set(input.locale.clone()),
-            price_minor: Set(total.minor()),
-            currency: Set(total.currency().code().to_owned()),
-            deposit_minor: Set(deposit),
-            deposit_status: Set(if deposit > 0 { "pending" } else { "none" }.to_owned()),
-            refund_minor: Set(0),
-            payment_id: Set(None),
-            hold_expires_at: Set(hold),
-            reminded_24h_at: Set(None),
-            reminded_2h_at: Set(None),
-            cancelled_at: Set(None),
-            cancel_reason: Set(None),
-            created_by: Set(principal.map(Principal::user_id)),
-            created_at: Set(at_now),
-            updated_at: Set(at_now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = booking::Model {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: performer.org_id,
+            service_id: service.row.id,
+            resource_id: performer.id,
+            session_id,
+            seats: input.seats,
+            starts_at: input.starts_at,
+            ends_at: shape_of(service).service_span(input.starts_at).end,
+            status: status.to_owned(),
+            customer_user_id: input.customer.user_id,
+            customer_name: input.customer.name.trim().to_owned(),
+            customer_phone: input.customer.phone.clone(),
+            customer_email: input.customer.email.clone(),
+            note: input.note.trim().to_owned(),
+            locale: input.locale.clone(),
+            price_minor: total.minor(),
+            currency: total.currency().code().to_owned(),
+            deposit_minor: deposit,
+            deposit_status: if deposit > 0 { "pending" } else { "none" }.to_owned(),
+            refund_minor: 0,
+            payment_id: None,
+            hold_expires_at: hold,
+            reminded_24h_at: None,
+            reminded_2h_at: None,
+            cancelled_at: None,
+            cancel_reason: None,
+            created_by: principal.map(Principal::user_id),
+            created_at: at_now,
+            updated_at: at_now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let event = events::BookingCreated(Change { before: None, after: Some(snapshot(&row)) });
         self.outbox
             .record(&transaction, tenant, actor, events::booking_subject(id), &event)
@@ -562,15 +551,19 @@ impl BookingsService {
         match ledger.create_payment(tenant, actor, payment).await {
             Ok(created) => {
                 let created = created.into_inner();
-                let mut active: booking::ActiveModel = row.clone().into();
-                active.payment_id = Set(Some(created.id));
-                active.updated_at = Set(now());
-                let transaction = tenant.database().begin_write().await?;
-                let saved = booking::Entity::update(active)
-                    .validate()?
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
+                let transaction = tenant.db().begin_write().await?;
+                let saved = transaction
+                    .update::<booking::Model>()
+                    .set(booking::Model::PAYMENT_ID, Some(created.id))
+                    .set(booking::Model::UPDATED_AT, now())
+                    .filter(booking::Model::ID.eq(row.id))
+                    .returning()
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| {
+                        Error::internal("the booking disappeared while taking its deposit")
+                    })?;
                 transaction.commit().await?;
                 Ok(Booked { booking: saved, payment: Some(created) })
             }
@@ -587,23 +580,24 @@ impl BookingsService {
     /// Lịch `held` `id` hết hạn giữ (hay không thu được cọc): `expired`, trả chỗ. Đã đổi trạng thái thì
     /// thôi (chạy lại được).
     pub(crate) async fn expire(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let Some(before) = booking::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?
+        let transaction = tenant.db().begin_write().await?;
+        let Some(before) =
+            transaction.find::<booking::Model>().filter(booking::Model::ID.eq(id)).one().await?
         else {
             return Ok(false);
         };
-        let updated = booking::Entity::update_many()
-            .col_expr(booking::Column::Status, Expr::value(EXPIRED))
-            .col_expr(booking::Column::UpdatedAt, Expr::value(now()))
-            .filter(booking::Column::Id.eq(id))
-            .filter(booking::Column::Status.eq(HELD))
-            .scoped(tenant)
-            .exec(&transaction)
+        let updated = transaction
+            .update::<booking::Model>()
+            .set(booking::Model::STATUS, EXPIRED.to_owned())
+            .set(booking::Model::UPDATED_AT, now())
+            .filter(booking::Model::ID.eq(id))
+            .filter(booking::Model::STATUS.eq(HELD.to_owned()))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Ok(false);
         }
-        release(&transaction, tenant, &before).await?;
+        release(&transaction, &before).await?;
         let mut after = before.clone();
         after.status = EXPIRED.to_owned();
         let event = events::BookingExpired(Change {

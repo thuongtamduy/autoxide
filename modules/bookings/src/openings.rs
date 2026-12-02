@@ -5,10 +5,10 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::{BTreeMap, HashMap};
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use jiff::tz::TimeZone;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::availability::{self, Opening, Plan, Shape, Span, Weekly};
@@ -57,9 +57,8 @@ pub(crate) struct Loaded {
 
 impl BookingsService {
     /// Lịch của các tài nguyên `ids` trong [from, to) (đã nới thêm hai đầu cho đệm và ca qua đêm).
-    pub(crate) async fn plans<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn plans<H: Handle<Access = InTenant>>(
+        connection: &H,
         resources: &[resource::Model],
         from: Timestamp,
         to: Timestamp,
@@ -67,14 +66,14 @@ impl BookingsService {
         let ids: Vec<Uuid> = resources.iter().map(|row| row.id).collect();
         let (wide_from, wide_to) =
             (from - SignedDuration::from_hours(24 * 2), to + SignedDuration::from_hours(24 * 2));
-        let weekly = Self::schedule_rows(connection, tenant, &ids).await?;
-        let exceptions = Self::exception_rows(connection, tenant, &ids, wide_from, wide_to).await?;
-        let busy = slot::Entity::find()
-            .filter(slot::Column::ResourceId.is_in(ids.iter().copied()))
-            .filter(slot::Column::SlotStart.gte(wide_from))
-            .filter(slot::Column::SlotStart.lt(wide_to))
-            .scoped(tenant)
-            .all(connection)
+        let weekly = Self::schedule_rows(connection, &ids).await?;
+        let exceptions = Self::exception_rows(connection, &ids, wide_from, wide_to).await?;
+        let busy = connection
+            .find::<slot::Model>()
+            .filter(slot::Model::RESOURCE_ID.is_in(ids.iter().copied()))
+            .filter(slot::Model::SLOT_START.gte(wide_from))
+            .filter(slot::Model::SLOT_START.lt(wide_to))
+            .all()
             .await?;
         let mut plans: HashMap<Uuid, Plan> = resources
             .iter()
@@ -110,9 +109,8 @@ impl BookingsService {
 
     /// Nạp lịch của nhân viên làm được `service` (tuỳ chọn chỉ `resource_id`, chỉ nút `org`) và
     /// tài nguyên dịch vụ cần.
-    pub(crate) async fn load<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn load<H: Handle<Access = InTenant>>(
+        connection: &H,
         service: &ServiceView,
         org: Option<Uuid>,
         resource_id: Option<Uuid>,
@@ -120,13 +118,13 @@ impl BookingsService {
         to: Timestamp,
     ) -> Result<Loaded, Error> {
         let ids: Vec<Uuid> = service.performers.iter().chain(&service.required).copied().collect();
-        let rows = resource::Entity::find()
-            .filter(resource::Column::Id.is_in(ids.iter().copied()))
-            .filter(resource::Column::Active.eq(true))
-            .scoped(tenant)
-            .all(connection)
+        let rows = connection
+            .find::<resource::Model>()
+            .filter(resource::Model::ID.is_in(ids.iter().copied()))
+            .filter(resource::Model::ACTIVE.eq(true))
+            .all()
             .await?;
-        let mut plans = Self::plans(connection, tenant, &rows, from, to).await?;
+        let mut plans = Self::plans(connection, &rows, from, to).await?;
         let by_id: HashMap<Uuid, &resource::Model> = rows.iter().map(|row| (row.id, row)).collect();
         let mut performers: Vec<Plan> = service
             .performers
@@ -137,12 +135,12 @@ impl BookingsService {
             .collect();
         performers.sort_by_key(|plan| plan.resource_id);
         let required = service.required.iter().filter_map(|id| plans.remove(id)).collect();
-        let open = session::Entity::find()
-            .filter(session::Column::ServiceId.eq(service.row.id))
-            .filter(session::Column::StartsAt.gte(from - SignedDuration::from_hours(24)))
-            .filter(session::Column::StartsAt.lt(to + SignedDuration::from_hours(24)))
-            .scoped(tenant)
-            .all(connection)
+        let open = connection
+            .find::<session::Model>()
+            .filter(session::Model::SERVICE_ID.eq(service.row.id))
+            .filter(session::Model::STARTS_AT.gte(from - SignedDuration::from_hours(24)))
+            .filter(session::Model::STARTS_AT.lt(to + SignedDuration::from_hours(24)))
+            .all()
             .await?;
         let sessions = open
             .into_iter()
@@ -167,24 +165,17 @@ impl BookingsService {
             );
         }
         finish(problems)?;
-        let read = tenant.database().read();
-        let service = Self::service_view(read, tenant, query.service_id).await?;
+        let read = tenant.db().read();
+        let service = Self::service_view(&read, query.service_id).await?;
         if !service.row.active {
             return Err(crate::setup::service_not_found(query.service_id));
         }
         let org = OrgId::from_uuid(query.org_id.unwrap_or(service.row.org_id));
         let zone = self.settings.timezone(tenant, org).await?;
         let policy = self.settings.policy(tenant, org).await?;
-        let loaded = Self::load(
-            read,
-            tenant,
-            &service,
-            query.org_id,
-            query.resource_id,
-            query.from,
-            query.to,
-        )
-        .await?;
+        let loaded =
+            Self::load(&read, &service, query.org_id, query.resource_id, query.from, query.to)
+                .await?;
         let openings = availability::openings(&availability::Query {
             zone: zone.clone(),
             shape: shape_of(&service),

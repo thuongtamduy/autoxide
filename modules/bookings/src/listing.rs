@@ -2,11 +2,11 @@
 //! `bookings.staff` thấy lịch của tài nguyên gắn với tài khoản mình; khách thấy lịch của mình.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Cond, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
 use crate::booking::{Booking, STATUSES};
@@ -26,29 +26,27 @@ pub(crate) struct BookingFilter {
 }
 
 impl BookingFilter {
-    fn apply(
-        &self,
-        select: sea_orm::Select<booking::Entity>,
-    ) -> Result<sea_orm::Select<booking::Entity>, Error> {
+    /// Điều kiện của bộ lọc (kiểm đầu vào trước, gom mọi lỗi).
+    fn condition(&self) -> Result<Cond<Booking>, Error> {
         let mut problems = Vec::new();
         if self.status.as_deref().is_some_and(|status| !STATUSES.contains(&status)) {
             problems.push(FieldError::new("status", "invalid", "is not a booking status"));
         }
         finish(problems)?;
-        let mut select = select;
+        let mut condition = Cond::all();
         if let Some(status) = &self.status {
-            select = select.filter(booking::Column::Status.eq(status.clone()));
+            condition = condition.with(booking::Model::STATUS.eq(status.clone()));
         }
         if let Some(resource) = self.resource_id {
-            select = select.filter(booking::Column::ResourceId.eq(resource));
+            condition = condition.with(booking::Model::RESOURCE_ID.eq(resource));
         }
         if let Some(from) = self.from {
-            select = select.filter(booking::Column::StartsAt.gte(from));
+            condition = condition.with(booking::Model::STARTS_AT.gte(from));
         }
         if let Some(to) = self.to {
-            select = select.filter(booking::Column::StartsAt.lt(to));
+            condition = condition.with(booking::Model::STARTS_AT.lt(to));
         }
-        Ok(select)
+        Ok(condition)
     }
 }
 
@@ -61,36 +59,36 @@ impl BookingsService {
         filter: &BookingFilter,
         page: &PageRequest,
     ) -> Result<Page<Booking>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
+        let no_owner = None::<Col<Booking, Uuid>>;
         // Cửa hàng (`manage`) hay người xem (`read`): mọi lịch trong phạm vi của một trong hai.
-        let mut wide = Condition::any();
+        let mut wide = Cond::any();
         let mut viewer = false;
         for permission in [&BOOKINGS_MANAGE, &BOOKINGS_READ] {
             if !principal.grants(permission).is_empty() {
-                wide = wide.add(principal.scope_condition(
-                    permission,
-                    booking::Column::OrgId,
-                    None,
-                )?);
+                wide = wide.with(principal.scope(permission, booking::Model::ORG_ID, no_owner)?);
                 viewer = true;
             }
         }
-        let select = if !viewer {
-            let scope = principal.scope_condition(&BOOKINGS_STAFF, booking::Column::OrgId, None)?;
-            let mine: Vec<Uuid> = resource::Entity::find()
-                .select_only()
-                .column(resource::Column::Id)
-                .filter(resource::Column::UserId.eq(principal.user_id()))
-                .scoped(tenant)
-                .into_tuple()
-                .all(read)
+        let condition = if !viewer {
+            let scope = principal.scope(&BOOKINGS_STAFF, booking::Model::ORG_ID, no_owner)?;
+            let mine: Vec<(Uuid,)> = read
+                .find::<resource::Model>()
+                .filter(resource::Model::USER_ID.eq(Some(principal.user_id())))
+                .select((resource::Model::ID,))
+                .all()
                 .await?;
-            booking::Entity::find().filter(scope).filter(booking::Column::ResourceId.is_in(mine))
+            scope.with(booking::Model::RESOURCE_ID.is_in(mine.into_iter().map(|(id,)| id)))
         } else {
-            booking::Entity::find().filter(wide)
+            wide
         };
-        let select = filter.apply(select.scoped(tenant))?;
-        fetch_page(select, booking::Column::Id, |row| row.id, page, read).await
+        // Hai `filter` nối bằng AND: phạm vi của người gọi VÀ bộ lọc (`wide` là `Cond::any()`, nên không nối bộ lọc
+        // vào nó bằng `with`).
+        read.find::<Booking>()
+            .filter(condition)
+            .filter(filter.condition()?)
+            .page(booking::Model::ID, page)
+            .await
     }
 
     /// Lịch của chính người dùng (khách có tài khoản).
@@ -101,10 +99,14 @@ impl BookingsService {
         filter: &BookingFilter,
         page: &PageRequest,
     ) -> Result<Page<Booking>, Error> {
-        let select = booking::Entity::find()
-            .filter(booking::Column::CustomerUserId.eq(principal.user_id()))
-            .scoped(tenant);
-        let select = filter.apply(select)?;
-        fetch_page(select, booking::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let condition = filter.condition()?;
+        tenant
+            .db()
+            .read()
+            .find::<Booking>()
+            .filter(booking::Model::CUSTOMER_USER_ID.eq(Some(principal.user_id())))
+            .filter(condition)
+            .page(booking::Model::ID, page)
+            .await
     }
 }

@@ -5,15 +5,15 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{ClientInfo, ValidJson};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use sea_orm::EntityTrait;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -114,9 +114,12 @@ async fn ics(
     tenant: &TenantContext,
     row: Booking,
 ) -> Result<Response, Error> {
-    let title = service::Entity::find_by_id(row.service_id)
-        .scoped(tenant)
-        .one(tenant.database().read())
+    let title = tenant
+        .db()
+        .read()
+        .find::<service::Model>()
+        .filter(service::Model::ID.eq(row.service_id))
+        .one()
         .await?
         .map_or_else(|| "Booking".to_owned(), |found| found.name);
     let _ = service;
@@ -281,7 +284,9 @@ mod tests {
         let at = Timestamp::parse_rfc3339("2026-11-23T02:00:00Z").unwrap();
         let row = Booking {
             id: Uuid::nil(),
-            tenant_id: Uuid::nil(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+            ),
             org_id: Uuid::nil(),
             service_id: Uuid::nil(),
             resource_id: Uuid::nil(),
