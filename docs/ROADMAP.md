@@ -284,6 +284,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
 - [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
+- [ ] Bảo mật (kiểm độc lập G10 nêu, có từ trước): `GuardedIdentity::fetch` (`crates/kernel/src/data/tenancy/sandbox/partners.rs`)
+      trả `Verified` cho mọi reference `sandbox:…` mà không kiểm khách là sandbox; `compliance` `kyc.rs` gọi `fetch` với
+      reference lấy từ callback. Kiểm khách sandbox trong `fetch` (hay truyền tenant vào) — chạm bảo mật, kiểm độc lập
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ

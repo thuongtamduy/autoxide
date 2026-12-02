@@ -27,14 +27,12 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Việc gom vào nhánh `develop` (push vào đó không chạy CI).
 - **Phiên con:** nhánh riêng tách từ `origin/develop`, gate theo `GATE_LOCAL`, push nhánh, **không mở PR**, báo phiên
   điều phối.
-- **Phiên điều phối** (chỉ phiên này push `develop`): kiểm báo cáo, gộp nhánh con, `cargo xtask regen`,
-  `cargo xtask check`, `cargo xtask sdk --check`, push `develop`, rồi xoá nhánh con đã gộp. Proxy của máy cloud chặn xoá
+- **Phiên điều phối** (chỉ phiên này push `develop`): kiểm báo cáo, gộp nhánh con (xung đột ở baseline:
+  áp phần giảm của từng nhánh), nhánh đổi API thì `cargo xtask sdk` (nhanh, không build lại app), push `develop`, rồi xoá nhánh con đã gộp. Proxy của máy cloud chặn xoá
   nhánh thì liệt kê để chủ dự án chạy `git push origin --delete <nhánh…>`.
-- Kiểm trên máy trước khi push `develop` tuỳ độ rủi ro (chủ dự án):
-  - Chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: kiểm độc lập (agent khác đọc diff) rồi
-    các lệnh ở trên và `./gate.sh --quick` trên bản đã gộp, xanh mới push.
-  - Còn lại (tài liệu, SDK, công cụ, CI, test): gộp, chạy nhanh lệnh chạm phần đổi (vd `cargo xtask sdk --check`), push
-    luôn; CI của PR là chỗ kiểm, đỏ thì sửa trên `develop`.
+- Không chạy gate trên máy điều phối khi gộp (chủ dự án): phiên con đã chạy test cả hai database trước khi push, CI
+  của PR là chỗ kiểm — đỏ thì sửa trên `develop`. Chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách,
+  migration: **kiểm độc lập** (agent khác đọc diff) xong mới gộp. Gộp theo lô: các nhánh đã kiểm xong vào một PR.
 - Gộp `develop` → `main`: một PR, bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
 
   ```bash
