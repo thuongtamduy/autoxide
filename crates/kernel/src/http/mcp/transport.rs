@@ -36,6 +36,8 @@ pub(super) struct Caller {
     pub(super) modern: bool,
     /// The client declared the tasks extension (`extensions` of its capabilities in `_meta`, new version only).
     pub(super) tasks: bool,
+    /// The client declared form-mode elicitation (new version only): it can be asked for missing input.
+    pub(super) elicitation: bool,
     /// The request called a tool that returns a secret: the response carries `Cache-Control: no-store`.
     // `AtomicBool` thay vì `Cell<bool>`: tham chiếu tới nó sống qua `await`, nên phải dùng chung được giữa
     // các thread (`Sync`) — future của handler axum phải `Send`.
@@ -117,6 +119,12 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
             client.pointer(&format!("/extensions/{}", super::tasks::EXTENSION.replace('/', "~1")))
         })
         .is_some();
+    // `elicitation: {}` (rỗng) nghĩa là chỉ dạng form (đặc tả); có `url` mà không `form` thì không hỏi được form.
+    let elicitation =
+        client.and_then(|client| client.get("elicitation")).is_some_and(|elicitation| {
+            elicitation.get("form").is_some()
+                || elicitation.as_object().is_some_and(|object| !object.contains_key("url"))
+        });
     let caller = Caller {
         tenant,
         principal,
@@ -127,6 +135,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
         ),
         modern,
         tasks,
+        elicitation,
         secret: AtomicBool::new(false),
         scope_challenge: std::sync::Mutex::new(None),
     };

@@ -204,6 +204,63 @@ async fn kiem_dau_vao_nhu_nhau_o_rest_va_mcp() {
     .unwrap();
 }
 
+/// Thiếu tiêu đề và client hiện được form (elicitation): máy chủ hỏi người dùng (`input_required`), lần gọi lại
+/// mang câu trả lời thì tạo ghi chú; người dùng từ chối thì tool không chạy. Client không hỏi được thì lỗi kiểm
+/// đầu vào như REST.
+#[tokio::test]
+async fn thieu_tieu_de_thi_hoi_lai_nguoi_dung() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let ada = mcp(&app, "ada").await.with_client_capabilities(json!({"elicitation": {}}));
+        let asked = ada
+            .request("tools/call", json!({"name": "notes.create_note", "arguments": {"body": "x"}}))
+            .await
+            .unwrap();
+        assert_eq!(asked["resultType"], "input_required", "{asked}");
+        let form = &asked["inputRequests"]["missing_input"];
+        assert_eq!(form["method"], "elicitation/create");
+        assert_eq!(form["params"]["mode"], "form");
+        assert_eq!(form["params"]["requestedSchema"]["required"], json!(["title"]));
+        assert_eq!(form["params"]["requestedSchema"]["properties"]["title"]["type"], "string");
+
+        let retry = |action: Value| {
+            json!({
+                "name": "notes.create_note",
+                "arguments": {"body": "x"},
+                "inputResponses": {"missing_input": action},
+            })
+        };
+        let created = ada
+            .request(
+                "tools/call",
+                retry(json!({"action": "accept", "content": {"title": "Asked"}})),
+            )
+            .await
+            .unwrap();
+        assert_eq!(created["structuredContent"]["data"]["title"], "Asked", "{created}");
+        let declined =
+            ada.request("tools/call", retry(json!({"action": "decline"}))).await.unwrap();
+        assert_eq!(declined["isError"], true);
+        let body: Value =
+            serde_json::from_str(declined["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["code"], "input_declined");
+        // Trả lời mà vẫn thiếu: hỏi lại.
+        let again = ada
+            .request("tools/call", retry(json!({"action": "accept", "content": {}})))
+            .await
+            .unwrap();
+        assert_eq!(again["resultType"], "input_required");
+
+        // Client không khai elicitation: lỗi kiểm đầu vào như trước.
+        let plain = mcp(&app, "ada").await;
+        let invalid =
+            plain.call_tool(tool("notes.create_note", json!({"body": "x"}))).await.unwrap();
+        assert_eq!(invalid.structured_content.unwrap()["code"], "validation_failed");
+    })
+    .await
+    .unwrap();
+}
+
 /// Cùng một người tạo cùng một tên từ nhiều request cùng lúc: đúng một cái thành công
 /// (index unique quyết) — trên cả hai database.
 #[tokio::test]

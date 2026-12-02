@@ -38,11 +38,13 @@
 //! ```
 
 mod background;
+mod elicit;
 mod output;
 mod prompts;
 mod resources;
 
 pub use background::{Background, TaskStatus};
+pub use elicit::Elicitation;
 pub use prompts::{Prompt, PromptArgument, PromptArguments, PromptMessage};
 pub use resources::{McpResource, RESOURCE_SCHEME, SCHEMA_MIME, schema_document};
 
@@ -213,6 +215,8 @@ pub struct Tool {
     approval_for_agent: bool,
     /// The tool starts work in the background, followed as an MCP task.
     background: Option<Background>,
+    /// Input fields to ask the user for when the call leaves them out.
+    elicitation: Option<Elicitation>,
 }
 
 impl std::fmt::Debug for Tool {
@@ -253,7 +257,22 @@ impl Tool {
             any_signed_in: false,
             approval_for_agent: false,
             background: None,
+            elicitation: None,
         }
+    }
+
+    /// When a call leaves out any of `fields` (plain text, number, yes/no or choice fields of the input) and
+    /// the client can show a form, the user is asked for them with the English sentence `message` before
+    /// the tool runs (MCP elicitation, see [`Elicitation`]). A client that cannot ask gets the usual
+    /// validation error. Never for passwords, keys or payment details.
+    pub fn asks_for(mut self, fields: &'static [&'static str], message: &'static str) -> Self {
+        self.elicitation = Some(Elicitation::new(fields, message, &self.input_schema));
+        self
+    }
+
+    /// Xem [`asks_for`](Self::asks_for).
+    pub fn elicitation(&self) -> Option<&Elicitation> {
+        self.elicitation.as_ref()
     }
 
     /// The tool starts work in the background (an export, a move, an import) and returns its first state:
@@ -499,10 +518,14 @@ impl Tool {
         if self.title.is_some_and(|title| title.trim().is_empty()) {
             problems.push(format!("tool `{}`: the title must not be empty", self.name));
         }
+        if let Some(problem) = self.elicitation.as_ref().and_then(Elicitation::problem) {
+            problems.push(format!("tool `{}` {problem}", self.name));
+        }
         let described = serde_json::json!({
             "description": self.description,
             "title": self.title,
             "input": self.input_schema,
+            "ask": self.elicitation.as_ref().map(Elicitation::message),
         });
         problems
             .extend(crate::http::untranslated_text(&described, &format!("tool `{}`", self.name)));

@@ -555,6 +555,12 @@ Return a typed value (a struct deriving `Schema`, `Page<T>`, or `autoxide_kernel
 deletion), never `serde_json::json!`: the tool's `outputSchema` is generated from the type you return, and
 `cargo xtask check` rejects a free-form result (`mcp-tool-contract`).
 
+A tool that starts work in the background (an export, an import) declares how to follow it with
+`.runs_in_background(Background::new("<status tool>", "<state field>", |result| …))` and its `working`,
+`completed` and `cancelled` states (`cancel_with("<cancel tool>")` when it can stop): MCP clients that take
+tasks then poll it with `tasks/get`. A tool may ask the user for plain input fields a call leaves out with
+`.asks_for(&["title"], "What should the note be called?")` — never for a password, key or payment detail.
+
 Give the module a one-sentence English `description()`: `/llms.txt` and the module catalog show it.
 
 **Resources and prompts.** `Module::mcp_resources` returns read-only documents for agents

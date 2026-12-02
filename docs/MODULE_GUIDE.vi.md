@@ -541,6 +541,12 @@ Trả một giá trị có kiểu (struct derive `Schema`, `Page<T>`, hay `autox
 `serde_json::json!`: `outputSchema` của tool sinh từ kiểu trả về, và `cargo xtask check` chặn kết quả JSON tự do
 (`mcp-tool-contract`).
 
+Tool bắt đầu việc chạy nền (xuất, nhập dữ liệu) khai cách theo dõi bằng
+`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` cùng các trạng thái
+`working`, `completed`, `cancelled` (`cancel_with("<tool huỷ>")` khi dừng được): client MCP nhận task rồi hỏi bằng
+`tasks/get`. Tool có thể hỏi người dùng các trường phẳng mà lần gọi bỏ trống bằng
+`.asks_for(&["title"], "What should the note be called?")` — không bao giờ hỏi mật khẩu, key hay thông tin thanh toán.
+
 Cho module một câu mô tả tiếng Anh `description()`: `/llms.txt` và sổ module hiện câu đó.
 
 **Resource và prompt.** `Module::mcp_resources` trả tài liệu chỉ đọc cho agent (`McpResource`):

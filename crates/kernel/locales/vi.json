@@ -196,6 +196,7 @@
   "idempotency_result_unknown": "Request đầu tiên với `Idempotency-Key` này không xong kịp giờ, nên máy chủ không biết nó đã có hiệu lực hay chưa. Hãy tra kết quả trước khi làm lại, rồi dùng key mới.",
   "identity_callback_invalid": "Chữ ký callback của nhà cung cấp không hợp lệ.",
   "identity_verification_disabled": "Chưa cấu hình nhà cung cấp xác thực danh tính.",
+  "input_declined": "Người dùng không cung cấp thông tin `{tool}` hỏi, nên tool không chạy.",
   "internal_error": "Đã có lỗi nội bộ. Hãy thử lại sau; nếu vẫn lỗi, hãy báo kèm request id.",
   "invalid_body": "Thân request không hợp lệ (thiếu trường, sai kiểu hoặc trường lạ): {detail}",
   "invalid_character": "Request có ký tự NUL (`\\u0000` trong JSON, `%00` trong URL), mà không trường chữ nào nhận. Hãy bỏ nó rồi gửi lại.",

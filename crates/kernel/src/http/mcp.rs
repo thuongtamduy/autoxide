@@ -19,6 +19,7 @@
 //!   no filter parameter for `tools/list`; one endpoint per module works with any client, and an agent
 //!   working with only one module need not load the descriptions of nearly two hundred tools.
 
+mod elicit;
 mod paging;
 mod protocol;
 mod tasks;
@@ -431,11 +432,22 @@ impl McpServer {
         if tool.is_secret() {
             caller.secret.store(true, Ordering::Relaxed);
         }
-        let arguments = match params.get("arguments") {
+        let mut arguments = match params.get("arguments") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::Object(arguments)) => Value::Object(arguments.clone()),
             Some(_) => return Err(RpcError::invalid_params("`arguments` must be an object")),
         };
+        match self.ask_for_missing(tool, &mut arguments, &params, caller)? {
+            elicit::Next::Run => {}
+            elicit::Next::Ask(result) => return Ok(result),
+            elicit::Next::Declined(error) => {
+                return Ok(protocol::tool_error(&self.failure_body(
+                    tool.name(),
+                    &error,
+                    caller.language,
+                )));
+            }
+        }
         let outcome = self.invoke(tool, arguments, caller).await;
         let mut result = match outcome {
             Ok(value) => match self.started_task(tool, &value, caller) {

@@ -1,0 +1,101 @@
+//! Asking the user for missing input before a tool runs (MCP elicitation in form mode, through multi round-trip
+//! requests, spec 2026-07-28): see [`Elicitation`](crate::mcp::Elicitation).
+//!
+//! The server keeps nothing between the two calls and sends no `requestState`: the retry carries the
+//! original arguments again plus the answer in `inputResponses`, and the answer only fills the asked fields,
+//! which the tool validates like any argument. It grants nothing the caller could not send as arguments.
+
+use serde_json::{Map, Value, json};
+
+use super::McpServer;
+use super::protocol::RpcError;
+use super::transport::Caller;
+use crate::error::Error;
+use crate::mcp::Tool;
+
+/// The key of the one input request (`inputRequests` / `inputResponses`).
+const KEY: &str = "missing_input";
+
+/// What to do with a call before running the tool.
+pub(super) enum Next {
+    /// Run the tool with the arguments (perhaps completed from the user's answer).
+    Run,
+    /// Answer with this `InputRequiredResult`.
+    Ask(Map<String, Value>),
+    /// The user declined or dismissed the form: the tool does not run.
+    Declined(Error),
+}
+
+impl McpServer {
+    /// Puts the user's answer (`inputResponses`) into `arguments`; when asked fields are still missing and the
+    /// client can show a form, the `InputRequiredResult` asking for them.
+    pub(super) fn ask_for_missing(
+        &self,
+        tool: &Tool,
+        arguments: &mut Value,
+        params: &Map<String, Value>,
+        caller: &Caller,
+    ) -> Result<Next, RpcError> {
+        let Some(elicitation) = tool.elicitation() else { return Ok(Next::Run) };
+        if !caller.elicitation {
+            return Ok(Next::Run);
+        }
+        if let Some(response) =
+            params.get("inputResponses").and_then(|responses| responses.get(KEY))
+        {
+            let malformed = || {
+                RpcError::invalid_params(
+                    "`inputResponses.missing_input` is not an elicitation result",
+                )
+            };
+            match response.get("action").and_then(Value::as_str).ok_or_else(malformed)? {
+                "accept" => {
+                    let content = response.get("content").and_then(Value::as_object);
+                    if !arguments.is_object() {
+                        *arguments = Value::Object(Map::new());
+                    }
+                    // Chỉ lấy các trường đã hỏi; trường lạ bị bỏ qua (đặc tả).
+                    if let (Some(content), Some(target)) = (content, arguments.as_object_mut()) {
+                        for field in elicitation.fields() {
+                            if let Some(value) =
+                                content.get(*field).filter(|value| !value.is_null())
+                            {
+                                target.insert((*field).to_owned(), value.clone());
+                            }
+                        }
+                    }
+                }
+                "decline" | "cancel" => {
+                    return Ok(Next::Declined(
+                        Error::bad_request(
+                            "input_declined",
+                            "The user did not give the input `{tool}` asked for, so it did not run.",
+                        )
+                        .with_param("tool", tool.name().to_owned()),
+                    ));
+                }
+                _ => return Err(malformed()),
+            }
+        }
+        let missing = elicitation.missing(arguments);
+        if missing.is_empty() {
+            return Ok(Next::Run);
+        }
+        // Chỉ hỏi những trường còn thiếu.
+        let mut schema = elicitation.schema().clone();
+        if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            properties.retain(|name, _| missing.contains(&name.as_str()));
+        }
+        schema["required"] = json!(missing);
+        let mut result = Map::new();
+        result.insert("resultType".to_owned(), Value::from("input_required"));
+        result.insert(
+            "inputRequests".to_owned(),
+            json!({KEY: {
+                "method": "elicitation/create",
+                "params": {"mode": "form", "message": elicitation.message(), "requestedSchema": schema},
+            }}),
+        );
+        Ok(Next::Ask(result))
+    }
+}
