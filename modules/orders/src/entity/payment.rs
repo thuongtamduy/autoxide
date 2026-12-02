@@ -1,15 +1,15 @@
 //! Bảng `orders_payments`: một khoản thanh toán của đơn.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_payments")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_payments", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub order_id: Uuid,
     pub purpose: String,
     pub method: String,
@@ -27,12 +27,4 @@ pub struct Model {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub installment: Option<String>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

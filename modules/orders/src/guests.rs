@@ -15,31 +15,31 @@ use autoxide_kernel::time::Timestamp;
 use std::net::IpAddr;
 
 use autoxide_address::api::AddressInput;
+use autoxide_kernel::db::{Bounds, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::reference::{Submitted, fingerprint};
-use autoxide_kernel::rows::{self, Bounds};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantSetting};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantSetting};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, tenant_sms_text,
 };
 use autoxide_shipping::api::{QuoteItem, QuoteRequest};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, Set,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::carts::ShipTo;
 use crate::checkout::Contact;
-use crate::entity::{fulfillment, guest_request, line, lookup_code, lookup_token, order};
+use crate::entity::fulfillment::Model as Fulfillment;
+use crate::entity::guest_request::Model as GuestRequest;
+use crate::entity::line::Model as Line;
+use crate::entity::lookup_code::Model as LookupCode;
+use crate::entity::lookup_token::Model as LookupToken;
+use crate::entity::order::{self, Model as Order};
 use crate::errors;
 use crate::events::{Change, DeliveryAddressChanged, OrdersClaimed};
 use crate::lifecycle;
@@ -243,10 +243,12 @@ impl OrdersService {
         number: &str,
         phone: &PhoneNumber,
     ) -> Result<order::Model, Error> {
-        let row = order::Entity::find()
-            .filter(order::Column::Number.eq(number.trim()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::NUMBER.eq(number.trim().to_owned()))
+            .one()
             .await?
             .ok_or_else(errors::lookup_failed)?;
         let contact: Contact =
@@ -308,17 +310,16 @@ impl OrdersService {
         let sender = self.sms.clone().ok_or_else(errors::sms_unavailable)?;
         let at = now();
         let resend = self.config.lookup_resend_seconds;
-        let mut last = lookup_code::Entity::find()
-            .filter(lookup_code::Column::OrderId.eq(row.id))
-            .filter(lookup_code::Column::Purpose.eq(purpose))
-            .scoped(tenant);
+        let db = tenant.db();
+        let read = db.read();
+        let mut last = read
+            .find::<LookupCode>()
+            .filter(LookupCode::ORDER_ID.eq(row.id))
+            .filter(LookupCode::PURPOSE.eq(purpose.to_owned()));
         if let Some(token_id) = token_id {
-            last = last.filter(lookup_code::Column::TokenId.eq(token_id));
+            last = last.filter(LookupCode::TOKEN_ID.eq(Some(token_id)));
         }
-        let last = last
-            .order_by_desc(lookup_code::Column::CreatedAt)
-            .one(tenant.database().read())
-            .await?;
+        let last = last.order_desc(LookupCode::CREATED_AT).one().await?;
         if let Some(last) = last {
             let wait = resend - (at - last.created_at).as_secs();
             if wait > 0 {
@@ -329,20 +330,23 @@ impl OrdersService {
         let id = Uuid::now_v7();
         let pepper = self.pepper(tenant).await?;
         let expires_at = at + Duration::from_mins(CODE_TTL_MINUTES);
-        lookup_code::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(row.id),
-            purpose: Set(purpose.to_owned()),
-            token_id: Set(token_id),
-            code_hash: Set(code_hash(&pepper, id, &code)),
-            attempts: Set(0),
-            expires_at: Set(expires_at),
-            consumed_at: Set(None),
-            created_at: Set(at),
-        }
-        .insert(tenant.database().write())
-        .await?;
+        let transaction = db.begin_write().await?;
+        transaction
+            .insert(LookupCode {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: row.id,
+                purpose: purpose.to_owned(),
+                token_id,
+                code_hash: code_hash(&pepper, id, &code),
+                attempts: 0,
+                expires_at,
+                consumed_at: None,
+                created_at: at,
+            })
+            .exec()
+            .await?;
+        transaction.commit().await?;
         let (setting, template) = if purpose == PURPOSE_ADDRESS {
             (&ADDRESS_SMS_TEMPLATE, ADDRESS_SMS)
         } else {
@@ -388,13 +392,16 @@ impl OrdersService {
         id: Uuid,
         purpose: &str,
         code: &str,
-    ) -> Result<lookup_code::Model, Error> {
+    ) -> Result<LookupCode, Error> {
         let pepper = self.pepper(tenant).await?;
-        let write = tenant.database().write();
-        let row = lookup_code::Entity::find_by_id(id)
-            .filter(lookup_code::Column::Purpose.eq(purpose))
-            .scoped(tenant)
-            .one(write)
+        // Một transaction ghi ngắn (trước đây ba câu tự commit). Lượt thử đã giành phải được COMMIT cả khi mã
+        // sai: mọi nhánh trả lỗi sau bước cộng đều commit trước.
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<LookupCode>()
+            .filter(LookupCode::ID.eq(id))
+            .filter(LookupCode::PURPOSE.eq(purpose.to_owned()))
+            .one()
             .await?
             .ok_or_else(errors::lookup_code_invalid)?;
         let at = now();
@@ -403,30 +410,28 @@ impl OrdersService {
         }
         // Giành một lượt thử TRƯỚC khi so mã, bằng một câu cộng có trần: N lần đoán cùng
         // lúc thì chỉ 5 lần đầu được so. Đọc số lượt rồi mới so (như trước) thì cả N cùng thấy dưới
-        // giới hạn — trên cả SQLite lẫn Postgres, vì không có transaction nào giữ dòng.
-        let counted = rows::adjust::<lookup_code::Entity, _>(
-            write,
-            lookup_code::Column::Attempts,
-            Condition::all()
-                .add(lookup_code::Column::Id.eq(id))
-                .add(lookup_code::Column::TenantId.eq(tenant.id().as_uuid()))
-                .add(lookup_code::Column::ConsumedAt.is_null()),
-            1,
-            Bounds::new(0, i64::from(MAX_ATTEMPTS)),
-        )
-        .await?;
+        // giới hạn — trên cả SQLite lẫn Postgres.
+        let counted = transaction
+            .update::<LookupCode>()
+            .adjust(LookupCode::ATTEMPTS, 1, Bounds::new(0, i64::from(MAX_ATTEMPTS)))
+            .filter(LookupCode::ID.eq(id))
+            .filter(LookupCode::CONSUMED_AT.is_null())
+            .exec()
+            .await?;
         if counted == 0 || !same(&row.code_hash, &code_hash(&pepper, id, code.trim())) {
+            transaction.commit().await?;
             return Err(errors::lookup_code_invalid());
         }
         // Dùng một lần: hai request cùng mã thì chỉ một bên được.
-        let used = lookup_code::Entity::update_many()
-            .col_expr(lookup_code::Column::ConsumedAt, Expr::value(at))
-            .filter(lookup_code::Column::Id.eq(id))
-            .filter(lookup_code::Column::ConsumedAt.is_null())
-            .scoped(tenant)
-            .exec(write)
+        let used = transaction
+            .update::<LookupCode>()
+            .set(LookupCode::CONSUMED_AT, Some(at))
+            .filter(LookupCode::ID.eq(id))
+            .filter(LookupCode::CONSUMED_AT.is_null())
+            .exec()
             .await?;
-        if used.rows_affected == 0 {
+        transaction.commit().await?;
+        if used == 0 {
             return Err(errors::lookup_code_invalid());
         }
         Ok(row)
@@ -449,18 +454,21 @@ impl OrdersService {
         let token = random_token(32)?;
         let at = now();
         let expires_at = at + Duration::from_mins(self.config.lookup_token_minutes);
-        lookup_token::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(row.id),
-            phone_hash: Set(phone_hash),
-            token_hash: Set(sha256(&token)),
-            expires_at: Set(expires_at),
-            otp_confirmed_at: Set(at),
-            created_at: Set(at),
-        }
-        .insert(tenant.database().write())
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(LookupToken {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: row.id,
+                phone_hash,
+                token_hash: sha256(&token),
+                expires_at,
+                otp_confirmed_at: at,
+                created_at: at,
+            })
+            .exec()
+            .await?;
+        transaction.commit().await?;
         Ok(AccessIssued { token, order_id: row.id, expires_at })
     }
 
@@ -472,11 +480,13 @@ impl OrdersService {
     ) -> Result<GuestAccess, Error> {
         let token = token.map(str::trim).filter(|token| !token.is_empty());
         let Some(token) = token else { return Err(errors::lookup_token_invalid()) };
-        let row = lookup_token::Entity::find()
-            .filter(lookup_token::Column::TokenHash.eq(sha256(token)))
-            .filter(lookup_token::Column::ExpiresAt.gt(now()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<LookupToken>()
+            .filter(LookupToken::TOKEN_HASH.eq(sha256(token)))
+            .filter(LookupToken::EXPIRES_AT.gt(now()))
+            .one()
             .await?
             .ok_or_else(errors::lookup_token_invalid)?;
         Ok(GuestAccess { token_id: row.id, order_id: row.order_id, phone_hash: row.phone_hash })
@@ -505,13 +515,16 @@ impl OrdersService {
         reference: &str,
         fingerprint: &str,
     ) -> Result<bool, Error> {
-        let found = guest_request::Entity::find()
-            .filter(guest_request::Column::OrderId.eq(order_id))
-            .filter(guest_request::Column::Action.eq(action))
-            .filter(guest_request::Column::Reference.eq(reference))
-            .scoped(tenant)
-            .one(tenant.database().write())
+        // Đọc trên kết nối ghi (thấy ngay lần gọi song song vừa commit): transaction ngắn chỉ đọc rồi bỏ.
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction
+            .find::<GuestRequest>()
+            .filter(GuestRequest::ORDER_ID.eq(order_id))
+            .filter(GuestRequest::ACTION.eq(action.to_owned()))
+            .filter(GuestRequest::REFERENCE.eq(reference.to_owned()))
+            .one()
             .await?;
+        transaction.rollback().await?;
         match found {
             Some(found) if found.fingerprint == fingerprint => Ok(true),
             Some(_) => Err(errors::guest_key_reused(reference)),
@@ -521,26 +534,53 @@ impl OrdersService {
 
     /// Ghi thao tác đã làm (bỏ qua nếu một request song song đã ghi).
     pub(crate) async fn remember_guest_request(
-        connection: &impl ConnectionTrait,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         order_id: Uuid,
         action: &str,
         reference: &str,
         fingerprint: &str,
     ) -> Result<(), Error> {
-        let row = guest_request::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(order_id),
-            action: Set(action.to_owned()),
-            reference: Set(reference.to_owned()),
-            fingerprint: Set(fingerprint.to_owned()),
-            created_at: Set(now()),
-        };
-        guest_request::Entity::insert(row)
-            .on_conflict_do_nothing()
-            .exec_without_returning(connection)
+        transaction
+            .insert(GuestRequest {
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id,
+                action: action.to_owned(),
+                reference: reference.to_owned(),
+                fingerprint: fingerprint.to_owned(),
+                created_at: now(),
+            })
+            .on_conflict_do_nothing([
+                GuestRequest::TENANT_ID.key(),
+                GuestRequest::ORDER_ID.key(),
+                GuestRequest::ACTION.key(),
+                GuestRequest::REFERENCE.key(),
+            ])
+            .exec()
             .await?;
         Ok(())
+    }
+
+    /// [`remember_guest_request`](Self::remember_guest_request) trong một transaction ghi ngắn của riêng nó
+    /// (sau một thao tác đã commit; trước đây một câu tự commit).
+    pub(crate) async fn remember_guest_request_now(
+        tenant: &TenantContext,
+        order_id: Uuid,
+        action: &str,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        Self::remember_guest_request(
+            &transaction,
+            tenant,
+            order_id,
+            action,
+            reference,
+            fingerprint,
+        )
+        .await?;
+        transaction.commit().await
     }
 
     /// `POST /public/orders/{id}/cancel`: cùng chính sách `buyer_cancel_until` với người mua có
@@ -559,15 +599,7 @@ impl OrdersService {
             return Ok(Submitted::Replayed(row));
         }
         let row = self.cancel_as_buyer(tenant, row, Actor::public(), reason).await?;
-        Self::remember_guest_request(
-            tenant.database().write(),
-            tenant,
-            id,
-            "cancel",
-            reference,
-            &print,
-        )
-        .await?;
+        Self::remember_guest_request_now(tenant, id, "cancel", reference, &print).await?;
         Ok(Submitted::Created(row))
     }
 
@@ -600,10 +632,12 @@ impl OrdersService {
         if !early || row.ship_to.is_none() || row.pickup_org_id.is_some() {
             return Err(errors::address_locked());
         }
-        let requested = fulfillment::Entity::find()
-            .filter(fulfillment::Column::OrderId.eq(row.id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let requested = tenant
+            .db()
+            .read()
+            .find::<Fulfillment>()
+            .filter(Fulfillment::ORDER_ID.eq(row.id))
+            .one()
             .await?;
         if requested.is_some() {
             return Err(errors::address_locked());
@@ -671,52 +705,52 @@ impl OrdersService {
             address,
         };
         let ship_to = serde_json::to_string(&ship_to).map_err(Error::internal)?;
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let reference = reference.to_owned();
-        database
-            .write_with_retry(move || {
-                let (ship_to, reference, print) =
-                    (ship_to.clone(), reference.clone(), print.clone());
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let current = lifecycle::lock(&transaction, tenant, id).await?;
-                    let status =
-                        OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
-                    if !matches!(
-                        status,
-                        OrderStatus::PendingPayment
-                            | OrderStatus::Confirmed
-                            | OrderStatus::Preparing
-                    ) {
-                        return Err(errors::address_locked());
-                    }
-                    let mut edit: order::ActiveModel = current.clone().into();
-                    edit.ship_to = Set(Some(ship_to));
-                    edit.version = Set(current.version + 1);
-                    edit.updated_at = Set(now());
-                    let saved = edit.update(&transaction).await?;
-                    Self::remember_guest_request(
-                        &transaction,
-                        tenant,
-                        id,
-                        "address",
-                        &reference,
-                        &print,
-                    )
-                    .await?;
-                    let event = DeliveryAddressChanged(Change::after(json!({
-                        "order_id": id, "tenant_id": saved.tenant_id, "org_id": saved.org_id,
-                        "channel": saved.channel, "number": saved.number, "by": "buyer",
-                    })));
-                    outbox
-                        .record(&transaction, tenant, Actor::public(), subject(id), &event)
-                        .await?;
-                    transaction.commit().await?;
-                    Ok(saved)
+        db.write_with_retry(move || {
+            let (ship_to, reference, print) = (ship_to.clone(), reference.clone(), print.clone());
+            async move {
+                let transaction = db.begin_write().await?;
+                let current = lifecycle::lock(&transaction, id).await?;
+                let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
+                if !matches!(
+                    status,
+                    OrderStatus::PendingPayment | OrderStatus::Confirmed | OrderStatus::Preparing
+                ) {
+                    return Err(errors::address_locked());
                 }
-            })
-            .await
-            .map(Submitted::Created)
+                // Dòng đơn đã khoá (`lock`): chỉ ghi các cột này, như ActiveModel cũ.
+                let saved = transaction
+                    .update::<Order>()
+                    .set(Order::SHIP_TO, Some(ship_to))
+                    .set(Order::VERSION, current.version + 1)
+                    .set(Order::UPDATED_AT, now())
+                    .filter(Order::ID.eq(current.id))
+                    .returning()
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(errors::order_not_found)?;
+                Self::remember_guest_request(
+                    &transaction,
+                    tenant,
+                    id,
+                    "address",
+                    &reference,
+                    &print,
+                )
+                .await?;
+                let event = DeliveryAddressChanged(Change::after(json!({
+                    "order_id": id, "tenant_id": saved.tenant_id.as_uuid(), "org_id": saved.org_id,
+                    "channel": saved.channel, "number": saved.number, "by": "buyer",
+                })));
+                outbox.record(&transaction, tenant, Actor::public(), subject(id), &event).await?;
+                transaction.commit().await?;
+                Ok(saved)
+            }
+        })
+        .await
+        .map(Submitted::Created)
     }
 
     /// Mã đổi địa chỉ phải do chính token này xin (người khác cầm mã cũng không dùng được).
@@ -725,15 +759,17 @@ impl OrdersService {
         tenant: &TenantContext,
         access: &GuestAccess,
         code: &str,
-    ) -> Result<lookup_code::Model, Error> {
-        let latest = lookup_code::Entity::find()
-            .filter(lookup_code::Column::OrderId.eq(access.order_id))
-            .filter(lookup_code::Column::Purpose.eq(PURPOSE_ADDRESS))
-            .filter(lookup_code::Column::TokenId.eq(access.token_id))
-            .filter(lookup_code::Column::ConsumedAt.is_null())
-            .scoped(tenant)
-            .order_by_desc(lookup_code::Column::CreatedAt)
-            .one(tenant.database().read())
+    ) -> Result<LookupCode, Error> {
+        let latest = tenant
+            .db()
+            .read()
+            .find::<LookupCode>()
+            .filter(LookupCode::ORDER_ID.eq(access.order_id))
+            .filter(LookupCode::PURPOSE.eq(PURPOSE_ADDRESS.to_owned()))
+            .filter(LookupCode::TOKEN_ID.eq(Some(access.token_id)))
+            .filter(LookupCode::CONSUMED_AT.is_null())
+            .order_desc(LookupCode::CREATED_AT)
+            .one()
             .await?
             .ok_or_else(errors::lookup_code_invalid)?;
         self.consume_code(tenant, latest.id, PURPOSE_ADDRESS, code).await
@@ -755,11 +791,13 @@ impl OrdersService {
         else {
             return Ok(());
         };
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(row.id))
-            .filter(line::Column::ParentLineId.is_null())
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let lines = tenant
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(Line::ORDER_ID.eq(row.id))
+            .filter(Line::PARENT_LINE_ID.is_null())
+            .all()
             .await?;
         let ids: Vec<Uuid> = lines.iter().map(|line| line.variant_id).collect();
         let variants = self.sources.catalog.variants(tenant, &ids, None).await?;
@@ -880,12 +918,13 @@ impl OrdersService {
             }
             other => other?,
         };
-        let read = tenant.database().read();
-        let candidates: Vec<order::Model> = order::Entity::find()
-            .filter(order::Column::BuyerKey.eq(access.phone_hash.as_str()))
-            .filter(order::Column::BuyerUserId.is_null())
-            .scoped(tenant)
-            .all(read)
+        let db = tenant.db();
+        let candidates: Vec<Order> = db
+            .read()
+            .find::<Order>()
+            .filter(Order::BUYER_KEY.eq(Some(access.phone_hash.clone())))
+            .filter(Order::BUYER_USER_ID.is_null())
+            .all()
             .await?;
         // Đơn của token luôn được gắn (kể cả đơn cũ chưa có khoá liên hệ).
         let mut ids: Vec<Uuid> = candidates.iter().map(|row| row.id).collect();
@@ -896,35 +935,32 @@ impl OrdersService {
         if ids.is_empty() {
             return Ok(ids);
         }
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        database
-            .write_with_retry(move || {
-                let ids = ids.clone();
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let at = now();
-                    let claimed = order::Entity::update_many()
-                        .col_expr(order::Column::BuyerUserId, Expr::value(buyer))
-                        .col_expr(order::Column::Version, Expr::col(order::Column::Version).add(1))
-                        .col_expr(order::Column::UpdatedAt, Expr::value(at))
-                        .filter(order::Column::Id.is_in(ids.clone()))
-                        .filter(order::Column::BuyerUserId.is_null())
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    if claimed.rows_affected > 0 {
-                        let event = OrdersClaimed(Change::after(json!({
-                            "tenant_id": tenant.id(), "buyer_user_id": buyer, "order_ids": ids,
-                        })));
-                        outbox
-                            .record(&transaction, tenant, Actor::user(buyer), None, &event)
-                            .await?;
-                    }
-                    transaction.commit().await?;
-                    Ok(ids)
+        let outbox = &self.outbox;
+        db.write_with_retry(move || {
+            let ids = ids.clone();
+            async move {
+                let transaction = db.begin_write().await?;
+                let at = now();
+                let claimed = transaction
+                    .update::<Order>()
+                    .set(Order::BUYER_USER_ID, Some(buyer))
+                    .set_expr(Order::VERSION, Order::VERSION.expr() + Expr::value(1))
+                    .set(Order::UPDATED_AT, at)
+                    .filter(Order::ID.is_in(ids.clone()))
+                    .filter(Order::BUYER_USER_ID.is_null())
+                    .exec()
+                    .await?;
+                if claimed > 0 {
+                    let event = OrdersClaimed(Change::after(json!({
+                        "tenant_id": tenant.id(), "buyer_user_id": buyer, "order_ids": ids,
+                    })));
+                    outbox.record(&transaction, tenant, Actor::user(buyer), None, &event).await?;
                 }
-            })
-            .await
+                transaction.commit().await?;
+                Ok(ids)
+            }
+        })
+        .await
     }
 }
 

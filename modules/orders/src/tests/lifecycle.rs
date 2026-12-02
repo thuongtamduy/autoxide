@@ -3,14 +3,12 @@
 //! hết hạn đổi trả (trừ khi bị hoãn), huỷ đơn cửa hàng không nhận kịp.
 
 use super::CatalogExt as _;
-use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::Side;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -19,7 +17,7 @@ use super::{
     Call, CodCollected, PaymentSucceeded, ShipmentDelivered, Shop, drain, emit, emit_from,
     keyed_shipment_event, run_job, shop,
 };
-use crate::entity::order;
+use crate::entity::order::Model as Order;
 
 /// Đơn COD của `buyer1` ở cửa hàng A (2 món × 100.000 + phí giao 30.000); trả ID.
 pub(super) async fn cod_order(shop: &Shop) -> Uuid {
@@ -68,14 +66,14 @@ pub(super) async fn status_of(shop: &Shop, id: Uuid) -> String {
 }
 
 pub(super) async fn count_events(shop: &Shop, name: &str) -> i64 {
-    let read = shop.database().read();
-    let sql = format!("SELECT COUNT(*) FROM orders_events WHERE name = '{name}'");
-    let row = read
-        .query_one_raw(Statement::from_string(read.get_database_backend(), sql))
+    let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(shop.database())
+        .read()
+        .sql("SELECT COUNT(*) FROM orders_events WHERE name = :name")
+        .bind("name", name.to_owned())
+        .all()
         .await
-        .unwrap()
         .unwrap();
-    row.try_get_by_index::<i64>(0).unwrap()
+    rows[0].0
 }
 
 #[tokio::test]
@@ -194,17 +192,14 @@ async fn shipment_request_and_carrier_events_drive_the_order_and_post_balanced_r
         assert_eq!(status_of(&shop, id).await, "preparing");
         assert_eq!(count_events(&shop, "orders.fulfillment_requested").await, 1);
         // `after.shipment` đọc được thành `ShipmentRequest` của `shipping`.
-        let read = shop.database().read();
-        let row = read
-            .query_one_raw(Statement::from_string(
-                read.get_database_backend(),
-                "SELECT payload FROM orders_events WHERE name = 'orders.fulfillment_requested'",
-            ))
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT payload FROM orders_events WHERE name = :name")
+            .bind("name", "orders.fulfillment_requested".to_owned())
+            .all()
             .await
-            .unwrap()
             .unwrap();
-        let payload: Value =
-            serde_json::from_str(&row.try_get_by_index::<String>(0).unwrap()).unwrap();
+        let payload: Value = serde_json::from_str(&rows[0].0).unwrap();
         let shipment: autoxide_shipping::api::ShipmentRequest =
             serde_json::from_value(payload["after"]["shipment"].clone()).unwrap();
         assert_eq!(shipment.order_id, id);
@@ -245,16 +240,15 @@ async fn shipment_request_and_carrier_events_drive_the_order_and_post_balanced_r
         let tenant = shop.default_tenant();
         holds.hold_completion(&tenant, id, "dispute:1").await.unwrap();
         holds.hold_completion(&tenant, id, "dispute:1").await.unwrap();
-        order::Entity::update_many()
-            .col_expr(
-                order::Column::DeliveredAt,
-                Expr::value(Timestamp::now() - Span::from_hours(24 * 8)),
-            )
-            .filter(order::Column::Id.eq(id))
-            .scoped(&tenant)
-            .exec(shop.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::DELIVERED_AT, Some(Timestamp::now() - Span::from_hours(24 * 8)))
+            .filter(Order::ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         run_job(&shop, crate::jobs::COMPLETE_DELIVERED).await;
         assert_eq!(status_of(&shop, id).await, "delivered");
         holds.release_completion(&tenant, id, "dispute:1").await.unwrap();
@@ -272,15 +266,15 @@ async fn unaccepted_order_is_cancelled_after_acceptance_hours() {
         let shop = shop(test).await;
         let id = cod_order(&shop).await;
         // Mặc định 0 giờ: không có bước nhận đơn, job không đụng tới.
-        order::Entity::update_many()
-            .col_expr(
-                order::Column::ConfirmedAt,
-                Expr::value(Timestamp::now() - Span::from_hours(5)),
-            )
-            .filter(order::Column::Id.eq(id))
-            .exec(shop.database().write())
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::CONFIRMED_AT, Some(Timestamp::now() - Span::from_hours(5)))
+            .filter(Order::ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         run_job(&shop, crate::jobs::EXPIRE_UNACCEPTED).await;
         assert_eq!(status_of(&shop, id).await, "confirmed");
         shop.orgs.set(shop.tree.a, "orders.acceptance_hours", json!(4));

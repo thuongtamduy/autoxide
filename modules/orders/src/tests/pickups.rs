@@ -2,20 +2,17 @@
 //! trước hạn một lần, hết hạn thì huỷ (mặc định) hay chờ tiếp theo chính sách.
 
 use super::CatalogExt as _;
-use autoxide_kernel::tenancy::ScopeExt;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::checkout::checkout;
 use super::lifecycle::{count_events, status_of};
 use super::{Call, Shop, run_job, shop};
-use crate::entity::pickup;
+use crate::entity::pickup::Model as Pickup;
 
 /// Đơn COD nhận tại cửa hàng A của `buyer1`, có người nhận hộ; trả ID.
 async fn store_order(shop: &Shop) -> Uuid {
@@ -44,13 +41,15 @@ async fn boss(shop: &Shop, uri: &str, body: Option<Value>) -> (StatusCode, Value
 }
 
 async fn age(shop: &Shop, id: Uuid, until: Timestamp) {
-    pickup::Entity::update_many()
-        .col_expr(pickup::Column::HoldUntil, Expr::value(until))
-        .filter(pickup::Column::OrderId.eq(id))
-        .scoped(&shop.default_tenant())
-        .exec(shop.database().write())
+    let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+    transaction
+        .update::<Pickup>()
+        .set(Pickup::HOLD_UNTIL, until)
+        .filter(Pickup::ORDER_ID.eq(id))
+        .exec()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]

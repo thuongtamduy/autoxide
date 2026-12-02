@@ -21,19 +21,15 @@
 
 use autoxide_inventory::api::ReleaseReason;
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::{Submitted, fingerprint};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
-};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,7 +37,10 @@ use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::checkout::{Holds, insert_lines, quoted_rows};
-use crate::entity::{order, payment, pos_sale, pos_shift};
+use crate::entity::order::Model as Order;
+use crate::entity::payment::Model as Payment;
+use crate::entity::pos_sale::Model as PosSale;
+use crate::entity::pos_shift::Model as PosShift;
 use crate::errors;
 use crate::events::{Change, PosShiftClosed};
 use crate::lifecycle::{self, Cause, Transition};
@@ -129,10 +128,13 @@ pub(crate) struct PosSold {
 }
 
 impl OrdersService {
-    async fn shift(&self, tenant: &TenantContext, id: Uuid) -> Result<pos_shift::Model, Error> {
-        pos_shift::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+    async fn shift(&self, tenant: &TenantContext, id: Uuid) -> Result<PosShift, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<PosShift>()
+            .filter(PosShift::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::shift_not_found)
     }
@@ -145,10 +147,10 @@ impl OrdersService {
         org: OrgId,
         register_code: &str,
         opening_cash: Money,
-    ) -> Result<pos_shift::Model, Error> {
+    ) -> Result<PosShift, Error> {
         principal.require(&POS_SHIFT)?;
-        let read = tenant.database().read();
-        principal.require_at(read, &POS_SHIFT, OrgTarget::new(org, None)).await?;
+        let db = tenant.db();
+        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
         let register = register_code.trim();
         let mut problems = Vec::new();
         if !(1..=40).contains(&register.chars().count()) {
@@ -161,59 +163,66 @@ impl OrdersService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let row = pos_shift::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            register_code: Set(register.to_owned()),
-            open_key: Set(Some(format!("{org}:{register}"))),
-            opened_by: Set(principal.user_id()),
-            opened_at: Set(at),
-            currency: Set(opening_cash.currency().code().to_owned()),
-            opening_cash_minor: Set(opening_cash.minor()),
-            closed_by: Set(None),
-            closed_at: Set(None),
-            expected_cash_minor: Set(None),
-            counted_cash_minor: Set(None),
-            variance_minor: Set(None),
-            variance_reason: Set(None),
-            variance_note: Set(None),
-            approved_by: Set(None),
-            approved_at: Set(None),
-            status: Set(OPEN.to_owned()),
-            updated_at: Set(at),
+        let row = PosShift {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            register_code: register.to_owned(),
+            open_key: Some(format!("{org}:{register}")),
+            opened_by: principal.user_id(),
+            opened_at: at,
+            currency: opening_cash.currency().code().to_owned(),
+            opening_cash_minor: opening_cash.minor(),
+            closed_by: None,
+            closed_at: None,
+            expected_cash_minor: None,
+            counted_cash_minor: None,
+            variance_minor: None,
+            variance_reason: None,
+            variance_note: None,
+            approved_by: None,
+            approved_at: None,
+            status: OPEN.to_owned(),
+            updated_at: at,
         };
-        match row.insert(tenant.database().write()).await {
-            Ok(saved) => Ok(saved),
-            // Quầy đang có ca mở (unique trên `open_key`).
+        let inserted = async {
+            let transaction = db.begin_write().await?;
+            transaction.insert(row.clone()).exec().await?;
+            transaction.commit().await
+        }
+        .await;
+        match inserted {
+            Ok(()) => Ok(row),
+            // Quầy đang có ca mở (unique trên `open_key`). Đọc trên kết nối ghi (thấy ngay ca vừa mở).
             Err(error) => {
-                let open = pos_shift::Entity::find()
-                    .filter(pos_shift::Column::OpenKey.eq(format!("{org}:{register}")))
-                    .scoped(tenant)
-                    .one(tenant.database().write())
+                let transaction = db.begin_write().await?;
+                let open = transaction
+                    .find::<PosShift>()
+                    .filter(PosShift::OPEN_KEY.eq(Some(format!("{org}:{register}"))))
+                    .one()
                     .await?;
+                transaction.rollback().await?;
                 match open {
                     Some(_) => Err(errors::shift_already_open(register)),
-                    None => Err(error.into()),
+                    None => Err(error),
                 }
             }
         }
     }
 
     /// Tiền mặt dự kiến trong két của ca: tiền đầu ca + tiền mặt thực vào của các lượt bán.
-    async fn expected_cash<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
-        shift: &pos_shift::Model,
+    // `H: Handle<Access = InTenant>`: đọc được trên handle đọc lẫn transaction ghi của một khách.
+    async fn expected_cash<H: Handle<Access = InTenant>>(
+        handle: &H,
+        shift: &PosShift,
     ) -> Result<i64, Error> {
-        let sales: Vec<i64> = pos_sale::Entity::find()
-            .select_only()
-            .column(pos_sale::Column::CashMinor)
-            .filter(pos_sale::Column::ShiftId.eq(shift.id))
-            .scoped(tenant)
-            .into_tuple()
-            .all(connection)
+        let sales: Vec<(i64,)> = handle
+            .find::<PosSale>()
+            .filter(PosSale::SHIFT_ID.eq(shift.id))
+            .select((PosSale::CASH_MINOR,))
+            .all()
             .await?;
+        let sales = sales.into_iter().map(|(cash,)| cash);
         // Cộng có kiểm tràn (PT-5): tiền đầu ca do client gửi, không có trần.
         let currency = Currency::parse(&shift.currency)?;
         let total = Money::sum(
@@ -235,13 +244,12 @@ impl OrdersService {
         counted: Money,
         reason: Option<String>,
         note: Option<String>,
-    ) -> Result<pos_shift::Model, Error> {
+    ) -> Result<PosShift, Error> {
         principal.require(&POS_SHIFT)?;
         let shift = self.shift(tenant, id).await?;
         let org = OrgId::from_uuid(shift.org_id);
-        principal
-            .require_at(tenant.database().read(), &POS_SHIFT, OrgTarget::new(org, None))
-            .await?;
+        let db = tenant.db();
+        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
         if shift.status != OPEN {
             return Err(errors::shift_not_open());
         }
@@ -299,7 +307,7 @@ impl OrdersService {
             }
             problems
         };
-        let preview = Self::expected_cash(tenant.database().read(), tenant, &shift).await?;
+        let preview = Self::expected_cash(&db.read(), &shift).await?;
         let problems = problems_for(counted - preview);
         if !problems.is_empty() {
             return Err(Error::validation(problems));
@@ -313,18 +321,18 @@ impl OrdersService {
         // Khoá độc quyền dòng ca rồi mới cộng tiền kỳ vọng: lượt bán đang ghi giữ khoá chia
         // sẻ — đóng ca chờ chúng xong và cộng cả chúng; lượt bán đến sau thấy ca đã đóng. Trước
         // đây tiền kỳ vọng tính ngoài transaction: lượt bán chen giữa làm lệch số dư két.
-        let transaction = tenant.database().begin_write().await?;
-        let Some(current) = rows::lock_one(
-            &transaction,
-            pos_shift::Entity::find_by_id(id)
-                .filter(pos_shift::Column::Status.eq(OPEN))
-                .scoped(tenant),
-        )
-        .await?
+        let transaction = db.begin_write().await?;
+        let Some(current) = transaction
+            .find::<PosShift>()
+            .for_update()
+            .filter(PosShift::ID.eq(id))
+            .filter(PosShift::STATUS.eq(OPEN.to_owned()))
+            .one()
+            .await?
         else {
             return Err(errors::shift_not_open());
         };
-        let expected = Self::expected_cash(&transaction, tenant, &current).await?;
+        let expected = Self::expected_cash(&transaction, &current).await?;
         let variance = counted - expected;
         if expected != preview {
             // Có lượt bán chen giữa lúc kiểm và lúc khoá: kiểm lại với số mới.
@@ -335,20 +343,20 @@ impl OrdersService {
         }
         let status = if variance.abs() > threshold { PENDING_APPROVAL } else { CLOSED };
         let at = now();
-        pos_shift::Entity::update_many()
-            .col_expr(pos_shift::Column::Status, Expr::value(status))
-            .col_expr(pos_shift::Column::OpenKey, Expr::value(Option::<String>::None))
-            .col_expr(pos_shift::Column::ClosedBy, Expr::value(principal.user_id()))
-            .col_expr(pos_shift::Column::ClosedAt, Expr::value(at))
-            .col_expr(pos_shift::Column::ExpectedCashMinor, Expr::value(expected))
-            .col_expr(pos_shift::Column::CountedCashMinor, Expr::value(counted))
-            .col_expr(pos_shift::Column::VarianceMinor, Expr::value(variance))
-            .col_expr(pos_shift::Column::VarianceReason, Expr::value(reason.clone()))
-            .col_expr(pos_shift::Column::VarianceNote, Expr::value(note.clone()))
-            .col_expr(pos_shift::Column::UpdatedAt, Expr::value(at))
-            .filter(pos_shift::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<PosShift>()
+            .set(PosShift::STATUS, status.to_owned())
+            .set(PosShift::OPEN_KEY, None)
+            .set(PosShift::CLOSED_BY, Some(principal.user_id()))
+            .set(PosShift::CLOSED_AT, Some(at))
+            .set(PosShift::EXPECTED_CASH_MINOR, Some(expected))
+            .set(PosShift::COUNTED_CASH_MINOR, Some(counted))
+            .set(PosShift::VARIANCE_MINOR, Some(variance))
+            .set(PosShift::VARIANCE_REASON, reason.clone())
+            .set(PosShift::VARIANCE_NOTE, note.clone())
+            .set(PosShift::UPDATED_AT, at)
+            .filter(PosShift::ID.eq(id))
+            .exec()
             .await?;
         transaction.commit().await?;
         if status == CLOSED {
@@ -363,13 +371,12 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<pos_shift::Model, Error> {
+    ) -> Result<PosShift, Error> {
         principal.require(&POS_SHIFT)?;
         let shift = self.shift(tenant, id).await?;
         let org = OrgId::from_uuid(shift.org_id);
-        principal
-            .require_at(tenant.database().read(), &POS_SHIFT, OrgTarget::new(org, None))
-            .await?;
+        let db = tenant.db();
+        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
         if shift.status != PENDING_APPROVAL {
             return Err(errors::shift_not_pending());
         }
@@ -377,17 +384,19 @@ impl OrdersService {
             return Err(errors::shift_approval_self());
         }
         let at = now();
-        let approved = pos_shift::Entity::update_many()
-            .col_expr(pos_shift::Column::Status, Expr::value(CLOSED))
-            .col_expr(pos_shift::Column::ApprovedBy, Expr::value(principal.user_id()))
-            .col_expr(pos_shift::Column::ApprovedAt, Expr::value(at))
-            .col_expr(pos_shift::Column::UpdatedAt, Expr::value(at))
-            .filter(pos_shift::Column::Id.eq(id))
-            .filter(pos_shift::Column::Status.eq(PENDING_APPROVAL))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = db.begin_write().await?;
+        let approved = transaction
+            .update::<PosShift>()
+            .set(PosShift::STATUS, CLOSED.to_owned())
+            .set(PosShift::APPROVED_BY, Some(principal.user_id()))
+            .set(PosShift::APPROVED_AT, Some(at))
+            .set(PosShift::UPDATED_AT, at)
+            .filter(PosShift::ID.eq(id))
+            .filter(PosShift::STATUS.eq(PENDING_APPROVAL.to_owned()))
+            .exec()
             .await?;
-        if approved.rows_affected == 0 {
+        transaction.commit().await?;
+        if approved == 0 {
             return Err(errors::shift_not_pending());
         }
         self.finish_shift(tenant, Actor::user(principal.user_id()), id).await?;
@@ -403,9 +412,9 @@ impl OrdersService {
         id: Uuid,
     ) -> Result<(), Error> {
         let shift = self.shift(tenant, id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let event = PosShiftClosed(Change::after(json!({
-            "shift_id": shift.id, "tenant_id": shift.tenant_id, "org_id": shift.org_id,
+            "shift_id": shift.id, "tenant_id": shift.tenant_id.as_uuid(), "org_id": shift.org_id,
             "register_code": shift.register_code, "currency": shift.currency,
             "expected_cash_minor": shift.expected_cash_minor,
             "counted_cash_minor": shift.counted_cash_minor, "variance_minor": shift.variance_minor,
@@ -456,11 +465,7 @@ impl OrdersService {
     }
 
     /// Đầu vào báo giá của giỏ ở quầy.
-    fn pos_price_input(
-        &self,
-        shift: &pos_shift::Model,
-        cart: &PosCart,
-    ) -> Result<PriceInput, Error> {
+    fn pos_price_input(&self, shift: &PosShift, cart: &PosCart) -> Result<PriceInput, Error> {
         Ok(PriceInput {
             org_id: OrgId::from_uuid(shift.org_id),
             currency: Currency::parse(&shift.currency)?,
@@ -509,11 +514,11 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         shift_id: Uuid,
-    ) -> Result<pos_shift::Model, Error> {
+    ) -> Result<PosShift, Error> {
         principal.require(&POS_SELL)?;
         let shift = self.shift(tenant, shift_id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(shift.org_id), None);
-        principal.require_at(tenant.database().read(), &POS_SELL, target).await?;
+        principal.require_at(&tenant.db().read(), &POS_SELL, target).await?;
         if shift.status != OPEN {
             return Err(errors::shift_not_open());
         }
@@ -684,20 +689,25 @@ impl OrdersService {
         reference: &str,
         print: &str,
     ) -> Result<Option<PosSold>, Error> {
-        let found = pos_sale::Entity::find()
-            .filter(pos_sale::Column::ShiftId.eq(shift_id))
-            .filter(pos_sale::Column::Reference.eq(reference))
-            .scoped(tenant)
-            .one(tenant.database().write())
+        // Đọc trên kết nối ghi (thấy ngay lượt bán song song vừa commit): transaction ngắn chỉ đọc rồi bỏ.
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction
+            .find::<PosSale>()
+            .filter(PosSale::SHIFT_ID.eq(shift_id))
+            .filter(PosSale::REFERENCE.eq(reference.to_owned()))
+            .one()
             .await?;
+        transaction.rollback().await?;
         let Some(found) = found else { return Ok(None) };
         if found.fingerprint != print {
             return Err(errors::checkout_key_reused(reference));
         }
-        let paid = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(found.order_id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let paid = tenant
+            .db()
+            .read()
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(found.order_id))
+            .all()
             .await?;
         let order = self.order(tenant, found.order_id).await?;
         let change: i64 = paid
@@ -720,7 +730,7 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        shift: &pos_shift::Model,
+        shift: &PosShift,
         order_id: Uuid,
         reference: &str,
         print: &str,
@@ -728,7 +738,7 @@ impl OrdersService {
         paid: &[PosPayment],
         cash: i64,
     ) -> Result<bool, Error> {
-        let database = tenant.database();
+        let db = tenant.db();
         let outbox = &self.outbox;
         let actor = Actor::user(principal.user_id());
         let funds_flow = match &self.ledger {
@@ -740,136 +750,140 @@ impl OrdersService {
         // Năm của số đơn theo ngày của người bán (#575 N4): tính trước transaction ghi, cùng thời điểm.
         let sold_at = now();
         let year = self.local_year(tenant, OrgId::from_uuid(shift.org_id), sold_at).await?;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                // Khoá chia sẻ dòng ca, chỉ khi ca còn mở: nhiều lượt bán cùng ca chạy song
-                // song, còn đóng ca (khoá độc quyền) chờ các lượt đang ghi xong rồi mới cộng tiền —
-                // không bán vào ca đã đóng, tiền kỳ vọng không thiếu lượt bán chen giữa (cả hai DB).
-                let open = rows::lock_one_shared(
-                    &transaction,
-                    pos_shift::Entity::find_by_id(shift.id)
-                        .filter(pos_shift::Column::Status.eq(OPEN))
-                        .scoped(tenant),
-                )
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            // Khoá chia sẻ dòng ca, chỉ khi ca còn mở: nhiều lượt bán cùng ca chạy song
+            // song, còn đóng ca (khoá độc quyền) chờ các lượt đang ghi xong rồi mới cộng tiền —
+            // không bán vào ca đã đóng, tiền kỳ vọng không thiếu lượt bán chen giữa (cả hai DB).
+            let open = transaction
+                .find::<PosShift>()
+                .for_share()
+                .filter(PosShift::ID.eq(shift.id))
+                .filter(PosShift::STATUS.eq(OPEN.to_owned()))
+                .one()
                 .await?;
-                if open.is_none() {
-                    return Err(errors::shift_not_open());
-                }
-                let at = sold_at;
-                let inserted = pos_sale::Entity::insert(pos_sale::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    shift_id: Set(shift.id),
-                    reference: Set(reference.to_owned()),
-                    fingerprint: Set(print.to_owned()),
-                    order_id: Set(order_id),
-                    cash_minor: Set(cash),
-                    created_at: Set(at),
+            if open.is_none() {
+                return Err(errors::shift_not_open());
+            }
+            let at = sold_at;
+            let inserted = transaction
+                .insert(PosSale {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    shift_id: shift.id,
+                    reference: reference.to_owned(),
+                    fingerprint: print.to_owned(),
+                    order_id,
+                    cash_minor: cash,
+                    created_at: at,
                 })
-                .on_conflict_do_nothing()
-                .exec_without_returning(&transaction)
+                .on_conflict_do_nothing([
+                    PosSale::TENANT_ID.key(),
+                    PosSale::SHIFT_ID.key(),
+                    PosSale::REFERENCE.key(),
+                ])
+                .exec()
                 .await?;
-                if !matches!(inserted, sea_orm::TryInsertResult::Inserted(rows) if rows > 0) {
-                    return Ok(false);
-                }
-                let sequence = autoxide_kernel::numbering::next(
-                    &transaction,
-                    tenant.id(),
-                    &format!("orders.order:{year}"),
-                )
-                .await?;
-                insert_lines(&transaction, quoted_rows(tenant, order_id, quote)?).await?;
-                let method =
-                    if paid.len() == 1 { paid[0].method.clone() } else { "split".to_owned() };
-                let row = order::ActiveModel {
-                    id: Set(order_id),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(shift.org_id),
-                    checkout_id: Set(None),
-                    number: Set(format!("{year}-{sequence:06}")),
-                    channel: Set("pos".to_owned()),
-                    external_ref: Set(None),
-                    buyer_user_id: Set(None),
-                    buyer_key: Set(None),
-                    contact: Set(json!({"name": "", "phone": ""}).to_string()),
-                    ship_to: Set(None),
-                    shipping_option: Set(None),
-                    pickup_org_id: Set(None),
-                    status: sea_orm::ActiveValue::NotSet,
-                    payment_status: Set(payments::PAID.to_owned()),
-                    fulfillment_status: Set("fulfilled".to_owned()),
-                    payment_method: Set(method),
-                    funds_flow: Set(funds_flow.as_str().to_owned()),
-                    currency: Set(shift.currency.clone()),
-                    subtotal_minor: Set(quote.subtotal.minor()),
-                    discount_minor: Set(quote.discount.minor()),
-                    shipping_fee_minor: Set(0),
-                    shipping_discount_minor: Set(0),
-                    tax_minor: Set(quote.tax.minor()),
-                    total_minor: Set(quote.total.minor()),
-                    paid_minor: Set(quote.total.minor()),
-                    refunded_minor: Set(0),
-                    payment_due_at: Set(None),
-                    attribution: Set(None),
-                    promotions: Set(quote
-                        .evaluation
-                        .as_ref()
-                        .map(|evaluation| {
-                            serde_json::to_string(evaluation).map_err(Error::internal)
-                        })
-                        .transpose()?),
-                    stock_shortage: Set(false),
-                    invoice_request: Set(None),
-                    terms_version: Set(None),
-                    note: Set(Some(format!("POS {} / {}", shift.register_code, reference))),
-                    locale: Set("vi".to_owned()),
-                    placed_at: Set(at),
-                    confirmed_at: Set(None),
-                    delivered_at: Set(None),
-                    completed_at: Set(None),
-                    cancelled_at: Set(None),
-                    cancel_reason: Set(None),
-                    preorder_accepted_at: Set(None),
-                    version: Set(1),
-                    custom_fields: Set(None),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                };
-                let confirm = Transition::new(OrderStatus::Confirmed, Cause::Staff, actor);
-                lifecycle::create(&transaction, tenant, outbox, row, &confirm).await?;
-                for (index, item) in paid.iter().enumerate() {
-                    payment::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        order_id: Set(order_id),
-                        purpose: Set(payments::PURPOSE_ORDER.to_owned()),
-                        method: Set(item.method.clone()),
-                        gateway: Set(None),
-                        ledger_payment_id: Set(None),
-                        external_id: Set(item.approval_code.clone()),
-                        reference: Set(format!("orders:{order_id}:pos:{}", index + 1)),
-                        amount_minor: Set(item.amount),
-                        currency: Set(shift.currency.clone()),
-                        tendered_minor: Set(item.tendered),
-                        status: Set(payments::SUCCEEDED.to_owned()),
-                        action: Set(None),
-                        expires_at: Set(None),
-                        succeeded_at: Set(Some(at)),
-                        installment: Set(None),
-                        created_at: Set(at),
-                        updated_at: Set(at),
-                    }
-                    .insert(&transaction)
+            if inserted == 0 {
+                return Ok(false);
+            }
+            let sequence = autoxide_kernel::numbering::next(
+                &transaction,
+                tenant.id(),
+                &format!("orders.order:{year}"),
+            )
+            .await?;
+            insert_lines(&transaction, quoted_rows(tenant, order_id, quote)?).await?;
+            let method = if paid.len() == 1 { paid[0].method.clone() } else { "split".to_owned() };
+            let row = Order {
+                id: order_id,
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: shift.org_id,
+                checkout_id: None,
+                number: format!("{year}-{sequence:06}"),
+                channel: "pos".to_owned(),
+                external_ref: None,
+                buyer_user_id: None,
+                buyer_key: None,
+                contact: json!({"name": "", "phone": ""}).to_string(),
+                ship_to: None,
+                shipping_option: None,
+                pickup_org_id: None,
+                // Trạng thái đầu do `lifecycle::create` ghi.
+                status: String::new(),
+                payment_status: payments::PAID.to_owned(),
+                fulfillment_status: "fulfilled".to_owned(),
+                payment_method: method,
+                funds_flow: funds_flow.as_str().to_owned(),
+                currency: shift.currency.clone(),
+                subtotal_minor: quote.subtotal.minor(),
+                discount_minor: quote.discount.minor(),
+                shipping_fee_minor: 0,
+                shipping_discount_minor: 0,
+                tax_minor: quote.tax.minor(),
+                total_minor: quote.total.minor(),
+                paid_minor: quote.total.minor(),
+                refunded_minor: 0,
+                payment_due_at: None,
+                attribution: None,
+                promotions: quote
+                    .evaluation
+                    .as_ref()
+                    .map(|evaluation| serde_json::to_string(evaluation).map_err(Error::internal))
+                    .transpose()?,
+                stock_shortage: false,
+                invoice_request: None,
+                terms_version: None,
+                note: Some(format!("POS {} / {}", shift.register_code, reference)),
+                locale: "vi".to_owned(),
+                placed_at: at,
+                confirmed_at: None,
+                delivered_at: None,
+                completed_at: None,
+                cancelled_at: None,
+                cancel_reason: None,
+                preorder_accepted_at: None,
+                version: 1,
+                custom_fields: None,
+                created_at: at,
+                updated_at: at,
+            };
+            let confirm = Transition::new(OrderStatus::Confirmed, Cause::Staff, actor);
+            lifecycle::create(&transaction, tenant, outbox, row, &confirm).await?;
+            for (index, item) in paid.iter().enumerate() {
+                transaction
+                    .insert(Payment {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        order_id,
+                        purpose: payments::PURPOSE_ORDER.to_owned(),
+                        method: item.method.clone(),
+                        gateway: None,
+                        ledger_payment_id: None,
+                        external_id: item.approval_code.clone(),
+                        reference: format!("orders:{order_id}:pos:{}", index + 1),
+                        amount_minor: item.amount,
+                        currency: shift.currency.clone(),
+                        tendered_minor: item.tendered,
+                        status: payments::SUCCEEDED.to_owned(),
+                        action: None,
+                        expires_at: None,
+                        succeeded_at: Some(at),
+                        installment: None,
+                        created_at: at,
+                        updated_at: at,
+                    })
+                    .exec()
                     .await?;
-                }
-                // Khách nhận hàng tại chỗ: giao xong ngay.
-                let current = lifecycle::lock(&transaction, tenant, order_id).await?;
-                let deliver = Transition::new(OrderStatus::Delivered, Cause::Staff, actor);
-                lifecycle::apply(&transaction, tenant, outbox, current, &deliver, |_| {}).await?;
-                transaction.commit().await?;
-                Ok(true)
-            })
-            .await
+            }
+            // Khách nhận hàng tại chỗ: giao xong ngay.
+            let current = lifecycle::lock(&transaction, order_id).await?;
+            let deliver = Transition::new(OrderStatus::Delivered, Cause::Staff, actor);
+            lifecycle::apply(&transaction, tenant, outbox, current, &deliver, |update| update)
+                .await?;
+            transaction.commit().await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// Bút toán khoản thu ở quầy (gọi lại không ghi thêm nhờ mã tham chiếu theo khoản).
@@ -877,10 +891,12 @@ impl OrdersService {
         let Some(ledger) = &self.ledger else { return Ok(()) };
         let row = self.order(tenant, order_id).await?;
         let book = OrgId::from_uuid(row.org_id);
-        let paid = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let paid = tenant
+            .db()
+            .read()
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(order_id))
+            .all()
             .await?;
         for item in paid {
             let amount = Money::from_columns(item.amount_minor, &item.currency)?;

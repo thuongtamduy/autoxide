@@ -2,15 +2,18 @@
 //! việc thanh toán của đơn (`payment_actions`).
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use uuid::Uuid;
 
-use crate::entity::{line, order, payment};
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as Order;
+use crate::entity::payment::Model as Payment;
+use crate::entity::pickup::Model as Pickup;
 use crate::errors;
 use crate::permissions::READ;
 use crate::service::OrdersService;
@@ -18,11 +21,11 @@ use crate::service::OrdersService;
 /// Đơn kèm dòng và khoản thanh toán.
 #[derive(Debug, Clone)]
 pub(crate) struct OrderView {
-    pub order: order::Model,
-    pub lines: Vec<line::Model>,
-    pub payments: Vec<payment::Model>,
+    pub order: Order,
+    pub lines: Vec<Line>,
+    pub payments: Vec<Payment>,
     /// Nhận tại cửa hàng, khi đã sẵn sàng.
-    pub pickup: Option<crate::entity::pickup::Model>,
+    pub pickup: Option<Pickup>,
     /// Hạn người mua tự huỷ / đổi trả theo chính sách của nút bán (website hiện sẵn).
     pub deadlines: Deadlines,
     /// Kế hoạch trả trước một phần.
@@ -57,26 +60,18 @@ impl OrdersService {
     pub(crate) async fn order_view(
         &self,
         tenant: &TenantContext,
-        row: order::Model,
+        row: Order,
     ) -> Result<OrderView, Error> {
-        let read = tenant.database().read();
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(row.id))
-            .scoped(tenant)
-            .order_by_asc(line::Column::Id)
-            .all(read)
+        let read = tenant.db().read();
+        let lines =
+            read.find::<Line>().filter(Line::ORDER_ID.eq(row.id)).order_asc(Line::ID).all().await?;
+        let payments = read
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(row.id))
+            .order_asc(Payment::ID)
+            .all()
             .await?;
-        let payments = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(row.id))
-            .scoped(tenant)
-            .order_by_asc(payment::Column::Id)
-            .all(read)
-            .await?;
-        let pickup = crate::entity::pickup::Entity::find()
-            .filter(crate::entity::pickup::Column::OrderId.eq(row.id))
-            .scoped(tenant)
-            .one(read)
-            .await?;
+        let pickup = read.find::<Pickup>().filter(Pickup::ORDER_ID.eq(row.id)).one().await?;
         let policy =
             self.policy(tenant, autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id)).await?;
         let status = crate::api::OrderStatus::parse(&row.status);
@@ -88,7 +83,7 @@ impl OrdersService {
                 .filter(|_| row.status != crate::api::OrderStatus::Cancelled.as_str())
                 .map(|at| at + Duration::from_hours(24 * policy.return_window_days)),
         };
-        let advance = self.advance_plan(read, tenant, row.id).await?;
+        let advance = self.advance_plan(&read, row.id).await?;
         Ok(OrderView { order: row, lines, payments, pickup, deadlines, advance })
     }
 
@@ -112,10 +107,14 @@ impl OrdersService {
         tenant: &TenantContext,
         buyer: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<order::Model>, Error> {
-        let select =
-            order::Entity::find().filter(order::Column::BuyerUserId.eq(buyer)).scoped(tenant);
-        fetch_page(select, order::Column::Id, |row| row.id, page, tenant.database().read()).await
+    ) -> Result<Page<Order>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::BUYER_USER_ID.eq(Some(buyer)))
+            .page(Order::ID, page)
+            .await
     }
 
     /// Đơn `id` trong phạm vi `orders.read` của nhân viên.
@@ -129,7 +128,7 @@ impl OrdersService {
         principal.require(&READ)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), &READ, target).await?;
+        principal.require_at(&tenant.db().read(), &READ, target).await?;
         self.order_view(tenant, row).await
     }
 
@@ -140,39 +139,35 @@ impl OrdersService {
         principal: &Principal,
         filter: &OrderFilter,
         page: &PageRequest,
-    ) -> Result<Page<order::Model>, Error> {
-        let scope = principal.scope_condition(&READ, order::Column::OrgId, None)?;
-        let mut condition = Condition::all().add(scope);
+    ) -> Result<Page<Order>, Error> {
+        let scope = principal.scope(&READ, Order::ORG_ID, None::<Col<Order, Uuid>>)?;
+        let read = tenant.db().read();
+        // Phạm vi quyền VÀ từng bộ lọc (mỗi điều kiện một `filter`).
+        let mut select = read.find::<Order>().filter(scope);
         if let Some(status) = &filter.status {
-            condition = condition.add(order::Column::Status.eq(status.as_str()));
+            select = select.filter(Order::STATUS.eq(status.clone()));
         }
         if let Some(status) = &filter.payment_status {
-            condition = condition.add(order::Column::PaymentStatus.eq(status.as_str()));
+            select = select.filter(Order::PAYMENT_STATUS.eq(status.clone()));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(order::Column::OrgId.eq(org));
+            select = select.filter(Order::ORG_ID.eq(org));
         }
         if let Some(channel) = &filter.channel {
-            condition = condition.add(order::Column::Channel.eq(channel.as_str()));
+            select = select.filter(Order::CHANNEL.eq(channel.clone()));
         }
         if let Some(number) = &filter.number {
-            condition = condition.add(order::Column::Number.eq(number.as_str()));
+            select = select.filter(Order::NUMBER.eq(number.clone()));
         }
         if let Some(org) = filter.pickup_org_id {
-            condition = condition.add(order::Column::PickupOrgId.eq(org));
+            select = select.filter(Order::PICKUP_ORG_ID.eq(Some(org)));
         }
         if let Some(status) = &filter.pickup_status {
             // Đơn có dòng `orders_pickups` mang trạng thái này (bảng của chính module).
-            let ids = sea_orm::sea_query::Query::select()
-                .column(crate::entity::pickup::Column::OrderId)
-                .from(crate::entity::pickup::Entity)
-                .and_where(crate::entity::pickup::Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(crate::entity::pickup::Column::Status.eq(status.as_str()))
-                .to_owned();
-            condition = condition.add(order::Column::Id.in_subquery(ids));
+            let ids = read.sub(Pickup::ORDER_ID).filter(Pickup::STATUS.eq(status.clone()));
+            select = select.filter(Order::ID.in_sub(ids));
         }
-        let select = order::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, order::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Order::ID, page).await
     }
 }
 
@@ -184,8 +179,7 @@ impl crate::api::Orders for OrdersService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<crate::api::OrderSummary>, Error> {
-        let Some(row) =
-            order::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+        let Some(row) = tenant.db().read().find::<Order>().filter(Order::ID.eq(id)).one().await?
         else {
             return Ok(None);
         };
@@ -199,23 +193,19 @@ impl crate::api::Orders for OrdersService {
         buyer: Uuid,
         variant_id: Uuid,
     ) -> Result<Vec<Uuid>, Error> {
-        use sea_orm::QuerySelect;
-        let delivered = sea_orm::sea_query::Query::select()
-            .column(order::Column::Id)
-            .from(order::Entity)
-            .and_where(order::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(order::Column::BuyerUserId.eq(buyer))
-            .and_where(order::Column::Status.is_in(["delivered", "completed"]))
-            .to_owned();
-        Ok(line::Entity::find()
-            .select_only()
-            .column(line::Column::Id)
-            .filter(line::Column::VariantId.eq(variant_id))
-            .filter(line::Column::OrderId.in_subquery(delivered))
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?)
+        let read = tenant.db().read();
+        let delivered = read
+            .sub(Order::ID)
+            .filter(Order::BUYER_USER_ID.eq(Some(buyer)))
+            .filter(Order::STATUS.is_in(["delivered".to_owned(), "completed".to_owned()]));
+        let lines: Vec<(Uuid,)> = read
+            .find::<Line>()
+            .filter(Line::VARIANT_ID.eq(variant_id))
+            .filter(Line::ORDER_ID.in_sub(delivered))
+            .select((Line::ID,))
+            .all()
+            .await?;
+        Ok(lines.into_iter().map(|(id,)| id).collect())
     }
 }
 
@@ -247,7 +237,7 @@ fn summary(view: OrderView) -> Result<crate::api::OrderSummary, Error> {
         .ok_or_else(|| Error::internal(format!("unknown funds flow `{}`", row.funds_flow)))?;
     Ok(crate::api::OrderSummary {
         id: row.id,
-        tenant_id: autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+        tenant_id: autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id.as_uuid()),
         org_id: OrgId::from_uuid(row.org_id),
         number: row.number.clone(),
         buyer_user_id: row.buyer_user_id,

@@ -1,15 +1,15 @@
 //! Bảng `orders_pos_shifts`: ca bán hàng của một quầy (tiền đầu ca, tiền đếm được, chênh lệch).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_pos_shifts")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_pos_shifts", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub org_id: Uuid,
     pub register_code: String,
     pub open_key: Option<String>,
@@ -28,12 +28,4 @@ pub struct Model {
     pub approved_at: Option<Timestamp>,
     pub status: String,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

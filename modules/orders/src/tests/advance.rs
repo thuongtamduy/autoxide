@@ -3,14 +3,13 @@
 //! lại theo điều kiện đã chụp, người mua huỷ trước mốc chốt → hoàn đủ.
 
 use super::CatalogExt as _;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::AccountKey;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -51,10 +50,14 @@ async fn pay_last(shop: &Shop) -> i64 {
 
 /// Hàng đặt trước của đơn `id` đã về đủ.
 async fn allocate(shop: &Shop, id: Uuid, variant: Uuid) {
-    let row = line::Entity::find()
-        .filter(line::Column::OrderId.eq(id))
-        .filter(line::Column::VariantId.eq(variant))
-        .one(shop.database().read())
+    let row = shop
+        .default_tenant()
+        .db()
+        .read()
+        .find::<line::Model>()
+        .filter(line::Model::ORDER_ID.eq(id))
+        .filter(line::Model::VARIANT_ID.eq(variant))
+        .one()
         .await
         .unwrap()
         .unwrap();
@@ -160,15 +163,15 @@ async fn chua_tra_phan_con_lai_thi_chua_giao_qua_han_thi_huy_va_giu_lai() {
         assert_eq!(problem["code"], "orders.balance_unpaid");
 
         // Quá hạn trả phần còn lại.
-        advance_plan::Entity::update_many()
-            .col_expr(
-                advance_plan::Column::BalanceDueAt,
-                Expr::value(Timestamp::now() - Span::from_hours(1)),
-            )
-            .filter(advance_plan::Column::OrderId.eq(id))
-            .exec(shop.database().write())
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<advance_plan::Model>()
+            .set(advance_plan::Model::BALANCE_DUE_AT, Some(Timestamp::now() - Span::from_hours(1)))
+            .filter(advance_plan::Model::ORDER_ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let (status, problem) = Call::as_user(&shop, "buyer1")
             .send("POST", &format!("/me/orders/{id}/payments"), None)
             .await;
@@ -249,16 +252,16 @@ async fn link_phan_con_lai_bi_thay_thu_muon_thi_hoan() {
         let old = shop.ledger.last_payment().unwrap();
 
         // Link phần còn lại hết hạn → mở link mới.
-        payment::Entity::update_many()
-            .col_expr(
-                payment::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - Span::from_mins(1)),
-            )
-            .filter(payment::Column::OrderId.eq(id))
-            .filter(payment::Column::Purpose.eq(crate::advance::PURPOSE_BALANCE))
-            .exec(shop.database().write())
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<payment::Model>()
+            .set(payment::Model::EXPIRES_AT, Some(Timestamp::now() - Span::from_mins(1)))
+            .filter(payment::Model::ORDER_ID.eq(id))
+            .filter(payment::Model::PURPOSE.eq(crate::advance::PURPOSE_BALANCE.to_owned()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let buyer = Call::as_user(&shop, "buyer1");
         let (status, link) = buyer.send("POST", &format!("/me/orders/{id}/payments"), None).await;
         assert_eq!(status, StatusCode::OK, "{link}");

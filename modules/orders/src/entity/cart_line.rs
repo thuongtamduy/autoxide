@@ -1,27 +1,16 @@
 //! Bảng `orders_cart_lines`: một biến thể trong giỏ. Giá không lưu: luôn tính lại ở máy chủ.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_cart_lines")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_cart_lines", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: TenantKey,
     pub cart_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
     pub variant_id: Uuid,
     pub quantity: i64,
     pub added_at: Timestamp,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

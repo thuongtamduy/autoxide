@@ -13,21 +13,21 @@
 //! Core không giữ tiền của người mua: tiền hoàn đi qua đối tác thu (`ledger`) hay do người
 //! bán tự trả.
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::NewRefund;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::entity::{order, payment, refund};
+use crate::entity::order::Model as Order;
+use crate::entity::payment::Model as Payment;
+use crate::entity::refund::{self, Model as Refund};
 use crate::errors;
 use crate::events::{Change, RefundCompleted};
 use crate::payments;
@@ -91,15 +91,15 @@ impl OrdersService {
             "order": request.order_id, "amount": request.amount, "reason": reason,
             "return": request.return_id, "payment": request.payment_id,
         }))?;
-        let database = tenant.database();
+        let db = tenant.db();
         let (reference, fingerprint, request, reason) =
             (&reference, &fingerprint, &request, &reason);
-        let submitted = reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let stored = refund::Entity::find()
-                .filter(refund::Column::Reference.eq(reference.as_str()))
-                .scoped(tenant)
-                .one(&transaction)
+        let submitted = crate::service::submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
+            let stored = transaction
+                .find::<Refund>()
+                .filter(Refund::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let fingerprint = row.reference_fingerprint.clone();
@@ -109,7 +109,7 @@ impl OrdersService {
                 return Ok(Submitted::Replayed(existing));
             }
             // Khoá dòng đơn: các lệnh hoàn của cùng đơn chạy nối đuôi.
-            let current = crate::lifecycle::lock(&transaction, tenant, request.order_id).await?;
+            let current = crate::lifecycle::lock(&transaction, request.order_id).await?;
             if request.amount.currency().code() != current.currency {
                 return Err(Error::validation(vec![FieldError::new(
                     "amount",
@@ -117,22 +117,22 @@ impl OrdersService {
                     "must be in the currency of the order",
                 )]));
             }
-            let earlier = refund::Entity::find()
-                .filter(refund::Column::OrderId.eq(current.id))
-                .filter(refund::Column::Status.ne(FAILED))
-                .scoped(tenant)
-                .all(&transaction)
+            let earlier = transaction
+                .find::<Refund>()
+                .filter(Refund::ORDER_ID.eq(current.id))
+                .filter(Refund::STATUS.ne(FAILED.to_owned()))
+                .all()
                 .await?;
             let committed: i64 = earlier.iter().map(|row| row.amount_minor).sum();
             let left_on_order = current.paid_minor - committed;
-            let collected = payment::Entity::find()
-                .filter(payment::Column::OrderId.eq(current.id))
-                .filter(payment::Column::Status.is_in(payments::COLLECTED))
-                .scoped(tenant)
-                .order_by_asc(payment::Column::Id)
-                .all(&transaction)
+            let collected = transaction
+                .find::<Payment>()
+                .filter(Payment::ORDER_ID.eq(current.id))
+                .filter(Payment::STATUS.is_in(payments::COLLECTED.map(str::to_owned)))
+                .order_asc(Payment::ID)
+                .all()
                 .await?;
-            let left_of = |row: &payment::Model| {
+            let left_of = |row: &Payment| {
                 let used: i64 = earlier
                     .iter()
                     .filter(|refund| refund.payment_id == row.id)
@@ -150,25 +150,24 @@ impl OrdersService {
                 return Err(errors::refund_exceeds_paid(remaining));
             };
             let at = crate::service::now();
-            let saved = refund::Entity::insert(refund::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                order_id: Set(current.id),
-                return_id: Set(request.return_id),
-                payment_id: Set(chosen.id),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                amount_minor: Set(request.amount.minor()),
-                currency: Set(current.currency.clone()),
-                status: Set(PENDING.to_owned()),
-                ledger_refund_id: Set(None),
-                reason: Set(reason.clone()),
-                created_by: Set(request.created_by),
-                created_at: Set(at),
-                updated_at: Set(at),
-            })
-            .exec_with_returning(&transaction)
-            .await?;
+            let saved = Refund {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: current.id,
+                return_id: request.return_id,
+                payment_id: chosen.id,
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                amount_minor: request.amount.minor(),
+                currency: current.currency.clone(),
+                status: PENDING.to_owned(),
+                ledger_refund_id: None,
+                reason: reason.clone(),
+                created_by: request.created_by,
+                created_at: at,
+                updated_at: at,
+            };
+            transaction.insert(saved.clone()).exec().await?;
             transaction.commit().await?;
             Ok(Submitted::Created(saved))
         })
@@ -180,17 +179,16 @@ impl OrdersService {
 
     /// Gửi lượt hoàn `pending` chưa gửi: qua cổng nếu khoản thu qua cổng, không thì `manual`. Gửi
     /// lại (lệnh cùng `reference` sau lỗi mạng) gọi lại cổng với cùng mã — cổng không hoàn hai lần.
-    async fn send(
-        &self,
-        tenant: &TenantContext,
-        row: refund::Model,
-    ) -> Result<refund::Model, Error> {
+    async fn send(&self, tenant: &TenantContext, row: Refund) -> Result<Refund, Error> {
         if row.status != PENDING || row.ledger_refund_id.is_some() {
             return Ok(row);
         }
-        let paid = payment::Entity::find_by_id(row.payment_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let paid = db
+            .read()
+            .find::<Payment>()
+            .filter(Payment::ID.eq(row.payment_id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("the refunded payment vanished"))?;
         let amount = Money::from_columns(row.amount_minor, &row.currency)?;
@@ -221,11 +219,11 @@ impl OrdersService {
             }
             _ => self.finish(tenant, row.id, MANUAL, None).await?,
         }
-        refund::Entity::find_by_id(row.id)
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?
-            .ok_or_else(|| Error::internal("a refund vanished"))
+        // Đọc trên kết nối ghi (thấy ngay lượt hoàn vừa kết thúc): transaction ngắn chỉ đọc rồi bỏ.
+        let transaction = db.begin_write().await?;
+        let stored = transaction.find::<Refund>().filter(Refund::ID.eq(row.id)).one().await?;
+        transaction.rollback().await?;
+        stored.ok_or_else(|| Error::internal("a refund vanished"))
     }
 
     async fn note_ledger_refund(
@@ -234,15 +232,16 @@ impl OrdersService {
         id: Uuid,
         ledger_refund: Uuid,
     ) -> Result<(), Error> {
-        refund::Entity::update_many()
-            .col_expr(refund::Column::LedgerRefundId, Expr::value(Some(ledger_refund)))
-            .col_expr(refund::Column::UpdatedAt, Expr::value(crate::service::now()))
-            .filter(refund::Column::Id.eq(id))
-            .filter(refund::Column::LedgerRefundId.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Refund>()
+            .set(Refund::LEDGER_REFUND_ID, Some(ledger_refund))
+            .set(Refund::UPDATED_AT, crate::service::now())
+            .filter(Refund::ID.eq(id))
+            .filter(Refund::LEDGER_REFUND_ID.is_null())
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Kết thúc lượt hoàn `id` (còn `pending`) với `status`. Thành công (`succeeded` / `manual`):
@@ -255,92 +254,91 @@ impl OrdersService {
         status: &'static str,
         ledger_refund: Option<Uuid>,
     ) -> Result<(), Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(found) =
-                    refund::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?
-                else {
-                    return Ok(());
-                };
-                let current = crate::lifecycle::lock(&transaction, tenant, found.order_id).await?;
-                let Some(row) =
-                    rows::lock_one(&transaction, refund::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                else {
-                    return Ok(());
-                };
-                if row.status != PENDING {
-                    return Ok(());
-                }
-                let now = crate::service::now();
-                let mut done: refund::ActiveModel = row.clone().into();
-                done.status = Set(status.to_owned());
-                if ledger_refund.is_some() {
-                    done.ledger_refund_id = Set(ledger_refund);
-                }
-                done.updated_at = Set(now);
-                done.update(&transaction).await?;
-                if status == FAILED {
-                    transaction.commit().await?;
-                    return Ok(());
-                }
-                let refunded_on_payment: i64 = refund::Entity::find()
-                    .filter(refund::Column::PaymentId.eq(row.payment_id))
-                    .filter(refund::Column::Status.is_in([SUCCEEDED, MANUAL]))
-                    .scoped(tenant)
-                    .all(&transaction)
-                    .await?
-                    .iter()
-                    .map(|refund| refund.amount_minor)
-                    .sum();
-                if let Some(paid) = payment::Entity::find_by_id(row.payment_id)
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?
-                {
-                    let state = if refunded_on_payment >= paid.amount_minor {
-                        payments::REFUNDED
-                    } else {
-                        payments::REFUNDED_PARTIAL
-                    };
-                    let mut updated: payment::ActiveModel = paid.into();
-                    updated.status = Set(state.to_owned());
-                    updated.updated_at = Set(now);
-                    updated.update(&transaction).await?;
-                }
-                let total = current.refunded_minor + row.amount_minor;
-                let state =
-                    if total >= current.paid_minor { "refunded" } else { "partially_refunded" };
-                order::Entity::update_many()
-                    .col_expr(order::Column::RefundedMinor, Expr::value(total))
-                    .col_expr(order::Column::PaymentStatus, Expr::value(state))
-                    .col_expr(order::Column::UpdatedAt, Expr::value(now))
-                    .filter(order::Column::Id.eq(current.id))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                let event = RefundCompleted(Change::after(json!({
-                    "order_id": current.id, "tenant_id": current.tenant_id,
-                    "org_id": current.org_id, "channel": current.channel, "refund_id": row.id,
-                    "return_id": row.return_id, "payment_id": row.payment_id,
-                    "amount": Money::from_columns(row.amount_minor, &row.currency)?,
-                    "manual": status == MANUAL, "reason": row.reason,
-                })));
-                outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        Actor::system(),
-                        Some(format!("orders.order:{}", current.id)),
-                        &event,
-                    )
-                    .await?;
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(found) = transaction.find::<Refund>().filter(Refund::ID.eq(id)).one().await?
+            else {
+                return Ok(());
+            };
+            let current = crate::lifecycle::lock(&transaction, found.order_id).await?;
+            let Some(row) =
+                transaction.find::<Refund>().for_update().filter(Refund::ID.eq(id)).one().await?
+            else {
+                return Ok(());
+            };
+            if row.status != PENDING {
+                return Ok(());
+            }
+            let now = crate::service::now();
+            let mut done = transaction
+                .update::<Refund>()
+                .set(Refund::STATUS, status.to_owned())
+                .set(Refund::UPDATED_AT, now);
+            if ledger_refund.is_some() {
+                done = done.set(Refund::LEDGER_REFUND_ID, ledger_refund);
+            }
+            done.filter(Refund::ID.eq(row.id)).exec().await?;
+            if status == FAILED {
                 transaction.commit().await?;
-                Ok(())
-            })
-            .await
+                return Ok(());
+            }
+            let refunded_on_payment: i64 = transaction
+                .find::<Refund>()
+                .filter(Refund::PAYMENT_ID.eq(row.payment_id))
+                .filter(Refund::STATUS.is_in([SUCCEEDED.to_owned(), MANUAL.to_owned()]))
+                .all()
+                .await?
+                .iter()
+                .map(|refund| refund.amount_minor)
+                .sum();
+            if let Some(paid) =
+                transaction.find::<Payment>().filter(Payment::ID.eq(row.payment_id)).one().await?
+            {
+                let state = if refunded_on_payment >= paid.amount_minor {
+                    payments::REFUNDED
+                } else {
+                    payments::REFUNDED_PARTIAL
+                };
+                transaction
+                    .update::<Payment>()
+                    .set(Payment::STATUS, state.to_owned())
+                    .set(Payment::UPDATED_AT, now)
+                    .filter(Payment::ID.eq(paid.id))
+                    .exec()
+                    .await?;
+            }
+            // Dòng đơn đã khoá (`lock`): cộng trên giá trị vừa đọc như trước.
+            let total = current.refunded_minor + row.amount_minor;
+            let state = if total >= current.paid_minor { "refunded" } else { "partially_refunded" };
+            transaction
+                .update::<Order>()
+                .set(Order::REFUNDED_MINOR, total)
+                .set(Order::PAYMENT_STATUS, state.to_owned())
+                .set(Order::UPDATED_AT, now)
+                .filter(Order::ID.eq(current.id))
+                .exec()
+                .await?;
+            let event = RefundCompleted(Change::after(json!({
+                "order_id": current.id, "tenant_id": current.tenant_id.as_uuid(),
+                "org_id": current.org_id, "channel": current.channel, "refund_id": row.id,
+                "return_id": row.return_id, "payment_id": row.payment_id,
+                "amount": Money::from_columns(row.amount_minor, &row.currency)?,
+                "manual": status == MANUAL, "reason": row.reason,
+            })));
+            outbox
+                .record(
+                    &transaction,
+                    tenant,
+                    Actor::system(),
+                    Some(format!("orders.order:{}", current.id)),
+                    &event,
+                )
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     /// `ledger` báo đã hoàn xong lượt `ledger_refund` (lượt hoàn báo sau của cổng).
@@ -349,11 +347,14 @@ impl OrdersService {
         tenant: &TenantContext,
         ledger_refund: Uuid,
     ) -> Result<(), Error> {
-        let found = refund::Entity::find()
-            .filter(refund::Column::LedgerRefundId.eq(ledger_refund))
-            .scoped(tenant)
-            .one(tenant.database().write())
+        // Đọc trên kết nối ghi (lượt hoàn vừa ghi `ledger_refund_id`): transaction ngắn chỉ đọc rồi bỏ.
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction
+            .find::<Refund>()
+            .filter(Refund::LEDGER_REFUND_ID.eq(Some(ledger_refund)))
+            .one()
             .await?;
+        transaction.rollback().await?;
         match found {
             Some(row) => self.finish(tenant, row.id, SUCCEEDED, None).await,
             None => Ok(()),
@@ -378,20 +379,20 @@ impl OrdersService {
         id: Uuid,
         keep: i64,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        let collected = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(id))
-            .filter(payment::Column::Status.is_in(payments::COLLECTED))
-            .scoped(tenant)
-            .all(database.read())
+        let read = tenant.db().read();
+        let collected = read
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(id))
+            .filter(Payment::STATUS.is_in(payments::COLLECTED.map(str::to_owned)))
+            .all()
             .await?;
         for row in collected {
             let reference = format!("orders:{id}:cancel:{}", row.id);
-            let earlier = refund::Entity::find()
-                .filter(refund::Column::PaymentId.eq(row.id))
-                .filter(refund::Column::Status.ne(FAILED))
-                .scoped(tenant)
-                .all(database.read())
+            let earlier = read
+                .find::<Refund>()
+                .filter(Refund::PAYMENT_ID.eq(row.id))
+                .filter(Refund::STATUS.ne(FAILED.to_owned()))
+                .all()
                 .await?;
             if let Some(same) = earlier.iter().find(|refund| refund.reference == reference) {
                 // Lần gọi trước đã ghi: gửi lại nếu chưa gửi được.
@@ -473,14 +474,14 @@ impl OrdersService {
         amount: Money,
         reason: String,
         reference: String,
-    ) -> Result<Submitted<refund::Model>, Error> {
+    ) -> Result<Submitted<Refund>, Error> {
         principal.require(&crate::permissions::REFUND)?;
         let row = self.order(tenant, order_id).await?;
         let target = autoxide_kernel::access::OrgTarget::new(
             autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id),
             None,
         );
-        principal.require_at(tenant.database().read(), &crate::permissions::REFUND, target).await?;
+        principal.require_at(&tenant.db().read(), &crate::permissions::REFUND, target).await?;
         let request = RefundRequest {
             order_id,
             amount,
@@ -500,11 +501,15 @@ impl OrdersService {
         principal: &autoxide_kernel::access::Principal,
         order_id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<refund::Model>, Error> {
+    ) -> Result<Page<Refund>, Error> {
         self.staff_order(tenant, principal, order_id).await?;
         // Theo thứ tự tạo (id UUIDv7), keyset trong database (index `orders_refunds_order_page_idx`).
-        let select =
-            refund::Entity::find().filter(refund::Column::OrderId.eq(order_id)).scoped(tenant);
-        fetch_page(select, refund::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Refund>()
+            .filter(Refund::ORDER_ID.eq(order_id))
+            .page(Refund::ID, page)
+            .await
     }
 }

@@ -572,7 +572,7 @@ impl ConnectionTrait for Via<'_> {
 
 // Cầu chuyển tiếp. KHÔNG thuộc hợp đồng (impl trait của thư viện trên kiểu của
 // kernel). Hàm kernel đã nhận `Executor`, nên cầu chỉ còn giữ cho các chỗ module chạy câu SeaORM tự dựng trên handle
-// (OAuth của `auth`, `ledger`, `orders` — câu đó KHÔNG qua bộ lọc khách của handle).
+// (OAuth của `auth`, `ledger` — câu đó KHÔNG qua bộ lọc khách của handle).
 // Gỡ khi các chỗ đó chuyển sang `Record`; không thêm chỗ dùng mới.
 #[async_trait::async_trait]
 impl<A: Access> ConnectionTrait for Read<'_, A> {

@@ -114,3 +114,28 @@ impl OrdersService {
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
+
+/// Như `autoxide_kernel::reference::submit_once`, trên handle `tenant.db()`: chạy `work` (mở transaction
+/// ghi của nó, tìm bản ghi theo `reference`, tạo nếu chưa có, commit) đúng một lần cho mỗi `reference`. Hai
+/// lệnh cùng `reference` chạy song song trên Postgres: bên sau vấp unique index — chạy lại `work` một lần để
+/// thấy bản ghi của bên kia. Lỗi tạm (deadlock, SQLite bận) chạy lại như `write_with_retry`.
+pub(crate) async fn submit_once<T, F, Work>(
+    db: &autoxide_kernel::db::TenantDb<'_>,
+    mut work: F,
+) -> Result<autoxide_kernel::reference::Submitted<T>, autoxide_kernel::error::Error>
+where
+    F: FnMut() -> Work,
+    Work: Future<
+        Output = Result<autoxide_kernel::reference::Submitted<T>, autoxide_kernel::error::Error>,
+    >,
+{
+    let mut raced = false;
+    loop {
+        match db.write_with_retry(&mut work).await {
+            Err(error) if !raced && autoxide_kernel::db::is_unique_violation(&error) => {
+                raced = true;
+            }
+            outcome => return outcome,
+        }
+    }
+}
