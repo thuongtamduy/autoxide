@@ -385,7 +385,7 @@ async fn open(
     }
 }
 
-/// Postgres ghi vào lỗi dòng mã nguồn của chính nó ("... does not exist at line 1021"): vô nghĩa với người dùng.
+// Postgres ghi vào lỗi dòng mã nguồn của chính nó ("... does not exist at line 1021"): vô nghĩa với người dùng.
 fn without_server_line(text: &str) -> &str {
     match text.rsplit_once(" at line ") {
         Some((head, line))
@@ -397,7 +397,7 @@ fn without_server_line(text: &str) -> &str {
     }
 }
 
-/// Database chưa tạo là lỗi đầu tiên của người cài Postgres: nói rõ và đưa lệnh tạo. `None` khi lỗi là chuyện khác.
+// Database chưa tạo là lỗi đầu tiên của người cài Postgres: nói rõ và đưa lệnh tạo. `None` khi lỗi là chuyện khác.
 fn missing_database_hint(url: &DatabaseUrl, error: &str) -> Option<String> {
     if url.backend() != DatabaseBackend::Postgres || !error.contains("does not exist") {
         return None;
