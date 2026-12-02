@@ -168,6 +168,8 @@ async fn loc_nhat_ky_theo_actor_kind_va_key() {
             .user("admin", 1, &["kernel.devtools.read"])
             .principal("robot", robot)
             .principal("service", service)
+            // Bài này đếm các lần đọc: giữ cả đọc thành công trên SQLite (mặc định `auto` bỏ).
+            .setting("AUTOXIDE_REQUEST_LOG_READS", "all")
             .build()
             .await
             .unwrap();
@@ -198,6 +200,7 @@ async fn loc_nhat_ky_theo_nhom_ma_trang_thai() {
         let app = TestApp::builder(test)
             .user("admin", 1, &["kernel.devtools.read"])
             .user("nobody", 2, &[])
+            .setting("AUTOXIDE_REQUEST_LOG_READS", "all")
             .build()
             .await
             .unwrap();
@@ -238,6 +241,55 @@ async fn loc_nhat_ky_theo_nhom_ma_trang_thai() {
             .unwrap();
         assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(wrong.json()["errors"][0]["field"], "status_class");
+    })
+    .await
+    .unwrap();
+}
+
+/// `AUTOXIDE_REQUEST_LOG_READS`: `auto` (mặc định) bỏ lần đọc thành công khi database là SQLite (một bên ghi cho mọi
+/// thứ) và giữ trên Postgres; `none` bỏ ở cả hai; lệnh ghi và lỗi luôn được ghi.
+#[tokio::test]
+async fn lay_mau_chi_ghi_lenh_ghi_va_loi() {
+    TestDatabase::run(async |test| {
+        let sqlite = test.url().starts_with("sqlite");
+        // Mọi vòng dùng chung một database: vòng giữ lần đọc đứng sau vòng không giữ.
+        let rounds = [("none", false), ("auto", !sqlite), ("all", true)];
+        for (round, (reads, keeps_reads)) in rounds.into_iter().enumerate() {
+            let app = TestApp::builder(test)
+                .user("admin", 1, &["kernel.devtools.read"])
+                .user("nobody", 2, &[])
+                .setting("AUTOXIDE_REQUEST_LOG_READS", reads)
+                .build()
+                .await
+                .unwrap();
+            let read = app.get("/api/v1/me/flags").token("nobody").send().await.unwrap();
+            assert_eq!(read.status(), StatusCode::OK);
+            let denied =
+                app.get("/api/v1/kernel/devtools/requests").token("nobody").send().await.unwrap();
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+            let write = app
+                .put("/api/v1/me/flags/hint.sample")
+                .token("nobody")
+                .json(json!({"value": "seen"}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(write.status(), StatusCode::OK, "{}", write.json());
+            // Dòng ghi theo lô nền, theo thứ tự: khi lệnh ghi (sau cùng) đã có thì lần đọc (nếu giữ) cũng đã có.
+            let rows = logged(&app, "path=/api/v1/me/flags/{key}", round + 1).await;
+            assert!(rows.iter().all(|row| row["method"] == "PUT"), "{reads}");
+            let refused = logged(&app, "status_class=4xx", 1).await;
+            assert!(refused.iter().any(|row| row["status"] == 403), "{reads}");
+            let ok_reads = app
+                .get("/api/v1/kernel/devtools/requests?status_class=2xx&path=/api/v1/me/flags")
+                .token("admin")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            let kept = !ok_reads["data"].as_array().unwrap().is_empty();
+            assert_eq!(kept, keeps_reads, "{reads} on {}: {ok_reads}", test.url());
+        }
     })
     .await
     .unwrap();

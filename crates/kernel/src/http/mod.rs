@@ -544,7 +544,11 @@ pub fn build(
     let translations = Arc::new(extras.translations);
     // Nhật ký request theo khách (bước 52): chỉ khi có sổ database và hạn lưu > 0.
     let request_log = extras.tenancy.as_ref().and_then(|registry| {
-        crate::ops::request_log::RequestLog::start(registry.clone(), config.request_log_days)
+        crate::ops::request_log::RequestLog::start(
+            registry.clone(),
+            config.request_log_days,
+            config.request_log_reads,
+        )
     });
     let catalog = mcp::McpCatalog {
         tools: extras.tools,
