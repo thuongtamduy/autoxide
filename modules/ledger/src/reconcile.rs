@@ -33,8 +33,14 @@ use crate::service::{LedgerService, now};
 
 pub(crate) const RECONCILE_JOB: &str = "ledger.reconcile";
 
+/// Lịch hoàn tất mục chờ kẹt `resolving` (mỗi 5 phút).
+pub(crate) const FINISH_RESOLVING: &str = "ledger.finish_resolving";
+
 /// Mục chờ đang được một lệnh khớp / nhận số thực thu giữ trong lúc ghi thu.
-const RESOLVING: &str = "resolving";
+pub(crate) const RESOLVING: &str = "resolving";
+/// Cách xử lý "khớp" (`match`) và "nhận số thực thu" (`accept_received`).
+pub(crate) const MATCH: &str = "match";
+pub(crate) const ACCEPT_RECEIVED: &str = "accept_received";
 
 /// `ledger.refund_unknown_needs_settlement` (409): mục `refund_unknown` chỉ giải bằng `settle-refund`.
 fn settle_refund_instead() -> Error {
@@ -79,7 +85,11 @@ fn amount_differs(received: Money, expected: Money) -> Error {
 
 /// Số tiền đối tác thực thu của mục chờ `item`, khi ghi nó cho thanh toán `payment` được: loại mục
 /// ghi được, mục nói về đúng thanh toán đó (nếu có nêu), thanh toán chưa thu, cùng tiền tệ.
-fn matchable(item: &Exception, details: &Value, payment: &PaymentRow) -> Result<Money, Error> {
+pub(crate) fn matchable(
+    item: &Exception,
+    details: &Value,
+    payment: &PaymentRow,
+) -> Result<Money, Error> {
     if !MATCHABLE.contains(&item.kind.as_str()) {
         return Err(Error::validation(vec![FieldError::new(
             "payment_id",
@@ -354,6 +364,7 @@ pub(crate) async fn insert_exception(
             resolved_by: None,
             created_at: at,
             updated_at: at,
+            claimed_payment_id: None,
         })
         .on_conflict_do_nothing([Exception::TENANT_ID.key(), Exception::DEDUPE_KEY.key()])
         .exec()
@@ -444,6 +455,24 @@ impl LedgerService {
             .one()
             .await?
             .ok_or_else(exception_not_found)?;
+        // Mục kẹt `resolving` (lệnh trước đã nhận mục rồi hỏng trước khi đóng): gọi lại đúng cách xử lý và đúng
+        // thanh toán của lệnh đó thì hoàn tất nó (ghi thu gọi lại an toàn); khác thì trả mục như hiện có — không lệnh
+        // nào chiếm được mục mà lệnh khác đang ghi thu.
+        if current.status == RESOLVING {
+            let same = match &resolution {
+                Resolution::Match(payment) => Some((MATCH, *payment)),
+                Resolution::AcceptReceived(payment) => Some((ACCEPT_RECEIVED, *payment)),
+                Resolution::Ignore | Resolution::RefundedOutside => None,
+            }
+            .is_some_and(|(label, payment)| {
+                current.resolution.as_deref() == Some(label)
+                    && current.claimed_payment_id == Some(payment)
+            });
+            if same {
+                return self.finish_claim(tenant, current, Actor::from(principal)).await;
+            }
+            return Ok(current);
+        }
         if current.status != "open" {
             return Ok(current);
         }
@@ -453,7 +482,6 @@ impl LedgerService {
         if current.kind == REFUND_UNKNOWN {
             return Err(settle_refund_instead());
         }
-        let claimed = matches!(resolution, Resolution::Match(_) | Resolution::AcceptReceived(_));
         let (label, status) = match &resolution {
             Resolution::Match(payment_id) | Resolution::AcceptReceived(payment_id) => {
                 let accept = matches!(resolution, Resolution::AcceptReceived(_));
@@ -467,46 +495,19 @@ impl LedgerService {
                     // Lệch số: thanh toán giữ `needs_review` tới khi có xác nhận riêng.
                     return Err(amount_differs(received, expected));
                 }
-                let via = if accept { crate::payments::VIA_ACCEPTED } else { "manual" };
-                // Nhận mục chờ TRƯỚC khi ghi thu (rà soát bảo mật 2026-11): hai lệnh khớp cùng lúc
-                // vào hai thanh toán khác nhau từng cùng thấy `open` và cùng ghi thu — một khoản
-                // tiền trả cho hai đơn. Cập nhật có điều kiện: chỉ một bên đổi được `open` →
-                // `resolving`; bên kia trả mục như hiện có.
-                let transaction = db.begin_write().await?;
-                let claimed = transaction
-                    .update::<Exception>()
-                    .set(Exception::STATUS, RESOLVING.to_owned())
-                    .set(Exception::UPDATED_AT, now())
-                    .filter(Exception::ID.eq(id))
-                    .filter(Exception::STATUS.eq("open".to_owned()))
-                    .exec()
-                    .await?
-                    == 1;
-                if !claimed {
-                    let current = transaction
-                        .find::<Exception>()
-                        .filter(Exception::ID.eq(id))
-                        .one()
-                        .await?
-                        .ok_or_else(exception_not_found);
-                    transaction.rollback().await?;
-                    return current;
-                }
-                transaction.commit().await?;
-                if let Err(error) = self.capture(tenant, found.id, received, via).await {
-                    // Ghi thu hỏng: trả mục về `open` để xử lý lại.
-                    let transaction = db.begin_write().await?;
-                    transaction
-                        .update::<Exception>()
-                        .set(Exception::STATUS, "open".to_owned())
-                        .filter(Exception::ID.eq(id))
-                        .filter(Exception::STATUS.eq(RESOLVING.to_owned()))
-                        .exec()
-                        .await?;
-                    transaction.commit().await?;
-                    return Err(error);
-                }
-                (if accept { "accept_received" } else { "match" }, "resolved")
+                let claim = crate::resolving::Claim {
+                    label: if accept { ACCEPT_RECEIVED } else { MATCH },
+                    payment: found.id,
+                    note: note.clone(),
+                    by: principal.user_id(),
+                };
+                // Nhận mục chờ TRƯỚC khi ghi thu (rà soát bảo mật 2026-11): hai lệnh khớp cùng lúc vào hai thanh
+                // toán khác nhau từng cùng thấy `open` và cùng ghi thu — một khoản tiền trả cho hai đơn. Chỉ một
+                // bên đổi được `open` → `resolving`; bên kia trả mục như hiện có.
+                return match self.claim_exception(tenant, id, &claim).await? {
+                    Ok(claimed) => self.finish_claim(tenant, claimed, Actor::from(principal)).await,
+                    Err(current) => Ok(current),
+                };
             }
             Resolution::Ignore => ("ignore", "ignored"),
             Resolution::RefundedOutside => ("refunded_outside", "resolved"),
@@ -522,8 +523,7 @@ impl LedgerService {
                 .one()
                 .await?
                 .ok_or_else(exception_not_found)?;
-            // `resolving`: chính lệnh này đã nhận mục ở trên (chỉ khớp / nhận số thực thu).
-            if row.status != "open" && !(claimed && row.status == RESOLVING) {
+            if row.status != "open" {
                 return Ok(row);
             }
             let saved = transaction

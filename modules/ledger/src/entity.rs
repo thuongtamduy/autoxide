@@ -267,7 +267,7 @@ pub(crate) struct Exception {
     pub details: String,
     /// Mở một lần cho mỗi vấn đề: chạy lại đối soát không mở trùng.
     pub dedupe_key: String,
-    /// `open`, `resolved`, `ignored`.
+    /// `open`, `resolving` (một lệnh khớp đang ghi thu), `resolved`, `ignored`.
     pub status: String,
     /// Người xử lý: `match`, `accept_received`, `ignore`, `refunded_outside`; `ledger` tự đóng: `refunded`, `kept`,
     /// `failed` (mục `refund_unknown` khi đối tác báo kết quả).
@@ -276,6 +276,9 @@ pub(crate) struct Exception {
     pub resolved_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Mục `resolving`: thanh toán mà lệnh khớp / nhận số thực thu đang ghi thu (cùng `resolution`, `note`,
+    /// `resolved_by` của lệnh đó) — gọi lại cùng cách xử lý hay lịch `ledger.finish_resolving` hoàn tất đúng lệnh đó.
+    pub claimed_payment_id: Option<Uuid>,
 }
 
 #[derive(Record, Clone, Debug, PartialEq, Eq)]

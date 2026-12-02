@@ -4,6 +4,7 @@
 use autoxide_kernel::migration::prelude::*;
 
 mod m0014_refund_retry_index;
+mod m0015_exception_claims;
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -38,6 +39,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Mục `resolving` nhớ thanh toán đang ghi thu; quét mục kẹt để hoàn tất.
+        Box::new(m0015_exception_claims::Migration),
     ]
 }
 

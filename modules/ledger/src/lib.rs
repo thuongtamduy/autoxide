@@ -28,6 +28,7 @@ mod posting;
 mod provider;
 mod reconcile;
 mod refund_retry;
+mod resolving;
 mod return_url;
 mod service;
 mod simulate;
@@ -45,6 +46,8 @@ mod payments_tests;
 mod provider_webhooks_tests;
 #[cfg(test)]
 mod refund_followup_tests;
+#[cfg(test)]
+mod resolving_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -215,6 +218,11 @@ impl Module for LedgerModule {
                 Duration::from_secs(60),
             ),
             Schedule::new(
+                reconcile::FINISH_RESOLVING,
+                reconcile::FINISH_RESOLVING,
+                Duration::from_secs(300),
+            ),
+            Schedule::new(
                 bank::POLL_BANK_FEED,
                 bank::POLL_BANK_FEED,
                 Duration::from_secs(self.config.bank_feed_poll_seconds),
@@ -295,6 +303,10 @@ impl Module for LedgerModule {
         context.job(JobRegistration::new(
             refund_retry::RETRY_REFUNDS,
             Arc::new(refund_retry::RetryRefundsJob(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            reconcile::FINISH_RESOLVING,
+            Arc::new(resolving::FinishResolvingJob(service.clone())),
         ))?;
         context.job(JobRegistration::new(
             bank::MATCH_BANK_TRANSACTION,
