@@ -571,8 +571,8 @@ impl BankBatch {
 }
 
 /// A balance-movement source: a bank or a statement-reading service. Money goes straight into the
-/// seller's / tenant's account — the platform only reads movements to match payments and never holds money
-///. Connectors contribute through `context.contribute::<dyn BankFeed>(…)`; tests use `FakeBankFeed`.
+/// seller's / tenant's account — the platform only reads movements to match payments and never holds money.
+/// Connectors contribute through `context.contribute::<dyn BankFeed>(…)`; tests use `FakeBankFeed`.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
