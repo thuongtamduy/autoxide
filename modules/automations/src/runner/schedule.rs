@@ -131,6 +131,8 @@ impl Automations {
     pub(crate) async fn prune(&self, database: &AllTenants<'_>) -> Result<(), Error> {
         let before = now() - SignedDuration::from_hours(24 * self.config.run_retention_days);
         // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
+        // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
+        // database) suốt lượt dọn.
         let transaction = database.begin_write().await?;
         let deleted = transaction
             .delete::<run::Model>()
@@ -142,6 +144,8 @@ impl Automations {
             ]))
             .exec()
             .await?;
+        transaction.commit().await?;
+        let transaction = database.begin_write().await?;
         transaction
             .delete::<run_key::Model>()
             .filter(run_key::Model::CREATED_AT.lt(before))

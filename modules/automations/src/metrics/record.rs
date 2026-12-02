@@ -167,12 +167,16 @@ impl Automations {
     pub(crate) async fn prune_metrics(&self, database: &AllTenants<'_>) -> Result<(), Error> {
         let now = now();
         // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
+        // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
+        // database) suốt lượt dọn.
         let transaction = database.begin_write().await?;
         transaction
             .delete::<metric_hour::Model>()
             .filter(metric_hour::Model::HOUR.lt(now - SignedDuration::from_hours(24 * KEEP_DAYS)))
             .exec()
             .await?;
+        transaction.commit().await?;
+        let transaction = database.begin_write().await?;
         transaction
             .delete::<metric_seen::Model>()
             .filter(
