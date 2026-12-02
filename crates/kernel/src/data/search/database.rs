@@ -96,6 +96,9 @@ pub(crate) mod filter {
 const FOLD_TEXT: TextColumn =
     TextColumn { table: "kernel_search_docs", column: "fold_key", order: "id" };
 
+/// Every text column the kernel builds a "contains" index for ([`super::index_source_table`]).
+pub(crate) const TEXT_INDEXES: [TextColumn; 1] = [FOLD_TEXT];
+
 /// Longest filter value (the column is indexed).
 const MAX_FILTER_VALUE: usize = 200;
 

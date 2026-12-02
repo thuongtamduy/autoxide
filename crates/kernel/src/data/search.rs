@@ -37,6 +37,24 @@ use sea_orm::sea_query::{Expr, LikeExpr};
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;
 
+/// The source table when `table` belongs to a "contains" index the kernel builds over one of its own tables
+/// (SQLite: the FTS5 table `<table>_<column>_text` and its shadow tables, exact names; Postgres builds a GIN index,
+/// no table). Such a table is derived data, not tenant data: it has no `tenant_id` and no rows of its own, is kept
+/// in step with the source table by triggers, and every search reads it only joined back to the source table by
+/// `rowid`, under the caller's tenant condition. Schema checks skip it for that reason; `None` for any other table.
+pub fn index_source_table(table: &str) -> Option<&'static str> {
+    database::TEXT_INDEXES.iter().find(|target| target.owns_table(table)).map(|target| target.table)
+}
+
+/// Whether `index` on `table` is a "contains" index the kernel builds (Postgres: the GIN trigram index
+/// `<table>_<column>_text`, exact name, on its source table only). It indexes a text column, not the tenant: every
+/// search through it keeps the caller's tenant condition on the same table. Schema checks skip it for that reason.
+pub fn is_text_index(table: &str, index: &str) -> bool {
+    database::TEXT_INDEXES
+        .iter()
+        .any(|target| target.table == table && target.index_name() == index)
+}
+
 /// Key for uniqueness and text sorting: trims surrounding whitespace and lowercases.
 pub fn normalize(text: &str) -> String {
     text.trim().to_lowercase()

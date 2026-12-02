@@ -39,10 +39,25 @@ pub(crate) struct TextColumn {
 
 impl TextColumn {
     /// Name of the index (Postgres) or of the FTS5 table (SQLite).
-    fn index_name(self) -> String {
+    pub(crate) fn index_name(self) -> String {
         format!("{}_{}_text", self.table, self.column)
     }
+
+    /// Whether `name` is a table the index of `self` creates: on SQLite the FTS5 table itself and its shadow tables
+    /// (exact names, [`FTS5_SHADOW`]); on Postgres the index is not a table, so nothing matches there.
+    pub(crate) fn owns_table(self, name: &str) -> bool {
+        let fts = self.index_name();
+        name == fts
+            || name
+                .strip_prefix(fts.as_str())
+                .and_then(|rest| rest.strip_prefix('_'))
+                .is_some_and(|suffix| FTS5_SHADOW.contains(&suffix))
+    }
 }
+
+/// Suffixes of the shadow tables FTS5 creates next to a table `x` (`x_data`, `x_idx`, …): the fixed list of the
+/// SQLite documentation, not a pattern. `x_content` exists only for a table that keeps its content (ours do not).
+const FTS5_SHADOW: [&str; 5] = ["data", "idx", "content", "docsize", "config"];
 
 /// Shortest text a trigram index can narrow by.
 const MIN_CHARS: usize = 3;
@@ -413,6 +428,20 @@ mod tests {
         assert!(fts_matches(TARGET, "ca").is_none());
         assert!(fts_matches(TARGET, "cà p").is_some());
         assert!(fts_matches(TARGET, "ab\0c").is_none(), "NUL: không dùng chỉ mục");
+    }
+
+    #[test]
+    fn bang_cua_chi_muc_dung_ten_chinh_xac() {
+        assert!(TARGET.owns_table("t_f_text"));
+        for shadow in ["data", "idx", "content", "docsize", "config"] {
+            assert!(TARGET.owns_table(&format!("t_f_text_{shadow}")), "{shadow}");
+        }
+        // Chỉ đúng tên: bảng khác trùng tiền tố hay đuôi không được coi là chỉ mục.
+        for other in
+            ["t", "t_f", "t_f_text_x", "t_f_textdata", "t_f_text_data_x", "u_f_text_data", "x_data"]
+        {
+            assert!(!TARGET.owns_table(other), "{other}");
+        }
     }
 
     #[test]
