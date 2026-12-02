@@ -172,7 +172,7 @@ impl LedgerService {
             .filter(Exception::ID.eq(row.id))
             .one()
             .await?
-            .is_some_and(|stored| stored.claim_captured);
+            .is_some_and(|stored| stored.claim_captured && stored.claim_id == row.claim_id);
         Ok(marked)
     }
 

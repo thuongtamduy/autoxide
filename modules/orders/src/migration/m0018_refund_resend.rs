@@ -1,5 +1,6 @@
 //! Lượt hoàn gửi lại được an toàn: cột `send_lease_until` (đang có lời gọi / job gửi lượt hoàn tới `ledger` tới mốc
-//! này — không ai gửi chen) và index cho job `orders.resend_refunds` (quét lượt hoàn `pending` theo `updated_at`, mọi
+//! này — không ai gửi chen) và index cho job `orders.resend_refunds` (quét lượt hoàn `pending` theo đã / chưa có mã
+//! `ledger` rồi `updated_at`, mọi
 //! khách, như `ledger_refunds_status_sweep_idx` của `ledger`). Chỉ thêm cột nullable và index: không phá bản đang chạy.
 
 use autoxide_kernel::migration::prelude::*;
@@ -26,7 +27,8 @@ impl MigrationTrait for Migration {
                     .to_owned(),
             )
             .await?;
-        super::index(manager, TABLE, NAME, &["status", "updated_at"], false).await
+        super::index(manager, TABLE, NAME, &["status", "ledger_refund_id", "updated_at"], false)
+            .await
     }
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {

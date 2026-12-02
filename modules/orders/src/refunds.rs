@@ -513,7 +513,7 @@ impl OrdersService {
                 if row.ledger_refund_id.is_some() { WAITING_OVERDUE } else { OVERDUE_AFTER };
             if row.created_at < now - overdue {
                 metrics::counter!("orders_refunds_overdue_total").increment(1);
-                tracing::error!(order_id = %row.order_id, refund_id = %id, ledger_refund_id = ?row.ledger_refund_id, "refund still not done after an hour; check it at the ledger");
+                tracing::error!(order_id = %row.order_id, refund_id = %id, ledger_refund_id = ?row.ledger_refund_id, "refund overdue; check it at the ledger");
             }
             let lease = row.send_lease_until;
             let outcome = self.send(&tenant, row).await;
