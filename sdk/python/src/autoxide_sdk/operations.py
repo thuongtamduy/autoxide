@@ -13643,7 +13643,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions. The agent may then send the command again,
+        A person holding one of the command's permissions, at least as widely as the agent that asked.
+        The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
         return cast(
@@ -15046,7 +15047,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/reject`: Reject an agent's command.
 
-        A person holding one of the command's permissions; `reason` is shown to the agent. Emits
+        A person holding one of the command's permissions, at least as widely as the agent that asked;
+        `reason` is shown to the agent. Emits
         `kernel.approval_decided`.
         """
         return cast(
@@ -15341,7 +15343,7 @@ class Operations:
         *,
         body: BatchRequest,
         idempotency_key: str | None = None,
-    ) -> list[Any]:
+    ) -> list[BatchResult]:
         """`POST /api/v1/kernel/sync/batch`: Send writes queued while offline.
 
         Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and
@@ -15351,7 +15353,7 @@ class Operations:
         the current record. Each write needs the permission of its endpoint.
         """
         return cast(
-            'list[Any]',
+            'list[BatchResult]',
             self._call('post', '/api/v1/kernel/sync/batch', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 

@@ -224,6 +224,11 @@ pub fn schema_document<T: ToSchema>() -> Value {
         }
     }
     rewrite_refs(&mut document);
+    // Cùng dấu "chữ người dùng nhập" như OpenAPI (`x-autoxide-untrusted`), ở kiểu chính và mọi kiểu con.
+    crate::untrusted::mark(&mut document);
+    if let Some(Value::Object(defs)) = document.get_mut("$defs") {
+        defs.values_mut().for_each(crate::untrusted::mark);
+    }
     document
 }
 

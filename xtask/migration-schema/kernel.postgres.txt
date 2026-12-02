@@ -970,3 +970,23 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0046_approval_requester
+~ table kernel_approval_requests
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column requested_by uuid NOT NULL
+    column api_key_id uuid NULL
+    column summary character varying(600) NOT NULL
+    column body_hash character varying(64) NOT NULL
+    column permissions text NOT NULL
+    column status character varying(16) NOT NULL
+    column decided_by uuid NULL
+    column decided_at timestamp with time zone NULL
+    column reason character varying(2000) NULL
+    column expires_at timestamp with time zone NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column requester text NULL
+    UNIQUE index (auto) (id)
+    index kernel_approval_requests_list_idx (tenant_id, id)
+    index kernel_approval_requests_status_page_idx (tenant_id, status, id)

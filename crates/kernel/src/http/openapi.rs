@@ -308,12 +308,50 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
 // utoipa không có hàm duyệt schema, nên đổi qua JSON rồi đọc lại: chạy một lần lúc dựng tài liệu.
 fn mark_untrusted(openapi: &mut OpenApi) {
     let Some(components) = openapi.components.as_mut() else { return };
-    for schema in components.schemas.values_mut() {
-        let Ok(mut value) = serde_json::to_value(&*schema) else { continue };
-        crate::untrusted::mark(&mut value);
-        if let Ok(marked) = serde_json::from_value(value) {
-            *schema = marked;
+    components.schemas.values_mut().for_each(mark_schema);
+}
+
+/// [`mark_untrusted`] on one schema and everything nested in it (`$ref`s are marked where they are defined).
+fn mark_schema(schema: &mut RefOr<utoipa::openapi::schema::Schema>) {
+    use utoipa::openapi::schema::{AdditionalProperties, ArrayItems, Schema, SchemaType};
+    let RefOr::T(schema) = schema else { return };
+    match schema {
+        Schema::Object(object) => {
+            let string = match &object.schema_type {
+                SchemaType::Type(kind) => kind == &Type::String,
+                SchemaType::Array(kinds) => {
+                    kinds.contains(&Type::String)
+                        && kinds.iter().all(|kind| matches!(kind, Type::String | Type::Null))
+                }
+                _ => false,
+            };
+            // Như `untrusted::is_free_text`: chuỗi không `format`, `enum`, `pattern`.
+            if string
+                && object.format.is_none()
+                && object.enum_values.is_none()
+                && object.pattern.is_none()
+            {
+                object
+                    .extensions
+                    .get_or_insert_default()
+                    .insert(crate::untrusted::OPENAPI_EXTENSION.to_owned(), json!(true));
+            }
+            object.properties.values_mut().for_each(mark_schema);
+            if let Some(entries) = object.additional_properties.as_deref_mut()
+                && let AdditionalProperties::RefOr(entries) = entries
+            {
+                mark_schema(entries);
+            }
         }
+        Schema::Array(array) => {
+            if let ArrayItems::RefOrSchema(items) = &mut array.items {
+                mark_schema(items);
+            }
+        }
+        Schema::OneOf(one_of) => one_of.items.iter_mut().for_each(mark_schema),
+        Schema::AllOf(all_of) => all_of.items.iter_mut().for_each(mark_schema),
+        Schema::AnyOf(any_of) => any_of.items.iter_mut().for_each(mark_schema),
+        _ => {}
     }
 }
 

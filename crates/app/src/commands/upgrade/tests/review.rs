@@ -293,8 +293,9 @@ async fn bang_tuong_thich_tung_placement() {
     TestDatabase::run(async |test| {
         let dir = scratch("per-placement");
         let setup = multi(test, &dir, &["p1"], false).await;
-        // Gỡ cả migration của bản phát hành trước: placement như bản cũ hơn bản đang chạy.
-        setup.behind(&setup.urls[0], &dir, 3).await;
+        // Gỡ cả migration của bản phát hành trước: placement như bản cũ hơn bản đang chạy. Số migration gỡ = số migration
+        // kernel chưa phát hành ở cuối danh sách (`m0045`, `k0002`, `m0046`) + 1 (`m0044`, có từ 0.21.0).
+        setup.behind(&setup.urls[0], &dir, 4).await;
         let steps = [ManualStep {
             id: "test-step",
             since: env!("CARGO_PKG_VERSION"),
@@ -324,7 +325,7 @@ async fn bang_tuong_thich_tung_placement() {
         })
         .await;
         assert_eq!(done.outcome, Outcome::Done, "{done:?}");
-        assert_eq!(done.databases[1].applied, 3, "{done:?}");
+        assert_eq!(done.databases[1].applied, 4, "{done:?}");
         setup.database.close().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     })

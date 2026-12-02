@@ -37492,7 +37492,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Approve or reject a command an AI agent asked to run. Only a person holding one of the command's permissions decides; an agent cannot.",
+      "description": "Approve or reject a command an AI agent asked to run. Only a person holding one of the command's permissions at least as widely as the agent decides; an agent cannot.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A decision on an approval request.",

@@ -160,6 +160,9 @@ pub(super) fn probe(document: &Value, method: &str, path: &str, operation: &Valu
             Some("header") if parameter.get("required") == Some(&json!(true)) => {
                 let value = if name.eq_ignore_ascii_case("if-match") {
                     "*".to_owned()
+                } else if name.eq_ignore_ascii_case("idempotency-key") {
+                    // Key mới cho mỗi lần dò: dùng chung ví dụ của tài liệu thì lần sau là "key đã dùng" (422).
+                    uuid::Uuid::new_v4().to_string()
                 } else {
                     as_text(&value)
                 };

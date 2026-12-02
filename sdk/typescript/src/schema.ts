@@ -14411,7 +14411,21 @@ export type Data_Value = {
 
 /** Envelope of a single result. */
 export type Data_Vec_BatchResult = {
-  data: unknown[];
+  data: {
+    /**
+     * The JSON body of the answer: `{"data": …}`, or a problem (`code`, `detail`…) when the write
+     * failed; `null` when the answer has no body.
+     */
+    body?: unknown;
+    /** The `ETag` header of the answer (version of the record after the write), if any. */
+    etag?: string | null;
+    /** The `id` you gave the write. */
+    id: string;
+    /** The `Location` header of the answer (the record created), if any. */
+    location?: string | null;
+    /** The HTTP status the REST endpoint answered, e.g. `201`, `200`, `204`, `412`. */
+    status: number;
+  }[];
 };
 
 /** Envelope of a single result. */
@@ -20893,7 +20907,45 @@ export type Page_ApprovalRequest = {
 /** One page of a list. */
 export type Page_AuditEntryResponse = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    /** What happened: the event name, `<module>.<what_happened>`. */
+    action: string;
+    /** API key used, when the change was made with one. */
+    actor_api_key_id?: string | null;
+    /**
+     * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
+     * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+     * staff through a support grant), `system` (command line, background jobs) or `public`
+     * (someone not signed in, such as a visitor sending a form).
+     */
+    actor_kind: string;
+    /**
+     * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
+     * exists; absent when no user made the change.
+     */
+    actor_name?: string | null;
+    /**
+     * User who made the change; `null` for the system (command line, background jobs,
+     * self-registration).
+     */
+    actor_user_id?: string | null;
+    /** State after the change, when it applies. */
+    after?: unknown;
+    /** State before the change, when it applies. */
+    before?: unknown;
+    /** Other facts about the change. */
+    details?: unknown;
+    /** Id of the event that recorded the change; ids sort by time. */
+    id: string;
+    /** Module where the change happened. */
+    module: string;
+    /** When the change happened. */
+    occurred_at: string;
+    /** When the audit log recorded it (shortly after). */
+    recorded_at: string;
+    /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
+    subject?: string | null;
+  }[];
   pagination: Pagination;
 };
 
@@ -22056,7 +22108,12 @@ export type Page_CompliancePendingAcceptance = {
 /** One page of a list. */
 export type Page_CompliancePolicy = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    key: string;
+    updated_at: string;
+    /** Any JSON value, checked by the policy (see `PUT /policies/{key}`). */
+    value: unknown;
+  }[];
   pagination: Pagination;
 };
 
@@ -22493,7 +22550,49 @@ export type Page_ConversationReport = {
 /** One page of a list. */
 export type Page_CustomFieldView = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    active: boolean;
+    created_at: string;
+    /**
+     * `text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,
+     * `options`, `url`, `email`, `phone`, `media` or `reference`.
+     */
+    data_type: string;
+    /** Any JSON value of the field's type. */
+    default?: unknown;
+    /** Lists filter on it (`cf.<key>=`). */
+    filterable: boolean;
+    /** Help texts by language. */
+    help: {
+      [key: string]: string;
+    };
+    id: string;
+    /** `snake_case`, never changes: the key in the records' `custom_fields`. */
+    key: string;
+    /** Labels by language. */
+    labels: {
+      [key: string]: string;
+    };
+    /** Longest text, largest number (or date). */
+    max?: string | null;
+    /** Shortest text, smallest number (or date as `YYYY-MM-DD`). */
+    min?: string | null;
+    /** Allowed values of `option` / `options`. */
+    options: string[];
+    /** Personal data: goes into personal-data exports and erasure. */
+    personal_data: boolean;
+    position: number;
+    /** With `reference`: the record type it points to. */
+    reference_kind?: string | null;
+    required: boolean;
+    /** Digits after the decimal point of `decimal` (0 to 6). */
+    scale?: number | null;
+    /** The record type, e.g. `content.entry`. */
+    target: string;
+    updated_at: string;
+    /** `internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it). */
+    visibility: string;
+  }[];
   pagination: Pagination;
 };
 
@@ -23447,7 +23546,26 @@ export type Page_InvoicesTemplate = {
 /** One page of a list. */
 export type Page_JobRunView = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    created_at: string;
+    /** Why it failed, when `failed`. */
+    error?: string | null;
+    file?: JobFile | null;
+    finished_at?: string | null;
+    id: string;
+    kind: string;
+    /** What it does, in English. */
+    label: string;
+    /** Module that runs it. */
+    module: string;
+    org_id?: string | null;
+    progress?: JobProgress | null;
+    requested_by?: string | null;
+    /** What the job produced (counts, ids, per-record results…), once it reports it. */
+    result?: unknown;
+    /** `queued`, `running`, `succeeded` or `failed`. */
+    status: string;
+  }[];
   pagination: Pagination;
 };
 
@@ -24428,7 +24546,55 @@ export type Page_OrdersDocument = {
 /** One page of a list. */
 export type Page_OrdersOrder = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    advance?: OrdersOrderAdvance | null;
+    /** Whether the buyer may cancel now; omitted in lists. */
+    buyer_can_cancel?: boolean | null;
+    /**
+     * Last status in which the buyer may still cancel (`pending_payment`, `confirmed` or
+     * `preparing`); omitted in lists.
+     */
+    buyer_cancel_until?: string | null;
+    buyer_user_id?: string | null;
+    cancel_reason?: string | null;
+    cancelled_at?: string | null;
+    channel: string;
+    confirmed_at?: string | null;
+    currency: string;
+    /** Values of the shop's own fields (`custom_fields` given at checkout and staff-only fields). */
+    custom_fields?: {
+      [key: string]: unknown;
+    } | null;
+    /** `unfulfilled`, `partial`, `fulfilled`, `returned_partial`, `returned`. */
+    fulfillment_status: string;
+    /** `self_collect`, `partner_collect`, `split_at_gateway`, `channel_collect`. */
+    funds_flow: string;
+    id: string;
+    /** Lines; empty in lists. */
+    lines: OrdersOrderLine[];
+    number: string;
+    /** The shop (or seller) of the order. */
+    org_id: string;
+    /** Pay before this, or the order is cancelled. */
+    payment_due_at?: string | null;
+    payment_method: string;
+    /** `unpaid`, `cod_pending`, `paid`, `partially_refunded`, `refunded`… */
+    payment_status: string;
+    pickup?: OrdersPickup | null;
+    /** Collecting in store: the shop, and the pickup once the order is ready. */
+    pickup_org_id?: string | null;
+    placed_at: string;
+    /** Until when a return can be requested (delivered orders); omitted in lists. */
+    return_until?: string | null;
+    /**
+     * `pending_payment`, `confirmed`, `preparing`, `shipping`, `delivered`, `delivery_failed`,
+     * `completed` or `cancelled`.
+     */
+    status: string;
+    totals: OrdersOrderTotals;
+    /** Changes on every update (for `If-Match`). */
+    version: number;
+  }[];
   pagination: Pagination;
 };
 
@@ -25800,7 +25966,26 @@ export type Page_Sandbox = {
 /** One page of a list. */
 export type Page_SandboxMessage = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    /** Details of the call (amounts, text, payload). */
+    body: unknown;
+    /** `partner`, `sms`, `zns`, `push`, `mail` or `webhook`. */
+    channel: string;
+    created_at: string;
+    id: string;
+    /** The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`. */
+    provider: string;
+    /**
+     * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
+     * to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
+     * the tenant setting `kernel.sandbox.webhook_urls`).
+     */
+    reason: string;
+    /** Address, phone number or URL it was meant for. */
+    recipient?: string | null;
+    /** Subject or short title. */
+    subject?: string | null;
+  }[];
   pagination: Pagination;
 };
 
@@ -25982,7 +26167,20 @@ export type Page_SessionResponse = {
 /** One page of a list. */
 export type Page_SettingResponse = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    /** The value when no unit sets it; `null`: none. */
+    default?: unknown;
+    /** What it is for and which values it takes. */
+    description: string;
+    /** `<module>.<name>`, e.g. `organizations.timezone`. */
+    key: string;
+    /**
+     * The shape of the value as a JSON Schema (`type`: `string`, `boolean`, `integer`, `number`,
+     * `array` or `object`, with `enum`, `pattern`, `items`… where they apply), for building the
+     * right input; `null` when the module does not say. The server checks every value anyway.
+     */
+    schema?: Record<string, unknown> | null;
+  }[];
   pagination: Pagination;
 };
 
@@ -26045,7 +26243,30 @@ export type Page_ShippingCalendar = {
 /** One page of a list. */
 export type Page_ShippingCarrierAccount = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    active: boolean;
+    carrier_code: string;
+    check_error_code?: string | null;
+    /**
+     * `never`, `ok` or `failed`: result of the last connection test, or of the last call the
+     * carrier refused for bad credentials.
+     */
+    check_status: string;
+    checked_at?: string | null;
+    credential_fields: string[];
+    id: string;
+    name: string;
+    org_id: string;
+    sandbox: boolean;
+    settings: unknown;
+    updated_at: string;
+    /**
+     * Only in the answer of the create call: the address the carrier posts status updates to
+     * (`/api/v1/shipping/webhooks/{carrier_code}/{hook}/{token}`; it names the tenant, so the
+     * carrier needs no header). Keep it; it cannot be shown again.
+     */
+    webhook_path?: string | null;
+  }[];
   pagination: Pagination;
 };
 
@@ -27020,7 +27241,16 @@ export type Page_UnitResponse = {
 /** One page of a list. */
 export type Page_UnitSettingResponse = {
   /** The items of this page, in the requested order. */
-  data: unknown[];
+  data: {
+    /** `true` when the value comes from a unit above or the default, not from this unit. */
+    inherited: boolean;
+    /** Key of the setting. */
+    key: string;
+    /** The unit that set this value (this unit or one above it); `null`: the default. */
+    source_unit_id?: string | null;
+    /** The value in force; `null` when nothing sets it and it has no default. */
+    value?: unknown;
+  }[];
   pagination: Pagination;
 };
 
@@ -34293,7 +34523,7 @@ export interface paths {
   "/api/v1/address/validate": {
     /** Check an address and fill in the names. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: AddressInput;
       responses: {
         200: Data_Address;
@@ -34421,7 +34651,7 @@ export interface paths {
   "/api/v1/analytics/public/events": {
     /** Send visit events (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { site?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; query: { site?: string }; };
       requestBody: EventBatch;
       responses: {
         202: Data_Ingested;
@@ -34834,7 +35064,7 @@ export interface paths {
   "/api/v1/auth/invitations/accept": {
     /** Accept an invitation with the token from its mail. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: AcceptInvitationRequest;
       responses: {
         200: Data_AcceptedResponse;
@@ -36014,7 +36244,7 @@ export interface paths {
     };
     /** Create a SCIM Group. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: ScimGroup;
       responses: {
         201: ScimGroup;
@@ -36132,7 +36362,7 @@ export interface paths {
     };
     /** Create a SCIM User (provision a staff account). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: ScimUser;
       responses: {
         201: ScimUser;
@@ -36999,7 +37229,7 @@ export interface paths {
   "/api/v1/bookings/public/bookings": {
     /** Book a service (customer). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: CustomerBookingRequest;
       responses: {
         201: Data_BookingCreated;
@@ -37016,7 +37246,7 @@ export interface paths {
   "/api/v1/bookings/public/bookings/{id}/cancel": {
     /** Cancel a guest booking (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: GuestCancelRequest;
       responses: {
         200: Data_BookingRecord;
@@ -37032,7 +37262,7 @@ export interface paths {
   "/api/v1/bookings/public/phone-codes": {
     /** Send a booking code by SMS (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: SendBookingCodeRequest;
       responses: {
         200: Data_BookingCodeSent;
@@ -38245,7 +38475,7 @@ export interface paths {
   "/api/v1/catalog/public/downloads/{token}": {
     /** Spend one download with a token (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { token: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { token: string }; };
       responses: {
         200: Data_CatalogDownloadLink;
         403: Problem;
@@ -38711,7 +38941,7 @@ export interface paths {
   "/api/v1/comments/public/comments": {
     /** Post a comment (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: CreateCommentRequest;
       responses: {
         201: Data_PostedComment;
@@ -38758,7 +38988,7 @@ export interface paths {
   "/api/v1/comments/public/comments/{id}/delete": {
     /** Delete one's comment (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: DeleteOwnRequest;
       responses: {
         200: Data_CommentDeleted;
@@ -38786,7 +39016,7 @@ export interface paths {
   "/api/v1/comments/public/comments/{id}/reports": {
     /** Report a comment (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: ReportRequest;
       responses: {
         200: Data_CommentReported;
@@ -38856,7 +39086,7 @@ export interface paths {
   "/api/v1/comments/public/unsubscribe": {
     /** Stop reply mails (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: UnsubscribeRequest;
       responses: {
         200: Data_CommentsUnsubscribed;
@@ -38869,7 +39099,7 @@ export interface paths {
   "/api/v1/comments/public/verify": {
     /** Confirm an address for reply mails (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: CommentMailToken;
       responses: {
         200: Data_VerifiedResponse;
@@ -42734,7 +42964,7 @@ export interface paths {
   "/api/v1/conversations/voice/webhooks/{provider}/{line_token}": {
     /** Receive a call status notification from the voice provider. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { provider: string; line_token: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { provider: string; line_token: string }; };
       requestBody: string;
       responses: {
         200: Data_ConversationVoiceWebhookReceipt;
@@ -43687,7 +43917,7 @@ export interface paths {
   "/api/v1/forms/public/{key}/submissions": {
     /** Send a form (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { key: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
       requestBody: SubmitRequest;
       responses: {
         201: Data_SubmitResponse;
@@ -44063,7 +44293,7 @@ export interface paths {
   "/api/v1/inventory/public/restock-alerts": {
     /** Ask for a back-in-stock alert (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: RestockAlertBody;
       responses: {
         202: Data_RestockAlertAccepted;
@@ -44080,7 +44310,7 @@ export interface paths {
   "/api/v1/inventory/public/restock-alerts/confirm": {
     /** Confirm a back-in-stock alert (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: RestockTokenBody;
       responses: {
         200: Data_RestockAlertState;
@@ -44095,7 +44325,7 @@ export interface paths {
   "/api/v1/inventory/public/restock-alerts/stop": {
     /** Stop a back-in-stock alert (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: RestockTokenBody;
       responses: {
         200: Data_RestockAlertState;
@@ -48278,7 +48508,7 @@ export interface paths {
   "/api/v1/newsletter/public/confirm": {
     /** Confirm a subscription (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: ConfirmBody;
       responses: {
         200: Data_ConfirmResponse;
@@ -48332,7 +48562,7 @@ export interface paths {
   "/api/v1/newsletter/public/subscribe": {
     /** Subscribe to lists (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: SubscribeBody;
       responses: {
         202: Data_SubscribeResponse;
@@ -48348,7 +48578,7 @@ export interface paths {
   "/api/v1/newsletter/public/unsubscribe": {
     /** Unsubscribe with one click (public). */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { token?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; query: { token?: string }; };
       requestBody: string;
       responses: {
         200: Data_UnsubscribeResponse;
@@ -48935,7 +49165,7 @@ export interface paths {
     };
     /** Create a cart. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: CreateOrdersCartRequest;
       responses: {
         200: Data_OrdersCart;
@@ -49478,7 +49708,7 @@ export interface paths {
   "/api/v1/orders/public/orders/lookup": {
     /** Look up a guest order by number and phone. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersLookupRequest;
       responses: {
         200: Data_OrdersCodeSent;
@@ -49494,7 +49724,7 @@ export interface paths {
   "/api/v1/orders/public/orders/lookup/{id}/confirm": {
     /** Confirm a guest order lookup with the code. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersLookupConfirmRequest;
       responses: {
         200: Data_OrdersAccessToken;
@@ -49539,7 +49769,7 @@ export interface paths {
   "/api/v1/orders/public/orders/{id}/address/otp": {
     /** Ask for a code to change the delivery address. */
     post: {
-      parameters: { header: { "Order-Token": string; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Order-Token": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersCodeSent;
         401: Problem;
@@ -52567,7 +52797,7 @@ export interface paths {
   "/api/v1/shipping/webhooks/{carrier_code}/{hook}/{token}": {
     /** Receive a status webhook from a carrier at the address that names the tenant. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { carrier_code: string; hook: string; token: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { carrier_code: string; hook: string; token: string }; };
       requestBody: string;
       responses: {
         202: Data_ShippingWebhookReceipt;
@@ -52583,7 +52813,7 @@ export interface paths {
   "/api/v1/shipping/webhooks/{carrier_code}/{token}": {
     /** Receive a status webhook from a carrier. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { carrier_code: string; token: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { carrier_code: string; token: string }; };
       requestBody: string;
       responses: {
         202: Data_ShippingWebhookReceipt;
@@ -52930,7 +53160,7 @@ export interface paths {
   "/api/v1/support/public/tickets": {
     /** Open a support ticket from the website. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OpenSupportTicketRequest;
       responses: {
         201: Data_SupportOpenedTicket;
@@ -52958,7 +53188,7 @@ export interface paths {
   "/api/v1/support/public/tickets/{id}/auto-replies/{reply_id}/feedback": {
     /** Tell whether an automatic answer on a guest ticket helped. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string; reply_id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; reply_id: string }; };
       requestBody: SupportAutoReplyFeedbackRequest;
       responses: {
         200: Data_SupportAutoReply;
@@ -52972,7 +53202,7 @@ export interface paths {
   "/api/v1/support/public/tickets/{id}/handoff": {
     /** Ask for a person on a guest ticket. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: SupportHandoffRequest;
       responses: {
         200: Data_SupportTicket;
@@ -52987,7 +53217,7 @@ export interface paths {
   "/api/v1/support/public/tickets/{id}/messages": {
     /** Write on a guest ticket. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: PublicSupportMessageRequest;
       responses: {
         201: Data_SupportMessage;
@@ -53003,7 +53233,7 @@ export interface paths {
   "/api/v1/support/public/tickets/{id}/satisfaction": {
     /** Rate the support of a guest ticket. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: RateSupportTicketRequest;
       responses: {
         200: Data_SupportTicket;
@@ -53019,7 +53249,7 @@ export interface paths {
   "/api/v1/support/public/tickets/{id}/verify": {
     /** Confirm the email or phone number of a guest ticket. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: VerifySupportTicketRequest;
       responses: {
         200: Data_SupportTicket;

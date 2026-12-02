@@ -11025,7 +11025,7 @@ class Data_Value(TypedDict):
 class Data_Vec_BatchResult(TypedDict):
     """Envelope of a single result."""
 
-    data: list[Any]
+    data: list[BatchResult]
 
 
 class Data_Vec_CanAnswer(TypedDict):
@@ -19106,13 +19106,8 @@ Page_ApiKeyResponse: TypeAlias = 'Page[ApiKeyResponse]'
 Page_ApprovalRequest: TypeAlias = 'Page[ApprovalRequest]'
 
 
-class Page_AuditEntryResponse(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_AuditEntryResponse: TypeAlias = 'Page[AuditEntryResponse]'
 
 
 # One page of a list.
@@ -19295,13 +19290,8 @@ Page_ComplianceLegalProfile: TypeAlias = 'Page[ComplianceLegalProfile]'
 Page_CompliancePendingAcceptance: TypeAlias = 'Page[CompliancePendingAcceptance]'
 
 
-class Page_CompliancePolicy(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_CompliancePolicy: TypeAlias = 'Page[CompliancePolicy]'
 
 
 # One page of a list.
@@ -19372,13 +19362,8 @@ Page_ConversationMessage: TypeAlias = 'Page[ConversationMessage]'
 Page_ConversationReport: TypeAlias = 'Page[ConversationReport]'
 
 
-class Page_CustomFieldView(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_CustomFieldView: TypeAlias = 'Page[CustomFieldView]'
 
 
 # One page of a list.
@@ -19537,13 +19522,8 @@ Page_InvoicesSeries: TypeAlias = 'Page[InvoicesSeries]'
 Page_InvoicesTemplate: TypeAlias = 'Page[InvoicesTemplate]'
 
 
-class Page_JobRunView(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_JobRunView: TypeAlias = 'Page[JobRunView]'
 
 
 # One page of a list.
@@ -19702,13 +19682,8 @@ Page_OrdersCodRule: TypeAlias = 'Page[OrdersCodRule]'
 Page_OrdersDocument: TypeAlias = 'Page[OrdersDocument]'
 
 
-class Page_OrdersOrder(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_OrdersOrder: TypeAlias = 'Page[OrdersOrder]'
 
 
 # One page of a list.
@@ -19927,13 +19902,8 @@ Page_RunResponse: TypeAlias = 'Page[RunResponse]'
 Page_Sandbox: TypeAlias = 'Page[Sandbox]'
 
 
-class Page_SandboxMessage(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_SandboxMessage: TypeAlias = 'Page[SandboxMessage]'
 
 
 # One page of a list.
@@ -19964,13 +19934,8 @@ Page_SearchHit: TypeAlias = 'Page[SearchHit]'
 Page_SessionResponse: TypeAlias = 'Page[SessionResponse]'
 
 
-class Page_SettingResponse(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_SettingResponse: TypeAlias = 'Page[SettingResponse]'
 
 
 # One page of a list.
@@ -19985,13 +19950,8 @@ Page_ShippingAddress: TypeAlias = 'Page[ShippingAddress]'
 Page_ShippingCalendar: TypeAlias = 'Page[ShippingCalendar]'
 
 
-class Page_ShippingCarrierAccount(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_ShippingCarrierAccount: TypeAlias = 'Page[ShippingCarrierAccount]'
 
 
 # One page of a list.
@@ -20162,13 +20122,8 @@ Page_TranslationRequestResponse: TypeAlias = 'Page[TranslationRequestResponse]'
 Page_UnitResponse: TypeAlias = 'Page[UnitResponse]'
 
 
-class Page_UnitSettingResponse(TypedDict):
-    """One page of a list."""
-
-    #: The items of this page, in the requested order.
-    data: list[Any]
-
-    pagination: Pagination
+# One page of a list.
+Page_UnitSettingResponse: TypeAlias = 'Page[UnitSettingResponse]'
 
 
 # One page of a list.

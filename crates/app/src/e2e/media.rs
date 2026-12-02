@@ -96,6 +96,12 @@ pub(crate) async fn raw(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
+    // Như SDK: `POST` không có key thì gửi một key mới (máy chủ bắt key với `POST` đã đăng nhập).
+    if method.eq_ignore_ascii_case("post")
+        && !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("idempotency-key"))
+    {
+        request = request.header("idempotency-key", uuid::Uuid::new_v4().to_string());
+    }
     let response =
         runtime.api.router.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
     let (parts, body) = response.into_parts();

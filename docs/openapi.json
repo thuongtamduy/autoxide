@@ -1455,7 +1455,8 @@
           "action": {
             "description": "What happened: the event name, `<module>.<what_happened>`.",
             "example": "auth.user_updated",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "actor_api_key_id": {
             "description": "API key used, when the change was made with one.",
@@ -1468,14 +1469,16 @@
           "actor_kind": {
             "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
             "example": "user",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "actor_name": {
             "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "actor_user_id": {
             "description": "User who made the change; `null` for the system (command line, background jobs,\nself-registration).",
@@ -1502,7 +1505,8 @@
           "module": {
             "description": "Module where the change happened.",
             "example": "auth",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "occurred_at": {
             "description": "When the change happened.",
@@ -1520,7 +1524,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -1924,19 +1929,22 @@
           "id": {
             "description": "Your id for this write, 1 to 100 characters; its result carries it back.",
             "example": "op-1",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "idempotency_key": {
             "description": "Sent as the `Idempotency-Key` header. Keep it with the queued write and send the same key\nwhen you send the batch again: a write already done answers what it answered the first time.",
             "example": "8b2f6a3e-5c1d-4e7f-9a0b-1c2d3e4f5a6b",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "if_match": {
             "description": "Sent as the `If-Match` header: the `ETag` (`version`) of the record you changed. If someone\nchanged it since, the result is `412` with the current record in the body's `current`.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "method": {
             "$ref": "#/components/schemas/BatchMethod"
@@ -1944,7 +1952,8 @@
           "path": {
             "description": "Path of the REST endpoint, under the `path` of a sync resource\n(`GET /api/v1/kernel/sync/resources`).",
             "example": "/api/v1/notes/0190f5c2-7b1a-7cde-8f00-123456789abc",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -1983,18 +1992,21 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "id": {
             "description": "The `id` you gave the write.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "location": {
             "description": "The `Location` header of the answer (the record created), if any.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "status": {
             "description": "The HTTP status the REST endpoint answered, e.g. `201`, `200`, `204`, `412`.",
@@ -2325,7 +2337,8 @@
             ]
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -2372,11 +2385,13 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "type": {
             "description": "Node type.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -6608,20 +6623,24 @@
         "description": "An attribute of the product, in the language asked.",
         "properties": {
           "code": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "label": {
             "description": "Ready to show, in the language asked.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "unit": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "value": {
             "description": "As written: text, a whole number, a decimal as text, `true` / `false`, a date, an option\ncode or a list of option codes."
@@ -8463,7 +8482,8 @@
           },
           "texts": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "description": "For a text attribute: the text in other languages, e.g. `{\"en\": \"Machine washable\"}`.",
             "propertyNames": {
@@ -12851,7 +12871,8 @@
         "description": "A compliance policy of the tenant.",
         "properties": {
           "key": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "updated_at": {
             "format": "date-time",
@@ -17544,7 +17565,8 @@
           },
           "data_type": {
             "description": "`text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,\n`options`, `url`, `email`, `phone`, `media` or `reference`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "default": {
             "description": "Any JSON value of the field's type."
@@ -17555,7 +17577,8 @@
           },
           "help": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "description": "Help texts by language.",
             "propertyNames": {
@@ -17569,11 +17592,13 @@
           },
           "key": {
             "description": "`snake_case`, never changes: the key in the records' `custom_fields`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "labels": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "description": "Labels by language.",
             "propertyNames": {
@@ -17586,19 +17611,22 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "min": {
             "description": "Shortest text, smallest number (or date as `YYYY-MM-DD`).",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "options": {
             "description": "Allowed values of `option` / `options`.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "type": "array"
           },
@@ -17615,7 +17643,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "required": {
             "type": "boolean"
@@ -17630,7 +17659,8 @@
           },
           "target": {
             "description": "The record type, e.g. `content.entry`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "updated_at": {
             "format": "date-time",
@@ -17638,7 +17668,8 @@
           },
           "visibility": {
             "description": "`internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it).",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -18967,7 +18998,8 @@
               "action": {
                 "description": "What happened: the event name, `<module>.<what_happened>`.",
                 "example": "auth.user_updated",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "actor_api_key_id": {
                 "description": "API key used, when the change was made with one.",
@@ -18980,14 +19012,16 @@
               "actor_kind": {
                 "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
                 "example": "user",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "actor_name": {
                 "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "actor_user_id": {
                 "description": "User who made the change; `null` for the system (command line, background jobs,\nself-registration).",
@@ -19014,7 +19048,8 @@
               "module": {
                 "description": "Module where the change happened.",
                 "example": "auth",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "occurred_at": {
                 "description": "When the change happened.",
@@ -19032,7 +19067,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -24846,7 +24882,8 @@
             "description": "A compliance policy of the tenant.",
             "properties": {
               "key": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "updated_at": {
                 "format": "date-time",
@@ -26764,7 +26801,8 @@
               },
               "data_type": {
                 "description": "`text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,\n`options`, `url`, `email`, `phone`, `media` or `reference`.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "default": {
                 "description": "Any JSON value of the field's type."
@@ -26775,7 +26813,8 @@
               },
               "help": {
                 "additionalProperties": {
-                  "type": "string"
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "description": "Help texts by language.",
                 "propertyNames": {
@@ -26789,11 +26828,13 @@
               },
               "key": {
                 "description": "`snake_case`, never changes: the key in the records' `custom_fields`.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "labels": {
                 "additionalProperties": {
-                  "type": "string"
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "description": "Labels by language.",
                 "propertyNames": {
@@ -26806,19 +26847,22 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "min": {
                 "description": "Shortest text, smallest number (or date as `YYYY-MM-DD`).",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "options": {
                 "description": "Allowed values of `option` / `options`.",
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "type": "array"
               },
@@ -26835,7 +26879,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "required": {
                 "type": "boolean"
@@ -26850,7 +26895,8 @@
               },
               "target": {
                 "description": "The record type, e.g. `content.entry`.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "updated_at": {
                 "format": "date-time",
@@ -26858,7 +26904,8 @@
               },
               "visibility": {
                 "description": "`internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it).",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -30598,7 +30645,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "file": {
                 "oneOf": [
@@ -30623,15 +30671,18 @@
                 "type": "string"
               },
               "kind": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "label": {
                 "description": "What it does, in English.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "module": {
                 "description": "Module that runs it.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "org_id": {
                 "format": "uuid",
@@ -30664,7 +30715,8 @@
               "status": {
                 "description": "`queued`, `running`, `succeeded` or `failed`.",
                 "example": "running",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -35086,7 +35138,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "buyer_user_id": {
                 "format": "uuid",
@@ -35099,7 +35152,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "cancelled_at": {
                 "format": "date-time",
@@ -35109,7 +35163,8 @@
                 ]
               },
               "channel": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "confirmed_at": {
                 "format": "date-time",
@@ -35119,7 +35174,8 @@
                 ]
               },
               "currency": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "custom_fields": {
                 "additionalProperties": {},
@@ -35134,11 +35190,13 @@
               },
               "fulfillment_status": {
                 "description": "`unfulfilled`, `partial`, `fulfilled`, `returned_partial`, `returned`.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "funds_flow": {
                 "description": "`self_collect`, `partner_collect`, `split_at_gateway`, `channel_collect`.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "id": {
                 "format": "uuid",
@@ -35152,7 +35210,8 @@
                 "type": "array"
               },
               "number": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "org_id": {
                 "description": "The shop (or seller) of the order.",
@@ -35168,11 +35227,13 @@
                 ]
               },
               "payment_method": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "payment_status": {
                 "description": "`unpaid`, `cod_pending`, `paid`, `partially_refunded`, `refunded`…",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "pickup": {
                 "oneOf": [
@@ -35206,7 +35267,8 @@
               },
               "status": {
                 "description": "`pending_payment`, `confirmed`, `preparing`, `shipping`, `delivered`, `delivery_failed`,\n`completed` or `cancelled`.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "totals": {
                 "$ref": "#/components/schemas/OrdersOrderTotals"
@@ -41040,17 +41102,20 @@
                 "type": "boolean"
               },
               "carrier_code": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "check_error_code": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               },
               "check_status": {
                 "description": "`never`, `ok` or `failed`: result of the last connection test, or of the last call the\ncarrier refused for bad credentials.",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "checked_at": {
                 "format": "date-time",
@@ -41061,7 +41126,8 @@
               },
               "credential_fields": {
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "type": "array"
               },
@@ -41070,7 +41136,8 @@
                 "type": "string"
               },
               "name": {
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "org_id": {
                 "format": "uuid",
@@ -41089,7 +41156,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -45106,7 +45174,8 @@
               "key": {
                 "description": "Key of the setting.",
                 "example": "organizations.timezone",
-                "type": "string"
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "source_unit_id": {
                 "description": "The unit that set this value (this unit or one above it); `null`: the default.",
@@ -45428,6 +45497,47 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
+            "items": {
+              "description": "What one write answered.",
+              "properties": {
+                "body": {
+                  "description": "The JSON body of the answer: `{\"data\": …}`, or a problem (`code`, `detail`…) when the write\nfailed; `null` when the answer has no body."
+                },
+                "etag": {
+                  "description": "The `ETag` header of the answer (version of the record after the write), if any.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "id": {
+                  "description": "The `id` you gave the write.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "location": {
+                  "description": "The `Location` header of the answer (the record created), if any.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "status": {
+                  "description": "The HTTP status the REST endpoint answered, e.g. `201`, `200`, `204`, `412`.",
+                  "example": 200,
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "status"
+              ],
+              "type": "object"
+            },
             "type": "array"
           }
         },
@@ -48726,7 +48836,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "default": {
             "description": "Any JSON value of the field's type."
@@ -48739,7 +48850,8 @@
           },
           "help": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "propertyNames": {
               "type": "string"
@@ -48751,7 +48863,8 @@
           },
           "labels": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "propertyNames": {
               "type": "string"
@@ -48765,17 +48878,20 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "min": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "options": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "type": [
               "array",
@@ -48799,7 +48915,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "required": {
             "type": [
@@ -48818,7 +48935,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "type": "object"
@@ -53556,7 +53674,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "file": {
             "oneOf": [
@@ -53581,15 +53700,18 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "label": {
             "description": "What it does, in English.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "module": {
             "description": "Module that runs it.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "org_id": {
             "format": "uuid",
@@ -53622,7 +53744,8 @@
           "status": {
             "description": "`queued`, `running`, `succeeded` or `failed`.",
             "example": "running",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -58635,11 +58758,13 @@
           "carrier_code": {
             "description": "Code of an installed carrier connector, e.g. `ghn`.",
             "example": "ghn",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "credentials": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "description": "Login fields the connector needs (e.g. `token`, `shop_id`, `webhook_secret`). Stored\nencrypted; never returned.",
             "propertyNames": {
@@ -58649,7 +58774,8 @@
           },
           "name": {
             "description": "Your name for the account (1 to 200 characters).",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "org_id": {
             "description": "Organization unit owning the account; defaults to where you work when that is one unit.",
@@ -62516,7 +62642,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "buyer_user_id": {
             "format": "uuid",
@@ -62529,7 +62656,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "cancelled_at": {
             "format": "date-time",
@@ -62539,7 +62667,8 @@
             ]
           },
           "channel": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "confirmed_at": {
             "format": "date-time",
@@ -62549,7 +62678,8 @@
             ]
           },
           "currency": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "custom_fields": {
             "additionalProperties": {},
@@ -62564,11 +62694,13 @@
           },
           "fulfillment_status": {
             "description": "`unfulfilled`, `partial`, `fulfilled`, `returned_partial`, `returned`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "funds_flow": {
             "description": "`self_collect`, `partner_collect`, `split_at_gateway`, `channel_collect`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "id": {
             "format": "uuid",
@@ -62582,7 +62714,8 @@
             "type": "array"
           },
           "number": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "org_id": {
             "description": "The shop (or seller) of the order.",
@@ -62598,11 +62731,13 @@
             ]
           },
           "payment_method": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "payment_status": {
             "description": "`unpaid`, `cod_pending`, `paid`, `partially_refunded`, `refunded`…",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "pickup": {
             "oneOf": [
@@ -62636,7 +62771,8 @@
           },
           "status": {
             "description": "`pending_payment`, `confirmed`, `preparing`, `shipping`, `delivered`, `delivery_failed`,\n`completed` or `cancelled`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "totals": {
             "$ref": "#/components/schemas/OrdersOrderTotals"
@@ -65592,6 +65728,95 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One change, as recorded in the audit log.",
+              "properties": {
+                "action": {
+                  "description": "What happened: the event name, `<module>.<what_happened>`.",
+                  "example": "auth.user_updated",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "actor_api_key_id": {
+                  "description": "API key used, when the change was made with one.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "actor_kind": {
+                  "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+                  "example": "user",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "actor_name": {
+                  "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "actor_user_id": {
+                  "description": "User who made the change; `null` for the system (command line, background jobs,\nself-registration).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "after": {
+                  "description": "State after the change, when it applies."
+                },
+                "before": {
+                  "description": "State before the change, when it applies."
+                },
+                "details": {
+                  "description": "Other facts about the change."
+                },
+                "id": {
+                  "description": "Id of the event that recorded the change; ids sort by time.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "module": {
+                  "description": "Module where the change happened.",
+                  "example": "auth",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "occurred_at": {
+                  "description": "When the change happened.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "recorded_at": {
+                  "description": "When the audit log recorded it (shortly after).",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "subject": {
+                  "description": "Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`.",
+                  "example": "auth.user:01936f0e-6c9f-7cc2-8a52-2b2f4d1c1e5a",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "module",
+                "action",
+                "actor_kind",
+                "occurred_at",
+                "recorded_at"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -69831,6 +70056,28 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A compliance policy of the tenant.",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Any JSON value, checked by the policy (see `PUT /policies/{key}`)."
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "updated_at"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -71312,6 +71559,144 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A custom field of the tenant.",
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "data_type": {
+                  "description": "`text`, `long_text`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `option`,\n`options`, `url`, `email`, `phone`, `media` or `reference`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "default": {
+                  "description": "Any JSON value of the field's type."
+                },
+                "filterable": {
+                  "description": "Lists filter on it (`cf.<key>=`).",
+                  "type": "boolean"
+                },
+                "help": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "description": "Help texts by language.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "key": {
+                  "description": "`snake_case`, never changes: the key in the records' `custom_fields`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "description": "Labels by language.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "max": {
+                  "description": "Longest text, largest number (or date).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "min": {
+                  "description": "Shortest text, smallest number (or date as `YYYY-MM-DD`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "options": {
+                  "description": "Allowed values of `option` / `options`.",
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                },
+                "personal_data": {
+                  "description": "Personal data: goes into personal-data exports and erasure.",
+                  "type": "boolean"
+                },
+                "position": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "reference_kind": {
+                  "description": "With `reference`: the record type it points to.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "scale": {
+                  "description": "Digits after the decimal point of `decimal` (0 to 6).",
+                  "format": "int32",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "target": {
+                  "description": "The record type, e.g. `content.entry`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "visibility": {
+                  "description": "`internal` (staff only), `public` (in public reads) or `buyer_input` (end users fill it).",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "target",
+                "key",
+                "data_type",
+                "labels",
+                "help",
+                "required",
+                "options",
+                "visibility",
+                "filterable",
+                "personal_data",
+                "position",
+                "active",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -74770,6 +75155,102 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A tracked background job.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "error": {
+                  "description": "Why it failed, when `failed`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "file": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/JobFile",
+                      "description": "The file the job wrote (a list export), until it expires."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "finished_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "label": {
+                  "description": "What it does, in English.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "module": {
+                  "description": "Module that runs it.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "org_id": {
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "progress": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/JobProgress",
+                      "description": "`{done, total}` once the job reports it."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "requested_by": {
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "result": {
+                  "description": "What the job produced (counts, ids, per-record results…), once it reports it."
+                },
+                "status": {
+                  "description": "`queued`, `running`, `succeeded` or `failed`.",
+                  "example": "running",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "module",
+                "kind",
+                "label",
+                "status",
+                "created_at"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -78055,6 +78536,191 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "An order.",
+              "properties": {
+                "advance": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OrdersOrderAdvance",
+                      "description": "Pre-ordered items paid in part; omitted in lists and for orders paid in full."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "buyer_can_cancel": {
+                  "description": "Whether the buyer may cancel now; omitted in lists.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "buyer_cancel_until": {
+                  "description": "Last status in which the buyer may still cancel (`pending_payment`, `confirmed` or\n`preparing`); omitted in lists.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "buyer_user_id": {
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "cancel_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "cancelled_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "channel": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "confirmed_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "currency": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "custom_fields": {
+                  "additionalProperties": {},
+                  "description": "Values of the shop's own fields (`custom_fields` given at checkout and staff-only fields).",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "fulfillment_status": {
+                  "description": "`unfulfilled`, `partial`, `fulfilled`, `returned_partial`, `returned`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "funds_flow": {
+                  "description": "`self_collect`, `partner_collect`, `split_at_gateway`, `channel_collect`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "lines": {
+                  "description": "Lines; empty in lists.",
+                  "items": {
+                    "$ref": "#/components/schemas/OrdersOrderLine"
+                  },
+                  "type": "array"
+                },
+                "number": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "org_id": {
+                  "description": "The shop (or seller) of the order.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "payment_due_at": {
+                  "description": "Pay before this, or the order is cancelled.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "payment_method": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "payment_status": {
+                  "description": "`unpaid`, `cod_pending`, `paid`, `partially_refunded`, `refunded`…",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "pickup": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OrdersPickup"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pickup_org_id": {
+                  "description": "Collecting in store: the shop, and the pickup once the order is ready.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "placed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "return_until": {
+                  "description": "Until when a return can be requested (delivered orders); omitted in lists.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "description": "`pending_payment`, `confirmed`, `preparing`, `shipping`, `delivered`, `delivery_failed`,\n`completed` or `cancelled`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "totals": {
+                  "$ref": "#/components/schemas/OrdersOrderTotals"
+                },
+                "version": {
+                  "description": "Changes on every update (for `If-Match`).",
+                  "format": "int32",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "number",
+                "org_id",
+                "channel",
+                "status",
+                "payment_status",
+                "fulfillment_status",
+                "payment_method",
+                "funds_flow",
+                "currency",
+                "totals",
+                "lines",
+                "placed_at",
+                "version"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -82650,6 +83316,64 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "Something the sandbox would have sent out and kept instead: a partner call (payment, payout,\ne-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who\nis not staff of the tenant, or a webhook to a URL not allowed.",
+              "properties": {
+                "body": {
+                  "description": "Details of the call (amounts, text, payload)."
+                },
+                "channel": {
+                  "description": "`partner`, `sms`, `zns`, `push`, `mail` or `webhook`.",
+                  "example": "mail",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "provider": {
+                  "description": "The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "reason": {
+                  "description": "`simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail\nto someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in\nthe tenant setting `kernel.sandbox.webhook_urls`).",
+                  "example": "recipient_not_allowed",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "recipient": {
+                  "description": "Address, phone number or URL it was meant for.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "subject": {
+                  "description": "Subject or short title.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "channel",
+                "provider",
+                "reason",
+                "body",
+                "created_at"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -83208,6 +83932,37 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A setting that units can set and the units below them inherit.",
+              "properties": {
+                "default": {
+                  "description": "The value when no unit sets it; `null`: none."
+                },
+                "description": {
+                  "description": "What it is for and which values it takes.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "key": {
+                  "description": "`<module>.<name>`, e.g. `organizations.timezone`.",
+                  "example": "organizations.timezone",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "schema": {
+                  "description": "The shape of the value as a JSON Schema (`type`: `string`, `boolean`, `integer`, `number`,\n`array` or `object`, with `enum`, `pattern`, `items`… where they apply), for building the\nright input; `null` when the module does not say. The server checks every value anyway.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "description"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -83427,6 +84182,85 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A carrier account. Credentials are never returned: only the names of the fields set.",
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "carrier_code": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "check_error_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "check_status": {
+                  "description": "`never`, `ok` or `failed`: result of the last connection test, or of the last call the\ncarrier refused for bad credentials.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "checked_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "credential_fields": {
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "org_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "sandbox": {
+                  "type": "boolean"
+                },
+                "settings": {},
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "webhook_path": {
+                  "description": "Only in the answer of the create call: the address the carrier posts status updates to\n(`/api/v1/shipping/webhooks/{carrier_code}/{hook}/{token}`; it names the tenant, so the\ncarrier needs no header). Keep it; it cannot be shown again.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "org_id",
+                "carrier_code",
+                "name",
+                "credential_fields",
+                "settings",
+                "sandbox",
+                "active",
+                "check_status",
+                "updated_at"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -86889,6 +87723,37 @@
         "properties": {
           "data": {
             "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "The value of a setting at a unit.",
+              "properties": {
+                "inherited": {
+                  "description": "`true` when the value comes from a unit above or the default, not from this unit.",
+                  "type": "boolean"
+                },
+                "key": {
+                  "description": "Key of the setting.",
+                  "example": "organizations.timezone",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "source_unit_id": {
+                  "description": "The unit that set this value (this unit or one above it); `null`: the default.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "description": "The value in force; `null` when nothing sets it and it has no default."
+                }
+              },
+              "required": [
+                "key",
+                "inherited"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "pagination": {
@@ -89151,14 +90016,16 @@
           "code": {
             "description": "Stable machine-readable identifier of the problem. Branch on this, never\non `detail`.",
             "example": "validation_failed",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "current": {
             "description": "For `precondition_failed` on endpoints that say so: the record as it is now on the server,\nin the same shape as reading it. Its version is in the `ETag` header: merge your change\ninto it and send that `ETag` in `If-Match`."
           },
           "detail": {
             "description": "Human-readable explanation of what went wrong and how to fix it.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "errors": {
             "description": "One entry per invalid input field. Present only for validation problems.",
@@ -89173,7 +90040,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "status": {
             "description": "The HTTP status code, repeated in the body.",
@@ -89185,12 +90053,14 @@
           "title": {
             "description": "The standard phrase for the HTTP status, e.g. `Not Found`.",
             "example": "Unprocessable Entity",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "type": {
             "description": "Stable URI of the problem type, built from `code`: a link to the row of this code in the\nerror catalog (HTTP status, message, what to do). Same code, same URI, on every server.",
             "example": "https://github.com/thuongtamduy/autoxide/blob/main/docs/error-codes.md#validation_failed",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -97424,7 +98294,8 @@
           "channel": {
             "description": "`partner`, `sms`, `zns`, `push`, `mail` or `webhook`.",
             "example": "mail",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "created_at": {
             "format": "date-time",
@@ -97436,26 +98307,30 @@
           },
           "provider": {
             "description": "The partner or operation, e.g. `smtp`, `payment.create`, `einvoice.issue`.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "reason": {
             "description": "`simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail\nto someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in\nthe tenant setting `kernel.sandbox.webhook_urls`).",
             "example": "recipient_not_allowed",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "recipient": {
             "description": "Address, phone number or URL it was meant for.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "subject": {
             "description": "Subject or short title.",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -97833,6 +98708,7 @@
           },
           "members": {
             "description": "Members: `value` is the id of a SCIM User of the tenant.",
+            "items": {},
             "type": [
               "array",
               "null"
@@ -97943,6 +98819,7 @@
         "properties": {
           "Resources": {
             "description": "The resources of this page.",
+            "items": {},
             "type": "array"
           },
           "itemsPerPage": {
@@ -97997,6 +98874,7 @@
         "properties": {
           "Operations": {
             "description": "`op` (`add`, `replace`, `remove`, any case), `path` (`attr`, `attr.sub`,\n`attr[filter]`, `attr[filter].sub`) and `value`. Without `path`, `value` is an object of\nattributes.",
+            "items": {},
             "type": "array"
           },
           "schemas": {
@@ -98133,7 +99011,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "emails": {
             "description": "Work email: the `primary` one, else the first; when absent, `userName` must be an email.",
@@ -98148,7 +99027,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "groups": {
             "description": "Groups the user is in (read-only; change them through `/Groups`).",
@@ -98163,7 +99043,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "name": {
             "description": "`givenName`, `familyName`, `formatted`."
@@ -98171,7 +99052,8 @@
           "schemas": {
             "description": "`urn:ietf:params:scim:schemas:core:2.0:User`.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "type": [
               "array",
@@ -98180,7 +99062,8 @@
           },
           "userName": {
             "description": "Unique sign-in name at the identity provider, compared without case. Required.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -98725,12 +99608,14 @@
           },
           "description": {
             "description": "What it is for and which values it takes.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "key": {
             "description": "`<module>.<name>`, e.g. `organizations.timezone`.",
             "example": "organizations.timezone",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "schema": {
             "description": "The shape of the value as a JSON Schema (`type`: `string`, `boolean`, `integer`, `number`,\n`array` or `object`, with `enum`, `pattern`, `items`… where they apply), for building the\nright input; `null` when the module does not say. The server checks every value anyway.",
@@ -99172,17 +100057,20 @@
             "type": "boolean"
           },
           "carrier_code": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "check_error_code": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "check_status": {
             "description": "`never`, `ok` or `failed`: result of the last connection test, or of the last call the\ncarrier refused for bad credentials.",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "checked_at": {
             "format": "date-time",
@@ -99193,7 +100081,8 @@
           },
           "credential_fields": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "type": "array"
           },
@@ -99202,7 +100091,8 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "org_id": {
             "format": "uuid",
@@ -99221,7 +100111,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -99250,7 +100141,8 @@
           },
           "credentials": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "x-autoxide-untrusted": true
             },
             "propertyNames": {
               "type": "string"
@@ -99264,7 +100156,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "sandbox": {
             "type": [
@@ -106899,7 +107792,8 @@
           "key": {
             "description": "Key of the setting.",
             "example": "organizations.timezone",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "source_unit_id": {
             "description": "The unit that set this value (this unit or one above it); `null`: the default.",
@@ -108744,7 +109638,8 @@
           "module": {
             "description": "The module that emitted it.",
             "example": "auth",
-            "type": "string"
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "payload": {
             "description": "The event's own data (usually an object); its fields depend on `type`."
@@ -108755,7 +109650,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -109990,10 +110886,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -111289,10 +112185,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -115047,10 +115943,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -124174,10 +125070,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -125055,10 +125951,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -132684,10 +133580,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -132828,10 +133724,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -132944,10 +133840,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -143810,10 +144706,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -148457,10 +149353,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -148856,10 +149752,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -149110,10 +150006,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -149695,10 +150591,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -149781,10 +150677,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -183888,10 +184784,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -191874,10 +192770,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -195397,10 +196293,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -195541,10 +196437,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -195647,10 +196543,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -204371,7 +205267,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding one of the command's permissions. The agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
+        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -204439,7 +205335,7 @@
                 }
               }
             },
-            "description": "You may not decide it (an agent, or none of its permissions); code `kernel.approval_forbidden`."
+            "description": "You may not decide it: an agent, or none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -204482,7 +205378,7 @@
     },
     "/api/v1/kernel/approvals/{id}/reject": {
       "post": {
-        "description": "A person holding one of the command's permissions; `reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
+        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked;\n`reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
         "operationId": "kernel_reject_request",
         "parameters": [
           {
@@ -204560,7 +205456,7 @@
                 }
               }
             },
-            "description": "You may not decide it; code `kernel.approval_forbidden`."
+            "description": "You may not decide it (code `kernel.approval_forbidden`), or you hold its permissions over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -232517,10 +233413,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -232905,10 +233801,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -233048,10 +233944,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -238136,10 +239032,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -242639,10 +243535,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -242777,10 +243673,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -243128,10 +244024,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -270205,10 +271101,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -270334,10 +271230,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -273213,10 +274109,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -273451,10 +274347,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -273551,10 +274447,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -273661,10 +274557,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -273789,10 +274685,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
@@ -273909,10 +274805,10 @@
             }
           },
           {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
             "in": "header",
             "name": "Idempotency-Key",
-            "required": true,
+            "required": false,
             "schema": {
               "examples": [
                 "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
