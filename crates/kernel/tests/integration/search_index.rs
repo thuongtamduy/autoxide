@@ -651,11 +651,20 @@ async fn do_tim_kiem_100k() {
         {
             use sea_orm::ConnectionTrait as _;
             let connection = tenant.database().write();
-            connection.execute_unprepared("ANALYZE").await.unwrap();
+            // Postgres: `VACUUM` gộp luôn danh sách chờ của GIN (không thì autovacuum làm giữa lúc đo).
+            let sql = match connection.get_database_backend() {
+                sea_orm::DbBackend::Postgres => "VACUUM ANALYZE kernel_search_docs",
+                _ => "ANALYZE",
+            };
+            connection.execute_unprepared(sql).await.unwrap();
         }
         for text in ["xylanh", "phở bò", "pho bo", "zzzqqq", "ca", "dầu ăn nước"] {
             let mut times = Vec::new();
             let mut found = 0;
+            // Khởi động: Postgres chỉ chuyển sang kế hoạch chung của câu đã chuẩn bị sau 5 lần chạy, như máy chủ chạy lâu.
+            for _ in 0..6 {
+                index.search(&tenant, Some(&admin()), request(text)).await.unwrap();
+            }
             for _ in 0..5 {
                 let started = std::time::Instant::now();
                 let hits = index.search(&tenant, Some(&admin()), request(text)).await.unwrap();
@@ -664,6 +673,121 @@ async fn do_tim_kiem_100k() {
             }
             times.sort();
             println!("{text:>14}: {found:>2} kết quả, trung vị {:?}", times[2]);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Như `do_tim_kiem_100k` nhưng gần dữ liệu thật: ~3 000 âm tiết tiếng Việt (phụ âm đầu × vần có dấu), tần suất
+/// theo Zipf (vài âm tiết rất phổ biến, đa số hiếm). Chạy tay như bài trên.
+#[tokio::test]
+#[ignore = "đo hiệu năng, chạy tay"]
+async fn do_tim_kiem_100k_thuc_te() {
+    const ONSETS: [&str; 22] = [
+        "", "b", "c", "ch", "d", "đ", "g", "gi", "h", "kh", "l", "m", "n", "ng", "nh", "ph", "qu",
+        "s", "t", "th", "tr", "v",
+    ];
+    const VOWELS: [[&str; 6]; 9] = [
+        ["a", "à", "á", "ả", "ã", "ạ"],
+        ["ă", "ằ", "ắ", "ẳ", "ẵ", "ặ"],
+        ["ơ", "ờ", "ớ", "ở", "ỡ", "ợ"],
+        ["ô", "ồ", "ố", "ổ", "ỗ", "ộ"],
+        ["ư", "ừ", "ứ", "ử", "ữ", "ự"],
+        ["i", "ì", "í", "ỉ", "ĩ", "ị"],
+        ["ê", "ề", "ế", "ể", "ễ", "ệ"],
+        ["u", "ù", "ú", "ủ", "ũ", "ụ"],
+        ["o", "ò", "ó", "ỏ", "õ", "ọ"],
+    ];
+    const CODAS: [&str; 6] = ["", "n", "ng", "c", "t", "m"];
+    TestDatabase::run(async |test| {
+        let mut seed = 7u64;
+        let mut next = move || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            seed >> 33
+        };
+        // Từ vựng: mọi tổ hợp, xáo theo bộ sinh số cố định, lấy 3 000.
+        let mut vocabulary = Vec::new();
+        for onset in ONSETS {
+            for vowel in VOWELS {
+                for toned in vowel {
+                    for coda in CODAS {
+                        vocabulary.push(format!("{onset}{toned}{coda}"));
+                    }
+                }
+            }
+        }
+        for index in (1..vocabulary.len()).rev() {
+            let other = usize::try_from(next()).unwrap() % (index + 1);
+            vocabulary.swap(index, other);
+        }
+        vocabulary.truncate(3000);
+        // Zipf: bảng cộng dồn 1/r.
+        let mut cumulative = Vec::with_capacity(vocabulary.len());
+        let mut total = 0.0f64;
+        for rank in 1..=vocabulary.len() {
+            total += 1.0 / rank as f64;
+            cumulative.push(total);
+        }
+        let mut word = || {
+            let target = (next() as f64 / (1u64 << 31) as f64) * total;
+            let rank =
+                cumulative.partition_point(|value| *value < target).min(vocabulary.len() - 1);
+            vocabulary[rank].clone()
+        };
+        let products = Arc::new(Products::default());
+        let (app, index) = app(test, &products).await;
+        let tenant = app.default_tenant();
+        let root = root_of(DEFAULT_TENANT);
+        let started = std::time::Instant::now();
+        for _ in 0..100 {
+            let mut ids = Vec::new();
+            for _ in 0..1000 {
+                let id = Uuid::now_v7();
+                let name: Vec<String> = (0..4).map(|_| word()).collect();
+                let body: Vec<String> = (0..60).map(|_| word()).collect();
+                products.put(&tenant, product(id, root, &name.join(" "), &body.join(" ")));
+                ids.push(id);
+            }
+            index.sync(&tenant, KIND, &ids).await.unwrap();
+        }
+        println!("nạp 100k (thực tế): {:?}", started.elapsed());
+        {
+            use sea_orm::ConnectionTrait as _;
+            let connection = tenant.database().write();
+            let sql = match connection.get_database_backend() {
+                sea_orm::DbBackend::Postgres => "VACUUM ANALYZE kernel_search_docs",
+                _ => "ANALYZE",
+            };
+            connection.execute_unprepared(sql).await.unwrap();
+        }
+        let queries = [
+            format!("{} {}", vocabulary[0], vocabulary[1]),
+            format!("{} {} {}", vocabulary[0], vocabulary[1], vocabulary[2]),
+            format!("{} {}", vocabulary[5], vocabulary[9]),
+            vocabulary[3].clone(),
+            vocabulary[150].clone(),
+            vocabulary[2900].clone(),
+            autoxide_kernel::search::fold(&format!("{} {}", vocabulary[0], vocabulary[1])),
+            "zzzqqq".to_owned(),
+        ];
+        for text in queries {
+            let mut times = Vec::new();
+            let mut found = 0;
+            // Khởi động: Postgres chỉ chuyển sang kế hoạch chung của câu đã chuẩn bị sau 5 lần chạy, như máy chủ chạy lâu.
+            for _ in 0..6 {
+                index.search(&tenant, Some(&admin()), request(&text)).await.unwrap();
+            }
+            for _ in 0..5 {
+                let started = std::time::Instant::now();
+                let hits = index.search(&tenant, Some(&admin()), request(&text)).await.unwrap();
+                times.push(started.elapsed());
+                found = hits.data.len();
+            }
+            times.sort();
+            println!("{text:>20}: {found:>2} kết quả, trung vị {:?}", times[2]);
         }
     })
     .await

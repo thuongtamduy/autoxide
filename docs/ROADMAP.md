@@ -494,10 +494,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
         lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
         settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
-  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: Postgres chậm hơn với cụm toàn âm tiết rất phổ biến (bộ đo 24
-        âm tiết, 100k dòng: "dầu ăn nước" 32 → ~140 ms; trigram lossy, Postgres tự chọn GIN vì ước sai) — đo lại trên
-        dữ liệu thật, cân nhắc `pg_trgm` `word_similarity` hay cột `tsvector` cho cụm nhiều từ; ô tìm của module trên
-        bảng lớn (`support` tickets, `forms` submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`
+  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: ô tìm của module trên bảng lớn (`support` tickets, `forms`
+        submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`; chữ phổ biến tốn thêm ~1 ms cho câu
+        lấy mẫu chọn đường (`search/text_index.rs`) — đo lại trên dữ liệu thật
   - [ ] G9: điền `docs/quality/load-baseline.json` từ lần chạy `load.yml` đầu tiên trên `develop` có cột CPU ms / request
         (lần chạy theo lịch 30/11 trên `main` có p95 nhưng chưa có cột CPU và trước các sửa hiệu năng 02/12)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có

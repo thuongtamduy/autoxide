@@ -1152,9 +1152,11 @@ cả SQLite và Postgres.
 - [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
       `docs/CAPACITY.md` EN+VI theo số đo thật
 - [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
-      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
-      dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,
-      Postgres 151 → 3 ms; chữ ngắn / phổ biến như cũ
+      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi; chọn đường
+      theo mẫu 1 000 dòng của chính khách. Đo 100k dòng (bản debug, sau `VACUUM ANALYZE`, có khởi động), trước → sau:
+      chữ hiếm SQLite 120–140 → 2 ms, Postgres 160–200 → 3–4; không khớp SQLite 120–210 → 1, Postgres 160–330 → 2–4;
+      cụm phổ biến (âm tiết Zipf ~3 000): như cũ trong nhiễu ±20% (`pho bo` Postgres 107–121 → 54–71); chữ phổ biến
+      ngắn thêm ~1 ms (câu lấy mẫu, vd `đút` 0,5 → 1,2–1,7 ms). Kiểm độc lập ba lượt
 - [x] List `content` (`GET /entries`, tool MCP `content.list`, xuất danh sách) trả `EntrySummaryResponse` không có
       `body`; thân bài ở `GET /entries/{id}` (phá vỡ)
 
