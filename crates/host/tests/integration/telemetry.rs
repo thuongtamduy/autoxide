@@ -1,4 +1,4 @@
-//! Xuất trace qua OTLP/HTTP tới một collector. Bộ xuất và bộ đọc `traceparent` là
+//! Xuất trace, metrics, log qua OTLP/HTTP tới một collector. Bộ xuất và bộ đọc `traceparent` là
 //! toàn tiến trình, nên file này chỉ có MỘT bài test bật bộ xuất.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_host::logging;
-use autoxide_host::telemetry::TraceExport;
+use autoxide_host::telemetry::{self, OtlpExport};
 use autoxide_kernel::config::{LogConfig, LogFormat, LogLevel, TraceConfig};
 use autoxide_kernel::telemetry::remote_context;
 use axum::Router;
@@ -32,7 +32,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 #[test]
 fn khong_cau_hinh_collector_thi_khong_xuat_gi() {
     let config = TraceConfig::new(None, "x");
-    assert!(TraceExport::start(&config).unwrap().is_none());
+    assert!(OtlpExport::start(&config).unwrap().is_none());
 }
 
 #[test]
@@ -43,15 +43,39 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     let received = Received::default();
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let address = listener.local_addr().unwrap();
+    let logs = Received::default();
+    let metrics = Received::default();
     let collector = Router::new()
         .route("/v1/traces", axum::routing::post(collect))
-        .with_state(Arc::clone(&received));
+        .with_state(Arc::clone(&received))
+        .merge(
+            Router::new()
+                .route("/v1/logs", axum::routing::post(collect))
+                .with_state(Arc::clone(&logs)),
+        )
+        .merge(
+            Router::new()
+                .route("/v1/metrics", axum::routing::post(collect))
+                .with_state(Arc::clone(&metrics)),
+        );
     runtime.spawn(async move { axum::serve(listener, collector).await.unwrap() });
 
-    let config = TraceConfig::new(Some(format!("http://{address}")), "autoxide-test");
-    let (layer, export) = TraceExport::start(&config).unwrap().unwrap();
+    // Trước khi bật: không có meter nào để gửi số đo.
+    assert!(telemetry::otlp_meter().is_none());
+    let config = TraceConfig::new(Some(format!("http://{address}")), "autoxide-test")
+        .with_metrics(std::time::Duration::from_secs(60))
+        .with_logs();
+    let (layers, export) = OtlpExport::start(&config).unwrap().unwrap();
+    // Bật lần hai với metrics là lỗi: meter là toàn tiến trình.
+    assert!(OtlpExport::start(&config).is_err());
     let log = LogConfig::new(LogLevel::Info, LogFormat::Text);
-    let subscriber = logging::subscriber(&log, std::io::sink, vec![layer]);
+    let subscriber = logging::subscriber(&log, std::io::sink, layers);
+    // Số đo ghi vào meter đi tới `/v1/metrics` (cầu nối từ macro `metrics` có test riêng trong `src`).
+    telemetry::otlp_meter()
+        .unwrap()
+        .u64_counter("orders_created_total")
+        .build()
+        .add(2, &[opentelemetry::KeyValue::new("channel", "web")]);
 
     // Request đến mang `traceparent` của bên gọi (chuẩn W3C Trace Context).
     let trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -74,7 +98,7 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
         );
         span.set_parent(remote).unwrap();
         let _inside = span.enter();
-        tracing::info!("inside the span");
+        tracing::info!(order_count = 1, "inside the span");
         // Gọi ra ngoài trong span này: `traceparent` mang cùng trace id, cha là span đang chạy.
         let mut outgoing = HeaderMap::new();
         autoxide_kernel::telemetry::inject(&mut outgoing);
@@ -86,6 +110,16 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
 
     // Tắt = đẩy nốt span còn trong hàng đợi. Sau lời gọi này collector phải nhận đủ.
     export.shutdown().unwrap();
+
+    // Log: mỗi sự kiện `tracing` thành một bản ghi OTLP mang trace id của span đang chạy.
+    let log_bodies: Vec<u8> = logs.lock().unwrap().concat();
+    assert!(contains(&log_bodies, b"inside the span"), "collector received no log");
+    assert!(contains(&log_bodies, b"order_count"));
+    // Số đo: tên, nhãn, tên dịch vụ.
+    let metric_bodies: Vec<u8> = metrics.lock().unwrap().concat();
+    assert!(contains(&metric_bodies, b"orders_created_total"), "collector received no metric");
+    assert!(contains(&metric_bodies, b"channel"));
+    assert!(contains(&metric_bodies, b"autoxide-test"));
 
     let bodies = received.lock().unwrap().clone();
     assert!(!bodies.is_empty(), "collector received nothing");
@@ -102,4 +136,5 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
         .map(|index| u8::from_str_radix(&trace_id[index * 2..index * 2 + 2], 16).unwrap())
         .collect();
     assert!(contains(&all, &trace_bytes), "span is not part of the caller's trace");
+    assert!(contains(&log_bodies, &trace_bytes), "log is not linked to the trace");
 }

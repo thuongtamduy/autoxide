@@ -1,6 +1,6 @@
 [package]
 name = "autoxide-host"
-description = "Process plumbing of the Autoxide binary (logging, metrics exporter, trace export). Internal: not part of the module contract."
+description = "Process plumbing of the Autoxide binary (logging, metrics exporter, OpenTelemetry export). Internal: not part of the module contract."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,8 +17,10 @@ publish.workspace = true
 [dependencies]
 autoxide-kernel.workspace = true
 axum.workspace = true
+metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 opentelemetry.workspace = true
+opentelemetry-appender-tracing.workspace = true
 opentelemetry-otlp.workspace = true
 opentelemetry_sdk.workspace = true
 serde_json.workspace = true
@@ -30,7 +32,8 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
-metrics.workspace = true
+# Bộ xuất số đo trong bộ nhớ, để test cầu nối `metrics` → OpenTelemetry không cần collector.
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower.workspace = true
 
 [lints]

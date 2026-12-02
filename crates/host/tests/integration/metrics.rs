@@ -31,10 +31,10 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     // Trước khi bật: ghi số đo không làm gì và không lỗi.
     metrics::counter!("ignored_total").increment(1);
 
-    let metrics = Metrics::install().unwrap();
+    let metrics = Metrics::install(None).unwrap();
     metrics.spawn_upkeep();
     // Bật lần hai là lỗi, không phải lặng lẽ thay bộ thu cũ.
-    assert!(Metrics::install().is_err());
+    assert!(Metrics::install(None).is_err());
 
     let source = ConfigSource::default();
     let mut reader = ConfigReader::new(&source);
