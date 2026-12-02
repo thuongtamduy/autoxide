@@ -231,21 +231,22 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
   - [ ] Còn lại: 5 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); huỷ dời khách, migrate placement, nhập sản
-        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
+        phẩm (chưa có cách dừng giữa chừng — thiết kế: như lượt xuất, thêm cột `cancel_requested` vào bảng lượt; tool
+        huỷ chỉ đặt cờ, bước đang chạy kiểm cờ theo vòng 2 giây bằng `select!` và bỏ transaction chép ở đích (rollback,
+        không còn gì để xoá); dời khách chỉ huỷ được trước `switched` như `TenantMoves::abort`, rồi gắn
+        `cancel_with`; migrate placement dừng giữa hai migration, không giữa một migration; nhập sản phẩm dừng giữa hai
+        lô, lô đã ghi giữ nguyên); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
         `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
         lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
         gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
         và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
         code / name / status (cân nhắc `destructive`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
-  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
-        trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
-        thái (gắn ở `tasks/get` thì số đo gọi tool cũ tăng theo mỗi lượt hỏi); `ttlMs` của task là `null` dù lượt xuất có
-        hạn lưu (cần `Background` khai hạn lưu); chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); có
-        sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết lượt thử lại để
-        task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo `module_not_enabled` /
-        `tenant_read_only` trước `quota_exhausted` (REST ngược lại; `call_tool` dùng chung với `automations`, đổi thứ tự
-        là quyết định riêng); có sẵn từ trước, cả REST: huỷ đơn đã trả tiền mà bước hoàn (`refund_cancelled`) lỗi tạm thì
+  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_requested` mất nếu ghi event lỗi sau khi lượt đã
+        tạo (xin lại trả lượt đang chạy mà không ghi bù — sửa như huỷ: id event cố định + `Outbox::record_once`); cờ
+        `gave_up` của dời khách không được đặt khi lượt thử cuối hết thời gian, panic hay tiến trình chết giữa lượt (worker
+        đưa job vào dead-letter mà không gọi handler — cần móc "job hỏng hẳn" của job queue); chưa
+        test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); có sẵn từ trước, cả REST: huỷ đơn đã trả tiền mà bước hoàn (`refund_cancelled`) lỗi tạm thì
         gọi huỷ lại trả `Already`, không hoàn lại, không job nào quét lượt hoàn `pending` của `orders` (cần job quét, hay
         gọi lại hoàn khi `Already` nhưng giữ đúng phần `keep` của người mua huỷ); `ledger.resolve_exception` hỏng ở
         transaction cuối để mục kẹt `resolving`, gọi lại trả như đã xong (cần job quét); `bookings.cancel_booking`,
@@ -320,12 +321,6 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Kernel: phá vòng tham chiếu (`Arc` qua các ô late-binding `Later` giữa service module) giữ `DatabaseRegistry`
       sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo được); rồi đổi mọi lệnh CLI sang `runtime.close()`
       và kiểm `TestApp` không rò kết nối
-- [ ] eKYC ở sandbox không tự xong: `start` trả `Pending` mã `sandbox:…`, nhưng `compliance` chỉ hỏi `fetch` khi có callback
-      ký bởi nhà cung cấp thật — lượt thử ở sandbox đứng `pending` mãi. Cần đường hoàn tất lượt giả (vd `compliance` xếp
-      job hỏi `fetch` ngay khi phiên là `Pending`), quyết theo khách như `fetch`
-- [ ] `PartnerGuard::sandbox` coi `tenant_not_found` là khách thật: job của một sandbox đã bị xoá hẳn khỏi sổ khách có thể
-      gọi đối tác thật (không sinh kết quả giả cho ai; có từ trước, kiểm độc lập eKYC nêu). Cân nhắc từ chối thay vì rơi
-      sang đối tác thật khi khách không có trong sổ ở chế độ nhiều khách
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
