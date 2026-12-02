@@ -47,6 +47,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge
   ```
 
+  PR đã xanh sẵn (trạng thái `clean`) thì GitHub từ chối bật auto-merge (422): gộp thẳng bằng
+  `gh api -X PUT repos/<owner>/<repo>/pulls/<số>/merge -f merge_method=merge`.
   `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh. Đỏ thì sửa trên `develop`, push lại; push mới có thể tắt
   auto-merge — đọc `auto_merge` của PR, `null` thì bật lại.
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.
