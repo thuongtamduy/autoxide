@@ -257,7 +257,14 @@ pub trait IdentityVerifier: Send + Sync {
 
     async fn start(&self, request: VerificationRequest) -> Result<VerificationSession, Error>;
 
-    async fn fetch(&self, provider_reference: &str) -> Result<VerificationOutcome, Error>;
+    /// Asks the provider for the outcome of attempt `provider_reference`, started for tenant `tenant`. The
+    /// tenant lets the kernel's sandbox wrapper answer with a fake outcome only for a sandbox tenant: a real
+    /// tenant always reaches the provider, whatever the reference looks like.
+    async fn fetch(
+        &self,
+        tenant: TenantId,
+        provider_reference: &str,
+    ) -> Result<VerificationOutcome, Error>;
 
     /// Verifies the callback signature over the **raw body** (constant-time comparison) before reading its
     /// content; a wrong or missing signature yields [`callback_invalid`]. Every connector implements it: there is no
@@ -268,16 +275,6 @@ pub trait IdentityVerifier: Send + Sync {
         headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error>;
-}
-
-/// Verifies a provider callback received as the kernel's [`Headers`](crate::http::Headers) and the raw body: calls
-/// [`IdentityVerifier::verify_signed_callback`] of `verifier`.
-pub async fn verify_identity_callback(
-    verifier: &dyn IdentityVerifier,
-    headers: &crate::http::Headers,
-    body: &[u8],
-) -> Result<VerificationOutcome, Error> {
-    verifier.verify_signed_callback(headers, body).await
 }
 
 /// `identity_verification_disabled` (503): no provider is configured.
@@ -319,7 +316,7 @@ mod callback_tests {
         async fn start(&self, _: VerificationRequest) -> Result<VerificationSession, Error> {
             Err(verification_disabled())
         }
-        async fn fetch(&self, _: &str) -> Result<VerificationOutcome, Error> {
+        async fn fetch(&self, _: TenantId, _: &str) -> Result<VerificationOutcome, Error> {
             Err(verification_disabled())
         }
         async fn verify_signed_callback(
@@ -334,11 +331,11 @@ mod callback_tests {
         }
     }
 
-    // Bên gọi đi qua `verify_identity_callback`: chữ ký đúng thì nhận; sai, thiếu hay không đọc được thì từ chối.
+    // Bên gọi gọi thẳng `verify_signed_callback`: chữ ký đúng thì nhận; sai, thiếu hay không đọc được thì từ chối.
     #[tokio::test]
     async fn callback_kiem_chu_ky_qua_ham_bat_buoc() {
         let good = crate::http::Headers::from_pairs([("X-Signature", "good")]);
-        let found = verify_identity_callback(&Signed, &good, b"{}").await.unwrap();
+        let found = Signed.verify_signed_callback(&good, b"{}").await.unwrap();
         assert_eq!(found.provider_reference, "ref-1");
         let forged = crate::http::Headers::from_pairs([("X-Signature", "forged")]);
         let missing = crate::http::Headers::new();
@@ -347,7 +344,7 @@ mod callback_tests {
         unreadable.append("x-signature", axum::http::HeaderValue::from_static("good"));
         let unreadable = crate::http::Headers::from_map(&unreadable);
         for headers in [forged, missing, unreadable] {
-            let refused = verify_identity_callback(&Signed, &headers, b"{}").await.unwrap_err();
+            let refused = Signed.verify_signed_callback(&headers, b"{}").await.unwrap_err();
             assert_eq!(refused.code(), "identity_callback_invalid", "{headers:?}");
         }
     }

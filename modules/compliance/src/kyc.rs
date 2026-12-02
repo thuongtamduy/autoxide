@@ -356,9 +356,7 @@ impl ComplianceService {
         if verifier.provider() != provider {
             return Err(verification_disabled());
         }
-        let outcome =
-            autoxide_kernel::identity::verify_identity_callback(verifier.as_ref(), headers, body)
-                .await?;
+        let outcome = verifier.verify_signed_callback(headers, body).await?;
         let transaction = tenant.db().begin_write().await?;
         let id = Uuid::now_v7();
         transaction
@@ -404,7 +402,7 @@ impl ComplianceService {
             return Ok(());
         }
         let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;
-        let outcome = verifier.fetch(&callback.provider_reference).await?;
+        let outcome = verifier.fetch(tenant.id(), &callback.provider_reference).await?;
         self.apply_outcome(tenant, &callback.provider, outcome).await?;
         let transaction = db.begin_write().await?;
         transaction
