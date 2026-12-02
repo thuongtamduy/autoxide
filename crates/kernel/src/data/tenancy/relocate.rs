@@ -409,9 +409,7 @@ pub trait RelocateTable: Send + Sync {
     }
 
     /// Old path: implement [`copy_into`](Self::copy_into). Not called when `copy_into` is implemented.
-    #[deprecated(
-        note = "use `copy_into` (a `db::AllTenantsTx`) instead"
-    )]
+    #[deprecated(note = "use `copy_into` (a `db::AllTenantsTx`) instead")]
     async fn copy(
         &self,
         _context: &RelocationContext,
@@ -421,9 +419,7 @@ pub trait RelocateTable: Send + Sync {
     }
 
     /// Old path: implement [`clean_from`](Self::clean_from). Not called when `clean_from` is implemented.
-    #[deprecated(
-        note = "use `clean_from` (a `db::AllTenantsTx`) instead"
-    )]
+    #[deprecated(note = "use `clean_from` (a `db::AllTenantsTx`) instead")]
     async fn clean(
         &self,
         _context: &RelocationContext,

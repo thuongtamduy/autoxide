@@ -70,7 +70,7 @@ fn check_text(file: &str, text: &str) -> Vec<Violation> {
                           file is part of the public contract read on docs.rs; an explanation \
                           for maintainers can stay Vietnamese as a plain `//` comment \
 "
-                    .to_owned(),
+                .to_owned(),
             });
         }
     }
