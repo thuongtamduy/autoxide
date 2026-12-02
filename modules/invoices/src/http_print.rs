@@ -5,20 +5,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::{Disposition, ValidJson, content_disposition};
+use autoxide_kernel::http::{
+    Download, NoContent, NoStore, Params, Path, Query, Routes, Schema, State, StreamedDownload,
+    ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::body::Body;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{KINDS, RenderFormat, Rendered};
 use crate::entity::{archive, export, template};
@@ -28,26 +23,32 @@ use crate::print::{self, DEFAULT_TEMPLATE};
 use crate::service::InvoicesService;
 use crate::templates::{LOCALES, TemplateInput};
 
-pub(crate) fn routes(service: Arc<InvoicesService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_templates, create_template))
-        .routes(routes!(get_template, update_template, delete_template))
-        .routes(routes!(preview_template))
-        .routes(routes!(template_defaults))
-        .routes(routes!(render_document))
-        .routes(routes!(export_profiles))
-        .routes(routes!(list_exports, create_export))
-        .routes(routes!(get_export))
-        .routes(routes!(retry_export))
-        .routes(routes!(download_export))
-        .routes(routes!(list_archives, create_archive))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<InvoicesService>) -> Routes {
+    autoxide_kernel::routes![
+        list_templates,
+        create_template,
+        get_template,
+        update_template,
+        delete_template,
+        preview_template,
+        template_defaults,
+        render_document,
+        export_profiles,
+        list_exports,
+        create_export,
+        get_export,
+        retry_export,
+        download_export,
+        list_archives,
+        create_archive,
+    ]
+    .with_state(service)
 }
 
 // ---- Mẫu in -------------------------------------------------------------------------------------
 
 /// A print template of a document kind and language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesTemplate)]
 pub(crate) struct TemplateResponse {
     id: Uuid,
@@ -80,7 +81,7 @@ impl From<template::Model> for TemplateResponse {
 }
 
 /// A print template to save.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesTemplateRequest)]
 pub(crate) struct TemplateRequest {
@@ -95,7 +96,7 @@ pub(crate) struct TemplateRequest {
 }
 
 /// A new body for a print template.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesTemplateChange)]
 pub(crate) struct TemplateChange {
@@ -108,10 +109,10 @@ const TEMPLATE_422: &str = "A value is invalid; every problem in `errors`. Probl
 ///
 /// Requires `invoices.read`. Documents without a template of their own use the tenant's, or the
 /// built-in one (`GET /api/v1/invoices/template-defaults`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "list_invoice_templates",
     security(("bearer" = [])),
     params(PageQuery),
@@ -139,10 +140,10 @@ async fn list_templates(
 /// unit). The template may use only the variables of `GET /api/v1/invoices/template-defaults` and
 /// must use `document.number`; every value it prints is HTML-escaped. One template per unit, kind
 /// and language.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates",
-    extensions(("x-permissions" = json!(["invoices.templates_manage"]))),
+    permission = "invoices.templates_manage",
     operation_id = "create_invoice_template",
     security(("bearer" = [])),
     request_body = TemplateRequest,
@@ -179,10 +180,10 @@ async fn create_template(
 /// Get a print template.
 ///
 /// Requires `invoices.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates/{id}",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "get_invoice_template",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the template.")),
@@ -206,10 +207,10 @@ async fn get_template(
 ///
 /// Requires `invoices.templates_manage` on the template's unit. Checked like a new template;
 /// `version` goes up by one.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/templates/{id}",
-    extensions(("x-permissions" = json!(["invoices.templates_manage"]))),
+    permission = "invoices.templates_manage",
     operation_id = "update_invoice_template",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the template.")),
@@ -238,10 +239,11 @@ async fn update_template(
 /// tenant's template or the built-in one.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/templates/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["invoices.templates_manage"]))),
+    permission = "invoices.templates_manage",
+    approval = "agent",
     operation_id = "delete_invoice_template",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the template.")),
@@ -257,13 +259,13 @@ async fn delete_template(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_template(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A template body to try.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesTemplatePreviewRequest)]
 pub(crate) struct PreviewRequest {
@@ -276,7 +278,7 @@ pub(crate) struct PreviewRequest {
 }
 
 /// The HTML a template gives.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = InvoicesTemplatePreview)]
 pub(crate) struct PreviewResponse {
     html: String,
@@ -286,10 +288,10 @@ pub(crate) struct PreviewResponse {
 ///
 /// Requires `invoices.templates_manage` (and `invoices.read` on the document's unit when
 /// `document_id` is given). Checked like a saved template.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates/preview",
-    extensions(("x-permissions" = json!(["invoices.templates_manage"]))),
+    permission = "invoices.templates_manage",
     operation_id = "preview_invoice_template",
     security(("bearer" = [])),
     request_body = PreviewRequest,
@@ -321,7 +323,7 @@ async fn preview_template(
 }
 
 /// A variable a print template may use.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = InvoicesTemplateVariable)]
 pub(crate) struct VariableResponse {
     /// Dotted path, e.g. `document.number`; a declared object allows all its fields.
@@ -332,7 +334,7 @@ pub(crate) struct VariableResponse {
 }
 
 /// The built-in print template and the variables templates may use.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = InvoicesTemplateDefaults)]
 pub(crate) struct DefaultsResponse {
     /// The built-in template, for every kind and language (words come from `labels`).
@@ -350,10 +352,10 @@ pub(crate) struct DefaultsResponse {
 ///
 /// Requires `invoices.read`. Templates use Jinja syntax (`{{ … }}`, `{% if %}`, `{% for %}`), run in
 /// a sandbox (no files, no network, no other templates), with limits on size, steps and output.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/template-defaults",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "get_invoice_template_defaults",
     security(("bearer" = [])),
     responses(
@@ -387,7 +389,7 @@ async fn template_defaults(principal: Principal) -> Result<Data<DefaultsResponse
 // ---- Bản in -------------------------------------------------------------------------------------
 
 /// How to print.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RenderQuery {
     /// `html` (default) or `pdf`.
@@ -396,22 +398,14 @@ pub(crate) struct RenderQuery {
     locale: Option<String>,
 }
 
-fn file_response(rendered: Rendered, disposition: Disposition) -> Response {
-    let mut response = Body::from(rendered.body).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(rendered.content_type));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    // Bản in HTML chứa chữ của mẫu do khách viết: tự gắn CSP `sandbox`, không dựa vào lớp header bảo
-    // mật chung (người vận hành tắt được) — rà soát bảo mật 2026-11.
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(autoxide_kernel::http::API_CSP),
-    );
-    if let Ok(value) = HeaderValue::from_str(&content_disposition(disposition, &rendered.file_name))
-    {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    response
+fn file_response(rendered: Rendered) -> NoStore<Download> {
+    // Bản in HTML chứa chữ của mẫu do khách viết: tự gắn CSP `sandbox` (`sandboxed`), không dựa vào lớp
+    // header bảo mật chung (người vận hành tắt được) — rà soát bảo mật 2026-11.
+    NoStore(
+        Download::new(rendered.body, rendered.content_type, rendered.file_name)
+            .inline()
+            .sandboxed(),
+    )
 }
 
 /// Print a document as HTML or PDF.
@@ -420,10 +414,10 @@ fn file_response(rendered: Rendered, disposition: Disposition) -> Response {
 /// or the built-in one, for the document's kind and language. PDF has a fixed layout built from the
 /// same data (title, parties, lines, totals, signatures) with fonts that carry Vietnamese marks;
 /// templates change the HTML only — print the HTML from a browser for a PDF in your own layout.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents/{id}/render",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "render_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document."), RenderQuery),
@@ -442,7 +436,7 @@ async fn render_document(
     language: autoxide_kernel::i18n::Language,
     Path(id): Path<Uuid>,
     Query(query): Query<RenderQuery>,
-) -> Result<Response, Error> {
+) -> Result<NoStore<Download>, Error> {
     principal.require(&READ)?;
     let mut problems = Vec::new();
     let format = match query.format.as_deref().unwrap_or("html") {
@@ -461,13 +455,13 @@ async fn render_document(
         return Err(Error::validation(problems));
     };
     let rendered = service.render_manual(&tenant, &principal, id, format, &locale).await?;
-    Ok(file_response(rendered, Disposition::Inline))
+    Ok(file_response(rendered))
 }
 
 // ---- Xuất kế toán -------------------------------------------------------------------------------
 
 /// An export profile (file layout).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = InvoicesExportProfile)]
 pub(crate) struct ProfileResponse {
     name: String,
@@ -478,10 +472,10 @@ pub(crate) struct ProfileResponse {
 /// List the export profiles.
 ///
 /// Requires `invoices.export`. By name unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/export-profiles",
-    extensions(("x-permissions" = json!(["invoices.export"]))),
+    permission = "invoices.export",
     operation_id = "list_invoice_export_profiles",
     security(("bearer" = [])),
     params(NaturalOrderPageQuery),
@@ -511,7 +505,7 @@ async fn export_profiles(
 }
 
 /// An accounting export.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesExport)]
 pub(crate) struct ExportResponse {
     id: Uuid,
@@ -552,7 +546,7 @@ impl From<export::Model> for ExportResponse {
 }
 
 /// An export to make.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesExportRequest)]
 pub(crate) struct ExportRequest {
@@ -574,10 +568,10 @@ pub(crate) struct ExportRequest {
 /// Requires `invoices.export`. The file is made by a background job: follow the `Location` until
 /// `status` is `ready`, then download it. For the accountant's software: account numbers follow the
 /// account's own code or the Vietnamese chart of accounts (needs checking by an accountant).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exports",
-    extensions(("x-permissions" = json!(["invoices.export"]))),
+    permission = "invoices.export",
     operation_id = "create_invoice_export",
     security(("bearer" = [])),
     request_body = ExportRequest,
@@ -614,10 +608,10 @@ async fn create_export(
 /// List accounting exports.
 ///
 /// Requires `invoices.export`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports",
-    extensions(("x-permissions" = json!(["invoices.export"]))),
+    permission = "invoices.export",
     operation_id = "list_invoice_exports",
     security(("bearer" = [])),
     params(PageQuery),
@@ -642,10 +636,10 @@ async fn list_exports(
 /// Get an accounting export.
 ///
 /// Requires `invoices.export`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports/{id}",
-    extensions(("x-permissions" = json!(["invoices.export"]))),
+    permission = "invoices.export",
     operation_id = "get_invoice_export",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the export.")),
@@ -670,10 +664,10 @@ async fn get_export(
 /// Requires `invoices.export`. Puts the export back to `pending` with the same profile, format and
 /// period, and starts the job again; follow it with `GET /api/v1/invoices/exports/{id}`. Safe to call
 /// again: an export already `pending` or `running` is returned as it is.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exports/{id}/retry",
-    extensions(("x-permissions" = json!(["invoices.export"]))),
+    permission = "invoices.export",
     operation_id = "retry_invoice_export",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the export.")),
@@ -698,10 +692,10 @@ async fn retry_export(
 /// Download the file of an accounting export.
 ///
 /// Requires `invoices.export`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports/{id}/download",
-    extensions(("x-permissions" = json!(["invoices.export"]))),
+    permission = "invoices.export",
     operation_id = "download_invoice_export",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the export.")),
@@ -718,7 +712,7 @@ async fn download_export(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<StreamedDownload, Error> {
     let (row, file) = service.export_file(&tenant, &principal, id).await?;
     let name = format!("{}-{}-{}.{}", row.profile, row.period_from, row.period_to, row.format);
     let kind = if row.format == "xlsx" {
@@ -726,21 +720,13 @@ async fn download_export(
     } else {
         "text/csv; charset=utf-8"
     };
-    let mut response = Body::from_stream(file.content).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(file.size));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(value) = HeaderValue::from_str(&content_disposition(Disposition::Attachment, &name)) {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    Ok(response)
+    Ok(StreamedDownload::new(file.content, kind, name).length(file.size).cache_control("no-store"))
 }
 
 // ---- Bản lưu trữ --------------------------------------------------------------------------------
 
 /// An archive copy of the tenant's accounting records.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesArchive)]
 pub(crate) struct ArchiveResponse {
     id: Uuid,
@@ -777,10 +763,10 @@ impl From<archive::Model> for ArchiveResponse {
 /// (`documents.jsonl`) and `manifest.json` (SHA-256 of each file) to the shared file storage, outside
 /// the tenant's folder: the copy stays after the tenant is deleted. Accounting records must be kept
 /// at least 10 years (Accounting Law 88/2015, Article 41).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/archives",
-    extensions(("x-permissions" = json!(["invoices.archive"]))),
+    permission = "invoices.archive",
     operation_id = "create_invoice_archive",
     security(("bearer" = [])),
     responses(
@@ -802,10 +788,10 @@ async fn create_archive(
 /// List archive copies of the accounting records.
 ///
 /// Requires `invoices.archive`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/archives",
-    extensions(("x-permissions" = json!(["invoices.archive"]))),
+    permission = "invoices.archive",
     operation_id = "list_invoice_archives",
     security(("bearer" = [])),
     params(PageQuery),

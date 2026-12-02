@@ -56,7 +56,7 @@ async fn danh_muc_san_pham_va_ghi_de_phan_trang() {
         let down = app.get("/api/v1/plans/catalog?limit=2&order=desc").send().await.unwrap().json();
         assert_eq!(down["data"][0]["code"], "echo");
         let wrong = app.get("/api/v1/plans/catalog?limit=0").send().await.unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         // Sản phẩm của hai cửa hàng: cùng mã đứng cạnh nhau (khoá phụ là ID).
         let pro = plan(&app, "pro", Some(1), json!({})).await;

@@ -16,8 +16,14 @@
 //!
 //! Cách đọc JSON: bắt đầu từ mô-đun gốc, đi theo mô-đun và `pub use` công khai → tập item **đi tới được bằng đường
 //! công khai**; kiểu được nhắc trong chữ ký của chúng so theo **đường khai báo** (`paths` của rustdoc, vd
-//! `autoxide_kernel::contracts::blocks::Blocks`). Item `#[doc(hidden)]` bị rustdoc bỏ hẳn, nên không bị tính. `impl` của trait không xét: cài trait của thư viện ngoài
-//! (`impl IntoResponse for Error`) không bắt module khai thư viện đó.
+//! `autoxide_kernel::contracts::blocks::Blocks`). Item `#[doc(hidden)]` bị rustdoc bỏ hẳn, nên không bị tính.
+//!
+//! `impl Trait for KiểuỔnĐịnh` chỉ xét kiểu thử nghiệm (`impl From<unstable::X> for Y` cho module gọi `Y::from(x)` mà
+//! không bật feature), không xét thư viện bọc: cài trait của thư viện ngoài (`impl IntoResponse for Error`) không bắt
+//! module khai thư viện đó.
+//!
+//! Thêm một chiều ngược: item **khai** trong mô-đun thử nghiệm mà đi tới được bằng đường ổn định (một `pub use` lạc)
+//! thì lặng lẽ thành hạng ổn định. Chỉ các item trong [`STABLE_FROM_UNSTABLE`] được cố ý như vậy.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -61,10 +67,18 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let json: Value = serde_json::from_str(&text)
             .map_err(|error| format!("{}: not JSON: {error}", path.display()))?;
-        violations.extend(check(&json, &libraries, &unstable)?);
+        violations.extend(check(&json, &libraries, &unstable, &STABLE_FROM_UNSTABLE)?);
     }
     Ok(violations)
 }
+
+/// Item khai trong mô-đun thử nghiệm nhưng cố ý có đường ổn định (đường khai báo đầy đủ). Thêm vào đây là đưa item
+/// lên hạng ổn định: cần một quyết định trong `docs/DECISIONS.md`.
+const STABLE_FROM_UNSTABLE: [&str; 3] = [
+    "autoxide_kernel::contracts::sms::PhoneNumber",
+    "autoxide_kernel::data::tenancy::sandbox::TenantKind",
+    "autoxide_kernel::data::tenancy::moves::TenantTableRows",
+];
 
 /// Nơi mở hạng thử nghiệm của kernel.
 const UNSTABLE_FILE: &str = "crates/kernel/src/unstable.rs";
@@ -113,6 +127,7 @@ pub fn check(
     json: &Value,
     libraries: &HashSet<String>,
     unstable: &[String],
+    allowed: &[&str],
 ) -> Result<Vec<Violation>, String> {
     let doc = Doc::new(json)?;
     let reachable = doc.reachable();
@@ -135,6 +150,58 @@ pub fn check(
                 message: format!("`{}` {problem}", doc.name(item)),
             });
         }
+    }
+    for id in &reachable.trait_impls {
+        let Some(item) = doc.index.get(id) else { continue };
+        let block = item.get("inner").and_then(|inner| inner.get("impl")).unwrap_or(&Value::Null);
+        // Cài một trait thử nghiệm (`impl DnsTxtLookup for FakeDns`): chỉ gọi được khi bật feature, nên phần này
+        // thuộc hạng thử nghiệm cùng trait — không xét.
+        let trait_id = block.get("trait").and_then(|t| t.get("id")).and_then(id_of);
+        if trait_id.as_ref().is_some_and(|id| {
+            !reachable.ids.contains(id)
+                && doc.declared_path(id).is_some_and(|full| is_unstable(&full, unstable))
+        }) {
+            continue;
+        }
+        let mut found = BTreeSet::new();
+        for part in ["trait", "for", "generics"] {
+            references(block.get(part).unwrap_or(&Value::Null), &mut found);
+        }
+        // Hàm và kiểu gắn kèm của `impl` (`type Output = unstable::X;`).
+        for member in ids(block.get("items")) {
+            if let Some(inner) = doc.index.get(&member).and_then(|member| member.get("inner")) {
+                references(inner, &mut found);
+            }
+        }
+        for reference in found {
+            if let Some(Problem::Experimental(problem)) =
+                doc.problem(&reference, &reachable.ids, &HashSet::new(), unstable)
+            {
+                violations.push(Violation {
+                    rule: "stable-signatures-unstable",
+                    location: location(item),
+                    message: format!("`{}` {problem}", impl_name(block)),
+                });
+            }
+        }
+    }
+    for id in &reachable.ids {
+        let Some(full) = doc.declared_path(id) else { continue };
+        // Danh sách cho phép gồm cả phần của item đó (hàm, biến thể của enum).
+        let allowed_item =
+            allowed.iter().any(|path| full == *path || full.starts_with(&format!("{path}::")));
+        if !is_unstable(&full, unstable) || allowed_item {
+            continue;
+        }
+        let at = doc.index.get(id).map(|item| location(item)).unwrap_or_else(|| full.clone());
+        violations.push(Violation {
+            rule: "stable-signatures-unstable",
+            location: at,
+            message: format!(
+                "`{full}` is declared in an experimental module but reachable without `unstable::` — \
+                 move the `pub use` under `crates/kernel/src/unstable.rs`, or promote it to stable with a decision"
+            ),
+        });
     }
     violations.sort_by(|a, b| (&a.location, &a.message).cmp(&(&b.location, &b.message)));
     violations.dedup();
@@ -168,6 +235,8 @@ struct Doc<'a> {
 struct Reachable {
     ids: HashSet<String>,
     checked: BTreeSet<String>,
+    /// `impl Trait for` của kiểu đi tới được (bỏ `impl` tự sinh và `impl<T> … for T` chung).
+    trait_impls: BTreeSet<String>,
 }
 
 impl<'a> Doc<'a> {
@@ -188,7 +257,11 @@ impl<'a> Doc<'a> {
     }
 
     fn reachable(&self) -> Reachable {
-        let mut reachable = Reachable { ids: HashSet::new(), checked: BTreeSet::new() };
+        let mut reachable = Reachable {
+            ids: HashSet::new(),
+            checked: BTreeSet::new(),
+            trait_impls: BTreeSet::new(),
+        };
         let mut stack = vec![self.root.clone()];
         while let Some(id) = stack.pop() {
             if !reachable.ids.insert(id.clone()) {
@@ -215,16 +288,16 @@ impl<'a> Doc<'a> {
                                 self.visit_public(&field, &mut stack);
                             }
                         }
-                        self.visit_impls(body, &mut stack);
+                        self.visit_impls(body, &mut stack, &mut reachable.trait_impls);
                     }
                     "enum" => {
                         reachable.checked.insert(id.clone());
                         stack.extend(ids(body.get("variants")));
-                        self.visit_impls(body, &mut stack);
+                        self.visit_impls(body, &mut stack, &mut reachable.trait_impls);
                     }
                     "union" => {
                         reachable.checked.insert(id.clone());
-                        self.visit_impls(body, &mut stack);
+                        self.visit_impls(body, &mut stack, &mut reachable.trait_impls);
                     }
                     "variant" => {
                         let fields = body.get("kind").and_then(|kind| {
@@ -283,15 +356,25 @@ impl<'a> Doc<'a> {
         }
     }
 
-    /// `impl` riêng của kiểu (không phải `impl Trait for`): hàm công khai trong đó là chữ ký của kiểu.
-    fn visit_impls(&self, body: &Value, stack: &mut Vec<String>) {
+    /// `impl` riêng của kiểu: hàm công khai trong đó là chữ ký của kiểu. `impl Trait for` gom vào `trait_impls`.
+    fn visit_impls(
+        &self,
+        body: &Value,
+        stack: &mut Vec<String>,
+        trait_impls: &mut BTreeSet<String>,
+    ) {
         for id in ids(body.get("impls")) {
             let Some(inner) = self.index.get(&id).and_then(|item| item.get("inner")) else {
                 continue;
             };
             let Some(block) = inner.get("impl") else { continue };
             let is_trait_impl = block.get("trait").is_some_and(|t| !t.is_null());
-            if is_trait_impl || block.get("is_synthetic").and_then(Value::as_bool) == Some(true) {
+            let is_blanket = block.get("blanket_impl").is_some_and(|t| !t.is_null());
+            if block.get("is_synthetic").and_then(Value::as_bool) == Some(true) || is_blanket {
+                continue;
+            }
+            if is_trait_impl {
+                trait_impls.insert(id);
                 continue;
             }
             for item in ids(block.get("items")) {
@@ -310,18 +393,11 @@ impl<'a> Doc<'a> {
     ) -> Option<Problem> {
         let summary = self.paths.get(&reference.id)?;
         let krate = summary.get("crate_id").and_then(id_of)?;
-        let full = summary
-            .get("path")
-            .and_then(Value::as_array)
-            .map(|parts| parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("::"))
-            .unwrap_or_else(|| reference.path.clone());
+        let full = self.declared_path(&reference.id).unwrap_or_else(|| reference.path.clone());
         // Đường khai báo trong `paths` bắt đầu bằng tên crate (`autoxide_kernel::…`), dù là chính crate hay crate ngoài.
         // Kiểu khai trong mô-đun thử nghiệm mà cũng có đường ổn định (`phone::PhoneNumber`, `tenancy::TenantKind`) thì
         // không tính: `reachable` là các item đi tới được bằng đường công khai với feature mặc định.
-        let experimental = !reachable.contains(&reference.id)
-            && unstable
-                .iter()
-                .any(|prefix| full == *prefix || full.starts_with(&format!("{prefix}::")));
+        let experimental = !reachable.contains(&reference.id) && is_unstable(&full, unstable);
         if experimental {
             return Some(Problem::Experimental(format!(
                 "exposes `{full}`, which is experimental (`autoxide_kernel::unstable::…`, feature `unstable`)"
@@ -336,9 +412,32 @@ impl<'a> Doc<'a> {
         })
     }
 
+    /// Đường khai báo đầy đủ (`autoxide_kernel::…`) của item có trong `paths`.
+    fn declared_path(&self, id: &str) -> Option<String> {
+        let parts = self.paths.get(id)?.get("path")?.as_array()?;
+        Some(parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("::"))
+    }
+
     fn name(&self, item: &Value) -> String {
         item.get("name").and_then(Value::as_str).unwrap_or("<unnamed>").to_owned()
     }
+}
+
+/// Đường khai báo nằm trong một mô-đun (hay là một item) thử nghiệm.
+fn is_unstable(full: &str, unstable: &[String]) -> bool {
+    unstable.iter().any(|prefix| full == prefix || full.starts_with(&format!("{prefix}::")))
+}
+
+/// `impl Trait for Type` để báo lỗi.
+fn impl_name(block: &Value) -> String {
+    let path = |value: Option<&Value>| {
+        value
+            .and_then(|value| value.get("path").or_else(|| value.pointer("/resolved_path/path")))
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_owned()
+    };
+    format!("impl {} for {}", path(block.get("trait")), path(block.get("for")))
 }
 
 fn is_public(item: &Value) -> bool {
@@ -454,7 +553,7 @@ mod tests {
     #[test]
     fn bat_kieu_thu_nghiem_va_thu_vien_boc() {
         let libraries = HashSet::from(["sea_orm".to_owned()]);
-        let found = check(&doc(), &libraries, &unstable()).unwrap();
+        let found = check(&doc(), &libraries, &unstable(), &[]).unwrap();
         let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
         assert_eq!(found.len(), 2, "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("`open`") && m.contains("k::x::Hidden")));
@@ -471,7 +570,8 @@ mod tests {
     #[test]
     fn kieu_thu_nghiem_co_duong_on_dinh_thi_khong_bao() {
         // Cả `Hidden` và `Shown` khai trong `k::x` (thử nghiệm); `Shown` có `pub use` ở gốc nên là hạng ổn định.
-        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()]).unwrap();
+        // Phải nằm trong danh sách cho phép; không thì là một `pub use` lạc.
+        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &["k::x::Shown"]).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].message.starts_with("`open`"));
     }
@@ -479,12 +579,77 @@ mod tests {
     #[test]
     fn kieu_rieng_khong_thu_nghiem_thi_khong_bao() {
         // `Hidden` không đi tới được bằng đường công khai nhưng không thuộc mô-đun thử nghiệm (như trait "sealed").
-        assert!(check(&doc(), &HashSet::new(), &[]).unwrap().is_empty());
+        assert!(check(&doc(), &HashSet::new(), &[], &[]).unwrap().is_empty());
     }
 
     #[test]
     fn thu_vien_khong_boc_thi_khong_bao() {
-        let found = check(&doc(), &HashSet::new(), &unstable()).unwrap();
+        let found = check(&doc(), &HashSet::new(), &unstable(), &[]).unwrap();
         assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn item_thu_nghiem_lot_ra_duong_on_dinh_thi_bao() {
+        // `Shown` khai trong `k::x` (thử nghiệm), có `pub use` ở gốc mà không nằm trong danh sách cho phép.
+        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &[]).unwrap();
+        let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
+        assert_eq!(found.len(), 2, "{messages:?}");
+        assert!(messages.iter().any(|m| m.starts_with("`k::x::Shown` is declared")));
+        assert!(found.iter().all(|v| v.rule == "stable-signatures-unstable"));
+    }
+
+    /// `doc()` thêm `impl From<Hidden> for Shown` (và một `impl From<Shown> for Shown` vô hại, một `impl` chung).
+    fn doc_with_impls() -> Value {
+        let mut json = doc();
+        let from = |argument: u64| {
+            json!({"name": null, "visibility": "default", "span": {"filename": "src/x.rs", "begin": [9, 1]},
+                   "inner": {"impl": {
+                       "trait": {"path": "From", "id": 30, "args": {"angle_bracketed": {"args": [
+                           {"type": {"resolved_path": {"path": "Hidden", "id": argument, "args": null}}}],
+                           "constraints": []}}},
+                       "for": {"resolved_path": {"path": "Shown", "id": 11, "args": null}},
+                       "generics": {"params": [], "where_predicates": []},
+                       "items": [], "is_synthetic": false, "blanket_impl": null}}})
+        };
+        let index = json["index"].as_object_mut().unwrap();
+        index.insert("40".into(), from(10));
+        index.insert("41".into(), from(11));
+        let mut blanket = from(10);
+        blanket["inner"]["impl"]["blanket_impl"] = json!({"generic": "T"});
+        index.insert("42".into(), blanket);
+        index.get_mut("11").unwrap()["inner"]["struct"]["impls"] = json!([40, 41, 42]);
+        json["paths"]["30"] = json!({"crate_id": 1, "path": ["core", "convert", "From"]});
+        json
+    }
+
+    #[test]
+    fn impl_trait_nhan_kieu_thu_nghiem_thi_bao() {
+        let found = check(&doc_with_impls(), &HashSet::new(), &unstable(), &[]).unwrap();
+        let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
+        assert_eq!(found.len(), 2, "{messages:?}");
+        let from = found.iter().find(|v| v.message.starts_with("`impl From for Shown`")).unwrap();
+        assert_eq!(
+            (from.rule, from.location.as_str()),
+            ("stable-signatures-unstable", "src/x.rs:9")
+        );
+        assert!(from.message.contains("k::x::Hidden"));
+    }
+
+    #[test]
+    fn cai_trait_thu_nghiem_thi_khong_bao() {
+        // `From` coi như trait thử nghiệm (khai trong `core::convert`): cài nó thuộc hạng thử nghiệm.
+        let unstable = vec!["k::x::Hidden".to_owned(), "core::convert".to_owned()];
+        let found = check(&doc_with_impls(), &HashSet::new(), &unstable, &[]).unwrap();
+        assert!(found.iter().all(|v| v.message.starts_with("`open`")), "{found:?}");
+    }
+
+    #[test]
+    fn impl_trait_khong_xet_thu_vien_boc() {
+        // `From` coi như thuộc thư viện bọc: cài trait của thư viện ngoài không bị tính.
+        let mut json = doc_with_impls();
+        json["paths"]["30"]["crate_id"] = json!(7);
+        let libraries = HashSet::from(["sea_orm".to_owned()]);
+        let found = check(&json, &libraries, &[], &[]).unwrap();
+        assert!(found.iter().all(|v| v.message.starts_with("`conn`")), "{found:?}");
     }
 }

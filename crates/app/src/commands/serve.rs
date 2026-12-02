@@ -40,12 +40,80 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// Tệp SQLite (và các thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
+/// `serve` rồi từ chối chạy (còn migration chưa áp dụng, cổng bận…), để lại tệp 4 KB không có bảng nào.
+struct CreatedByThisRun {
+    config: autoxide_kernel::config::DatabaseConfig,
+    file: Option<std::path::PathBuf>,
+    /// Thư mục chưa có lúc bắt đầu, từ sâu nhất lên (xoá theo thứ tự này, thư mục nào còn gì thì dừng).
+    directories: Vec<std::path::PathBuf>,
+}
+
+impl CreatedByThisRun {
+    fn watch(config: &autoxide_kernel::config::DatabaseConfig) -> Self {
+        let Some(file) = config.url.sqlite_path().filter(|path| !path.exists()) else {
+            return Self { config: config.clone(), file: None, directories: Vec::new() };
+        };
+        let mut directories = Vec::new();
+        let mut next = file.parent();
+        while let Some(directory) = next.filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
+            directories.push(directory.to_path_buf());
+            next = directory.parent();
+        }
+        Self { config: config.clone(), file: Some(file), directories }
+    }
+
+    /// Xoá tệp SQLite do lần chạy này tạo, nhưng CHỈ khi (1) lấy được khoá migration — `migrate up` hay một
+    /// `serve` khác đang chạy thì khoá bận và ta bỏ qua — và (2) SQLite tự xác nhận nó không có bảng nào (kể cả
+    /// phần còn nằm trong `-wal`: kích thước tệp chính không nói lên gì ở chế độ WAL). Tệp có bảng, hay nghi ngờ
+    /// gì thì giữ nguyên. Còn một khe hở cỡ micro giây: tiến trình khác vừa mở tệp mà chưa kịp lấy khoá. Lỗi xoá
+    /// bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
+    async fn clean_up(&self) {
+        use autoxide_kernel::migration::MigrationLock;
+        let Some(file) = &self.file else { return };
+        let wait = std::time::Duration::from_millis(500);
+        let Ok(lock) = MigrationLock::acquire(&self.config, wait).await else { return };
+        if autoxide_kernel::database::sqlite_file_has_no_tables(file).await {
+            let _ = std::fs::remove_file(file);
+            for suffix in ["-wal", "-shm"] {
+                let mut side = file.clone().into_os_string();
+                side.push(suffix);
+                let _ = std::fs::remove_file(side);
+            }
+            // Tệp khoá xoá KHI CÒN GIỮ khoá: xoá sau khi nhả thì tiến trình đang chờ khoá cũ giữ inode đã mất,
+            // một tiến trình thứ ba tạo tệp khoá mới và hai bên cùng migrate. (Windows không xoá được tệp đang
+            // giữ: lỗi bỏ qua, thư mục ở lại, không hại dữ liệu.)
+            for lock_file in MigrationLock::lock_files(&self.config) {
+                let _ = std::fs::remove_file(lock_file);
+            }
+        }
+        let _ = lock.release().await;
+        if !file.exists() {
+            for directory in &self.directories {
+                // `remove_dir` chỉ xoá thư mục rỗng.
+                if std::fs::remove_dir(directory).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// Khởi động chương trình rồi phục vụ tới khi `shutdown` hoàn thành.
 pub async fn serve<F>(settings: Settings, shutdown: F) -> Result<(), String>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    let (runtime, listeners) = prepare(settings).await?;
+    // Chỉ lỗi KHỞI ĐỘNG mới dọn (xem `CreatedByThisRun`): qua `prepare` rồi là máy chủ đã nhận request, mọi lỗi
+    // sau đó không được đụng tới dữ liệu.
+    let created = CreatedByThisRun::watch(&settings.config.database);
+    let (runtime, listeners) = match prepare(settings).await {
+        Ok(started) => started,
+        Err(error) => {
+            created.clean_up().await;
+            return Err(error);
+        }
+    };
     run_server(runtime, listeners, shutdown).await
 }
 
@@ -67,36 +135,64 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
             return Err(error);
         }
     };
-    if let Err(error) = crate::modules::check_at_start(&runtime.modules, &runtime.database).await {
+    if let Err(error) = crate::modules::check_at_start(
+        &runtime.modules,
+        &runtime.database,
+        &startup.unchecked_placements,
+    )
+    .await
+    {
         startup::release(prepared).await;
-        let _ = runtime.database.close().await;
+        let _ = runtime.close().await;
         return Err(error);
     }
     if let Err(error) = startup::after_start(&runtime, &startup, prepared).await {
-        let _ = runtime.database.close().await;
+        let _ = runtime.close().await;
         return Err(error);
     }
     let address = runtime.config.http.address;
     let api = match TcpListener::bind(address).await {
         Ok(listener) => listener,
         Err(error) => {
-            let _ = runtime.database.close().await;
-            return Err(format!("http: cannot listen on `{address}`: {error}"));
+            let _ = runtime.close().await;
+            return Err(listen_error(&address.to_string(), "AUTOXIDE_HTTP_ADDRESS", &error));
         }
     };
     let metrics = match runtime.config.http.metrics_address {
         Some(address) if runtime.metrics.is_some() => match TcpListener::bind(address).await {
             Ok(listener) => Some(listener),
             Err(error) => {
-                let _ = runtime.database.close().await;
-                return Err(format!(
-                    "http: cannot listen on `{address}` (AUTOXIDE_HTTP_METRICS_ADDRESS): {error}"
+                let _ = runtime.close().await;
+                return Err(listen_error(
+                    &address.to_string(),
+                    "AUTOXIDE_HTTP_METRICS_ADDRESS",
+                    &error,
                 ));
             }
         },
         _ => None,
     };
     Ok((runtime, Listeners { api, metrics }))
+}
+
+/// Lỗi mở cổng nghe, kèm cách sửa: cổng bận là lỗi người mới hay gặp nhất (máy chủ khác, hay lần chạy trước
+/// chưa tắt), và biến đổi địa chỉ khó đoán ra (`AUTOXIDE_PORT` không tồn tại).
+fn listen_error(address: &str, variable: &str, error: &std::io::Error) -> String {
+    let fix = match error.kind() {
+        std::io::ErrorKind::AddrInUse => format!(
+            "another program (maybe a previous Autoxide) is using that port. Stop it, or pick a free \
+             address with {variable}, for example {variable}=127.0.0.1:8081 (with Docker, publish \
+             another host port instead: -p 127.0.0.1:8081:8080)"
+        ),
+        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::PermissionDenied => {
+            format!(
+                "check the address in {variable} (this machine has no such address, or ports below \
+                 1024 need extra privileges)"
+            )
+        }
+        _ => format!("check the address in {variable}"),
+    };
+    format!("http: cannot listen on `{address}`: {error}. {fix}")
 }
 
 /// Khoảng giữa hai lần kiểm migration của các placement.
@@ -253,7 +349,15 @@ where
             tracing::error!(error = %error, "background work stopped abnormally");
         }
     }
-    // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module.
+    // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
+    // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
+    // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
+    // đóng khi bản sao cuối bị bỏ).
+    if matches!(outcome, Ok(Shutdown::Graceful))
+        && let Some(registry) = modules.tenancy()
+    {
+        registry.close_placements().await;
+    }
     drop(modules);
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
     outcome.map_err(|error| format!("http: {error}"))?;
@@ -298,6 +402,129 @@ fn soft_open_files(limits: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::CreatedByThisRun;
+
+    fn config_for(path: &std::path::Path) -> autoxide_kernel::config::DatabaseConfig {
+        let url = format!("sqlite://{}", path.display());
+        let source =
+            autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        crate::settings::read_with(&source, Vec::new()).unwrap().config.database
+    }
+
+    fn sqlite_settings(file: &std::path::Path, address: &str) -> crate::settings::Settings {
+        let url = format!("sqlite://{}", file.display());
+        let source = autoxide_kernel::config::ConfigSource::from_pairs([
+            ("DATABASE_URL", url.as_str()),
+            ("AUTOXIDE_HTTP_ADDRESS", address),
+        ]);
+        crate::settings::read_with(&source, Vec::new()).unwrap()
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("autoxide-serve-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        root
+    }
+
+    // Lỗi khởi động (còn migration chưa áp dụng) trên thư mục mới: tệp trống và `data/` do chính lần chạy tạo bị dọn.
+    #[tokio::test]
+    async fn serve_loi_khoi_dong_don_tep_sqlite_rong_do_chinh_no_tao() {
+        let root = scratch("clean");
+        let file = root.join("data").join("a.sqlite");
+        let error = super::serve(sqlite_settings(&file, "127.0.0.1:0"), std::future::ready(()))
+            .await
+            .unwrap_err();
+        assert!(error.contains("migrate up"), "{error}");
+        assert!(!root.join("data").exists(), "thư mục data/ rỗng phải được dọn");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Tệp đã có bảng (dù dữ liệu còn nằm trong `-wal`, kết nối còn mở) không bao giờ bị xoá.
+    #[tokio::test]
+    async fn don_dep_khong_xoa_tep_da_co_bang_ke_ca_khi_nam_trong_wal() {
+        let root = scratch("wal");
+        let file = root.join("data").join("b.sqlite");
+        let created = CreatedByThisRun::watch(&config_for(&file));
+        let settings = sqlite_settings(&file, "127.0.0.1:0");
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        settings.modules.migrator().unwrap().up(&db).await.unwrap();
+        // Chưa đóng `db`: chưa checkpoint, phần lớn dữ liệu còn trong `-wal`.
+        created.clean_up().await;
+        assert!(file.exists(), "tệp đã có bảng không bị xoá");
+        let _ = db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Tệp có từ trước (dù trống) thì lần chạy này không coi là của mình: không bao giờ xoá.
+    #[tokio::test]
+    async fn don_dep_bo_qua_tep_co_tu_truoc() {
+        let root = scratch("existing");
+        let file = root.join("data").join("d.sqlite");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"").unwrap();
+        CreatedByThisRun::watch(&config_for(&file)).clean_up().await;
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Tiến trình khác (`migrate up`, `serve` khác) đang giữ khoá migration: không xoá gì, dù tệp chưa có bảng.
+    #[tokio::test]
+    async fn don_dep_nhuong_khi_khoa_migration_dang_bi_giu() {
+        use autoxide_kernel::migration::MigrationLock;
+        let root = scratch("locked");
+        let file = root.join("data").join("e.sqlite");
+        let config = config_for(&file);
+        let created = CreatedByThisRun::watch(&config);
+        let settings = sqlite_settings(&file, "127.0.0.1:0");
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        let other =
+            MigrationLock::acquire(&config, std::time::Duration::from_secs(5)).await.unwrap();
+        created.clean_up().await;
+        assert!(file.exists(), "khoá đang bị giữ thì không dọn");
+        other.release().await.unwrap();
+        let _ = db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Thư mục lồng nhau do lần chạy tạo, kèm tệp khoá migration: dọn sạch tới thư mục sâu nhất chưa có từ trước.
+    #[tokio::test]
+    async fn don_dep_xoa_ca_tep_khoa_va_thu_muc_long_nhau() {
+        let root = scratch("nested");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("a").join("b").join("f.sqlite");
+        let config = config_for(&file);
+        let created = CreatedByThisRun::watch(&config);
+        let settings = sqlite_settings(&file, "127.0.0.1:0");
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        let _ = db.close().await;
+        created.clean_up().await;
+        assert!(!root.join("a").exists(), "a/b/ do lần chạy tạo phải được dọn, kể cả tệp khoá");
+        assert!(root.exists(), "thư mục có từ trước không bị đụng");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Lỗi SAU khởi động (cổng bận, đã migrate) thì không đụng tới dữ liệu: `prepare` lỗi nhưng tệp có bảng.
+    #[tokio::test]
+    async fn serve_loi_cong_ban_sau_migrate_giu_nguyen_tep_co_du_lieu() {
+        let root = scratch("busy");
+        let file = root.join("data").join("c.sqlite");
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = taken.local_addr().unwrap().to_string();
+        let settings = sqlite_settings(&file, &address);
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        settings.modules.migrator().unwrap().up(&db).await.unwrap();
+        let _ = db.close().await;
+        let error = super::serve(settings, std::future::ready(())).await.unwrap_err();
+        assert!(error.contains("cannot listen"), "{error}");
+        assert!(file.exists(), "tệp có bảng phải còn");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn doc_gioi_han_file_mo() {
         let limits = "Limit                     Soft Limit           Hard Limit           Units     \n\
@@ -585,6 +812,10 @@ mod tests {
             let error = serve(settings, std::future::ready(())).await.unwrap_err();
 
             assert!(error.starts_with(&format!("http: cannot listen on `{address}`: ")), "{error}");
+            assert!(
+                error.contains("AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081"),
+                "gợi ý cách sửa: {error}"
+            );
         })
         .await
         .unwrap();

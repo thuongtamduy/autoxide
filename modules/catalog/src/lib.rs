@@ -188,7 +188,7 @@ impl Module for CatalogModule {
             control: context.kernel()?,
             jobs: context.kernel()?,
             organizations: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            sale_prices: std::sync::OnceLock::new(),
+            sale_prices: context.later(),
             listing_gate: std::sync::OnceLock::new(),
             kyc: context.require::<dyn autoxide_compliance::api::KycGate>().ok(),
             suggestions: context.kernel()?,

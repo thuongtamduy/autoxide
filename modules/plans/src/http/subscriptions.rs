@@ -5,10 +5,10 @@ use super::*;
 /// Get your tenant's subscription.
 ///
 /// Requires `plans.billing.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/subscription",
-    extensions(("x-permissions" = json!(["plans.billing.read"]))),
+    permission = "plans.billing.read",
     operation_id = "get_own_subscription",
     security(("bearer" = [])),
     responses(
@@ -31,10 +31,10 @@ pub(super) async fn own_subscription(
 /// List the subscriptions of every tenant.
 ///
 /// Platform staff with `plans.subscriptions.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/subscriptions",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "list_subscriptions",
     security(("bearer" = [])),
     params(SubscriptionsQuery, PageQuery),
@@ -63,10 +63,10 @@ pub(super) async fn list_subscriptions(
 /// Get a tenant's subscription.
 ///
 /// Platform staff with `plans.subscriptions.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tenants/{tenant_id}/subscription",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "get_tenant_subscription",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),
@@ -95,10 +95,10 @@ pub(super) async fn tenant_subscription(
 /// Platform staff with `plans.subscriptions.manage`. The first time this creates the
 /// subscription (with the plan's trial when the tenant never had one); afterwards it moves the
 /// tenant to the plan at once. A canceled subscription starts again.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/tenants/{tenant_id}/subscription",
-    extensions(("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
     operation_id = "assign_subscription",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),

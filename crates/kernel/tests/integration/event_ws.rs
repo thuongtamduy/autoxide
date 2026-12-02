@@ -360,7 +360,7 @@ async fn khong_ghi_duoc_du_lieu_qua_websocket() {
         let backend = sea_orm::ConnectionTrait::get_database_backend(database.read());
         let rows = sea_orm::ConnectionTrait::query_all_raw(
             database.read(),
-            sea_orm::Statement::from_string(backend, "SELECT id FROM notes_events"),
+            autoxide_kernel::database::statement(backend, "SELECT id FROM notes_events", []),
         )
         .await
         .unwrap();

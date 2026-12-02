@@ -237,6 +237,13 @@ impl Database {
         }
     }
 
+    // Kết nối của handle `db::Latest` (thấy mọi commit, không lấy quyền ghi) và cờ "kết nối không tự cấm ghi": chỉ
+    // pool ghi của Postgres khi pool đọc trỏ vào bản sao đọc. SQLite: pool đọc, không đụng kết nối ghi duy nhất.
+    pub(crate) fn latest_connection(&self) -> (&DatabaseConnection, bool) {
+        let connection = self.fresh_connection();
+        (connection, std::ptr::eq(connection, &self.write))
+    }
+
     // Như `begin_snapshot`, trên `fresh_connection`: thấy mọi thay đổi đã commit, chỉ đọc (Postgres `REPEATABLE READ
     // READ ONLY`), mở được trong lúc một transaction ghi của cùng database đang mở.
     pub(crate) async fn begin_fresh_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
@@ -362,7 +369,12 @@ async fn open(
         Ok(connection) => Ok(connection),
         Err(error) => {
             // Thông báo dùng URL đã che mật khẩu; lỗi của driver không chứa mật khẩu.
-            let mut message = format!("cannot connect to `{}`: {error}", url.redacted());
+            let text = error.to_string();
+            let mut message =
+                format!("cannot connect to `{}`: {}", url.redacted(), without_server_line(&text));
+            if let Some(hint) = missing_database_hint(url, &text) {
+                message.push_str(&format!(" ({hint})"));
+            }
             // Sai cổng hay máy chưa chạy thì driver chỉ báo "pool timed out" sau chục giây, giấu nguyên nhân thật
             // ("connection refused"): thử mở TCP một lần để nói nguyên nhân gốc.
             if let Some(cause) = tcp_cause(url).await {
@@ -371,6 +383,53 @@ async fn open(
             Err(DatabaseError(message))
         }
     }
+}
+
+/// Whether the SQLite file at `path` exists and holds no table at all (a freshly created, never migrated
+/// database). Opens it read-only and asks SQLite itself (`sqlite_master`), so rows still sitting in the `-wal`
+/// file count: the size of the main file says nothing in WAL mode. Any doubt (cannot open, cannot read) answers
+/// `false`: callers use this to decide whether deleting the file is safe, so "unknown" must mean "keep".
+pub async fn sqlite_file_has_no_tables(path: &std::path::Path) -> bool {
+    use sea_orm::sqlx::{ConnectOptions as _, Connection as _};
+    let options = sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .create_if_missing(false)
+        .disable_statement_logging();
+    let Ok(mut connection) = options.connect().await else { return false };
+    let count = sea_orm::sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sqlite_master")
+        .fetch_one(&mut connection)
+        .await;
+    let _ = connection.close().await;
+    matches!(count, Ok(0))
+}
+
+// Postgres ghi vào lỗi dòng mã nguồn của chính nó ("... does not exist at line 1021"): vô nghĩa với người dùng.
+fn without_server_line(text: &str) -> &str {
+    match text.rsplit_once(" at line ") {
+        Some((head, line))
+            if !line.is_empty() && line.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            head
+        }
+        _ => text,
+    }
+}
+
+// Database chưa tạo là lỗi đầu tiên của người cài Postgres: nói rõ và đưa lệnh tạo. `None` khi lỗi là chuyện khác.
+fn missing_database_hint(url: &DatabaseUrl, error: &str) -> Option<String> {
+    if url.backend() != DatabaseBackend::Postgres || !error.contains("does not exist") {
+        return None;
+    }
+    let parsed = url::Url::parse(url.expose()).ok()?;
+    let name = parsed.path().trim_start_matches('/');
+    if name.is_empty() || !error.contains(&format!("database \"{name}\" does not exist")) {
+        return None;
+    }
+    Some(format!(
+        "the database `{name}` does not exist on that server: create it first, for example \
+         `createdb {name}` or `psql -c 'CREATE DATABASE {name}'`, then run again"
+    ))
 }
 
 // Nếu không mở được kết nối TCP tới máy chủ trong URL PostgreSQL thì trả lý do (đã nói máy và cổng); ngược lại `None`.
@@ -532,6 +591,51 @@ mod tests {
         assert!(cause.contains("127.0.0.1:1"), "{cause}");
         let sqlite: DatabaseUrl = "sqlite://data/x.sqlite".parse().unwrap();
         assert_eq!(tcp_cause(&sqlite).await, None);
+    }
+
+    // SQLite tự nói tệp có bảng hay không; tệp không tồn tại hay không đọc được thì coi là "không chắc" (giữ).
+    #[tokio::test]
+    async fn tep_sqlite_co_bang_hay_khong_do_sqlite_tra_loi() {
+        let dir = std::env::temp_dir().join(format!("autoxide-notables-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("x.sqlite");
+        assert!(!sqlite_file_has_no_tables(&file).await, "tệp không tồn tại: không chắc");
+        let url = format!("sqlite://{}", file.display());
+        let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        let mut reader = crate::config::ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config).await.unwrap();
+        assert!(sqlite_file_has_no_tables(&file).await, "mới tạo, chưa có bảng");
+        sea_orm::ConnectionTrait::execute_unprepared(
+            database.write(),
+            "CREATE TABLE t (id INTEGER)",
+        )
+        .await
+        .unwrap();
+        // Kết nối còn mở nên bảng có thể còn trong `-wal`: vẫn phải thấy.
+        assert!(!sqlite_file_has_no_tables(&file).await, "đã có bảng");
+        database.close().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn database_chua_tao_duoc_noi_ro_va_chi_cach_tao() {
+        let url: DatabaseUrl = "postgres://u:p@127.0.0.1:5432/shop".parse().unwrap();
+        let raw = "Connection Error: error returned from database: database \"shop\" does not exist at line 1021";
+        assert_eq!(
+            without_server_line(raw),
+            "Connection Error: error returned from database: database \"shop\" does not exist"
+        );
+        let hint = missing_database_hint(&url, raw).unwrap();
+        assert!(hint.contains("`shop` does not exist") && hint.contains("createdb shop"), "{hint}");
+        // Lỗi khác, hay tên database khác với URL: không gợi ý bừa.
+        assert_eq!(missing_database_hint(&url, "password authentication failed"), None);
+        assert_eq!(missing_database_hint(&url, "database \"other\" does not exist"), None);
+        let sqlite: DatabaseUrl = "sqlite://data/x.sqlite".parse().unwrap();
+        assert_eq!(missing_database_hint(&sqlite, raw), None);
+        assert_eq!(without_server_line("failed at line two"), "failed at line two");
     }
 
     #[test]

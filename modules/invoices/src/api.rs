@@ -9,12 +9,12 @@
 use autoxide_kernel::decimal::DecimalString;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Document kind. The first four kinds are sales documents (taxed, posted to the ledger on issue).
@@ -36,7 +36,7 @@ pub fn is_sales_kind(kind: &str) -> bool {
 }
 
 /// The buyer printed on a document (a copy taken when the document is written).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesBuyer)]
 #[non_exhaustive]
 pub struct Buyer {
@@ -84,7 +84,7 @@ impl Buyer {
 }
 
 /// One line of a document to write.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesLineInput)]
 #[non_exhaustive]
 pub struct NewDocumentLine {
@@ -266,7 +266,7 @@ impl NewDocument {
 }
 
 /// One line of a document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesLine)]
 #[non_exhaustive]
 pub struct DocumentLine {
@@ -292,7 +292,7 @@ pub struct DocumentLine {
 }
 
 /// An accounting document (invoice, receipt, note…).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesDocument)]
 #[non_exhaustive]
 pub struct Document {
@@ -377,7 +377,7 @@ impl Rendered {
 /// Creates, issues and reads documents.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Invoices: Send + Sync {
     /// Creates a draft document (no number yet), tax precomputed. Same `reference` + same content → `Replayed`.
     async fn create_document(

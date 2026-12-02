@@ -15,7 +15,7 @@ use autoxide_kernel::database::{Database, is_transient};
 use autoxide_kernel::error::Error;
 use autoxide_testkit::TestDatabase;
 use sea_orm::sea_query::{ColumnDef, Expr, ExprTrait as _, ForeignKey, Query, Table};
-use sea_orm::{ConnectionTrait, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DbBackend};
 
 /// Cấu hình database trỏ vào `url`, cộng các biến `extra`.
 fn config_for(url: &str, extra: &[(&str, &str)]) -> DatabaseConfig {
@@ -242,7 +242,8 @@ async fn sqlite_bat_wal_va_tu_tao_thu_muc() {
         let db = Database::connect(&config_for(&url, &[])).await.unwrap();
 
         assert!(std::path::Path::new(directory).join("nested/deeper/app.sqlite").exists());
-        let pragma = Statement::from_string(DbBackend::Sqlite, "PRAGMA journal_mode");
+        let pragma =
+            autoxide_kernel::database::statement(DbBackend::Sqlite, "PRAGMA journal_mode", []);
         let row = db.write().query_one_raw(pragma).await.unwrap().unwrap();
         assert_eq!(row.try_get_by_index::<String>(0).unwrap(), "wal");
         db.close().await.unwrap();
@@ -438,9 +439,10 @@ async fn mo_lai_thi_co_thong_ke_cho_bo_lap_ke_hoach() {
         if database.backend() == DatabaseBackend::Sqlite {
             let row = database
                 .read()
-                .query_one_raw(Statement::from_string(
+                .query_one_raw(autoxide_kernel::database::statement(
                     DbBackend::Sqlite,
                     "SELECT count(*) AS n FROM sqlite_stat1 WHERE tbl = 'note'",
+                    [],
                 ))
                 .await
                 .unwrap()

@@ -177,7 +177,7 @@ async fn create(
             (_, Err(error)) => Err(error),
         };
     // Đóng kết nối cả khi tạo hỏng; lỗi tạo quan trọng hơn lỗi lúc đóng.
-    let closed = runtime.database.close().await.map_err(|error| format!("database: {error}"));
+    let closed = runtime.close().await;
     let user = outcome?;
     closed?;
     let role = if admin { " with the `admin` role" } else { " without any role" };
@@ -217,7 +217,7 @@ async fn invite(
         (None, _) => Err("no registered module manages invitations (`auth`)".to_owned()),
         (_, Err(error)) => Err(error),
     };
-    let closed = runtime.database.close().await.map_err(|error| format!("database: {error}"));
+    let closed = runtime.close().await;
     let summary = outcome?;
     closed?;
     Ok(format!(
@@ -280,7 +280,7 @@ async fn recover(
         (None, _) => Err("no registered module manages user accounts (`auth`)".to_owned()),
         (_, Err(error)) => Err(error),
     };
-    let closed = runtime.database.close().await.map_err(|error| format!("database: {error}"));
+    let closed = runtime.close().await;
     let report = outcome?;
     closed?;
     Ok(report)

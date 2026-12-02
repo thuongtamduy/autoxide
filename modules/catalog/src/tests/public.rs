@@ -459,21 +459,18 @@ impl crate::api::SalePriceSource for TwentyOff {
     }
 }
 
-/// Giá giảm tự động (nguồn do `promotions` cắm qua `CatalogExtensions`) vào storefront: thẻ có
+/// Giá giảm tự động (nguồn do `promotions` công bố, `catalog` đọc muộn qua `Later`) vào storefront: thẻ có
 /// `sale_price` và `sale_ends_at`, `on_sale=true` chỉ trả hàng đang giảm.
 #[tokio::test]
 async fn gia_giam_tu_dong_va_loc_on_sale() {
     TestDatabase::run(async |test| {
-        let (app, tree) = app(test).await;
+        let (app, tree) = super::app_with(test, |builder| {
+            builder.provide::<dyn crate::api::SalePriceSource>(std::sync::Arc::new(TwentyOff))
+        })
+        .await;
         let list = price_list(&app, tree.chain).await;
         on_sale(&app, &list, tree.chain, "G-1", "Không giảm", 100_000).await;
         drain(&app).await;
-        let extensions = app.api::<dyn crate::api::CatalogExtensions>().unwrap();
-        assert!(extensions.set_sale_price_source(std::sync::Arc::new(TwentyOff)));
-        assert!(
-            !extensions.set_sale_price_source(std::sync::Arc::new(TwentyOff)),
-            "one source only"
-        );
         on_sale(&app, &list, tree.chain, "G-2", "Đang giảm", 200_000).await;
         drain(&app).await;
         let site = tree.chain.as_uuid();

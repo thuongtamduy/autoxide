@@ -229,9 +229,9 @@ pub struct Extras {
     /// Per-tenant entitlements (step 35): routes and MCP tools of modules that the tenant's plan lacks are
     /// blocked. Default: no provider, nothing blocked.
     pub entitlements: crate::entitlement::EntitlementsHandle,
-    /// Syncable record kinds of the modules (`Modules::sync_resources`, step 69 P2): when present the
-    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
-    pub sync: Vec<(&'static str, crate::sync::SyncResource)>,
+    // Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
+    // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
+    sync: Vec<(&'static str, crate::sync::SyncResource)>,
     // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
     without_permission_gate: bool,
 }
@@ -318,7 +318,9 @@ impl Extras {
         self
     }
 
-    /// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`.
+    /// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`. When present the
+    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
+    #[cfg(feature = "unstable")]
     pub fn sync(mut self, sync: Vec<(&'static str, crate::sync::SyncResource)>) -> Self {
         self.sync = sync;
         self

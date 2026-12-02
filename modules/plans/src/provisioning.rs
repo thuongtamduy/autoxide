@@ -14,6 +14,9 @@
 //! - Gói `requires_kyc`: nhân sự không cấp phát thẳng được (`plans.kyc_required`) — khách tự đăng ký
 //!   và qua định danh ở `signup.rs`, rồi đến đây bằng chính đường này.
 
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -21,19 +24,13 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{ControlPlaneOnly, Queries as _, Update, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{NewTenant, TenantId};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::{Validate, ValidateEmail};
 
 use crate::api::{ProvisionRequest, ProvisioningStatus};
 use crate::entity::{plan, price, subscription};
@@ -99,7 +96,7 @@ impl Job for ProvisionJob {
 /// Chạy một lượt cấp phát trong job.
 pub(crate) struct ProvisionRunner(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ProvisionRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: ProvisionJob =
@@ -193,7 +190,7 @@ impl PlansService {
             problems.push(FieldError::new("name", "length", "must be 1 to 200 characters long"));
         }
         let email = request.admin_email.trim().to_owned();
-        if !ValidateEmail::validate_email(&email) || email.len() > 254 {
+        if !autoxide_kernel::email::is_valid(&email) {
             problems.push(FieldError::new("admin_email", "email", "must be an email address"));
         }
         let admin_name =
@@ -548,7 +545,7 @@ impl PlansService {
 /// `api::Provisioning` cho lệnh CLI: ghi lượt rồi chạy ngay (không qua job).
 pub(crate) struct Provisioner(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::Provisioning for Provisioner {
     async fn provision(&self, request: ProvisionRequest) -> Result<ProvisioningStatus, Error> {
         let row = self.0.start_provisioning(Actor::system(), request, false).await?;
@@ -563,15 +560,17 @@ fn status_of(row: &entity::Model) -> ProvisioningStatus {
 
 // ---- REST ----------------------------------------------------------------------------------------
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<PlansService>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_provisionings, create_provisioning))
-        .routes(routes!(get_provisioning))
-        .routes(routes!(retry_provisioning))
+pub(crate) fn routes() -> Routes<Arc<PlansService>> {
+    autoxide_kernel::routes![
+        list_provisionings,
+        create_provisioning,
+        get_provisioning,
+        retry_provisioning,
+    ]
 }
 
 /// One step a provisioning went through.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ProvisioningStep {
     /// `created`, `tenant_created`, `subscribed`, `seeded`, `invited` or `done`.
     step: String,
@@ -579,7 +578,7 @@ pub(crate) struct ProvisioningStep {
 }
 
 /// A request to create a tenant on a plan, and how far it went.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ProvisioningResponse {
     id: Uuid,
     /// The new tenant, once created.
@@ -643,7 +642,7 @@ const fn yes() -> bool {
 }
 
 /// Create a tenant on a plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProvisioningRequest {
     /// Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`.
@@ -688,7 +687,7 @@ impl From<ProvisioningRequest> for ProvisionRequest {
 }
 
 /// Filters of the provisioning list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ProvisioningsQuery {
     /// Only provisionings in this state: `pending`, `running`, `failed` or `done`.
@@ -702,10 +701,10 @@ pub(crate) struct ProvisioningsQuery {
 /// administrator by email with the role `admin`. Follow it with `GET /provisionings/{id}`
 /// (`plans.subscriptions.read`). A plan that requires identity checks cannot be provisioned here
 /// (`plans.kyc_required`): the tenant signs up by itself (`POST /signups`) and passes them there.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/provisionings",
-    extensions(("x-permissions" = json!(["plans.provision"]))),
+    permission = "plans.provision",
     operation_id = "create_provisioning",
     security(("bearer" = [])),
     request_body = ProvisioningRequest,
@@ -731,10 +730,10 @@ async fn create_provisioning(
 /// List tenant provisionings.
 ///
 /// Platform staff with `plans.subscriptions.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/provisionings",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "list_provisionings",
     security(("bearer" = [])),
     params(ProvisioningsQuery, PageQuery),
@@ -770,10 +769,10 @@ async fn list_provisionings(
 /// Get a tenant provisioning.
 ///
 /// Platform staff with `plans.subscriptions.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/provisionings/{id}",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "get_provisioning",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the provisioning.")),
@@ -796,10 +795,10 @@ async fn get_provisioning(
 /// Run a failed tenant provisioning again.
 ///
 /// Platform staff with `plans.provision`. It goes on from the last step done.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/provisionings/{id}/retry",
-    extensions(("x-permissions" = json!(["plans.provision"]))),
+    permission = "plans.provision",
     operation_id = "retry_provisioning",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the provisioning.")),

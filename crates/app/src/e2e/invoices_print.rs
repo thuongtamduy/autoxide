@@ -392,6 +392,9 @@ async fn export(app: &TestApp, profile: &str, format: &str) -> Vec<u8> {
         .await
         .unwrap();
     assert_eq!(file.status(), StatusCode::OK);
+    assert_eq!(file.header("cache-control"), "no-store");
+    assert!(file.header("content-disposition").starts_with("attachment;"));
+    assert_eq!(file.header("content-length"), file.body().len().to_string());
     file.body().to_vec()
 }
 
@@ -654,6 +657,8 @@ async fn ban_in_html_tu_mang_csp_sandbox() {
         let answer = app.get(&render).token("reader").send().await.unwrap();
         assert_eq!(answer.status(), StatusCode::OK);
         assert!(answer.header("content-security-policy").contains("sandbox"));
+        assert_eq!(answer.header("cache-control"), "no-store");
+        assert!(answer.header("content-disposition").starts_with("inline;"));
     })
     .await
     .unwrap();

@@ -1038,6 +1038,17 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Kernel: phá vòng tham chiếu giữ `DatabaseRegistry` sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo
+      được); rồi đổi mọi lệnh CLI sang `runtime.close()` và kiểm `TestApp` không rò kết nối. Đo: kể cả chỉ có kernel, sổ
+      không được giải phóng; vòng thật nằm ở các sổ chung kernel trao cho module (`EntitlementsHandle` ↔ `plans`, khối,
+      gợi ý tìm, số liệu tóm tắt, loại đối tượng, tool tự động hoá, dữ liệu cá nhân, xác minh tài khoản) và ở
+      `catalog` ↔ `promotions` (`set_sale_price_source`). Sửa: ô trỏ tới trait module công bố giữ `Weak` (`Later`,
+      `WeakSlot`), `Drop` của `Modules` dọn các sổ chung; `SalePriceSource` đi qua `provide` + `later`. Test
+      `e2e::runtime_close` (cả hai database; Postgres đếm `pg_stat_activity`: trước sửa còn 5 kết nối tới placement)
+- [x] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng `verify_signed_callback` của trait, gỡ `verify_identity_callback`
+- [x] Bảo mật (kiểm độc lập G10 nêu): `GuardedIdentity::fetch` trả `Verified` giả cho mọi mã `sandbox:…`, kể cả ở khách
+      thật. `IdentityVerifier::fetch` nhận `tenant`; lớp bọc chỉ trả kết quả giả khi khách là sandbox, khách thật luôn
+      hỏi nhà cung cấp thật; test ở kernel và `compliance` (kiểm độc lập)
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 
@@ -1144,6 +1155,29 @@ cả SQLite và Postgres.
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
+- [x] Luật hạng hợp đồng còn lỏng: `stable-signatures` chưa kiểm "item khai trong mô-đun thử nghiệm không đi tới được từ
+      đường ngoài `unstable::`" (danh sách cho phép: `PhoneNumber`, `TenantKind`, `TenantTableRows`) và chưa xét
+      `impl Trait for …` (vd `impl From<unstable::X> for KiểuỔnĐịnh`) — `STABLE_FROM_UNSTABLE` (gồm cả hàm / biến thể
+      của item); `impl Trait for` xét đối số, kiểu, hàm gắn kèm (cài trait thử nghiệm thì không xét); lượt đầu bắt
+      thêm `impl DnsTxtLookup for FakeDns` (trait thử nghiệm, được bỏ qua) và hạ baseline
+- [x] Module ổn định còn lộ kiểu thử nghiệm (đang nằm trong `xtask/module-api-tier-baseline.txt`): `compliance::api`
+      xuất lại `ModerationPolicy`, `content::api` nhận `BlockRequest`; kernel `http::Extras::sync` nhận `SyncResource`
+      không có `cfg` — gỡ khỏi baseline — `compliance::api` bỏ
+      xuất lại; `content::api::SiteRequest`; `Extras::sync` (trường riêng tư) chỉ có với feature `unstable`
+- [x] `serve`: một placement mất kết nối lúc khởi động chặn cả máy chủ (an toàn dữ liệu) —
+      cân nhắc lối thoát theo từng placement thay vì phải khai `-tên` cho mọi module không chọn —
+      `AUTOXIDE_UNCHECKED_PLACEMENTS` (đúng tên, chỉ khi không kết nối được; vẫn xem khi kết nối được), quyết định ở
+      `docs/DECISIONS.md`
+- [x] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh — mã chuyển
+      về kernel: `task_refused` (`autoxide_kernel::task::refused`), bản dịch của kernel luôn được nạp. CLI vẫn in
+      tiếng Anh như mọi lệnh CLI khác (CLI không chọn ngôn ngữ)
+- [x] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
+      nút mang loại đã xoá (có từ trước; kiểm độc lập #686) — `delete_type`
+      giữ `OrgTree::lock` như `insert_unit`; test giữ khoá giữa chừng, đỏ trên Postgres khi bỏ khoá
+- [x] Chuyển module sang lớp kernel không còn theo thứ tự cụm (khảo sát
+      `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
+      nguyên văn, `TimeZone::fixed`) trước các module cần chúng — cả hai đã gộp:
+      K2 trong #711, K1 (`db/grouped.rs`) qua nhánh `g2-kernel-k1-grouped`; `TimeZone::fixed` có ở `values/time/civil.rs`
 
 ### 70. Core cho cộng đồng: chạy phần mình cần, mở rộng không fork, cam kết ổn định
 
@@ -1909,3 +1943,34 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
       Google giữ; căn cứ thuế ghi trong quyết định; bộ nối thật cần tài khoản — dừng hỏi chủ dự án
 - [x] Hướng dẫn `docs/guides/mobile.md` + `.vi.md`: đăng nhập và làm mới token, PKCE cho app, thông báo đẩy, tải ảnh
       thẳng lên S3, nhận event, đồng bộ ngoại tuyến, mua trong ứng dụng, dùng SDK; ví dụ chạy như test
+
+### Dọn nhỏ sau v0.20.0 (G15)
+
+- [x] Hai bản đọc cờ `true` / `false` của cấu hình (`boolean` ở `auth`, `flag` ở `comments`) chuyển sang
+      `autoxide_kernel::config::parse_bool`; `auth` nay bỏ khoảng trắng hai đầu như mọi cờ khác (nới, không phá cấu
+      hình cũ); `parse_flag` của `auth` (cài đặt theo khách) giữ nguyên
+
+### G16 — Tài liệu cho người mới (phiên con, 02/12/2026)
+
+- [x] Tài liệu cho người mới (thử 29/11: README → API đầu tiên ~1 phút, đạt mục tiêu < 5 phút):
+  - [x] `GETTING-STARTED` / `DEPLOY` tả `main` nhưng lệnh tải cho bản 0.20.0 (dữ liệu mẫu demo, kiểm cổng trước, 404 có
+        gợi ý `/api/docs` chưa có trong bản phát hành) → phát hành 0.21 sớm, hoặc ghi "trang này theo `main`; bản đã phát
+        hành đọc ở tag" đầu trang (chủ dự án chọn) — chủ dự án chọn phát hành sớm: v0.21.0 (29/11)
+  - [x] Biến `API` hai nghĩa: `GETTING-STARTED` đặt `…/api/v1`, các guide đặt gốc rồi viết `$API/api/v1/…` → thống
+        nhất kiểu của guide (EN+VI)
+  - [x] README: demo Docker in "chạy lại để giữ dữ liệu" trong khi `--rm` không có volume mất dữ liệu; mục "Getting
+        started" (dựng từ mã nguồn) trùng tên với `docs/GETTING-STARTED`; "open … and sign in" (trang JSON, không có
+        form); mục "Status" nói quản trị viên chỉ tạo bằng dòng lệnh; README 651 dòng — chuyển phần tính năng sang `docs/`
+  - [x] DEPLOY mục B+: `printf … >> /var/lib/autoxide/.env` bị từ chối quyền → `| sudo -u autoxide tee -a`; "migration
+        ~20 giây" đo được 2–7 giây
+  - [x] Thông báo lỗi thiếu cách sửa: cổng bận ở `serve` (gợi ý `AUTOXIDE_HTTP_ADDRESS`); database chưa tạo báo
+        "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
+        gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
+  - Ghi chú khi xong: README còn ~280 dòng (tính năng → `docs/FEATURES.md`, build từ mã nguồn → `docs/BUILD-FROM-SOURCE.md`, cả hai có `.vi.md`); `serve` dọn tệp SQLite trống do chính nó tạo; lệnh `printf … | sudo -u autoxide tee -a` của DEPLOY chưa chạy thử (cần user hệ thống).
+
+### G17 — gom bản đọc cờ (phiên con, 02/12/2026)
+
+- [x] Gom bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool`: `auth` ×3 còn lại, `media` ×2
+      (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
+      `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
+      module của phiên khác

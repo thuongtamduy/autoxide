@@ -2,7 +2,7 @@
 //! ngay. Quy tắc kinh doanh (điểm, hạng, nhắc giỏ, giới thiệu) là dữ liệu có ngày hiệu lực, không
 //! phải biến môi trường.
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 pub(crate) const WISHLIST_MAX: Setting = Setting::new(
     "AUTOXIDE_CUSTOMERS_WISHLIST_MAX",
@@ -98,11 +98,7 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<CustomersConfig, Inv
     let views = reader.get_with(&RECENT_VIEWS_MAX, |raw| parse_in_range(raw, 1u64, 1000));
     let days = reader.get_with(&RECENT_VIEWS_DAYS, |raw| parse_in_range(raw, 1i64, 3650));
     let referral = reader.get_with(&REFERRAL_APPLY_DAYS, |raw| parse_in_range(raw, 1i64, 365));
-    let enabled = reader.get_with(&STORED_VALUE_ENABLED, |raw| match raw.trim() {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err("must be `true` or `false`".to_owned()),
-    });
+    let enabled = reader.get_with(&STORED_VALUE_ENABLED, parse_bool);
     let max =
         reader.get_with(&GIFT_CARD_MAX_MINOR, |raw| parse_in_range(raw, 1i64, 1_000_000_000_000));
     let lookups =

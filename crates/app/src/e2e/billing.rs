@@ -79,10 +79,10 @@ async fn ok(app: &TestApp, method: Method, uri: &str, who: &str, body: Option<Va
 }
 
 async fn sql(app: &TestApp, text: &str) {
-    use sea_orm::{ConnectionTrait, Statement};
+    use sea_orm::ConnectionTrait;
     let control = app.registry().control().write();
     control
-        .execute_raw(Statement::from_string(control.get_database_backend(), text))
+        .execute_raw(autoxide_kernel::database::statement(control.get_database_backend(), text, []))
         .await
         .unwrap();
 }
