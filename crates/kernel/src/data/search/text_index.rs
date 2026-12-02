@@ -58,10 +58,11 @@ pub(crate) trait TextIndex: Send + Sync {
 
     /// Prepares `query` (a select over `target.table`) for a search of the rows whose column contains `key`
     /// (already in the column's stored form). `scope` is the caller's tenant (and kind) condition on the same
-    /// table: the index's choice depends only on the caller's own rows, never on other tenants'. Returns `true` when the caller should add `column LIKE '%key%'`
-    /// to its conditions, because the index serves that condition itself. Either way the caller's own `LIKE`
-    /// conditions decide; nothing changes when no index helps (a key shorter than three characters, or text
-    /// so common that the usual plan fills a page sooner).
+    /// table: the choice of plan depends only on the caller's own rows, never on other tenants'. Returns `true`
+    /// when the caller should add `column LIKE '%key%'` to its conditions, because the index serves that
+    /// condition itself. Either way the caller's own `LIKE` conditions decide; nothing changes when no index
+    /// helps (a key shorter than three characters, a small tenant, or text so common that the usual plan fills a
+    /// page sooner).
     async fn narrow(
         &self,
         connection: &DatabaseConnection,
@@ -109,8 +110,9 @@ const WORD_COMMON_IN_SAMPLE: i64 = 250;
 /// Most words of the text checked one by one in the sample.
 const SAMPLE_WORDS: usize = 8;
 
-/// Whether the usual plan is better for `key`, judged on the caller's rows: the first [`SAMPLE_ROWS`] rows of
-/// `scope` contain `key` `threshold` times or more (common text: a page fills early), or every word of `key`
+/// Whether the usual plan is better for `key`, judged on the caller's rows: `scope` has fewer than
+/// [`SAMPLE_ROWS`] rows (a small tenant scans them cheaply), or its first [`SAMPLE_ROWS`] rows contain `key`
+/// `threshold` times or more (common text: a page fills early), or every word of `key`
 /// [`WORD_COMMON_IN_SAMPLE`] times or more (an index would read most rows anyway). One query; the `LIKE`s run on
 /// the sampled rows only, so no index serves them.
 async fn common(
@@ -142,10 +144,17 @@ async fn common(
     for word in &words {
         probe.expr(count(word));
     }
+    probe.expr(Expr::cust("COUNT(*)"));
     probe.from_subquery(sample, Alias::new("s"));
     let Some(row) = connection.query_one(&probe).await? else {
         return Ok(false);
     };
+    // Khách nhỏ (mẫu là toàn bộ dòng của khách): đường thường chỉ quét chừng ấy dòng, luôn rẻ hơn đọc chỉ mục
+    // chung mọi khách — chi phí của nó do dữ liệu khách khác quyết.
+    let rows = row.try_get_by_index::<i64>(words.len() + 1)?;
+    if rows < i64::try_from(SAMPLE_ROWS).unwrap_or(i64::MAX) {
+        return Ok(true);
+    }
     let found = row.try_get_by_index::<i64>(0)?;
     if found >= threshold {
         return Ok(true);

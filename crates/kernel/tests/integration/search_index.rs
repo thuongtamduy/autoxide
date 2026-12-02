@@ -473,9 +473,9 @@ async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
             let backend = connection.get_database_backend();
             let sql = match backend {
                 sea_orm::DbBackend::Sqlite => {
-                    "UPDATE kernel_search_docs SET fold_key = 'goi cuon', exact_key = 'gỏi cuốn' WHERE id = ?"
+                    "UPDATE kernel_search_docs SET fold_key = 'goi cuon', exact_key = 'gỏi cuốn', primary_fold = 'goi cuon', primary_exact = 'gỏi cuốn' WHERE id = ?"
                 }
-                _ => "UPDATE kernel_search_docs SET fold_key = 'goi cuon', exact_key = 'gỏi cuốn' WHERE id = $1",
+                _ => "UPDATE kernel_search_docs SET fold_key = 'goi cuon', exact_key = 'gỏi cuốn', primary_fold = 'goi cuon', primary_exact = 'gỏi cuốn' WHERE id = $1",
             };
             connection
                 .execute_raw(autoxide_kernel::database::statement(backend, sql, [ids[2].into()]))
@@ -502,8 +502,8 @@ async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
     .unwrap();
 }
 
-/// Chữ phổ biến (nhiều dòng khớp chỉ mục hơn trần dùng chỉ mục trên SQLite): đi đường thường, kết quả và trang
-/// vẫn đúng; chữ hiếm trong cùng bảng đi từ chỉ mục.
+/// Khách lớn (≥ 1 000 dòng): chữ phổ biến đi đường thường, chữ hiếm đi qua chỉ mục; kết quả, trang, `total`, bộ lọc
+/// đúng trên cả hai đường.
 #[tokio::test]
 async fn chu_pho_bien_va_chu_hiem_cung_dung() {
     TestDatabase::run(async |test| {
@@ -514,8 +514,11 @@ async fn chu_pho_bien_va_chu_hiem_cung_dung() {
         let mut ids = Vec::new();
         for row in 0..1100 {
             let id = Uuid::now_v7();
-            let name =
-                if row == 700 { "Chung cư hiếm".to_owned() } else { format!("Chung {row}") };
+            let name = match row {
+                700 => "Chung cư hiếm".to_owned(),
+                900 => "Chung cư hiếm nữa".to_owned(),
+                _ => format!("Chung {row}"),
+            };
             products.put(&tenant, product(id, root, &name, "Hàng chung"));
             ids.push(id);
         }
@@ -530,10 +533,29 @@ async fn chu_pho_bien_va_chu_hiem_cung_dung() {
         let page = index.search(&tenant, Some(&admin()), first).await.unwrap();
         assert_eq!(page.pagination.total, Some(1100));
         assert_eq!(names(&page), ["Chung 0", "Chung 1", "Chung 2", "Chung 3", "Chung 4"]);
-        let hits = index.search(&tenant, Some(&admin()), request("cư hiếm")).await.unwrap();
-        assert_eq!(names(&hits), ["Chung cư hiếm"]);
         let hits = index.search(&tenant, Some(&admin()), request("cu hiem")).await.unwrap();
-        assert_eq!(names(&hits), ["Chung cư hiếm"]);
+        assert_eq!(names(&hits), ["Chung cư hiếm", "Chung cư hiếm nữa"]);
+        // Chữ hiếm trong khách lớn (≥ 1 000 dòng) đi qua chỉ mục: trang theo con trỏ, `total`, bộ lọc vẫn đúng.
+        let mut rare = request("cư hiếm");
+        rare.filters.insert("status".to_owned(), "active".to_owned());
+        rare.page = PageRequest::try_from(
+            PageQuery::new(Some("1".to_owned()), None, Some("asc".to_owned())).with_count(true),
+        )
+        .unwrap();
+        let first = index.search(&tenant, Some(&admin()), rare.clone()).await.unwrap();
+        assert_eq!(first.pagination.total, Some(2));
+        assert_eq!(names(&first), ["Chung cư hiếm"]);
+        let cursor = first.pagination.next_cursor.clone().unwrap();
+        rare.page = PageRequest::try_from(
+            PageQuery::new(Some("1".to_owned()), Some(cursor), Some("asc".to_owned()))
+                .with_count(true),
+        )
+        .unwrap();
+        let second = index.search(&tenant, Some(&admin()), rare.clone()).await.unwrap();
+        assert_eq!(names(&second), ["Chung cư hiếm nữa"]);
+        assert!(second.pagination.next_cursor.is_none());
+        rare.filters.insert("status".to_owned(), "archived".to_owned());
+        assert!(index.search(&tenant, Some(&admin()), rare).await.unwrap().data.is_empty());
     })
     .await
     .unwrap();
