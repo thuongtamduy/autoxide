@@ -4,13 +4,11 @@
 //! giá trị gốc giữ để gửi tin, bỏ khi xoá theo yêu cầu.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantRead};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -103,105 +101,106 @@ impl ComplianceService {
             )]));
         }
         let (kind, subject_key, value, user_id) = subject_columns(subject);
-        let database = tenant.database();
+        let db = tenant.db();
         let (outbox, evidence) = (&self.outbox, &evidence);
         let (subject_key, value) = (&subject_key, &value);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let at = now();
-                consent::Entity::insert(consent::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    subject_kind: Set(kind.to_owned()),
-                    subject_key: Set(subject_key.clone()),
-                    subject_value: Set(value.clone()),
-                    user_id: Set(user_id),
-                    purpose: Set(key.purpose.clone()),
-                    scope: Set(key.scope.clone()),
-                    channel: Set(key.channel.clone()),
-                    state: Set("withdrawn".to_owned()),
-                    granted_at: Set(None),
-                    withdrawn_at: Set(None),
-                    updated_at: Set(at),
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let at = now();
+            transaction
+                .insert(consent::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    subject_kind: kind.to_owned(),
+                    subject_key: subject_key.clone(),
+                    subject_value: value.clone(),
+                    user_id,
+                    purpose: key.purpose.clone(),
+                    scope: key.scope.clone(),
+                    channel: key.channel.clone(),
+                    state: "withdrawn".to_owned(),
+                    granted_at: None,
+                    withdrawn_at: None,
+                    updated_at: at,
                 })
-                .on_conflict(
-                    OnConflict::columns([
-                        consent::Column::TenantId,
-                        consent::Column::SubjectKind,
-                        consent::Column::SubjectKey,
-                        consent::Column::Purpose,
-                        consent::Column::Scope,
-                        consent::Column::Channel,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+                .on_conflict_do_nothing([
+                    consent::Model::TENANT_ID.key(),
+                    consent::Model::SUBJECT_KIND.key(),
+                    consent::Model::SUBJECT_KEY.key(),
+                    consent::Model::PURPOSE.key(),
+                    consent::Model::SCOPE.key(),
+                    consent::Model::CHANNEL.key(),
+                ])
+                .exec()
                 .await?;
-                let row = rows::lock_one(
-                    &transaction,
-                    consent::Entity::find()
-                        .scoped(tenant)
-                        .filter(consent::Column::SubjectKind.eq(kind))
-                        .filter(consent::Column::SubjectKey.eq(subject_key.as_str()))
-                        .filter(consent::Column::Purpose.eq(key.purpose.as_str()))
-                        .filter(consent::Column::Scope.eq(key.scope.as_str()))
-                        .filter(consent::Column::Channel.eq(key.channel.as_str())),
-                )
+            let row = transaction
+                .find::<consent::Model>()
+                .for_update()
+                .filter(consent::Model::SUBJECT_KIND.eq(kind.to_owned()))
+                .filter(consent::Model::SUBJECT_KEY.eq(subject_key.clone()))
+                .filter(consent::Model::PURPOSE.eq(key.purpose.clone()))
+                .filter(consent::Model::SCOPE.eq(key.scope.clone()))
+                .filter(consent::Model::CHANNEL.eq(key.channel.clone()))
+                .one()
                 .await?
                 .ok_or_else(|| Error::internal("a consent vanished"))?;
-                let recorded = consent_record::Entity::insert(consent_record::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    consent_id: Set(row.id),
-                    action: Set(action.to_owned()),
-                    evidence: Set(evidence.to_string()),
-                    source: Set(source.to_owned()),
-                    source_ref: Set(source_ref.to_owned()),
-                    recorded_at: Set(at),
+            let recorded = transaction
+                .insert(consent_record::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    consent_id: row.id,
+                    action: action.to_owned(),
+                    evidence: evidence.to_string(),
+                    source: source.to_owned(),
+                    source_ref: source_ref.to_owned(),
+                    recorded_at: at,
                 })
-                .on_conflict(
-                    OnConflict::columns([
-                        consent_record::Column::TenantId,
-                        consent_record::Column::SourceRef,
-                        consent_record::Column::Action,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+                .on_conflict_do_nothing([
+                    consent_record::Model::TENANT_ID.key(),
+                    consent_record::Model::SOURCE_REF.key(),
+                    consent_record::Model::ACTION.key(),
+                ])
+                .exec()
                 .await?;
-                if recorded == 0 {
-                    transaction.commit().await?;
-                    return Ok(describe_consent(&row));
-                }
-                let mut active: consent::ActiveModel = row.into();
-                if value.is_some() {
-                    active.subject_value = Set(value.clone());
-                }
-                if action == "grant" {
-                    active.state = Set("granted".to_owned());
-                    active.granted_at = Set(Some(at));
-                } else {
-                    active.state = Set("withdrawn".to_owned());
-                    active.withdrawn_at = Set(Some(at));
-                }
-                active.updated_at = Set(at);
-                let saved = consent::Entity::update(active).exec(&transaction).await?;
-                let payload = json!({
-                    "consent_id": saved.id, "purpose": saved.purpose, "scope": saved.scope, "channel": saved.channel,
-                });
-                let subject = Some(format!("compliance.consent:{}", saved.id));
-                if action == "grant" {
-                    outbox.record(&transaction, tenant, actor, subject, &events::ConsentGranted(payload)).await?;
-                } else {
-                    outbox.record(&transaction, tenant, actor, subject, &events::ConsentWithdrawn(payload)).await?;
-                }
+            if recorded == 0 {
                 transaction.commit().await?;
-                Ok(describe_consent(&saved))
-            })
-            .await
+                return Ok(describe_consent(&row));
+            }
+            // Chỉ ghi các cột đổi (như ActiveModel cũ): giá trị liên hệ khi có, trạng thái, mốc thời gian.
+            let mut update = transaction.update::<consent::Model>();
+            if value.is_some() {
+                update = update.set(consent::Model::SUBJECT_VALUE, value.clone());
+            }
+            update = if action == "grant" {
+                update
+                    .set(consent::Model::STATE, "granted".to_owned())
+                    .set(consent::Model::GRANTED_AT, Some(at))
+            } else {
+                update
+                    .set(consent::Model::STATE, "withdrawn".to_owned())
+                    .set(consent::Model::WITHDRAWN_AT, Some(at))
+            };
+            let saved = update
+                .set(consent::Model::UPDATED_AT, at)
+                .filter(consent::Model::ID.eq(row.id))
+                .returning()
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| Error::internal("a consent vanished"))?;
+            let payload = json!({
+                "consent_id": saved.id, "purpose": saved.purpose, "scope": saved.scope, "channel": saved.channel,
+            });
+            let subject = Some(format!("compliance.consent:{}", saved.id));
+            if action == "grant" {
+                outbox.record(&transaction, tenant, actor, subject, &events::ConsentGranted(payload)).await?;
+            } else {
+                outbox.record(&transaction, tenant, actor, subject, &events::ConsentWithdrawn(payload)).await?;
+            }
+            transaction.commit().await?;
+            Ok(describe_consent(&saved))
+        })
+        .await
     }
 
     pub(crate) async fn grant_consent(
@@ -244,26 +243,30 @@ impl ComplianceService {
         self.change_consent(tenant, actor, subject, key, change).await
     }
 
-    async fn candidates<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn candidates(
+        read: &TenantRead<'_>,
         subject: &ConsentSubject,
         key: &ConsentKey,
     ) -> Result<Vec<consent::Model>, Error> {
         let (kind, subject_key, _, _) = subject_columns(subject);
-        let scopes: Vec<&str> =
-            if key.scope.is_empty() { vec![""] } else { vec!["", key.scope.as_str()] };
-        let channels: Vec<&str> =
-            if key.channel.is_empty() { vec![""] } else { vec!["", key.channel.as_str()] };
-        Ok(consent::Entity::find()
-            .scoped(tenant)
-            .filter(consent::Column::SubjectKind.eq(kind))
-            .filter(consent::Column::SubjectKey.eq(subject_key))
-            .filter(consent::Column::Purpose.eq(key.purpose.as_str()))
-            .filter(consent::Column::Scope.is_in(scopes))
-            .filter(consent::Column::Channel.is_in(channels))
-            .all(connection)
-            .await?)
+        let scopes: Vec<String> = if key.scope.is_empty() {
+            vec![String::new()]
+        } else {
+            vec![String::new(), key.scope.clone()]
+        };
+        let channels: Vec<String> = if key.channel.is_empty() {
+            vec![String::new()]
+        } else {
+            vec![String::new(), key.channel.clone()]
+        };
+        read.find::<consent::Model>()
+            .filter(consent::Model::SUBJECT_KIND.eq(kind.to_owned()))
+            .filter(consent::Model::SUBJECT_KEY.eq(subject_key))
+            .filter(consent::Model::PURPOSE.eq(key.purpose.clone()))
+            .filter(consent::Model::SCOPE.is_in(scopes))
+            .filter(consent::Model::CHANNEL.is_in(channels))
+            .all()
+            .await
     }
 
     /// Đồng ý còn hiệu lực ở đúng khoá hay khoá rộng hơn, không bị rút ở khoá rộng hơn (hay bằng) sau đó.
@@ -283,7 +286,7 @@ impl ComplianceService {
         subject: &ConsentSubject,
         key: &ConsentKey,
     ) -> Result<bool, Error> {
-        let rows = Self::candidates(tenant.database().read(), tenant, subject, key).await?;
+        let rows = Self::candidates(&tenant.db().read(), subject, key).await?;
         Ok(Self::granted(&rows))
     }
 
@@ -292,9 +295,12 @@ impl ComplianceService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<Consent>, Error> {
-        Ok(consent::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<consent::Model>()
+            .filter(consent::Model::ID.eq(id))
+            .one()
             .await?
             .map(|row| describe_consent(&row)))
     }
@@ -307,20 +313,14 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<Consent>, Error> {
         // Theo mục đích rồi id, keyset trong database (index `compliance_consents_subject_page_idx`).
-        let select = consent::Entity::find()
-            .scoped(tenant)
-            .filter(consent::Column::SubjectKind.eq("user"))
-            .filter(consent::Column::SubjectKey.eq(principal.user_id().to_string()));
-        let rows = fetch_page_by(
-            select,
-            consent::Column::Purpose,
-            |row| SortValue::Text(row.purpose.clone()),
-            consent::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<consent::Model>()
+            .filter(consent::Model::SUBJECT_KIND.eq("user".to_owned()))
+            .filter(consent::Model::SUBJECT_KEY.eq(principal.user_id().to_string()))
+            .page_by(consent::Model::PURPOSE, |row| row.purpose.clone(), consent::Model::ID, page)
+            .await?;
         Ok(rows.map(|row| describe_consent(&row)))
     }
 }

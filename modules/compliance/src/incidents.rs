@@ -14,15 +14,14 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -198,7 +197,7 @@ impl ComplianceService {
         let (hours, _) = self.incident_rule(tenant).await?;
         let row = incident::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             title: input.title.trim().to_owned(),
             description: input.description,
             severity: input.severity,
@@ -215,8 +214,16 @@ impl ComplianceService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = incident::ActiveModel::from(row).insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        // Đọc lại dòng vừa chèn (như `insert()` của SeaORM trước đây): thời gian do người gọi gửi có thể mịn hơn
+        // micro giây, database trả đúng giá trị đã lưu.
+        let saved = transaction
+            .find::<incident::Model>()
+            .filter(incident::Model::ID.eq(row.id))
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("an incident vanished"))?;
         self.outbox
             .record(
                 &transaction,
@@ -237,17 +244,18 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<(incident::Model, Vec<incident_entry::Model>), Error> {
         principal.require(&INCIDENTS_MANAGE)?;
-        let read = tenant.database().read();
-        let row = incident::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let row = read
+            .find::<incident::Model>()
+            .filter(incident::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(incident_not_found)?;
-        let entries = incident_entry::Entity::find()
-            .scoped(tenant)
-            .filter(incident_entry::Column::IncidentId.eq(id))
-            .order_by_asc(incident_entry::Column::Id)
-            .all(read)
+        let entries = read
+            .find::<incident_entry::Model>()
+            .filter(incident_entry::Model::INCIDENT_ID.eq(id))
+            .order_asc(incident_entry::Model::ID)
+            .all()
             .await?;
         Ok((row, entries))
     }
@@ -261,17 +269,18 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<incident::Model>, Error> {
         principal.require(&INCIDENTS_MANAGE)?;
-        let mut select = incident::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<incident::Model>();
         if let Some(status) = status {
-            select = select.filter(incident::Column::Status.eq(status));
+            select = select.filter(incident::Model::STATUS.eq(status.to_owned()));
         }
         if overdue {
             select = select
-                .filter(incident::Column::Status.is_in(["open", "contained"]))
-                .filter(incident::Column::AuthorityNotifiedAt.is_null())
-                .filter(incident::Column::ReportDueAt.lt(Timestamp::now()));
+                .filter(incident::Model::STATUS.is_in(["open".to_owned(), "contained".to_owned()]))
+                .filter(incident::Model::AUTHORITY_NOTIFIED_AT.is_null())
+                .filter(incident::Model::REPORT_DUE_AT.lt(Timestamp::now()));
         }
-        fetch_page(select, incident::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(incident::Model::ID, page).await
     }
 
     pub(crate) async fn update_incident(
@@ -283,9 +292,12 @@ impl ComplianceService {
         change: IncidentChange,
     ) -> Result<incident::Model, Error> {
         principal.require(&INCIDENTS_MANAGE)?;
-        let before = incident::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let before = tenant
+            .db()
+            .read()
+            .find::<incident::Model>()
+            .filter(incident::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(incident_not_found)?;
         let mut problems = Vec::new();
@@ -349,15 +361,9 @@ impl ComplianceService {
             row.status = status;
         }
         row.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let result = incident::Entity::update_many()
-            .set(incident::ActiveModel::from(row.clone()).reset_all())
-            .filter(incident::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(incident::Column::Id.eq(id))
-            .filter(incident::Column::UpdatedAt.eq(expected.unwrap_or(before.updated_at)))
-            .exec(&transaction)
-            .await?;
-        if result.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        let guard = incident::Model::UPDATED_AT.eq(expected.unwrap_or(before.updated_at));
+        if incident::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         let mut payload = incident_payload(&row);
@@ -383,9 +389,12 @@ impl ComplianceService {
         body: &str,
     ) -> Result<incident_entry::Model, Error> {
         principal.require(&INCIDENTS_MANAGE)?;
-        let exists = incident::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let exists = tenant
+            .db()
+            .read()
+            .find::<incident::Model>()
+            .filter(incident::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(incident_not_found)?;
         if body.trim().is_empty() || body.len() > 20_000 {
@@ -397,19 +406,20 @@ impl ComplianceService {
         }
         let row = incident_entry::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             incident_id: exists.id,
             body: body.to_owned(),
             author_user_id: Some(principal.user_id()),
             created_at: now(),
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = incident_entry::ActiveModel::from(row).insert(&transaction).await?;
-        incident::Entity::update_many()
-            .col_expr(incident::Column::UpdatedAt, Expr::value(now()))
-            .filter(incident::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        let saved = row;
+        transaction
+            .update::<incident::Model>()
+            .set(incident::Model::UPDATED_AT, now())
+            .filter(incident::Model::ID.eq(id))
+            .exec()
             .await?;
         let mut payload = incident_payload(&exists);
         payload["previous_status"] = json!(exists.status);
@@ -478,34 +488,34 @@ impl ComplianceService {
     }
 
     /// Nhắc hạn báo cáo mọi sự cố chưa báo trong `database` (job 15 phút). Trả số lần nhắc.
-    pub(crate) async fn remind_incidents(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
+    pub(crate) async fn remind_incidents(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         let at = Timestamp::now();
-        let due: Vec<(Uuid, Uuid)> = incident::Entity::find()
-            .select_only()
-            .column(incident::Column::TenantId)
-            .column(incident::Column::Id)
-            .filter(incident::Column::Status.is_in(["open", "contained"]))
-            .filter(incident::Column::AuthorityNotifiedAt.is_null())
+        // tenant-scope: việc nền quét mọi khách của database; mỗi sự cố sau đó xử lý qua `TenantContext` của đúng khách.
+        let due: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<incident::Model>()
+            .filter(incident::Model::STATUS.is_in(["open".to_owned(), "contained".to_owned()]))
+            .filter(incident::Model::AUTHORITY_NOTIFIED_AT.is_null())
             // Mốc nhắc sớm nhất: không trước 1 giờ sau phát hiện; quá hạn 7 ngày thì thôi nhắc
             // (doctor vẫn báo).
-            .filter(incident::Column::DetectedAt.lt(at - Duration::from_hours(1)))
-            .filter(incident::Column::ReportDueAt.gt(at - Duration::from_hours(24 * 7)))
-            .order_by_asc(incident::Column::Id)
+            .filter(incident::Model::DETECTED_AT.lt(at - Duration::from_hours(1)))
+            .filter(incident::Model::REPORT_DUE_AT.gt(at - Duration::from_hours(24 * 7)))
+            .order_asc(incident::Model::ID)
+            .select((incident::Model::TENANT_ID, incident::Model::ID))
             .limit(500)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut sent = 0;
         for (tenant_id, id) in due {
-            let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id)).await else {
+            let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await else {
                 continue;
             };
-            let Some(row) = incident::Entity::find_by_id(id)
-                .scoped(&tenant)
-                .one(tenant.database().read())
+            let db = tenant.db();
+            let Some(row) = db
+                .read()
+                .find::<incident::Model>()
+                .filter(incident::Model::ID.eq(id))
+                .one()
                 .await?
             else {
                 continue;
@@ -516,16 +526,15 @@ impl ComplianceService {
                 continue;
             };
             let mark_value = i32::try_from(mark).unwrap_or(i32::MAX);
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = db.begin_write().await?;
             // Một mốc một lần, kể cả hai bộ chạy job cùng lúc.
-            let claimed = incident::Entity::update_many()
-                .col_expr(incident::Column::RemindedHours, Expr::value(mark_value))
-                .filter(incident::Column::Id.eq(id))
-                .filter(incident::Column::RemindedHours.eq(row.reminded_hours))
-                .scoped(&tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+            let claimed = transaction
+                .update::<incident::Model>()
+                .set(incident::Model::REMINDED_HOURS, mark_value)
+                .filter(incident::Model::ID.eq(id))
+                .filter(incident::Model::REMINDED_HOURS.eq(row.reminded_hours))
+                .exec()
+                .await?;
             if claimed != 1 {
                 continue;
             }
@@ -601,7 +610,10 @@ pub(crate) struct DeadlinesJob(pub Arc<ComplianceService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DeadlinesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.remind_incidents(&job.database).await.map(|_| ())
+        self.0
+            .remind_incidents(&job.all_tenants("incidents near their report deadline"))
+            .await
+            .map(|_| ())
     }
 }
 

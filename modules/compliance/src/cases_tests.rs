@@ -8,15 +8,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -76,31 +75,29 @@ async fn app(test: &TestDatabase) -> TestApp {
 }
 
 async fn events(database: &Database, name: &str) -> Vec<Value> {
-    let backend = database.read().get_database_backend();
-    let sql = format!("SELECT payload FROM compliance_events WHERE name = '{name}' ORDER BY id");
-    database
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(database)
         .read()
-        .query_all_raw(Statement::from_string(backend, sql))
+        .sql("SELECT payload FROM compliance_events WHERE name = :name ORDER BY id")
+        .bind("name", name.to_owned())
+        .all()
         .await
-        .unwrap()
-        .into_iter()
-        .map(|row| {
-            let text: String = row.try_get("", "payload").unwrap();
-            serde_json::from_str(&text).unwrap()
-        })
-        .collect()
+        .unwrap();
+    rows.into_iter().map(|(text,)| serde_json::from_str(&text).unwrap()).collect()
 }
 
 /// Dời một mốc của vụ `id` (thời gian giả).
-async fn set_time(app: &TestApp, id: &str, column: case::Column, at: &str) {
+async fn set_time(app: &TestApp, id: &str, column: Col<case::Model, Timestamp>, at: &str) {
     let at: Timestamp = at.parse().unwrap();
     // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-    case::Entity::update_many()
-        .col_expr(column, Expr::value(at))
-        .filter(case::Column::Id.eq(id.parse::<Uuid>().unwrap()))
-        .exec(app.database().write())
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction
+        .update::<case::Model>()
+        .set(column, at)
+        .filter(case::Model::ID.eq(id.parse::<Uuid>().unwrap()))
+        .exec()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 async fn token(app: &TestApp, scope: &str) -> String {
@@ -310,7 +307,7 @@ async fn phan_hoi_sau_han_bi_tu_choi() {
         assert_eq!(status, StatusCode::NOT_FOUND);
 
         // Hết hạn phản hồi: từ chối.
-        set_time(&app, &id, case::Column::RespondBy, "2020-01-01T00:00:00Z").await;
+        set_time(&app, &id, case::Model::RESPOND_BY, "2020-01-01T00:00:00Z").await;
         let (status, problem) =
             call(&app, "POST", &format!("/cases/{id}/responses"), "bob", Some(answer.clone()))
                 .await;
@@ -318,7 +315,7 @@ async fn phan_hoi_sau_han_bi_tu_choi() {
             (status, problem["code"].as_str()),
             (StatusCode::CONFLICT, Some("compliance.response_closed"))
         );
-        set_time(&app, &id, case::Column::RespondBy, "2999-01-01T00:00:00Z").await;
+        set_time(&app, &id, case::Model::RESPOND_BY, "2999-01-01T00:00:00Z").await;
         let (status, entry) =
             call(&app, "POST", &format!("/cases/{id}/responses"), "bob", Some(answer)).await;
         assert_eq!(status, StatusCode::CREATED, "{entry}");
@@ -344,7 +341,7 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         let (_, opened) =
             call(&app, "POST", "/cases", "admin", Some(staff_case("other", "shop.item:1"))).await;
         let id = opened["data"]["id"].as_str().unwrap().to_owned();
-        set_time(&app, &id, case::Column::AckDueAt, "2020-01-01T00:00:00Z").await;
+        set_time(&app, &id, case::Model::ACK_DUE_AT, "2020-01-01T00:00:00Z").await;
         for _ in 0..2 {
             JobQueue::new("compliance")
                 .enqueue_database(app.database().write(), &CaseDeadlines, EnqueueOptions::default())
@@ -356,7 +353,7 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         assert_eq!(overdue.len(), 1, "{overdue:?}");
         assert_eq!(overdue[0]["step"], "ack");
         // Qua hạn quyết định: nhắc thêm đúng một lần.
-        set_time(&app, &id, case::Column::DecideBy, "2020-01-02T00:00:00Z").await;
+        set_time(&app, &id, case::Model::DECIDE_BY, "2020-01-02T00:00:00Z").await;
         for _ in 0..2 {
             JobQueue::new("compliance")
                 .enqueue_database(app.database().write(), &CaseDeadlines, EnqueueOptions::default())
@@ -491,9 +488,12 @@ async fn khieu_nai_tu_phieu_goi_lai_khong_tao_hai_vu_viec() {
         assert!(first.created);
         let again = intake.open(&tenant, complaint()).await.unwrap();
         assert_eq!((again.id, again.created), (first.id, false));
-        let row = case::Entity::find_by_id(first.id)
-            .scoped(&tenant)
-            .one(app.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<case::Model>()
+            .filter(case::Model::ID.eq(first.id))
+            .one()
             .await
             .unwrap();
         let row = row.unwrap();

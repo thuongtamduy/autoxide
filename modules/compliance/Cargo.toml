@@ -21,7 +21,6 @@ autoxide-address.workspace = true
 autoxide-auth.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 getrandom.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

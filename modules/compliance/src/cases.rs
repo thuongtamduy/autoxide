@@ -21,21 +21,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::moderation::Restriction;
-use sea_orm::sea_query::{Expr, Query};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -58,6 +54,11 @@ const REPORTER_KINDS: [&str; 4] = ["guest", "user", "rights_holder", "authority"
 const DECISIONS: [&str; 3] = ["upheld", "rejected", "partially_upheld"];
 /// Trạng thái còn mở.
 const OPEN: [&str; 3] = ["received", "under_review", "awaiting_response"];
+
+/// [`OPEN`] cho điều kiện `IN` của lớp `db`.
+fn open_statuses() -> impl Iterator<Item = String> {
+    OPEN.iter().map(|status| (*status).to_owned())
+}
 /// Loại được tự ẩn khi khách bật chính sách `cases.auto_restrict`.
 const AUTO_RESTRICT_KINDS: [&str; 2] = ["ip_infringement", "counterfeit"];
 /// Phạm vi token form của hai kênh công khai (`GET /api/v1/antispam/token?scope=…`).
@@ -380,7 +381,7 @@ fn entry(
 ) -> case_entry::Model {
     case_entry::Model {
         id: Uuid::now_v7(),
-        tenant_id: tenant.id().as_uuid(),
+        tenant_id: TenantKey::new(tenant.id()),
         case_id,
         kind: kind.to_owned(),
         author_kind: author_kind.to_owned(),
@@ -483,7 +484,7 @@ impl ComplianceService {
         };
         let row = case::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             kind: input.kind,
             target,
             respondent_org_id: input.respondent_org_id,
@@ -513,12 +514,13 @@ impl ComplianceService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if restrict {
             // Cùng khoá với lệnh khôi phục của vụ khác trên cùng đích (xem `save_case`).
-            lock_target(&transaction, tenant, &row.target).await?;
+            lock_target(&transaction, &row.target).await?;
         }
-        let saved = case::ActiveModel::from(row).insert(&transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
+        let saved = row;
         if let Some(checked) = claim
             && let Claim::Replay { .. } = checked
                 .claim(&transaction, tenant, "compliance", Some(&saved.id.to_string()))
@@ -531,26 +533,20 @@ impl ComplianceService {
         let mut seen = BTreeSet::new();
         for user in owners {
             if seen.insert(user) {
-                case_respondent::ActiveModel::from(case_respondent::Model {
-                    tenant_id: tenant.id().as_uuid(),
-                    case_id: saved.id,
-                    user_id: user,
-                })
-                .insert(&transaction)
-                .await?;
+                transaction
+                    .insert(case_respondent::Model {
+                        tenant_id: TenantKey::new(tenant.id()),
+                        case_id: saved.id,
+                        user_id: user,
+                    })
+                    .exec()
+                    .await?;
             }
         }
-        case_entry::ActiveModel::from(entry(
-            tenant,
-            saved.id,
-            "status",
-            "system",
-            None,
-            saved.status.clone(),
-            &[],
-        ))
-        .insert(&transaction)
-        .await?;
+        transaction
+            .insert(entry(tenant, saved.id, "status", "system", None, saved.status.clone(), &[]))
+            .exec()
+            .await?;
         let subject = Some(format!("compliance.case:{}", saved.id));
         let mut opened = payload(&saved);
         opened["respondent_user_ids"] = json!(seen);
@@ -558,7 +554,7 @@ impl ComplianceService {
             .record(&transaction, tenant, actor, subject.clone(), &events::CaseOpened(opened))
             .await?;
         if restrict {
-            case_entry::ActiveModel::from(entry(
+            let line = entry(
                 tenant,
                 saved.id,
                 "restriction",
@@ -570,9 +566,8 @@ impl ComplianceService {
                     "restricted: tenant policy `cases.auto_restrict`"
                 },
                 &[],
-            ))
-            .insert(&transaction)
-            .await?;
+            );
+            transaction.insert(line).exec().await?;
             let notice = Restriction::new(saved.id, saved.target.clone(), saved.kind.clone());
             self.outbox
                 .record(
@@ -701,25 +696,28 @@ impl ComplianceService {
     }
 
     async fn find_case(&self, tenant: &TenantContext, id: Uuid) -> Result<case::Model, Error> {
-        case::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<case::Model>()
+            .filter(case::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(case_not_found)
     }
 
     async fn detail(&self, tenant: &TenantContext, row: case::Model) -> Result<CaseDetail, Error> {
-        let read = tenant.database().read();
-        let entries = case_entry::Entity::find()
-            .scoped(tenant)
-            .filter(case_entry::Column::CaseId.eq(row.id))
-            .order_by_asc(case_entry::Column::Id)
-            .all(read)
+        let read = tenant.db().read();
+        let entries = read
+            .find::<case_entry::Model>()
+            .filter(case_entry::Model::CASE_ID.eq(row.id))
+            .order_asc(case_entry::Model::ID)
+            .all()
             .await?;
-        let respondents = case_respondent::Entity::find()
-            .scoped(tenant)
-            .filter(case_respondent::Column::CaseId.eq(row.id))
-            .all(read)
+        let respondents = read
+            .find::<case_respondent::Model>()
+            .filter(case_respondent::Model::CASE_ID.eq(row.id))
+            .all()
             .await?
             .into_iter()
             .map(|item| item.user_id)
@@ -735,27 +733,28 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<case::Model>, Error> {
         principal.require(&CASES_READ)?;
-        let mut select = case::Entity::find().scoped(tenant);
-        if let Some(status) = filter.status.as_deref() {
-            select = select.filter(case::Column::Status.eq(status));
+        let read = tenant.db().read();
+        let mut select = read.find::<case::Model>();
+        if let Some(status) = filter.status.clone() {
+            select = select.filter(case::Model::STATUS.eq(status));
         }
-        if let Some(kind) = filter.kind.as_deref() {
-            select = select.filter(case::Column::Kind.eq(kind));
+        if let Some(kind) = filter.kind.clone() {
+            select = select.filter(case::Model::KIND.eq(kind));
         }
-        if let Some(target) = filter.target.as_deref() {
-            select = select.filter(case::Column::Target.eq(target));
+        if let Some(target) = filter.target.clone() {
+            select = select.filter(case::Model::TARGET.eq(target));
         }
         select = if filter.held {
-            select.filter(case::Column::SpamReason.is_not_null())
+            select.filter(case::Model::SPAM_REASON.is_not_null())
         } else {
-            select.filter(case::Column::SpamReason.is_null())
+            select.filter(case::Model::SPAM_REASON.is_null())
         };
         if filter.overdue {
             select = select
-                .filter(case::Column::Status.is_in(OPEN))
-                .filter(case::Column::DecideBy.lt(Timestamp::now()));
+                .filter(case::Model::STATUS.is_in(open_statuses()))
+                .filter(case::Model::DECIDE_BY.lt(Timestamp::now()));
         }
-        fetch_page(select, case::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(case::Model::ID, page).await
     }
 
     /// Ghi `after` (đúng phiên bản `before` đã đọc), thêm các dòng lưu vết và event, trong một
@@ -773,25 +772,19 @@ impl ComplianceService {
         decided: bool,
     ) -> Result<case::Model, Error> {
         after.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if restriction.is_some() {
             // Khoá mọi vụ cùng đích trước khi xét "còn vụ khác đang ẩn": hai vụ cùng ẩn
             // một đích được khôi phục cùng lúc từng cùng thấy vụ kia còn ẩn trên Postgres, nên
             // không bên nào phát `target_restored` — nội dung bị ẩn vĩnh viễn.
-            lock_target(&transaction, tenant, &after.target).await?;
+            lock_target(&transaction, &after.target).await?;
         }
-        let result = case::Entity::update_many()
-            .set(case::ActiveModel::from(after.clone()).reset_all())
-            .filter(case::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(case::Column::Id.eq(after.id))
-            .filter(case::Column::UpdatedAt.eq(before.updated_at))
-            .exec(&transaction)
-            .await?;
-        if result.rows_affected == 0 {
+        let guard = case::Model::UPDATED_AT.eq(before.updated_at);
+        if case::save(&transaction, &after, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         for item in entries {
-            case_entry::ActiveModel::from(item).insert(&transaction).await?;
+            transaction.insert(item).exec().await?;
         }
         let subject = Some(format!("compliance.case:{}", after.id));
         let notice = Restriction::new(after.id, after.target.clone(), after.kind.clone());
@@ -807,7 +800,7 @@ impl ComplianceService {
                     )
                     .await?;
             }
-            Some(false) if !self.restricted_elsewhere(&transaction, tenant, &after).await? => {
+            Some(false) if !Self::restricted_elsewhere(&transaction, &after).await? => {
                 self.outbox
                     .record(
                         &transaction,
@@ -836,20 +829,17 @@ impl ComplianceService {
     }
 
     /// Còn vụ khác đang ẩn cùng đích không (thì không hiện lại). Gọi sau [`lock_target`].
-    async fn restricted_elsewhere<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        tenant: &TenantContext,
+    async fn restricted_elsewhere(
+        transaction: &TenantTx,
         row: &case::Model,
     ) -> Result<bool, Error> {
-        Ok(case::Entity::find()
-            .scoped(tenant)
-            .filter(case::Column::Target.eq(row.target.as_str()))
-            .filter(case::Column::Restricted.eq(true))
-            .filter(case::Column::Id.ne(row.id))
-            .one(connection)
-            .await?
-            .is_some())
+        transaction
+            .find::<case::Model>()
+            .filter(case::Model::TARGET.eq(row.target.clone()))
+            .filter(case::Model::RESTRICTED.eq(true))
+            .filter(case::Model::ID.ne(row.id))
+            .exists()
+            .await
     }
 
     /// Việc đầu tiên của người xử lý trên vụ vừa nhận: ghi đã xác nhận, nhả vụ lớp chống spam giữ.
@@ -907,25 +897,22 @@ pub(crate) struct DeadlinesJob(pub Arc<ComplianceService>);
 impl JobHandler for DeadlinesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.guard.purge_nonces(job.database.write(), "compliance").await?;
-        self.0.remind_cases(&job.database).await.map(|_| ())
+        self.0.remind_cases(&job.all_tenants("cases past a deadline")).await.map(|_| ())
     }
 }
 
 /// Khoá mọi vụ của đích `target` tới hết `transaction` ghi, theo ID tăng dần (không deadlock).
-async fn lock_target(
-    transaction: &sea_orm::DatabaseTransaction,
-    tenant: &TenantContext,
-    target: &str,
-) -> Result<(), Error> {
+async fn lock_target(transaction: &TenantTx, target: &str) -> Result<(), Error> {
     if target.is_empty() {
         return Ok(());
     }
-    autoxide_kernel::rows::lock(
-        transaction,
-        case::Entity::find().scoped(tenant).filter(case::Column::Target.eq(target)),
-        case::Column::Id,
-    )
-    .await?;
+    transaction
+        .find::<case::Model>()
+        .for_update()
+        .filter(case::Model::TARGET.eq(target.to_owned()))
+        .order_asc(case::Model::ID)
+        .all()
+        .await?;
     Ok(())
 }
 
