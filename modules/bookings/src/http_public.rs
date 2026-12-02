@@ -220,7 +220,5 @@ async fn public_availability(
     Query(params): Query<AvailabilityParams>,
 ) -> Result<PublicCache<Data<BookingAvailability>>, Error> {
     let found = service.availability(&tenant, params.into()).await?;
-    // Khách vãng lai chọn khách thuê bằng header `Autoxide-Tenant`: cache dùng chung giữ một bản cho mỗi khách.
-    Ok(PublicCache::new(Data { data: BookingAvailability::new(found)? }, AVAILABILITY_MAX_AGE)
-        .vary_tenant())
+    Ok(PublicCache::new(Data { data: BookingAvailability::new(found)? }, AVAILABILITY_MAX_AGE))
 }

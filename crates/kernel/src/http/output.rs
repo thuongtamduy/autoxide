@@ -189,13 +189,12 @@ pub struct PublicCache<T> {
     etag: Option<String>,
     // `None`: `public, no-cache` (hàm `revalidate`) — lớp cache của kernel đổi thành chính sách CDN đã cấu hình.
     max_age: Option<u32>,
-    vary_tenant: bool,
 }
 
 impl<T> PublicCache<T> {
     /// `body`, cacheable for `max_age` seconds.
     pub fn new(body: T, max_age: u32) -> Self {
-        PublicCache { body, etag: None, max_age: Some(max_age), vary_tenant: false }
+        PublicCache { body, etag: None, max_age: Some(max_age) }
     }
 
     /// `body` for a public read whose content can change at any time: `Cache-Control: public, no-cache`. For an
@@ -204,7 +203,7 @@ impl<T> PublicCache<T> {
     /// `Vary: Accept-Language, Accept-Encoding`; give an `ETag` with [`with_etag`](Self::with_etag) so a client
     /// that has the same body gets `304`.
     pub fn revalidate(body: T) -> Self {
-        PublicCache { body, etag: None, max_age: None, vary_tenant: false }
+        PublicCache { body, etag: None, max_age: None }
     }
 
     /// With the `ETag` header `etag` (a quoted string such as `"abc123"`); `None` sends none. A value that is not
@@ -212,14 +211,6 @@ impl<T> PublicCache<T> {
     #[must_use]
     pub fn with_etag(mut self, etag: Option<String>) -> Self {
         self.etag = etag;
-        self
-    }
-
-    /// With `Vary: Autoxide-Tenant`: an anonymous caller may pick the tenant with that header, so a shared cache
-    /// keeps one copy per tenant instead of serving one tenant's body to another.
-    #[must_use]
-    pub fn vary_tenant(mut self) -> Self {
-        self.vary_tenant = true;
         self
     }
 }
@@ -238,9 +229,6 @@ impl<T: IntoResponse> IntoResponse for PublicCache<T> {
         };
         if let Ok(value) = HeaderValue::from_str(&cache_control) {
             headers.insert(header::CACHE_CONTROL, value);
-        }
-        if self.vary_tenant {
-            headers.append(header::VARY, HeaderValue::from_static("Autoxide-Tenant"));
         }
         response
     }
@@ -297,14 +285,6 @@ mod tests {
             .into_response();
         assert_eq!(response.headers()[header::ETAG], "\"abc\"");
         assert_eq!(response.headers()[header::CACHE_CONTROL], "public, no-cache");
-        assert!(response.headers().get(header::VARY).is_none());
-    }
-
-    #[test]
-    fn cache_cong_khai_tach_theo_khach_thue() {
-        let response = PublicCache::new(NoContent, 15).vary_tenant().into_response();
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=15");
-        assert_eq!(response.headers()[header::VARY], "Autoxide-Tenant");
     }
 }
 
