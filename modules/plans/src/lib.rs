@@ -177,7 +177,7 @@ impl Module for PlansModule {
             .ok_or_else(|| Error::internal("module `plans` started before `configure`"))?;
         let service = Arc::new(PlansService {
             databases: context.tenancy(),
-            control: context.control_plane(),
+            control: context.kernel::<autoxide_kernel::db::ControlPlane>()?,
             outbox: context.outbox()?,
             entitlements: context.entitlements(),
             cache: Cache::new(config.cache),
