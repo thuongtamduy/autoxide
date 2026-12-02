@@ -18,6 +18,7 @@ mod contracts;
 mod data;
 mod ops;
 mod security;
+mod untrusted;
 mod values;
 
 pub use contracts::{accounts, ai, identity, mail, privacy, provider, resource, storage};

@@ -455,6 +455,8 @@ impl McpServer {
                 protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
             }
         };
+        // Chữ người dùng cuối nhập trong kết quả là dữ liệu, không phải lệnh cho mô hình (chống prompt injection).
+        crate::untrusted::annotate(&mut result, tool.untrusted_paths());
         if let Some(deprecation) = tool.deprecation() {
             warn_deprecated(&mut result, tool.name(), deprecation);
         }

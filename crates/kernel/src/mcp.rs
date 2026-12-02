@@ -204,6 +204,8 @@ pub struct Tool {
     input_schema: Value,
     /// JSON Schema of the successful result, in the REST envelope (MCP `outputSchema`).
     output_schema: Value,
+    /// Where the result may hold text written by end users (see `crate::untrusted`), from `output_schema`.
+    untrusted: Arc<[String]>,
     handler: Arc<dyn ToolHandler>,
     deprecation: Option<ToolDeprecation>,
     /// Tool of an experimental module (set by `Modules::tools`, step 70 P3).
@@ -237,6 +239,8 @@ impl Tool {
         F: Fn(TenantContext, Principal, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O, Error>> + Send + 'static,
     {
+        let output_schema = output::envelope_schema::<O>();
+        let untrusted = crate::untrusted::paths(&output_schema, None).into();
         Tool {
             name: name.to_owned(),
             description,
@@ -250,7 +254,8 @@ impl Tool {
             secret: false,
             input_schema: serde_json::to_value(<I as PartialSchema>::schema())
                 .unwrap_or(Value::Null),
-            output_schema: output::envelope_schema::<O>(),
+            output_schema,
+            untrusted,
             handler: Arc::new(Typed { handler, input: PhantomData }),
             deprecation: None,
             experimental: false,
@@ -414,6 +419,12 @@ impl Tool {
     /// `{"data": [...], "pagination": …}` of a list tool; child types are under `$defs`.
     pub fn output_schema(&self) -> &Value {
         &self.output_schema
+    }
+
+    /// JSON Pointers into the result where text written by end users may appear (`*`: any item), marked in
+    /// every successful result as `_meta` `autoxide/untrusted`.
+    pub(crate) fn untrusted_paths(&self) -> &[String] {
+        &self.untrusted
     }
 
     pub fn is_destructive(&self) -> bool {
