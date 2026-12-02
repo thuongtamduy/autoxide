@@ -971,6 +971,27 @@
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
+## m0046_tenant_move_gave_up
+~ table kernel_tenant_moves
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column from_placement_id uuid NOT NULL
+    column to_placement_id uuid NOT NULL
+    column keep_source boolean NOT NULL
+    column state character varying(16) NOT NULL
+    column tables text NOT NULL
+    column error text NULL
+    column runner character varying(64) NULL
+    column runner_until timestamp with time zone NULL
+    column moving_since timestamp with time zone NOT NULL
+    column requested_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column finished_at timestamp with time zone NULL
+    column gave_up boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (id)
+    index kernel_tenant_moves_tenant_idx (tenant_id, id)
+
 ## k0003_key_tables
 + table kernel_data_keys
     column id uuid NOT NULL
