@@ -1038,6 +1038,13 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Kernel: phá vòng tham chiếu giữ `DatabaseRegistry` sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo
+      được); rồi đổi mọi lệnh CLI sang `runtime.close()` và kiểm `TestApp` không rò kết nối. Đo: kể cả chỉ có kernel, sổ
+      không được giải phóng; vòng thật nằm ở các sổ chung kernel trao cho module (`EntitlementsHandle` ↔ `plans`, khối,
+      gợi ý tìm, số liệu tóm tắt, loại đối tượng, tool tự động hoá, dữ liệu cá nhân, xác minh tài khoản) và ở
+      `catalog` ↔ `promotions` (`set_sale_price_source`). Sửa: ô trỏ tới trait module công bố giữ `Weak` (`Later`,
+      `WeakSlot`), `Drop` của `Modules` dọn các sổ chung; `SalePriceSource` đi qua `provide` + `later`. Test
+      `e2e::runtime_close` (cả hai database; Postgres đếm `pg_stat_activity`: trước sửa còn 5 kết nối tới placement)
 - [x] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng `verify_signed_callback` của trait, gỡ `verify_identity_callback`
 - [x] Bảo mật (kiểm độc lập G10 nêu): `GuardedIdentity::fetch` trả `Verified` giả cho mọi mã `sandbox:…`, kể cả ở khách
       thật. `IdentityVerifier::fetch` nhận `tenant`; lớp bọc chỉ trả kết quả giả khi khách là sandbox, khách thật luôn
@@ -1948,3 +1955,10 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
         "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
         gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
   - Ghi chú khi xong: README còn ~280 dòng (tính năng → `docs/FEATURES.md`, build từ mã nguồn → `docs/BUILD-FROM-SOURCE.md`, cả hai có `.vi.md`); `serve` dọn tệp SQLite trống do chính nó tạo; lệnh `printf … | sudo -u autoxide tee -a` của DEPLOY chưa chạy thử (cần user hệ thống).
+
+### G17 — gom bản đọc cờ (phiên con, 02/12/2026)
+
+- [x] Gom bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool`: `auth` ×3 còn lại, `media` ×2
+      (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
+      `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
+      module của phiên khác

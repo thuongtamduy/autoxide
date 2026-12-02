@@ -231,8 +231,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
   - [ ] Còn lại: 5 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); huỷ dời khách, migrate placement, nhập sản
-        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` cho tool của `plans` (chờ phiên chuyển
-        lớp web của `plans`) — đã xong cho `orders`, `automations`, `bookings`, `conversations`, `ledger`.
+        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
+        `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
+        lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
+        gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
+        và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
+        code / name / status (cân nhắc `destructive`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
         trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
@@ -276,12 +280,11 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G7 — Chuẩn giao thức còn thiếu
 
-- [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
+- [x] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
-      `telemetry::trace_context_migration` ở mọi module trừ `plans`); còn: thêm dòng `trace_context_migration` vào
-      `plans` (chờ phiên chuyển lớp web của `plans`)
+      `telemetry::trace_context_migration` ở mọi module)
 - [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
@@ -314,9 +317,12 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
-- [ ] Kernel: phá vòng tham chiếu (`Arc` qua các ô late-binding `Later` giữa service module) giữ `DatabaseRegistry`
-      sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo được); rồi đổi mọi lệnh CLI sang `runtime.close()`
-      và kiểm `TestApp` không rò kết nối
+- [ ] `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
+      mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
+      `SalePriceSource` khi có module cài nó
+- [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
+      Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
+      thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
 - [ ] eKYC ở sandbox không tự xong: `start` trả `Pending` mã `sandbox:…`, nhưng `compliance` chỉ hỏi `fetch` khi có callback
       ký bởi nhà cung cấp thật — lượt thử ở sandbox đứng `pending` mãi. Cần đường hoàn tất lượt giả (vd `compliance` xếp
       job hỏi `fetch` ngay khi phiên là `Pending`), quyết theo khách như `fetch`
@@ -496,8 +502,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] CodeQL: soát các cảnh báo còn mở trên `main` (~60, có mức critical) — **cần chủ dự án cho xem danh sách**: phiên
       G17 gọi `code-scanning/alerts` bị từ chối quyền (403 "Resource not accessible by integration"). Phần tên file
       đã xong: không còn file `tests_*.rs` (đổi thành `*_tests.rs` ở #688), `paths-ignore` khớp `is_test_file`
-- [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
-      `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

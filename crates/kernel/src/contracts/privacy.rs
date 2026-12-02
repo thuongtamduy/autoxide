@@ -51,9 +51,19 @@ pub struct PersonalDataExport {
     // Ghi chỉ lúc khởi động; đọc mỗi lần xuất. `RwLock` của thư viện chuẩn: không bao
     // giờ giữ khoá qua một `await` (chép danh sách ra rồi mới gọi).
     exporters: Arc<RwLock<Vec<Exporter>>>,
+    /// Set by [`release`](Self::release): an export after it would silently miss every module's part.
+    released: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PersonalDataExport {
+    /// Drops every registered part (the module registry does this when it is dropped): a module's service may
+    /// both hold this registry and be held by it, so without this the two keep each other alive after the
+    /// program is dropped. An export after this fails instead of returning an incomplete result.
+    pub(crate) fn release(&self) {
+        self.released.store(true, std::sync::atomic::Ordering::Release);
+        self.exporters.write().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
     /// Registers the part for module `module`. Modules use
     /// [`StartContext::personal_data`](crate::module::StartContext::personal_data); calling this function
     /// directly is for tests only.
@@ -106,6 +116,10 @@ impl PersonalDataExport {
         user_id: Uuid,
     ) -> Result<BTreeMap<&'static str, Value>, Error> {
         let exporters = self.exporters.read().map_err(|_| poisoned())?.clone();
+        // Sổ đã dọn (chương trình đã bị bỏ): bản xuất thiếu phần của module là sai, nên báo lỗi thay vì trả thiếu.
+        if self.released.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(crate::module::stopped());
+        }
         let mut data = BTreeMap::new();
         for (module, exporter, dormant) in exporters {
             // Module đang tắt mà database của khách chưa từng có bảng của nó: không có dữ liệu.
@@ -242,6 +256,17 @@ mod tests {
         let data = early.export(&crate::tenancy::test_tenant(), Uuid::now_v7()).await.unwrap();
         assert_eq!(data.keys().copied().collect::<Vec<_>>(), vec!["auth", "notes"]);
         assert_eq!(data["notes"][0]["title"], "a");
+    }
+
+    // Sổ đã dọn (chương trình bị bỏ) thì xuất báo lỗi, không trả bản thiếu phần của module.
+    #[tokio::test]
+    async fn so_da_don_thi_xuat_bao_loi() {
+        let registry = PersonalDataExport::default();
+        registry.register("notes", Arc::new(Fixed(json!([])))).unwrap();
+        registry.release();
+        let error =
+            registry.export(&crate::tenancy::test_tenant(), Uuid::now_v7()).await.unwrap_err();
+        assert_eq!(error.code(), "shutting_down");
     }
 
     #[test]
