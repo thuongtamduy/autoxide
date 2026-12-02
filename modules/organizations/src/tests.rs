@@ -601,7 +601,10 @@ async fn xoa_loai_cho_lenh_them_nut_dang_giu_khoa() {
             "{body}"
         );
         let listed = expect(&app, "GET", "/unit-types", "admin", None, StatusCode::OK).await;
-        assert!(listed["data"].as_array().unwrap().iter().any(|t| t["code"] == "kiosk"), "{listed}");
+        assert!(
+            listed["data"].as_array().unwrap().iter().any(|t| t["code"] == "kiosk"),
+            "{listed}"
+        );
     })
     .await
     .unwrap();

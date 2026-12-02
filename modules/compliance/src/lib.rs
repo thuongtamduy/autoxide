@@ -200,7 +200,9 @@ impl Module for ComplianceModule {
         context.provide::<dyn api::AccountVerification>(provider.clone())?;
         context.provide::<dyn api::LegalProfiles>(provider.clone())?;
         context.provide::<dyn api::ComplianceFacts>(provider.clone())?;
-        context.provide::<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>(provider.clone())?;
+        context.provide::<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>(
+            provider.clone(),
+        )?;
         // Phiếu hỗ trợ chuyển thành khiếu nại người tiêu dùng (bước 53).
         context.provide::<dyn api::ComplaintIntake>(provider.clone())?;
         // Bộ hỏi "đã xác thực để đăng nội dung chưa" của kernel — `comments` hỏi qua nó.

@@ -72,7 +72,8 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
         &runtime.database,
         &startup.unchecked_placements,
     )
-    .await {
+    .await
+    {
         startup::release(prepared).await;
         let _ = runtime.database.close().await;
         return Err(error);

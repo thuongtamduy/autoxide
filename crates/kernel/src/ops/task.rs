@@ -62,7 +62,8 @@ impl TaskArgs {
 /// Error when a task refuses to run (a missing confirmation flag, a database that already has data…); `reason`
 /// says what to change.
 pub fn refused(reason: &str) -> Error {
-    Error::bad_request("task_refused", "The task refused to run: {reason}.").with_param("reason", reason)
+    Error::bad_request("task_refused", "The task refused to run: {reason}.")
+        .with_param("reason", reason)
 }
 
 /// Error in how the command is invoked (wrong name, missing or extra argument). An error while running is [`Error`].

@@ -556,8 +556,11 @@ async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
         assert!(served.contains("cannot reach placement(s) eu-1"), "{served}");
         let mut skipping = multi.to_vec();
         skipping.push(("AUTOXIDE_UNCHECKED_PLACEMENTS", "eu-1"));
+        skipping.push(("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"));
         let settings = installed_with(test.url(), None, &skipping).unwrap();
         assert_eq!(settings.startup.unchecked_placements, ["eu-1"]);
+        // Khai đúng tên: `serve` khởi động (rồi dừng ngay vì tín hiệu dừng đã xong).
+        crate::commands::serve::serve(settings, async {}).await.unwrap();
     })
     .await
     .unwrap();

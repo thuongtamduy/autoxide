@@ -188,9 +188,8 @@ pub fn check(
     for id in &reachable.ids {
         let Some(full) = doc.declared_path(id) else { continue };
         // Danh sách cho phép gồm cả phần của item đó (hàm, biến thể của enum).
-        let allowed_item = allowed
-            .iter()
-            .any(|path| full == *path || full.starts_with(&format!("{path}::")));
+        let allowed_item =
+            allowed.iter().any(|path| full == *path || full.starts_with(&format!("{path}::")));
         if !is_unstable(&full, unstable) || allowed_item {
             continue;
         }
@@ -358,7 +357,12 @@ impl<'a> Doc<'a> {
     }
 
     /// `impl` riêng của kiểu: hàm công khai trong đó là chữ ký của kiểu. `impl Trait for` gom vào `trait_impls`.
-    fn visit_impls(&self, body: &Value, stack: &mut Vec<String>, trait_impls: &mut BTreeSet<String>) {
+    fn visit_impls(
+        &self,
+        body: &Value,
+        stack: &mut Vec<String>,
+        trait_impls: &mut BTreeSet<String>,
+    ) {
         for id in ids(body.get("impls")) {
             let Some(inner) = self.index.get(&id).and_then(|item| item.get("inner")) else {
                 continue;
@@ -567,8 +571,7 @@ mod tests {
     fn kieu_thu_nghiem_co_duong_on_dinh_thi_khong_bao() {
         // Cả `Hidden` và `Shown` khai trong `k::x` (thử nghiệm); `Shown` có `pub use` ở gốc nên là hạng ổn định.
         // Phải nằm trong danh sách cho phép; không thì là một `pub use` lạc.
-        let found =
-            check(&doc(), &HashSet::new(), &["k::x".to_owned()], &["k::x::Shown"]).unwrap();
+        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &["k::x::Shown"]).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].message.starts_with("`open`"));
     }
@@ -625,7 +628,10 @@ mod tests {
         let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
         assert_eq!(found.len(), 2, "{messages:?}");
         let from = found.iter().find(|v| v.message.starts_with("`impl From for Shown`")).unwrap();
-        assert_eq!((from.rule, from.location.as_str()), ("stable-signatures-unstable", "src/x.rs:9"));
+        assert_eq!(
+            (from.rule, from.location.as_str()),
+            ("stable-signatures-unstable", "src/x.rs:9")
+        );
         assert!(from.message.contains("k::x::Hidden"));
     }
 

@@ -164,7 +164,11 @@ impl StartupConfig {
         let tasks = reader.optional_with(&STARTUP_TASKS, parse_tasks);
         let unchecked = reader.optional_with(&UNCHECKED_PLACEMENTS, |raw| {
             Ok::<Vec<String>, String>(
-                raw.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect(),
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
             )
         });
         let password_out = reader.get::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_OUT);
