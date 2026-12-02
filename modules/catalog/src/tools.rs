@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use crate::api::PriceQuery;
 use crate::http::dto::{
-    CategoryResponse, CreateProductRequest, KindDto, ProductListItem,
-    ProductResponse, StatusDto, VariantRequest, VariantResponse,
+    CategoryResponse, CreateProductRequest, KindDto, ProductListItem, ProductResponse, StatusDto,
+    VariantRequest, VariantResponse,
 };
 use crate::http::pricing::{AddedPricesResponse, ResolvedPriceResponse};
 use crate::http::products::{ProductsQuery, UpdateVariantRequest};
