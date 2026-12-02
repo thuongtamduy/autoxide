@@ -485,8 +485,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         âm tiết, 100k dòng: "dầu ăn nước" 32 → ~140 ms; trigram lossy, Postgres tự chọn GIN vì ước sai) — đo lại trên
         dữ liệu thật, cân nhắc `pg_trgm` `word_similarity` hay cột `tsvector` cho cụm nhiều từ; ô tìm của module trên
         bảng lớn (`support` tickets, `forms` submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`
-  - [ ] G9: điền `docs/quality/load-baseline.json` từ lần chạy `load.yml` đầu tiên trên `develop` có cột CPU ms / request
-        (lần chạy theo lịch 30/11 trên `main` có p95 nhưng chưa có cột CPU và trước các sửa hiệu năng 02/12)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
         từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)
