@@ -550,3 +550,56 @@
     UNIQUE index plans_billing_period_reference_unique (tenant_id, reference)
     index plans_billing_period_due_idx (status, due_at)
     index plans_billing_period_tenant_page_idx (tenant_id, id)
+
+## m0018_created_tenant
+~ table plans_provisioning
+    column id uuid_text NOT NULL
+    column created_tenant_id uuid_text NULL
+    column slug varchar(63) NOT NULL
+    column tenant_name varchar(200) NOT NULL
+    column parent_tenant_id uuid_text NULL
+    column plan_id uuid_text NOT NULL
+    column price_id uuid_text NULL
+    column placement varchar(63) NULL
+    column admin_email varchar(254) NOT NULL
+    column admin_name varchar(200) NULL
+    column sample_data boolean NOT NULL
+    column trial boolean NOT NULL
+    column step varchar(16) NOT NULL
+    column status varchar(16) NOT NULL
+    column error_code varchar(100) NULL
+    column error text NULL
+    column steps text NOT NULL
+    column requested_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index plans_provisioning_slug_unique (slug)
+    index plans_provisioning_status_idx (status, id)
+~ table plans_signup
+    column id uuid_text NOT NULL
+    column email varchar(254) NOT NULL
+    column admin_name varchar(200) NULL
+    column tenant_name varchar(200) NOT NULL
+    column slug varchar(63) NOT NULL
+    column plan_id uuid_text NOT NULL
+    column price_id uuid_text NULL
+    column party_type varchar(32) NOT NULL
+    column locale varchar(16) NULL
+    column status varchar(16) NOT NULL
+    column token_hash varchar(64) NOT NULL
+    column terms text NULL
+    column kyc_profile_id uuid_text NULL
+    column provisioning_id uuid_text NULL
+    column created_tenant_id uuid_text NULL
+    column reason varchar(100) NULL
+    column confirmed_at timestamp_with_timezone_text NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index plans_signup_token_unique (token_hash)
+    index plans_signup_email_idx (email, status)
+    index plans_signup_list_idx (status, id)
+    index plans_signup_provisioning_idx (provisioning_id)
+    index plans_signup_status_idx (status, expires_at)

@@ -21,7 +21,7 @@ pub(crate) const SCREEN: &str = "settings.automations";
 /// Lần chạy chờ duyệt, trong phạm vi `automations.run` của người gọi.
 pub(crate) struct Approvals;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for Approvals {
     fn id(&self) -> &'static str {
         "automations.approvals"
@@ -76,7 +76,7 @@ impl WorkSource for Approvals {
 /// Luật tự tạm dừng (chạy quá nhiều, người chạy mất quyền), trong phạm vi `automations.manage`.
 pub(crate) struct Paused;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for Paused {
     fn id(&self) -> &'static str {
         "automations.paused"

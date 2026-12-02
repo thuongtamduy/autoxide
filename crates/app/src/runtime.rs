@@ -3,6 +3,7 @@
 //! [`start`], nên chúng thấy đúng cùng một hệ thống.
 
 use autoxide_host::metrics::{self, Metrics};
+use autoxide_host::telemetry;
 use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::Config;
 use autoxide_kernel::database::Database;
@@ -31,6 +32,19 @@ pub struct Runtime {
     /// Router chỉ có `/metrics`, khi số đo có port riêng (`AUTOXIDE_HTTP_METRICS_ADDRESS`):
     /// `serve` mở port đó; `/metrics` khi ấy không có trên port của API.
     pub metrics: Option<axum::Router>,
+}
+
+impl Runtime {
+    /// Đóng mọi kết nối của chương trình: pool của từng placement rồi database chính. Lệnh dựng nhiều chương trình
+    /// trong một tiến trình (`upgrade` dựng thêm một cho sao lưu, một cho `doctor`) phải gọi hàm này khi xong với mỗi
+    /// chương trình: chỉ bỏ biến `Runtime` thì KHÔNG đủ — service của các module giữ tham chiếu vòng tới nhau
+    /// (late binding, `Later`), nên sổ database cùng mọi kết nối tới placement sống tới hết tiến trình.
+    pub async fn close(self) -> Result<(), String> {
+        if let Some(registry) = self.modules.tenancy() {
+            registry.close_placements().await;
+        }
+        self.database.close().await.map_err(|error| format!("database: {error}"))
+    }
 }
 
 /// Có đòi database đã áp dụng đủ migration trước khi khởi động không.
@@ -99,12 +113,16 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     let draining = http::Draining::default();
     let mut root = http::health_routes(database.clone(), draining.clone());
     let mut metrics_router = None;
-    if config.http.metrics {
-        // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây.
-        match Metrics::install() {
+    // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
+    // hay cả hai (mỗi số đo đi tới cả hai nơi).
+    let otlp_meter = telemetry::otlp_meter();
+    if config.http.metrics || otlp_meter.is_some() {
+        match Metrics::install(otlp_meter) {
             Ok(metrics) => {
                 metrics.spawn_upkeep();
-                if config.http.metrics_address.is_some() {
+                if !config.http.metrics {
+                    // Chỉ gửi qua OTLP: không mở `/metrics`.
+                } else if config.http.metrics_address.is_some() {
                     // Port riêng: số đo không có xác thực, nên không để chung port công khai.
                     let (router, _) = metrics::routes(metrics).split_for_parts();
                     metrics_router = Some(router);

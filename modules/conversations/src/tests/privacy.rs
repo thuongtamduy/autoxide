@@ -3,10 +3,9 @@
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -25,10 +24,7 @@ async fn het_han_luu_thi_xoa() {
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<thread::Model>()
-            .set(
-                thread::Model::LAST_MESSAGE_AT,
-                Timestamp::now() - SignedDuration::from_hours(24 * 366),
-            )
+            .set(thread::Model::LAST_MESSAGE_AT, Timestamp::now() - Duration::from_hours(24 * 366))
             .filter(thread::Model::ID.eq(old_id))
             .exec()
             .await

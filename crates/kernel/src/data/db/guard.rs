@@ -110,6 +110,38 @@ pub(crate) fn check(tenant: Option<Uuid>, statement: &Statement) -> Result<(), E
     }
 }
 
+/// Checks `statement` before a handle of `ControlPlane::tenant` runs it (`control_plane_rows`): it must not touch a
+/// tenant table that is not a declared control-plane table — the tenant's own tables are in the tenant's database,
+/// whatever filter the statement carries. Covers what the query builder does not build: hand-written SQL, the
+/// SeaORM bridge, kernel functions through `Executor`.
+pub(crate) fn check_control_plane(
+    control_plane_rows: bool,
+    statement: &Statement,
+) -> Result<(), Error> {
+    if !control_plane_rows {
+        return Ok(());
+    }
+    let registered = tenant_tables().read().unwrap_or_else(PoisonError::into_inner);
+    let outside =
+        tokens(&statement.sql, statement.db_backend).into_iter().find_map(|token| match token {
+            Token::Name(name)
+                if registered.contains(&name) && !super::check::is_control_plane(&name) =>
+            {
+                Some(name)
+            }
+            _ => None,
+        });
+    drop(registered);
+    match outside {
+        None => Ok(()),
+        Some(table) => {
+            metrics::counter!("kernel_tenant_guard_blocked_total").increment(1);
+            tracing::error!(table = %table, "a statement on a control-plane tenant handle touches a tenant table; refused");
+            Err(super::record::outside_control_plane(&table))
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     // Tên (bảng, cột, từ khoá), chữ thường; tên trong ngoặc kép giữ nguyên chữ.

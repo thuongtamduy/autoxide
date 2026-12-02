@@ -545,7 +545,21 @@ Tool::new("create_note", "Create a note.", move |principal: Principal, input: Cr
 ```
 
 Mark tools that only read with `.read_only()` and tools that destroy data with
-`.destructive()`. Use `PageInput` for list tools.
+`.destructive()`. Mark `.idempotent()` a write that changes nothing more when called again with the same
+arguments (setting a value, deleting a record), and `.open_world()` a tool that reaches people or systems
+outside the server (sends a mail or message, calls a payment, shipping or AI provider). The title shown by
+clients comes from the name (`create_note` → `Create note`); set another with `.titled("…")`. Use
+`PageInput` for list tools.
+
+Return a typed value (a struct deriving `Schema`, `Page<T>`, or `autoxide_kernel::mcp::Deleted` for a
+deletion), never `serde_json::json!`: the tool's `outputSchema` is generated from the type you return, and
+`cargo xtask check` rejects a free-form result (`mcp-tool-contract`).
+
+A tool that starts work in the background (an export, an import) declares how to follow it with
+`.runs_in_background(Background::new("<status tool>", "<state field>", |result| …))` and its `working`,
+`completed` and `cancelled` states (`cancel_with("<cancel tool>")` when it can stop): MCP clients that take
+tasks then poll it with `tasks/get`. A tool may ask the user for plain input fields a call leaves out with
+`.asks_for(&["title"], "What should the note be called?")` — never for a password, key or payment detail.
 
 Give the module a one-sentence English `description()`: `/llms.txt` and the module catalog show it.
 

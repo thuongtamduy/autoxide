@@ -88,7 +88,7 @@ pub(crate) struct SaveCollectionInput {
 }
 
 /// A collection and its `version`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
     /// Send it back in `version` to change the collection.
     version: String,

@@ -13,6 +13,12 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             vec![autoxide_kernel::job::tenant_table("reporting")],
         ),
         Box::new(CreateRehomes),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0001_trace_context",
+            "reporting",
+            &[autoxide_kernel::migration::HelperTable::Jobs],
+        ),
     ]
 }
 

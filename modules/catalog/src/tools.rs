@@ -254,6 +254,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(PRODUCTS_WRITE),
         Tool::new(
             "set_product_status",
@@ -271,6 +272,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(PRODUCTS_PUBLISH),
         Tool::new(
             "delete_product",
@@ -280,10 +282,11 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                 let service = delete.clone();
                 async move {
                     service.delete_product(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(serde_json::json!({ "deleted": input.id }))
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
         )
+        .idempotent()
         .requires(PRODUCTS_WRITE)
         .destructive()
         .requires_approval_for_agent(),

@@ -532,8 +532,20 @@ Tool::new("create_note", "Create a note.", move |principal: Principal, input: Cr
 .requires(NOTES_WRITE)
 ```
 
-Tool chỉ đọc thì đánh dấu `.read_only()`, tool xoá dữ liệu thì `.destructive()`. Tool
-liệt kê dùng `PageInput`.
+Tool chỉ đọc thì đánh dấu `.read_only()`, tool xoá dữ liệu thì `.destructive()`. Lệnh ghi mà gọi lại
+cùng đối số không đổi gì thêm (đặt một giá trị, xoá một bản ghi) thì `.idempotent()`; tool chạm người hay hệ thống
+ngoài máy chủ (gửi mail hay tin nhắn, gọi nhà cung cấp thanh toán, vận chuyển, AI) thì `.open_world()`. Tiêu đề client
+hiện sinh từ tên (`create_note` → `Create note`); muốn khác thì `.titled("…")`. Tool liệt kê dùng `PageInput`.
+
+Trả một giá trị có kiểu (struct derive `Schema`, `Page<T>`, hay `autoxide_kernel::mcp::Deleted` khi xoá), không
+`serde_json::json!`: `outputSchema` của tool sinh từ kiểu trả về, và `cargo xtask check` chặn kết quả JSON tự do
+(`mcp-tool-contract`).
+
+Tool bắt đầu việc chạy nền (xuất, nhập dữ liệu) khai cách theo dõi bằng
+`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` cùng các trạng thái
+`working`, `completed`, `cancelled` (`cancel_with("<tool huỷ>")` khi dừng được): client MCP nhận task rồi hỏi bằng
+`tasks/get`. Tool có thể hỏi người dùng các trường phẳng mà lần gọi bỏ trống bằng
+`.asks_for(&["title"], "What should the note be called?")` — không bao giờ hỏi mật khẩu, key hay thông tin thanh toán.
 
 Cho module một câu mô tả tiếng Anh `description()`: `/llms.txt` và sổ module hiện câu đó.
 

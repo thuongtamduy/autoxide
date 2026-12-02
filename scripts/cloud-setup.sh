@@ -152,8 +152,8 @@ fi
 
 # --- 6. PostgreSQL cục bộ cho test (chỉ máy cloud) ------------------------------------------------------
 # Máy cloud có sẵn PostgreSQL nhưng tắt, và không có Docker daemon. Bật cụm có sẵn, đặt mật khẩu cho role
-# `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài test trên Postgres ngay
-#. Thiếu binary hay không đủ quyền thì bỏ qua, không làm hỏng script.
+# `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài test trên Postgres ngay.
+# Thiếu binary hay không đủ quyền thì bỏ qua, không làm hỏng script.
 POSTGRES_TEST_URL="postgres://postgres:autoxide@127.0.0.1:5432/postgres"
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2>&1 && command -v pg_ctlcluster >/dev/null 2>&1; then
   pg_version="$(pg_lsclusters --no-header 2>/dev/null | awk '$2 == "main" {print $1; exit}' || true)"
@@ -164,6 +164,13 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2
     # `su` chạy được khi script chạy bằng root (máy cloud); không thì chỉ báo.
     if su postgres -c "psql -qtAc \"alter user postgres password 'autoxide'\"" >/dev/null 2>&1 &&
       PGPASSWORD=autoxide psql -h 127.0.0.1 -U postgres -qtAc 'select 1' >/dev/null 2>&1; then
+      # Bộ test đủ chạy song song mở nhiều pool: mặc định 100 kết nối của cụm hết chỗ ("too many clients"), như
+      # gate.sh thì nâng lên 300 (chỉ khi đang thấp hơn; cần khởi động lại cụm).
+      pg_max="$(su postgres -c "psql -qtAc 'show max_connections'" 2>/dev/null || echo 0)"
+      if [ "${pg_max:-0}" -lt 300 ] 2>/dev/null &&
+        su postgres -c "psql -qtAc 'alter system set max_connections = 300'" >/dev/null 2>&1; then
+        pg_ctlcluster "$pg_version" main restart >/dev/null 2>&1 || log "postgres: không khởi động lại được để nâng max_connections"
+      fi
       log "postgres $pg_version: đang chạy. Chạy test trên Postgres: export TEST_DATABASE_URL=$POSTGRES_TEST_URL"
     else
       log "postgres $pg_version: đã bật nhưng không đặt được mật khẩu / kết nối qua 127.0.0.1 (xem docs/CLOUD-SESSIONS.md)"

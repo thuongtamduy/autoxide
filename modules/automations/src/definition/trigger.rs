@@ -12,11 +12,7 @@
 //! kiểm được và giải thích được bằng một câu.
 
 use autoxide_kernel::error::FieldError;
-use autoxide_kernel::time::{self, Timestamp};
-use jiff::SignedDuration;
-use jiff::Span;
-use jiff::civil::{self, Weekday};
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::{Duration, TimeOfDay, TimeZone, Timestamp, Weekday};
 use serde_json::Value;
 
 /// Nhịp của lịch.
@@ -136,7 +132,7 @@ impl Trigger {
         let before = errors.len();
         let zone = match object.get("timezone") {
             None | Some(Value::Null) => None,
-            Some(raw) => match raw.as_str().and_then(time::zone) {
+            Some(raw) => match raw.as_str().and_then(TimeZone::get) {
                 Some(zone) => Some(zone),
                 None => {
                     errors.push(FieldError::new(
@@ -328,34 +324,32 @@ impl Recurrence {
     /// Mốc đầu tiên SAU `after` theo giờ địa phương của `zone`. Giờ không có ở địa phương (chuyển giờ
     /// mùa hè) thì bỏ qua mốc đó.
     pub(crate) fn next_after(&self, after: Timestamp, zone: &TimeZone) -> Timestamp {
-        let local = after.in_zone(zone);
+        let local = after.to_local(zone);
         let today = local.date();
         let minute = i8::try_from(self.minute).unwrap_or(0);
         match self.every {
             Every::Hour => {
                 // Mốc ở giờ hiện tại hoặc các giờ sau (tối đa hai ngày để qua mọi chỗ chuyển giờ).
-                let start = today.at(local.hour(), 0, 0, 0);
+                let hour = i64::from(local.time().hour());
                 (0..48)
                     .filter_map(|offset| {
-                        let naive = start
-                            .checked_add(SignedDuration::from_hours(offset))
-                            .ok()?
-                            .checked_add(SignedDuration::from_mins(i64::from(minute)))
-                            .ok()?;
-                        time::from_local(zone, naive)
+                        let total = hour + offset;
+                        let day = today.checked_add_days(total / 24)?;
+                        let clock = TimeOfDay::new(i8::try_from(total % 24).ok()?, minute, 0)?;
+                        zone.to_timestamp(day.at(clock))
                     })
                     .find(|at| *at > after)
-                    .unwrap_or(after + SignedDuration::from_hours(1))
+                    .unwrap_or(after + Duration::from_hours(1))
             }
             Every::Day | Every::Week => {
                 let hour = i8::try_from(self.hour).unwrap_or(0);
-                let clock = civil::Time::new(hour, minute, 0, 0).unwrap_or(civil::Time::MIN);
+                let clock = TimeOfDay::new(hour, minute, 0).unwrap_or(TimeOfDay::MIDNIGHT);
                 (0..16)
-                    .filter_map(|offset| today.checked_add(Span::new().days(offset)).ok())
-                    .filter(|day| self.every == Every::Day || day.weekday() == self.weekday)
-                    .filter_map(|day| time::from_local(zone, day.to_datetime(clock)))
+                    .filter_map(|offset| today.checked_add_days(offset))
+                    .filter(|day| self.every == Every::Day || day.day_of_week() == self.weekday)
+                    .filter_map(|day| zone.to_timestamp(day.at(clock)))
                     .find(|at| *at > after)
-                    .unwrap_or(after + SignedDuration::from_hours(24))
+                    .unwrap_or(after + Duration::from_hours(24))
             }
         }
     }
@@ -378,7 +372,7 @@ mod tests {
 
     #[test]
     fn lich_theo_gio_dia_phuong() {
-        let vietnam = &time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = &TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         // 2026-11-16 là thứ Hai. 08:00 giờ Việt Nam = 01:00 UTC.
         let weekly =
             Recurrence { every: Every::Week, hour: 8, minute: 0, weekday: Weekday::Monday };

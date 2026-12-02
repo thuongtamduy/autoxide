@@ -10,8 +10,13 @@ impl PlansService {
         tenant: TenantId,
         page: &PageRequest,
     ) -> Result<Page<grant::Model>, Error> {
-        let select = grant::Entity::find().filter(grant::Column::TenantId.eq(tenant.as_uuid()));
-        fetch_page(select, grant::Column::Id, |row| row.id, page, self.control().read()).await
+        self.control
+            .tenant(tenant)
+            .read()
+            .find::<grant::Model>()
+            .filter(grant::Model::TENANT_ID.eq(key(tenant)))
+            .page(grant::Model::ID, page)
+            .await
     }
 
     /// Ghi đè của mọi khách (nhà vận hành), theo trang; `active`: chỉ cái còn hiệu lực lúc `at`
@@ -22,28 +27,31 @@ impl PlansService {
         at: Timestamp,
         page: &PageRequest,
     ) -> Result<Page<grant::Model>, Error> {
-        let mut select = grant::Entity::find();
+        // Nhà vận hành: ghi đè của mọi khách; mỗi bộ lọc một `filter` (AND).
+        let read = self.every("list the overrides of every tenant").read();
+        let mut select = read.find::<grant::Model>();
         if let Some(tenant_id) = filter.tenant_id {
-            select = select.filter(grant::Column::TenantId.eq(tenant_id));
+            select = select.filter(grant::Model::TENANT_ID.eq(key(TenantId::from_uuid(tenant_id))));
         }
         if let Some(kind) = &filter.kind {
-            select = select.filter(grant::Column::Kind.eq(kind.clone()));
+            select = select.filter(grant::Model::KIND.eq(kind.clone()));
         }
-        if let Some(key) = &filter.key {
-            select = select.filter(grant::Column::Key.eq(key.clone()));
+        if let Some(name) = &filter.key {
+            select = select.filter(grant::Model::KEY.eq(name.clone()));
         }
         match filter.active {
             Some(true) => {
+                // Chưa hết hạn: không có hạn HOẶC hạn sau `at` (`any` chỉ gom hai điều kiện này).
                 select = select.filter(
-                    sea_orm::Condition::any()
-                        .add(grant::Column::ExpiresAt.is_null())
-                        .add(grant::Column::ExpiresAt.gt(at)),
+                    autoxide_kernel::db::Cond::any()
+                        .with(grant::Model::EXPIRES_AT.is_null())
+                        .with(grant::Model::EXPIRES_AT.gt(Some(at))),
                 );
             }
-            Some(false) => select = select.filter(grant::Column::ExpiresAt.lte(at)),
+            Some(false) => select = select.filter(grant::Model::EXPIRES_AT.lte(Some(at))),
             None => {}
         }
-        fetch_page(select, grant::Column::Id, |row| row.id, page, self.control().read()).await
+        select.page(grant::Model::ID, page).await
     }
 
     /// Đặt (hay thay) ghi đè `kind` / `key` cho khách `tenant`.
@@ -98,28 +106,28 @@ impl PlansService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let transaction = self.control().begin_write().await?;
-        grant::Entity::delete_many()
-            .filter(grant::Column::TenantId.eq(tenant.as_uuid()))
-            .filter(grant::Column::Kind.eq(input.kind.clone()))
-            .filter(grant::Column::Key.eq(input.key.clone()))
-            .exec(&transaction)
+        let transaction = self.every("set an override of a tenant").begin_write().await?;
+        transaction
+            .delete::<grant::Model>()
+            .filter(grant::Model::TENANT_ID.eq(key(tenant)))
+            .filter(grant::Model::KIND.eq(input.kind.clone()))
+            .filter(grant::Model::KEY.eq(input.key.clone()))
+            .exec()
             .await?;
         let is_limit = kind == Some(OverrideKind::Limit);
-        let row = grant::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.as_uuid()),
-            kind: Set(input.kind),
-            key: Set(input.key),
-            enabled: Set(if is_limit { None } else { input.enabled }),
-            max_value: Set(if is_limit { input.max_value } else { None }),
-            reason: Set(reason),
-            expires_at: Set(input.expires_at.map(|at| at.truncate(jiff::Unit::Microsecond))),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = grant::Model {
+            id: Uuid::now_v7(),
+            tenant_id: key(tenant),
+            kind: input.kind,
+            key: input.key,
+            enabled: if is_limit { None } else { input.enabled },
+            max_value: if is_limit { input.max_value } else { None },
+            reason,
+            expires_at: input.expires_at.map(|at| at.truncate(jiff::Unit::Microsecond)),
+            created_by: Some(principal.user_id()),
+            created_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let actor = Actor::from(principal);
         let subject = format!("plans.subscription:{tenant}");
         let event =
@@ -138,13 +146,20 @@ impl PlansService {
         tenant: TenantId,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = self.control().begin_write().await?;
-        let row = grant::Entity::find_by_id(id)
-            .filter(grant::Column::TenantId.eq(tenant.as_uuid()))
-            .one(&transaction)
+        let transaction = self.every("remove an override of a tenant").begin_write().await?;
+        let row = transaction
+            .find::<grant::Model>()
+            .filter(grant::Model::ID.eq(id))
+            .filter(grant::Model::TENANT_ID.eq(key(tenant)))
+            .one()
             .await?
             .ok_or_else(|| override_not_found(id))?;
-        grant::Entity::delete_by_id(id).exec(&transaction).await?;
+        transaction
+            .delete::<grant::Model>()
+            .filter(grant::Model::ID.eq(id))
+            .filter(grant::Model::TENANT_ID.eq(key(tenant)))
+            .exec()
+            .await?;
         let subject = format!("plans.subscription:{tenant}");
         let event = events::OverrideRemoved(
             json!({ "tenant_id": tenant, "override": override_json(&row) }),
@@ -193,10 +208,12 @@ impl PlansService {
         tenant: TenantId,
         now: Timestamp,
     ) -> Result<TenantEntitlements, Error> {
-        let read = self.control().read();
-        let current = subscription::Entity::find()
-            .filter(subscription::Column::TenantId.eq(tenant.as_uuid()))
-            .one(read)
+        // Đường nóng (quyền dùng của mỗi request khi hết bộ nhớ đệm): handle của chính khách, không phải quét mọi khách.
+        let read = self.control.tenant(tenant).read();
+        let current = read
+            .find::<subscription::Model>()
+            .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+            .one()
             .await?;
         let (base_id, access, addons) = match &current {
             Some(row) => {
@@ -204,17 +221,19 @@ impl PlansService {
                     "suspended" | "canceled" | "deleted" => TenantAccess::ReadOnly,
                     _ => TenantAccess::Full,
                 };
-                let addons = addon::Entity::find()
-                    .filter(addon::Column::TenantId.eq(tenant.as_uuid()))
-                    .all(read)
+                let addons = read
+                    .find::<addon::Model>()
+                    .filter(addon::Model::TENANT_ID.eq(key(tenant)))
+                    .all()
                     .await?;
                 (Some(row.plan_id), access, addons)
             }
             None => {
-                let default = plan::Entity::find()
-                    .filter(plan::Column::IsDefault.eq(true))
-                    .filter(plan::Column::Status.eq("active"))
-                    .one(read)
+                let default = read
+                    .find::<plan::Model>()
+                    .filter(plan::Model::IS_DEFAULT.eq(true))
+                    .filter(plan::Model::STATUS.eq("active".to_owned()))
+                    .one()
                     .await?;
                 (default.map(|row| row.id), TenantAccess::Full, Vec::new())
             }
@@ -232,9 +251,10 @@ impl PlansService {
                 (grants.get(&row.plan_id).cloned().unwrap_or_default(), i64::from(row.quantity))
             })
             .collect();
-        let overrides: Vec<Override> = grant::Entity::find()
-            .filter(grant::Column::TenantId.eq(tenant.as_uuid()))
-            .all(read)
+        let overrides: Vec<Override> = read
+            .find::<grant::Model>()
+            .filter(grant::Model::TENANT_ID.eq(key(tenant)))
+            .all()
             .await?
             .into_iter()
             .filter_map(|row| {

@@ -1,14 +1,13 @@
 //! Cuộc trò chuyện và tin nhắn: gửi lại không trùng, phạm vi theo nhánh, thu hồi, đã đọc, phân công,
 //! đóng, chặn, thông báo gom lô, chuyển phiếu qua `support` thật, tool MCP.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_support::api::{NewTicket, Requester, SupportIntake, TicketRef};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -144,7 +143,7 @@ async fn thu_hoi_qua_hai_phut_bi_tu_choi() {
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<message::Model>()
-            .set(message::Model::CREATED_AT, Timestamp::now() - SignedDuration::from_secs(121))
+            .set(message::Model::CREATED_AT, Timestamp::now() - Duration::from_secs(121))
             .filter(message::Model::ID.eq(old_id))
             .exec()
             .await
@@ -289,7 +288,7 @@ async fn tin_chua_doc_gui_thong_bao_mot_lan() {
 }
 
 /// Dời đầu khung báo người mua của cuộc `id` về `ago` trước (thay cho chờ thật).
-async fn window_started(h: &super::Harness, id: &str, ago: SignedDuration) {
+async fn window_started(h: &super::Harness, id: &str, ago: Duration) {
     use crate::entity::thread;
     let tenant = h.app.default_tenant();
     let transaction = tenant.db().begin_write().await.unwrap();
@@ -315,14 +314,14 @@ async fn khung_bao_bat_dau_tu_tin_chua_doc_dau_tien() {
         // Tin đầu mở khung; tin sau rơi sát cuối khung (khung 5 phút, đã qua 4 phút 59 giây) vẫn chung
         // khung — trước đây khung theo giờ đồng hồ nên hai tin sát ranh giới thành hai thông báo.
         reply(&h.app, "agent", &id, "Một").await;
-        window_started(&h, &id, SignedDuration::from_secs(299)).await;
+        window_started(&h, &id, Duration::from_secs(299)).await;
         reply(&h.app, "agent", &id, "Hai").await;
         reply(&h.app, "agent", &id, "Ba").await;
         due_now(&h.app).await;
         run_jobs(&h.app).await;
         assert_eq!(shop_replied(&h), 1);
         // Hết khung mà người mua vẫn chưa đọc: tin kế mở khung mới, một thông báo nữa.
-        window_started(&h, &id, SignedDuration::from_secs(301)).await;
+        window_started(&h, &id, Duration::from_secs(301)).await;
         reply(&h.app, "agent", &id, "Bốn").await;
         reply(&h.app, "agent", &id, "Năm").await;
         due_now(&h.app).await;
@@ -344,7 +343,7 @@ async fn khung_bao_bat_dau_tu_tin_chua_doc_dau_tien() {
 #[derive(Default)]
 struct FakeIntake(std::sync::Mutex<Vec<NewTicket>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SupportIntake for FakeIntake {
     async fn open(
         &self,

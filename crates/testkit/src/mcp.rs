@@ -84,6 +84,11 @@ pub struct McpClient {
     /// `None`: new version. `Some(v)`: old version, handshake done at version `v`.
     legacy: Option<String>,
     next_id: std::sync::Arc<AtomicU64>,
+    /// `io.modelcontextprotocol/clientCapabilities` sent with every new-version request (`{}` by default).
+    capabilities: Value,
+    /// `outputSchema` of each tool the caller may use, read once from `tools/list` on the first tool call.
+    output_schemas:
+        std::sync::Arc<std::sync::Mutex<Option<std::collections::HashMap<String, Value>>>>,
 }
 
 impl fmt::Debug for McpClient {
@@ -102,6 +107,8 @@ impl McpClient {
             headers: Vec::new(),
             legacy: None,
             next_id: std::sync::Arc::new(AtomicU64::new(1)),
+            capabilities: json!({}),
+            output_schemas: std::sync::Arc::default(),
         }
     }
 
@@ -140,6 +147,15 @@ impl McpClient {
         self
     }
 
+    /// Declares these client capabilities on every later new-version request, e.g.
+    /// `{"extensions": {"io.modelcontextprotocol/tasks": {}}}` to get tasks, or `{"elicitation": {}}` to be
+    /// asked for missing input (`resultType: "input_required"`).
+    #[must_use]
+    pub fn with_client_capabilities(mut self, capabilities: Value) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
     /// The protocol version being spoken.
     pub fn protocol_version(&self) -> &str {
         self.legacy.as_deref().unwrap_or(MODERN_VERSION)
@@ -166,7 +182,7 @@ impl McpClient {
         if modern {
             let meta = params.entry("_meta").or_insert_with(|| json!({}));
             meta["io.modelcontextprotocol/protocolVersion"] = json!(MODERN_VERSION);
-            meta["io.modelcontextprotocol/clientCapabilities"] = json!({});
+            meta["io.modelcontextprotocol/clientCapabilities"] = self.capabilities.clone();
             meta["io.modelcontextprotocol/clientInfo"] =
                 json!({"name": "autoxide-testkit", "version": "1"});
             builder =
@@ -257,31 +273,131 @@ impl McpClient {
         self.request("server/discover", json!({})).await
     }
 
-    /// Calls a tool.
+    /// Calls a tool. A successful result is checked against the tool's `outputSchema` from `tools/list`, so
+    /// every test that calls a tool also checks that the declared result schema tells the truth.
     pub async fn call_tool(
         &self,
         params: CallToolRequestParams,
     ) -> Result<CallToolResult, McpClientError> {
-        let result = self.request("tools/call", serialize(&params)).await?;
-        parse(result)
+        let name = params.name.clone().into_owned();
+        // `outputSchema` đọc TRƯỚC khi gọi: tool có thể làm credential của chính client thôi dùng được (key tự thu
+        // hồi chính nó), khi đó `tools/list` sau lời gọi bị 401. Đọc hỏng ở đây thì không chặn lời gọi (test có thể
+        // đang kiểm chính lỗi đó): thử lại sau lời gọi như cũ.
+        let _ = self.output_schemas().await;
+        let raw = self.request("tools/call", serialize(&params)).await?;
+        // Task hay yêu cầu nhập thêm (client đã khai capability): không phải kết quả của tool, trả nguyên.
+        let deferred = raw.get("resultType").is_some();
+        let mut result: CallToolResult = parse(raw)?;
+        if deferred {
+            return Ok(result);
+        }
+        if result.is_error == Some(true) {
+            if result.structured_content.is_some() {
+                return Err(broken(
+                    StatusCode::OK,
+                    format!("error result of `{name}` carries `structuredContent`"),
+                ));
+            }
+            // Lỗi chỉ có thân JSON trong khối văn bản (không có `structuredContent`, xem kernel): đọc lại vào
+            // `structured_content` để test đọc `code` như trước.
+            result.structured_content = result
+                .content
+                .first()
+                .and_then(|block| block["text"].as_str())
+                .and_then(|text| serde_json::from_str(text).ok());
+        } else {
+            self.check_output(&name, result.structured_content.as_ref()).await?;
+        }
+        Ok(result)
     }
 
-    /// Every tool the caller may use.
+    /// Checks a successful result against the tool's `outputSchema` (skipped for a tool `tools/list` does not
+    /// show).
+    async fn check_output(&self, tool: &str, value: Option<&Value>) -> Result<(), McpClientError> {
+        let schemas = self.output_schemas().await?;
+        let Some(schema) = schemas.get(tool) else { return Ok(()) };
+        let Some(value) = value else {
+            return Err(broken(
+                StatusCode::OK,
+                format!("`{tool}` declares an `outputSchema` but returned no `structuredContent`"),
+            ));
+        };
+        let mut problems = Vec::new();
+        crate::contract::validate(schema, schema, value, "$", &mut problems, 0);
+        match problems.first() {
+            None => Ok(()),
+            Some(first) => Err(broken(
+                StatusCode::OK,
+                format!("result of `{tool}` does not match its `outputSchema`: {first}"),
+            )),
+        }
+    }
+
+    /// `outputSchema` of each tool the caller may use, read from `tools/list` once and kept.
+    async fn output_schemas(
+        &self,
+    ) -> Result<std::collections::HashMap<String, Value>, McpClientError> {
+        if let Some(schemas) = self.output_schemas.lock().ok().and_then(|slot| slot.clone()) {
+            return Ok(schemas);
+        }
+        let schemas: std::collections::HashMap<String, Value> = self
+            .list_all_tools()
+            .await?
+            .into_iter()
+            .filter_map(|tool| Some((tool.name, Value::Object(tool.output_schema?))))
+            .collect();
+        if let Ok(mut slot) = self.output_schemas.lock() {
+            *slot = Some(schemas.clone());
+        }
+        Ok(schemas)
+    }
+
+    /// Every tool the caller may use (follows `nextCursor` through every page).
     pub async fn list_all_tools(&self) -> Result<Vec<Tool>, McpClientError> {
-        let result = self.request("tools/list", json!({})).await?;
-        parse(result["tools"].clone())
+        parse(Value::Array(self.list_all("tools/list", "tools").await?))
     }
 
     /// Every resource the caller may read.
     pub async fn list_all_resources(&self) -> Result<Vec<Resource>, McpClientError> {
-        let result = self.request("resources/list", json!({})).await?;
-        parse(result["resources"].clone())
+        parse(Value::Array(self.list_all("resources/list", "resources").await?))
     }
 
     /// Every prompt the caller may use.
     pub async fn list_all_prompts(&self) -> Result<Vec<Prompt>, McpClientError> {
-        let result = self.request("prompts/list", json!({})).await?;
-        parse(result["prompts"].clone())
+        parse(Value::Array(self.list_all("prompts/list", "prompts").await?))
+    }
+
+    /// One page of a list method: the items under `field` and the `nextCursor` (`None` on the last page).
+    pub async fn list_page(
+        &self,
+        method: &str,
+        field: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<Value>, Option<String>), McpClientError> {
+        let params = match cursor {
+            Some(cursor) => json!({"cursor": cursor}),
+            None => json!({}),
+        };
+        let result = self.request(method, params).await?;
+        let items = result[field].as_array().cloned().unwrap_or_default();
+        let next = result.get("nextCursor").and_then(Value::as_str).map(str::to_owned);
+        Ok((items, next))
+    }
+
+    /// Every item of a paginated list method, following `nextCursor`.
+    async fn list_all(&self, method: &str, field: &str) -> Result<Vec<Value>, McpClientError> {
+        let mut all = Vec::new();
+        let mut cursor: Option<String> = None;
+        // Chặn vòng lặp vô tận nếu máy chủ trả mãi một cursor.
+        for _ in 0..1000 {
+            let (items, next) = self.list_page(method, field, cursor.as_deref()).await?;
+            all.extend(items);
+            match next {
+                Some(next) => cursor = Some(next),
+                None => return Ok(all),
+            }
+        }
+        Err(broken(StatusCode::OK, format!("`{method}` never ends: over 1000 pages")))
     }
 
     /// Reads a resource.
@@ -319,7 +435,14 @@ fn check_shape(method: &str, result: &mut Value, modern: bool) -> Result<(), Str
         }
         return Ok(());
     }
-    if object.remove("resultType") != Some(json!("complete")) {
+    // `tools/call` (và `prompts/get`, `resources/read`) có thể trả task hay yêu cầu nhập thêm khi client khai
+    // capability: giữ `resultType` cho test đọc; kết quả thường thì bỏ để hai thế hệ đọc như nhau.
+    let deferred = matches!(method, "tools/call" | "prompts/get" | "resources/read")
+        && matches!(
+            object.get("resultType").and_then(Value::as_str),
+            Some("task" | "input_required")
+        );
+    if !deferred && object.remove("resultType") != Some(json!("complete")) {
         return Err(format!("modern `{method}` result lacks `resultType: \"complete\"`"));
     }
     let server = object
@@ -451,8 +574,12 @@ pub struct Meta(pub Map<String, Value>);
 #[non_exhaustive]
 pub struct Tool {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub description: Option<String>,
     pub input_schema: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Map<String, Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub annotations: Option<ToolAnnotations>,
 }
@@ -462,8 +589,14 @@ pub struct Tool {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ToolAnnotations {
+    #[serde(default)]
+    pub title: Option<String>,
     pub read_only_hint: Option<bool>,
     pub destructive_hint: Option<bool>,
+    #[serde(default)]
+    pub idempotent_hint: Option<bool>,
+    #[serde(default)]
+    pub open_world_hint: Option<bool>,
 }
 
 /// A resource in `resources/list`.

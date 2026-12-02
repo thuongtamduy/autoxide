@@ -153,6 +153,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(SETTINGS_WRITE),
     );
     tools.extend(crate::tools_groups::all(service));
@@ -235,6 +236,7 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(UNITS_WRITE),
         Tool::new(
             "move_unit",
@@ -248,6 +250,7 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(UNITS_WRITE),
         Tool::new(
             "change_unit_status",
@@ -263,6 +266,7 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(UNITS_MANAGE)
         .destructive(),
     ]

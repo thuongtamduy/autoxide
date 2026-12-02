@@ -76,7 +76,7 @@ impl From<billing_period::Model> for BillingPeriodResponse {
             .unwrap_or(Money::zero(autoxide_kernel::money::Currency::VND));
         BillingPeriodResponse {
             id: row.id,
-            tenant_id: row.tenant_id,
+            tenant_id: row.tenant_id.as_uuid(),
             kind: row.kind,
             plan_id: row.plan_id,
             price_id: row.price_id,

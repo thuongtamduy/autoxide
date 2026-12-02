@@ -108,7 +108,7 @@ pub(crate) struct OrderPlacementInput {
 }
 
 /// A banner and its `version`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
     /// Send it back in `version` to change the banner.
     version: String,
@@ -117,8 +117,9 @@ struct Versioned {
 }
 
 /// The order result.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Schema)]
 struct Ordered {
+    /// Key of the placement.
     key: String,
     /// The placement's new `version`.
     version: String,
@@ -310,6 +311,7 @@ pub(crate) fn all(service: &Arc<ContentService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(CONTENT_BANNERS),
     ]
 }

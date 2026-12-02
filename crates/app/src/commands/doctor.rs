@@ -194,6 +194,10 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     if usable && let Some(finding) = probe_dormant(&modules, &database).await {
         lines.push(line("modules_turned_off", Some(finding)));
     }
+    // Như `Runtime::close`: `upgrade` gọi `doctor` trong cùng tiến trình, nên pool placement phải đóng thật.
+    if let Some(registry) = modules.tenancy() {
+        registry.close_placements().await;
+    }
     let _ = database.close().await;
     lines
 }

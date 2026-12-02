@@ -190,6 +190,25 @@ Give each agent its own API key, with a short expiry and only what it needs:
   (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, default 120), and every change is in the
   audit log with the key that made it.
 
+## MCP: what an agent's client gets
+
+The MCP endpoint (`/mcp`, or `/mcp/<module>` for one module) speaks the 2026-07-28 specification and the
+older versions with `initialize`.
+
+- **Tools:** each has a `title`, an `inputSchema`, an `outputSchema` (the result has the REST shape: the
+  value under `data`, lists with `pagination`) and the hints `readOnlyHint`, `destructiveHint`,
+  `idempotentHint` (safe to retry) and `openWorldHint` (reaches outside the server: mail, payment, AI).
+  A failed call returns `isError: true` with the error body (`code`, `message`, `errors`) as JSON text.
+- **Lists:** `tools/list`, `resources/list` and `prompts/list` return up to 500 items and a `nextCursor`
+  when more remain.
+- **Long work:** declare the extension `io.modelcontextprotocol/tasks` in your client capabilities to get
+  a task from tools that work in the background (`kernel.export_tenant`, `kernel.move_tenant`,
+  `kernel.migrate_placements`, `catalog.start_import`); poll `tasks/get`, stop with `tasks/cancel` where
+  the work can stop. Without it the tool returns the first state and names the tool to follow it with.
+- **Missing input:** declare `elicitation` (form) and a tool that needs a value you left out (for example
+  `notes.create_note` without a title) answers `input_required` with a form; call again with the answer
+  in `inputResponses`.
+
 ## Telling readers about AI-generated content
 
 Entries carry `ai_generated` (set by the server for its translations; agents should send

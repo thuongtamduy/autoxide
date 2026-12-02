@@ -440,7 +440,7 @@ impl From<SubscriptionRow> for SubscriptionResponse {
             row.plan.map_or((None, None), |(code, name)| (Some(code), Some(name)));
         SubscriptionResponse {
             id: sub.id,
-            tenant_id: sub.tenant_id,
+            tenant_id: sub.tenant_id.as_uuid(),
             plan_id: sub.plan_id,
             plan_code,
             plan_name,
@@ -526,7 +526,7 @@ impl From<grant::Model> for OverrideResponse {
     fn from(row: grant::Model) -> Self {
         OverrideResponse {
             id: row.id,
-            tenant_id: row.tenant_id,
+            tenant_id: row.tenant_id.as_uuid(),
             kind: row.kind,
             key: row.key,
             enabled: row.enabled,

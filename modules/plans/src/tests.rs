@@ -552,11 +552,14 @@ async fn giu_va_tra_xen_ke_tong_khong_lech() {
             task.await.unwrap();
         }
         let held: i64 = {
-            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-            crate::entity::reservation::Entity::find()
-                .filter(crate::entity::reservation::Column::TenantId.eq(acme.as_uuid()))
-                .filter(crate::entity::reservation::Column::Status.ne("released"))
-                .all(app.registry().control().read())
+            use crate::entity::reservation;
+            use autoxide_kernel::db::Queries as _;
+            autoxide_testkit::all_tenants(app.registry().control())
+                .read()
+                .find::<reservation::Model>()
+                .filter(reservation::Model::TENANT_ID.eq(crate::service::key(acme)))
+                .filter(reservation::Model::STATUS.ne("released".to_owned()))
+                .all()
                 .await
                 .unwrap()
                 .iter()
@@ -669,12 +672,11 @@ async fn tool_quyen_dung_cho_moi_nguoi_da_dang_nhap() {
 
 /// Sửa thẳng database điều khiển (giả lập thời gian trôi qua / máy chủ khác).
 async fn sql(app: &TestApp, text: &str) {
-    use sea_orm::{ConnectionTrait, Statement};
-    let control = app.registry().control().write();
-    control
-        .execute_raw(Statement::from_string(control.get_database_backend(), text))
-        .await
-        .unwrap();
+    use autoxide_kernel::db::Queries as _;
+    let transaction =
+        autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
+    transaction.sql(text).execute().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 async fn used(app: &TestApp, key: &str) -> Value {

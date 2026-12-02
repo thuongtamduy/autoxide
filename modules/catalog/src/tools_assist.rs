@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
-use autoxide_kernel::mcp::Tool;
+use autoxide_kernel::mcp::{Background, Tool};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -66,7 +66,14 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
             },
         )
         // Quyền ghi sản phẩm được kiểm cho từng dòng khi job chạy (như REST).
-        .requires(IMPORT),
+        .requires(IMPORT)
+        .runs_in_background(
+            Background::new("import_status", "status", |import| {
+                Some(serde_json::json!({"id": import.get("id")?}))
+            })
+            .working(&["queued", "running"])
+            .completed(&["succeeded", "succeeded_with_errors"]),
+        ),
         Tool::new(
             "import_status",
             "Status of an import you started, with the counts and the errors by row.",
@@ -79,6 +86,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
             },
         )
         // Không `read_only`: `catalog.import` là quyền mức ghi.
+        .idempotent()
         .requires(IMPORT),
         Tool::new(
             "suggest_copy",
@@ -95,6 +103,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(PRODUCTS_WRITE),
     ]
 }

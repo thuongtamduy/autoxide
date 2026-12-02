@@ -35,5 +35,11 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
         // Luồng thay đổi cho app ngoại tuyến (bước 69 P2).
         autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0003_trace_context",
+            "notes",
+            &[autoxide_kernel::migration::HelperTable::Events],
+        ),
     ]
 }

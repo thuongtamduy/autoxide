@@ -1,6 +1,9 @@
 //! Endpoint công khai (không cần đăng nhập) dưới `/api/v1/bookings/public`: dịch vụ đang nhận đặt và
 //! giờ trống. Giờ trống cache ngắn bằng HTTP.
 
+use autoxide_kernel::http::{
+    Params, PublicCache, Query, Routes, Schema, State, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,32 +13,22 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::openings::{Availability, AvailabilityQuery};
 use crate::service::BookingsService;
 use crate::setup::ServiceView;
 
-pub(crate) fn routes(service: Arc<BookingsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(public_services))
-        .routes(routes!(public_availability))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<BookingsService>) -> Routes {
+    autoxide_kernel::routes![public_services, public_availability].with_state(service)
 }
 
 /// Thời gian cache của giờ trống.
 const AVAILABILITY_MAX_AGE: u32 = 15;
 
 /// The deposit a booking of this service asks for, and what happens to it.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct PublicBookingTerms {
     /// Deposit paid when booking, through the shop's licensed payment partner; zero: none.
     deposit: Money,
@@ -50,7 +43,7 @@ pub(crate) struct PublicBookingTerms {
 }
 
 /// A service customers can book.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct PublicBookingService {
     id: Uuid,
     org_id: Uuid,
@@ -83,7 +76,7 @@ impl PublicBookingService {
 }
 
 /// Which services to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicServicesQuery {
     /// Only services of this unit (a shop or branch).
@@ -91,7 +84,7 @@ pub(crate) struct PublicServicesQuery {
 }
 
 /// A free time.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingOpening {
     /// The staff member (or court, room…) free at this time.
     resource_id: Uuid,
@@ -104,7 +97,7 @@ pub(crate) struct BookingOpening {
 }
 
 /// Free times of a service, with what the customer must know before booking.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingAvailability {
     service_id: Uuid,
     /// IANA time zone of the unit, e.g. `Asia/Ho_Chi_Minh`.
@@ -121,7 +114,7 @@ impl BookingAvailability {
         let zone = found.zone;
         Ok(BookingAvailability {
             service_id: found.service.row.id,
-            timezone: zone.iana_name().unwrap_or("UTC").to_owned(),
+            timezone: zone.name().to_owned(),
             terms: PublicBookingTerms {
                 deposit,
                 free_cancel_hours: found.policy.free_cancel_hours,
@@ -145,7 +138,7 @@ impl BookingAvailability {
 }
 
 /// Which free times to find.
-#[derive(Debug, Clone, Deserialize, IntoParams, ToSchema, Validate)]
+#[derive(Debug, Clone, Deserialize, Params, Schema, Validate)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AvailabilityParams {
     /// The service.
@@ -176,10 +169,10 @@ impl From<AvailabilityParams> for AvailabilityQuery {
 ///
 /// Active services, by name (A→Z unless `order=desc`); paged with `limit` / `cursor`. No sign-in
 /// needed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/services",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_booking_services",
     security((), ("bearer" = [])),
     params(PublicServicesQuery, NaturalOrderPageQuery),
@@ -208,10 +201,10 @@ async fn public_services(
 /// booked (with the service's preparation and cleaning time). The answer also gives the price,
 /// deposit and cancellation terms to show before booking. Cached for 15 seconds: a time shown can
 /// still be taken when you book (`bookings.slot_taken`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/availability",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_booking_availability",
     security((), ("bearer" = [])),
     params(AvailabilityParams),
@@ -225,13 +218,7 @@ async fn public_availability(
     State(service): State<Arc<BookingsService>>,
     tenant: TenantContext,
     Query(params): Query<AvailabilityParams>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<BookingAvailability>>, Error> {
     let found = service.availability(&tenant, params.into()).await?;
-    let mut response = Data { data: BookingAvailability::new(found)? }.into_response();
-    let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(&format!("public, max-age={AVAILABILITY_MAX_AGE}")) {
-        headers.insert(header::CACHE_CONTROL, value);
-    }
-    headers.insert(header::VARY, HeaderValue::from_static("Autoxide-Tenant"));
-    Ok(response)
+    Ok(PublicCache::new(Data { data: BookingAvailability::new(found)? }, AVAILABILITY_MAX_AGE))
 }

@@ -329,6 +329,12 @@ impl Module for KernelModule {
             Box::new(crate::event::deliveries::CreateEventDeliveries),
             // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3).
             Box::new(crate::tenancy::migration_runs::kind::AddUpgradeRecords),
+            // `traceparent` của bảng job / event của kernel: lần chạy nối vào trace của request (bước 71 G7).
+            crate::telemetry::trace_context_migration(
+                "k0002_trace_context",
+                NAME,
+                &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
+            ),
         ]
     }
 
@@ -475,6 +481,7 @@ impl Module for KernelModule {
             crate::tenancy::sandbox::SANDBOX_PROMOTED,
             crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
             crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
+            crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
         ]
     }
 

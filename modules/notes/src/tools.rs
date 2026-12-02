@@ -68,6 +68,7 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
         )
         .requires(NOTES_READ)
         .read_only(),
+        // Tool mẫu của elicitation: thiếu tiêu đề thì client có form hỏi người dùng thay vì báo lỗi.
         Tool::new(
             "create_note",
             "Create a note. Titles are unique among your notes.",
@@ -79,7 +80,8 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(NOTES_WRITE),
+        .requires(NOTES_WRITE)
+        .asks_for(&["title"], "What should the note be called?"),
         Tool::new(
             "update_note",
             "Change the title or text of a note in your scope.",
@@ -92,6 +94,7 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(NOTES_WRITE),
         Tool::new(
             "delete_note",
@@ -104,6 +107,7 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(NOTES_WRITE)
         .destructive(),
     ]

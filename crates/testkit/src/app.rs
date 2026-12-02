@@ -855,6 +855,48 @@ impl TestRequest<'_> {
         }
         Ok(TestResponse { status, headers, body: body.to_vec() })
     }
+
+    /// Sends through the router and returns the answer while its body is still coming: the status now, the body
+    /// piece by piece with [`TestStream::next_chunk`] — for an endpoint that never ends its body (Server-Sent
+    /// Events). Not checked against the OpenAPI contract: the body is never complete.
+    pub async fn open_stream(self) -> Result<TestStream, TestAppError> {
+        let request = self
+            .builder
+            .body(self.body.unwrap_or_else(Body::empty))
+            .map_err(|e| fail("request", e))?;
+        let Ok(response) = self.app.router.clone().oneshot(request).await;
+        let status = crate::http::StatusCode::from(response.status());
+        Ok(TestStream { status, body: response.into_body().into_data_stream() })
+    }
+}
+
+/// An answer whose body is read as it comes, from [`TestRequest::open_stream`].
+pub struct TestStream {
+    status: crate::http::StatusCode,
+    body: axum::body::BodyDataStream,
+}
+
+impl TestStream {
+    /// The status.
+    pub fn status_code(&self) -> crate::http::StatusCode {
+        self.status
+    }
+
+    /// The next piece of the body, waiting at most `wait`; `None` when the body has ended, failed, or nothing came
+    /// in time.
+    pub async fn next_chunk(&mut self, wait: std::time::Duration) -> Option<Vec<u8>> {
+        use futures_util::StreamExt as _;
+        match tokio::time::timeout(wait, self.body.next()).await {
+            Ok(Some(Ok(bytes))) => Some(bytes.to_vec()),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Debug for TestStream {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("TestStream").field("status", &self.status).finish_non_exhaustive()
+    }
 }
 
 /// An answer whose body has been fully read.

@@ -2,8 +2,7 @@
 //! (riêng tư, khoá `conversations/recordings/<call_id>`) → xoá ở nhà cung cấp; nghe (ghi event mỗi lần
 //! mở), xoá theo yêu cầu chủ thể, xoá khi quá hạn lưu và khi tài khoản bị xoá.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -37,7 +36,7 @@ impl Job for FetchRecording {
 
 pub(crate) struct Fetcher(pub Arc<ConversationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Fetcher {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else {
@@ -52,7 +51,7 @@ impl JobHandler for Fetcher {
 /// Job mỗi ngày: xoá bản ghi quá hạn của mọi khách trên database của job.
 pub(crate) struct Purger(pub Arc<ConversationsService>, pub DatabaseRegistry);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Purger {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let at = now();
@@ -129,9 +128,7 @@ impl ConversationsService {
             self.store(tenant)?.put(&key, content).await?;
             let ended = row.ended_at.unwrap_or_else(now);
             let expires = ended
-                + SignedDuration::from_hours(
-                    24 * (i64::from(self.config.recording_retention_days)),
-                );
+                + Duration::from_hours(24 * (i64::from(self.config.recording_retention_days)));
             let transaction = tenant.db().begin_write().await?;
             transaction
                 .update::<Call>()

@@ -32,10 +32,11 @@ use crate::permissions::{
 };
 use crate::service::ContentService;
 
-/// Mục kèm `version` (giá trị `ETag`) để gửi lại khi sửa.
-#[derive(Debug, Serialize)]
+// Mục kèm `version` (giá trị `ETag`) để gửi lại khi sửa.
+/// An entry with its `version`.
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
-    /// Gửi lại trong `version` của tool sửa / đổi trạng thái.
+    /// Send it back as `version` when changing the entry or its status.
     version: String,
     #[serde(flatten)]
     entry: EntryResponse,
@@ -608,6 +609,7 @@ fn entry_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(CONTENT_WRITE)
         .or_requires(CONTENT_WRITE_OWN),
         Tool::new(
@@ -626,6 +628,7 @@ fn entry_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(CONTENT_WRITE)
         .or_requires(CONTENT_WRITE_OWN),
         Tool::new(

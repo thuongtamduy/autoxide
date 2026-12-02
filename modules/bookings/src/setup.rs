@@ -2,8 +2,7 @@
 //! thiết bị, lịch làm việc lặp theo thứ (giờ địa phương của nút) và ngoại lệ (nghỉ, ca thêm, UTC).
 //! Cần `bookings.services.manage` ở nút của bản ghi.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::{BTreeMap, HashSet};
 
 use autoxide_kernel::access::Principal;
@@ -933,7 +932,7 @@ impl BookingsService {
         }
         if input.ends_at <= input.starts_at {
             problems.push(FieldError::new("ends_at", "range", "must be after `starts_at`"));
-        } else if input.ends_at - input.starts_at > SignedDuration::from_hours(24 * 366) {
+        } else if input.ends_at.since(input.starts_at) > Duration::from_hours(24 * 366) {
             problems.push(FieldError::new(
                 "ends_at",
                 "range",

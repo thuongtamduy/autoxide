@@ -1,15 +1,15 @@
 //! Hình dạng JSON trả ra. Nhân viên thấy bản nháp AI và số tin người mua chưa được đọc; người mua thấy
 //! số tin của cửa hàng mình chưa đọc.
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::read;
 use crate::service::{Message, Thread, media_of};
 
 /// A conversation between a customer and a unit (shop or marketplace store).
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = Conversation)]
 pub(crate) struct ThreadResponse {
     pub id: Uuid,
@@ -65,7 +65,7 @@ impl ThreadResponse {
 }
 
 /// A chat message. Messages cannot be edited; a recalled message keeps its place without text.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationMessage)]
 pub(crate) struct MessageResponse {
     pub id: Uuid,
@@ -110,7 +110,7 @@ impl From<Message> for MessageResponse {
 }
 
 /// How far one person has read.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationReadCursor)]
 pub(crate) struct ReadResponse {
     pub user_id: Uuid,
@@ -130,7 +130,7 @@ impl From<read::Model> for ReadResponse {
 }
 
 /// A conversation with how far each person has read it.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationDetail)]
 pub(crate) struct ThreadDetail {
     #[serde(flatten)]
@@ -139,7 +139,7 @@ pub(crate) struct ThreadDetail {
 }
 
 /// A conversation just started (or continued) with the message just sent.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = StartedConversation)]
 pub(crate) struct StartedResponse {
     pub thread: ThreadResponse,
@@ -147,7 +147,7 @@ pub(crate) struct StartedResponse {
 }
 
 /// A report of abuse.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationReport)]
 pub(crate) struct ReportResponse {
     pub id: Uuid,
@@ -180,7 +180,7 @@ impl From<crate::abuse::Report> for ReportResponse {
 }
 
 /// The support ticket a conversation became.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationEscalation)]
 pub(crate) struct EscalatedResponse {
     pub thread: ThreadResponse,
@@ -190,7 +190,7 @@ pub(crate) struct EscalatedResponse {
 }
 
 /// Whether the customer of a conversation is blocked.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationBlock)]
 pub(crate) struct BlockResponse {
     pub blocked: bool,

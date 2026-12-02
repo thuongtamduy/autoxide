@@ -29,5 +29,11 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0007_groups::Migration),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0008_list_indexes::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "organizations",
+            &[autoxide_kernel::migration::HelperTable::Events],
+        ),
     ]
 }

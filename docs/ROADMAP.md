@@ -168,6 +168,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
 - [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
+      - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
+            `catalog` đã chuyển
+      - [ ] Chuyển nốt `invoices` (kể cả `documents.rs`), `plans` (job đối soát hạn mức), `automations`, `ledger`
+            (kể cả `simulate.rs`) sang handle đọc mới `read_latest()` — bỏ `begin_write()` + rollback chỉ để đọc
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
@@ -187,11 +191,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G3 — Nâng cấp một nút
 
-- [ ] Tìm nguyên nhân gốc lỗi thỉnh thoảng của `commands::upgrade::tests::nhieu_khach_song_song_luot_upgrade` (CI ngày
-      02/12/2026, Postgres 16, máy bận): `--parallel 4`, placement `p1` báo `Connection pool timed out` sau 10 s chờ, lượt
-      kết thúc `Partial`. Xem pool của placement khi migrate song song (khoá migration giữ kết nối nào, pool mở bao nhiêu),
-      tái hiện bằng chạy lặp dưới tải; sửa code, không nới thời gian chờ của test
-- [ ] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
+- [x] Lỗi thỉnh thoảng của `commands::upgrade::tests::nhieu_khach_song_song_luot_upgrade` (`p1`: `Connection pool timed
+      out`, lượt `Partial`): không phải khoá hay pool tự chặn mà Postgres hết chỗ (`too many clients`, sqlx thử lại tới
+      hết 10 s). `upgrade` dựng tới ba chương trình (chính nó, sao lưu, `doctor`), pool placement của chúng không bao
+      giờ đóng (vòng `Later` giữ sổ database sống) và pool cỡ máy chủ phình khi máy bận; đỉnh 35 → 17 kết nối:
+      `DatabaseRegistry::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
+- [x] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;
       compose và Kubernetes dùng lệnh này làm một bước duy nhất
@@ -200,11 +205,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
   - [x] (c) sao lưu nằm BÊN TRONG `autoxide upgrade` (tự gọi backup trước migrate, từ chối khi không có `--no-backup`)
         — lệnh `autoxide upgrade`: bảng tương thích, `--confirm`, sao lưu, migrate chính rồi placement, `doctor`, báo cáo
         JSON, đường lui
-  - [ ] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`; `doctor` báo có bản mới (d); compose và Kubernetes dùng `upgrade` làm một bước (e)
+  - [x] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`
+        (#687); `doctor` báo có bản mới (d, #687); compose và Kubernetes dùng `upgrade` làm một bước (e, #689)
   - [x] Kiểu lỗi riêng cho "database mới hơn binary" (hiện chung với lỗi migration), để `upgrade` và `doctor` báo đúng
         cách sửa (chạy binary mới hơn hay `rollback`) — `migration::DatabaseNewer`, mã `kernel.database_newer`
-- [ ] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
-      bản mới chạy song song sau migration mở rộng, lùi về bản trước
+- [x] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
+      bản mới chạy song song sau migration mở rộng, lùi về bản trước — xong qua #689 (`cargo xtask upgrade-test --from
+      previous|oldest`, job `upgrade` của `ci.yml`)
 - [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
@@ -215,9 +222,21 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Chống chèn lệnh qua dữ liệu (prompt injection): kết quả tool và API đánh dấu phần nội dung do người dùng cuối nhập là
       chưa tin cậy; hướng dẫn cho người viết agent
-- [ ] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
+- [x] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
+  - [ ] Còn lại: 6 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); `notifications/progress` qua SSE (endpoint chỉ
+        trả JSON; tiến độ đọc ở `tasks/get`); huỷ dời khách, migrate placement, nhập sản phẩm (chưa có cách dừng giữa
+        chừng); gợi ý `idempotent` / `open_world` cho tool của `plans`, `orders`, `automations`, `bookings`,
+        `conversations`, `ledger` (vd `ledger.create_payout`, `orders.refund_order`, `conversations.reply` là
+        open world)
+  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
+        trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
+        thái; `ttlMs` của task là `null` dù lượt xuất có hạn lưu; chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng
+        kiểm 2 giây); có sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết
+        lượt thử lại để task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo
+        `module_not_enabled` / `tenant_read_only` trước `quota_exhausted` (REST ngược lại); lọc trường nhạy cảm của
+        elicitation chỉ tách theo `_` (tên camelCase lọt); trả form `input_required` không qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của
@@ -248,9 +267,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
-      `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`); còn: `traceparent` qua job / event
-      (bảng `<module>_jobs` / `<module>_events` cần cột mới — mỗi module thêm một bước migration như
-      `outbox_access_migration`), xuất metrics và log qua OTLP (thêm thư viện, ghi STACK.md)
+      `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
+      (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
+      `telemetry::trace_context_migration` ở mọi module trừ sáu module dưới); còn: thêm dòng
+      `trace_context_migration` vào `plans`, `orders`, `automations`, `bookings`, `conversations`, `ledger`
 - [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
@@ -284,9 +304,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
 - [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
-- [ ] Kernel: handle "đọc trên kết nối ghi" không mở transaction ghi. Hiện `automations`, `webhooks`, `catalog`,
-      `invoices` đọc bản mới nhất bằng `begin_write()` rồi rollback; trên SQLite đó là `BEGIN IMMEDIATE`, giữ quyền ghi
-      chỉ để đọc, nằm ngoài `write_with_retry` — dưới tải ghi cao dễ quá thời gian chờ (kiểm độc lập G2 nêu). Đo trước
+- [ ] Kernel: phá vòng tham chiếu (`Arc` qua các ô late-binding `Later` giữa service module) giữ `DatabaseRegistry`
+      sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo được); rồi đổi mọi lệnh CLI sang `runtime.close()`
+      và kiểm `TestApp` không rò kết nối
 - [ ] Bảo mật (kiểm độc lập G10 nêu, có từ trước): `GuardedIdentity::fetch` (`crates/kernel/src/data/tenancy/sandbox/partners.rs`)
       trả `Verified` cho mọi reference `sandbox:…` mà không kiểm khách là sandbox; `compliance` `kyc.rs` gọi `fetch` với
       reference lấy từ callback. Kiểm khách sandbox trong `fetch` (hay truyền tenant vào) — chạm bảo mật, kiểm độc lập
@@ -401,10 +421,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
 
-- [ ] G3 còn lại: `upgrade` chạy theo kiểu lượt `upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng nơi đặt dữ liệu /
-      `--backup=recent`, kiểm tương thích từng nơi đặt dữ liệu; `doctor` báo có bản mới; compose/Kubernetes dùng `upgrade`;
-      ma trận test nâng cấp trong CI (từ 0.14, nhiều khách, bản cũ và mới chạy song song); báo cáo semver nêu đúng item
-      và cách sửa; hướng dẫn chuyển cho người viết module
+- [ ] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
+      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689)
 - [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
       hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
       đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, đăng
@@ -412,8 +430,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
       một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
       thêm `.etag()`
-- [ ] Kernel: handle "đọc trên kết nối chính" không mở transaction ghi (đang `begin_write` + rollback chỉ để đọc ở
-      webhooks `Fanout`, media, files cleanup/uploads — trên SQLite giữ write lock thêm một lượt)
+- [ ] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc
+- [ ] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
+      đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`)
+- [ ] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
+      (4 lượt khứ hồi); gộp thành một `BEGIN READ ONLY` nếu SeaORM/sqlx cho. Lỗ có từ trước, chung với `read()`: SQL
+      viết tay không cần `:tenant` (`GlobalLatest`/`AllTenantsLatest`, `GlobalRead`) đổi được cấu hình phiên
+      (`SET default_transaction_read_only = off`) hay giữ advisory lock cấp phiên trên kết nối của pool — chặn các câu
+      `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
 - [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
 - [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
@@ -481,8 +505,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh
 - [ ] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
       nút mang loại đã xoá (có từ trước; kiểm độc lập #686)
-- [ ] Thêm vào mục G16 "đọc trên kết nối chính": `invoices/documents.rs` (~570) và `ledger/simulate.rs` (~190) dùng
-      `begin_write` + `rollback` chỉ để đọc (kiểm độc lập #690)
 - [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
       `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
 - [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)

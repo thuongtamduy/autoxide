@@ -7,15 +7,13 @@
 //! - `automations.prune` (mỗi ngày): xoá nhật ký lần chạy đã xong quá
 //!   `AUTOXIDE_AUTOMATIONS_RUN_RETENTION_DAYS` ngày, cùng khoá chống chạy trùng của chúng.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, TimeZone, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::time;
 use serde_json::json;
 
 use super::{FAILED, SKIPPED, SUCCEEDED, Start};
@@ -33,7 +31,7 @@ const TICK_BATCH: u64 = 200;
 
 pub(crate) struct TickJob(pub Arc<Automations>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for TickJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.tick(&job.all_tenants("automation rules due on a schedule")).await
@@ -42,7 +40,7 @@ impl JobHandler for TickJob {
 
 pub(crate) struct PruneJob(pub Arc<Automations>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PruneJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.prune(&job.all_tenants("old automation runs and figures")).await
@@ -89,7 +87,7 @@ impl Automations {
         else {
             return Ok(());
         };
-        let zone = time::zone(&rule.timezone).unwrap_or(jiff::tz::TimeZone::UTC);
+        let zone = TimeZone::get(&rule.timezone).unwrap_or(TimeZone::UTC);
         let next = trigger.next_run(now, &zone);
         // Chỉ một worker dời được mốc này.
         let transaction = tenant.db().begin_write().await?;
@@ -129,7 +127,7 @@ impl Automations {
 
     /// Xoá nhật ký lần chạy đã xong quá hạn lưu của `database`.
     pub(crate) async fn prune(&self, database: &AllTenants<'_>) -> Result<(), Error> {
-        let before = now() - SignedDuration::from_hours(24 * self.config.run_retention_days);
+        let before = now() - Duration::from_hours(24 * self.config.run_retention_days);
         // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
         // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
         // database) suốt lượt dọn.

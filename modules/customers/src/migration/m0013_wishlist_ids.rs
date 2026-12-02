@@ -159,8 +159,10 @@ mod tests {
             let config = Config::read(&mut reader);
             let database =
                 Database::connect(&reader.finish(config).unwrap().0.database).await.unwrap();
+            // Mọi migration đứng trước `m0013` (tìm theo tên: sau nó còn migration khác, vd `k0002_trace_context`).
             let mut before = crate::migration::all();
-            before.pop();
+            let at = before.iter().position(|step| step.name() == "m0013_wishlist_ids").unwrap();
+            before.truncate(at);
             Migrator::new(vec![ModuleMigrations::new("customers", before)])
                 .unwrap()
                 .up(&database)
@@ -236,7 +238,12 @@ mod tests {
             let migrator =
                 Migrator::new(vec![ModuleMigrations::new("customers", crate::migration::all())])
                     .unwrap();
-            migrator.down(&database, "customers", 1).await.unwrap();
+            // Lùi mọi migration từ `m0013` trở đi (gồm các bước thêm sau nó).
+            let steps = crate::migration::all().len() - at;
+            migrator
+                .down(&database, "customers", <u32 as TryFrom<usize>>::try_from(steps).unwrap())
+                .await
+                .unwrap();
             let select = Query::select().column("product_id").from(TABLE).to_owned();
             assert_eq!(database.read().query_all(&select).await.unwrap().len() as u64, count + 1);
         })

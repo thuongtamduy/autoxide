@@ -138,9 +138,9 @@ async fn nang_cap_gan_du_lieu_cu_cho_khach_mac_dinh() {
             .await
             .unwrap();
         let migrator: Migrator = app.modules().migrator().unwrap();
-        // Về schema trước bước 33 (bỏ `k0002_sync_changes`, `k0001_event_access`, `m0006_org` và
-        // `m0005_tenancy`), ghi một ghi chú kiểu cũ, rồi nâng lại.
-        migrator.down(app.database(), "notes", 4).await.unwrap();
+        // Về schema trước bước 33 (bỏ `k0003_trace_context`, `k0002_sync_changes`, `k0001_event_access`,
+        // `m0006_org` và `m0005_tenancy`), ghi một ghi chú kiểu cũ, rồi nâng lại.
+        migrator.down(app.database(), "notes", 5).await.unwrap();
         let database = app.database();
         let id = Uuid::now_v7();
         let at = Timestamp::now();

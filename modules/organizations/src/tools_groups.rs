@@ -121,6 +121,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(GROUPS_MANAGE),
         Tool::new(
             "remove_group_member",
@@ -133,6 +134,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(GROUPS_MANAGE)
         .requires_approval_for_agent(),
     ]

@@ -21,9 +21,11 @@ use crate::items::ItemInput;
 use crate::permissions::{MENUS_MANAGE, MENUS_READ};
 use crate::service::{MenuService, NewMenu};
 
-/// Menu kèm `version` (giá trị `ETag`) để gửi lại khi thay mục.
-#[derive(Debug, Serialize)]
+// Menu kèm `version` (giá trị `ETag`) để gửi lại khi thay mục.
+/// A menu with its `version`.
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
+    /// Send it back as `version` when replacing the items.
     version: String,
     #[serde(flatten)]
     menu: SiteMenu,
@@ -170,10 +172,11 @@ pub(crate) fn all(service: &Arc<MenuService>) -> Vec<Tool> {
                 let service = delete.clone();
                 async move {
                     service.delete(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(serde_json::json!({ "deleted": input.id }))
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
         )
+        .idempotent()
         .requires(MENUS_MANAGE)
         .destructive()
         .requires_approval_for_agent(),

@@ -82,14 +82,15 @@ async fn notify(app: &TestApp, store: &str, body: Vec<u8>) -> StatusCode {
 }
 
 async fn events(app: &TestApp, name: &str) -> usize {
-    use sea_orm::{ConnectionTrait, Statement};
-    let control = app.registry().control().read();
-    let sql = format!("SELECT id FROM plans_events WHERE name = '{name}'");
-    let rows = control
-        .query_all_raw(Statement::from_string(control.get_database_backend(), sql))
+    use autoxide_kernel::db::Queries as _;
+    let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.registry().control())
+        .read()
+        .sql("SELECT COUNT(*) FROM plans_events WHERE name = :name")
+        .bind("name", name.to_owned())
+        .all()
         .await
         .unwrap();
-    rows.len()
+    rows.first().map_or(0, |(count,)| usize::try_from(*count).unwrap())
 }
 
 #[tokio::test]

@@ -160,6 +160,7 @@ pub(crate) fn all(service: &Arc<SupportService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(TICKETS_REPLY),
         Tool::new(
             "add_internal_note",
@@ -198,6 +199,7 @@ pub(crate) fn all(service: &Arc<SupportService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(TICKETS_REPLY),
         Tool::new(
             "link_ticket",
@@ -222,6 +224,7 @@ pub(crate) fn all(service: &Arc<SupportService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(TICKETS_REPLY),
         Tool::new(
             "preview_auto_reply",

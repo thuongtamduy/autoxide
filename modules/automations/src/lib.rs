@@ -29,15 +29,14 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
+use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
+use autoxide_kernel::unstable::summary::SummaryMetrics;
+use autoxide_kernel::unstable::work::WorkSource;
 
 use crate::config::AutomationsConfig;
 use crate::service::Automations;
@@ -50,10 +49,6 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct AutomationsModule {
     config: AutomationsConfig,
-    /// Có sau `start`.
-    service: Option<Arc<Automations>>,
-    /// Nguồn số liệu báo cáo của mọi module (cộng cho kích hoạt `metric`).
-    sources: Vec<autoxide_kernel::unstable::report::FactSource>,
     /// Bản service cho test của crate gọi thẳng (lịch, kiểm số liệu ở một mốc chọn trước).
     shared: Arc<std::sync::OnceLock<Arc<Automations>>>,
 }
@@ -67,122 +62,27 @@ pub(crate) fn module_with_service() -> (impl Module, Arc<std::sync::OnceLock<Arc
 }
 
 impl Module for AutomationsModule {
-    fn name(&self) -> &'static str {
-        "automations"
-    }
-
-    // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
-            NavItem::new(work::SCREEN, "settings", "Automations", 60)
-                .permissions(&[permissions::AUTOMATIONS_READ, permissions::AUTOMATIONS_MANAGE])
-                .counter("automations.approvals"),
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "automations",
+            "Automation rules: when an event, a schedule, a manual call or an unusual figure happens \
+             and the conditions hold, run MCP tools with the permissions of the rule's author.",
         )
-    }
-
-    fn description(&self) -> &'static str {
-        "Automation rules: when an event, a schedule, a manual call or an unusual figure happens \
-         and the conditions hold, run MCP tools with the permissions of the rule's author."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
-        entity::records()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
-        self.config = config::read(reader)?;
-        Ok(())
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let sources: Vec<_> =
-            context.fact_sources().into_iter().map(|(_, source)| source).collect();
-        self.sources = sources.clone();
-        let service = Automations {
-            databases: context.tenancy(),
-            outbox: context.outbox()?,
-            jobs: context.jobs(),
-            directory: context.automation_directory(),
-            events: context.events().clone(),
-            templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
-            authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
-            orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            idempotency: context
-                .require::<dyn autoxide_kernel::idempotency::IdempotencyStore>()
-                .ok(),
-            notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
-            metrics: metrics::MetricSources::new(&sources, context.summary_metrics()),
-            permissions: context.permissions().clone(),
-            config: self.config,
-        };
-        for source in work::sources() {
-            context.work_source(source)?;
-        }
-        if let Some(notifier) = &service.notifier {
-            notices::declare(notifier.as_ref())?;
-        }
-        let service = Arc::new(service);
-        let _ = self.shared.set(service.clone());
-        self.service = Some(service);
-        Ok(())
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        // Mọi event của mọi module: luật nghe event nào là dữ liệu của khách, không biết trước.
-        let Some(service) = &self.service else { return Vec::new() };
-        let mut subscriptions = vec![Subscription::new(
-            Subscription::ALL,
-            Arc::new(runner::triggers::EventTrigger(service.clone())),
-        )];
-        for source in &self.sources {
-            let handler = metrics::record::FactHandler { source: source.clone() };
-            subscriptions.push(Subscription::new(source.event(), Arc::new(handler)));
-        }
-        subscriptions
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![
-                JobRegistration::new(
-                    runner::RUN_JOB,
-                    Arc::new(runner::RunHandler(service.clone())),
-                ),
-                JobRegistration::new(
-                    runner::schedule::TICK,
-                    Arc::new(runner::schedule::TickJob(service.clone())),
-                ),
-                JobRegistration::new(
-                    runner::schedule::PRUNE,
-                    Arc::new(runner::schedule::PruneJob(service)),
-                ),
-            ]
-        })
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        vec![
+        // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
+        .stability(Stability::Experimental)
+        .navigation(
+            Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
+                NavItem::new(work::SCREEN, "settings", "Automations", 60)
+                    .permissions(&[permissions::AUTOMATIONS_READ, permissions::AUTOMATIONS_MANAGE])
+                    .counter("automations.approvals"),
+            ),
+        )
+        .migrations(migration::all)
+        .records(entity::records())
+        .permissions(permissions::all())
+        .events(events::all())
+        // Nhịp kiểm lịch đọc từ cấu hình: kernel đọc manifest sau `configure`.
+        .schedules([
             Schedule::new(
                 runner::schedule::TICK,
                 runner::schedule::TICK,
@@ -193,18 +93,69 @@ impl Module for AutomationsModule {
                 runner::schedule::PRUNE,
                 Duration::from_secs(86_400),
             ),
-        ]
+        ])
+        .relocation(relocation::relocation())
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
+    fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
+        self.config = config::read(reader)?;
+        Ok(())
     }
 
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        // Nguồn số liệu báo cáo của mọi module (cho kích hoạt `metric`).
+        let sources: Vec<_> =
+            context.fact_sources().into_iter().map(|(_, source)| source).collect();
+        let summary: SummaryMetrics = context.kernel()?;
+        let service = Automations {
+            databases: context.kernel()?,
+            outbox: context.kernel()?,
+            jobs: context.kernel()?,
+            directory: context.kernel()?,
+            events: context.events().clone(),
+            templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
+            authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
+            idempotency: context
+                .require::<dyn autoxide_kernel::idempotency::IdempotencyStore>()
+                .ok(),
+            notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
+            metrics: metrics::MetricSources::new(&sources, summary),
+            permissions: context.permissions().clone(),
+            config: self.config,
+        };
+        for source in work::sources() {
+            context.contribute::<dyn WorkSource>(source)?;
+        }
+        if let Some(notifier) = &service.notifier {
+            notices::declare(notifier.as_ref())?;
+        }
+        let service = Arc::new(service);
+        let _ = self.shared.set(service.clone());
 
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        relocation::relocation()
+        // Mọi event của mọi module: luật nghe event nào là dữ liệu của khách, không biết trước.
+        context.subscribe(Subscription::new(
+            Subscription::ALL,
+            Arc::new(runner::triggers::EventTrigger(service.clone())),
+        ))?;
+        for source in &sources {
+            let handler = metrics::record::FactHandler { source: source.clone() };
+            context.subscribe(Subscription::new(source.event(), Arc::new(handler)))?;
+        }
+        context.job(JobRegistration::new(
+            runner::RUN_JOB,
+            Arc::new(runner::RunHandler(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            runner::schedule::TICK,
+            Arc::new(runner::schedule::TickJob(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            runner::schedule::PRUNE,
+            Arc::new(runner::schedule::PruneJob(service.clone())),
+        ))?;
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
     }
 }

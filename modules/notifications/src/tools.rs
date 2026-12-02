@@ -156,8 +156,9 @@ pub(crate) struct DraftInput {
 }
 
 /// What was marked read.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, Schema)]
 pub(crate) struct Marked {
+    /// Number of notifications marked read.
     updated: u64,
 }
 
@@ -235,6 +236,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(TEMPLATES_MANAGE),
         Tool::new(
             "list_kinds",
@@ -285,6 +287,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(SEND),
         Tool::new(
             "list_messages",
@@ -342,6 +345,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .for_any_signed_in(),
     ]
 }

@@ -19,7 +19,10 @@
 //!   no filter parameter for `tools/list`; one endpoint per module works with any client, and an agent
 //!   working with only one module need not load the descriptions of nearly two hundred tools.
 
+mod elicit;
+mod paging;
 mod protocol;
+mod tasks;
 mod transport;
 
 use std::sync::Arc;
@@ -174,8 +177,8 @@ async fn authenticate(
     }
 }
 
-/// A tool for `tools/list`: the description with the required permission and the deprecated warning;
-/// read-only / destructive hints.
+/// A tool for `tools/list`: the description with the required permission and the deprecated warning; the
+/// title, the result schema and the behaviour hints.
 fn describe(tool: &Tool) -> Value {
     let mut description = tool.description().to_owned();
     match (tool.permission(), tool.alternative()) {
@@ -201,11 +204,21 @@ fn describe(tool: &Tool) -> Value {
         Value::Object(object) => Value::Object(object.clone()),
         _ => Value::Object(Map::new()),
     };
+    let title = tool.title();
+    // Mọi gợi ý ghi rõ cả khi `false`: mặc định của đặc tả là `destructiveHint: true`, `openWorldHint: true`.
     json!({
         "name": tool.name(),
+        "title": title,
         "description": description,
         "inputSchema": schema,
-        "annotations": {"readOnlyHint": tool.is_read_only(), "destructiveHint": tool.is_destructive()},
+        "outputSchema": tool.output_schema(),
+        "annotations": {
+            "title": title,
+            "readOnlyHint": tool.is_read_only(),
+            "destructiveHint": tool.is_destructive(),
+            "idempotentHint": tool.is_idempotent(),
+            "openWorldHint": tool.is_open_world(),
+        },
     })
 }
 
@@ -342,7 +355,7 @@ impl McpServer {
                 "protocolVersion": protocol::negotiate_initialize(
                     params.get("protocolVersion").and_then(Value::as_str).unwrap_or_default()
                 ),
-                "capabilities": protocol::capabilities(),
+                "capabilities": protocol::capabilities(false),
                 "serverInfo": protocol::server_info(),
                 "instructions": INSTRUCTIONS,
             }))),
@@ -350,19 +363,25 @@ impl McpServer {
             "ping" if !caller.modern => Ok(Map::new()),
             "server/discover" => Ok(object(json!({
                 "supportedVersions": protocol::SUPPORTED_VERSIONS,
-                "capabilities": protocol::capabilities(),
+                "capabilities": protocol::capabilities(true),
                 "instructions": INSTRUCTIONS,
                 // Như nhau với mọi người gọi: cache chung được, nhưng không giữ (bản cài có thể đổi).
                 "ttlMs": 0,
                 "cacheScope": "public",
             }))),
-            "tools/list" => Ok(object(json!({"tools": self.list_tools(caller).await}))),
+            "tools/list" => listed("tools", "name", self.list_tools(caller).await, &params),
             "tools/call" => self.call(params, caller).await,
-            "resources/list" => Ok(object(json!({"resources": self.list_resources(caller).await}))),
+            "resources/list" => {
+                listed("resources", "uri", self.list_resources(caller).await, &params)
+            }
             "resources/read" => self.read_resource(&params, caller).await,
             "resources/templates/list" => Ok(object(json!({"resourceTemplates": []}))),
-            "prompts/list" => Ok(object(json!({"prompts": self.list_prompts(caller).await}))),
+            "prompts/list" => listed("prompts", "name", self.list_prompts(caller).await, &params),
             "prompts/get" => self.get_prompt(&params, caller).await,
+            // Extension tasks chỉ có ở bản mới (bản 2025-11-25 có tasks riêng, hình dạng khác).
+            "tasks/get" | "tasks/cancel" | "tasks/update" if caller.modern => {
+                self.task_method(method, &params, caller).await
+            }
             other => Err(RpcError::method_not_found(other)),
         }
     }
@@ -396,10 +415,7 @@ impl McpServer {
             })
         {
             self.note_scope_challenge(caller, &refusal);
-            return Ok(protocol::tool_result(
-                self.failure_body(name, &refusal, caller.language),
-                true,
-            ));
+            return Ok(protocol::tool_error(&self.failure_body(name, &refusal, caller.language)));
         }
         let tool = self
             .tools
@@ -411,14 +427,46 @@ impl McpServer {
                     "Unknown tool `{name}`. Call `tools/list` for the tools you may use."
                 ))
             })?;
-        if tool.is_secret() {
-            caller.secret.store(true, Ordering::Relaxed);
-        }
-        let arguments = match params.get("arguments") {
+        let mut arguments = match params.get("arguments") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::Object(arguments)) => Value::Object(arguments.clone()),
             Some(_) => return Err(RpcError::invalid_params("`arguments` must be an object")),
         };
+        match self.ask_for_missing(tool, &mut arguments, &params, caller).await? {
+            elicit::Next::Run => {}
+            elicit::Next::Ask(result) => return Ok(result),
+            elicit::Next::Refused(error) => {
+                self.note_scope_challenge(caller, &error);
+                return Ok(protocol::tool_error(&self.failure_body(
+                    tool.name(),
+                    &error,
+                    caller.language,
+                )));
+            }
+        }
+        let outcome = self.invoke(tool, arguments, caller).await;
+        let mut result = match outcome {
+            Ok(value) => match self.started_task(tool, &value, caller) {
+                Some(task) => task,
+                None => protocol::tool_result(envelope(value)),
+            },
+            Err(error) => {
+                self.note_scope_challenge(caller, &error);
+                protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
+            }
+        };
+        if let Some(deprecation) = tool.deprecation() {
+            warn_deprecated(&mut result, tool.name(), deprecation);
+        }
+        Ok(result)
+    }
+
+    /// Runs a tool the caller may use, as `tools/call` does: the tenant's rate limit, the plan and quota checks
+    /// of [`call_tool`], the request log. `tasks/get` and `tasks/cancel` go through here too.
+    async fn invoke(&self, tool: &Tool, arguments: Value, caller: &Caller) -> Result<Value, Error> {
+        if tool.is_secret() {
+            caller.secret.store(true, Ordering::Relaxed);
+        }
         metrics::counter!("mcp_tool_calls_total").increment(1);
         // Đếm cho hạn mức `kernel.api_requests` và giới hạn theo khách, như lớp REST: người gọi đã xác thực,
         // không tính nhân sự nền tảng hay quyền hỗ trợ.
@@ -448,17 +496,7 @@ impl McpServer {
                 caller.request_id.clone(),
             );
         }
-        let mut result = match outcome {
-            Ok(value) => protocol::tool_result(envelope(value), false),
-            Err(error) => {
-                self.note_scope_challenge(caller, &error);
-                protocol::tool_result(self.failure_body(tool.name(), &error, caller.language), true)
-            }
-        };
-        if let Some(deprecation) = tool.deprecation() {
-            warn_deprecated(&mut result, tool.name(), deprecation);
-        }
-        Ok(result)
+        outcome
     }
 
     async fn list_resources(&self, caller: &Caller) -> Vec<Value> {
@@ -584,6 +622,22 @@ impl McpServer {
     }
 }
 
+/// The result of a list method: one page of `items` under `field`, and `nextCursor` while more remain.
+fn listed(
+    field: &str,
+    key: &str,
+    items: Vec<Value>,
+    params: &Map<String, Value>,
+) -> Result<Map<String, Value>, RpcError> {
+    let (page, next) = paging::page(items, key, params, paging::PAGE_SIZE)?;
+    let mut result = Map::new();
+    result.insert(field.to_owned(), Value::Array(page));
+    if let Some(next) = next {
+        result.insert("nextCursor".to_owned(), Value::String(next));
+    }
+    Ok(result)
+}
+
 /// A JSON object built with `json!({…})` becomes a `Map` (any other value: empty - does not happen).
 fn object(value: Value) -> Map<String, Value> {
     match value {
@@ -606,8 +660,7 @@ pub(crate) async fn call_tool(
     arguments: Value,
     budget: Option<crate::tenancy::SignedInTenant>,
 ) -> Result<Value, Error> {
-    // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
-    tool.authorize(&principal)?;
+    precheck(entitlements, tool, &tenant, &principal).await?;
     let module = tool.name().split('.').next().unwrap_or_default();
     // Hết lượng request của kỳ: như REST, module nền vẫn chạy.
     if entitlements.is_enforced()
@@ -619,6 +672,27 @@ pub(crate) async fn call_tool(
             wait,
         ));
     }
+    if let Some(budget) = budget {
+        entitlements.count_request(budget);
+    }
+    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
+    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
+    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
+}
+
+/// The checks a call must pass before anything runs — and before the user is asked for missing input: the
+/// permission and its re-confirmation (step-up), a person's approval for an agent, the tenant's plan, the
+/// tenant's read-only state. Same refusals as REST.
+pub(crate) async fn precheck(
+    entitlements: &crate::entitlement::EntitlementsHandle,
+    tool: &Tool,
+    tenant: &TenantContext,
+    principal: &Principal,
+) -> Result<(), Error> {
+    // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
+    tool.authorize(principal)?;
+    tool.check_approval(principal)?;
+    let module = tool.name().split('.').next().unwrap_or_default();
     // Gói của khách không có module của tool: cùng lỗi như REST.
     let (enabled, plan_read_only) = tool_allowed(entitlements, tool, tenant.id()).await?;
     if !enabled {
@@ -630,12 +704,7 @@ pub(crate) async fn call_tool(
     if (tenant.read_only() || plan_read_only) && !tool.is_read_only() {
         return Err(crate::tenancy::errors::tenant_read_only());
     }
-    if let Some(budget) = budget {
-        entitlements.count_request(budget);
-    }
-    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
-    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
-    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
+    Ok(())
 }
 
 /// Whether the tool's module (`<module>.<name>`) may be used by tenant `tenant`, and whether the tenant is

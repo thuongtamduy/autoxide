@@ -6,39 +6,38 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::actions::{Action, Caller};
 use crate::booking::{Booked, Booking, Customer, NewBooking, Origin};
 use crate::listing::BookingFilter;
 use crate::service::BookingsService;
 
-pub(crate) fn routes(service: Arc<BookingsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_bookings, create_booking))
-        .routes(routes!(get_booking))
-        .routes(routes!(confirm_booking))
-        .routes(routes!(check_in_booking))
-        .routes(routes!(complete_booking))
-        .routes(routes!(no_show_booking))
-        .routes(routes!(cancel_booking))
-        .routes(routes!(reschedule_booking))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<BookingsService>) -> Routes {
+    autoxide_kernel::routes![
+        list_bookings,
+        create_booking,
+        get_booking,
+        confirm_booking,
+        check_in_booking,
+        complete_booking,
+        no_show_booking,
+        cancel_booking,
+        reschedule_booking,
+    ]
+    .with_state(service)
 }
 
 /// The customer of a booking.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingCustomer {
     /// The customer's account, for signed-in customers.
     pub user_id: Option<Uuid>,
@@ -49,7 +48,7 @@ pub(crate) struct BookingCustomer {
 }
 
 /// Who the booking is for.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BookingCustomerInput {
     /// 1 to 200 characters.
@@ -61,7 +60,7 @@ pub(crate) struct BookingCustomerInput {
 }
 
 /// A deposit and where it stands.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingDepositState {
     amount: Money,
     /// `none`, `pending` (waiting for the payment), `paid`, `refund_pending`, `refunded` or `retained`
@@ -74,7 +73,7 @@ pub(crate) struct BookingDepositState {
 }
 
 /// A booking.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingRecord {
     id: Uuid,
     /// The unit (shop, branch) of the staff member.
@@ -142,7 +141,7 @@ impl BookingRecord {
 }
 
 /// Where the customer pays the deposit.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingCheckout {
     payment_id: Uuid,
     /// Partner page where the customer pays.
@@ -154,7 +153,7 @@ pub(crate) struct BookingCheckout {
 }
 
 /// A booking just made, with the deposit checkout when one is due.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingCreated {
     booking: BookingRecord,
     /// Present when the booking is `held`: send the customer here to pay the deposit.
@@ -174,7 +173,7 @@ impl BookingCreated {
 }
 
 /// A booking made by the shop (phone call, walk-in): confirmed at once, no deposit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBookingRequest {
     service_id: Uuid,
@@ -198,7 +197,7 @@ fn one() -> i32 {
 }
 
 /// Which bookings to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BookingsQuery {
     /// Only this status.
@@ -223,7 +222,7 @@ impl From<BookingsQuery> for BookingFilter {
 }
 
 /// Why the booking is cancelled.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CancelBookingRequest {
     /// Up to 200 characters.
@@ -231,7 +230,7 @@ pub(crate) struct CancelBookingRequest {
 }
 
 /// The new time of a booking.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RescheduleBookingRequest {
     /// On a 5-minute mark.
@@ -266,10 +265,10 @@ impl CreateBookingRequest {
 ///
 /// Requires `bookings.manage` or `bookings.read` (every booking of your units), or `bookings.staff`
 /// (only the bookings of the resources linked to your account). Newest first by default.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bookings",
-    extensions(("x-permissions" = json!(["bookings.manage", "bookings.read", "bookings.staff"]))),
+    permission = ["bookings.manage", "bookings.read", "bookings.staff"],
     operation_id = "list_bookings",
     security(("bearer" = [])),
     params(BookingsQuery, PageQuery),
@@ -302,10 +301,10 @@ async fn list_bookings(
 /// Requires `bookings.manage` at the staff member's unit. For phone calls and walk-ins: the booking
 /// is confirmed at once and asks for no deposit. The time must be inside working hours
 /// (`bookings.outside_hours`) and free (`bookings.slot_taken`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings",
-    extensions(("x-permissions" = json!(["bookings.manage"]))),
+    permission = "bookings.manage",
     operation_id = "create_booking",
     security(("bearer" = [])),
     request_body = CreateBookingRequest,
@@ -335,10 +334,10 @@ async fn create_booking(
 ///
 /// Any signed-in user may ask; the answer is the booking only for the shop (`bookings.manage`,
 /// `bookings.read`), the staff member of the booking (`bookings.staff`) or the customer who made it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bookings/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -373,10 +372,10 @@ async fn act(
 ///
 /// Requires `bookings.manage`. For shops that approve bookings without a deposit
 /// (setting `bookings.require_approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings/{id}/confirm",
-    extensions(("x-permissions" = json!(["bookings.manage"]))),
+    permission = "bookings.manage",
     operation_id = "confirm_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -400,10 +399,10 @@ async fn confirm_booking(
 /// Check the customer in.
 ///
 /// Requires `bookings.manage`, or `bookings.staff` for your own appointments.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings/{id}/check-in",
-    extensions(("x-permissions" = json!(["bookings.manage", "bookings.staff"]))),
+    permission = ["bookings.manage", "bookings.staff"],
     operation_id = "check_in_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -427,10 +426,10 @@ async fn check_in_booking(
 /// Mark a booking done.
 ///
 /// Requires `bookings.manage`, or `bookings.staff` for your own appointments.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings/{id}/complete",
-    extensions(("x-permissions" = json!(["bookings.manage", "bookings.staff"]))),
+    permission = ["bookings.manage", "bookings.staff"],
     operation_id = "complete_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -456,10 +455,10 @@ async fn complete_booking(
 /// Requires `bookings.manage`, or `bookings.staff` for your own appointments. Only after the start
 /// time. The deposit is kept by the unit's policy (`bookings.no_show_retain_percent`); the rest is
 /// refunded through the payment partner.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings/{id}/no-show",
-    extensions(("x-permissions" = json!(["bookings.manage", "bookings.staff"]))),
+    permission = ["bookings.manage", "bookings.staff"],
     operation_id = "no_show_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -487,10 +486,11 @@ async fn no_show_booking(
 /// the unit keeps `bookings.late_cancel_retain_percent` of it. Refunds go through the payment partner.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings/{id}/cancel",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
+    approval = "agent",
+    signed_in,
     operation_id = "cancel_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -520,10 +520,10 @@ async fn cancel_booking(
 /// The shop (`bookings.manage`) at any time; the customer within the free cancellation window. The
 /// new time must be inside working hours and free; if it was just taken (`bookings.slot_taken`)
 /// the booking keeps its old time.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bookings/{id}/reschedule",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "reschedule_booking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),

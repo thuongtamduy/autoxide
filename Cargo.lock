@@ -396,45 +396,33 @@ dependencies = [
 name = "autoxide-automations"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
- "jiff",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
 name = "autoxide-bookings"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-ledger",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "getrandom 0.4.3",
- "jiff",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -480,7 +468,6 @@ dependencies = [
 name = "autoxide-compliance"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-address",
  "autoxide-auth",
  "autoxide-kernel",
@@ -519,7 +506,6 @@ dependencies = [
 name = "autoxide-conversations"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-media",
@@ -527,21 +513,14 @@ dependencies = [
  "autoxide-organizations",
  "autoxide-support",
  "autoxide-testkit",
- "axum",
  "bytes",
  "futures-util",
- "http-body-util",
- "jiff",
  "metrics",
  "serde",
  "serde_json",
  "tokio",
- "tower",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -652,6 +631,7 @@ dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
  "opentelemetry",
+ "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "serde_json",
@@ -981,7 +961,6 @@ dependencies = [
  "jiff",
  "metrics",
  "rust_decimal",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
@@ -2086,7 +2065,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3637,6 +3616,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "opentelemetry-appender-tracing"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f01f1c53c46ce80e5fd8cb7a646f13766fd8f315a8a5b75b9bad59a08d2c5c7"
+dependencies = [
+ "opentelemetry",
+ "tracing",
+ "tracing-core",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "opentelemetry-http"
 version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3691,6 +3682,7 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -4619,7 +4611,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6264,7 +6256,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

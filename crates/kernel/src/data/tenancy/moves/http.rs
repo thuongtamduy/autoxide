@@ -165,7 +165,7 @@ pub(crate) struct TenantMoveRef {
 }
 
 /// Result of the `move_tenant` tool: the plan (dry run) or the move that has started.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(untagged)]
 enum MoveOutcome {
     Plan(TenantMovePlan),
@@ -204,7 +204,19 @@ pub(crate) fn tools(moves: Arc<TenantMoves>) -> Vec<Tool> {
         )
         .requires(TENANTS_MOVE)
         .destructive()
-        .requires_approval_for_agent(),
+        .requires_approval_for_agent()
+        // Chạy thử trả kế hoạch (không có `id`): không có việc nền, trả kết quả như cũ.
+        .runs_in_background(
+            crate::mcp::Background::new("get_tenant_move", "state", |moving| {
+                Some(serde_json::json!({
+                    "tenant": moving.get("tenant_id")?,
+                    "move_id": moving.get("id")?,
+                }))
+            })
+            .working(&["copying", "copied", "switched"])
+            // Bước lỗi ghi `error` rồi job tự thử lại: task vẫn `working`, lỗi nằm trong câu báo.
+            .completed(&["done"]),
+        ),
         Tool::new(
             "get_tenant_move",
             "Get a move of a tenant to another placement (platform staff only): its `state` \

@@ -39,6 +39,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR `develop` → `main`, sửa khi CI đỏ, lưu trữ phiên
   con đã xong, xoá nhánh con đã gộp (proxy cloud chặn thì liệt kê để chủ dự án chạy
   `git push origin --delete <nhánh…>`).
+- Push `develop` không chạy CI: luôn giữ **một PR `develop` → `main` mở** (chưa bật auto-merge) để CI kiểm `develop` sau
+  mỗi push; gộp xong thì mở PR mới ngay.
 - Gộp `develop` → `main` **theo lô lớn** (chủ dự án): gom nhiều việc trên `develop`; PR mở sẵn cũng được (CI chạy
   theo mỗi push, không ai chờ) nhưng **chỉ bật auto-merge khi chốt lô** — khi chủ dự án bảo, hay khi các phiên con của
   đợt đã xong hết. Chốt lô: bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
@@ -47,6 +49,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge
   ```
 
+  PR đã xanh sẵn (trạng thái `clean`) thì GitHub từ chối bật auto-merge (422): gộp thẳng bằng
+  `gh api -X PUT repos/<owner>/<repo>/pulls/<số>/merge -f merge_method=merge`.
   `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh. Đỏ thì sửa trên `develop`, push lại; push mới có thể tắt
   auto-merge — đọc `auto_merge` của PR, `null` thì bật lại.
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.

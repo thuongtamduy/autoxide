@@ -228,7 +228,7 @@ pub fn schema_document<T: ToSchema>() -> Value {
 }
 
 /// `#/components/schemas/X` (where OpenAPI puts child types) becomes `#/$defs/X`.
-fn rewrite_refs(node: &mut Value) {
+pub(super) fn rewrite_refs(node: &mut Value) {
     match node {
         Value::Object(object) => {
             for (key, value) in object.iter_mut() {

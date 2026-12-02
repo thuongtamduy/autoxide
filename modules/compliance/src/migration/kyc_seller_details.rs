@@ -23,7 +23,7 @@ impl MigrationName for KycSellerDetails {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for KycSellerDetails {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // SQLite chỉ nhận một `ADD COLUMN` mỗi câu `ALTER TABLE`: thêm từng cột.

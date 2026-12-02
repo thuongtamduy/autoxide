@@ -231,6 +231,7 @@ pub(crate) fn all(service: &Arc<InventoryService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(ADJUST)
         .destructive(),
         Tool::new(
