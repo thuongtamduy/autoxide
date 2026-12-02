@@ -235712,7 +235712,7 @@
     },
     "/api/v1/orders/me/orders/{id}/cancel": {
       "post": {
-        "description": "Signed in: an order you placed. Allowed until the status the shop's policy says\n(`orders.buyer_cancel_until`, by default while the order is not being prepared yet); a paid\norder is refunded through the payment partner (if the partner is busy, the refund is sent again\nby the server; cancelling again sends it now — never refunded twice).\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Signed in: an order you placed. Allowed until the status the shop's policy says\n(`orders.buyer_cancel_until`, by default while the order is not being prepared yet); a paid\norder is refunded through the payment partner (if the partner is busy, the refund is sent again\nby the server — never refunded twice).\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "orders_cancel_my_order",
         "parameters": [
           {
@@ -244016,7 +244016,7 @@
                 }
               }
             },
-            "description": "More than what is left to refund (`orders.refund_exceeds_paid`): final. Any other code (for example `ledger.payment_state`) means the payment partner is still busy with the payment: not a refusal; the refund stays `pending` and the server sends it again by itself every few minutes; sending the same request with the same `reference` sends it again now (it is never refunded twice)."
+            "description": "More than what is left to refund (`orders.refund_exceeds_paid`): final. Any other code (for example `ledger.payment_state`) means the payment partner is still busy with the payment: not a refusal; the refund stays `pending` and the server sends it again by itself every few minutes; sending the same request with the same `reference` again returns its latest state (it is never refunded twice)."
           },
           "422": {
             "content": {
@@ -244036,7 +244036,7 @@
                 }
               }
             },
-            "description": "The payment partner limits calls (`Retry-After`): the refund stays `pending` and is sent again by the server later; or send the same request with the same `reference` again after that many seconds.",
+            "description": "The payment partner limits calls (`Retry-After`): the refund stays `pending` and the server sends it again by itself later; sending the same request with the same `reference` again returns its latest state.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -244211,7 +244211,7 @@
     },
     "/api/v1/orders/{id}/transitions": {
       "post": {
-        "description": "Requires `orders.manage` at the order's shop and the `If-Match` header with the order's\n`ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it\nthrough the payment partner (if the partner is busy, the refunds stay `pending` and are sent again\nby the server; cancelling again sends them now — never refunded twice). An AI agent cannot cancel an order that still holds money (refund it\nfirst with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `orders.manage` at the order's shop and the `If-Match` header with the order's\n`ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it\nthrough the payment partner (if the partner is busy, the refunds stay `pending` and are sent again\nby the server — never refunded twice). An AI agent cannot cancel an order that still holds money (refund it\nfirst with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "orders_transition_order",
         "parameters": [
           {
