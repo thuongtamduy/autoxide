@@ -8,7 +8,7 @@
 //! Postgres (each has its own catalog tables); both branches live in this file and are both
 //! run by the gate.
 
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr};
 
 use crate::TestDatabaseError;
 
@@ -94,7 +94,8 @@ async fn query_names(
     connection: &DatabaseConnection,
     sql: &'static str,
 ) -> Result<Vec<String>, DbErr> {
-    let statement = Statement::from_string(connection.get_database_backend(), sql);
+    let statement =
+        autoxide_kernel::database::statement(connection.get_database_backend(), sql, []);
     connection
         .query_all_raw(statement)
         .await?
@@ -107,7 +108,8 @@ async fn query_pairs(
     connection: &DatabaseConnection,
     sql: &'static str,
 ) -> Result<Vec<(String, String)>, DbErr> {
-    let statement = Statement::from_string(connection.get_database_backend(), sql);
+    let statement =
+        autoxide_kernel::database::statement(connection.get_database_backend(), sql, []);
     connection
         .query_all_raw(statement)
         .await?

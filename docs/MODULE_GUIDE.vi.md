@@ -362,7 +362,7 @@ cá nhân, tự xoá sau `AUTOXIDE_TENANCY_SANDBOX_DAYS` ngày. Nhân viên vào
 **Đối tác được giả lập sẵn.** Kernel bọc mọi hợp đồng đối tác mà module công bố hay góp
 (`PaymentGateway`, `PayoutGateway`, `BankFeed`, `SmsSender`, `ZnsSender`, `WebPushSender`,
 `MobilePushSender`, `EInvoiceProvider`, `IdentityVerifier`, `Mailer`). Lời gọi cho sandbox không bao giờ
-tới đối tác: nó nhận kết quả giả cố định (mã bắt đầu bằng `SANDBOX-`) và được ghi vào hộp thư giả của
+tới đối tác: nó nhận kết quả giả cố định (mã bắt đầu bằng `SANDBOX-`, phiên eKYC bằng `sandbox:`; lớp bọc quyết theo khách, không theo mã) và được ghi vào hộp thư giả của
 sandbox. Đừng rẽ nhánh theo `TenantContext::is_sandbox()` trong code nghiệp vụ; hợp đồng đối tác do
 chính module định nghĩa (như hãng vận chuyển của `shipping`) thì đổi sang bản giả cho sandbox ở đúng một
 chỗ.

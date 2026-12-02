@@ -22,7 +22,7 @@ use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -106,7 +106,11 @@ async fn enqueue(database: &Database, options: EnqueueOptions) {
 
 async fn execute(database: &Database, sql: &str) {
     let backend = database.write().get_database_backend();
-    database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 async fn reports(database: &Database, now: Timestamp) -> ModuleBacklog {

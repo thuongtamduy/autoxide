@@ -284,6 +284,11 @@ async fn bi_tu_choi_gui_lai_cung_so_roi_duoc_chap_nhan() {
             .await
             .unwrap();
         assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.header("content-type"), "application/xml");
+        assert_eq!(answer.header("cache-control"), "no-store");
+        let disposition = answer.header("content-disposition");
+        assert!(disposition.starts_with("attachment;"), "{disposition}");
+        assert!(disposition.contains(&format!("einvoice-{}.xml", found.id)), "{disposition}");
         assert!(answer.text().starts_with("<invoice"));
     })
     .await

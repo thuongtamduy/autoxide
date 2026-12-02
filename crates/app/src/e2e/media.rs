@@ -10,7 +10,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
@@ -185,7 +185,7 @@ async fn media_tren_o_dia_va_s3() {
             let sql = format!(
                 "SELECT action, actor_user_id FROM audit_entry WHERE subject = 'media.item:{id}' ORDER BY id"
             );
-            let rows = runtime.database.read().query_all_raw(Statement::from_string(backend_kind, sql)).await.unwrap();
+            let rows = runtime.database.read().query_all_raw(autoxide_kernel::database::statement(backend_kind, sql, [])).await.unwrap();
             let actions: Vec<String> = rows.iter().map(|row| row.try_get("", "action").unwrap()).collect();
             assert_eq!(actions, ["media.item_uploaded", "media.item_content_replaced"], "{backend}");
             let actor: Option<uuid::Uuid> = rows[0].try_get("", "actor_user_id").unwrap();

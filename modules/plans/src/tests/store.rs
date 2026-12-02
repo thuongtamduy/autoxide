@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::entitlement::TenantAccess;
 use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeStorePurchases, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::lifecycle::{call, tick};
@@ -78,7 +78,7 @@ async fn notify(app: &TestApp, store: &str, body: Vec<u8>) -> StatusCode {
         .send()
         .await
         .unwrap();
-    answer.status()
+    answer.status_code()
 }
 
 async fn events(app: &TestApp, name: &str) -> usize {
@@ -202,6 +202,17 @@ async fn thong_bao_gia_han_gui_lai_khong_cap_trung_het_han_thi_huy() {
         assert_eq!(answer.is_error, Some(true));
         let text = serde_json::to_string(&answer.structured_content).unwrap();
         assert!(text.contains("plans.store_billed"), "{text}");
+        // Email sai dạng: tool từ chối như REST (`#[validate(email)]`), trước mọi kiểm khác.
+        let invalid = client
+            .call_tool(autoxide_testkit::tool(
+                "plans.change_subscription",
+                json!({"plan_id": uuid::Uuid::now_v7(), "reference": "r-2", "billing_email": "khong-phai-email"}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(invalid.is_error, Some(true));
+        let problem = invalid.structured_content.unwrap();
+        assert_eq!(problem["code"], "validation_failed", "{problem}");
 
         // Hết hạn, không gia hạn: vòng đời huỷ khi hết kỳ (không thành gói miễn phí).
         let gone = StorePurchase::new(

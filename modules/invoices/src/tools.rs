@@ -6,14 +6,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::decimal::{DecimalString, Rounding};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::RenderFormat;
 use crate::api::{Buyer, Document, NewDocument, NewDocumentLine};
@@ -22,7 +21,7 @@ use crate::permissions::{EXPORT, ISSUE, READ, WRITE};
 use crate::service::InvoicesService;
 
 /// Which documents.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DocumentsInput {
     /// Only documents written by this unit.
@@ -40,7 +39,7 @@ pub(crate) struct DocumentsInput {
 }
 
 /// Which document.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DocumentId {
     document_id: Uuid,
@@ -49,7 +48,7 @@ pub(crate) struct DocumentId {
 // Trường phẳng (client MCP không đọc `$ref`): dòng khai inline, tiền là chữ thập phân theo đơn vị
 // chính trong `currency` của chứng từ.
 /// One line of a draft.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineInput {
     description: String,
@@ -63,7 +62,7 @@ pub(crate) struct LineInput {
 }
 
 /// A draft to write.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DraftInput {
     /// The unit; default the tenant's root.
@@ -231,7 +230,7 @@ pub(crate) fn all(service: &Arc<InvoicesService>) -> Vec<Tool> {
 }
 
 /// Which document to print.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PrintInput {
     document_id: Uuid,
@@ -240,13 +239,13 @@ pub(crate) struct PrintInput {
 }
 
 /// A printed document.
-#[derive(Debug, serde::Serialize, ToSchema)]
+#[derive(Debug, serde::Serialize, Schema)]
 pub(crate) struct PrintOutput {
     html: String,
 }
 
 /// An export to make.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportInput {
     /// Only this unit's book or documents; omit for the whole tenant.
@@ -262,14 +261,14 @@ pub(crate) struct ExportInput {
 }
 
 /// Which export.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportId {
     export_id: Uuid,
 }
 
 /// Where an export is.
-#[derive(Debug, serde::Serialize, ToSchema)]
+#[derive(Debug, serde::Serialize, Schema)]
 pub(crate) struct ExportStatus {
     id: Uuid,
     profile: String,

@@ -15,7 +15,7 @@ use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -77,8 +77,11 @@ async fn settle(app: &TestApp) {
 async fn count(tenant: &TenantContext, sql: &str) -> i64 {
     let connection = tenant.database().read();
     let backend = connection.get_database_backend();
-    let row =
-        connection.query_one_raw(Statement::from_string(backend, sql)).await.unwrap().unwrap();
+    let row = connection
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap()
+        .unwrap();
     row.try_get::<i64>("", "n").unwrap()
 }
 

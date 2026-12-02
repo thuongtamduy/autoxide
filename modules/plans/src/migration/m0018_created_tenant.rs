@@ -30,7 +30,7 @@ async fn rename(manager: &SchemaManager<'_>, from: &str, to: &str) -> Result<(),
     Ok(())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         rename(manager, "tenant_id", "created_tenant_id").await

@@ -17,7 +17,7 @@ const FILE_PERMISSIONS: [&str; 2] = ["files.upload", "files.manage"];
 
 /// Database mất sạch: mọi bảng bị xoá, database trống ở đúng địa chỉ cũ (như dựng lại máy chủ database).
 async fn lose(database: &autoxide_kernel::database::Database) {
-    use sea_orm::{ConnectionTrait as _, Statement};
+    use sea_orm::ConnectionTrait as _;
     let write = database.write();
     let backend = write.get_database_backend();
     let (list, drop, before) = match backend {
@@ -35,17 +35,18 @@ async fn lose(database: &autoxide_kernel::database::Database) {
         ),
     };
     if let Some(sql) = before {
-        write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
     }
-    let rows = write.query_all_raw(Statement::from_string(backend, list)).await.unwrap();
+    let rows =
+        write.query_all_raw(autoxide_kernel::database::statement(backend, list, [])).await.unwrap();
     for row in rows {
         let name: String = row.try_get("", "name").unwrap();
         let sql = drop.replace("{}", &name);
-        write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
     }
     if before.is_some() {
         let sql = "PRAGMA foreign_keys = ON";
-        write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
     }
 }
 

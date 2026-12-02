@@ -6,7 +6,7 @@ use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -68,7 +68,7 @@ async fn phieu_thanh_khieu_nai_cua_compliance_mot_lan() {
         let sql = format!(
             "SELECT kind, channel FROM compliance_cases WHERE target = 'support.ticket:{id}'"
         );
-        let rows = db.query_all_raw(Statement::from_string(db.get_database_backend(), sql)).await.unwrap();
+        let rows = db.query_all_raw(autoxide_kernel::database::statement(db.get_database_backend(), sql, [])).await.unwrap();
         assert_eq!(rows.len(), 1, "exactly one complaint case");
         let kind: String = rows[0].try_get("", "kind").unwrap();
         assert_eq!(kind, "consumer_complaint");

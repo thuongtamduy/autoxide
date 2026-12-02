@@ -14,7 +14,6 @@ use autoxide_kernel::doctor::Status;
 use autoxide_kernel::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
-use sea_orm::Statement;
 use sea_orm::sea_query::{Alias, Query};
 
 async fn app(test: &TestDatabase, settings: &[(&str, &str)]) -> (TestApp, Arc<MemoryStorage>) {
@@ -32,7 +31,7 @@ async fn rows(app: &TestApp) -> Vec<(String, String)> {
     let sql = "SELECT status, storage_prefix FROM kernel_backups ORDER BY started_at, id";
     app.database()
         .read()
-        .query_all_raw(Statement::from_string(backend, sql))
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
         .await
         .unwrap()
         .iter()
@@ -128,7 +127,11 @@ async fn backup_dang_running_ma_tien_trinh_chet_thi_danh_failed() {
         let backend = app.database().write().get_database_backend();
         let sql = "UPDATE kernel_backups SET status = 'running', active_key = 'main', \
                    heartbeat_at = started_at";
-        app.database().write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        app.database()
+            .write()
+            .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+            .await
+            .unwrap();
         // Nhịp cuối cách đây một giờ (quá 15 phút): lượt kia đã chết, lượt mới chạy được ngay.
         let old = Query::update()
             .table(Alias::new("kernel_backups"))

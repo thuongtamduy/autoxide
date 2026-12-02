@@ -39,14 +39,12 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::event::Subscription;
+use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::Relocation;
 
 use crate::config::PlansConfig;
 use crate::service::{Cache, PlansService};
@@ -58,79 +56,34 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct PlansModule {
     config: Option<PlansConfig>,
-    service: Option<Arc<PlansService>>,
 }
 
 impl Module for PlansModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default()
-            .group(NavGroup::new("settings", "Settings", "gear", 110))
-            .group(NavGroup::new("platform", "Platform", "server", 200).platform())
-            .item(NavItem::new("settings.plan", "settings", "Plan and subscription", 30))
-            .item(
-                NavItem::new("platform.plans", "platform", "Plans", 20).permissions(&[
-                    crate::permissions::PLANS_READ,
-                    crate::permissions::PLANS_MANAGE,
-                ]),
-            )
-            .item(
-                NavItem::new("platform.subscriptions", "platform", "Subscriptions", 30)
-                    .permissions(&[
-                        crate::permissions::SUBSCRIPTIONS_READ,
-                        crate::permissions::BILLING_READ,
-                    ]),
-            )
-    }
-
-    fn name(&self) -> &'static str {
-        "plans"
-    }
-
-    // Tách / gộp khách (bước 38).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            // Thuê bao, hạn mức, hoá đơn thuê bao là của từng khách: không đi đâu cả. Khách mới khi
-            // tách bắt đầu không thuê bao; khách bị gộp giữ lịch sử của mình.
-            .ephemeral(&[
-                "plans_subscription",
-                "plans_subscription_addon",
-                "plans_override",
-                "plans_usage",
-                "plans_reservation",
-                "plans_usage_record",
-                "plans_billing_period",
-                "plans_billing_profile",
-                "plans_provisioning",
-                "plans_signup",
-                "plans_throttle",
-                "plans_antispam_nonces",
-                // Giao dịch cửa hàng ứng dụng gắn với khách (bước 69 P4).
-                "plans_store_purchase",
-            ])
-    }
-
-    fn description(&self) -> &'static str {
-        "Plans that sell modules, features and limits per tenant, with add-ons, overrides, \
-         subscriptions and usage."
-    }
-
-    // Gói không tự tắt được chính module quản lý gói.
-    fn always_enabled(&self) -> bool {
-        true
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
-        entity::records()
-    }
-
-    fn control_plane_tables(&self) -> Vec<&'static str> {
-        vec![
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "plans",
+            "Plans that sell modules, features and limits per tenant, with add-ons, overrides, \
+             subscriptions and usage.",
+        )
+        // Gói không tự tắt được chính module quản lý gói.
+        .always_enabled()
+        .navigation(
+            Navigation::default()
+                .group(NavGroup::new("settings", "Settings", "gear", 110))
+                .group(NavGroup::new("platform", "Platform", "server", 200).platform())
+                .item(NavItem::new("settings.plan", "settings", "Plan and subscription", 30))
+                .item(
+                    NavItem::new("platform.plans", "platform", "Plans", 20)
+                        .permissions(&[permissions::PLANS_READ, permissions::PLANS_MANAGE]),
+                )
+                .item(
+                    NavItem::new("platform.subscriptions", "platform", "Subscriptions", 30)
+                        .permissions(&[permissions::SUBSCRIPTIONS_READ, permissions::BILLING_READ]),
+                ),
+        )
+        .migrations(migration::all)
+        .records(entity::records())
+        .control_plane_tables([
             "plans_plan",
             "plans_plan_module",
             "plans_plan_feature",
@@ -150,24 +103,38 @@ impl Module for PlansModule {
             "plans_store_product",
             "plans_store_purchase",
             "plans_store_notification",
-        ]
+        ])
+        .permissions(permissions::all())
+        .events(events::all())
+        .schedules(jobs::schedules())
+        // Tách / gộp khách (bước 38).
+        .relocation(
+            Relocation::new()
+                // Thuê bao, hạn mức, hoá đơn thuê bao là của từng khách: không đi đâu cả. Khách mới khi
+                // tách bắt đầu không thuê bao; khách bị gộp giữ lịch sử của mình.
+                .ephemeral(&[
+                    "plans_subscription",
+                    "plans_subscription_addon",
+                    "plans_override",
+                    "plans_usage",
+                    "plans_reservation",
+                    "plans_usage_record",
+                    "plans_billing_period",
+                    "plans_billing_profile",
+                    "plans_provisioning",
+                    "plans_signup",
+                    "plans_throttle",
+                    "plans_antispam_nonces",
+                    // Giao dịch cửa hàng ứng dụng gắn với khách (bước 69 P4).
+                    "plans_store_purchase",
+                ]),
+        )
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         self.config = Some(PlansConfig::read(reader)?);
         Ok(())
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -176,10 +143,10 @@ impl Module for PlansModule {
             .clone()
             .ok_or_else(|| Error::internal("module `plans` started before `configure`"))?;
         let service = Arc::new(PlansService {
-            databases: context.tenancy(),
-            control: context.kernel::<autoxide_kernel::db::ControlPlane>()?,
-            outbox: context.outbox()?,
-            entitlements: context.entitlements(),
+            databases: context.kernel()?,
+            control: context.kernel()?,
+            outbox: context.kernel()?,
+            entitlements: context.kernel()?,
             cache: Cache::new(config.cache),
             hold: config.hold,
             tenants: context.require::<autoxide_kernel::tenancy::TenantAdmin>().ok(),
@@ -188,7 +155,7 @@ impl Module for PlansModule {
             reminder_days: config.reminder_days.clone(),
             exports: context.require::<autoxide_kernel::tenancy::TenantExports>().ok(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),
-            jobs: context.jobs(),
+            jobs: context.kernel()?,
             invitations: context.require::<dyn autoxide_auth::api::Invitations>().ok(),
             invoices: context.require::<dyn autoxide_invoices::api::Invoices>().ok(),
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
@@ -214,63 +181,42 @@ impl Module for PlansModule {
                  and `ledger` modules are off; add `tax,ledger,invoices` to AUTOXIDE_MODULES to turn them on"
             );
         }
-        self.service = Some(service.clone());
         context.provide::<dyn api::Provisioning>(Arc::new(provisioning::Provisioner(
             service.clone(),
         )))?;
         context.provide::<dyn autoxide_kernel::entitlement::Entitlements>(Arc::new(
-            provider::Provider(service),
-        ))
-    }
-
-    fn jobs(&self) -> Vec<autoxide_kernel::job::JobRegistration> {
-        self.service.as_ref().map_or_else(Vec::new, jobs::registrations)
-    }
-
-    fn schedules(&self) -> Vec<autoxide_kernel::job::Schedule> {
-        jobs::schedules()
-    }
-
-    // Tiền thuê bao về (module `ledger`): đánh dấu kỳ đã trả. Thuê bao đổi trạng thái: báo quản trị
-    // viên khách (module `notifications`). Định danh của khách tự đăng ký xong (module `compliance`).
-    fn subscriptions(&self) -> Vec<autoxide_kernel::event::Subscription> {
-        // Chỉ khi có module tương ứng (event chưa ai khai thì kernel từ chối đăng ký nghe).
-        let Some(service) = self.service.clone() else {
-            return Vec::new();
-        };
-        let mut subscriptions = Vec::new();
+            provider::Provider(service.clone()),
+        ))?;
+        // Chỉ nghe event của module có mặt (event chưa ai khai thì kernel từ chối đăng ký nghe).
+        // Tiền thuê bao về (module `ledger`): đánh dấu kỳ đã trả.
         if service.ledger.is_some() {
-            subscriptions.push(autoxide_kernel::event::Subscription::new(
+            context.subscribe(Subscription::new(
                 "ledger.payment_succeeded",
                 Arc::new(billing::PaymentListener(service.clone())),
-            ));
+            ))?;
         }
         // Thuê bao quá hạn / tạm khoá: báo quản trị viên khách (module `notifications`).
         if service.notifier.is_some() {
-            subscriptions.push(autoxide_kernel::event::Subscription::new(
+            context.subscribe(Subscription::new(
                 "plans.subscription_status_changed",
                 Arc::new(notices::StatusNotices(service.clone())),
-            ));
+            ))?;
         }
         // Định danh của khách tự đăng ký xong (module `compliance`): cấp phát hay từ chối.
         if service.kyc.is_some() {
             for event in
                 [autoxide_compliance::api::KYC_VERIFIED, autoxide_compliance::api::KYC_REJECTED]
             {
-                subscriptions.push(autoxide_kernel::event::Subscription::new(
+                context.subscribe(Subscription::new(
                     event,
                     Arc::new(signup::KycListener(service.clone())),
-                ));
+                ))?;
             }
         }
-        subscriptions
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
+        for job in jobs::registrations(&service) {
+            context.job(job)?;
+        }
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
     }
 }
