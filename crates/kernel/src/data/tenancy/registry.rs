@@ -596,17 +596,21 @@ impl DatabaseRegistry {
     /// [`placement_database`](Self::placement_database) opens a new pool. Not for a server that is serving
     /// requests: a request holding a clone of a closed pool gets an error.
     pub async fn close_placements(&self) {
-        // Giữ khoá `opening` trong lúc dọn sổ: một lời gọi `placement_database` đang mở pool cùng lúc không chèn được
-        // pool mới vào sổ vừa dọn (pool đó sẽ không bao giờ được đóng).
-        let _opening = self.0.opening.lock().await;
-        // Lấy pool ra khỏi sổ (và xoá bộ nhớ đệm khách đang giữ bản clone của chúng) TRƯỚC khi chờ đóng: không giữ
-        // `Mutex` thường qua `.await`.
+        // Dọn sổ dưới khoá `opening`: lời gọi `placement_database` đang mở pool phải xong trước, nên không chèn được
+        // pool vào sổ vừa dọn (pool đó sẽ không bao giờ được đóng). Thả khoá TRƯỚC khi chờ đóng: đóng pool chờ mọi kết
+        // nối đang mượn trả về, mà bên đang mượn có thể đang chờ khoá này để mở placement khác. Lấy pool ra khỏi sổ (và
+        // xoá bộ nhớ đệm khách giữ bản clone của chúng) trong một khối riêng: không giữ `Mutex` thường qua `.await`.
         let open: Vec<(PlacementId, Database)> = {
-            let mut pools = lock(&self.0.pools);
-            pools.open.drain().map(|(id, (_, database))| (id, database)).collect()
+            let _opening = self.0.opening.lock().await;
+            let open = lock(&self.0.pools)
+                .open
+                .drain()
+                .map(|(id, (_, database))| (id, database))
+                .collect();
+            lock(&self.0.tenants).clear();
+            lock(&self.0.slugs).clear();
+            open
         };
-        lock(&self.0.tenants).clear();
-        lock(&self.0.slugs).clear();
         // `close` của sqlx đóng pool cho MỌI bản clone (service nào còn giữ bản clone thì lần dùng sau báo "pool đã
         // đóng"), nên kết nối được trả cho server Postgres ngay, không đợi tiến trình kết thúc.
         for (id, database) in open {
