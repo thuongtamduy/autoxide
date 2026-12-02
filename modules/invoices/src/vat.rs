@@ -8,13 +8,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Cond, Queries as _, count_distinct, sum};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use axum::extract::{Query, State};
-use sea_orm::sea_query::{Expr, ExprTrait as _, Func};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -101,70 +100,58 @@ impl InvoicesService {
                 "the period must be at most 366 days long",
             )]));
         }
-        let condition = principal.scope_condition(&READ, document::Column::OrgId, None)?;
+        // Mỗi điều kiện một `filter` (nối bằng AND): phạm vi quyền không bao giờ bị nới bởi bộ lọc khác.
+        let scope =
+            principal.scope(&READ, document::Model::ORG_ID, None::<Col<document::Model, Uuid>>)?;
         // `None`: mọi chứng từ được cộng; `Some(true)`: chỉ điều chỉnh giảm; `Some(false)`: còn lại.
         let documents = |decrease: Option<bool>| {
-            let mut select = document::Entity::find()
-                .scoped(tenant)
-                .filter(condition.clone())
-                .filter(document::Column::IssueDate.gte(from))
-                .filter(document::Column::IssueDate.lte(to))
-                .filter(document::Column::Number.is_not_null())
-                .filter(document::Column::Status.is_in(COUNTED));
-            select = match decrease {
-                Some(true) => select.filter(document::Column::Direction.eq("decrease")),
-                Some(false) => select.filter(document::Column::Direction.ne("decrease")),
-                None => select,
+            let mut condition = Cond::all()
+                .with(scope.clone())
+                .with(document::Model::ISSUE_DATE.gte(Some(from)))
+                .with(document::Model::ISSUE_DATE.lte(Some(to)))
+                .with(document::Model::NUMBER.is_not_null())
+                .with(document::Model::STATUS.is_in(COUNTED.map(str::to_owned)));
+            condition = match decrease {
+                Some(true) => condition.with(document::Model::DIRECTION.eq("decrease".to_owned())),
+                Some(false) => condition.with(document::Model::DIRECTION.ne("decrease".to_owned())),
+                None => condition,
             };
             if let Some(org) = org {
-                select = select.filter(document::Column::OrgId.eq(org));
+                condition = condition.with(document::Model::ORG_ID.eq(org));
             }
-            select
+            condition
         };
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         // Loại chứng từ và tiền tệ có trong kỳ (ít), rồi một câu cộng gộp theo thuế suất cho mỗi cặp
         // và mỗi chiều (tăng / giảm) — câu con lọc chứng từ, không join.
-        let pairs: Vec<(String, String)> = documents(None)
-            .select_only()
-            .column(document::Column::Kind)
-            .column(document::Column::Currency)
-            .distinct()
-            .into_tuple()
-            .all(read)
+        let pairs: Vec<(String, String)> = read
+            .find::<document::Model>()
+            .filter(documents(None))
+            .select((document::Model::KIND, document::Model::CURRENCY))
+            .group_by(document::Model::KIND)
+            .group_by(document::Model::CURRENCY)
+            .all()
             .await?;
         let mut rows: BTreeMap<RowKey, Totals> = BTreeMap::new();
         for (kind, currency) in pairs {
             for decrease in [false, true] {
-                let ids = documents(Some(decrease))
-                    .filter(document::Column::Kind.eq(kind.as_str()))
-                    .filter(document::Column::Currency.eq(currency.as_str()))
-                    .select_only()
-                    .column(document::Column::Id)
-                    .into_query();
-                let sums: Vec<(Option<String>, i64, i64, i64)> = line::Entity::find()
-                    .scoped(tenant)
-                    .select_only()
-                    .column(line::Column::RatePercent)
-                    // Postgres trả `numeric` cho `SUM(bigint)`: ép về BIGINT cho cả hai database.
-                    .column_as(
-                        Expr::from(Func::cast_as(
-                            Func::sum(Expr::col(line::Column::NetMinor)),
-                            "BIGINT",
-                        )),
-                        "net",
-                    )
-                    .column_as(
-                        Expr::from(Func::cast_as(
-                            Func::sum(Expr::col(line::Column::TaxMinor)),
-                            "BIGINT",
-                        )),
-                        "tax",
-                    )
-                    .column_as(Expr::col(line::Column::DocumentId).count_distinct(), "documents")
-                    .filter(line::Column::DocumentId.in_subquery(ids))
-                    .group_by(line::Column::RatePercent)
-                    .into_tuple()
-                    .all(read)
+                let ids = read.sub(document::Model::ID).filter(
+                    documents(Some(decrease))
+                        .with(document::Model::KIND.eq(kind.clone()))
+                        .with(document::Model::CURRENCY.eq(currency.clone())),
+                );
+                // `sum` / `count_distinct` của kernel ép về BIGINT trên cả hai database.
+                let sums: Vec<(Option<String>, i64, i64, i64)> = read
+                    .find::<line::Model>()
+                    .filter(line::Model::DOCUMENT_ID.in_sub(ids))
+                    .select((
+                        line::Model::RATE_PERCENT,
+                        sum(line::Model::NET_MINOR),
+                        sum(line::Model::TAX_MINOR),
+                        count_distinct(line::Model::DOCUMENT_ID),
+                    ))
+                    .group_by(line::Model::RATE_PERCENT)
+                    .all()
                     .await?;
                 let sign = if decrease { -1 } else { 1 };
                 for (rate, net, tax, count) in sums {

@@ -284,6 +284,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
 - [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
+- [ ] Kernel: handle "đọc trên kết nối ghi" không mở transaction ghi. Hiện `automations`, `webhooks`, `catalog`,
+      `invoices` đọc bản mới nhất bằng `begin_write()` rồi rollback; trên SQLite đó là `BEGIN IMMEDIATE`, giữ quyền ghi
+      chỉ để đọc, nằm ngoài `write_with_retry` — dưới tải ghi cao dễ quá thời gian chờ (kiểm độc lập G2 nêu). Đo trước
 - [ ] Bảo mật (kiểm độc lập G10 nêu, có từ trước): `GuardedIdentity::fetch` (`crates/kernel/src/data/tenancy/sandbox/partners.rs`)
       trả `Verified` cho mọi reference `sandbox:…` mà không kiểm khách là sandbox; `compliance` `kyc.rs` gọi `fetch` với
       reference lấy từ callback. Kiểm khách sandbox trong `fetch` (hay truyền tenant vào) — chạm bảo mật, kiểm độc lập

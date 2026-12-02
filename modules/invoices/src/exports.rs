@@ -19,16 +19,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Order, Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_kernel::storage::{Storage as _, StoredFile, TenantStorage};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_ledger::api::{JournalLine, JournalQuery, Side};
 use bytes::Bytes;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -412,26 +412,26 @@ impl InvoicesService {
         // Không có nơi lưu thì báo ngay, không xếp job sẽ hỏng.
         self.store(tenant)?;
         let org = input.org.unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()));
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let at = now();
-        let row = export::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(if input.org.is_some() { org.as_uuid() } else { Uuid::nil() }),
-            profile: Set(input.profile),
-            format: Set(input.format),
-            period_from: Set(input.from),
-            period_to: Set(input.to),
-            status: Set("pending".to_owned()),
-            file_key: Set(None),
-            size: Set(None),
-            row_count: Set(None),
-            error: Set(None),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let saved = export::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: if input.org.is_some() { org.as_uuid() } else { Uuid::nil() },
+            profile: input.profile,
+            format: input.format,
+            period_from: input.from,
+            period_to: input.to,
+            status: "pending".to_owned(),
+            file_key: None,
+            size: None,
+            row_count: None,
+            error: None,
+            created_by: Some(principal.user_id()),
+            created_at: at,
+            updated_at: at,
         };
-        let saved = export::Entity::insert(row).exec_with_returning(&transaction).await?;
+        transaction.insert(saved.clone()).exec().await?;
         self.jobs
             .enqueue(
                 &transaction,
@@ -451,9 +451,12 @@ impl InvoicesService {
         id: Uuid,
     ) -> Result<export::Model, Error> {
         principal.require(&EXPORT)?;
-        export::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(export_not_found)
     }
@@ -475,18 +478,17 @@ impl InvoicesService {
         }
         // Còn kiểm nơi lưu như lúc yêu cầu: không có thì lập lại cũng hỏng.
         self.store(tenant)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Chỉ đổi khi còn `failed`: hai lần gọi cùng lúc chỉ một lần xếp job.
-        let changed = export::Entity::update_many()
-            .col_expr(export::Column::Status, "pending".into())
-            .col_expr(export::Column::Error, None::<String>.into())
-            .col_expr(export::Column::UpdatedAt, now().into())
-            .filter(export::Column::Id.eq(id))
-            .filter(export::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(export::Column::Status.eq("failed"))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let changed = transaction
+            .update::<export::Model>()
+            .set(export::Model::STATUS, "pending".to_owned())
+            .set(export::Model::ERROR, None)
+            .set(export::Model::UPDATED_AT, now())
+            .filter(export::Model::ID.eq(id))
+            .filter(export::Model::STATUS.eq("failed".to_owned()))
+            .exec()
+            .await?;
         if changed == 1 {
             self.jobs
                 .enqueue(
@@ -497,9 +499,10 @@ impl InvoicesService {
                 )
                 .await?;
         }
-        let saved = export::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let saved = transaction
+            .find::<export::Model>()
+            .filter(export::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(export_not_found)?;
         transaction.commit().await?;
@@ -513,8 +516,7 @@ impl InvoicesService {
         page: &PageRequest,
     ) -> Result<Page<export::Model>, Error> {
         principal.require(&EXPORT)?;
-        let select = export::Entity::find().scoped(tenant);
-        fetch_page(select, export::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant.db().read().find::<export::Model>().page(export::Model::ID, page).await
     }
 
     /// File của bản xuất `id` (đã `ready`).
@@ -579,17 +581,18 @@ impl InvoicesService {
             .filter_map(|line| line.source_id.as_deref()?.parse().ok())
             .collect();
         let mut refs = HashMap::new();
+        let read = tenant.db().read();
         for chunk in ids.chunks(500) {
-            let rows = document::Entity::find()
-                .scoped(tenant)
-                .filter(document::Column::Id.is_in(chunk.to_vec()))
-                .all(tenant.database().read())
+            let rows = read
+                .find::<document::Model>()
+                .filter(document::Model::ID.is_in(chunk.to_vec()))
+                .all()
                 .await?;
             let series_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.series_id).collect();
-            let symbols: HashMap<Uuid, String> = series::Entity::find()
-                .scoped(tenant)
-                .filter(series::Column::Id.is_in(series_ids))
-                .all(tenant.database().read())
+            let symbols: HashMap<Uuid, String> = read
+                .find::<series::Model>()
+                .filter(series::Model::ID.is_in(series_ids))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| (row.id, row.symbol))
@@ -617,36 +620,36 @@ impl InvoicesService {
         from: Date,
         to: Date,
     ) -> Result<Vec<Vec<Cell>>, Error> {
-        let read = tenant.database().read();
-        let mut select = document::Entity::find()
-            .scoped(tenant)
-            .filter(document::Column::IssueDate.gte(from))
-            .filter(document::Column::IssueDate.lte(to))
-            .filter(document::Column::Number.is_not_null())
-            .order_by_asc(document::Column::IssueDate)
-            .order_by_asc(document::Column::Id);
+        let read = tenant.db().read();
+        let mut select = read
+            .find::<document::Model>()
+            .filter(document::Model::ISSUE_DATE.gte(Some(from)))
+            .filter(document::Model::ISSUE_DATE.lte(Some(to)))
+            .filter(document::Model::NUMBER.is_not_null())
+            .order_asc(document::Model::ISSUE_DATE)
+            .order_asc(document::Model::ID);
         if let Some(org) = org {
-            select = select.filter(document::Column::OrgId.eq(org.as_uuid()));
+            select = select.filter(document::Model::ORG_ID.eq(org.as_uuid()));
         }
-        let documents = select.all(read).await?;
+        let documents = select.all().await?;
         let mut rows = Vec::new();
         for chunk in documents.chunks(200) {
             let ids: Vec<Uuid> = chunk.iter().map(|row| row.id).collect();
             let series_ids: Vec<Uuid> = chunk.iter().filter_map(|row| row.series_id).collect();
-            let symbols: HashMap<Uuid, String> = series::Entity::find()
-                .scoped(tenant)
-                .filter(series::Column::Id.is_in(series_ids))
-                .all(read)
+            let symbols: HashMap<Uuid, String> = read
+                .find::<series::Model>()
+                .filter(series::Model::ID.is_in(series_ids))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| (row.id, row.symbol))
                 .collect();
             let mut lines: HashMap<Uuid, Vec<line::Model>> = HashMap::new();
-            for item in line::Entity::find()
-                .scoped(tenant)
-                .filter(line::Column::DocumentId.is_in(ids))
-                .order_by_asc(line::Column::LineNo)
-                .all(read)
+            for item in read
+                .find::<line::Model>()
+                .filter(line::Model::DOCUMENT_ID.is_in(ids))
+                .order_asc(line::Model::LINE_NO)
+                .all()
                 .await?
             {
                 lines.entry(item.document_id).or_default().push(item);
@@ -728,15 +731,20 @@ impl InvoicesService {
 
     /// Chạy một bản xuất (job). Đã xong thì không làm gì.
     pub(crate) async fn run_export(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-        let Some(row) =
-            export::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::ID.eq(id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
         if matches!(row.status.as_str(), "ready" | "failed") {
             return Ok(());
         }
-        self.set_export(tenant, id, |active| active.status = Set("running".to_owned())).await?;
+        self.set_export(tenant, id, "running", None).await?;
         let result = async {
             let (bytes, count) = self.build_file(tenant, &row).await?;
             let key = format!("invoices/exports/{id}.{}", row.format);
@@ -749,14 +757,20 @@ impl InvoicesService {
         .await;
         match result {
             Ok((key, size, count)) => {
-                let transaction = tenant.database().begin_write().await?;
-                let mut active = export::ActiveModel { id: Set(id), ..Default::default() };
-                active.status = Set("ready".to_owned());
-                active.file_key = Set(Some(key));
-                active.size = Set(Some(i64::try_from(size).unwrap_or(i64::MAX)));
-                active.row_count = Set(Some(i64::try_from(count).unwrap_or(i64::MAX)));
-                active.updated_at = Set(now());
-                export::Entity::update(active).exec(&transaction).await?;
+                let transaction = tenant.db().begin_write().await?;
+                let changed = transaction
+                    .update::<export::Model>()
+                    .set(export::Model::STATUS, "ready".to_owned())
+                    .set(export::Model::FILE_KEY, Some(key))
+                    .set(export::Model::SIZE, Some(i64::try_from(size).unwrap_or(i64::MAX)))
+                    .set(export::Model::ROW_COUNT, Some(i64::try_from(count).unwrap_or(i64::MAX)))
+                    .set(export::Model::UPDATED_AT, now())
+                    .filter(export::Model::ID.eq(id))
+                    .exec()
+                    .await?;
+                if changed == 0 {
+                    return Err(export_not_found());
+                }
                 let event = events::ExportReady(json!({
                     "export_id": id, "profile": row.profile, "format": row.format, "rows": count,
                 }));
@@ -774,28 +788,35 @@ impl InvoicesService {
             }
             Err(error) => {
                 let message: String = error.to_string().chars().take(2000).collect();
-                self.set_export(tenant, id, |active| {
-                    active.status = Set("failed".to_owned());
-                    active.error = Set(Some(message));
-                })
-                .await?;
+                self.set_export(tenant, id, "failed", Some(message)).await?;
                 tracing::warn!(export_id = %id, error = %error, "accounting export failed");
                 Ok(())
             }
         }
     }
 
+    /// Đổi trạng thái bản xuất `id` sang `status`; `error`: ghi cả lỗi (chỉ ghi cột `error` khi có, như trước).
     async fn set_export(
         &self,
         tenant: &TenantContext,
         id: Uuid,
-        edit: impl FnOnce(&mut export::ActiveModel),
+        status: &str,
+        error: Option<String>,
     ) -> Result<(), Error> {
-        let mut active = export::ActiveModel { id: Set(id), ..Default::default() };
-        edit(&mut active);
-        active.updated_at = Set(now());
-        let transaction = tenant.database().begin_write().await?;
-        export::Entity::update(active).exec(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let mut update =
+            transaction.update::<export::Model>().set(export::Model::STATUS, status.to_owned());
+        if let Some(message) = error {
+            update = update.set(export::Model::ERROR, Some(message));
+        }
+        let changed = update
+            .set(export::Model::UPDATED_AT, now())
+            .filter(export::Model::ID.eq(id))
+            .exec()
+            .await?;
+        if changed == 0 {
+            return Err(export_not_found());
+        }
         transaction.commit().await?;
         Ok(())
     }
