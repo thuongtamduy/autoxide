@@ -68,7 +68,7 @@ Kênh bị bỏ qua có trong kết quả (`skipped`) và trong nhật ký gửi
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | email của tài khoản, hay email được nêu |
 | `sms` | `SmsSender` | số điện thoại được nêu |
-| `zns` | `ZnsSender` | số điện thoại được nêu; mã mẫu Zalo đã duyệt đặt theo khách bằng `PUT /templates/{kind}/zns/{locale}` (`zns_template_id`) |
+| `zns` | `ZnsSender` | số điện thoại được nêu; mã mẫu Zalo đã duyệt là `zns_template_id` của mẫu đã xuất bản của khách cho loại đó trên kênh `zns` (xem dưới) |
 | `web_push` | `WebPushSender` | các trình duyệt người dùng đã đăng ký (`POST /me/push-subscriptions`) |
 | `mobile_push` | `MobilePushSender` | các thiết bị người dùng đã đăng ký (`POST /me/device-tokens`) |
 | `in_app` | có sẵn | hộp thư của người dùng (`GET /me/inbox`) |
@@ -102,7 +102,6 @@ này.
 
 | Endpoint | Permission |
 |---|---|
-| `GET /templates`, `PUT` / `DELETE /templates/{kind}/{channel}/{locale}` — thay câu mặc định (chỉ dùng chỗ điền `{tên}` của câu mặc định và `{link}`) | `notifications.templates.manage` |
 | `POST /messages` — gửi thông báo | `notifications.send` (tin quảng cáo cần thêm `notifications.send_marketing`) |
 | `GET /messages`, `GET /messages/{id}` — nhật ký gửi | `notifications.messages.read` |
 | `POST /platform-notices` — thông báo tới quản trị viên mọi khách (nhân sự nền tảng) | `notifications.platform_notices.send` |
@@ -140,8 +139,7 @@ thư), `body_html` (chỉ email; bỏ trống → sinh từ `body_text`), `short
 Mọi email có phần HTML trong khung MJML có thương hiệu (dựng bằng `mrml`, chạy đúng trên Outlook, Gmail và
 điện thoại) và phần chữ thuần. Chân thư có chân thư của thương hiệu cùng tên và địa chỉ chủ sở hữu (hồ sơ
 pháp lý của `compliance`). Tin quảng cáo luôn có nhãn và chân thư huỷ nhận; mẫu không gỡ được. Câu chữ dùng
-khi gửi: mẫu đã xuất bản đang dùng, không có thì câu thay thế (`PUT /templates/{kind}/{channel}/{locale}`),
-không có nữa thì câu mặc định theo ngôn ngữ của người nhận. Mẫu đã xuất bản không dựng được với dữ liệu thật
+khi gửi: mẫu đã xuất bản đang dùng, không có thì câu mặc định theo ngôn ngữ của người nhận. Mẫu đã xuất bản không dựng được với dữ liệu thật
 thì dùng câu mặc định; tin vẫn gửi và ghi `error_code = template_fallback`.
 
 Module khai biến của loại bằng `.variables(&[Variable::required("link", "…")])` và dữ liệu mẫu bằng

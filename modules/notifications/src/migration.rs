@@ -6,6 +6,7 @@ use autoxide_kernel::migration::prelude::*;
 
 mod m0010_list_indexes;
 mod m0011_template_ids;
+mod m0012_drop_old_templates;
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -34,6 +35,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0010_list_indexes::Migration),
         // Cột `id` (UUIDv7) của câu thay thế mẫu, để phân trang bằng cursor (bước 70 P9).
         Box::new(m0011_template_ids::Migration),
+        // Bỏ câu thay thế cũ: mẫu có nháp / xuất bản là cách duy nhất đổi nội dung tin.
+        Box::new(m0012_drop_old_templates::Migration),
     ]
 }
 

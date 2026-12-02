@@ -71,26 +71,6 @@ pub(crate) struct Preference {
     pub updated_at: Timestamp,
 }
 
-/// Câu chữ thay mẫu mặc định của khách; khoá chính (`tenant_id`, `kind`, `channel`, `locale`).
-#[derive(Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "notifications_templates", scope = tenant)]
-pub(crate) struct Template {
-    pub tenant_id: TenantKey,
-    pub kind: String,
-    pub channel: String,
-    pub locale: String,
-    /// UUIDv7 cấp khi ghi lần đầu (dòng cũ: cấp ở migration `m0011`), cho cursor của danh sách; unique trong
-    /// khách (`notifications_templates_id_key`). `Option` vì trên SQLite cột để nullable (m0011); ứng dụng luôn ghi.
-    pub id: Option<Uuid>,
-    pub title: String,
-    pub body: String,
-    pub short: String,
-    /// Mã mẫu ZNS đã được Zalo duyệt (kênh `zns`).
-    pub zns_template_id: Option<String>,
-    pub updated_by: Option<Uuid>,
-    pub updated_at: Timestamp,
-}
-
 /// Đăng ký web push của trình duyệt.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "notifications_push_subscriptions", scope = tenant)]
@@ -211,13 +191,12 @@ pub(crate) struct Branding {
 }
 
 /// Mọi record của module, cho `Manifest::records`.
-pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 11] {
+pub(crate) fn all() -> [autoxide_kernel::db::RecordInfo; 10] {
     use autoxide_kernel::db::RecordInfo;
     [
         RecordInfo::of::<Message>(),
         RecordInfo::of::<Inbox>(),
         RecordInfo::of::<Preference>(),
-        RecordInfo::of::<Template>(),
         RecordInfo::of::<PushSubscription>(),
         RecordInfo::of::<DeviceToken>(),
         RecordInfo::of::<Invitation>(),

@@ -133,9 +133,17 @@ mod tests {
             let config = Config::read(&mut reader);
             let database =
                 Database::connect(&reader.finish(config).unwrap().0.database).await.unwrap();
-            let mut before = crate::migration::all();
-            before.pop();
-            Migrator::new(vec![ModuleMigrations::new("notifications", before)])
+            // Tới ngay trước / ngay sau migration này (các migration sau nó, như m0012 bỏ bảng, không chạy).
+            let upto = |after: bool| {
+                let mut migrations = crate::migration::all();
+                let at = migrations
+                    .iter()
+                    .position(|migration| migration.name() == "m0011_template_ids")
+                    .unwrap();
+                migrations.truncate(at + usize::from(after));
+                migrations
+            };
+            Migrator::new(vec![ModuleMigrations::new("notifications", upto(false))])
                 .unwrap()
                 .up(&database)
                 .await
@@ -167,7 +175,7 @@ mod tests {
                 }
             }
             assert!(count > BATCH);
-            Migrator::new(vec![ModuleMigrations::new("notifications", crate::migration::all())])
+            Migrator::new(vec![ModuleMigrations::new("notifications", upto(true))])
                 .unwrap()
                 .up(&database)
                 .await
@@ -220,11 +228,8 @@ mod tests {
                 .to_owned();
             assert!(database.write().execute(&duplicate).await.is_err());
 
-            let migrator = Migrator::new(vec![ModuleMigrations::new(
-                "notifications",
-                crate::migration::all(),
-            )])
-            .unwrap();
+            let migrator =
+                Migrator::new(vec![ModuleMigrations::new("notifications", upto(true))]).unwrap();
             migrator.down(&database, "notifications", 1).await.unwrap();
             let select = Query::select().column("kind").from(TABLE).to_owned();
             assert_eq!(database.read().query_all(&select).await.unwrap().len() as u64, count);

@@ -324,3 +324,6 @@
     UNIQUE index (auto) (tenant_id, id)
     UNIQUE index (auto) (tenant_id, kind, channel, locale)
     index notifications_templates_page (tenant_id, kind, id)
+
+## m0012_drop_old_templates
+- table notifications_templates

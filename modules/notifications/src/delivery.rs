@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind, SkipReason};
-use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription, Template};
+use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
 use crate::service::{DEFAULT_COUNTRY_CODE, Deliver, NotificationsService, consent_subject, now};
 use crate::templates::Rendered;
 
@@ -415,26 +415,11 @@ impl NotificationsService {
         else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
-        // Mã mẫu ZNS do khách đăng ký với Zalo: ở mẫu khách tự soạn đang dùng, hay mẫu thay thế cũ.
-        let live = self
+        // Mã mẫu ZNS do khách đăng ký với Zalo: ở mẫu khách tự soạn đang dùng.
+        let chosen = self
             .live_content(tenant, &row.kind, Channel::Zns.as_str(), &row.locale)
             .await?
             .and_then(|content| content.zns_template_id);
-        let found = tenant
-            .db()
-            .read()
-            .find::<Template>()
-            .filter(Template::KIND.eq(row.kind.clone()))
-            .filter(Template::CHANNEL.eq(Channel::Zns.as_str().to_owned()))
-            .all()
-            .await?;
-        let chosen = live.or_else(|| {
-            found
-                .iter()
-                .find(|item| item.locale == row.locale)
-                .or_else(|| found.first())
-                .and_then(|item| item.zns_template_id.clone())
-        });
         let Some(template_id) = chosen else {
             return Ok(Sent::Failed("zns_template_missing".to_owned()));
         };

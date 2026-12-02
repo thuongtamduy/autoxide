@@ -72,7 +72,7 @@ Skipped channels are listed in the result (`skipped`) and in the send log with a
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | the account's email, or the email given |
 | `sms` | `SmsSender` | the phone number given |
-| `zns` | `ZnsSender` | the phone number given; the approved Zalo template id is set per tenant with `PUT /templates/{kind}/zns/{locale}` (`zns_template_id`) |
+| `zns` | `ZnsSender` | the phone number given; the approved Zalo template id is the `zns_template_id` of the tenant's published template for the kind on `zns` (see below) |
 | `web_push` | `WebPushSender` | the browsers the user registered (`POST /me/push-subscriptions`) |
 | `mobile_push` | `MobilePushSender` | the devices the user registered (`POST /me/device-tokens`) |
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |
@@ -106,7 +106,6 @@ service connectors need the provider's keys and are not part of this release.
 
 | Endpoint | Permission |
 |---|---|
-| `GET /templates`, `PUT` / `DELETE /templates/{kind}/{channel}/{locale}` — replace a default text (only the `{name}` places of the default text and `{link}`) | `notifications.templates.manage` |
 | `POST /messages` — send a notification | `notifications.send` (advertising also `notifications.send_marketing`) |
 | `GET /messages`, `GET /messages/{id}` — the send log | `notifications.messages.read` |
 | `POST /platform-notices` — a notice to the admins of every tenant (platform staff) | `notifications.platform_notices.send` |
@@ -144,8 +143,8 @@ Fields: `subject` (email subject, push and inbox title), `body_text` (plain text
 Every email has an HTML part in a branded MJML layout (rendered with `mrml`, made for Outlook, Gmail and
 phones) and a plain-text part. The footer shows the branding footer and the owner's legal name and address
 (legal profile of `compliance`). Advertising always gets the label and the unsubscribe footer; a template
-cannot remove them. Text used when sending: the published template in use, else a replaced text
-(`PUT /templates/{kind}/{channel}/{locale}`), else the default text in the person's language. A published
+cannot remove them. Text used when sending: the published template in use, else the default text in the person's
+language. A published
 template that fails with real data falls back to the default text; the message is still sent and marked
 `error_code = template_fallback`.
 

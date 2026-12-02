@@ -35,7 +35,6 @@ use crate::api::{
 };
 
 mod mobile;
-mod pages;
 mod purge;
 mod templates;
 
@@ -648,7 +647,7 @@ async fn gioi_han_moi_gio_khong_ap_cho_tin_bao_mat() {
 }
 
 #[tokio::test]
-async fn permission_kiem_truoc_khi_tra_va_mau_thay_the() {
+async fn permission_kiem_truoc_khi_tra() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
         let unknown = json!({"kind": "shop.nope", "recipient": {"user_id": Uuid::from_u128(2)}, "dedupe_key": "k"});
@@ -667,28 +666,6 @@ async fn permission_kiem_truoc_khi_tra_va_mau_thay_the() {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(problem["code"], "notifications.message_not_found");
 
-        let text = json!({"title": "Đơn {code} đã gửi", "body": "Đơn {code} đang trên đường.", "short": "Đơn {code}"});
-        let (status, _) = call(&fx.app, "PUT", "/templates/shop.order_shipped/email/vi", "alice", Some(text.clone())).await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        let bad = json!({"title": "{secret}", "body": "b", "short": "s"});
-        let (status, problem) = call(&fx.app, "PUT", "/templates/shop.order_shipped/email/vi", "admin", Some(bad)).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(problem["code"], "notifications.template_invalid");
-        let (status, problem) = call(&fx.app, "PUT", "/templates/shop.order_shipped/sms/xx", "admin", Some(text.clone())).await;
-        assert_eq!(problem["errors"].as_array().unwrap().len(), 2, "{status} {problem}");
-        let (status, saved) = call(&fx.app, "PUT", "/templates/shop.order_shipped/email/vi", "admin", Some(text)).await;
-        assert_eq!(status, StatusCode::OK, "{saved}");
-        let (_, list) = call(&fx.app, "GET", "/templates", "admin", None).await;
-        assert_eq!(list["data"].as_array().unwrap().len(), 1);
-
-        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "custom-1").locale("vi")).await.unwrap();
-        run_jobs(&fx.app).await;
-        assert_eq!(fx.mails.sent()[0].subject, "Đơn DH001 đã gửi");
-        let (status, _) = call(&fx.app, "DELETE", "/templates/shop.order_shipped/email/vi", "admin", None).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, problem) = call(&fx.app, "DELETE", "/templates/shop.order_shipped/email/vi", "admin", None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(problem["code"], "notifications.template_not_found");
     })
     .await
     .unwrap();

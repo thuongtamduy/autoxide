@@ -434,8 +434,8 @@ async fn rollback(
 
 /// Stop using the published template.
 ///
-/// Requires `notifications.templates.manage`. The replaced text (`PUT /templates/…`) or the default
-/// text applies again; the versions are kept for a rollback.
+/// Requires `notifications.templates.manage`. The default text applies again; the versions are kept
+/// for a rollback.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
