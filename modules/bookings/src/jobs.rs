@@ -210,7 +210,7 @@ pub(crate) enum DepositClaim {
 
 struct ExpireHolds(Arc<BookingsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireHolds {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_due_holds(&job.all_tenants("held bookings past their hold")).await.map(|_| ())
@@ -219,7 +219,7 @@ impl JobHandler for ExpireHolds {
 
 struct Refund(Arc<BookingsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Refund {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: RefundDeposit =
@@ -233,7 +233,7 @@ impl JobHandler for Refund {
 /// Nghe `ledger.payment_succeeded` của lượt thu cọc (`source_module = bookings`).
 pub(crate) struct PaymentListener(pub Arc<BookingsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for PaymentListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.payload["source_module"] != "bookings" {
