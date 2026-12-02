@@ -1919,3 +1919,10 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
         "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
         gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
   - Ghi chú khi xong: README còn ~280 dòng (tính năng → `docs/FEATURES.md`, build từ mã nguồn → `docs/BUILD-FROM-SOURCE.md`, cả hai có `.vi.md`); `serve` dọn tệp SQLite trống do chính nó tạo; lệnh `printf … | sudo -u autoxide tee -a` của DEPLOY chưa chạy thử (cần user hệ thống).
+
+### G17 — gom bản đọc cờ (phiên con, 02/12/2026)
+
+- [x] Gom bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool`: `auth` ×3 còn lại, `media` ×2
+      (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
+      `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
+      module của phiên khác

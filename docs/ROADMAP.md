@@ -505,8 +505,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh
 - [ ] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
       nút mang loại đã xoá (có từ trước; kiểm độc lập #686)
-- [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
-      `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
 - [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)
 - [ ] Chuyển module sang lớp kernel không còn theo thứ tự cụm (khảo sát
       `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi

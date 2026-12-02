@@ -1,7 +1,7 @@
 //! Cấu hình của module `content`, tiền tố `AUTOXIDE_CONTENT_`. Mọi biến có mặc định chạy
 //! được ngay, trừ secret ký link xem trước (không có thì tính năng xem trước tắt).
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use autoxide_kernel::error::FieldError;
 use autoxide_kernel::tenancy::TenantSetting;
 
@@ -191,12 +191,7 @@ impl ContentConfig {
             reader.get_with(&PREVIEW_TTL_SECONDS, |raw| parse_in_range(raw, 60u32, 604_800));
         let translate_batch_tokens =
             reader.get_with(&TRANSLATE_BATCH_TOKENS, |raw| parse_in_range(raw, 500u32, 100_000));
-        let public_semantic_search =
-            reader.get_with(&PUBLIC_SEMANTIC_SEARCH, |raw| match raw.trim() {
-                "true" => Ok(true),
-                "false" => Ok(false),
-                _ => Err("must be `true` or `false`".to_owned()),
-            });
+        let public_semantic_search = reader.get_with(&PUBLIC_SEMANTIC_SEARCH, parse_bool);
         let public_search_per_minute =
             reader.get_with(&PUBLIC_SEARCH_PER_MINUTE, |raw| parse_in_range(raw, 1u32, 10_000));
         let public_search_concurrency =
