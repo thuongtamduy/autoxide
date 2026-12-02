@@ -128,7 +128,7 @@ impl Automations {
             errors.push(unknown_tool(&tool_field));
             return Ok(());
         };
-        if !self.directory.tool_enabled(tool, tenant).await? {
+        if !self.directory.tool_enabled(&tool, tenant).await? {
             errors.push(unknown_tool(&tool_field));
             return Ok(());
         }
