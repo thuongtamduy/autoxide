@@ -22,7 +22,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "api-page-params",
-        "Take `limit`, `cursor` and `order` through `PageQuery` (see `fetch_page`) instead of hand-written paging parameters.",
+        "Take `limit`, `cursor` and `order` through `PageQuery` (see `Find::page`) instead of hand-written paging parameters.",
     ),
     (
         "api-param-description",
@@ -34,7 +34,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "api-unpaged-list",
-        "Return `Page<T>` (`data` + `pagination`) from list endpoints, built with `fetch_page`; never `Data<Vec<T>>`.",
+        "Return `Page<T>` (`data` + `pagination`) from list endpoints, built with `Find::page`; never `Data<Vec<T>>`.",
     ),
     (
         "arazzo",

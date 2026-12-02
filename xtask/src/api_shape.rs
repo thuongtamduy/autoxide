@@ -8,7 +8,7 @@
 //! - `api-problem`: mọi response 4xx / 5xx là `application/problem+json` với schema `Problem`
 //!   (RFC 9457).
 //! - `api-unpaged-list`: `GET` trả mảng phải là `Page<T>` (`data` + `pagination`, lấy bằng
-//!   `fetch_page`); `Data<Vec<T>>` chỉ cho tập nhỏ có giới hạn, ghi trong [`ALLOW_FILE`].
+//!   `Find::page`); `Data<Vec<T>>` chỉ cho tập nhỏ có giới hạn, ghi trong [`ALLOW_FILE`].
 //! - `api-page-params`: endpoint trả `Page<T>` nhận `limit` và `cursor`.
 //! - `mcp-page-count`: tool MCP nhận `cursor` (tool danh sách) cũng nhận `count`, như tham số `count` của REST;
 //!   kiểm trên `docs/mcp-tools.json`, dòng cho phép ghi `mcp-page-count TOOL <tên>`.
@@ -181,7 +181,7 @@ fn find(document: &Value) -> Vec<(Key, String)> {
                             key("api-page-params"),
                             format!(
                                 "returns `Page<T>` but has no `{}` query parameter; take \
-                                 `PageRequest` and list with `fetch_page`",
+                                 `PageRequest` and list with `Find::page`",
                                 missing.join("`, `")
                             ),
                         ));
@@ -190,7 +190,7 @@ fn find(document: &Value) -> Vec<(Key, String)> {
                 Some(ListShape::Unpaged) if *method == "get" => found.push((
                     key("api-unpaged-list"),
                     "returns a bare list (`Data<Vec<T>>` or an array) instead of `Page<T>`; \
-                     list with `fetch_page`, or add the endpoint to xtask/api-shape-allow.txt with \
+                     list with `Find::page`, or add the endpoint to xtask/api-shape-allow.txt with \
                      the reason the list stays small"
                         .to_owned(),
                 )),

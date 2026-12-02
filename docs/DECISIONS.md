@@ -111,9 +111,9 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `Timestamp::now()` cắt về micro giây để giá trị trong bộ nhớ bằng giá trị đọc lại trên cả hai database.
 
 ### Khoá và ghi đồng thời
-- Khoá dòng: `rows::lock_one` / `lock` (Postgres `FOR UPDATE`, SQLite câu thường vì đã `BEGIN IMMEDIATE`), `lock_one_shared` (`FOR SHARE`). Không dùng mẹo `UPDATE` không đổi gì để khoá.
-- Cộng trừ có cận: `rows::adjust` — một câu `UPDATE … SET c = c + Δ WHERE … floor ≤ c+Δ ≤ ceiling`, vì SQLite âm thầm đổi tràn số thành số thực.
-- Khoá theo tên tới hết transaction: `rows::lock_key(&tx, "<module>.…")` (Postgres advisory xact lock, SQLite không làm gì) cho việc không có dòng ổn định để khoá, vd trần đếm-rồi-chèn; nhiều khoá thì lấy cùng thứ tự.
+- Khoá dòng: `find::<R>().for_update()` trên transaction ghi của `db` (Postgres `FOR UPDATE`, SQLite câu thường vì đã `BEGIN IMMEDIATE`), `for_share()` (`FOR SHARE`). Không dùng mẹo `UPDATE` không đổi gì để khoá.
+- Cộng trừ có cận: `Update::adjust` — một câu `UPDATE … SET c = c + Δ WHERE … floor ≤ c+Δ ≤ ceiling`, vì SQLite âm thầm đổi tràn số thành số thực.
+- Khoá theo tên tới hết transaction: `Tx::lock_key("<module>.…")` (Postgres advisory xact lock, SQLite không làm gì) cho việc không có dòng ổn định để khoá, vd trần đếm-rồi-chèn; nhiều khoá thì lấy cùng thứ tự.
 - Đánh số tuần tự: `numbering::next` trên `kernel_sequences`, một câu `INSERT … ON CONFLICT DO UPDATE … RETURNING` trong transaction của bên gọi (rollback không tiêu số). Không dùng `SEQUENCE`.
 - Đối soát số liệu ở database khác (vd hạn mức `plans`): chụp sổ, đếm ngoài transaction, khoá dòng rồi chụp lại; chỉ ghi khi sổ không đổi, thử lại tối đa 3 lần.
 - Dời số liệu giữa hai kho: cùng database thì xoá + chèn trong một transaction; khác database thì chèn (bỏ trùng) rồi xoá.
