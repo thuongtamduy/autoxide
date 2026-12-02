@@ -415,10 +415,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config` — xong ở #690
-- [ ] Còn hai bản đọc cờ `true` / `false` của cấu hình trùng `autoxide_kernel::config::parse_bool`, chuyển sang dùng bản
-      của kernel: `boolean` ở `modules/auth/src/config.rs` (không bỏ khoảng trắng hai đầu như `parse_bool`) và `flag` ở
-      `modules/comments/src/config.rs` (giống hệt). `parse_flag` của `auth` (`step_up.rs`, `api_key/approval.rs`) trả
-      `FieldError` cho cài đặt theo khách, không phải cấu hình — gom thành một hàm chung của `auth` nếu muốn
 - [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
 
@@ -440,8 +436,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
       chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
       của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
-- [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
-      bằng `autoxide_kernel::database::statement`
+- [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
+      test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
+      `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`
+      (`database.rs`, `db/bounded.rs`, `db/write.rs`, `transfer.rs`, `migration/rollback/loss.rs`,
+      `tenancy/migration.rs`) và các migration `m00xx` của `auth`, `content`, `media`, `menus`, `notes` — các chỗ này
+      chưa có tham số nên đổi sang `statement(backend, sql, [])` là đủ (kiểm thêm: migration đã phát hành không sửa,
+      đổi chỉ khi lúc sửa migration khác)
 - [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
   - [x] Mỗi request đã đăng nhập tốn ~2 ms CPU — **xong qua #691** (SQLite build với QPSG; `auth/me`
         1,79 → 0,99 ms CPU, 1 786 → 3 156 req/s trên máy cloud 4 vCPU). **Nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL

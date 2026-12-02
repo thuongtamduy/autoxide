@@ -527,7 +527,7 @@ mod tests {
     #[tokio::test]
     async fn thay_doi_cua_auth_vao_audit_log() {
         use autoxide_auth::api::{Accounts, NewAccount};
-        use sea_orm::{ConnectionTrait, Statement};
+        use sea_orm::ConnectionTrait;
 
         TestDatabase::run(async |database| {
             let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
@@ -552,7 +552,11 @@ mod tests {
 
             let backend = db.read().get_database_backend();
             let sql = "SELECT action, subject, actor_user_id, after FROM audit_entry";
-            let rows = db.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+            let rows = db
+                .read()
+                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
             assert_eq!(rows.len(), 1);
             let action: String = rows[0].try_get("", "action").unwrap();
             let subject: Option<String> = rows[0].try_get("", "subject").unwrap();
@@ -616,7 +620,7 @@ mod tests {
     async fn client_mcp_goi_tool_ghi_va_vao_audit_log() {
         use autoxide_auth::api::{Accounts, NewAccount};
         use autoxide_testkit::mcp::{CallToolRequestParams, McpClient};
-        use sea_orm::{ConnectionTrait, Statement};
+        use sea_orm::ConnectionTrait;
         use serde_json::json;
         use tower::ServiceExt as _;
 
@@ -699,7 +703,7 @@ mod tests {
             let rows = runtime
                 .database
                 .read()
-                .query_all_raw(Statement::from_string(backend, sql))
+                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
                 .await
                 .unwrap();
             assert_eq!(rows.len(), 1);

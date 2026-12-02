@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use autoxide_kernel::error::FieldError;
 use autoxide_kernel::tenancy::TenantSetting;
 
@@ -415,12 +415,12 @@ impl Default for CommentsConfig {
 
 impl CommentsConfig {
     pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
-        let enabled = reader.get_with(&ENABLED, flag);
+        let enabled = reader.get_with(&ENABLED, parse_bool);
         let types = reader.get_with(&TARGET_TYPES, |raw| {
             let types = kinds(raw)?;
             if types.is_empty() { Err("must name at least one kind".to_owned()) } else { Ok(types) }
         });
-        let guests = reader.get_with(&ALLOW_GUESTS, flag);
+        let guests = reader.get_with(&ALLOW_GUESTS, parse_bool);
         let signed_in_only =
             reader.optional_with(&SIGNED_IN_ONLY, kinds).map(Option::unwrap_or_default);
         let verified_only =
@@ -431,7 +431,7 @@ impl CommentsConfig {
             reader.optional_with(&MODERATION_BY_TYPE, overrides).map(Option::unwrap_or_default);
         let max_length = reader.get_with(&MAX_LENGTH, |raw| parse_in_range(raw, 10usize, 20_000));
         let max_links = reader.get_with(&MAX_LINKS, |raw| parse_in_range(raw, 0usize, 100));
-        let markdown = reader.get_with(&MARKDOWN, flag);
+        let markdown = reader.get_with(&MARKDOWN, parse_bool);
         let edit = reader.get_with(&EDIT_MINUTES, |raw| parse_in_range(raw, 0u32, 1440));
         let threshold = reader.get_with(&REPORT_THRESHOLD, |raw| parse_in_range(raw, 1u32, 1000));
         let close = reader.get_with(&AUTO_CLOSE_DAYS, |raw| parse_in_range(raw, 0u32, 36_500));
@@ -495,14 +495,6 @@ impl CommentsConfig {
     /// Mail báo trả lời bật khi có đủ trang xác minh và trang huỷ theo dõi.
     pub(crate) fn reply_mails(&self) -> bool {
         self.verify_url.is_some() && self.unsubscribe_url.is_some()
-    }
-}
-
-fn flag(raw: &str) -> Result<bool, String> {
-    match raw.trim() {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err("must be `true` or `false`".to_owned()),
     }
 }
 
