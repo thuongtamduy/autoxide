@@ -417,9 +417,13 @@ async fn so_luot_dung_duoc_khi_da_lui_qua_cot_moi() {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let settings = crate::settings::read(&source).unwrap();
         let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
-        let reverted = migrator.down(&setup.database, "kernel", 1).await.unwrap();
-        let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
-        assert_eq!(names, ["m0045_upgrade_records"], "migration mới nhất của kernel");
+        // Lùi từng bước tới hết m0045 (sau nó còn migration khác của kernel, vd `k0002_trace_context`).
+        let mut names = Vec::new();
+        while names.last().map(String::as_str) != Some("m0045_upgrade_records") {
+            let reverted = migrator.down(&setup.database, "kernel", 1).await.unwrap();
+            assert_eq!(reverted.len(), 1, "đã lùi hết mà chưa gặp m0045: {names:?}");
+            names.push(reverted[0].name.clone());
+        }
         let lock = setup.placements.lock(LOCK_WAIT).await.unwrap();
         // Lượt bỏ dở của một tiến trình đã dừng: lượt sau dọn nó (đọc + đóng), rồi mở lượt mới.
         let stale = setup.placements.begin_rollback_run(&lock, "0.0.2", "0.0.1").await.unwrap();
