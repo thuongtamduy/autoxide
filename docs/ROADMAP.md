@@ -230,18 +230,24 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [x] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
-  - [ ] Còn lại: 6 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); `notifications/progress` qua SSE (endpoint chỉ
-        trả JSON; tiến độ đọc ở `tasks/get`); huỷ dời khách, migrate placement, nhập sản phẩm (chưa có cách dừng giữa
-        chừng); gợi ý `idempotent` / `open_world` cho tool của `plans`, `orders`, `automations`, `bookings`,
-        `conversations`, `ledger` (vd `ledger.create_payout`, `orders.refund_order`, `conversations.reply` là
-        open world)
+  - [ ] Còn lại: 5 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); huỷ dời khách, migrate placement, nhập sản
+        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` cho tool của `plans` (chờ phiên chuyển
+        lớp web của `plans`) — đã xong cho `orders`, `automations`, `bookings`, `conversations`, `ledger`.
+        `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
         trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
-        thái; `ttlMs` của task là `null` dù lượt xuất có hạn lưu; chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng
-        kiểm 2 giây); có sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết
-        lượt thử lại để task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo
-        `module_not_enabled` / `tenant_read_only` trước `quota_exhausted` (REST ngược lại); lọc trường nhạy cảm của
-        elicitation chỉ tách theo `_` (tên camelCase lọt); trả form `input_required` không qua rate limit theo khách
+        thái (gắn ở `tasks/get` thì số đo gọi tool cũ tăng theo mỗi lượt hỏi); `ttlMs` của task là `null` dù lượt xuất có
+        hạn lưu (cần `Background` khai hạn lưu); chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); có
+        sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết lượt thử lại để
+        task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo `module_not_enabled` /
+        `tenant_read_only` trước `quota_exhausted` (REST ngược lại; `call_tool` dùng chung với `automations`, đổi thứ tự
+        là quyết định riêng); có sẵn từ trước, cả REST: huỷ đơn đã trả tiền mà bước hoàn (`refund_cancelled`) lỗi tạm thì
+        gọi huỷ lại trả `Already`, không hoàn lại, không job nào quét lượt hoàn `pending` của `orders` (cần job quét, hay
+        gọi lại hoàn khi `Already` nhưng giữ đúng phần `keep` của người mua huỷ); `ledger.resolve_exception` hỏng ở
+        transaction cuối để mục kẹt `resolving`, gọi lại trả như đã xong (cần job quét); `bookings.cancel_booking`,
+        `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
+        chối form qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của
@@ -274,8 +280,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
-      `telemetry::trace_context_migration` ở mọi module trừ sáu module dưới); còn: thêm dòng
-      `trace_context_migration` vào `plans`, `orders`, `automations`, `bookings`, `conversations`, `ledger`
+      `telemetry::trace_context_migration` ở mọi module trừ `plans`); còn: thêm dòng `trace_context_migration` vào
+      `plans` (chờ phiên chuyển lớp web của `plans`)
 - [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
@@ -419,10 +425,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config` — xong ở #690
-- [ ] Còn hai bản đọc cờ `true` / `false` của cấu hình trùng `autoxide_kernel::config::parse_bool`, chuyển sang dùng bản
-      của kernel: `boolean` ở `modules/auth/src/config.rs` (không bỏ khoảng trắng hai đầu như `parse_bool`) và `flag` ở
-      `modules/comments/src/config.rs` (giống hệt). `parse_flag` của `auth` (`step_up.rs`, `api_key/approval.rs`) trả
-      `FieldError` cho cài đặt theo khách, không phải cấu hình — gom thành một hàm chung của `auth` nếu muốn
 - [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
 
@@ -450,8 +452,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
       chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
       của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
-- [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
-      bằng `autoxide_kernel::database::statement`
+- [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
+      test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
+      `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`
+      (`database.rs`, `db/bounded.rs`, `db/write.rs`, `transfer.rs`, `migration/rollback/loss.rs`,
+      `tenancy/migration.rs`) và các migration `m00xx` của `auth`, `content`, `media`, `menus`, `notes` — các chỗ này
+      chưa có tham số nên đổi sang `statement(backend, sql, [])` là đủ (kiểm thêm: migration đã phát hành không sửa,
+      đổi chỉ khi lúc sửa migration khác)
 - [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
   - [x] Mỗi request đã đăng nhập tốn ~2 ms CPU — **xong qua #691** (SQLite build với QPSG; `auth/me`
         1,79 → 0,99 ms CPU, 1 786 → 3 156 req/s trên máy cloud 4 vCPU). **Nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL

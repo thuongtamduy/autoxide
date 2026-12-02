@@ -16,7 +16,7 @@ use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
 use autoxide_kernel::tokens::{OneTimeTokens, tenant_table, tokens_migration};
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 
 struct Demo;
 
@@ -87,7 +87,11 @@ async fn dung_mot_lan_dung_muc_dich_con_han() {
         // Token không lưu nguyên văn.
         let backend = write.get_database_backend();
         let raw = format!("SELECT COUNT(*) FROM demo_tokens WHERE token_hash = '{}'", issued.token);
-        let row = write.query_one_raw(Statement::from_string(backend, raw)).await.unwrap().unwrap();
+        let row = write
+            .query_one_raw(autoxide_kernel::database::statement(backend, raw, []))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.try_get_by_index::<i64>(0).unwrap(), 0);
     })
     .await

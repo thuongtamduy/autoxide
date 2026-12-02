@@ -128,7 +128,11 @@ async fn connect(database: &TestDatabase) -> Database {
 
 async fn run(database: &Database, sql: &str) {
     let backend = database.write().get_database_backend();
-    database.write().execute_raw(sea_orm::Statement::from_string(backend, sql)).await.unwrap();
+    database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 /// Số thư mục bản sao của chạy thử còn sót cạnh file SQLite (Postgres: 0).

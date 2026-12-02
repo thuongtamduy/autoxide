@@ -14,7 +14,7 @@ use autoxide_notifications::api::{
 };
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -154,10 +154,9 @@ async fn thue_bao_bi_tam_khoa_thi_bao_quan_tri_vien_khach() {
         // Quá hạn và hết ân hạn: vòng đời chuyển sang `suspended`, `plans` báo quản trị viên khách.
         let control = app.registry().control().write();
         control
-            .execute_raw(Statement::from_string(
+            .execute_raw(autoxide_kernel::database::statement(
                 control.get_database_backend(),
-                "UPDATE plans_subscription SET status = 'past_due', grace_ends_at = '2000-01-01T00:00:00Z'",
-            ))
+                "UPDATE plans_subscription SET status = 'past_due', grace_ends_at = '2000-01-01T00:00:00Z'", []))
             .await
             .unwrap();
         settle(&app).await;
@@ -202,10 +201,9 @@ async fn rut_dong_y_huy_tin_quang_cao_dang_cho() {
         while dispatcher.run_once().await.unwrap() > 0 {}
         let connection = app.database().read();
         let row = connection
-            .query_one_raw(Statement::from_string(
+            .query_one_raw(autoxide_kernel::database::statement(
                 connection.get_database_backend(),
-                "SELECT status, skip_reason FROM notifications_messages WHERE dedupe_key = 'promo-1'",
-            ))
+                "SELECT status, skip_reason FROM notifications_messages WHERE dedupe_key = 'promo-1'", []))
             .await
             .unwrap()
             .unwrap();

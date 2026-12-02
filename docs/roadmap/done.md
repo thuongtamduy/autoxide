@@ -1919,6 +1919,12 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
 - [x] Hướng dẫn `docs/guides/mobile.md` + `.vi.md`: đăng nhập và làm mới token, PKCE cho app, thông báo đẩy, tải ảnh
       thẳng lên S3, nhận event, đồng bộ ngoại tuyến, mua trong ứng dụng, dùng SDK; ví dụ chạy như test
 
+### Dọn nhỏ sau v0.20.0 (G15)
+
+- [x] Hai bản đọc cờ `true` / `false` của cấu hình (`boolean` ở `auth`, `flag` ở `comments`) chuyển sang
+      `autoxide_kernel::config::parse_bool`; `auth` nay bỏ khoảng trắng hai đầu như mọi cờ khác (nới, không phá cấu
+      hình cũ); `parse_flag` của `auth` (cài đặt theo khách) giữ nguyên
+
 ### G16 — Tài liệu cho người mới (phiên con, 02/12/2026)
 
 - [x] Tài liệu cho người mới (thử 29/11: README → API đầu tiên ~1 phút, đạt mục tiêu < 5 phút):

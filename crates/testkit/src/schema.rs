@@ -6,7 +6,7 @@
 //! `pragma_index_info`) and Postgres (`information_schema.columns`, `pg_index`). Output is sorted
 //! deterministically so two snapshots compare with `==` and `Debug` output is easy to read when they differ.
 
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, QueryResult, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, QueryResult};
 
 use crate::TestDatabaseError;
 
@@ -111,7 +111,13 @@ async fn snapshot_where(
 }
 
 async fn rows(connection: &DatabaseConnection, sql: String) -> Result<Vec<QueryResult>, DbErr> {
-    connection.query_all_raw(Statement::from_string(connection.get_database_backend(), sql)).await
+    connection
+        .query_all_raw(autoxide_kernel::database::statement(
+            connection.get_database_backend(),
+            sql,
+            [],
+        ))
+        .await
 }
 
 async fn names(connection: &DatabaseConnection, sql: &str) -> Result<Vec<String>, DbErr> {
@@ -283,7 +289,11 @@ mod tests {
                 "CREATE INDEX demo_items_note_idx ON demo_items (note)",
             ] {
                 connection
-                    .execute_raw(Statement::from_string(connection.get_database_backend(), sql))
+                    .execute_raw(autoxide_kernel::database::statement(
+                        connection.get_database_backend(),
+                        sql,
+                        [],
+                    ))
                     .await
                     .unwrap();
             }
