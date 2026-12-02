@@ -252,8 +252,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         mua huỷ muộn (`post_retention`, bút toán) lỗi sau khi huỷ thì gọi lại không ghi lại (lượt hoàn vẫn đúng, chỉ thiếu
         bút toán thu nhập); mục `ledger` kẹt `resolving` từ trước khi mục nhớ thanh toán đã nhận (`claimed_payment_id`
         trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
-        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`); còn: `bookings.cancel_booking`,
-        `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`), `bookings.cancel_booking`
+        và `ledger.simulate_payment` gọi lại trả bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi

@@ -95,8 +95,8 @@ than the amount due (`{"outcome": "succeeded", "amount": {"amount": "100000", "c
 puts it in `needs_review`, to practise resolving a difference. Only `pending` payments created inside
 the sandbox can be simulated, with one result each: sending the same result again (a retry after a lost
 answer) returns the payment as it is now; another result answers `409`
-(`ledger.payment_already_simulated`, or `ledger.payment_state` once the payment is no longer `pending`) and
-changes nothing. Bank transfer
+`ledger.payment_already_simulated` and changes nothing. A payment that left `pending` without being
+simulated (for example its order was cancelled) answers `409` `ledger.payment_state`. Bank transfer
 (VietQR) payments are not supported yet. AI agents use the MCP tool `ledger.simulate_payment`.
 
 ## Bring changes back
