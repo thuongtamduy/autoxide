@@ -23,7 +23,7 @@ use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -114,7 +114,11 @@ async fn enqueue(database: &Database, to: &str, options: EnqueueOptions) -> Opti
 async fn time_passes(database: &Database) {
     let backend = database.write().get_database_backend();
     let sql = "UPDATE reports_jobs SET run_at = created_at";
-    database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -151,7 +155,8 @@ async fn job_trong_transaction_bi_huy_thi_khong_ton_tai() {
         // Job xong thì dữ liệu của nó bị xoá (có thể chứa token).
         let backend = database.read().get_database_backend();
         let sql = "SELECT payload FROM reports_jobs";
-        let row = database.read().query_one_raw(Statement::from_string(backend, sql));
+        let row =
+            database.read().query_one_raw(autoxide_kernel::database::statement(backend, sql, []));
         let payload: String = row.await.unwrap().unwrap().try_get("", "payload").unwrap();
         assert_eq!(payload, "null");
     })

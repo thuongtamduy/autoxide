@@ -219,9 +219,10 @@ async fn job_va_event_noi_vao_trace_cua_request() {
         // Cột có giá trị: trace của request, cha là span của request (không phải của bên gọi).
         let stored = sea_orm::ConnectionTrait::query_one_raw(
             setup.database.read(),
-            sea_orm::Statement::from_string(
+            autoxide_kernel::database::statement(
                 setup.database.read().get_database_backend(),
                 "SELECT traceparent FROM traced_jobs",
+                [],
             ),
         )
         .await

@@ -7,7 +7,7 @@ use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentLedger, Conse
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -66,9 +66,10 @@ async fn settle(app: &TestApp) {
 async fn linked(app: &TestApp) -> i64 {
     let connection = app.database().read();
     let row = connection
-        .query_one_raw(Statement::from_string(
+        .query_one_raw(autoxide_kernel::database::statement(
             connection.get_database_backend(),
             "SELECT COUNT(*) AS n FROM analytics_events WHERE user_id IS NOT NULL",
+            [],
         ))
         .await
         .unwrap()

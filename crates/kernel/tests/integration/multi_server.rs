@@ -33,7 +33,7 @@ use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -257,13 +257,21 @@ async fn create_note(server: &Server, index: usize) {
 
 async fn execute(database: &Database, sql: &str) {
     let backend = database.write().get_database_backend();
-    database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 async fn count(database: &Database, sql: &str) -> i64 {
     let backend = database.read().get_database_backend();
-    let row =
-        database.read().query_one_raw(Statement::from_string(backend, sql)).await.unwrap().unwrap();
+    let row = database
+        .read()
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap()
+        .unwrap();
     row.try_get("", "n").unwrap()
 }
 
@@ -397,6 +405,10 @@ fn hour_slot() -> i64 {
 async fn schedule_keys(database: &Database) -> Vec<String> {
     let backend = database.read().get_database_backend();
     let sql = "SELECT unique_key FROM notes_jobs WHERE unique_key LIKE 'schedule:notes.reindex:%'";
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let rows = database
+        .read()
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
     rows.iter().map(|row| row.try_get::<String>("", "unique_key").unwrap()).collect()
 }

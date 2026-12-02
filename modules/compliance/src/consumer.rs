@@ -3,7 +3,7 @@
 //!
 //! - Lý do được ẩn nội dung của người tiêu dùng (đánh giá, bình luận) là dữ liệu có ngày hiệu lực:
 //!   quy tắc `moderation.hide_reasons` (`reasons`, và `surfaces.<nơi>` khi một nơi có danh sách
-//!   riêng). Module ẩn đánh giá hỏi [`crate::api::ModerationPolicy`] trước khi ẩn, và ghi lý do vào
+//!   riêng). Module ẩn đánh giá hỏi `autoxide_kernel::unstable::moderation::ModerationPolicy` trước khi ẩn, và ghi lý do vào
 //!   event của chính nó — đánh giá tiêu cực hợp lệ không bị ẩn.
 //! - Kênh khiếu nại: vụ việc `consumer_complaint` (hạn từ `cases.deadlines`), liên hệ là chính sách
 //!   `complaints.contact`, công khai cùng hạn qua `GET /public/complaints`.

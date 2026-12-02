@@ -12,7 +12,7 @@ use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::tenancy::migration::{TenantTable, adopt};
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use uuid::Uuid;
 
 /// Bảng mẫu trước khi có khách: cha (`id`, `name` unique), con (khoá ngoại xoá dây chuyền, unique
@@ -154,7 +154,7 @@ async fn count(database: &Database, sql: &str) -> i64 {
     let backend = database.read().get_database_backend();
     database
         .read()
-        .query_one_raw(Statement::from_string(backend, sql))
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
         .await
         .unwrap()
         .unwrap()
@@ -221,7 +221,11 @@ async fn adopt_giu_du_lieu_va_gan_khach_mac_dinh() {
         let backend = database.read().get_database_backend();
         let row = database
             .read()
-            .query_one_raw(Statement::from_string(backend, "SELECT tenant_id FROM demo_kv"))
+            .query_one_raw(autoxide_kernel::database::statement(
+                backend,
+                "SELECT tenant_id FROM demo_kv",
+                [],
+            ))
             .await
             .unwrap()
             .unwrap();
@@ -243,9 +247,10 @@ async fn adopt_giu_du_lieu_va_gan_khach_mac_dinh() {
         assert!(
             database
                 .write()
-                .execute_raw(Statement::from_string(
+                .execute_raw(autoxide_kernel::database::statement(
                     backend,
-                    "INSERT INTO demo_kv (key, value) VALUES ('z', 'z')"
+                    "INSERT INTO demo_kv (key, value) VALUES ('z', 'z')",
+                    []
                 ))
                 .await
                 .is_err()
