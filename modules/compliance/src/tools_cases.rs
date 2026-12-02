@@ -146,6 +146,7 @@ pub(crate) fn all(service: &Arc<ComplianceService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(CASES_HANDLE),
     ]
 }

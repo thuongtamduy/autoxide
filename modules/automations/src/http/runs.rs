@@ -5,17 +5,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{AUTOMATIONS_READ, AUTOMATIONS_RUN};
 use crate::runner::StepLog;
@@ -24,7 +20,7 @@ use crate::service::rules::parse_json;
 use crate::service::runs::{Run, RunFilter};
 
 /// One run of an automation rule, with the log of each step.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RunResponse {
     id: Uuid,
     rule_id: Uuid,
@@ -89,7 +85,7 @@ impl From<Run> for RunResponse {
 }
 
 /// Filters of the run list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RunListQuery {
     /// Only runs of this rule.
@@ -99,7 +95,7 @@ pub(crate) struct RunListQuery {
 }
 
 /// Data for a manual run.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RunRuleRequest {
     /// What the templates see as `event` (e.g. `{"order": {"id": "…"}}`); default `{}`.
@@ -111,10 +107,10 @@ pub(crate) struct RunRuleRequest {
 /// List the runs of automation rules in your scope.
 ///
 /// Requires `automations.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/runs",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "list_automation_runs",
     security(("bearer" = [])),
     params(PageQuery, RunListQuery),
@@ -142,10 +138,10 @@ pub(crate) async fn list_runs(
 /// Get a run of an automation rule, with the log of each step.
 ///
 /// Requires `automations.read` covering the rule's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/runs/{id}",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "get_automation_run",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the run.")),
@@ -172,10 +168,10 @@ pub(crate) async fn get_run(
 /// Requires `automations.run` covering the rule. The rule must be `active`; its actions run with
 /// the permissions of the rule's `run_as`, in the background — follow the run with `GET
 /// /runs/{id}`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rules/{id}/run",
-    extensions(("x-permissions" = json!(["automations.run"]))),
+    permission = "automations.run",
     operation_id = "run_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule.")),
@@ -194,20 +190,20 @@ pub(crate) async fn run_rule(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<RunRuleRequest>,
-) -> Result<(StatusCode, Data<RunResponse>), Error> {
+) -> Result<Accepted<RunResponse>, Error> {
     principal.require(&AUTOMATIONS_RUN)?;
     let run = service.run_rule(&tenant, &principal, id, input.input).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: run.into() }))
+    Ok(Accepted(run.into()))
 }
 
 /// Retry a failed run from the step that failed.
 ///
 /// Requires `automations.run` covering the rule. Steps that already succeeded are not done again
 /// (each step has its own idempotency key).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/runs/{id}/retry",
-    extensions(("x-permissions" = json!(["automations.run"]))),
+    permission = "automations.run",
     operation_id = "retry_automation_run",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the run.")),
@@ -224,20 +220,20 @@ pub(crate) async fn retry_run(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<(StatusCode, Data<RunResponse>), Error> {
+) -> Result<Accepted<RunResponse>, Error> {
     principal.require(&AUTOMATIONS_RUN)?;
     let run = service.retry_run(&tenant, &principal, id).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: run.into() }))
+    Ok(Accepted(run.into()))
 }
 
 /// Approve the risky step a run waits on.
 ///
 /// Requires `automations.run` covering the rule and the permission of the step's tool. A person
 /// must decide: AI agents get `automations.human_required`. The step then runs once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/runs/{id}/approve",
-    extensions(("x-permissions" = json!(["automations.run"]))),
+    permission = "automations.run",
     operation_id = "approve_automation_run",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the run.")),
@@ -254,20 +250,20 @@ pub(crate) async fn approve_run(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<(StatusCode, Data<RunResponse>), Error> {
+) -> Result<Accepted<RunResponse>, Error> {
     principal.require(&AUTOMATIONS_RUN)?;
     let run = service.approve_run(&tenant, &principal, id).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: run.into() }))
+    Ok(Accepted(run.into()))
 }
 
 /// Reject the risky step a run waits on: the run ends as `failed`.
 ///
 /// Requires `automations.run` covering the rule and the permission of the step's tool; a person
 /// must decide.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/runs/{id}/reject",
-    extensions(("x-permissions" = json!(["automations.run"]))),
+    permission = "automations.run",
     operation_id = "reject_automation_run",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the run.")),

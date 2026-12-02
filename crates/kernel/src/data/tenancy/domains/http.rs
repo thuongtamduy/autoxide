@@ -320,6 +320,8 @@ pub(crate) fn tools(service: Arc<TenantDomains>) -> Vec<Tool> {
                 async move { verify.verify(Actor::from(&principal), &tenant, input.id).await }
             },
         )
+        .idempotent()
+        .open_world()
         .requires(DOMAINS_MANAGE),
         Tool::new(
             "update_domain",
@@ -334,6 +336,7 @@ pub(crate) fn tools(service: Arc<TenantDomains>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(DOMAINS_MANAGE),
     ]
 }

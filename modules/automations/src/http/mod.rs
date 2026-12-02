@@ -8,25 +8,29 @@ pub(crate) mod runs;
 
 use std::sync::Arc;
 
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use autoxide_kernel::http::Routes;
+use autoxide_kernel::routes;
 
 use crate::service::Automations;
 
-pub(crate) fn routes(service: Arc<Automations>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(rules::list_rules, rules::create_rule))
-        .routes(routes!(rules::get_rule, rules::update_rule, rules::delete_rule))
-        .routes(routes!(rules::enable_rule))
-        .routes(routes!(rules::disable_rule))
-        .routes(routes!(runs::run_rule))
-        .routes(routes!(runs::list_runs))
-        .routes(routes!(runs::get_run))
-        .routes(routes!(runs::retry_run))
-        .routes(routes!(runs::approve_run))
-        .routes(routes!(runs::reject_run))
-        .routes(routes!(catalog::test_rule))
-        .routes(routes!(catalog::get_catalog))
-        .routes(routes!(catalog::list_templates))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<Automations>) -> Routes {
+    routes![
+        rules::list_rules,
+        rules::create_rule,
+        rules::get_rule,
+        rules::update_rule,
+        rules::delete_rule,
+        rules::enable_rule,
+        rules::disable_rule,
+        runs::run_rule,
+        runs::list_runs,
+        runs::get_run,
+        runs::retry_run,
+        runs::approve_run,
+        runs::reject_run,
+        catalog::test_rule,
+        catalog::get_catalog,
+        catalog::list_templates,
+    ]
+    .with_state(service)
 }

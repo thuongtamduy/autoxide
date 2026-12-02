@@ -7,10 +7,7 @@
 # - `raw-sql`: số chỗ gọi `.sql(` trong mã không phải test của file.
 # - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
 
-wrapped-libraries 6 modules/automations/Cargo.toml
-wrapped-libraries 6 modules/bookings/Cargo.toml
 wrapped-libraries 1 modules/compliance/Cargo.toml
-wrapped-libraries 6 modules/conversations/Cargo.toml
 wrapped-libraries 5 modules/invoices/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 raw-database 1 modules/plans/src/signup.rs

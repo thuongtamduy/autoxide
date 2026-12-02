@@ -3,10 +3,8 @@
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, TimeZone, Timestamp};
 use autoxide_testkit::TestDatabase;
-use jiff::SignedDuration;
-use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use super::Harness;
@@ -23,7 +21,7 @@ fn slot() -> Timestamp {
 async fn revenue(tenant: &TenantContext, days_before: i64, value: i64) {
     // 12:00 giờ Việt Nam = 05:00 UTC.
     let hour = Timestamp::parse_rfc3339("2026-11-15T05:00:00Z").unwrap()
-        - SignedDuration::from_hours(24 * days_before);
+        - Duration::from_hours(24 * days_before);
     let transaction = tenant.db().begin_write().await.unwrap();
     transaction
         .insert(metric_hour::Model {
@@ -63,7 +61,7 @@ fn metric_of(rule: &Rule) -> MetricTrigger {
 }
 
 async fn check(harness: &Harness, rule: &Rule) {
-    let zone: TimeZone = autoxide_kernel::time::zone(&rule.timezone).unwrap();
+    let zone: TimeZone = TimeZone::get(&rule.timezone).unwrap();
     harness
         .service
         .check_metric(&harness.tenant, rule, &metric_of(rule), slot(), &zone)
@@ -191,8 +189,8 @@ async fn so_lieu_tom_tat_doc_bang_quyen_nguoi_chay() {
         check(&harness, &rule).await;
         assert!(harness.runs(rule.id).await.is_empty());
         harness.shop.counters.pending.store(12, std::sync::atomic::Ordering::SeqCst);
-        let zone: TimeZone = autoxide_kernel::time::zone(&rule.timezone).unwrap();
-        let next_day = slot() + SignedDuration::from_hours(24);
+        let zone: TimeZone = TimeZone::get(&rule.timezone).unwrap();
+        let next_day = slot() + Duration::from_hours(24);
         harness.service.check_metric(&harness.tenant, &rule, &metric_of(&rule), next_day, &zone).await.unwrap();
         let runs = harness.runs(rule.id).await;
         assert_eq!(runs.len(), 1);

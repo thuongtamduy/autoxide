@@ -1,9 +1,8 @@
 //! Cấu hình và giờ trống: dịch vụ, nhân viên, lịch tuần, ngày nghỉ, múi giờ của nút.
 
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{admin, app, call, next_monday, openings, service, set_setting, staff, utc};
@@ -157,8 +156,7 @@ async fn cau_hinh_can_quyen_va_bao_moi_loi_mot_lan() {
         )
         .await;
         let from = Timestamp::now().format("%Y-%m-%dT%H:%M:%SZ");
-        let to =
-            (Timestamp::now() + SignedDuration::from_hours(24 * 3)).format("%Y-%m-%dT%H:%M:%SZ");
+        let to = (Timestamp::now() + Duration::from_hours(24 * 3)).format("%Y-%m-%dT%H:%M:%SZ");
         let uri = format!("/bookings/public/availability?service_id={haircut}&from={from}&to={to}");
         let (status, problem) = call(&app, "GET", &uri, None, None).await;
         assert_eq!(

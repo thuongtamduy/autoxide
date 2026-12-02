@@ -8,18 +8,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, RawBody, Schema, State, StreamedDownload, ValidJson, Validate,
+    endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{CALL, RECORDINGS_READ, VOICE_MANAGE};
 use crate::service::ConversationsService;
@@ -29,7 +26,7 @@ use crate::voice::hours::Range;
 use crate::voice::lines::{Line, LineInput, hours_of};
 
 /// What the customer sees before calling.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationVoiceInfo)]
 pub(crate) struct VoiceInfoResponse {
     /// The shop takes calls; otherwise hide every call button.
@@ -47,7 +44,7 @@ pub(crate) struct VoiceInfoResponse {
 }
 
 /// A call. Phone numbers are never included.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationCall)]
 pub(crate) struct CallResponse {
     pub id: Uuid,
@@ -89,7 +86,7 @@ impl From<Call> for CallResponse {
 }
 
 /// A call just started from the browser, with the token for the provider's WebRTC SDK.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = StartedConversationCall)]
 pub(crate) struct StartedCallResponse {
     pub call: CallResponse,
@@ -99,7 +96,7 @@ pub(crate) struct StartedCallResponse {
 }
 
 /// A WebRTC session for an agent.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationAgentSession)]
 pub(crate) struct SessionResponse {
     pub token: String,
@@ -107,7 +104,7 @@ pub(crate) struct SessionResponse {
 }
 
 /// A call-back request. The phone number is masked (`090•••567`).
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationCallback)]
 pub(crate) struct CallbackResponse {
     pub id: Uuid,
@@ -146,7 +143,7 @@ impl From<Callback> for CallbackResponse {
 }
 
 /// The phone line of a unit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationVoiceLine)]
 pub(crate) struct LineResponse {
     pub org_id: Uuid,
@@ -183,10 +180,10 @@ impl LineResponse {
 ///
 /// Any signed-in account, on one of your conversations. When `available` is false, hide every call
 /// button.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/threads/{id}/voice",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_conversation_voice",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -217,7 +214,7 @@ pub(crate) async fn voice_info(
 }
 
 /// Confirmation that the customer knows the call is recorded.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = StartConversationCallRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartCallRequest {
@@ -231,10 +228,10 @@ pub(crate) struct StartCallRequest {
 /// Any signed-in account, on one of your conversations. Returns a short-lived token for the voice
 /// provider's WebRTC SDK; the call goes to the shop's hotline and shows in the conversation when it
 /// ends. Counts towards `AUTOXIDE_CONVERSATIONS_CALLS_PER_DAY`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/threads/{id}/calls",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "start_my_conversation_call",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -270,7 +267,7 @@ pub(crate) async fn start_call(
 }
 
 /// When to call the customer back.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = RequestConversationCallbackRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CallbackRequest {
@@ -292,10 +289,10 @@ pub(crate) struct CallbackRequest {
 ///
 /// Any signed-in account with a verified phone number. One open request per conversation; sending
 /// again with the same `client_id` returns it (200). The full number is never shown to staff.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/threads/{id}/callbacks",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "request_my_conversation_callback",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -317,7 +314,7 @@ pub(crate) async fn request_callback(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CallbackRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<CallbackResponse>, Error> {
     let new = NewCallback {
         client_id: input.client_id,
         window_start: input.window_start,
@@ -328,19 +325,19 @@ pub(crate) async fn request_callback(
     let (row, created) = service.request_callback(&tenant, principal.user_id(), id, new).await?;
     let data = CallbackResponse::from(row);
     Ok(if created {
-        Created::new(format!("/conversations/me/threads/{id}"), data).into_response()
+        Saved::Created(Created::new(format!("/conversations/me/threads/{id}"), data))
     } else {
-        Data { data }.into_response()
+        Saved::Existing(data)
     })
 }
 
 /// Cancel your call-back request.
 ///
 /// Any signed-in account. A request the shop is calling right now cannot be cancelled.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/threads/{id}/callbacks/{callback_id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "cancel_my_conversation_callback",
     security(("bearer" = [])),
     params(
@@ -365,7 +362,7 @@ pub(crate) async fn cancel_callback(
 }
 
 /// Filters of the call-back list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CallbackQuery {
     /// `open`, `calling`, `done`, `cancelled` or `expired`.
@@ -381,10 +378,10 @@ pub(crate) struct CallbackQuery {
 /// List call-back requests in your scope.
 ///
 /// Requires `conversations.call`. Phone numbers are masked. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/callbacks",
-    extensions(("x-permissions" = json!(["conversations.call"]))),
+    permission = "conversations.call",
     operation_id = "list_conversation_callbacks",
     security(("bearer" = [])),
     params(CallbackQuery, PageQuery),
@@ -419,10 +416,11 @@ pub(crate) async fn list_callbacks(
 /// Requires `conversations.call` at the unit of the request, and an `Idempotency-Key` header. The
 /// customer sees the shop's hotline; the agent answers on their WebRTC session. Two agents pressing
 /// at once make one call; the other gets `conversations.callback_taken`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/callbacks/{id}/call",
-    extensions(("x-permissions" = json!(["conversations.call"])), ("x-idempotency" = json!("required"))),
+    permission = "conversations.call",
+    extensions(("x-idempotency" = json!("required"))),
     operation_id = "call_conversation_callback",
     security(("bearer" = [])),
     params(
@@ -442,7 +440,7 @@ pub(crate) async fn call_back(
     State(service): State<Arc<ConversationsService>>,
     tenant: TenantContext,
     principal: Principal,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Created<CallResponse>, Error> {
     principal.require(&CALL)?;
@@ -460,10 +458,10 @@ pub(crate) async fn call_back(
 /// Close a call-back request.
 ///
 /// Requires `conversations.call`. Use it when the customer was reached another way.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/callbacks/{id}/close",
-    extensions(("x-permissions" = json!(["conversations.call"]))),
+    permission = "conversations.call",
     operation_id = "close_conversation_callback",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
@@ -490,10 +488,10 @@ pub(crate) async fn close_callback(
 ///
 /// Requires `conversations.call` at the unit of the conversation. Newest first unless
 /// `order=asc`; paged with `limit` / `cursor`; no phone numbers.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/threads/{id}/calls",
-    extensions(("x-permissions" = json!(["conversations.call"]))),
+    permission = "conversations.call",
     operation_id = "list_conversation_calls",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation."), PageQuery),
@@ -519,7 +517,7 @@ pub(crate) async fn list_calls(
 }
 
 /// The unit whose line the agent works on.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SessionQuery {
     /// Unit of the phone line; omitted: the shop (root unit).
@@ -530,10 +528,10 @@ pub(crate) struct SessionQuery {
 ///
 /// Requires `conversations.call` at the unit. Returns a short-lived token for the voice provider's
 /// SDK; calls to the hotline ring on it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/voice/agent-session",
-    extensions(("x-permissions" = json!(["conversations.call"]))),
+    permission = "conversations.call",
     operation_id = "get_conversation_agent_session",
     security(("bearer" = [])),
     params(SessionQuery),
@@ -561,10 +559,10 @@ pub(crate) async fn agent_session(
 ///
 /// Requires `conversations.recordings.read` at the unit of the call. Every listen is recorded
 /// (event `conversations.recording_opened`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/calls/{id}/recording",
-    extensions(("x-permissions" = json!(["conversations.recordings.read"]))),
+    permission = "conversations.recordings.read",
     operation_id = "get_conversation_call_recording",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the call.")),
@@ -580,15 +578,12 @@ pub(crate) async fn get_recording(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<StreamedDownload, Error> {
     principal.require(&RECORDINGS_READ)?;
     let file = service.open_recording(&tenant, &principal, id).await?;
-    let mut response = Body::from_stream(file.content).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(file.size));
-    Ok(response)
+    Ok(StreamedDownload::new(file.content, "application/octet-stream", format!("recording-{id}"))
+        .length(file.size)
+        .cache_control("no-store"))
 }
 
 /// Delete a call recording.
@@ -597,10 +592,11 @@ pub(crate) async fn get_recording(
 /// asks. Deleting again changes nothing.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/calls/{id}/recording",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["conversations.voice.manage"]))),
+    approval = "agent",
+    permission = "conversations.voice.manage",
     operation_id = "delete_conversation_call_recording",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the call.")),
@@ -626,10 +622,10 @@ pub(crate) async fn delete_recording(
 /// Get the phone line of a unit.
 ///
 /// Requires `conversations.voice.manage` at the unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/voice/lines/{org_id}",
-    extensions(("x-permissions" = json!(["conversations.voice.manage"]))),
+    permission = "conversations.voice.manage",
     operation_id = "get_conversation_voice_line",
     security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "Id of the unit.")),
@@ -655,7 +651,7 @@ pub(crate) async fn get_line(
 }
 
 /// The phone line of a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetConversationVoiceLineRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineRequest {
@@ -685,10 +681,10 @@ fn yes() -> bool {
 ///
 /// Requires `conversations.voice.manage` at the unit. The first time (and with `rotate_token`) the
 /// response carries `webhook_path` to give the voice provider — it is not shown again.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/voice/lines/{org_id}",
-    extensions(("x-permissions" = json!(["conversations.voice.manage"]))),
+    permission = "conversations.voice.manage",
     operation_id = "set_conversation_voice_line",
     security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "Id of the unit.")),
@@ -722,7 +718,7 @@ pub(crate) async fn set_line(
 }
 
 /// How many notifications were stored.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ConversationVoiceWebhookReceipt)]
 pub(crate) struct WebhookReceipt {
     /// New notifications stored (repeats are not counted).
@@ -734,11 +730,11 @@ pub(crate) struct WebhookReceipt {
 /// Public: the provider calls the `webhook_path` given when the line was set up. The signature is
 /// checked on the raw body; a wrong signature stores nothing. Repeated or late notifications are
 /// applied once and never move a call backwards.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/voice/webhooks/{provider}/{line_token}",
     operation_id = "receive_conversation_voice_webhook",
-    extensions(("x-public" = json!(true))),
+    public,
     security(()),
     params(
         ("provider" = String, Path, description = "Name of the voice provider."),
@@ -756,10 +752,11 @@ pub(crate) async fn receive_webhook(
     State(service): State<Arc<ConversationsService>>,
     tenant: TenantContext,
     Path((provider, line_token)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<(StatusCode, Data<WebhookReceipt>), Error> {
-    let stored =
-        service.receive_voice_webhook(&tenant, &provider, &line_token, &headers, &body).await?;
-    Ok((StatusCode::OK, Data { data: WebhookReceipt { stored } }))
+    headers: Headers,
+    body: RawBody,
+) -> Result<Data<WebhookReceipt>, Error> {
+    let stored = service
+        .receive_voice_webhook(&tenant, &provider, &line_token, &headers, body.as_bytes())
+        .await?;
+    Ok(Data { data: WebhookReceipt { stored } })
 }

@@ -2,6 +2,7 @@
 //! permission như endpoint REST tương ứng, thân là MỘT lời gọi service — không có logic riêng (luật
 //! kiến trúc 8).
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -9,9 +10,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::actions::Caller;
 use crate::booking::{Customer, NewBooking, Origin};
@@ -22,7 +21,7 @@ use crate::permissions::{BOOKINGS_MANAGE, BOOKINGS_READ};
 use crate::service::BookingsService;
 
 /// Which bookings to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListBookingsInput {
     /// Only this status: `held`, `pending`, `confirmed`, `checked_in`, `completed`, `cancelled`,
@@ -45,7 +44,7 @@ pub(crate) struct ListBookingsInput {
 }
 
 /// A booking made for a customer (phone call, walk-in): confirmed at once, no deposit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBookingInput {
     service_id: Uuid,
@@ -67,7 +66,7 @@ pub(crate) struct CreateBookingInput {
 }
 
 /// The new time of a booking.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RescheduleBookingInput {
     /// Id of the booking.
@@ -79,7 +78,7 @@ pub(crate) struct RescheduleBookingInput {
 }
 
 /// A booking to cancel.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CancelBookingInput {
     /// Id of the booking.

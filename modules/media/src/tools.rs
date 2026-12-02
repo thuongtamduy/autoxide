@@ -277,6 +277,7 @@ pub(crate) fn all(service: &Arc<MediaService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(MEDIA_WRITE),
         Tool::new(
             "set_alt",
@@ -301,6 +302,7 @@ pub(crate) fn all(service: &Arc<MediaService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(MEDIA_WRITE),
         Tool::new(
             "trash",
@@ -314,6 +316,7 @@ pub(crate) fn all(service: &Arc<MediaService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(MEDIA_WRITE),
         Tool::new(
             "upload",
@@ -398,6 +401,7 @@ pub(crate) fn all(service: &Arc<MediaService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(MEDIA_WRITE),
     ]
 }

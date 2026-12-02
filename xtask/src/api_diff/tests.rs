@@ -560,6 +560,25 @@ fn tool_ket_qua_bo_truong_hay_doi() {
     assert!(tool_rules(vec![plain()], vec![full]).is_empty(), "adding a result schema is fine");
 }
 
+/// Schema kết quả có kiểu con ở `$defs` (như kernel sinh): `$ref` giải trong chính schema đó.
+#[test]
+fn tool_ket_qua_giai_ref_trong_defs() {
+    let with_note = |properties: Value| {
+        let mut tool = plain();
+        tool["output_schema"] = json!({
+            "type": "object",
+            "properties": {"data": {"$ref": "#/$defs/Note"}},
+            "required": ["data"],
+            "$defs": {"Note": {"type": "object", "properties": properties, "required": ["id"]}}
+        });
+        tool
+    };
+    let full = with_note(json!({"id": {"type": "string"}, "title": {"type": "string"}}));
+    let fewer = with_note(json!({"id": {"type": "string"}}));
+    assert!(tool_rules(vec![full.clone()], vec![full.clone()]).is_empty());
+    assert_eq!(tool_rules(vec![full], vec![fewer]), ["tool.result_property_removed"]);
+}
+
 #[test]
 fn so_docs_mcp_tools_voi_chinh_no_khong_co_gi() {
     let text =

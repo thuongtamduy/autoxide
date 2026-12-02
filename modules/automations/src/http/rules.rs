@@ -5,18 +5,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{AUTOMATIONS_MANAGE, AUTOMATIONS_READ};
 use crate::service::Automations;
@@ -24,7 +22,7 @@ use crate::service::rules::{NewRule, Rule, RuleChanges, RuleFilter, parse_json};
 use crate::service::validate::RawBody;
 
 /// An automation rule: "when the trigger happens and the conditions hold, run the actions".
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RuleResponse {
     id: Uuid,
     /// The organization unit the rule belongs to; the root unit has the id of the tenant.
@@ -96,7 +94,7 @@ impl From<Rule> for RuleResponse {
 
 /// A new automation rule. Every problem (unknown event or tool, a tool you lack the permission
 /// for, arguments that do not fit the tool) is reported at once.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateRuleRequest {
     /// 1 to 200 characters.
@@ -148,7 +146,7 @@ impl From<CreateRuleRequest> for NewRule {
 /// Changes to an automation rule. Omitted fields stay as they are. Changing the trigger,
 /// conditions or actions checks the whole rule again with your permissions, and the rule then
 /// runs as you.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateRuleRequest {
     /// 1 to 200 characters.
@@ -166,7 +164,7 @@ pub(crate) struct UpdateRuleRequest {
 }
 
 /// Filters of the rule list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RuleListQuery {
     /// Only rules with this status: `active`, `disabled`, `pending_approval`, `paused`.
@@ -179,10 +177,10 @@ pub(crate) struct RuleListQuery {
 ///
 /// Requires `automations.read`; its scope decides which rules you see. Newest first unless
 /// `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/rules",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "list_automation_rules",
     security(("bearer" = [])),
     params(PageQuery, RuleListQuery),
@@ -213,10 +211,10 @@ pub(crate) async fn list_rules(
 /// in its actions: the rule runs with your permissions. Made by an AI agent (API key of kind
 /// `agent`), the rule waits in `pending_approval` until a person enables it. Retry safely with an
 /// `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rules",
-    extensions(("x-permissions" = json!(["automations.manage"]))),
+    permission = "automations.manage",
     operation_id = "create_automation_rule",
     security(("bearer" = [])),
     request_body = CreateRuleRequest,
@@ -244,10 +242,10 @@ pub(crate) async fn create_rule(
 /// Get an automation rule.
 ///
 /// Requires `automations.read` covering the rule; a rule outside your scope answers 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/rules/{id}",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "get_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule.")),
@@ -274,10 +272,10 @@ pub(crate) async fn get_rule(
 /// Requires `automations.manage` covering the rule, the `If-Match` header with the `ETag` you
 /// read, and — when the trigger, conditions or actions change — the permission of every tool in
 /// the rule (it then runs as you). Changed by an AI agent, the rule waits for a person again.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/rules/{id}",
-    extensions(("x-permissions" = json!(["automations.manage"]))),
+    permission = "automations.manage",
     operation_id = "update_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule."), ("If-Match" = String, Header, description = "The `ETag` you read. The change is made only if nobody changed the rule since; otherwise `412`.")),
@@ -318,10 +316,11 @@ pub(crate) async fn update_rule(
 /// Requires `automations.manage` covering the rule. The log of its runs stays until it expires.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/rules/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["automations.manage"]))),
+    approval = "agent",
+    permission = "automations.manage",
     operation_id = "delete_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the rule is deleted only if nobody changed it since; otherwise `412`.")),
@@ -339,10 +338,10 @@ pub(crate) async fn delete_rule(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&AUTOMATIONS_MANAGE)?;
     service.delete_rule(&tenant, &principal, id, if_match.expected()?).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Enable an automation rule.
@@ -350,10 +349,10 @@ pub(crate) async fn delete_rule(
 /// Requires `automations.manage` covering the rule and the permission of every tool in it. The
 /// rule is checked again and from now on runs as you. A person must do this: an AI agent cannot
 /// enable rules (`automations.human_required`), so rules made by agents need a person's approval.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rules/{id}/enable",
-    extensions(("x-permissions" = json!(["automations.manage"]))),
+    permission = "automations.manage",
     operation_id = "enable_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read; when given, the rule must not have changed since.")),
@@ -381,10 +380,10 @@ pub(crate) async fn enable_rule(
 /// Disable an automation rule.
 ///
 /// Requires `automations.manage` covering the rule. Runs already started finish.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rules/{id}/disable",
-    extensions(("x-permissions" = json!(["automations.manage"]))),
+    permission = "automations.manage",
     operation_id = "disable_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read; when given, the rule must not have changed since.")),

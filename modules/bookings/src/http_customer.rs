@@ -7,28 +7,23 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
 use serde::Deserialize;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::booking::{Customer, NewBooking, Origin};
 use crate::http_bookings::{BookingCreated, BookingCustomerInput};
 use crate::http_me::BookingPhoneCode;
 use crate::service::BookingsService;
 
-pub(crate) fn routes(service: Arc<BookingsService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(book)).with_state(service)
+pub(crate) fn routes(service: Arc<BookingsService>) -> Routes {
+    autoxide_kernel::routes![book,].with_state(service)
 }
 
 /// A booking by the customer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CustomerBookingRequest {
     service_id: Uuid,
@@ -65,10 +60,10 @@ fn one() -> i32 {
 /// `pending` when the shop approves bookings); with a deposit it is `held` for a few minutes and the
 /// answer has a `checkout` to pay through the shop's licensed payment partner — unpaid holds are
 /// released. Two people booking the same time: one gets it, the other `bookings.slot_taken`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/bookings",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "book_service",
     security((), ("bearer" = [])),
     request_body = CustomerBookingRequest,

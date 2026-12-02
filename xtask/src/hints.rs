@@ -118,6 +118,10 @@ const FIXES: &[(&str, &str)] = &[
         "mcp-principal",
         "Pass the `principal` into the service call from the MCP tool, so it cannot do more than REST with the same permission.",
     ),
+    (
+        "mcp-tool-contract",
+        "Return a typed result from the tool: a struct deriving `Schema` (or `autoxide_kernel::mcp::Deleted` for a deletion) instead of `serde_json::json!`, then run `cargo xtask regen`; a missing title or hint means docs/mcp-tools.json is stale (run `cargo xtask regen`). Old tools wait in xtask/mcp-contract-allow.txt, which only shrinks.",
+    ),
     ("metric-labels", "Use labels from a small fixed set (an enum), never ids or raw paths."),
     (
         "migration-safety",

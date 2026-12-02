@@ -6,7 +6,7 @@ use autoxide_kernel::ai::TextModel;
 use autoxide_support::api::{AutoSource, ReplyDecision, Requester};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::ai::FakeTextModel;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 

@@ -18,8 +18,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, TimeUnit, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -180,8 +179,8 @@ pub(crate) fn check_customer(problems: &mut Vec<FieldError>, customer: &mut Cust
 /// Giờ bắt đầu phải nằm trên lưới 5 phút.
 pub(crate) fn check_start(problems: &mut Vec<FieldError>, field: &str, start: Timestamp) {
     // Đúng phút chia hết cho 5, không lẻ giây (giờ UTC và giờ địa phương cùng lưới 5 phút).
-    let on_grid =
-        start.as_unix_seconds().rem_euclid(300) == 0 && start.to_jiff().subsec_nanosecond() == 0;
+    let on_grid = start.as_unix_seconds().rem_euclid(300) == 0
+        && start.truncate_to(TimeUnit::Second) == start;
     if !on_grid {
         problems.push(FieldError::new(
             field,
@@ -341,7 +340,7 @@ impl BookingsService {
             service,
             None,
             resource_id,
-            span.start - SignedDuration::from_hours(24),
+            span.start - Duration::from_hours(24),
             span.end,
         )
         .await?;
@@ -419,8 +418,7 @@ impl BookingsService {
                 Origin::Customer if policy.require_approval => PENDING,
                 Origin::Customer => CONFIRMED,
             };
-            let hold =
-                (status == HELD).then(|| now() + SignedDuration::from_mins(policy.hold_minutes));
+            let hold = (status == HELD).then(|| now() + Duration::from_mins(policy.hold_minutes));
             let mut attempt = self
                 .insert(
                     tenant, principal, origin, &service, candidate, &input, status, total, deposit,

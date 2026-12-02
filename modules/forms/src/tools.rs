@@ -35,10 +35,11 @@ use crate::submissions::inbox::{InboxFilter, Submission, SubmissionStatus};
 
 const STATUSES: &str = "`new`, `read`, `archived`, `spam`";
 
-/// Bài gửi kèm `version` (giá trị `ETag`) để gửi lại khi đổi trạng thái.
-#[derive(Debug, Serialize)]
+// Bài gửi kèm `version` (giá trị `ETag`) để gửi lại khi đổi trạng thái.
+/// A submission with its `version`.
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
-    /// Gửi lại trong `version` của tool đổi trạng thái.
+    /// Send it back as `version` when changing the status.
     version: String,
     #[serde(flatten)]
     submission: SubmissionResponse,
@@ -48,11 +49,12 @@ fn versioned(found: Submission) -> Versioned {
     Versioned { version: etag(found.row.updated_at), submission: found.into() }
 }
 
-/// Form kèm `etag` (giá trị `ETag`) để gửi lại khi sửa. Không gọi là `version` như tool khác:
-/// form đã có trường `version` (phiên bản danh sách trường) — hai trường cùng tên sẽ đè nhau.
-#[derive(Debug, Serialize)]
+// Form kèm `etag` (giá trị `ETag`) để gửi lại khi sửa. Không gọi là `version` như tool khác:
+// form đã có trường `version` (phiên bản danh sách trường) — hai trường cùng tên sẽ đè nhau.
+/// A form with its `etag`.
+#[derive(Debug, Serialize, Schema)]
 struct VersionedForm {
-    /// Gửi lại trong `etag` của `forms.update`.
+    /// Send it back as `etag` to `forms.update`.
     etag: String,
     #[serde(flatten)]
     form: FormResponse,
@@ -442,6 +444,7 @@ pub(crate) fn all(service: &Arc<FormsService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(FORMS_REVIEW),
     ]
 }

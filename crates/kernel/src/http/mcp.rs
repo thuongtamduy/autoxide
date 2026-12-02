@@ -19,6 +19,7 @@
 //!   no filter parameter for `tools/list`; one endpoint per module works with any client, and an agent
 //!   working with only one module need not load the descriptions of nearly two hundred tools.
 
+mod paging;
 mod protocol;
 mod transport;
 
@@ -174,8 +175,8 @@ async fn authenticate(
     }
 }
 
-/// A tool for `tools/list`: the description with the required permission and the deprecated warning;
-/// read-only / destructive hints.
+/// A tool for `tools/list`: the description with the required permission and the deprecated warning; the
+/// title, the result schema and the behaviour hints.
 fn describe(tool: &Tool) -> Value {
     let mut description = tool.description().to_owned();
     match (tool.permission(), tool.alternative()) {
@@ -201,11 +202,21 @@ fn describe(tool: &Tool) -> Value {
         Value::Object(object) => Value::Object(object.clone()),
         _ => Value::Object(Map::new()),
     };
+    let title = tool.title();
+    // Mọi gợi ý ghi rõ cả khi `false`: mặc định của đặc tả là `destructiveHint: true`, `openWorldHint: true`.
     json!({
         "name": tool.name(),
+        "title": title,
         "description": description,
         "inputSchema": schema,
-        "annotations": {"readOnlyHint": tool.is_read_only(), "destructiveHint": tool.is_destructive()},
+        "outputSchema": tool.output_schema(),
+        "annotations": {
+            "title": title,
+            "readOnlyHint": tool.is_read_only(),
+            "destructiveHint": tool.is_destructive(),
+            "idempotentHint": tool.is_idempotent(),
+            "openWorldHint": tool.is_open_world(),
+        },
     })
 }
 
@@ -356,12 +367,14 @@ impl McpServer {
                 "ttlMs": 0,
                 "cacheScope": "public",
             }))),
-            "tools/list" => Ok(object(json!({"tools": self.list_tools(caller).await}))),
+            "tools/list" => listed("tools", "name", self.list_tools(caller).await, &params),
             "tools/call" => self.call(params, caller).await,
-            "resources/list" => Ok(object(json!({"resources": self.list_resources(caller).await}))),
+            "resources/list" => {
+                listed("resources", "uri", self.list_resources(caller).await, &params)
+            }
             "resources/read" => self.read_resource(&params, caller).await,
             "resources/templates/list" => Ok(object(json!({"resourceTemplates": []}))),
-            "prompts/list" => Ok(object(json!({"prompts": self.list_prompts(caller).await}))),
+            "prompts/list" => listed("prompts", "name", self.list_prompts(caller).await, &params),
             "prompts/get" => self.get_prompt(&params, caller).await,
             other => Err(RpcError::method_not_found(other)),
         }
@@ -396,10 +409,7 @@ impl McpServer {
             })
         {
             self.note_scope_challenge(caller, &refusal);
-            return Ok(protocol::tool_result(
-                self.failure_body(name, &refusal, caller.language),
-                true,
-            ));
+            return Ok(protocol::tool_error(&self.failure_body(name, &refusal, caller.language)));
         }
         let tool = self
             .tools
@@ -449,10 +459,10 @@ impl McpServer {
             );
         }
         let mut result = match outcome {
-            Ok(value) => protocol::tool_result(envelope(value), false),
+            Ok(value) => protocol::tool_result(envelope(value)),
             Err(error) => {
                 self.note_scope_challenge(caller, &error);
-                protocol::tool_result(self.failure_body(tool.name(), &error, caller.language), true)
+                protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
             }
         };
         if let Some(deprecation) = tool.deprecation() {
@@ -582,6 +592,22 @@ impl McpServer {
             .collect();
         Ok(object(json!({"description": prompt.description(), "messages": messages})))
     }
+}
+
+/// The result of a list method: one page of `items` under `field`, and `nextCursor` while more remain.
+fn listed(
+    field: &str,
+    key: &str,
+    items: Vec<Value>,
+    params: &Map<String, Value>,
+) -> Result<Map<String, Value>, RpcError> {
+    let (page, next) = paging::page(items, key, params, paging::PAGE_SIZE)?;
+    let mut result = Map::new();
+    result.insert(field.to_owned(), Value::Array(page));
+    if let Some(next) = next {
+        result.insert("nextCursor".to_owned(), Value::String(next));
+    }
+    Ok(result)
 }
 
 /// A JSON object built with `json!({…})` becomes a `Map` (any other value: empty - does not happen).

@@ -3,9 +3,8 @@
 
 use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::event::Delivered;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
-use jiff::SignedDuration;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -345,7 +344,7 @@ async fn wait_hen_gio_roi_chay_tiep() {
             harness.service.get_run(&harness.tenant, &harness.owner, run.id).await.unwrap();
         assert_eq!(waiting.status, WAITING);
         let resume_at = waiting.resume_at.unwrap();
-        assert!(resume_at > Timestamp::now() + SignedDuration::from_mins(59));
+        assert!(resume_at > Timestamp::now() + Duration::from_mins(59));
         // Chưa tới giờ: worker không chạy tiếp.
         harness.settle().await;
         assert_eq!(harness.count(|c| &c.tagged), 0);
@@ -631,7 +630,7 @@ async fn lich_chay_dung_moc_mot_lan() {
         let rule = harness.rule(schedule, json!(null), tag_action()).await;
         assert!(rule.next_run_at.is_some());
         // Đưa mốc về quá khứ: lần quét chạy luật một lần và dời mốc sang ngày sau.
-        let past = Timestamp::now() - SignedDuration::from_mins(5);
+        let past = Timestamp::now() - Duration::from_mins(5);
         let transaction = harness.tenant.db().begin_write().await.unwrap();
         transaction
             .update::<Rule>()
@@ -675,16 +674,15 @@ async fn chay_cung_luc_khong_vuot_so_lan_moi_gio() {
 #[tokio::test]
 async fn duyet_buoc_nhay_cam_doi_xac_nhan_lai() {
     use autoxide_kernel::access::StepUp;
-    use autoxide_kernel::time::Timestamp;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::{Duration, Timestamp};
 
     TestDatabase::run(async |test| {
         let harness = Harness::new(test).await;
         let mut permissions = OWNER.to_vec();
         permissions.push("shop.refund");
-        let window = SignedDuration::from_mins(15);
+        let window = Duration::from_mins(15);
         let at = |minutes: i64| {
-            StepUp::new(Some(Timestamp::now() - SignedDuration::from_mins(minutes)), window)
+            StepUp::new(Some(Timestamp::now() - Duration::from_mins(minutes)), window)
         };
         let fresh = person(6, &permissions).with_step_up(at(0));
         // Lần chạy lấy quyền hiện tại của người tạo qua bộ xác thực của test.

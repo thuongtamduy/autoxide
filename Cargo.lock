@@ -396,45 +396,33 @@ dependencies = [
 name = "autoxide-automations"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
- "jiff",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
 name = "autoxide-bookings"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-ledger",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "getrandom 0.4.3",
- "jiff",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -519,7 +507,6 @@ dependencies = [
 name = "autoxide-conversations"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-media",
@@ -527,21 +514,14 @@ dependencies = [
  "autoxide-organizations",
  "autoxide-support",
  "autoxide-testkit",
- "axum",
  "bytes",
  "futures-util",
- "http-body-util",
- "jiff",
  "metrics",
  "serde",
  "serde_json",
  "tokio",
- "tower",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]

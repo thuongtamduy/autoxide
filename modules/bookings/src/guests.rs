@@ -10,12 +10,11 @@ use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
 use autoxide_kernel::throttle::{Outcome, Throttle, address_key};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, fill_sms_template,
     sms_disabled, tenant_sms_text,
 };
-use jiff::SignedDuration;
 use std::net::IpAddr;
 use uuid::Uuid;
 
@@ -143,7 +142,7 @@ impl BookingsService {
             .read()
             .find::<guest_challenge::Model>()
             .filter(guest_challenge::Model::PHONE.eq(phone.as_str().to_owned()))
-            .filter(guest_challenge::Model::CREATED_AT.gt(at - SignedDuration::from_hours(1)))
+            .filter(guest_challenge::Model::CREATED_AT.gt(at - Duration::from_hours(1)))
             .count()
             .await?;
         if u64::try_from(recent).unwrap_or(0) >= PER_PHONE_PER_HOUR {
@@ -152,7 +151,7 @@ impl BookingsService {
         let code = random_code()?;
         let id = Uuid::now_v7();
         let pepper = self.pepper(tenant).await?;
-        let expires_at = at + SignedDuration::from_mins(TTL_MINUTES);
+        let expires_at = at + Duration::from_mins(TTL_MINUTES);
         let transaction = tenant.db().begin_write().await?;
         transaction
             .insert(guest_challenge::Model {

@@ -188,10 +188,11 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                 let service = delete.clone();
                 async move {
                     service.delete(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(serde_json::json!({ "deleted": input.id }))
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
         )
+        .idempotent()
         .requires(FILES_UPLOAD)
         .or_requires(FILES_MANAGE)
         .destructive(),

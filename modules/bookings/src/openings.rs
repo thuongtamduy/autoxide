@@ -1,14 +1,12 @@
 //! Nạp lịch từ database rồi gọi hàm thuần [`crate::availability`]: giờ trống công khai và kiểm
 //! "trong giờ làm" khi đặt chỗ.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, TimeZone, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use jiff::tz::TimeZone;
 use uuid::Uuid;
 
 use crate::availability::{self, Opening, Plan, Shape, Span, Weekly};
@@ -65,7 +63,7 @@ impl BookingsService {
     ) -> Result<HashMap<Uuid, Plan>, Error> {
         let ids: Vec<Uuid> = resources.iter().map(|row| row.id).collect();
         let (wide_from, wide_to) =
-            (from - SignedDuration::from_hours(24 * 2), to + SignedDuration::from_hours(24 * 2));
+            (from - Duration::from_hours(24 * 2), to + Duration::from_hours(24 * 2));
         let weekly = Self::schedule_rows(connection, &ids).await?;
         let exceptions = Self::exception_rows(connection, &ids, wide_from, wide_to).await?;
         let busy = connection
@@ -138,8 +136,8 @@ impl BookingsService {
         let open = connection
             .find::<session::Model>()
             .filter(session::Model::SERVICE_ID.eq(service.row.id))
-            .filter(session::Model::STARTS_AT.gte(from - SignedDuration::from_hours(24)))
-            .filter(session::Model::STARTS_AT.lt(to + SignedDuration::from_hours(24)))
+            .filter(session::Model::STARTS_AT.gte(from - Duration::from_hours(24)))
+            .filter(session::Model::STARTS_AT.lt(to + Duration::from_hours(24)))
             .all()
             .await?;
         let sessions = open
@@ -158,7 +156,7 @@ impl BookingsService {
         let mut problems = Vec::new();
         if query.to <= query.from {
             problems.push(FieldError::new("to", "range", "must be after `from`"));
-        } else if query.to - query.from > SignedDuration::from_hours(24 * MAX_RANGE_DAYS) {
+        } else if query.to.since(query.from) > Duration::from_hours(24 * MAX_RANGE_DAYS) {
             problems.push(
                 FieldError::new("to", "range", "ask for at most {days} days at a time")
                     .with_param("days", MAX_RANGE_DAYS),
