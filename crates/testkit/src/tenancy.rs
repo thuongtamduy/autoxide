@@ -221,8 +221,8 @@ mod tests {
         assert!(!found.iter().any(|v| v.contains("shop_item") || v.contains("kernel_secrets")));
     }
 
-    /// Bảng của chỉ mục "chứa" chỉ được bỏ qua khi đúng tên kernel khai và bảng nguồn có mặt; bảng khác trùng
-    /// dạng tên vẫn bị báo.
+    // Bảng của chỉ mục "chứa" chỉ được bỏ qua khi đúng tên kernel khai và bảng nguồn có mặt; bảng khác trùng
+    // dạng tên vẫn bị báo.
     #[test]
     fn chi_bo_qua_dung_bang_chi_muc_cua_kernel() {
         let plain = |name: &str| table(name, vec![column("rowid", "integer", false, None)], vec![]);
