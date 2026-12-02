@@ -1,0 +1,22 @@
+{
+  "id": "menus-count-paged-mcp",
+  "surface": "mcp",
+  "instruction": "How many website menus are there in total? Answer with the number.",
+  "permissions": ["menus.read"],
+  "setup": [
+    {
+      "request": "POST /api/v1/menus",
+      "repeat": 57,
+      "body": { "key": "menu-{{i}}", "items": [] }
+    }
+  ],
+  "check": { "answer_contains": ["57"] },
+  "script": [
+    { "mcp": "menus.list_menus", "arguments": { "limit": 50 } },
+    {
+      "mcp": "menus.list_menus",
+      "arguments": { "limit": 50, "cursor": "{{step0/result/pagination/next_cursor}}" }
+    },
+    { "finish": "There are 57 menus." }
+  ]
+}

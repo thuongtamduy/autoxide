@@ -257,7 +257,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của
       `Problem` và `Idempotency-Key` bắt buộc
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
-      phí; dùng để chấm chất lượng mô tả tool
+      phí; dùng để chấm chất lượng mô tả tool — đã có 14 việc (`evals/agent/tasks/`), bộ khung `e2e::agent_eval` (mô hình
+      giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án thêm secret `AGENT_EVAL_AI_API_KEY` và biến chọn
+      mô hình, chạy đêm đầu, chép kết quả vào `docs/quality/agent-eval.json`
 - [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
       `sdk-python`; wheel đính kèm bản phát hành)
 - [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
