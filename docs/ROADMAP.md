@@ -231,8 +231,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
   - [ ] Còn lại: 5 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); huỷ dời khách, migrate placement, nhập sản
-        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` cho tool của `plans` (chờ phiên chuyển
-        lớp web của `plans`) — đã xong cho `orders`, `automations`, `bookings`, `conversations`, `ledger`.
+        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
+        `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
+        lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
+        gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
+        và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
+        code / name / status (cân nhắc `destructive`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
         trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
@@ -276,12 +280,11 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G7 — Chuẩn giao thức còn thiếu
 
-- [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
+- [x] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
-      `telemetry::trace_context_migration` ở mọi module trừ `plans`); còn: thêm dòng `trace_context_migration` vào
-      `plans` (chờ phiên chuyển lớp web của `plans`)
+      `telemetry::trace_context_migration` ở mọi module)
 - [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
@@ -489,26 +492,12 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
-- [ ] Luật hạng hợp đồng còn lỏng: `stable-signatures` chưa kiểm "item khai trong mô-đun thử nghiệm không đi tới được từ
-      đường ngoài `unstable::`" (danh sách cho phép: `PhoneNumber`, `TenantKind`, `TenantTableRows`) và chưa xét
-      `impl Trait for …` (vd `impl From<unstable::X> for KiểuỔnĐịnh`)
-- [ ] Module ổn định còn lộ kiểu thử nghiệm (đang nằm trong `xtask/module-api-tier-baseline.txt`): `compliance::api`
-      xuất lại `ModerationPolicy`, `content::api` nhận `BlockRequest`; kernel `http::Extras::sync` nhận `SyncResource`
-      không có `cfg` — gỡ khỏi baseline
-- [ ] CodeQL: 13 file test tên `tests_*.rs` (compliance, ledger) không khớp `paths-ignore` — đổi tên `*_tests.rs` hay thêm
-      mẫu vào `.github/codeql/codeql-config.yml` khớp `is_test_file` của xtask; soát các cảnh báo CodeQL còn mở trên `main`
-      (~60, có mức critical) — cần chủ dự án cho xem danh sách
-- [ ] `serve`: một placement mất kết nối lúc khởi động chặn cả máy chủ (an toàn dữ liệu) —
-      cân nhắc lối thoát theo từng placement thay vì phải khai `-tên` cho mọi module không chọn
+- [ ] CodeQL: soát các cảnh báo còn mở trên `main` (~60, có mức critical) — **cần chủ dự án cho xem danh sách**: phiên
+      G17 gọi `code-scanning/alerts` bị từ chối quyền (403 "Resource not accessible by integration"). Phần tên file
+      đã xong: không còn file `tests_*.rs` (đổi thành `*_tests.rs` ở #688), `paths-ignore` khớp `is_test_file`
 - [ ] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
       bận (chạy riêng xanh)
-- [ ] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh
-- [ ] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
-      nút mang loại đã xoá (có từ trước; kiểm độc lập #686)
 - [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)
-- [ ] Chuyển module sang lớp kernel không còn theo thứ tự cụm (khảo sát
-      `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
-      nguyên văn, `TimeZone::fixed`) trước các module cần chúng
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

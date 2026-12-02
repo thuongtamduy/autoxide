@@ -1130,6 +1130,29 @@ cả SQLite và Postgres.
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
+- [x] Luật hạng hợp đồng còn lỏng: `stable-signatures` chưa kiểm "item khai trong mô-đun thử nghiệm không đi tới được từ
+      đường ngoài `unstable::`" (danh sách cho phép: `PhoneNumber`, `TenantKind`, `TenantTableRows`) và chưa xét
+      `impl Trait for …` (vd `impl From<unstable::X> for KiểuỔnĐịnh`) — `STABLE_FROM_UNSTABLE` (gồm cả hàm / biến thể
+      của item); `impl Trait for` xét đối số, kiểu, hàm gắn kèm (cài trait thử nghiệm thì không xét); lượt đầu bắt
+      thêm `impl DnsTxtLookup for FakeDns` (trait thử nghiệm, được bỏ qua) và hạ baseline
+- [x] Module ổn định còn lộ kiểu thử nghiệm (đang nằm trong `xtask/module-api-tier-baseline.txt`): `compliance::api`
+      xuất lại `ModerationPolicy`, `content::api` nhận `BlockRequest`; kernel `http::Extras::sync` nhận `SyncResource`
+      không có `cfg` — gỡ khỏi baseline — `compliance::api` bỏ
+      xuất lại; `content::api::SiteRequest`; `Extras::sync` (trường riêng tư) chỉ có với feature `unstable`
+- [x] `serve`: một placement mất kết nối lúc khởi động chặn cả máy chủ (an toàn dữ liệu) —
+      cân nhắc lối thoát theo từng placement thay vì phải khai `-tên` cho mọi module không chọn —
+      `AUTOXIDE_UNCHECKED_PLACEMENTS` (đúng tên, chỉ khi không kết nối được; vẫn xem khi kết nối được), quyết định ở
+      `docs/DECISIONS.md`
+- [x] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh — mã chuyển
+      về kernel: `task_refused` (`autoxide_kernel::task::refused`), bản dịch của kernel luôn được nạp. CLI vẫn in
+      tiếng Anh như mọi lệnh CLI khác (CLI không chọn ngôn ngữ)
+- [x] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
+      nút mang loại đã xoá (có từ trước; kiểm độc lập #686) — `delete_type`
+      giữ `OrgTree::lock` như `insert_unit`; test giữ khoá giữa chừng, đỏ trên Postgres khi bỏ khoá
+- [x] Chuyển module sang lớp kernel không còn theo thứ tự cụm (khảo sát
+      `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
+      nguyên văn, `TimeZone::fixed`) trước các module cần chúng — cả hai đã gộp:
+      K2 trong #711, K1 (`db/grouped.rs`) qua nhánh `g2-kernel-k1-grouped`; `TimeZone::fixed` có ở `values/time/civil.rs`
 
 ### 70. Core cho cộng đồng: chạy phần mình cần, mở rộng không fork, cam kết ổn định
 

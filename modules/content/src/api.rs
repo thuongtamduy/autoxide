@@ -5,7 +5,7 @@
 //! AFTER `content`). This file does not reference the module's internals.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -48,10 +48,22 @@ pub trait PublishedEntries: Send + Sync {
 pub trait SiteExtension: Send + Sync {
     /// The module's part for website `request.site` in language `request.locale`; `None`: nothing. Called
     /// when the website shell is recomputed (at most every 30 seconds per website), not on every request.
-    async fn site(
-        &self,
-        request: &autoxide_kernel::unstable::blocks::BlockRequest<'_>,
-    ) -> Result<Option<serde_json::Value>, Error>;
+    async fn site(&self, request: &SiteRequest<'_>) -> Result<Option<serde_json::Value>, Error>;
+}
+
+/// The website shell being recomputed, passed to [`SiteExtension::site`].
+#[derive(Clone, Copy)]
+#[non_exhaustive]
+pub struct SiteRequest<'a> {
+    pub tenant: &'a TenantContext,
+    /// The website's node of the organization tree (the root node for the website of the whole tenant): the
+    /// module's part filters by it like a public endpoint.
+    pub site: OrgId,
+    /// The website's node and all its ancestors, nearest first (including the root): the data of these nodes
+    /// shows on the website.
+    pub lineage: &'a [OrgId],
+    /// Language of the page, e.g. `vi`.
+    pub locale: &'a str,
 }
 
 /// Registry of extensions to the website shell.

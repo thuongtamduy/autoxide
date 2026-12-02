@@ -187,8 +187,14 @@ impl ContentService {
             regions.insert(region, json!({"layout": body, "blocks_data": blocks_data}));
         }
         let mut extensions = Map::new();
+        let site_request = crate::api::SiteRequest {
+            tenant,
+            site: site.org(),
+            lineage: site.lineage(),
+            locale: &locale,
+        };
         for (module, extension) in self.site_extensions.all() {
-            match extension.site(&request).await {
+            match extension.site(&site_request).await {
                 Ok(Some(value)) => {
                     extensions.insert(module.to_owned(), value);
                 }

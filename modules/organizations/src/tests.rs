@@ -3,7 +3,9 @@
 //! rỉ giữa hai nhánh anh em hay giữa hai khách.
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, root_of};
+use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -549,6 +551,59 @@ async fn loai_nut_tu_dat() {
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::NOT_FOUND, Some("organizations.unit_type_not_found"))
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá loại trong khi một lệnh đổi cây (thêm nút loại đó) đang giữ `OrgTree::lock`: lệnh xoá chờ khoá, rồi thấy
+/// nút vừa thêm → 409. Không khoá thì trên Postgres lệnh xoá đếm 0 (nút chưa commit) và xoá loại ngay.
+#[tokio::test]
+async fn xoa_loai_cho_lenh_them_nut_dang_giu_khoa() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder).await;
+        let tree = tree(&app).await;
+        let kiosk = json!({"code": "kiosk", "name": "Kiosk"});
+        expect(&app, "POST", "/unit-types", "admin", Some(kiosk), StatusCode::CREATED).await;
+        let tenant = app.default_tenant();
+        // Như `insert_unit`: khoá cây, (loại còn đó) thêm nút loại `kiosk`, chưa commit.
+        let holder = tenant.db().begin_write().await.unwrap();
+        OrgTree::lock(&holder, tenant.id()).await.unwrap();
+        let unit = OrgId::from_uuid(Uuid::now_v7());
+        OrgTree::insert(&holder, tenant.id(), unit, org(&tree.r1), 8).await.unwrap();
+        let now = Timestamp::now();
+        let row = crate::entity::Unit {
+            id: unit.as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
+            parent_id: Some(Uuid::parse_str(&tree.r1).unwrap()),
+            unit_type: "kiosk".to_owned(),
+            name_folded: "k".to_owned(),
+            name: "K".to_owned(),
+            code: None,
+            status: "active".to_owned(),
+            status_reason: None,
+            created_by: None,
+            created_at: now,
+            updated_at: now,
+        };
+        holder.insert(row).exec().await.unwrap();
+        let commit_later = async {
+            // Đủ lâu để lệnh xoá tới chỗ chờ khoá (nếu không chờ thì nó đã xong trước khi commit).
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            holder.commit().await.unwrap();
+        };
+        let ((status, body), ()) =
+            tokio::join!(call(&app, "DELETE", "/unit-types/kiosk", "admin", None), commit_later);
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("organizations.unit_type_in_use")),
+            "{body}"
+        );
+        let listed = expect(&app, "GET", "/unit-types", "admin", None, StatusCode::OK).await;
+        assert!(
+            listed["data"].as_array().unwrap().iter().any(|t| t["code"] == "kiosk"),
+            "{listed}"
         );
     })
     .await
