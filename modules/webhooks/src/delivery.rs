@@ -57,18 +57,16 @@ pub(crate) struct Fanout {
 #[autoxide_kernel::async_trait]
 impl EventHandler for Fanout {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        // Một câu đọc mỗi event: bảng endpoint nhỏ. Đọc trong transaction ghi (kết nối ghi, không qua bản sao
-        // đọc) để endpoint vừa tạo nhận ngay event kế tiếp. Tốn thêm BEGIN/ROLLBACK; một handle đọc "không
-        // transaction" trên kết nối ghi đã cân nhắc và bỏ: database không chặn câu ghi trên kết nối đó (`UPDATE …
-        // RETURNING` qua `sql().all()`), chặn chắc thì phải mở transaction chỉ đọc — cùng số lượt khứ hồi.
+        // Một câu đọc mỗi event: bảng endpoint nhỏ. `read_latest`: thấy mọi commit (không qua bản sao đọc) để
+        // endpoint vừa tạo nhận ngay event kế tiếp, mà không lấy quyền ghi (SQLite: không giữ khoá ghi).
         let tenant = &event.tenant;
-        let transaction = tenant.db().begin_write().await?;
-        let rows = transaction
+        let rows = tenant
+            .db()
+            .read_latest()
             .find::<EndpointRow>()
             .filter(EndpointRow::DISABLED_AT.is_null())
             .all()
             .await?;
-        transaction.rollback().await?;
         let mut targets = Vec::new();
         for row in rows {
             let endpoint = Endpoint::from_row(row)?;
@@ -183,16 +181,19 @@ impl JobHandler for Sender {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("a webhook job must belong to a tenant"))?;
-        // Đọc trong transaction ghi (kết nối ghi): thấy ngay lần gửi vừa tạo, không qua bản sao đọc.
-        let transaction = tenant.db().begin_write().await?;
-        let row = transaction
+        // `read_latest`: thấy ngay lần gửi vừa tạo (không qua bản sao đọc), không lấy quyền ghi. Hai câu riêng, không
+        // cùng snapshot: endpoint bị xoá giữa hai câu (lần gửi bị xoá theo) thì câu sau trả `None` — bỏ qua như khi
+        // không còn lần gửi (dưới đây).
+        let db = tenant.db();
+        let latest = db.read_latest();
+        let row = latest
             .find::<DeliveryRow>()
             .filter(DeliveryRow::ID.eq(input.delivery_id))
             .one()
             .await?;
         let target = match &row {
             Some(row) => {
-                transaction
+                latest
                     .find::<EndpointRow>()
                     .filter(EndpointRow::ID.eq(row.endpoint_id))
                     .one()
@@ -200,7 +201,6 @@ impl JobHandler for Sender {
             }
             None => None,
         };
-        transaction.rollback().await?;
         let Some(mut row) = row else {
             // Endpoint đã bị xoá (cùng lịch sử gửi): không còn gì để gửi.
             return Ok(());
@@ -214,11 +214,15 @@ impl JobHandler for Sender {
         if row.status != STATUS_PENDING {
             return Ok(());
         }
-        let Some(target) = target.filter(|target| target.disabled_at.is_none()) else {
+        let Some(target) = target else {
+            // Endpoint vừa bị xoá giữa hai câu đọc: lần gửi đã bị xoá theo, không còn gì để gửi hay ghi.
+            return Ok(());
+        };
+        if target.disabled_at.is_some() {
             self.finish(tenant, &row, STATUS_FAILED, None, Some("the endpoint was disabled"))
                 .await?;
             return Ok(());
-        };
+        }
 
         // Địa chỉ là IP thì không qua bộ phân giải: kiểm ở đây (cấu hình có thể đã đổi từ
         // lúc tạo webhook). Không lành lại khi thử lại nên thôi luôn.

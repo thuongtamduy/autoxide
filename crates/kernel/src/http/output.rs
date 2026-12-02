@@ -134,6 +134,8 @@ pub struct Download {
     pub file_name: String,
     /// `attachment` (saved; the default) or `inline` (shown in the browser, see [`inline`](Self::inline)).
     pub disposition: Disposition,
+    // Tự gắn CSP `sandbox` (hàm `sandboxed`), không dựa vào lớp header bảo mật chung mà người vận hành tắt được.
+    sandboxed: bool,
 }
 
 impl Download {
@@ -148,7 +150,17 @@ impl Download {
             content_type: content_type.into(),
             file_name: file_name.into(),
             disposition: Disposition::Attachment,
+            sandboxed: false,
         }
+    }
+
+    /// Also sends the API's `Content-Security-Policy` ([`API_CSP`](super::API_CSP), with `sandbox`) whether or not
+    /// the server's security headers are on: for HTML holding text the tenant wrote (a print template), so a browser
+    /// opening it runs no script.
+    #[must_use]
+    pub fn sandboxed(mut self) -> Self {
+        self.sandboxed = true;
+        self
     }
 
     /// Shown in the browser (`Content-Disposition: inline`) instead of saved: a document the browser shows safely,
@@ -170,6 +182,10 @@ impl IntoResponse for Download {
         headers.insert(header::CONTENT_TYPE, content_type);
         if let Ok(value) = HeaderValue::from_str(&disposition) {
             headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+        if self.sandboxed {
+            headers
+                .insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(super::API_CSP));
         }
         response
     }
@@ -313,5 +329,15 @@ mod replayed_tests {
         let disposition = shown.headers().get("content-disposition").unwrap().to_str().unwrap();
         assert!(disposition.starts_with("inline; filename=\"HD-1.pdf\""), "{disposition}");
         assert_eq!(shown.headers().get("content-type").unwrap(), "application/pdf");
+        assert!(shown.headers().get("content-security-policy").is_none());
+    }
+
+    #[test]
+    fn tai_ve_sandboxed_tu_gan_csp() {
+        let page = Download::new(b"<p>x</p>".to_vec(), "text/html; charset=utf-8", "HD-1.html")
+            .inline()
+            .sandboxed()
+            .into_response();
+        assert_eq!(page.headers().get("content-security-policy").unwrap(), super::super::API_CSP);
     }
 }

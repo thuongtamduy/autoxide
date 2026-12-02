@@ -158,6 +158,17 @@ pub fn unknown_variables() -> Vec<(String, Option<String>)> {
 /// Biến của `compose` hay công cụ khác dùng chung tiền tố `AUTOXIDE_`, không phải cấu hình của chương trình.
 const NOT_SETTINGS: &[&str] = &["AUTOXIDE_IMAGE"];
 
+/// Tên người mới hay đoán cho cổng / địa chỉ nghe. Quá xa `AUTOXIDE_HTTP_ADDRESS` nên khoảng cách sửa chữ không bắt
+/// được; chỉ gợi ý khi biến đúng có trong danh sách đã biết.
+const COMMON_GUESSES: &[(&str, &str)] = &[
+    ("AUTOXIDE_PORT", "AUTOXIDE_HTTP_ADDRESS"),
+    ("AUTOXIDE_HTTP_PORT", "AUTOXIDE_HTTP_ADDRESS"),
+    ("AUTOXIDE_HOST", "AUTOXIDE_HTTP_ADDRESS"),
+    ("AUTOXIDE_ADDRESS", "AUTOXIDE_HTTP_ADDRESS"),
+    ("AUTOXIDE_LISTEN", "AUTOXIDE_HTTP_ADDRESS"),
+    ("AUTOXIDE_BIND", "AUTOXIDE_HTTP_ADDRESS"),
+];
+
 fn unknown_in(source: &ConfigSource, known: &[&str]) -> Vec<(String, Option<String>)> {
     source
         .names()
@@ -165,12 +176,18 @@ fn unknown_in(source: &ConfigSource, known: &[&str]) -> Vec<(String, Option<Stri
             name.starts_with("AUTOXIDE_") && !known.contains(name) && !NOT_SETTINGS.contains(name)
         })
         .map(|name| {
-            let nearest = known
+            let guessed = COMMON_GUESSES
                 .iter()
-                .map(|candidate| (edit_distance(name, candidate), *candidate))
-                .filter(|(distance, _)| *distance <= 3)
-                .min()
-                .map(|(_, candidate)| candidate.to_owned());
+                .find(|(wrong, right)| *wrong == name && known.contains(right))
+                .map(|(_, right)| (*right).to_owned());
+            let nearest = guessed.or_else(|| {
+                known
+                    .iter()
+                    .map(|candidate| (edit_distance(name, candidate), *candidate))
+                    .filter(|(distance, _)| *distance <= 3)
+                    .min()
+                    .map(|(_, candidate)| candidate.to_owned())
+            });
             (name.to_owned(), nearest)
         })
         .collect()
@@ -224,8 +241,14 @@ mod tests {
             unknown,
             vec![
                 ("AUTOXIDE_HTTP_ADRESS".to_owned(), Some("AUTOXIDE_HTTP_ADDRESS".to_owned())),
-                ("AUTOXIDE_PORT".to_owned(), None),
+                ("AUTOXIDE_PORT".to_owned(), Some("AUTOXIDE_HTTP_ADDRESS".to_owned())),
             ]
+        );
+        // Biến đúng không có trong danh sách đã biết thì không gợi ý bừa.
+        let source = ConfigSource::from_pairs([("AUTOXIDE_PORT", "9000")]);
+        assert_eq!(
+            unknown_in(&source, &["AUTOXIDE_LOG_LEVEL"]),
+            vec![("AUTOXIDE_PORT".to_owned(), None)]
         );
     }
 

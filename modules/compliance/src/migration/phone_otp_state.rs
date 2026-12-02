@@ -22,7 +22,7 @@ impl MigrationName for PhoneOtpState {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for PhoneOtpState {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

@@ -8,6 +8,7 @@
 
 use autoxide_kernel::migration::prelude::*;
 
+mod m0015_create_store;
 mod m0016_list_indexes;
 mod m0017_billing_period_payment;
 mod m0018_created_tenant;
@@ -43,13 +44,22 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             ],
         ),
         // Mua trong ứng dụng qua App Store / Google Play (bước 69 P4).
-        crate::store::migration(),
+        Box::new(m0015_create_store::Migration),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0016_list_indexes::Migration),
         // Id lượt thu đã trả kỳ.
         Box::new(m0017_billing_period_payment::Migration),
         // Cột khách vừa tạo của hàng đợi đăng ký / cấp phát: `tenant_id` → `created_tenant_id`.
         Box::new(m0018_created_tenant::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "plans",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }
 
@@ -81,7 +91,7 @@ impl MigrationName for CreatePlans {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePlans {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -278,7 +288,7 @@ impl MigrationName for CreateUsage {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateUsage {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -370,7 +380,7 @@ impl MigrationName for CreateBillingPeriods {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateBillingPeriods {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -435,7 +445,7 @@ impl MigrationName for CreateBillingProfiles {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateBillingProfiles {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -474,7 +484,7 @@ impl MigrationName for CreateProvisionings {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateProvisionings {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -532,7 +542,7 @@ impl MigrationName for CreateSignups {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateSignups {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
