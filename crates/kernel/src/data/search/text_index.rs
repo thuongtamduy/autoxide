@@ -325,8 +325,7 @@ impl TextIndex for Trigram {
              ELSE FALSE END AS flag",
             index = target.index_name()
         );
-        let statement =
-            sea_orm::Statement::from_sql_and_values(connection.get_database_backend(), sql, values);
+        let statement = crate::database::statement(connection.get_database_backend(), sql, values);
         Ok(match connection.query_one_raw(statement).await? {
             Some(row) => row.try_get::<bool>("", "flag")?,
             None => false,
