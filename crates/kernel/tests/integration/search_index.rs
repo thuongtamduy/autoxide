@@ -430,12 +430,60 @@ async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
         assert_eq!(search(&a, "a_b").await, ["Mã a_b-1"], "`_` không phải ký tự đại diện");
         assert_eq!(search(&a, "50%").await, ["Mã a_b-1"]);
         assert!(search(&a, "5%0").await.is_empty());
-        assert_eq!(search(&a, r#""quà""#).await, [r#"Hộp "quà" Tết"#], "ngoặc kép không vỡ cú pháp FTS5");
+        assert_eq!(
+            search(&a, r#""quà""#).await,
+            [r#"Hộp "quà" Tết"#],
+            "ngoặc kép không vỡ cú pháp FTS5"
+        );
         assert_eq!(search(&a, "or near").await, [r#"Hộp "quà" Tết"#]);
-        assert_eq!(search(&a, "ánh mì nóng").await, Vec::<String>::new(), "tên và mô tả là hai dòng");
+        assert_eq!(
+            search(&a, "ánh mì nóng").await,
+            Vec::<String>::new(),
+            "tên và mô tả là hai dòng"
+        );
         assert_eq!(search(&a, "nóng giòn").await, ["Bánh mì"]);
         assert_eq!(search(&b, "phê").await, ["Cà phê của b"]);
         assert!(search(&b, "trà").await.is_empty());
+
+        // Đi qua chỉ mục (ít dòng khớp) vẫn đúng trang, `total`, bộ lọc đã khai.
+        let mut paged = request("phe");
+        paged.filters.insert("status".to_owned(), "active".to_owned());
+        paged.page = PageRequest::try_from(
+            PageQuery::new(Some("1".to_owned()), None, Some("asc".to_owned())).with_count(true),
+        )
+        .unwrap();
+        let first = index.search(&a, Some(&admin()), paged.clone()).await.unwrap();
+        assert_eq!(first.pagination.total, Some(2));
+        assert_eq!(names(&first), ["Ca phe muoi"]);
+        let cursor = first.pagination.next_cursor.clone().unwrap();
+        paged.page = PageRequest::try_from(
+            PageQuery::new(Some("1".to_owned()), Some(cursor), Some("asc".to_owned())).with_count(true),
+        )
+        .unwrap();
+        let second = index.search(&a, Some(&admin()), paged.clone()).await.unwrap();
+        assert_eq!(names(&second), ["Cà phê sữa đá"]);
+        assert!(second.pagination.next_cursor.is_none());
+        paged.filters.insert("status".to_owned(), "archived".to_owned());
+        assert!(index.search(&a, Some(&admin()), paged).await.unwrap().data.is_empty());
+
+        // Sửa thẳng dòng trong bảng (đường UPDATE, vd công cụ ngoài): trigger giữ chỉ mục khớp.
+        {
+            use sea_orm::ConnectionTrait as _;
+            let connection = a.database().write();
+            let backend = connection.get_database_backend();
+            let sql = match backend {
+                sea_orm::DbBackend::Sqlite => {
+                    "UPDATE kernel_search_docs SET fold_key = 'goi cuon', exact_key = 'gỏi cuốn' WHERE id = ?"
+                }
+                _ => "UPDATE kernel_search_docs SET fold_key = 'goi cuon', exact_key = 'gỏi cuốn' WHERE id = $1",
+            };
+            connection
+                .execute_raw(autoxide_kernel::database::statement(backend, sql, [ids[2].into()]))
+                .await
+                .unwrap();
+        }
+        assert_eq!(search(&a, "cuon").await, ["Mã a_b-1"]);
+        assert!(search(&a, "a_b").await.is_empty());
 
         // Sửa rồi đồng bộ lại: chữ cũ biến khỏi chỉ mục, chữ mới tìm được.
         products.put(&a, product(ids[4], root_of(a.id()), "Trà chanh", "Mát lạnh"));
@@ -466,7 +514,8 @@ async fn chu_pho_bien_va_chu_hiem_cung_dung() {
         let mut ids = Vec::new();
         for row in 0..1100 {
             let id = Uuid::now_v7();
-            let name = if row == 700 { "Chung cư hiếm".to_owned() } else { format!("Chung {row}") };
+            let name =
+                if row == 700 { "Chung cư hiếm".to_owned() } else { format!("Chung {row}") };
             products.put(&tenant, product(id, root, &name, "Hàng chung"));
             ids.push(id);
         }
@@ -474,7 +523,10 @@ async fn chu_pho_bien_va_chu_hiem_cung_dung() {
             index.sync(&tenant, KIND, chunk).await.unwrap();
         }
         let mut first = request("chung");
-        first.page = PageRequest::try_from(PageQuery::new(Some("5".to_owned()), None, Some("asc".to_owned())).with_count(true)).unwrap();
+        first.page = PageRequest::try_from(
+            PageQuery::new(Some("5".to_owned()), None, Some("asc".to_owned())).with_count(true),
+        )
+        .unwrap();
         let page = index.search(&tenant, Some(&admin()), first).await.unwrap();
         assert_eq!(page.pagination.total, Some(1100));
         assert_eq!(names(&page), ["Chung 0", "Chung 1", "Chung 2", "Chung 3", "Chung 4"]);
@@ -511,7 +563,25 @@ async fn chi_muc_chua_co_trong_database() {
             .await
             .unwrap();
         let found: Vec<String> = rows.iter().map(|row| row.try_get("", "name").unwrap()).collect();
-        assert_eq!(found, ["kernel_search_docs_fold_key_text"]);
+        // Postgres không có `pg_trgm` (thiếu contrib): migration bỏ qua index, tìm kiếm vẫn đúng (test khác).
+        let expected: &[&str] = if backend == sea_orm::DbBackend::Postgres
+            && !connection
+                .query_one_raw(autoxide_kernel::database::statement(
+                    backend,
+                    "SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm') AS flag",
+                    Vec::<sea_orm::Value>::new(),
+                ))
+                .await
+                .unwrap()
+                .unwrap()
+                .try_get::<bool>("", "flag")
+                .unwrap()
+        {
+            &[]
+        } else {
+            &["kernel_search_docs_fold_key_text"]
+        };
+        assert_eq!(found, expected);
     })
     .await
     .unwrap();
@@ -523,8 +593,30 @@ async fn chi_muc_chua_co_trong_database() {
 #[ignore = "đo hiệu năng, chạy tay"]
 async fn do_tim_kiem_100k() {
     const WORDS: [&str; 24] = [
-        "cà", "phê", "sữa", "đá", "bánh", "mì", "phở", "bò", "gà", "trà", "đường", "muối", "dầu",
-        "ăn", "nước", "mắm", "gạo", "thơm", "rau", "cải", "chua", "ngọt", "cay", "nóng",
+        "cà",
+        "phê",
+        "sữa",
+        "đá",
+        "bánh",
+        "mì",
+        "phở",
+        "bò",
+        "gà",
+        "trà",
+        "đường",
+        "muối",
+        "dầu",
+        "ăn",
+        "nước",
+        "mắm",
+        "gạo",
+        "thơm",
+        "rau",
+        "cải",
+        "chua",
+        "ngọt",
+        "cay",
+        "nóng",
     ];
     TestDatabase::run(async |test| {
         let products = Arc::new(Products::default());
@@ -533,7 +625,9 @@ async fn do_tim_kiem_100k() {
         let root = root_of(DEFAULT_TENANT);
         let mut seed = 42u64;
         let mut word = || {
-            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             WORDS[usize::try_from(seed >> 59).unwrap() % WORDS.len()]
         };
         let started = std::time::Instant::now();

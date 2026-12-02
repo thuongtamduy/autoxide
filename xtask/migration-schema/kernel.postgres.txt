@@ -970,3 +970,20 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0046_search_text_index
+~ table kernel_search_docs
+    column tenant_id uuid NOT NULL
+    column kind character varying(64) NOT NULL
+    column id uuid NOT NULL
+    column org_id uuid NOT NULL
+    column locale character varying(16) NOT NULL
+    column primary_exact text NOT NULL
+    column primary_fold text NOT NULL
+    column exact_key text NOT NULL
+    column fold_key text NOT NULL
+    column fields text NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (tenant_id, kind, id)
+    index kernel_search_docs_fold_key_text (fold_key)
+    index kernel_search_docs_org_idx (tenant_id, kind, org_id)

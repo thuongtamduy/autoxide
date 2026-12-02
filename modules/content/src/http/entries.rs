@@ -129,7 +129,11 @@ pub(crate) async fn describe(
         .map(|entry| serde_json::from_str(&entry.body).unwrap_or(Value::Null))
         .collect();
     let summaries = summarize(service, tenant, entries).await?;
-    Ok(summaries.into_iter().zip(bodies).map(|(summary, body)| EntryResponse { summary, body }).collect())
+    Ok(summaries
+        .into_iter()
+        .zip(bodies)
+        .map(|(summary, body)| EntryResponse { summary, body })
+        .collect())
 }
 
 /// Như [`describe`] nhưng không kèm thân bài: danh sách chỉ trả bản tóm tắt (thân bài một trang 50 mục

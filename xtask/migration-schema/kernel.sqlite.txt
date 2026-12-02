@@ -970,3 +970,23 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0046_search_text_index
++ table kernel_search_docs_fold_key_text
+    column fold_key  NULL
++ table kernel_search_docs_fold_key_text_config
+    column k  NOT NULL
+    column v  NULL
+    UNIQUE index (auto) (k)
++ table kernel_search_docs_fold_key_text_data
+    column id integer NOT NULL
+    column block blob NULL
++ table kernel_search_docs_fold_key_text_docsize
+    column id integer NOT NULL
+    column sz blob NULL
+    column origin integer NULL
++ table kernel_search_docs_fold_key_text_idx
+    column segid  NOT NULL
+    column term  NOT NULL
+    column pgno  NULL
+    UNIQUE index (auto) (segid, term)

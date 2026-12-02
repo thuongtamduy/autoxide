@@ -281,8 +281,18 @@ impl SearchBackend for DatabaseSearch {
             vec![Condition::all()]
         } else {
             // Chỉ mục "chứa" của toàn văn không dấu thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định.
+            // Phạm vi của câu đếm: đúng khách và loại đang tìm.
+            let scope = Condition::all()
+                .add(doc::Column::TenantId.eq(tenant.id().as_uuid()))
+                .add(doc::Column::Kind.eq(kind.kind));
             let indexed = text_index(read.get_database_backend())
-                .narrow(read, sea_orm::QueryTrait::query(&mut select), FOLD_TEXT, &crate::search::fold(text))
+                .narrow(
+                    read,
+                    sea_orm::QueryTrait::query(&mut select),
+                    FOLD_TEXT,
+                    &crate::search::fold(text),
+                    scope,
+                )
                 .await?;
             // Điều kiện index phục vụ (Postgres) đúng sẵn với mọi hạng: khớp có dấu thì khớp không dấu (bỏ dấu là đổi
             // từng ký tự), tên nằm trong toàn văn.

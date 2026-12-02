@@ -18,7 +18,8 @@
 //! shorter than three characters cannot use a trigram index on either database: those searches scan as before.
 
 use sea_orm::sea_query::{
-    Alias, Asterisk, Expr, ExprTrait as _, LikeExpr, Query, SelectStatement,
+    Alias, Asterisk, Condition, Expr, ExprTrait as _, LikeExpr, PostgresQueryBuilder, Query,
+    SelectStatement,
 };
 use sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr};
 
@@ -51,7 +52,8 @@ pub(crate) trait TextIndex: Send + Sync {
     async fn drop(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr>;
 
     /// Prepares `query` (a select over `target.table`) for a search of the rows whose column contains `key`
-    /// (already in the column's stored form). Returns `true` when the caller should add `column LIKE '%key%'`
+    /// (already in the column's stored form). `scope` is the caller's tenant (and kind) condition on the same
+    /// table: the index's choice depends only on the caller's own rows, never on other tenants'. Returns `true` when the caller should add `column LIKE '%key%'`
     /// to its conditions, because the index serves that condition itself. Either way the caller's own `LIKE`
     /// conditions decide; nothing changes when no index helps (a key shorter than three characters, or text
     /// so common that the usual plan fills a page sooner).
@@ -61,6 +63,7 @@ pub(crate) trait TextIndex: Send + Sync {
         query: &mut SelectStatement,
         target: TextColumn,
         key: &str,
+        scope: Condition,
     ) -> Result<bool, DbErr>;
 }
 
@@ -73,8 +76,9 @@ pub(crate) fn text_index(backend: DbBackend) -> &'static dyn TextIndex {
     }
 }
 
+/// Whether an index can serve `key`: three characters or more, and no NUL (FTS5 rejects it in a phrase).
 fn long_enough(key: &str) -> bool {
-    key.chars().count() >= MIN_CHARS
+    key.chars().count() >= MIN_CHARS && !key.contains('\0')
 }
 
 /// Most rows matching the index for which a search goes through the index (SQLite). Over it the text is
@@ -87,8 +91,11 @@ const DRIVE_LIMIT: u64 = 1000;
 const TRIGRAM_DRIVE_LIMIT: u64 = 200;
 
 /// Whether `rows` (a select of the candidate rows) has fewer than `limit` rows, counting no further.
-async fn few(connection: &DatabaseConnection, mut rows: SelectStatement, limit: u64) -> Result<bool, DbErr> {
-    // tenant-scope: đếm dòng khớp chỉ mục của mọi khách trong database chỉ để chọn cách đọc; không trả dòng nào.
+async fn few(
+    connection: &DatabaseConnection,
+    mut rows: SelectStatement,
+    limit: u64,
+) -> Result<bool, DbErr> {
     let probe = Query::select()
         .expr(Expr::cust("COUNT(*)"))
         .from_subquery(rows.limit(limit).to_owned(), Alias::new("m"))
@@ -162,18 +169,28 @@ impl TextIndex for Fts5 {
         query: &mut SelectStatement,
         target: TextColumn,
         key: &str,
+        scope: Condition,
     ) -> Result<bool, DbErr> {
         let Some(matches) = fts_matches(target, key) else {
             return Ok(false);
         };
-        if !few(connection, matches.clone(), DRIVE_LIMIT).await? {
+        // Đếm (tới trần) dòng khớp của chính khách gọi: bảng FTS5 chung mọi khách, nên nối lại bảng nguồn và lọc
+        // khách / loại — để khách khác không quyết thay (và không đoán được qua thời gian trả lời).
+        let table = target.table;
+        let own = Query::select()
+            .expr(Expr::val(1))
+            .from_subquery(matches.clone(), Alias::new("m"))
+            .cross_join(Alias::new(table))
+            .and_where(Expr::cust(format!("\"{table}\".rowid = \"m\".\"rowid\"")))
+            .cond_where(scope)
+            .to_owned();
+        if !few(connection, own, DRIVE_LIMIT).await? {
             return Ok(false);
         }
         // Bộ lập kế hoạch của SQLite (build với STAT4 + QPSG) không đoán được số dòng khớp FTS5 và luôn chọn đi theo
         // index (tenant_id, kind): `CROSS JOIN` buộc thứ tự — dòng khớp chỉ mục trước, rồi tra bảng theo `rowid`.
         // Bảng con mang đúng tên bảng gốc nên mọi điều kiện còn lại của `query` (khách, loại, phạm vi, `LIKE`)
         // giữ nguyên.
-        let table = target.table;
         let rows = Query::select()
             .column((Alias::new(table), Asterisk))
             .from_subquery(matches, Alias::new("m"))
@@ -234,14 +251,15 @@ impl Trigram {
         // `pg_trgm` là extension "trusted" (Postgres ≥ 13): người có quyền CREATE trên database cài được.
         let can_install = "SELECT (EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm') \
                            AND NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') \
-                           AND has_database_privilege(current_database(), 'CREATE')) AS flag";
+                           AND has_database_privilege(current_database(), 'CREATE') \
+                           AND has_schema_privilege(current_schema(), 'CREATE')) AS flag";
         if flag(can_install).await? {
             connection.execute_unprepared("CREATE EXTENSION IF NOT EXISTS pg_trgm").await?;
             if flag(visible).await? {
                 return Ok(true);
             }
         }
-Ok(false)
+        Ok(false)
     }
 }
 
@@ -284,19 +302,35 @@ impl TextIndex for Trigram {
         _query: &mut SelectStatement,
         target: TextColumn,
         key: &str,
+        scope: Condition,
     ) -> Result<bool, DbErr> {
         // Index GIN phục vụ thẳng `LIKE '%…%'` trên cột, nhưng Postgres đoán số dòng của mẫu này rất sai (đo: chuỗi
         // 2 ký tự hay cụm chữ phổ biến, ước 10 dòng, thật 58 000 ứng viên): tự đếm (tới trần) rồi mới cho dùng.
         if !long_enough(key) {
             return Ok(false);
         }
-        // tenant-scope: chỉ đếm để chọn cách đọc, xem `few`.
+        // Không có index (thiếu `pg_trgm` lúc migrate): không đếm, giữ đúng kế hoạch cũ. Một câu cho cả hai việc:
+        // `CASE` chỉ chạy câu đếm khi index có.
         let rows = Query::select()
             .expr(Expr::val(1))
             .from(Alias::new(target.table))
+            .cond_where(scope)
             .and_where(contains(target, key))
+            .limit(TRIGRAM_DRIVE_LIMIT)
             .to_owned();
-        few(connection, rows, TRIGRAM_DRIVE_LIMIT).await
+        let (rows, values) = rows.build(PostgresQueryBuilder);
+        let sql = format!(
+            "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() \
+             AND indexname = '{index}') THEN (SELECT COUNT(*) FROM ({rows}) AS m) < {TRIGRAM_DRIVE_LIMIT} \
+             ELSE FALSE END AS flag",
+            index = target.index_name()
+        );
+        let statement =
+            sea_orm::Statement::from_sql_and_values(connection.get_database_backend(), sql, values);
+        Ok(match connection.query_one_raw(statement).await? {
+            Some(row) => row.try_get::<bool>("", "flag")?,
+            None => false,
+        })
     }
 }
 
@@ -310,7 +344,7 @@ fn contains(target: TextColumn, key: &str) -> Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_orm::sea_query::{PostgresQueryBuilder, SqliteQueryBuilder};
+    use sea_orm::sea_query::SqliteQueryBuilder;
 
     const TARGET: TextColumn = TextColumn { table: "t", column: "f" };
 
@@ -318,6 +352,7 @@ mod tests {
     fn chuoi_ngan_khong_dung_chi_muc() {
         assert!(fts_matches(TARGET, "ca").is_none());
         assert!(fts_matches(TARGET, "cà p").is_some());
+        assert!(fts_matches(TARGET, "ab\0c").is_none(), "NUL: không dùng chỉ mục");
     }
 
     #[test]
@@ -331,7 +366,8 @@ mod tests {
 
     #[test]
     fn trigram_la_like_da_thoat() {
-        let query = Query::select().expr(Expr::val(1)).and_where(contains(TARGET, "50%_a")).to_owned();
+        let query =
+            Query::select().expr(Expr::val(1)).and_where(contains(TARGET, "50%_a")).to_owned();
         assert_eq!(
             query.to_string(PostgresQueryBuilder),
             r#"SELECT 1 WHERE "t"."f" LIKE E'%50\\%\\_a%' ESCAPE E'\\'"#
