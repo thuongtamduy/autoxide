@@ -12,6 +12,7 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpCo
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::{Background, NoInput, Tool};
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
@@ -21,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 const RUN: Permission = Permission::new("work.run", "Run background work.");
 

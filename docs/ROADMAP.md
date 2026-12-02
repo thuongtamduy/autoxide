@@ -132,20 +132,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm)
-      - [ ] Chặn 1.0: gỡ cầu tạm `ConnectionTrait` trên handle của `db` (các hàm kernel nhận handle thay connection) và
-            `TenantContext::database()` thô; baseline `raw-database` của `xtask/library-baseline.txt` về rỗng. Đã có (#615 và PR kế): hàm kernel tự dựng câu nhận `db::Executor` thay
-            `ConnectionTrait` — `Outbox::record`, `SyncLog`, kiểm quyền, `OneTimeTokens`, `JobQueue::enqueue*`,
-            `job::runs::{track, progress, set_result}`, `OrgTree::*`, `DirectUploads::*`, `SearchIndex::enqueue`,
-            `Distribution::publish`, `custom_fields::write_index`, `numbering::{next, current}`, `antispam` (`Checked::claim`,
-            `purge_nonces`). Hoãn so với kế hoạch ban đầu:
-            đưa chỗ dùng cầu về kết nối cũ thì nâng baseline `raw-database` (cấm), chuyển sang `Record` là chuyển một
-            phần module mà các phiên khác đang sửa — nên làm ở cụm của từng module. Còn: (a) chỗ module chạy câu
-            SeaORM trên handle, chuyển sang `Record` rồi mới gỡ cầu: `auth` `oauth/` (gồm `fetch_page` trên handle ở
-            `grants.rs`), `ledger` `reconcile.rs` / `payment_refunds.rs` / `simulate.rs`, `compliance` `phone_locks.rs`,
-            `conversations` `voice/recordings.rs`, `orders` `payment_attempts.rs`; (b) hàm kernel chạy câu do module dựng
-            (`fetch_page*`, `rows::lock*`) không nhận handle, gỡ cùng đường cũ; (c) thứ tự khi gỡ cầu: xoá hai `impl
-            ConnectionTrait` của `Read`/`Tx` trước, rồi thêm `impl Executor` riêng cho chúng; (d) `raw-database` về rỗng
-            theo cụm
+      - [ ] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
+            `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
+            `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
+            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
@@ -158,11 +148,6 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             thôi trả `axum::Router`; `TestResponse::status()` / `headers()` / `body(Body)` và trường
             `McpClientError::status` (kiểu `http`) gắn `#[deprecated]` khi không test nào trong repo còn gọi, gỡ bản minor
             sau; `status_code()` là hàm ở lại sau 1.0 (không đổi kiểu trả về của `status()`)
-      - [ ] Chặn 1.0: quyết `http::Validate` còn gắn với `validator` hay không (impl chung cho kiểu của `validator`, derive
-            của kernel sinh mã của `validator_derive`); bỏ thì kernel tự kiểm năm luật, lỗi giữ nguyên mã. Đã quyết: bỏ. Đã làm: derive của kernel
-            cài thẳng `http::Validate`, gọi hàm kiểm của kernel (`http::check`), lỗi trùng từng trường với derive của
-            `validator` (test so). Còn: gỡ impl chung `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors>
-            for Error` khi module cuối bỏ `validator` (theo cụm)
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
@@ -170,13 +155,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       thư viện đã có lớp
       - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
             `catalog` đã chuyển
-      - [ ] Chuyển nốt `invoices` (kể cả `documents.rs`), `plans` (job đối soát hạn mức), `automations`, `ledger`
-            (kể cả `simulate.rs`) sang handle đọc mới `read_latest()` — bỏ `begin_write()` + rollback chỉ để đọc
       - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
             xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
-            `#[validate(email)]` (`http::check::email`, luật HTML5 của `validator`) từ chối; `billing_email` của
-            `plans` vẫn kiểm bằng luật sau. Gộp về một luật khi gỡ `validator` khỏi `http::check`, chặn thêm ký tự
-            định dạng (Cf) ở `email::is_valid`
+            `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
+            bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
+            chặn thêm ký tự định dạng (Cf) ở `email::is_valid`
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng

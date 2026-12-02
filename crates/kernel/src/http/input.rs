@@ -100,19 +100,12 @@ pub trait Validate {
     fn check(&self) -> Result<(), Error>;
 }
 
-// Đường cũ: kiểu derive bằng `validator` (module chưa chuyển). `#[derive(Validate)]` của kernel cài thẳng trait này
-// (hàm kiểm ở `http::check`). Gỡ impl chung khi module cuối bỏ `validator`.
-impl<T: validator::Validate> Validate for T {
-    fn check(&self) -> Result<(), Error> {
-        self.validate().map_err(Error::from)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use autoxide_macros::Validate as DeriveValidate;
-    // Derive của `validator` (bản để so) gọi `.validate()` của trường lồng: cần trait của nó trong phạm vi.
+    // Derive của `validator` (bản để so, dev-dependency) gọi `.validate()` của trường lồng: cần trait của nó trong
+    // phạm vi.
     use validator::Validate as _;
 
     // Derive của kernel dùng đường `::autoxide_kernel`, mà trong crate kernel thì đó là chính crate (lib.rs khai
@@ -142,6 +135,11 @@ mod tests {
         format!("{:?}", value.check())
     }
 
+    // Như `errors`, cho kiểu derive bằng `validator` (luật cũ).
+    fn old_errors<T: validator::Validate>(value: &T) -> String {
+        format!("{:?}", value.validate().map_err(|errors| crate::error::from_validator(&errors)))
+    }
+
     // Derive của kernel (hàm kiểm của kernel) cho đúng lỗi như derive của `validator` (mã, tham số, câu, đường dẫn).
     #[test]
     fn derive_cua_kernel_bao_loi_nhu_validator() {
@@ -154,7 +152,7 @@ mod tests {
         for (title, count, email) in cases {
             let new = New { title: title.into(), count, email: email.map(Into::into) };
             let old = Old { title: title.into(), count, email: email.map(Into::into) };
-            assert_eq!(errors(&new), errors(&old), "{title}");
+            assert_eq!(errors(&new), old_errors(&old), "{title}");
         }
     }
 
@@ -224,7 +222,7 @@ mod tests {
             };
             let new = NewOrder { lines: new_lines, first: new_first, percent };
             let old = OldOrder { lines: old_lines, first: old_first, percent };
-            assert_eq!(errors(&new), errors(&old), "{percent}");
+            assert_eq!(errors(&new), old_errors(&old), "{percent}");
         }
     }
 
@@ -255,7 +253,7 @@ mod tests {
         for (ratio, count) in [(0.0, Some(0)), (0.5, Some(10)), (1.0, Some(11)), (0.25, None)] {
             assert_eq!(
                 errors(&NewShare { ratio, count }),
-                errors(&OldShare { ratio, count }),
+                old_errors(&OldShare { ratio, count }),
                 "{ratio} {count:?}"
             );
         }

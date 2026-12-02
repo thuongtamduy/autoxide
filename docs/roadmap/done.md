@@ -953,6 +953,18 @@ cả SQLite và Postgres.
       Autoxide đổi bản lớn"
 - [x] Quyết định thiết kế lớp của kernel cho: truy vấn và entity, route và schema API, kiểm đầu vào, migration; nêu kiểu nào
       bọc, kiểu nào để thư viện, đường chuyển (bảng bốn vùng, thứ tự bảy cụm module)
+- [x] Chặn 1.0: gỡ cầu tạm `ConnectionTrait` trên handle của `db` và `TenantContext::database()` thô (02/12/2026): hai
+      `impl ConnectionTrait` của `Read`/`Tx` gỡ, handle có `impl Executor` riêng (câu của kernel trên handle vẫn qua
+      chốt chặn khách như trước); `fetch_page*`, `total_of`, mô-đun `rows`, `TenantContext::database()` thành nội bộ
+      kernel (công khai chỉ khi bật feature `testing` cho test); baseline `raw-database` rỗng; gate `stable-signatures`
+      kiểm chữ ký hạng ổn định
+- [x] Chuyển nốt `invoices` (kể cả `documents.rs`), `plans` (job đối soát hạn mức), `automations`, `ledger` (kể cả
+      `simulate.rs`) sang `read_latest()` — bỏ `begin_write()` + rollback chỉ để đọc (02/12/2026); chỗ đọc rồi ghi hay
+      thoát sớm trong transaction ghi giữ nguyên
+- [x] Chặn 1.0: `http::Validate` thôi gắn với `validator` (đã quyết: bỏ; 02/12/2026): gỡ impl chung
+      `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors> for Error`; kiểu của kernel derive bằng
+      `#[derive(Validate)]` của kernel; email / URL kiểm bằng hàm của kernel (test so từng ca với `validator`);
+      `validator` chỉ còn là dev-dependency của kernel cho các test so đó
 
 ### G3 — Nâng cấp một nút
 

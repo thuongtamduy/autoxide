@@ -18,6 +18,7 @@
 // Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
@@ -35,7 +36,6 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use utoipa_scalar::{Scalar, Servable};
 use uuid::Uuid;
-use validator::Validate;
 
 /// Migration tạo bảng `stack_probe`.
 mod migration {
@@ -217,7 +217,7 @@ async fn create_probe(
     State(db): State<DatabaseConnection>,
     Json(input): Json<CreateProbe>,
 ) -> Result<(StatusCode, Json<ProbeBody>), StatusCode> {
-    input.validate().map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    input.check().map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     let model = insert_probe(&db, &input.name, input.amount_minor, now_in_database_precision())
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;

@@ -267,7 +267,7 @@ pub(crate) struct ReasonsQuery {
 }
 
 /// Changes to a reason; omitted fields stay. A code the list does not have yet is added.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReasonChange {
     /// The tenant's labels by language (`vi`, `en`…), up to 200 characters each; an empty label
