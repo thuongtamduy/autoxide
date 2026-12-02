@@ -200189,7 +200189,7 @@
                 }
               }
             },
-            "description": "You may not decide it (an agent, or none of its permissions); code `kernel.approval_forbidden`."
+            "description": "Not a person signed in with a session (an API key or an agent; code `kernel.approval_session_required`), or none of its permissions (code `kernel.approval_forbidden`)."
           },
           "404": {
             "content": {
@@ -200310,7 +200310,7 @@
                 }
               }
             },
-            "description": "You may not decide it; code `kernel.approval_forbidden`."
+            "description": "Not a person signed in with a session (code `kernel.approval_session_required`), or none of its permissions (code `kernel.approval_forbidden`)."
           },
           "404": {
             "content": {
