@@ -24,6 +24,8 @@ Chạy lại nhiều lần được; thứ đã có thì bỏ qua. Không cần 
 scripts/cloud-setup.sh          # toolchain + công cụ
 scripts/cloud-setup.sh --warm   # thêm cargo fetch và build trước xtask (vài chục giây)
 scripts/cloud-setup.sh --prebuild   # thêm build trước test cả workspace (~13 phút, ~12 GB): chạy nền, xem mục Build lạnh
+scripts/cloud-setup.sh --prebuild-bg  # thêm biên dịch NỀN clippy + binary autoxide (gate nhẹ), thoát ngay; hook SessionStart dùng
+scripts/cloud-setup.sh --prebuild-budget=240  # dựng chính hai thứ đó ngay, dừng khi script chạy đủ 240 giây (setup script dùng)
 ```
 
 ## Chạy test trên Postgres ở máy cloud
@@ -67,13 +69,21 @@ chạy xong trước.
 
    ```bash
    #!/bin/bash
+   # Setup script môi trường cloud của Autoxide: chỉ thứ đáng lưu vào snapshot (toolchain, công cụ gate, cargo fetch,
+   # build xtask, và `target/` dựng trước trong hạn 240 giây — phần dựng xong vào snapshot, hook SessionStart làm nốt nền).
+   # Không chạy nền ở đây: phiên mở từ snapshot không chạy lại script này (D-20261202-cloud-prebuild-hook).
+   # Mỗi dòng log kèm số giây từ lúc bắt đầu, lưu ở /tmp/autoxide-setup.log để biết bước nào chậm.
    # Tìm repo có scripts/cloud-setup.sh (Autoxide); repo khác dùng chung môi trường thì không đụng tới.
+   t0=$(date +%s)
+   stamp() { while IFS= read -r line; do printf '[%4ss] %s\n' "$(( $(date +%s) - t0 ))" "$line"; done; }
    for d in "$PWD" /home/user/*/; do
      if [ -f "$d/scripts/cloud-setup.sh" ] && [ -f "$d/rust-toolchain.toml" ]; then
-       (cd "$d" && bash scripts/cloud-setup.sh --warm) || echo "cloud-setup lỗi, bỏ qua (hook SessionStart sẽ thử lại)"
+       { (cd "$d" && bash scripts/cloud-setup.sh --warm --prebuild-budget=240) ||
+           echo "cloud-setup lỗi, bỏ qua (hook SessionStart sẽ thử lại)"; } 2>&1 | stamp | tee /tmp/autoxide-setup.log
        break
      fi
    done
+   echo "setup script xong sau $(( $(date +%s) - t0 )) giây ($(date -u +%FT%TZ))" | tee -a /tmp/autoxide-setup.log
    exit 0
    ```
 
@@ -81,10 +91,16 @@ chạy xong trước.
    trước đó. Dòng `exit 0` cuối là cố ý: setup script thoát khác 0 thì phiên không khởi động được, và môi trường này có
    thể dùng chung cho repo khác.
    Xong trong khoảng 5 phút thì Anthropic snapshot đĩa và các phiên sau bỏ qua bước này; snapshot dựng lại khi đổi nội
-   dung setup script hoặc sau khoảng 7 ngày. Mạng: mức **Limited** với ô **Allow package managers** đã bật là đủ
+   dung setup script hoặc sau khoảng 7 ngày. Hạn 240 giây của `--prebuild-budget` chừa chỗ cho giới hạn đó (chưa kiểm chứng); đo
+   thật ở `/tmp/autoxide-setup.log` (dòng cuối ghi tổng số giây). Snapshot vẫn không được dùng (log ghi giờ của phiên này
+   chứ không phải giờ cũ) thì hạ con số hay bỏ cờ. Mạng: mức **Limited** với ô **Allow package managers** đã bật là đủ
    (`static.rust-lang.org`, `crates.io`, `github.com` và `release-assets.githubusercontent.com` nằm trong danh sách mặc định).
 2. **SessionStart hook** (đã có trong `.claude/settings.json`, chỉ chạy khi `CLAUDE_CODE_REMOTE=true`): gọi cùng script
-   mỗi phiên. Khi mọi thứ đã có thì dưới nửa giây; khi snapshot cũ hay chưa dán setup script thì nó cài bù.
+   mỗi phiên, với `--prebuild-bg`. Khi mọi thứ đã có thì dưới một giây; khi snapshot cũ hay chưa dán setup script thì nó
+   cài bù. Rồi nó khởi động **biên dịch nền** (D-20261202-cloud-prebuild-hook): clippy cả workspace và binary `autoxide`,
+   đúng hai thứ gate nhẹ dựng, log ở `/tmp/autoxide-prebuild.log` (dòng cuối "biên dịch nền xong" hay "… lỗi"). Máy lạnh
+   mất vài phút; lệnh cargo gõ trong lúc đó chờ khoá rồi dùng lại kết quả. Biên dịch nền đặt ở hook chứ không ở setup
+   script vì setup script không chạy ở các phiên mở từ snapshot.
 
 Đổi script trong repo (nâng phiên bản công cụ) không làm snapshot dựng lại; hook bắt kịp ở phiên kế tiếp.
 Nâng công cụ ở CI thì nâng cả ba dòng (phiên bản, URL, SHA-256) của công cụ đó trong script.

@@ -6,6 +6,12 @@
 #   scripts/cloud-setup.sh --warm    thêm `cargo fetch` và build sẵn `xtask` (làm nóng cache; vài chục giây)
 #   scripts/cloud-setup.sh --prebuild  thêm build sẵn test của cả workspace (~13 phút, ~12 GB): KHÔNG đặt trong setup script
 #                                    của môi trường (có giới hạn thời gian), chạy nền sau khi phiên mở
+#   scripts/cloud-setup.sh --prebuild-bg  thêm biên dịch NỀN đúng hai thứ gate nhẹ (GATE_LOCAL=off) cần: clippy cả
+#                                    workspace và binary `autoxide`; script thoát ngay. Hook SessionStart dùng cờ này
+#                                    (D-20261202-cloud-prebuild-hook)
+#   scripts/cloud-setup.sh --prebuild-budget=GIÂY  dựng chính hai thứ đó NGAY (không nền) nhưng dừng khi cả script chạy
+#                                    đủ GIÂY; phần đã dựng xong được giữ. Setup script của môi trường dùng cờ này để
+#                                    `target/` vào snapshot mà không vượt giới hạn thời gian
 #
 # Chạy lại nhiều lần được: thứ đã có đúng phiên bản thì bỏ qua. Không cần secret, chỉ cần mạng tới
 # static.rust-lang.org và github.com. Hỏng bước nào thì thoát với thông báo nói rõ bước đó.
@@ -21,12 +27,23 @@ set -euo pipefail
 
 WARM=0
 PREBUILD=0
+PREBUILD_BG=0
+PREBUILD_BUDGET=0
 for arg in "$@"; do
   case "$arg" in
     --warm) WARM=1 ;;
     --prebuild) PREBUILD=1 ;;
+    --prebuild-bg) PREBUILD_BG=1 ;;
+    --prebuild-budget=*)
+      PREBUILD_BUDGET="${arg#*=}"
+      case "$PREBUILD_BUDGET" in '' | *[!0-9]*)
+        echo "--prebuild-budget cần số giây, vd --prebuild-budget=240" >&2
+        exit 2
+        ;;
+      esac
+      ;;
     *)
-      echo "usage: scripts/cloud-setup.sh [--warm] [--prebuild]" >&2
+      echo "usage: scripts/cloud-setup.sh [--warm] [--prebuild] [--prebuild-bg] [--prebuild-budget=GIÂY]" >&2
       exit 2
       ;;
   esac
@@ -120,7 +137,9 @@ else
 fi
 
 # --- 4. Làm nóng cache (tuỳ chọn) ----------------------------------------------------------------------
-if [ "$WARM" = 1 ]; then
+if [ "$WARM" = 1 ] && command -v flock >/dev/null 2>&1 && ! flock -n /tmp/autoxide-prebuild.lock true 2>/dev/null; then
+  log "bỏ qua --warm: biên dịch nền đang chạy (nó đã fetch và dựng xtask)"
+elif [ "$WARM" = 1 ]; then
   log "cargo fetch --locked"
   cargo fetch --locked || die "cargo fetch hỏng (kiểm tra mạng tới crates.io)."
   log "build trước xtask"
@@ -130,7 +149,16 @@ fi
 # --- 5. Mục lục quyết định ----------------------------------------------------------------------------
 # `docs/decisions/INDEX.md` không nằm trong git (D-20261125-decision-index-untracked); CLAUDE.md dặn đọc nó
 # trước khi tìm quyết định. Không làm hỏng script khi lỗi: chỉ là tiện cho agent.
-if cargo xtask decisions >/dev/null 2>&1; then
+# Khi biên dịch nền (bước 9, của lần gọi trước — vd resume phiên) đang giữ khoá `target/`, `cargo xtask` sẽ chờ tới
+# khi nó xong và làm hook treo: dùng thẳng binary `xtask` đã dựng, không có thì bỏ qua.
+PREBUILD_LOCK=/tmp/autoxide-prebuild.lock
+if command -v flock >/dev/null 2>&1 && ! flock -n "$PREBUILD_LOCK" true 2>/dev/null; then
+  xtask_decisions=(target/debug/xtask decisions)
+  [ -x target/debug/xtask ] || xtask_decisions=(false)
+else
+  xtask_decisions=(cargo xtask decisions)
+fi
+if "${xtask_decisions[@]}" >/dev/null 2>&1; then
   log "mục lục quyết định: đã sinh docs/decisions/INDEX.md"
 else
   log "mục lục quyết định: chưa sinh được (chạy 'cargo xtask decisions' sau)"
@@ -195,6 +223,59 @@ if [ "$PREBUILD" = 1 ]; then
     log "build trước test của workspace (~13 phút trên máy 4 CPU, ~12 GB đĩa)"
     CARGO_INCREMENTAL=0 cargo test --workspace --locked --no-run ||
       log "build test trước lỗi, bỏ qua (gate sẽ dựng lại khi chạy)"
+  fi
+fi
+
+# --- 9a. Dựng trước có hạn giờ (chỉ khi có --prebuild-budget) --------------------------------------------------
+# Cho setup script của môi trường: snapshot lưu cả `target/`, nên dựng được bao nhiêu thì các phiên sau có sẵn bấy nhiêu.
+# Dừng (SIGTERM) khi cả script đã chạy đủ số giây cho phép; cargo giữ mọi crate đã dựng xong (mỗi crate ghi fingerprint khi
+# xong), lần sau chỉ dựng phần còn thiếu. Cùng lệnh và CARGO_INCREMENTAL=0 với gate.sh (D-20261202-cloud-prebuild-hook).
+if [ "$PREBUILD_BUDGET" -gt 0 ]; then
+  left=$((PREBUILD_BUDGET - SECONDS))
+  if [ "$left" -lt 20 ]; then
+    log "bỏ qua dựng trước: còn ${left} giây trong hạn ${PREBUILD_BUDGET} giây"
+  else
+    log "dựng trước clippy + binary autoxide, tối đa ${left} giây"
+    if CARGO_INCREMENTAL=0 timeout "$left" cargo clippy --workspace --all-targets --locked --quiet -- -D warnings &&
+      CARGO_INCREMENTAL=0 timeout "$((PREBUILD_BUDGET - SECONDS > 1 ? PREBUILD_BUDGET - SECONDS : 1))" \
+        cargo build --locked --quiet -p autoxide --bin autoxide; then
+      log "dựng trước: xong trọn"
+    else
+      log "dựng trước: dừng ở giây ${SECONDS} (hết hạn hay lỗi); phần đã dựng được giữ, hook làm nốt"
+    fi
+  fi
+fi
+
+# --- 9. Biên dịch nền cho gate (chỉ khi có --prebuild-bg) -----------------------------------------------------
+# Hook SessionStart gọi cờ này ở MỌI phiên cloud, kể cả phiên mở từ snapshot (setup script của môi trường không chạy
+# lại ở các phiên đó, nên tiến trình nền khởi động từ setup script chỉ có ở phiên dựng snapshot —
+# D-20261202-cloud-prebuild-hook). Dựng đúng hai thứ gate nhẹ cần, cùng lệnh và cùng CARGO_INCREMENTAL=0 với
+# gate.sh, nên lần gate đầu chỉ dựng phần đã sửa: `cargo clippy --workspace --all-targets` và binary `autoxide`
+# (`cargo xtask regen --check`). `target/` đã nóng thì hai lệnh xong trong vài giây.
+# Cái giá: cargo khoá `target/` suốt lúc dựng (vài phút trên máy lạnh); lệnh cargo gõ trong lúc đó chờ khoá rồi
+# dùng lại kết quả, không dựng hai lần. `flock` giữ cho chỉ một bản chạy (resume phiên gọi lại hook).
+if [ "$PREBUILD_BG" = 1 ]; then
+  PREBUILD_LOG=/tmp/autoxide-prebuild.log
+  free_gb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
+  if ! command -v flock >/dev/null 2>&1 || ! command -v setsid >/dev/null 2>&1; then
+    log "bỏ qua biên dịch nền: thiếu flock hay setsid"
+  elif [ "${free_gb:-0}" -lt 15 ]; then
+    log "bỏ qua biên dịch nền: đĩa trống ${free_gb:-?} GB (< 15 GB)"
+  elif ! flock -n "$PREBUILD_LOCK" true; then
+    log "biên dịch nền: đang chạy từ trước, log: $PREBUILD_LOG"
+  else
+    # setsid + chuyển hết stdin/stdout/stderr: tiến trình tách khỏi hook, hook không chờ nó. Ghi nối (>>) để bản
+    # thứ hai lỡ khởi động (flock -n thoát ngay) không xoá log của bản đang chạy.
+    # shellcheck disable=SC2016
+    setsid nohup flock -n "$PREBUILD_LOCK" bash -c '
+      export CARGO_INCREMENTAL=0
+      echo "biên dịch nền bắt đầu: $(date -u +%FT%TZ)"
+      nice -n 10 cargo clippy --workspace --all-targets --locked -- -D warnings &&
+        nice -n 10 cargo build --locked -p autoxide --bin autoxide &&
+        echo "biên dịch nền xong: $(date -u +%FT%TZ)" ||
+        echo "biên dịch nền lỗi (gate sẽ báo lại khi chạy): $(date -u +%FT%TZ)"
+    ' >>"$PREBUILD_LOG" 2>&1 </dev/null &
+    log "biên dịch nền đã bắt đầu (clippy + binary autoxide), log: $PREBUILD_LOG; lệnh cargo gõ lúc này sẽ chờ tới khi xong"
   fi
 fi
 
