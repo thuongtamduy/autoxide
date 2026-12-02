@@ -24,6 +24,9 @@ pub fn run() -> ExitCode {
         Err(errors) => return report_invalid_configuration(&errors),
     };
     let config = settings.config.clone();
+    // Tệp SQLite do chính lần chạy này tạo mà `serve` lỗi trước khi có bảng nào: dọn, để lần sau
+    // không gặp thư mục `data/` mồ côi (xem `CreatedByThisRun`).
+    let created = CreatedByThisRun::watch(&config.database);
     let task = async move {
         for (name, nearest) in settings::unknown_variables() {
             tracing::warn!(
@@ -36,7 +39,48 @@ pub fn run() -> ExitCode {
     };
     match run_with_observability(&config, task) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => report_failure(&error),
+        Err(error) => {
+            created.clean_up();
+            report_failure(&error)
+        }
+    }
+}
+
+/// Tệp SQLite (và thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
+/// `serve` rồi từ chối chạy (còn migration chưa áp dụng, cổng bận…), để lại tệp 4 KB không có bảng nào.
+struct CreatedByThisRun {
+    file: Option<std::path::PathBuf>,
+    directory: Option<std::path::PathBuf>,
+}
+
+impl CreatedByThisRun {
+    fn watch(config: &autoxide_kernel::config::DatabaseConfig) -> Self {
+        let Some(file) = config.url.sqlite_path().filter(|path| !path.exists()) else {
+            return Self { file: None, directory: None };
+        };
+        let directory = file
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty() && !parent.exists())
+            .map(std::path::Path::to_path_buf);
+        Self { file: Some(file), directory }
+    }
+
+    /// Chỉ xoá tệp còn nguyên một trang trống (<= 4096 byte, chưa có bảng nào): tệp đã có dữ liệu thì không
+    /// bao giờ đụng tới. Lỗi xoá bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
+    fn clean_up(&self) {
+        let Some(file) = &self.file else { return };
+        if std::fs::metadata(file).is_ok_and(|meta| meta.len() <= 4096) {
+            let _ = std::fs::remove_file(file);
+            for suffix in ["-wal", "-shm"] {
+                let mut side = file.clone().into_os_string();
+                side.push(suffix);
+                let _ = std::fs::remove_file(side);
+            }
+            if let Some(directory) = &self.directory {
+                // `remove_dir` chỉ xoá thư mục rỗng.
+                let _ = std::fs::remove_dir(directory);
+            }
+        }
     }
 }
 
@@ -81,7 +125,7 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
         Ok(listener) => listener,
         Err(error) => {
             let _ = runtime.database.close().await;
-            return Err(format!("http: cannot listen on `{address}`: {error}"));
+            return Err(listen_error(&address.to_string(), "AUTOXIDE_HTTP_ADDRESS", &error));
         }
     };
     let metrics = match runtime.config.http.metrics_address {
@@ -89,14 +133,36 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
             Ok(listener) => Some(listener),
             Err(error) => {
                 let _ = runtime.database.close().await;
-                return Err(format!(
-                    "http: cannot listen on `{address}` (AUTOXIDE_HTTP_METRICS_ADDRESS): {error}"
+                return Err(listen_error(
+                    &address.to_string(),
+                    "AUTOXIDE_HTTP_METRICS_ADDRESS",
+                    &error,
                 ));
             }
         },
         _ => None,
     };
     Ok((runtime, Listeners { api, metrics }))
+}
+
+/// Lỗi mở cổng nghe, kèm cách sửa: cổng bận là lỗi người mới hay gặp nhất (máy chủ khác, hay lần chạy trước
+/// chưa tắt), và biến đổi địa chỉ khó đoán ra (`AUTOXIDE_PORT` không tồn tại).
+fn listen_error(address: &str, variable: &str, error: &std::io::Error) -> String {
+    let fix = match error.kind() {
+        std::io::ErrorKind::AddrInUse => format!(
+            "another program (maybe a previous Autoxide) is using that port. Stop it, or pick a free \
+             address with {variable}, for example {variable}=127.0.0.1:8081 (with Docker, publish \
+             another host port instead: -p 127.0.0.1:8081:8080)"
+        ),
+        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::PermissionDenied => {
+            format!(
+                "check the address in {variable} (this machine has no such address, or ports below \
+                 1024 need extra privileges)"
+            )
+        }
+        _ => format!("check the address in {variable}"),
+    };
+    format!("http: cannot listen on `{address}`: {error}. {fix}")
 }
 
 /// Khoảng giữa hai lần kiểm migration của các placement.
@@ -293,6 +359,43 @@ fn soft_open_files(limits: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::CreatedByThisRun;
+
+    fn config_for(path: &std::path::Path) -> autoxide_kernel::config::DatabaseConfig {
+        let url = format!("sqlite://{}", path.display());
+        let source =
+            autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        crate::settings::read_with(&source, Vec::new()).unwrap().config.database
+    }
+
+    #[test]
+    fn serve_loi_don_tep_sqlite_rong_do_chinh_no_tao() {
+        let root =
+            std::env::temp_dir().join(format!("autoxide-serve-clean-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = root.join("data").join("a.sqlite");
+        let created = CreatedByThisRun::watch(&config_for(&file));
+        // `Database::connect` tạo thư mục và tệp trống rồi `serve` lỗi.
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, vec![0u8; 4096]).unwrap();
+        created.clean_up();
+        assert!(!root.join("data").exists(), "thư mục data/ rỗng phải được dọn");
+
+        // Tệp đã có dữ liệu (hay có từ trước) thì không bao giờ xoá.
+        let existing = root.join("old.sqlite");
+        std::fs::write(&existing, vec![0u8; 8192]).unwrap();
+        let before = CreatedByThisRun::watch(&config_for(&existing));
+        before.clean_up();
+        assert!(existing.exists());
+        let grown = root.join("data2").join("b.sqlite");
+        let created = CreatedByThisRun::watch(&config_for(&grown));
+        std::fs::create_dir_all(grown.parent().unwrap()).unwrap();
+        std::fs::write(&grown, vec![0u8; 8192]).unwrap();
+        created.clean_up();
+        assert!(grown.exists(), "tệp đã có bảng không bị xoá");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn doc_gioi_han_file_mo() {
         let limits = "Limit                     Soft Limit           Hard Limit           Units     \n\
@@ -580,6 +683,10 @@ mod tests {
             let error = serve(settings, std::future::ready(())).await.unwrap_err();
 
             assert!(error.starts_with(&format!("http: cannot listen on `{address}`: ")), "{error}");
+            assert!(
+                error.contains("AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081"),
+                "gợi ý cách sửa: {error}"
+            );
         })
         .await
         .unwrap();
