@@ -102,6 +102,7 @@ impl Module for OrdersModule {
         .depends_on(["catalog"])
         .relocation(relocation::relocation())
         .migrations(migration::all)
+        .records(entity::records())
         .permissions(permissions::all())
         .events(events::all())
         .org_settings(policy::all())

@@ -64,6 +64,7 @@ jobs:
       upgrade: ${{ steps.plan.outputs.upgrade }}
       image: ${{ steps.plan.outputs.image }}
       mcp: ${{ steps.plan.outputs.mcp }}
+      python-sdk: ${{ steps.plan.outputs.python-sdk }}
       alerts: ${{ steps.plan.outputs.alerts }}
       rust: ${{ steps.plan.outputs.rust }}
       semver: ${{ steps.plan.outputs.semver }}
@@ -140,6 +141,8 @@ jobs:
             echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
             echo "alerts=$(touches '^deploy/prometheus/|^\.github/workflows/ci\.yml$')"
+            # SDK Python: kiểu, test, dựng wheel — khi SDK, hợp đồng hay bộ sinh đổi.
+            echo "python-sdk=$(touches '^sdk/|^docs/openapi\.json$|^xtask/src/sdk(_python)?(\.rs$|/)|^\.github/workflows/ci\.yml$')"
           } >> "$GITHUB_OUTPUT"
           # Có chạm Rust không: MSRV.
           if [ -n "$base" ]; then
@@ -275,6 +278,46 @@ jobs:
       - name: tsc --noEmit (lowest supported TypeScript)
         working-directory: sdk/typescript
         run: npx --yes --package typescript@5.0.4 -- tsc --noEmit
+
+  # SDK Python (sdk/python): `cargo xtask sdk --check` của gate đã kiểm nó khớp docs/openapi.json; ở đây kiểm kiểu bằng
+  # mypy (strict, Python 3.11 thấp nhất cam kết), chạy test của client (`unittest`, thư viện chuẩn) trên Python 3.11 và
+  # 3.14, dựng wheel + gói mã nguồn và kiểm gói không có dependency lúc chạy. Công cụ (uv, mypy) chỉ ghim ở đây và
+  # trong gate.sh, không thành dependency của SDK. Chỉ chạy khi SDK, hợp đồng hay bộ sinh đổi (job `plan`).
+  sdk-python:
+    name: Python SDK (mypy, tests, build)
+    needs: plan
+    if: ${{ needs.plan.outputs.python-sdk == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pipx có sẵn trên máy của GitHub; uv tải đúng bản Python cần cho test.
+      - name: Install uv
+        run: pipx install uv==0.11.32
+      - name: mypy --strict
+        working-directory: sdk/python
+        # Cùng bản với PYTHON_SDK_MYPY của gate.sh.
+        run: uvx mypy==2.4.1 --strict
+      - name: SDK tests (unittest) on Python 3.11 and 3.14
+        working-directory: sdk/python
+        run: |
+          for version in 3.11 3.14; do
+            PYTHONPATH=src uv run --no-project --python "$version" python -m unittest discover -s tests
+          done
+      - name: Build the wheel and the source archive, with no runtime dependency
+        working-directory: sdk/python
+        run: |
+          cp ../../LICENSE-MIT ../../LICENSE-APACHE .
+          uv build
+          unzip -p dist/*.whl '*.dist-info/METADATA' > "$RUNNER_TEMP/METADATA"
+          grep -q '^Version: ' "$RUNNER_TEMP/METADATA"
+          if grep '^Requires-Dist:' "$RUNNER_TEMP/METADATA"; then
+            echo "::error::the Python SDK must have no runtime dependency"
+            exit 1
+          fi
+          unzip -l dist/*.whl | grep -q 'autoxide_sdk/py.typed'
 
   # Đăng nhập OAuth cho MCP bằng client MCP CHÍNH THỨC (`@modelcontextprotocol/sdk`, ghim ở scripts/mcp-oauth/) tới
   # `autoxide serve` thật, trên SQLite rồi PostgreSQL: khám phá `/.well-known`, đăng ký client, PKCE, consent, gọi tool,
@@ -674,8 +717,8 @@ jobs:
         run: cargo "+$MSRV" check --workspace --locked
 
   # Giấy phép bên thứ ba: `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
-  # mẫu `about.hbs` / `about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm không có phụ thuộc chạy
-  # (danh sách bên thứ ba của SDK rỗng).
+  # mẫu `about.hbs` / `about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
+  # không có phụ thuộc chạy (danh sách bên thứ ba của SDK rỗng).
   licenses:
     name: third-party licenses (cargo-about)
     if: ${{ !github.event.repository.private }}
@@ -696,8 +739,10 @@ jobs:
       # văn bản sinh ra phải còn mục "Bundled data".
       - name: The license file credits bundled data
         run: grep -q 'Copyright (c) 2018 Daniel Miessler' "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
-      - name: The SDK has no runtime dependencies
-        run: jq -e '(.dependencies // {}) == {}' sdk/typescript/package.json
+      - name: The SDKs have no runtime dependencies
+        run: |
+          jq -e '(.dependencies // {}) == {}' sdk/typescript/package.json
+          grep -qx 'dependencies = \[\]' sdk/python/pyproject.toml
 
   # REUSE (REUSE.toml, LICENSES/): mọi file có thông tin bản quyền và giấy phép SPDX. Công cụ ghim phiên bản.
   reuse:
@@ -776,6 +821,7 @@ jobs:
       - plan
       - gate
       - sdk
+      - sdk-python
       - mcp-oauth
       - semver
       - stable-signatures

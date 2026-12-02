@@ -4,12 +4,11 @@
 
 use super::CatalogExt as _;
 use autoxide_catalog::api::SaleMode;
-use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -81,11 +80,14 @@ pub(super) async fn ship(shop: &Shop, id: Uuid) -> (StatusCode, Value) {
 }
 
 async fn line_of(shop: &Shop, order: Uuid, variant: Uuid) -> line::Model {
-    line::Entity::find()
-        .filter(line::Column::OrderId.eq(order))
-        .filter(line::Column::VariantId.eq(variant))
-        .scoped(&shop.default_tenant())
-        .one(shop.database().read())
+    use line::Model as Line;
+    shop.default_tenant()
+        .db()
+        .read()
+        .find::<Line>()
+        .filter(Line::ORDER_ID.eq(order))
+        .filter(Line::VARIANT_ID.eq(variant))
+        .one()
         .await
         .unwrap()
         .unwrap()
@@ -240,16 +242,13 @@ async fn ngung_dat_truoc_huy_va_hoan_tien_tu_dong() {
 
 /// `after` của event `orders.fulfillment_delivered` (một event).
 async fn fulfillment_delivered(shop: &Shop) -> serde_json::Value {
-    use sea_orm::ConnectionTrait as _;
-    let read = shop.database().read();
-    let sql = "SELECT payload FROM orders_events WHERE name = $1";
-    let statement = autoxide_kernel::database::statement(
-        read.get_database_backend(),
-        sql,
-        ["orders.fulfillment_delivered".into()],
-    );
-    let row = read.query_one_raw(statement).await.unwrap().unwrap();
-    let payload: serde_json::Value =
-        serde_json::from_str(&row.try_get_by_index::<String>(0).unwrap()).unwrap();
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+        .read()
+        .sql("SELECT payload FROM orders_events WHERE name = :name")
+        .bind("name", "orders.fulfillment_delivered".to_owned())
+        .all()
+        .await
+        .unwrap();
+    let payload: serde_json::Value = serde_json::from_str(&rows[0].0).unwrap();
     payload["after"].clone()
 }

@@ -13,7 +13,8 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::{review, review_summary};
+use crate::entity::review::Model as Review;
+use crate::entity::review_summary::Model as Summary;
 use crate::reviews::{PublicFilter, ReviewInput, StaffFilter};
 use crate::service::OrdersService;
 
@@ -67,7 +68,7 @@ pub(crate) struct ReviewResponse {
 }
 
 impl ReviewResponse {
-    pub(crate) fn new(row: review::Model, voted: Option<bool>) -> Self {
+    pub(crate) fn new(row: Review, voted: Option<bool>) -> Self {
         ReviewResponse {
             id: row.id,
             product_id: row.product_id,
@@ -283,8 +284,8 @@ pub(crate) struct SummaryResponse {
     reviewed_at: Option<Timestamp>,
 }
 
-impl From<review_summary::Model> for SummaryResponse {
-    fn from(row: review_summary::Model) -> Self {
+impl From<Summary> for SummaryResponse {
+    fn from(row: Summary) -> Self {
         SummaryResponse {
             id: row.id,
             product_id: row.product_id,

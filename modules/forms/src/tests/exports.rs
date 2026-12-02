@@ -1,4 +1,4 @@
-//! Xuất CSV lớn bằng job (đặc tả 32 B3): file giống từng byte bản đồng bộ, link ký, yêu cầu đồng
+//! Xuất CSV bằng job (đặc tả 32 B3): nội dung file, chọn từng bài (`ids`), link ký, yêu cầu đồng
 //! thời, nơi lưu lỗi, xoá theo email / xoá form / dọn theo hạn xoá cả file.
 
 use autoxide_kernel::time::Duration;
@@ -28,13 +28,13 @@ async fn exporting(
     (service, database, storage)
 }
 
-async fn bytes_of(file: StoredFile) -> Vec<u8> {
+pub(super) async fn bytes_of(file: StoredFile) -> Vec<u8> {
     let chunks: Vec<Bytes> = file.content.try_collect().await.unwrap();
     chunks.concat()
 }
 
 /// `(expires, signature)` trong link tải.
-fn link_parts(url: &str) -> (i64, String) {
+pub(super) fn link_parts(url: &str) -> (i64, String) {
     let query = url.split_once('?').unwrap().1;
     let mut expires = 0;
     let mut signature = String::new();
@@ -48,10 +48,10 @@ fn link_parts(url: &str) -> (i64, String) {
     (expires, signature)
 }
 
-/// Hơn một trang (200 bài): file của job giống từng byte bản xuất đồng bộ; link ký tải được;
+/// Hơn một trang (200 bài): file của job có đủ mọi bài theo thứ tự, cũ trước; link ký tải được;
 /// sai chữ ký hay hết hạn bị từ chối; chạy lại job khi đã xong thì không đổi gì; có event.
 #[tokio::test]
-async fn xuat_qua_job_giong_tung_byte_ban_dong_bo() {
+async fn xuat_qua_job_du_moi_bai() {
     TestDatabase::run(async |test| {
         let (service, database, storage) = exporting(test).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
@@ -65,17 +65,24 @@ async fn xuat_qua_job_giong_tung_byte_ban_dong_bo() {
         }
         let exporter = user(&["export"]);
 
-        let view = service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
+        let view =
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
         assert_eq!((view.state, view.download.is_none()), (ExportState::Pending, true));
-        FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+        FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
         let ready = service.get_export(&tenant, &exporter, view.row.id).await.unwrap();
         assert_eq!(ready.state, ExportState::Ready);
         assert_eq!(ready.row.row_count, Some(205));
-        let (_, text) =
-            service.export_csv(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
         let stored = storage.bytes(&storage_key(view.row.id)).unwrap();
-        assert_eq!(stored.as_ref(), text.as_bytes());
+        let text = String::from_utf8(stored.to_vec()).unwrap();
         assert_eq!(ready.row.size, Some(i64::try_from(text.len()).unwrap()));
+        // Tiêu đề rồi đủ 205 bài, cũ trước; ô bắt đầu bằng `=` được chặn công thức.
+        assert!(text.starts_with("\u{feff}\"id\",\"created_at\",\"status\""), "{text}");
+        let emails: Vec<usize> = (0..205)
+            .map(|index| text.find(&format!("\"p{index}@example.com\"")).unwrap())
+            .collect();
+        assert!(emails.windows(2).all(|pair| pair[0] < pair[1]), "oldest first");
+        assert!(text.contains("\"'=SUM(A1), \"\"trích\"\"\ndòng 2\""), "{text}");
+        assert!(text.ends_with("\r\n"));
 
         // Link ký: tải được, ra đúng file.
         let (url, _) = ready.download.clone().unwrap();
@@ -104,7 +111,7 @@ async fn xuat_qua_job_giong_tung_byte_ban_dong_bo() {
         }
 
         // Job chạy lại (hàng đợi thử lại): không ghi lại, không thêm event.
-        FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+        FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
         let again = service.get_export(&tenant, &exporter, view.row.id).await.unwrap();
         assert_eq!(again.row.finished_at, ready.row.finished_at);
         let exported: Vec<_> = events(&database)
@@ -116,19 +123,76 @@ async fn xuat_qua_job_giong_tung_byte_ban_dong_bo() {
         assert!(exported[0].1.contains("\"row_count\":205"), "{}", exported[0].1);
         assert!(!exported[0].1.contains("example.com"), "no email in the event");
 
-        // Lọc theo trạng thái như bản đồng bộ.
+        // Lọc theo trạng thái: không bài nào là `spam`, file chỉ có tiêu đề.
         let filtered = service
-            .request_export(&tenant, &exporter, form.row.id, Some(SubmissionStatus::Spam))
+            .request_export(&tenant, &exporter, form.row.id, Some(SubmissionStatus::Spam), &[])
             .await
             .unwrap();
-        FormsService::run_export(&service, &tenant, filtered.row.id).await.unwrap();
+        FormsService::run_export(&service, &tenant, filtered.row.id, &[]).await.unwrap();
         let filtered = service.get_export(&tenant, &exporter, filtered.row.id).await.unwrap();
         assert_eq!(filtered.row.row_count, Some(0));
-        let (_, spam) = service
-            .export_csv(&tenant, &exporter, form.row.id, Some(SubmissionStatus::Spam), &[])
+        let header = text.split_once("\r\n").unwrap().0;
+        let spam = storage.bytes(&storage_key(filtered.row.id)).unwrap();
+        assert_eq!(spam.as_ref(), format!("{header}\r\n").as_bytes());
+    })
+    .await
+    .unwrap();
+}
+
+/// Chọn từng bài (`ids`): chỉ các bài đó, kể cả bài rác; thêm `status` thì lọc tiếp; mã bài của
+/// form khác bị bỏ qua. Mã chọn đi qua payload của job (không có cột riêng).
+#[tokio::test]
+async fn xuat_cac_bai_da_chon() {
+    TestDatabase::run(async |test| {
+        let (service, database, storage) = exporting(test).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
+        service.create_form(&tenant, &admin(), contact("other")).await.unwrap();
+        let client = visitor("203.0.113.9");
+        let mut sent = Vec::new();
+        for email in ["a@example.com", "b@example.com", "c@example.com"] {
+            let receipt =
+                send(&tenant, &service, "contact", &client, answers("A", email)).await.unwrap();
+            sent.push(receipt.id);
+        }
+        let elsewhere =
+            send(&tenant, &service, "other", &client, answers("D", "d@example.com")).await.unwrap();
+        let current = service.get_submission(&tenant, &admin(), sent[2]).await.unwrap();
+        service
+            .set_submission_status(
+                &tenant,
+                &admin(),
+                sent[2],
+                SubmissionStatus::Spam,
+                Some(current.row.updated_at),
+            )
             .await
             .unwrap();
-        assert_eq!(storage.bytes(&storage_key(filtered.row.id)).unwrap().as_ref(), spam.as_bytes());
+        let exporter = user(&["export"]);
+
+        let file = async |status: Option<SubmissionStatus>, ids: &[Uuid]| {
+            let view =
+                service.request_export(&tenant, &exporter, form.row.id, status, ids).await.unwrap();
+            FormsService::run_export(&service, &tenant, view.row.id, ids).await.unwrap();
+            let ready = service.get_export(&tenant, &exporter, view.row.id).await.unwrap();
+            assert_eq!(ready.state, ExportState::Ready);
+            let bytes = storage.bytes(&storage_key(view.row.id)).unwrap();
+            (ready.row.row_count, String::from_utf8(bytes.to_vec()).unwrap())
+        };
+
+        // Bài 2 và 3 (rác), cùng một mã của form khác: chỉ 2 bài, rác cũng có.
+        let (count, text) = file(None, &[sent[1], sent[2], elsewhere.id]).await;
+        assert_eq!(count, Some(2));
+        assert!(text.contains("b@example.com") && text.contains("c@example.com"), "{text}");
+        assert!(!text.contains("a@example.com") && !text.contains("d@example.com"), "{text}");
+        // Thêm `status`: lọc tiếp trong các bài đã chọn.
+        let (count, text) = file(Some(SubmissionStatus::Spam), &[sent[0], sent[2]]).await;
+        assert_eq!(count, Some(1));
+        assert!(text.contains("c@example.com") && !text.contains("a@example.com"), "{text}");
+        // Không chọn: mọi bài trừ rác.
+        let (count, text) = file(None, &[]).await;
+        assert_eq!(count, Some(2));
+        assert!(text.contains("a@example.com") && !text.contains("c@example.com"), "{text}");
     })
     .await
     .unwrap();
@@ -144,8 +208,8 @@ async fn hai_yeu_cau_dong_thoi_chi_mot_ben_duoc() {
         let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
         let exporter = user(&["export"]);
         let (first, second) = tokio::join!(
-            service.request_export(&tenant, &exporter, form.row.id, None),
-            service.request_export(&tenant, &exporter, form.row.id, None),
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]),
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]),
         );
         let mut codes: Vec<&str> = [&first, &second]
             .iter()
@@ -155,18 +219,22 @@ async fn hai_yeu_cau_dong_thoi_chi_mot_ben_duoc() {
         assert_eq!(codes, ["forms.export_in_progress", "ok"]);
         let running = first.or(second).unwrap();
         // Xong rồi thì yêu cầu được bản mới.
-        FormsService::run_export(&service, &tenant, running.row.id).await.unwrap();
-        service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
+        FormsService::run_export(&service, &tenant, running.row.id, &[]).await.unwrap();
+        service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
 
         for principal in [user(&["read"]), user(&["manage"])] {
-            let error =
-                service.request_export(&tenant, &principal, form.row.id, None).await.unwrap_err();
+            let error = service
+                .request_export(&tenant, &principal, form.row.id, None, &[])
+                .await
+                .unwrap_err();
             assert_eq!(error.code(), "permission_denied");
             let error = service.get_export(&tenant, &principal, running.row.id).await.unwrap_err();
             assert_eq!(error.code(), "permission_denied");
         }
-        let error =
-            service.request_export(&tenant, &exporter, Uuid::now_v7(), None).await.unwrap_err();
+        let error = service
+            .request_export(&tenant, &exporter, Uuid::now_v7(), None, &[])
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), "forms.not_found");
         let error = service.get_export(&tenant, &exporter, Uuid::now_v7()).await.unwrap_err();
         assert_eq!(error.code(), "forms.export_not_found");
@@ -192,14 +260,15 @@ async fn noi_luu_loi_thi_ban_xuat_that_bai() {
         .await
         .unwrap();
         let exporter = user(&["export"]);
-        let view = service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
+        let view =
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
         storage.fail_writes(true);
-        FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+        FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
         let failed = service.get_export(&tenant, &exporter, view.row.id).await.unwrap();
         assert_eq!((failed.state, failed.download.is_none()), (ExportState::Failed, true));
         assert!(failed.row.expires_at.is_some(), "the daily job cleans failed exports too");
         storage.fail_writes(false);
-        service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
+        service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
     })
     .await
     .unwrap();
@@ -218,8 +287,9 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
             send(&tenant, &service, key, &visitor("203.0.113.9"), answers("An", "an@example.com"))
                 .await
                 .unwrap();
-            let view = service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
-            FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+            let view =
+                service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
+            FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
             assert!(storage.bytes(&storage_key(view.row.id)).is_some());
             ids.push((form, view.row.id));
         }
@@ -242,8 +312,8 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
         .await
         .unwrap();
         let untouched =
-            service.request_export(&tenant, &exporter, survey.row.id, None).await.unwrap();
-        FormsService::run_export(&service, &tenant, untouched.row.id).await.unwrap();
+            service.request_export(&tenant, &exporter, survey.row.id, None, &[]).await.unwrap();
+        FormsService::run_export(&service, &tenant, untouched.row.id, &[]).await.unwrap();
         service.erase_email(&tenant, &exporter, "an@example.com").await.unwrap();
         assert!(gone(*contact_export).await);
         assert!(gone(ids[1].1).await);
@@ -256,8 +326,9 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
 
         // Dọn theo hạn (mặc định 24 giờ).
         let form = service.create_form(&tenant, &admin(), contact("later")).await.unwrap();
-        let view = service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
-        FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+        let view =
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
+        FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
         let cleaned = service
             .cleanup(
                 &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
@@ -316,8 +387,8 @@ async fn ban_xuat_cua_khach_khac_nam_rieng() {
         .await
         .unwrap();
         let exporter = user(&["export"]).in_tenant(other.id());
-        let view = service.request_export(&other, &exporter, form.row.id, None).await.unwrap();
-        FormsService::run_export(&service, &other, view.row.id).await.unwrap();
+        let view = service.request_export(&other, &exporter, form.row.id, None, &[]).await.unwrap();
+        FormsService::run_export(&service, &other, view.row.id, &[]).await.unwrap();
 
         let prefixed = format!("tenants/{}/{}", other.id(), storage_key(view.row.id));
         assert!(storage.bytes(&prefixed).is_some(), "the file is under the tenant prefix");
@@ -349,7 +420,8 @@ async fn ban_xuat_bi_xoa_giua_chung_thi_khong_event_va_xoa_file() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
         let exporter = user(&["export"]);
-        let view = service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
+        let view =
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
         // File đã ghi xong ở nơi lưu, rồi dòng xuất bị xoá trước khi job ghi kết quả.
         let key = storage_key(view.row.id);
         let content = futures_util::stream::iter([Ok(Bytes::from_static(
@@ -382,7 +454,7 @@ async fn ban_xuat_bi_xoa_giua_chung_thi_khong_event_va_xoa_file() {
             "forms.export_not_found"
         );
         // Chạy lại job sau khi bản xuất đã xoá: không làm gì.
-        FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+        FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
     })
     .await
     .unwrap();

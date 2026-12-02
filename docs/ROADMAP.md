@@ -224,7 +224,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       `Problem` và `Idempotency-Key` bắt buộc
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool
-- [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript
+- [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
+      `sdk-python`; wheel đính kèm bản phát hành)
+- [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
+      workflow `Release`, thêm bước `uv publish` sau bước dựng wheel (chủ dự án: tạo dự án và cấu hình trên PyPI)
 
 ### G5 — Mở rộng không cần Rust — **sau 1.0** (chủ dự án quyết)
 
@@ -276,10 +279,17 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [x] Gỡ đường tương thích cũ: menu cũ của `content` và lệnh nhập sang `menus`; `POST /auth/register`; alias tên cấu
       hình cũ và cơ chế `Setting::renamed_from`; `verify_webhook` của thanh toán; `RelocateTable::copy`/`clean`; bảng câu
       thay thế `notifications_templates` (kiểm độc lập phần bảo mật / tiền / cách ly khách: đạt)
-- [ ] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
+- [x] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
+- [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
+- [ ] Kernel: handle "đọc trên kết nối ghi" không mở transaction ghi. Hiện `automations`, `webhooks`, `catalog`,
+      `invoices` đọc bản mới nhất bằng `begin_write()` rồi rollback; trên SQLite đó là `BEGIN IMMEDIATE`, giữ quyền ghi
+      chỉ để đọc, nằm ngoài `write_with_retry` — dưới tải ghi cao dễ quá thời gian chờ (kiểm độc lập G2 nêu). Đo trước
+- [ ] Bảo mật (kiểm độc lập G10 nêu, có từ trước): `GuardedIdentity::fetch` (`crates/kernel/src/data/tenancy/sandbox/partners.rs`)
+      trả `Verified` cho mọi reference `sandbox:…` mà không kiểm khách là sandbox; `compliance` `kyc.rs` gọi `fetch` với
+      reference lấy từ callback. Kiểm khách sandbox trong `fetch` (hay truyền tenant vào) — chạm bảo mật, kiểm độc lập
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
@@ -393,8 +403,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       và cách sửa; hướng dẫn chuyển cho người viết module
 - [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
       hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
-      đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, SDK
-      Python, `Problem.type` URI, `Idempotency-Key` bắt buộc
+      đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, đăng
+      SDK Python lên PyPI, `Problem.type` URI, `Idempotency-Key` bắt buộc
 - [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
       một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
       thêm `.etag()`

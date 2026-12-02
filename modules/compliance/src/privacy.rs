@@ -16,25 +16,20 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantKey, count_distinct, is_unique_violation};
 use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId, require_platform};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect,
-};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, require_platform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{
-    acceptance, account_verification, consent, kyc_profile, phone_challenge, purpose,
-    subject_request,
+    acceptance, account_verification, case, case_respondent, consent, cookie_consent, kyc_profile,
+    phone_challenge, purpose, subject_request,
 };
 use crate::events;
 use crate::permissions::{PRIVACY_MANAGE, PRIVACY_READ};
@@ -360,10 +355,12 @@ impl ComplianceService {
             .cloned()
             .and_then(|items| serde_json::from_value(items).ok())
             .unwrap_or_default();
-        let own = purpose::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(purpose::Column::Key)
-            .all(tenant.database().read())
+        let own = tenant
+            .db()
+            .read()
+            .find::<purpose::Model>()
+            .order_asc(purpose::Model::KEY)
+            .all()
             .await?;
         let mut all: BTreeMap<String, Purpose> = defaults
             .into_iter()
@@ -399,16 +396,18 @@ impl ComplianceService {
         principal.require(&PRIVACY_READ)?;
         let purposes = self.purposes(tenant).await?;
         // Một câu đếm cho mọi mục đích: số người (khoá chủ thể khác nhau) theo mục đích và trạng thái.
-        let rows: Vec<(String, String, i64)> = consent::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(consent::Column::Purpose)
-            .column(consent::Column::State)
-            .column_as(Expr::col(consent::Column::SubjectKey).count_distinct(), "people")
-            .group_by(consent::Column::Purpose)
-            .group_by(consent::Column::State)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(String, String, i64)> = tenant
+            .db()
+            .read()
+            .find::<consent::Model>()
+            .select((
+                consent::Model::PURPOSE,
+                consent::Model::STATE,
+                count_distinct(consent::Model::SUBJECT_KEY),
+            ))
+            .group_by(consent::Model::PURPOSE)
+            .group_by(consent::Model::STATE)
+            .all()
             .await?;
         let mut counts: BTreeMap<String, (i64, i64)> = BTreeMap::new();
         for (purpose, state, people) in rows {
@@ -467,18 +466,14 @@ impl ComplianceService {
         insert: bool,
         cap: Option<u64>,
     ) -> Result<Purpose, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if let Some(max) = cap {
-            // Đếm và chèn trong cùng một transaction ghi, sau khi khoá theo tên của khách: hai request tạo cùng
-            // lúc xếp hàng (Postgres: advisory lock tới hết transaction; SQLite: `BEGIN IMMEDIATE` đã giữ cả
-            // database), nên trần là chính xác — không vượt dù gọi đồng thời.
-            autoxide_kernel::rows::lock_key(
-                &transaction,
-                &format!("compliance.purposes:{}", tenant.id().as_uuid()),
-            )
-            .await?;
-            let own = purpose::Entity::find().scoped(tenant).count(&transaction).await?;
-            if own >= max {
+            // Đếm và chèn trong cùng một transaction ghi, sau khi khoá theo tên của khách (handle của khách tự thêm
+            // khách vào tên khoá): hai request tạo cùng lúc xếp hàng (Postgres: advisory lock tới hết transaction;
+            // SQLite: `BEGIN IMMEDIATE` đã giữ cả database), nên trần là chính xác — không vượt dù gọi đồng thời.
+            transaction.lock_key("compliance.purposes").await?;
+            let own = transaction.find::<purpose::Model>().count().await?;
+            if u64::try_from(own).unwrap_or_default() >= max {
                 return Err(Error::conflict(
                     "compliance.purpose_limit_reached",
                     "This tenant already has {max} processing purposes of its own.",
@@ -487,15 +482,31 @@ impl ComplianceService {
             }
         }
         let saved = if insert {
-            purpose::ActiveModel::from(row).insert(&transaction).await.map_err(|error| {
-                if crate::service::is_unique_violation(&error) {
-                    purpose_exists("")
-                } else {
-                    error.into()
-                }
-            })?
+            transaction.insert(row.clone()).exec().await.map_err(|error| {
+                if is_unique_violation(&error) { purpose_exists("") } else { error }
+            })?;
+            row
         } else {
-            purpose::ActiveModel::from(row).reset_all().update(&transaction).await?
+            // Ghi lại mọi cột của dòng (trừ `id`, `tenant_id`), như `reset_all().update()` trước đây.
+            transaction
+                .update::<purpose::Model>()
+                .set(purpose::Model::KEY, row.key.clone())
+                .set(purpose::Model::CATEGORY, row.category.clone())
+                .set(purpose::Model::LEGAL_BASIS, row.legal_basis.clone())
+                .set(purpose::Model::DATA_CATEGORIES, row.data_categories.clone())
+                .set(purpose::Model::RECIPIENTS, row.recipients.clone())
+                .set(purpose::Model::DESCRIPTION, row.description.clone())
+                .set(purpose::Model::RETENTION, row.retention.clone())
+                .set(purpose::Model::ACTIVE, row.active)
+                .set(purpose::Model::UPDATED_BY, row.updated_by)
+                .set(purpose::Model::UPDATED_AT, row.updated_at)
+                .filter(purpose::Model::ID.eq(row.id))
+                .returning()
+                .await?
+                .into_iter()
+                .next()
+                // Như `update()` của SeaORM trước đây: dòng biến mất giữa lúc đọc và lúc ghi là lỗi nội bộ.
+                .ok_or_else(|| Error::internal("a processing purpose vanished"))?
         };
         let event = events::PurposeUpdated(json!({
             "key": saved.key, "legal_basis": saved.legal_basis, "active": saved.active,
@@ -526,12 +537,14 @@ impl ComplianceService {
             return Err(Error::validation(problems));
         }
         let key = input.key.clone().unwrap_or_default();
-        let exists = purpose::Entity::find()
-            .scoped(tenant)
-            .filter(purpose::Column::Key.eq(key.as_str()))
-            .one(tenant.database().read())
+        let exists = tenant
+            .db()
+            .read()
+            .find::<purpose::Model>()
+            .filter(purpose::Model::KEY.eq(key.clone()))
+            .exists()
             .await?;
-        if exists.is_some() {
+        if exists {
             return Err(purpose_exists(&key));
         }
         // Sổ mục đích đọc hết rồi chia trang trong bộ nhớ (gộp với mặc định của quy tắc), kể cả ở trang công khai:
@@ -539,7 +552,7 @@ impl ComplianceService {
         // trần tự nhiên là số mục đích mặc định, chỉ tạo mới bị chặn. `save_purpose` đếm trong transaction ghi.
         let row = purpose::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             key: key.clone(),
             category: input.category.unwrap_or_default(),
             legal_basis: input.legal_basis.unwrap_or_default(),
@@ -576,10 +589,12 @@ impl ComplianceService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let own = purpose::Entity::find()
-            .scoped(tenant)
-            .filter(purpose::Column::Key.eq(key))
-            .one(tenant.database().read())
+        let own = tenant
+            .db()
+            .read()
+            .find::<purpose::Model>()
+            .filter(purpose::Model::KEY.eq(key.to_owned()))
+            .one()
             .await?;
         let (mut row, insert) = match own {
             Some(row) => (row, false),
@@ -593,7 +608,7 @@ impl ComplianceService {
                 (
                     purpose::Model {
                         id: Uuid::now_v7(),
-                        tenant_id: tenant.id().as_uuid(),
+                        tenant_id: TenantKey::new(tenant.id()),
                         key: base.key,
                         category: base.category,
                         legal_basis: base.legal_basis,
@@ -728,7 +743,7 @@ impl ComplianceService {
         let after = self.databases.set_residency(target, country).await?;
         if before.required != after.required {
             let tenant = self.databases.tenant(target).await?;
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = tenant.db().begin_write().await?;
             let event = events::ResidencyChanged(json!({
                 "data_residency": after.required, "previous": before.required,
             }));
@@ -766,7 +781,6 @@ impl ComplianceService {
     // Không dùng `self` (cả `export_user`): module đang tắt (chế độ "nghỉ", bước 70 P9) gọi được mà không
     // có service.
     pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
-        // Một transaction cho cả bảng đã chuyển sang lớp `db` lẫn bảng còn SeaORM: `TenantTx` cũng là kết nối SeaORM.
         let transaction = tenant.db().begin_write().await?;
         transaction
             .delete::<account_verification::Model>()
@@ -778,38 +792,26 @@ impl ComplianceService {
             .filter(phone_challenge::Model::USER_ID.eq(user))
             .exec()
             .await?;
-        crate::entity::cookie_consent::Entity::update_many()
-            .col_expr(
-                crate::entity::cookie_consent::Column::UserId,
-                Expr::value(Option::<Uuid>::None),
-            )
-            .filter(crate::entity::cookie_consent::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<cookie_consent::Model>()
+            .set(cookie_consent::Model::USER_ID, None)
+            .filter(cookie_consent::Model::USER_ID.eq(Some(user)))
+            .exec()
             .await?;
         // Vụ việc người đó gửi: bỏ liên kết tài khoản và cách liên lạc; nội dung báo là chứng cứ của
         // vụ. Người đó thôi là bên bị phản ánh của vụ nào.
-        crate::entity::case::Entity::update_many()
-            .col_expr(
-                crate::entity::case::Column::ReporterUserId,
-                Expr::value(Option::<Uuid>::None),
-            )
-            .col_expr(
-                crate::entity::case::Column::ReporterEmail,
-                Expr::value(Option::<String>::None),
-            )
-            .col_expr(
-                crate::entity::case::Column::ReporterPhone,
-                Expr::value(Option::<String>::None),
-            )
-            .filter(crate::entity::case::Column::ReporterUserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<case::Model>()
+            .set(case::Model::REPORTER_USER_ID, None)
+            .set(case::Model::REPORTER_EMAIL, None)
+            .set(case::Model::REPORTER_PHONE, None)
+            .filter(case::Model::REPORTER_USER_ID.eq(Some(user)))
+            .exec()
             .await?;
-        crate::entity::case_respondent::Entity::delete_many()
-            .filter(crate::entity::case_respondent::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<case_respondent::Model>()
+            .filter(case_respondent::Model::USER_ID.eq(user))
+            .exec()
             .await?;
         transaction.commit().await?;
         Ok(())
@@ -824,14 +826,13 @@ impl ComplianceService {
     ) -> Result<u64, Error> {
         let (kind, key, _, _) = crate::consents::subject_columns(subject);
         let transaction = tenant.db().begin_write().await?;
-        let mut changed = consent::Entity::update_many()
-            .col_expr(consent::Column::SubjectValue, Expr::value(Option::<String>::None))
-            .filter(consent::Column::SubjectKind.eq(kind))
-            .filter(consent::Column::SubjectKey.eq(key))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let mut changed = transaction
+            .update::<consent::Model>()
+            .set(consent::Model::SUBJECT_VALUE, None)
+            .filter(consent::Model::SUBJECT_KIND.eq(kind.to_owned()))
+            .filter(consent::Model::SUBJECT_KEY.eq(key))
+            .exec()
+            .await?;
         if let crate::api::ConsentSubject::Phone(phone) = subject {
             changed += transaction
                 .delete::<account_verification::Model>()
@@ -849,18 +850,17 @@ impl ComplianceService {
     /// Dữ liệu `compliance` giữ về người dùng `user_id` (bản xuất dữ liệu cá nhân).
     pub(crate) async fn export_user(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let db_read = tenant.db().read();
-        let read = tenant.database().read();
         let verification = db_read
             .find::<account_verification::Model>()
             .filter(account_verification::Model::USER_ID.eq(user_id))
             .one()
             .await?;
-        let consents = consent::Entity::find()
-            .scoped(tenant)
-            .filter(consent::Column::SubjectKind.eq("user"))
-            .filter(consent::Column::SubjectKey.eq(user_id.to_string()))
-            .order_by_asc(consent::Column::Id)
-            .all(read)
+        let consents = db_read
+            .find::<consent::Model>()
+            .filter(consent::Model::SUBJECT_KIND.eq("user".to_owned()))
+            .filter(consent::Model::SUBJECT_KEY.eq(user_id.to_string()))
+            .order_asc(consent::Model::ID)
+            .all()
             .await?;
         let kyc = db_read
             .find::<kyc_profile::Model>()
@@ -868,25 +868,25 @@ impl ComplianceService {
             .filter(kyc_profile::Model::SUBJECT_ID.eq(user_id.to_string()))
             .one()
             .await?;
-        let acceptances = acceptance::Entity::find()
-            .scoped(tenant)
-            .filter(acceptance::Column::SubjectKind.eq("user"))
-            .filter(acceptance::Column::SubjectId.eq(user_id.to_string()))
-            .order_by_asc(acceptance::Column::Id)
-            .all(read)
+        let acceptances = db_read
+            .find::<acceptance::Model>()
+            .filter(acceptance::Model::SUBJECT_KIND.eq("user".to_owned()))
+            .filter(acceptance::Model::SUBJECT_ID.eq(user_id.to_string()))
+            .order_asc(acceptance::Model::ID)
+            .all()
             .await?;
-        let requests = subject_request::Entity::find()
-            .scoped(tenant)
-            .filter(subject_request::Column::SubjectKind.eq("user"))
-            .filter(subject_request::Column::Subject.eq(user_id.to_string()))
-            .order_by_asc(subject_request::Column::Id)
-            .all(read)
+        let requests = db_read
+            .find::<subject_request::Model>()
+            .filter(subject_request::Model::SUBJECT_KIND.eq("user".to_owned()))
+            .filter(subject_request::Model::SUBJECT.eq(user_id.to_string()))
+            .order_asc(subject_request::Model::ID)
+            .all()
             .await?;
-        let cookies = crate::entity::cookie_consent::Entity::find()
-            .scoped(tenant)
-            .filter(crate::entity::cookie_consent::Column::UserId.eq(user_id))
-            .order_by_asc(crate::entity::cookie_consent::Column::Id)
-            .all(read)
+        let cookies = db_read
+            .find::<cookie_consent::Model>()
+            .filter(cookie_consent::Model::USER_ID.eq(Some(user_id)))
+            .order_asc(cookie_consent::Model::ID)
+            .all()
             .await?;
         Ok(json!({
             "phone_verification": verification.map(|row| json!({
@@ -1025,21 +1025,25 @@ impl Probe for DeadlinesProbe {
         let (mut incidents, mut requests) = (0usize, 0usize);
         for (_, name, database) in databases {
             // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-            let late = crate::entity::incident::Entity::find()
-                .filter(crate::entity::incident::Column::Status.is_in(["open", "contained"]))
-                .filter(crate::entity::incident::Column::AuthorityNotifiedAt.is_null())
-                .filter(crate::entity::incident::Column::ReportDueAt.lt(at))
-                .all(database.read())
+            let all_tenants = self.0.control.all_tenants_in(&database, "overdue privacy deadlines");
+            let read = all_tenants.read();
+            type Incident = crate::entity::incident::Model;
+            let late = read
+                .find::<Incident>()
+                .filter(Incident::STATUS.is_in(["open".to_owned(), "contained".to_owned()]))
+                .filter(Incident::AUTHORITY_NOTIFIED_AT.is_null())
+                .filter(Incident::REPORT_DUE_AT.lt(at))
+                .count()
                 .await;
-            // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-            let overdue = subject_request::Entity::find()
+            let overdue = read
+                .find::<subject_request::Model>()
                 .filter(crate::subject_requests::overdue_condition(at))
-                .all(database.read())
+                .count()
                 .await;
             match (late, overdue) {
                 (Ok(late), Ok(overdue)) => {
-                    incidents += late.len();
-                    requests += overdue.len();
+                    incidents += usize::try_from(late).unwrap_or_default();
+                    requests += usize::try_from(overdue).unwrap_or_default();
                 }
                 (Err(error), _) | (_, Err(error)) => {
                     return Finding::failed(format!("cannot read database `{name}`: {error}"));

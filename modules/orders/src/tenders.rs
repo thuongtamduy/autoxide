@@ -9,17 +9,17 @@
 //! - Event của đơn: `goods_paid` trừ phần trả bằng tender (cơ sở tính điểm không tính phần trả bằng
 //!   điểm / thẻ).
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::hold_reference;
-use crate::entity::payment;
+use crate::entity::payment::Model as Payment;
 use crate::payments;
 use crate::service::OrdersService;
 
@@ -131,42 +131,42 @@ pub(crate) fn payment_row(
     currency: &str,
     part: &HeldTender,
     at: Timestamp,
-) -> payment::ActiveModel {
-    payment::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        order_id: Set(order_id),
-        purpose: Set(payments::PURPOSE_ORDER.to_owned()),
-        method: Set(format!("{METHOD_PREFIX}{}", part.kind)),
-        gateway: Set(None),
-        ledger_payment_id: Set(None),
-        external_id: Set(None),
-        reference: Set(format!("{}:{}", hold_reference(order_id), part.kind)),
-        amount_minor: Set(part.amount_minor),
-        currency: Set(currency.to_owned()),
-        tendered_minor: Set(None),
-        status: Set(payments::SUCCEEDED.to_owned()),
-        action: Set(None),
-        expires_at: Set(None),
-        succeeded_at: Set(Some(at)),
-        installment: Set(None),
-        created_at: Set(at),
-        updated_at: Set(at),
+) -> Payment {
+    Payment {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        order_id,
+        purpose: payments::PURPOSE_ORDER.to_owned(),
+        method: format!("{METHOD_PREFIX}{}", part.kind),
+        gateway: None,
+        ledger_payment_id: None,
+        external_id: None,
+        reference: format!("{}:{}", hold_reference(order_id), part.kind),
+        amount_minor: part.amount_minor,
+        currency: currency.to_owned(),
+        tendered_minor: None,
+        status: payments::SUCCEEDED.to_owned(),
+        action: None,
+        expires_at: None,
+        succeeded_at: Some(at),
+        installment: None,
+        created_at: at,
+        updated_at: at,
     }
 }
 
-/// Tiền đơn đã trả bằng tender.
-pub(crate) async fn tendered_minor<C: ConnectionTrait>(
-    connection: &C,
-    tenant_id: Uuid,
+/// Tiền đơn đã trả bằng tender (trên handle đọc hay transaction ghi của khách).
+pub(crate) async fn tendered_minor<H: Handle<Access = InTenant>>(
+    handle: &H,
     order_id: Uuid,
 ) -> Result<i64, Error> {
-    let rows = payment::Entity::find()
-        .filter(payment::Column::TenantId.eq(tenant_id))
-        .filter(payment::Column::OrderId.eq(order_id))
-        .filter(payment::Column::Method.starts_with(METHOD_PREFIX))
-        .filter(payment::Column::Status.eq(payments::SUCCEEDED))
-        .all(connection)
+    // Tiền tố so đúng từng ký tự (cùng kết quả trên hai database), như các mã phương thức do chính module ghi.
+    let rows = handle
+        .find::<Payment>()
+        .filter(Payment::ORDER_ID.eq(order_id))
+        .filter(Payment::METHOD.starts_with_verbatim(METHOD_PREFIX))
+        .filter(Payment::STATUS.eq(payments::SUCCEEDED.to_owned()))
+        .all()
         .await?;
     Ok(rows.iter().map(|row| row.amount_minor).sum())
 }

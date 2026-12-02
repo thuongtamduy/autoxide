@@ -443,12 +443,6 @@ impl SettingsService {
         }
         crate::rows::lock_key(transaction, &lock_name(tenant.id())).await?;
         let mut values = plain_values(transaction, tenant).await?;
-        // Giá trị dưới tên cũ được đọc như tên mới; lần lưu này thay cả hai.
-        if let Some(former) = setting.former_name
-            && let Some(old) = values.remove(former)
-        {
-            values.entry(setting.name.to_owned()).or_insert(old);
-        }
         match value {
             Some(value) => values.insert(setting.name.to_owned(), value.to_owned()),
             None => values.remove(setting.name),

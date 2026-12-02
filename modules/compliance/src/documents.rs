@@ -7,20 +7,11 @@
 use autoxide_kernel::time::Timestamp;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey, TenantRead, count};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{
-    Order, Page, PageRequest, Pagination, SortValue, fetch_page, fetch_page_by, page_of,
-    text_key_cursor,
-};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::sea_query::{Alias, Expr, Query};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    QueryTrait as _, Set,
-};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, page_of, text_key_cursor};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -116,28 +107,26 @@ impl ComplianceService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let inserted = document::Entity::insert(document::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_key: Set(String::new()),
-            kind: Set(kind.clone()),
-            audience: Set(audience),
-            title: Set(title),
-            current_version: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                document::Column::TenantId,
-                document::Column::OrgKey,
-                document::Column::Kind,
+        let transaction = tenant.db().begin_write().await?;
+        let inserted = transaction
+            .insert(document::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                org_key: String::new(),
+                kind: kind.clone(),
+                audience,
+                title,
+                current_version: None,
+                created_at: at,
+                updated_at: at,
+            })
+            .on_conflict_do_nothing([
+                document::Model::TENANT_ID.key(),
+                document::Model::ORG_KEY.key(),
+                document::Model::KIND.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(tenant.database().write())
-        .await?;
+            .exec()
+            .await?;
         if inserted == 0 {
             return Err(Error::conflict(
                 "compliance.document_exists",
@@ -145,22 +134,24 @@ impl ComplianceService {
             )
             .with_param("kind", kind));
         }
-        Self::document_by_kind(tenant.database().write(), tenant, &kind)
+        let saved = Self::document_by_kind(&transaction, &kind)
             .await?
-            .ok_or_else(|| Error::internal("a legal document vanished"))
+            .ok_or_else(|| Error::internal("a legal document vanished"))?;
+        transaction.commit().await?;
+        Ok(saved)
     }
 
-    async fn document_by_kind<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    // `H: Handle<Access = InTenant>`: đọc được trên handle đọc lẫn transaction ghi của cùng một khách.
+    async fn document_by_kind<H: Handle<Access = InTenant>>(
+        handle: &H,
         kind: &str,
     ) -> Result<Option<document::Model>, Error> {
-        Ok(document::Entity::find()
-            .scoped(tenant)
-            .filter(document::Column::OrgKey.eq(""))
-            .filter(document::Column::Kind.eq(kind))
-            .one(connection)
-            .await?)
+        handle
+            .find::<document::Model>()
+            .filter(document::Model::ORG_KEY.eq(String::new()))
+            .filter(document::Model::KIND.eq(kind.to_owned()))
+            .one()
+            .await
     }
 
     pub(crate) async fn list_documents(
@@ -172,16 +163,12 @@ impl ComplianceService {
         principal.require(&DOCUMENTS_READ)?;
         // Theo loại rồi id (một loại có thể có văn bản của từng nút), keyset trong database (index
         // `compliance_documents_page_idx`).
-        fetch_page_by(
-            document::Entity::find().scoped(tenant),
-            document::Column::Kind,
-            |row| SortValue::Text(row.kind.clone()),
-            document::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .page_by(document::Model::KIND, |row| row.kind.clone(), document::Model::ID, page)
+            .await
     }
 
     pub(crate) async fn document_for(
@@ -191,9 +178,12 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<document::Model, Error> {
         principal.require(&DOCUMENTS_READ)?;
-        document::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(document_not_found)
     }
@@ -203,13 +193,15 @@ impl ComplianceService {
         tenant: &TenantContext,
         document_id: Uuid,
     ) -> Result<Vec<version::Model>, Error> {
-        Ok(version::Entity::find()
-            .scoped(tenant)
-            .filter(version::Column::DocumentId.eq(document_id))
-            .order_by_desc(version::Column::Version)
-            .order_by_asc(version::Column::Locale)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<version::Model>()
+            .filter(version::Model::DOCUMENT_ID.eq(document_id))
+            .order_desc(version::Model::VERSION)
+            .order_asc(version::Model::LOCALE)
+            .all()
+            .await
     }
 
     /// Phát hành phiên bản mới (hay bản dịch của phiên bản đã có) của văn bản `id`.
@@ -241,132 +233,130 @@ impl ComplianceService {
             return Err(Error::validation(problems));
         }
         let sha = autoxide_kernel::secret::sha256(&format!("{title}\n{}", input.body));
-        let database = tenant.database();
+        let db = tenant.db();
         let (outbox, input, locale, title, sha) = (&self.outbox, &input, &locale, &title, &sha);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let doc =
-                    rows::lock_one(&transaction, document::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                        .ok_or_else(document_not_found)?;
-                let latest = doc.current_version.unwrap_or(0);
-                let number = match input.version {
-                    Some(number) if number >= 1 && number <= latest => number,
-                    Some(_) => {
-                        return Err(Error::validation(vec![FieldError::new(
-                            "version",
-                            "range",
-                            "must be a version already published, to add a translation",
-                        )]));
-                    }
-                    None => latest + 1,
-                };
-                let at = now();
-                let inserted = version::Entity::insert(version::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    document_id: Set(doc.id),
-                    version: Set(number),
-                    locale: Set(locale.clone()),
-                    source: Set(String::new()),
-                    title: Set(title.clone()),
-                    body: Set(input.body.clone()),
-                    sha256: Set(sha.clone()),
-                    effective_from: Set(input.effective_from.unwrap_or(at)),
-                    requires_reacceptance: Set(input.requires_reacceptance || number == 1),
-                    published_by: Set(Some(principal.user_id())),
-                    published_at: Set(at),
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let doc = transaction
+                .find::<document::Model>()
+                .for_update()
+                .filter(document::Model::ID.eq(id))
+                .one()
+                .await?
+                .ok_or_else(document_not_found)?;
+            let latest = doc.current_version.unwrap_or(0);
+            let number = match input.version {
+                Some(number) if number >= 1 && number <= latest => number,
+                Some(_) => {
+                    return Err(Error::validation(vec![FieldError::new(
+                        "version",
+                        "range",
+                        "must be a version already published, to add a translation",
+                    )]));
+                }
+                None => latest + 1,
+            };
+            let at = now();
+            let inserted = transaction
+                .insert(version::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    document_id: doc.id,
+                    version: number,
+                    locale: locale.clone(),
+                    source: String::new(),
+                    title: title.clone(),
+                    body: input.body.clone(),
+                    sha256: sha.clone(),
+                    effective_from: input.effective_from.unwrap_or(at),
+                    requires_reacceptance: input.requires_reacceptance || number == 1,
+                    published_by: Some(principal.user_id()),
+                    published_at: at,
                 })
-                .on_conflict(
-                    OnConflict::columns([
-                        version::Column::TenantId,
-                        version::Column::DocumentId,
-                        version::Column::Version,
-                        version::Column::Locale,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+                .on_conflict_do_nothing([
+                    version::Model::TENANT_ID.key(),
+                    version::Model::DOCUMENT_ID.key(),
+                    version::Model::VERSION.key(),
+                    version::Model::LOCALE.key(),
+                ])
+                .exec()
                 .await?;
-                if inserted == 0 {
-                    return Err(Error::conflict(
-                        "compliance.version_exists",
-                        "Version {version} already has a `{locale}` text; versions never change.",
-                    )
-                    .with_param("version", number)
-                    .with_param("locale", locale));
-                }
-                if number > latest {
-                    let mut active: document::ActiveModel = doc.clone().into();
-                    active.current_version = Set(Some(number));
-                    active.updated_at = Set(at);
-                    document::Entity::update(active).exec(&transaction).await?;
-                }
-                let saved = version::Entity::find()
-                    .scoped(tenant)
-                    .filter(version::Column::DocumentId.eq(doc.id))
-                    .filter(version::Column::Version.eq(number))
-                    .filter(version::Column::Locale.eq(locale.as_str()))
-                    .one(&transaction)
-                    .await?
-                    .ok_or_else(|| Error::internal("a document version vanished"))?;
-                let event = events::DocumentVersionPublished(json!({
-                    "document_id": doc.id, "kind": doc.kind, "version": number,
-                    "requires_reacceptance": saved.requires_reacceptance,
-                }));
-                outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        Actor::from(principal),
-                        Some(format!("compliance.document:{}", doc.id)),
-                        &event,
-                    )
+            if inserted == 0 {
+                return Err(Error::conflict(
+                    "compliance.version_exists",
+                    "Version {version} already has a `{locale}` text; versions never change.",
+                )
+                .with_param("version", number)
+                .with_param("locale", locale));
+            }
+            if number > latest {
+                transaction
+                    .update::<document::Model>()
+                    .set(document::Model::CURRENT_VERSION, Some(number))
+                    .set(document::Model::UPDATED_AT, at)
+                    .filter(document::Model::ID.eq(doc.id))
+                    .exec()
                     .await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+            }
+            let saved = transaction
+                .find::<version::Model>()
+                .filter(version::Model::DOCUMENT_ID.eq(doc.id))
+                .filter(version::Model::VERSION.eq(number))
+                .filter(version::Model::LOCALE.eq(locale.clone()))
+                .one()
+                .await?
+                .ok_or_else(|| Error::internal("a document version vanished"))?;
+            let event = events::DocumentVersionPublished(json!({
+                "document_id": doc.id, "kind": doc.kind, "version": number,
+                "requires_reacceptance": saved.requires_reacceptance,
+            }));
+            outbox
+                .record(
+                    &transaction,
+                    tenant,
+                    Actor::from(principal),
+                    Some(format!("compliance.document:{}", doc.id)),
+                    &event,
+                )
+                .await?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     /// Phiên bản mà đối tượng phải chấp nhận (bản mới nhất đòi chấp nhận lại, có hiệu lực tới `at`).
-    async fn required_version<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn required_version(
+        read: &TenantRead<'_>,
         doc: &document::Model,
         at: Timestamp,
     ) -> Result<Option<i32>, Error> {
-        let rows = version::Entity::find()
-            .scoped(tenant)
-            .filter(version::Column::DocumentId.eq(doc.id))
-            .filter(version::Column::RequiresReacceptance.eq(true))
-            .filter(version::Column::EffectiveFrom.lte(at))
-            .order_by_desc(version::Column::Version)
-            .one(connection)
+        let rows = read
+            .find::<version::Model>()
+            .filter(version::Model::DOCUMENT_ID.eq(doc.id))
+            .filter(version::Model::REQUIRES_REACCEPTANCE.eq(true))
+            .filter(version::Model::EFFECTIVE_FROM.lte(at))
+            .order_desc(version::Model::VERSION)
+            .one()
             .await?;
         Ok(rows.map(|row| row.version))
     }
 
     /// Đối tượng đã chấp nhận phiên bản `required` (hay mới hơn) của văn bản `doc` chưa.
-    async fn has_accepted<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn has_accepted(
+        read: &TenantRead<'_>,
         doc: &document::Model,
         subject: &Subject,
         required: i32,
     ) -> Result<bool, Error> {
         let (kind, id) = subject.columns();
-        Ok(acceptance::Entity::find()
-            .scoped(tenant)
-            .filter(acceptance::Column::DocumentId.eq(doc.id))
-            .filter(acceptance::Column::SubjectKind.eq(kind))
-            .filter(acceptance::Column::SubjectId.eq(id))
-            .filter(acceptance::Column::Version.gte(required))
-            .one(connection)
-            .await?
-            .is_some())
+        read.find::<acceptance::Model>()
+            .filter(acceptance::Model::DOCUMENT_ID.eq(doc.id))
+            .filter(acceptance::Model::SUBJECT_KIND.eq(kind.to_owned()))
+            .filter(acceptance::Model::SUBJECT_ID.eq(id))
+            .filter(acceptance::Model::VERSION.gte(required))
+            .exists()
+            .await
     }
 
     /// Văn bản đối tượng còn phải chấp nhận: (văn bản, phiên bản phải chấp nhận).
@@ -376,29 +366,23 @@ impl ComplianceService {
         subject: &Subject,
         page: &PageRequest,
     ) -> Result<Page<(document::Model, version::Model)>, Error> {
-        let read = tenant.database().read();
-        let documents = document::Entity::find()
-            .scoped(tenant)
-            .filter(document::Column::OrgKey.eq(""))
-            .all(read)
+        let read = tenant.db().read();
+        let documents = read
+            .find::<document::Model>()
+            .filter(document::Model::ORG_KEY.eq(String::new()))
+            .all()
             .await?;
         let at = Timestamp::now();
         let mut pending = Vec::new();
         for doc in documents {
-            let Some(required) = Self::required_version(read, tenant, &doc, at).await? else {
+            let Some(required) = Self::required_version(&read, &doc, at).await? else {
                 continue;
             };
-            if Self::has_accepted(read, tenant, &doc, subject, required).await? {
+            if Self::has_accepted(&read, &doc, subject, required).await? {
                 continue;
             }
             // Bản để chấp nhận: bản mới nhất đã có hiệu lực (có thể mới hơn bản bắt buộc).
-            let current = version::Entity::find()
-                .scoped(tenant)
-                .filter(version::Column::DocumentId.eq(doc.id))
-                .filter(version::Column::EffectiveFrom.lte(at))
-                .order_by_desc(version::Column::Version)
-                .one(read)
-                .await?;
+            let current = Self::current_version(&read, doc.id, at).await?;
             if let Some(current) = current {
                 pending.push((doc, current));
             }
@@ -430,45 +414,44 @@ impl ComplianceService {
                 "must be `checkbox`, `click_wrap` or `signature`",
             )]));
         }
-        let read = tenant.database().read();
-        let found = version::Entity::find_by_id(input.version_id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let found = db
+            .read()
+            .find::<version::Model>()
+            .filter(version::Model::ID.eq(input.version_id))
+            .one()
             .await?
             .ok_or_else(version_not_found)?;
         let (kind, id) = subject.columns();
-        let transaction = tenant.database().begin_write().await?;
-        let inserted = acceptance::Entity::insert(acceptance::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            document_id: Set(found.document_id),
-            version: Set(found.version),
-            version_id: Set(found.id),
-            subject_kind: Set(kind.to_owned()),
-            subject_id: Set(id.clone()),
-            accepted_by: Set(actor.user_id),
-            channel: Set(input.channel.clone()),
-            method: Set(input.method.clone()),
-            ip_fingerprint: Set(input.ip_fingerprint.clone()),
-            user_agent: Set(input
-                .user_agent
-                .as_ref()
-                .map(|agent| agent.chars().take(300).collect())),
-            sha256: Set(found.sha256.clone()),
-            accepted_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                acceptance::Column::TenantId,
-                acceptance::Column::VersionId,
-                acceptance::Column::SubjectKind,
-                acceptance::Column::SubjectId,
+        let transaction = db.begin_write().await?;
+        let inserted = transaction
+            .insert(acceptance::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                document_id: found.document_id,
+                version: found.version,
+                version_id: found.id,
+                subject_kind: kind.to_owned(),
+                subject_id: id.clone(),
+                accepted_by: actor.user_id,
+                channel: input.channel.clone(),
+                method: input.method.clone(),
+                ip_fingerprint: input.ip_fingerprint.clone(),
+                user_agent: input
+                    .user_agent
+                    .as_ref()
+                    .map(|agent| agent.chars().take(300).collect()),
+                sha256: found.sha256.clone(),
+                accepted_at: now(),
+            })
+            .on_conflict_do_nothing([
+                acceptance::Model::TENANT_ID.key(),
+                acceptance::Model::VERSION_ID.key(),
+                acceptance::Model::SUBJECT_KIND.key(),
+                acceptance::Model::SUBJECT_ID.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+            .exec()
+            .await?;
         if inserted == 1 {
             let event = events::DocumentAccepted(json!({
                 "document_id": found.document_id, "version": found.version, "subject_kind": kind,
@@ -485,12 +468,12 @@ impl ComplianceService {
                 )
                 .await?;
         }
-        let saved = acceptance::Entity::find()
-            .scoped(tenant)
-            .filter(acceptance::Column::VersionId.eq(found.id))
-            .filter(acceptance::Column::SubjectKind.eq(kind))
-            .filter(acceptance::Column::SubjectId.eq(id))
-            .one(&transaction)
+        let saved = transaction
+            .find::<acceptance::Model>()
+            .filter(acceptance::Model::VERSION_ID.eq(found.id))
+            .filter(acceptance::Model::SUBJECT_KIND.eq(kind.to_owned()))
+            .filter(acceptance::Model::SUBJECT_ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("an acceptance vanished"))?;
         transaction.commit().await?;
@@ -504,13 +487,12 @@ impl ComplianceService {
         subject: &Subject,
         kind: &str,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        let Some(doc) = Self::document_by_kind(read, tenant, kind).await? else { return Ok(()) };
-        let Some(required) = Self::required_version(read, tenant, &doc, Timestamp::now()).await?
-        else {
+        let read = tenant.db().read();
+        let Some(doc) = Self::document_by_kind(&read, kind).await? else { return Ok(()) };
+        let Some(required) = Self::required_version(&read, &doc, Timestamp::now()).await? else {
             return Ok(());
         };
-        if Self::has_accepted(read, tenant, &doc, subject, required).await? {
+        if Self::has_accepted(&read, &doc, subject, required).await? {
             Ok(())
         } else {
             Err(acceptance_required(&doc.title, required))
@@ -525,15 +507,9 @@ impl ComplianceService {
         kind: &str,
         channel: &str,
     ) -> Result<Option<Uuid>, Error> {
-        let read = tenant.database().read();
-        let Some(doc) = Self::document_by_kind(read, tenant, kind).await? else { return Ok(None) };
-        let current = version::Entity::find()
-            .scoped(tenant)
-            .filter(version::Column::DocumentId.eq(doc.id))
-            .filter(version::Column::EffectiveFrom.lte(Timestamp::now()))
-            .order_by_desc(version::Column::Version)
-            .one(read)
-            .await?;
+        let read = tenant.db().read();
+        let Some(doc) = Self::document_by_kind(&read, kind).await? else { return Ok(None) };
+        let current = Self::current_version(&read, doc.id, Timestamp::now()).await?;
         let Some(current) = current else { return Ok(None) };
         let input = NewAcceptance {
             version_id: current.id,
@@ -554,10 +530,12 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<acceptance::Model>, Error> {
         self.document_for(tenant, principal, document_id).await?;
-        let select = acceptance::Entity::find()
-            .scoped(tenant)
-            .filter(acceptance::Column::DocumentId.eq(document_id));
-        fetch_page(select, acceptance::Column::Id, |row| row.id, page, tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<acceptance::Model>()
+            .filter(acceptance::Model::DOCUMENT_ID.eq(document_id))
+            .page(acceptance::Model::ID, page)
             .await
     }
 
@@ -576,43 +554,38 @@ impl ComplianceService {
             .text_key_after(STATS_CURSOR)?
             .map(|key| key.parse::<i32>().map_err(|_| invalid_cursor()))
             .transpose()?;
-        let groups = acceptance::Entity::find()
-            .scoped(tenant)
-            .filter(acceptance::Column::DocumentId.eq(document_id))
-            .select_only()
-            .column(acceptance::Column::Version)
-            .column_as(acceptance::Column::Id.count(), "accepted")
-            .group_by(acceptance::Column::Version);
-        let read = tenant.database().read();
+        let read = tenant.db().read();
+        let of_document = || {
+            read.find::<acceptance::Model>().filter(acceptance::Model::DOCUMENT_ID.eq(document_id))
+        };
         let total = if page.wants_total() {
-            let count = Query::select()
-                .expr(Expr::cust("COUNT(*)"))
-                .from_subquery(groups.clone().into_query(), Alias::new("groups"))
-                .to_owned();
-            let total: i64 = match read.query_one(&count).await? {
-                Some(row) => row.try_get_by_index(0)?,
-                None => 0,
-            };
+            let total = of_document()
+                .select((acceptance::Model::VERSION,))
+                .group_by(acceptance::Model::VERSION)
+                .count_groups()
+                .await?;
             Some(u64::try_from(total).unwrap_or_default())
         } else {
             None
         };
         let ascending = page.order() == Order::Asc;
-        let mut select = groups;
+        let mut select = of_document();
         if let Some(after) = after {
             select = select.filter(if ascending {
-                acceptance::Column::Version.gt(after)
+                acceptance::Model::VERSION.gt(after)
             } else {
-                acceptance::Column::Version.lt(after)
+                acceptance::Model::VERSION.lt(after)
             });
         }
+        let select = select
+            .select((acceptance::Model::VERSION, count::<acceptance::Model>()))
+            .group_by(acceptance::Model::VERSION);
         let select = if ascending {
-            select.order_by_asc(acceptance::Column::Version)
+            select.order_asc(acceptance::Model::VERSION)
         } else {
-            select.order_by_desc(acceptance::Column::Version)
+            select.order_desc(acceptance::Model::VERSION)
         };
-        let mut rows: Vec<(i32, i64)> =
-            select.limit(u64::from(page.limit()) + 1).into_tuple().all(read).await?;
+        let mut rows: Vec<(i32, i64)> = select.limit(u64::from(page.limit()) + 1).all().await?;
         let has_more = rows.len() > page.limit() as usize;
         rows.truncate(page.limit() as usize);
         let next = has_more
@@ -636,29 +609,36 @@ impl ComplianceService {
         kind: &str,
         locale: Option<&str>,
     ) -> Result<(document::Model, version::Model), Error> {
-        let read = tenant.database().read();
-        let doc =
-            Self::document_by_kind(read, tenant, kind).await?.ok_or_else(document_not_found)?;
-        let latest = version::Entity::find()
-            .scoped(tenant)
-            .filter(version::Column::DocumentId.eq(doc.id))
-            .filter(version::Column::EffectiveFrom.lte(Timestamp::now()))
-            .order_by_desc(version::Column::Version)
-            .one(read)
+        let read = tenant.db().read();
+        let doc = Self::document_by_kind(&read, kind).await?.ok_or_else(document_not_found)?;
+        let latest = Self::current_version(&read, doc.id, Timestamp::now())
             .await?
             .ok_or_else(document_not_found)?;
         let localized = match locale {
             Some(locale) => {
-                version::Entity::find()
-                    .scoped(tenant)
-                    .filter(version::Column::DocumentId.eq(doc.id))
-                    .filter(version::Column::Version.eq(latest.version))
-                    .filter(version::Column::Locale.eq(locale))
-                    .one(read)
+                read.find::<version::Model>()
+                    .filter(version::Model::DOCUMENT_ID.eq(doc.id))
+                    .filter(version::Model::VERSION.eq(latest.version))
+                    .filter(version::Model::LOCALE.eq(locale.to_owned()))
+                    .one()
                     .await?
             }
             None => None,
         };
         Ok((doc, localized.unwrap_or(latest)))
+    }
+
+    /// Bản mới nhất (số phiên bản lớn nhất) đã có hiệu lực tới `at` của văn bản `document_id`.
+    async fn current_version(
+        read: &TenantRead<'_>,
+        document_id: Uuid,
+        at: Timestamp,
+    ) -> Result<Option<version::Model>, Error> {
+        read.find::<version::Model>()
+            .filter(version::Model::DOCUMENT_ID.eq(document_id))
+            .filter(version::Model::EFFECTIVE_FROM.lte(at))
+            .order_desc(version::Model::VERSION)
+            .one()
+            .await
     }
 }

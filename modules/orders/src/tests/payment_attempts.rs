@@ -3,11 +3,10 @@
 //! cũ thành công muộn thì hoàn qua đối tác đúng một lần (L4).
 
 use super::CatalogExt as _;
-use autoxide_kernel::database::statement;
+use autoxide_kernel::db::Queries as _;
 use autoxide_ledger::api::Ledger as _;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::ConnectionTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -80,29 +79,30 @@ async fn paid(shop: &Shop, payment: &autoxide_ledger::api::Payment) {
 /// Số lần giao event `ledger.*` chưa xong: event chưa chia, cộng lần giao của bên nhận đã trả lỗi và đang chờ thử
 /// lại riêng.
 async fn undelivered(shop: &Shop) -> i64 {
-    let database = shop.database();
-    let backend = database.read().get_database_backend();
+    let every = autoxide_testkit::all_tenants(shop.database());
     let mut total = 0;
     for sql in [
         "SELECT COUNT(*) AS n FROM ledger_events WHERE delivered_at IS NULL",
         "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE module = 'ledger' \
          AND delivered_at IS NULL",
     ] {
-        let row =
-            database.read().query_one_raw(statement(backend, sql, [])).await.unwrap().unwrap();
-        total += row.try_get::<i64>("", "n").unwrap();
+        let rows: Vec<(i64,)> = every.read().sql(sql).all().await.unwrap();
+        total += rows[0].0;
     }
     total
 }
 
 /// Số event `orders.payment_recorded` mang `superseded: true` của khách mặc định.
 async fn superseded_events(shop: &Shop) -> usize {
-    let database = shop.database();
-    let backend = database.read().get_database_backend();
-    let sql = "SELECT payload FROM orders_events WHERE name = 'orders.payment_recorded'";
-    let rows = database.read().query_all_raw(statement(backend, sql, [])).await.unwrap();
-    rows.iter()
-        .map(|row| row.try_get::<String>("", "payload").unwrap())
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+        .read()
+        .sql("SELECT payload FROM orders_events WHERE name = :name")
+        .bind("name", "orders.payment_recorded".to_owned())
+        .all()
+        .await
+        .unwrap();
+    rows.into_iter()
+        .map(|(payload,)| payload)
         .filter(|payload| {
             serde_json::from_str::<Value>(payload).unwrap()["after"]["superseded"] == true
         })
@@ -251,10 +251,7 @@ async fn mo_lai_nhieu_lan_khong_keo_dai_han_cua_don() {
 #[tokio::test]
 async fn quyet_dinh_da_bi_thay_doc_sau_khoa_don() {
     TestDatabase::run(async |test| {
-        use crate::entity::payment;
-        use autoxide_kernel::tenancy::ScopeExt as _;
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+        use crate::entity::payment::Model as Payment;
 
         let guests = guests(test, false).await;
         let shop = &guests.shop;
@@ -264,13 +261,15 @@ async fn quyet_dinh_da_bi_thay_doc_sau_khoa_don() {
         // nào ngoài khoá (`payment_succeeded` chỉ quyết trên dòng đọc sau `lifecycle::lock`), nên bài này
         // giữ đường rẽ `Recorded::Superseded` trong transaction; thứ tự với lần thay lượt do khoá dòng đơn
         // bảo đảm (cả hai bên đều khoá nó trước).
-        payment::Entity::update_many()
-            .col_expr(payment::Column::Status, Expr::value(crate::payment_attempts::SUPERSEDED))
-            .filter(payment::Column::LedgerPaymentId.eq(lot.id))
-            .scoped(&shop.default_tenant())
-            .exec(shop.database().write())
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Payment>()
+            .set(Payment::STATUS, crate::payment_attempts::SUPERSEDED.to_owned())
+            .filter(Payment::LEDGER_PAYMENT_ID.eq(Some(lot.id)))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         paid(shop, &lot).await;
         drain(shop).await;
         paid(shop, &lot).await;
@@ -343,11 +342,17 @@ async fn hoan_luot_cu_gap_409_thi_thu_lai() {
         assert_eq!(undelivered(shop).await, 1, "409 is retried, not dropped");
         assert_eq!(superseded_events(shop).await, 1);
         // Lần thử lại (cho tới hạn ngay thay vì chờ backoff) hoàn lượt cũ đúng một lần.
-        let database = shop.database();
-        let backend = database.write().get_database_backend();
-        let due = "UPDATE kernel_event_deliveries SET next_attempt_at = created_at \
-                   WHERE delivered_at IS NULL";
-        database.write().execute_raw(statement(backend, due, [])).await.unwrap();
+        let transaction =
+            autoxide_testkit::all_tenants(shop.database()).begin_write().await.unwrap();
+        transaction
+            .sql(
+                "UPDATE kernel_event_deliveries SET next_attempt_at = created_at \
+                 WHERE delivered_at IS NULL",
+            )
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
         drain(shop).await;
         assert_eq!(
             super::refund_rows(&shop.ledger),
@@ -384,14 +389,15 @@ async fn hai_lan_mo_lai_cung_luc_chi_mot_lan_thu_moi() {
         let payments = shop.ledger.payments();
         assert_eq!(payments.len(), 2, "{payments:?}");
         assert_eq!(payments[1].reference, format!("orders:{order}:order:2"));
-        let database = shop.database();
-        let backend = database.read().get_database_backend();
-        let sql = "SELECT status FROM orders_payments WHERE order_id = $1 ORDER BY id";
         let id: Uuid = order.parse().unwrap();
-        let rows =
-            database.read().query_all_raw(statement(backend, sql, [id.into()])).await.unwrap();
-        let statuses: Vec<String> =
-            rows.iter().map(|row| row.try_get::<String>("", "status").unwrap()).collect();
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT status FROM orders_payments WHERE order_id = :order ORDER BY id")
+            .bind("order", id)
+            .all()
+            .await
+            .unwrap();
+        let statuses: Vec<String> = rows.into_iter().map(|(status,)| status).collect();
         assert_eq!(statuses, vec!["superseded".to_owned(), "pending".to_owned()]);
     })
     .await
@@ -424,14 +430,17 @@ async fn khoan_nhan_khac_tien_te_cua_don_khong_cong_vao_don() {
         assert_eq!(super::minor(&view["data"]["totals"]["paid"]), 0);
         // Event chưa giao xong, lỗi ghi mã ổn định cho người vận hành.
         assert_eq!(undelivered(shop).await, 1);
-        let database = shop.database();
-        let backend = database.read().get_database_backend();
         // Lỗi của từng bên nhận nằm ở bảng giao của kernel, không ở `ledger_events`.
-        let sql = "SELECT last_error FROM kernel_event_deliveries WHERE module = 'ledger' \
-                   AND subscriber = 'orders' AND delivered_at IS NULL";
-        let row =
-            database.read().query_one_raw(statement(backend, sql, [])).await.unwrap().unwrap();
-        let error: String = row.try_get("", "last_error").unwrap();
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql(
+                "SELECT last_error FROM kernel_event_deliveries WHERE module = 'ledger' \
+                 AND subscriber = 'orders' AND delivered_at IS NULL",
+            )
+            .all()
+            .await
+            .unwrap();
+        let error = rows[0].0.clone();
         assert!(error.contains("orders.payment_received_currency_mismatch"), "{error}");
 
         // Khoản đúng tiền (giao lại với tiền của đơn) vẫn được ghi bình thường.

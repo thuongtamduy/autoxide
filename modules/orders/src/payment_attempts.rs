@@ -15,20 +15,17 @@
 //!
 //! Đọc / ghi qua handle `tenant.db()` của kernel (luật raw-database).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::NewRefund;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
-};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::payment;
+use crate::entity::payment::Model as Payment;
 use crate::events::{Change, PaymentRecorded};
 use crate::payments::{self, PENDING};
 use crate::service::OrdersService;
@@ -54,15 +51,16 @@ impl OrdersService {
             return Ok(());
         };
         let db = tenant.db();
-        let Some(row) = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(order_id))
-            .filter(payment::Column::Status.eq(PENDING))
-            .filter(payment::Column::LedgerPaymentId.is_not_null())
+        let Some(row) = db
+            .read()
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(order_id))
+            .filter(Payment::STATUS.eq(PENDING.to_owned()))
+            .filter(Payment::LEDGER_PAYMENT_ID.is_not_null())
             // Phần còn lại của đơn trả trước có lần thử riêng (`reopen_balance`).
-            .filter(payment::Column::Purpose.ne(crate::advance::PURPOSE_BALANCE))
-            .scoped(tenant)
-            .order_by_desc(payment::Column::Id)
-            .one(&db.read())
+            .filter(Payment::PURPOSE.ne(crate::advance::PURPOSE_BALANCE.to_owned()))
+            .order_desc(Payment::ID)
+            .one()
             .await?
         else {
             return Ok(());
@@ -79,7 +77,7 @@ impl OrdersService {
             return Ok(());
         }
         let transaction = db.begin_write().await?;
-        let current = crate::lifecycle::lock(&transaction, tenant, order_id).await?;
+        let current = crate::lifecycle::lock(&transaction, order_id).await?;
         let at = crate::service::now();
         // Kiểm lại trên dòng đã khoá (bên gọi kiểm trên bản đọc trước đó): đơn vừa được trả, bị huỷ hay vừa
         // quá hạn thì không mở lần thử mới.
@@ -94,50 +92,54 @@ impl OrdersService {
             transaction.rollback().await?;
             return Err(crate::errors::payment_expired());
         }
-        let moved = payment::Entity::update_many()
-            .col_expr(payment::Column::Status, Expr::value(SUPERSEDED))
-            .col_expr(payment::Column::UpdatedAt, Expr::value(at))
-            .filter(payment::Column::Id.eq(row.id))
-            .filter(payment::Column::Status.eq(PENDING))
-            .scoped(tenant)
-            .exec(&transaction)
+        let moved = transaction
+            .update::<Payment>()
+            .set(Payment::STATUS, SUPERSEDED.to_owned())
+            .set(Payment::UPDATED_AT, at)
+            .filter(Payment::ID.eq(row.id))
+            .filter(Payment::STATUS.eq(PENDING.to_owned()))
+            .exec()
             .await?;
-        if moved.rows_affected == 0 {
+        if moved == 0 {
             // Một lần gọi khác vừa thay (hay khoản vừa được thu): không làm gì thêm.
             transaction.rollback().await?;
             return Ok(());
         }
-        let attempts = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(order_id))
-            .filter(payment::Column::Purpose.eq(row.purpose.clone()))
-            .filter(payment::Column::Reference.starts_with(attempt_prefix(order_id, &row.purpose)))
-            .scoped(tenant)
-            .count(&transaction)
+        // Tiền tố so đúng từng ký tự (mã tham chiếu do chính module dựng): cùng kết quả trên hai database.
+        let attempts = transaction
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(order_id))
+            .filter(Payment::PURPOSE.eq(row.purpose.clone()))
+            .filter(
+                Payment::REFERENCE.starts_with_verbatim(&attempt_prefix(order_id, &row.purpose)),
+            )
+            .count()
             .await?;
         let attempt = u32::try_from(attempts).unwrap_or(u32::MAX).saturating_add(1);
-        payment::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(row.tenant_id),
-            order_id: Set(order_id),
-            purpose: Set(row.purpose.clone()),
-            method: Set(row.method.clone()),
-            gateway: Set(None),
-            ledger_payment_id: Set(None),
-            external_id: Set(None),
-            reference: Set(payments::reference(order_id, &row.purpose, attempt)),
-            amount_minor: Set(row.amount_minor),
-            currency: Set(row.currency.clone()),
-            tendered_minor: Set(row.tendered_minor),
-            status: Set(PENDING.to_owned()),
-            action: Set(None),
-            expires_at: Set(current.payment_due_at),
-            succeeded_at: Set(None),
-            installment: Set(row.installment.clone()),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        transaction
+            .insert(Payment {
+                id: Uuid::now_v7(),
+                tenant_id: row.tenant_id,
+                order_id,
+                purpose: row.purpose.clone(),
+                method: row.method.clone(),
+                gateway: None,
+                ledger_payment_id: None,
+                external_id: None,
+                reference: payments::reference(order_id, &row.purpose, attempt),
+                amount_minor: row.amount_minor,
+                currency: row.currency.clone(),
+                tendered_minor: row.tendered_minor,
+                status: PENDING.to_owned(),
+                action: None,
+                expires_at: current.payment_due_at,
+                succeeded_at: None,
+                installment: row.installment.clone(),
+                created_at: at,
+                updated_at: at,
+            })
+            .exec()
+            .await?;
         transaction.commit().await?;
         tracing::info!(order_id = %order_id, attempt, "payment attempt replaced after the previous one ended");
         Ok(())
@@ -149,27 +151,30 @@ impl OrdersService {
     pub(crate) async fn refund_superseded(
         &self,
         tenant: &TenantContext,
-        row: &payment::Model,
+        row: &Payment,
         ledger_payment: Uuid,
         amount: Money,
     ) -> Result<(), Error> {
         let db = tenant.db();
         let transaction = db.begin_write().await?;
-        crate::lifecycle::lock(&transaction, tenant, row.order_id).await?;
-        let stored = payment::Entity::find_by_id(row.id)
-            .scoped(tenant)
-            .one(&transaction)
+        crate::lifecycle::lock(&transaction, row.order_id).await?;
+        let stored = transaction
+            .find::<Payment>()
+            .filter(Payment::ID.eq(row.id))
+            .one()
             .await?
             .ok_or_else(crate::errors::order_not_found)?;
         if stored.succeeded_at.is_none() {
             // `succeeded_at` trên khoản `superseded`: đối tác đã thu lượt cũ (đánh dấu để chỉ ghi audit
             // một lần); trạng thái giữ `superseded` nên tiền này không tính vào đơn.
             let at = crate::service::now();
-            let mut paid: payment::ActiveModel = stored.into();
-            paid.succeeded_at = Set(Some(at));
-            paid.updated_at = Set(at);
-            // Lọc khách cả khi cập nhật theo khoá chính (chốt chặn lúc chạy của handle).
-            payment::Entity::update(paid).validate()?.scoped(tenant).exec(&transaction).await?;
+            transaction
+                .update::<Payment>()
+                .set(Payment::SUCCEEDED_AT, Some(at))
+                .set(Payment::UPDATED_AT, at)
+                .filter(Payment::ID.eq(stored.id))
+                .exec()
+                .await?;
             let event = PaymentRecorded(Change::after(json!({
                 "order_id": row.order_id, "payment_id": row.id, "amount": amount,
                 "late": true, "superseded": true,
@@ -215,14 +220,14 @@ impl OrdersService {
 
 /// Khoản `row` đã bị thay bằng lần thử mới: `superseded`, hay khoản phần còn lại `expired` mà
 /// `reopen_balance` đặt trước khi có trạng thái `superseded` — tiền về cho nó không tính vào đơn mà được hoàn.
-pub(crate) fn superseded(row: &payment::Model) -> bool {
+pub(crate) fn superseded(row: &Payment) -> bool {
     row.status == SUPERSEDED
         || (row.purpose == crate::advance::PURPOSE_BALANCE && row.status == "expired")
 }
 
 /// Khoản `row` là lần thử lại do [`OrdersService::replace_ended_attempt`] mở (lần thử thứ hai trở đi của
 /// tiền đơn; phần còn lại của đơn trả trước có hạn riêng): hạn của nó không được vượt hạn cũ của đơn.
-pub(crate) fn is_retry(row: &payment::Model) -> bool {
+pub(crate) fn is_retry(row: &Payment) -> bool {
     row.purpose != crate::advance::PURPOSE_BALANCE
         && row
             .reference

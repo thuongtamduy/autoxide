@@ -18,18 +18,15 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{
+    AllTenants, Col, Handle, InTenant, Queries as _, TenantKey, TenantTx, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::throttle::{Outcome, Throttle};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
-};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -268,24 +265,37 @@ pub(crate) struct Stats {
 }
 
 impl ComplianceService {
-    async fn active_tags<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    // `H: Handle<Access = InTenant>`: đọc được trên handle đọc lẫn transaction ghi của cùng một khách.
+    async fn active_tags<H: Handle<Access = InTenant>>(
+        handle: &H,
         org: Uuid,
     ) -> Result<Vec<tracking_tag::Model>, Error> {
-        Ok(tracking_tag::Entity::find()
-            .scoped(tenant)
-            .filter(tracking_tag::Column::OrgId.eq(org))
-            .filter(tracking_tag::Column::Status.eq("active"))
-            .order_by_asc(tracking_tag::Column::Id)
-            .all(connection)
-            .await?)
+        handle
+            .find::<tracking_tag::Model>()
+            .filter(tracking_tag::Model::ORG_ID.eq(org))
+            .filter(tracking_tag::Model::STATUS.eq("active".to_owned()))
+            .order_asc(tracking_tag::Model::ID)
+            .all()
+            .await
+    }
+
+    /// Dòng banner của nút `org`, khoá tới hết transaction.
+    async fn lock_banner(
+        transaction: &TenantTx,
+        org: Uuid,
+    ) -> Result<Option<cookie_setting::Model>, Error> {
+        transaction
+            .find::<cookie_setting::Model>()
+            .for_update()
+            .filter(cookie_setting::Model::ORG_ID.eq(org))
+            .one()
+            .await
     }
 
     /// Cập nhật banner của nút `org` trong `transaction` (tạo nếu chưa có): đổi nhóm hiệu lực hay nhà
     /// cung cấp đang bật thì tăng `policy_version`.
-    async fn refresh_banner<C: ConnectionTrait>(
-        transaction: &C,
+    async fn refresh_banner(
+        transaction: &TenantTx,
         tenant: &TenantContext,
         org: Uuid,
         change: &BannerChange,
@@ -295,20 +305,17 @@ impl ComplianceService {
         // đuôi nhau, bên sau thấy tag bên trước vừa commit và chữ ký bên trước vừa ghi — không thì
         // Postgres cho cả hai cùng tính chữ ký thiếu tag của bên kia, `policy_version` chỉ tăng một
         // lần và người dùng không bị hỏi đồng ý lại cho nhà cung cấp mới.
-        let key = (tenant.id().as_uuid(), org);
-        let mut current =
-            rows::lock_one(transaction, cookie_setting::Entity::find_by_id(key).scoped(tenant))
-                .await?;
+        let mut current = Self::lock_banner(transaction, org).await?;
         let at = now();
         if current.is_none() {
             // Chưa có banner: tạo. Hai bên cùng tạo thì bên sau không chèn được (khoá chính), khoá
             // dòng bên kia vừa tạo rồi cập nhật như thường.
-            let tags = Self::active_tags(transaction, tenant, org).await?;
+            let tags = Self::active_tags(transaction, org).await?;
             let configured = change.categories.clone().unwrap_or_default();
             let categories = effective(&configured, &tags);
-            let inserted = cookie_setting::Entity::insert(cookie_setting::ActiveModel::from(
-                cookie_setting::Model {
-                    tenant_id: tenant.id().as_uuid(),
+            let inserted = transaction
+                .insert(cookie_setting::Model {
+                    tenant_id: TenantKey::new(tenant.id()),
                     org_id: org,
                     enabled: change.enabled.unwrap_or(true),
                     categories: json!(configured).to_string(),
@@ -317,27 +324,20 @@ impl ComplianceService {
                     position: change.position.clone().unwrap_or_else(|| "bottom".to_owned()),
                     updated_by: by,
                     updated_at: at,
-                },
-            ))
-            .on_conflict(
-                OnConflict::columns([
-                    cookie_setting::Column::TenantId,
-                    cookie_setting::Column::OrgId,
+                })
+                .on_conflict_do_nothing([
+                    cookie_setting::Model::TENANT_ID.key(),
+                    cookie_setting::Model::ORG_ID.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(transaction)
-            .await?;
+                .exec()
+                .await?;
             if inserted > 0 {
                 return Ok(());
             }
-            current =
-                rows::lock_one(transaction, cookie_setting::Entity::find_by_id(key).scoped(tenant))
-                    .await?;
+            current = Self::lock_banner(transaction, org).await?;
         }
         let row = current.ok_or_else(|| Error::internal("cookie banner row vanished"))?;
-        let tags = Self::active_tags(transaction, tenant, org).await?;
+        let tags = Self::active_tags(transaction, org).await?;
         let configured: Vec<String> = match &change.categories {
             Some(categories) => categories.clone(),
             None => serde_json::from_str(&row.categories).unwrap_or_default(),
@@ -345,29 +345,40 @@ impl ComplianceService {
         let categories = effective(&configured, &tags);
         let signature = signature(&categories, &tags);
         let bump = row.signature != signature;
-        let mut active: cookie_setting::ActiveModel = row.clone().into();
+        // Chỉ ghi các cột đổi (như ActiveModel cũ).
+        let mut update = transaction.update::<cookie_setting::Model>();
         if let Some(enabled) = change.enabled {
-            active.enabled = Set(enabled);
+            update = update.set(cookie_setting::Model::ENABLED, enabled);
         }
         if let Some(position) = &change.position {
-            active.position = Set(position.clone());
+            update = update.set(cookie_setting::Model::POSITION, position.clone());
         }
-        active.categories = Set(json!(configured).to_string());
+        update = update.set(cookie_setting::Model::CATEGORIES, json!(configured).to_string());
         if bump {
-            active.policy_version = Set(row.policy_version + 1);
-            active.signature = Set(signature);
+            update = update
+                .set(cookie_setting::Model::POLICY_VERSION, row.policy_version + 1)
+                .set(cookie_setting::Model::SIGNATURE, signature);
         }
-        active.updated_by = Set(by);
-        active.updated_at = Set(at);
-        active.update(transaction).await?;
+        let written = update
+            .set(cookie_setting::Model::UPDATED_BY, by)
+            .set(cookie_setting::Model::UPDATED_AT, at)
+            .filter(cookie_setting::Model::ORG_ID.eq(org))
+            .exec()
+            .await?;
+        if written == 0 {
+            return Err(Error::internal("cookie banner row vanished"));
+        }
         Ok(())
     }
 
     async fn banner_of(&self, tenant: &TenantContext, org: Uuid) -> Result<Banner, Error> {
-        let read = tenant.database().read();
-        let row =
-            cookie_setting::Entity::find_by_id((tenant.id().as_uuid(), org)).one(read).await?;
-        let tags = Self::active_tags(read, tenant, org).await?;
+        let read = tenant.db().read();
+        let row = read
+            .find::<cookie_setting::Model>()
+            .filter(cookie_setting::Model::ORG_ID.eq(org))
+            .one()
+            .await?;
+        let tags = Self::active_tags(&read, org).await?;
         Ok(match row {
             Some(row) => {
                 let configured: Vec<String> =
@@ -406,7 +417,7 @@ impl ComplianceService {
     ) -> Result<OrgId, Error> {
         let org = self.website_org(tenant, org).await?;
         principal
-            .require_at(tenant.database().read(), &TRACKING_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &TRACKING_MANAGE, OrgTarget::new(org, None))
             .await?;
         Ok(org)
     }
@@ -419,14 +430,15 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<tracking_tag::Model>, Error> {
         principal.require(&TRACKING_MANAGE)?;
-        let scope =
-            principal.scope_condition(&TRACKING_MANAGE, tracking_tag::Column::OrgId, None)?;
-        let mut select = tracking_tag::Entity::find().scoped(tenant).filter(scope);
+        let no_owner = None::<Col<tracking_tag::Model, Uuid>>;
+        let scope = principal.scope(&TRACKING_MANAGE, tracking_tag::Model::ORG_ID, no_owner)?;
+        let read = tenant.db().read();
+        // Hai `filter` nối bằng AND: phạm vi của người gọi VÀ nút được hỏi.
+        let mut select = read.find::<tracking_tag::Model>().filter(scope);
         if let Some(org) = org {
-            select = select.filter(tracking_tag::Column::OrgId.eq(org));
+            select = select.filter(tracking_tag::Model::ORG_ID.eq(org));
         }
-        fetch_page(select, tracking_tag::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        select.page(tracking_tag::Model::ID, page).await
     }
 
     async fn tag_in_scope(
@@ -436,17 +448,15 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<tracking_tag::Model, Error> {
         principal.require(&TRACKING_MANAGE)?;
-        let row = tracking_tag::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let row = read
+            .find::<tracking_tag::Model>()
+            .filter(tracking_tag::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(tag_not_found)?;
         principal
-            .require_at(
-                tenant.database().read(),
-                &TRACKING_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(row.org_id), None),
-            )
+            .require_at(&read, &TRACKING_MANAGE, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { tag_not_found() } else { error },
@@ -465,7 +475,7 @@ impl ComplianceService {
 
     async fn record_tracking_change(
         &self,
-        transaction: &impl ConnectionTrait,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         row: &tracking_tag::Model,
@@ -500,7 +510,7 @@ impl ComplianceService {
         let at = now();
         let row = tracking_tag::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: org.as_uuid(),
             provider: provider_key.to_owned(),
             tracking_id,
@@ -509,15 +519,13 @@ impl ComplianceService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved =
-            tracking_tag::ActiveModel::from(row).insert(&transaction).await.map_err(|error| {
-                if crate::service::is_unique_violation(&error) {
-                    tag_exists()
-                } else {
-                    error.into()
-                }
-            })?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(row.clone())
+            .exec()
+            .await
+            .map_err(|error| if is_unique_violation(&error) { tag_exists() } else { error })?;
+        let saved = row;
         Self::refresh_banner(
             &transaction,
             tenant,
@@ -555,17 +563,26 @@ impl ComplianceService {
             row.status = status;
         }
         row.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let saved =
-            tracking_tag::ActiveModel::from(row).reset_all().update(&transaction).await.map_err(
-                |error| {
-                    if crate::service::is_unique_violation(&error) {
-                        tag_exists()
-                    } else {
-                        error.into()
-                    }
-                },
-            )?;
+        let transaction = tenant.db().begin_write().await?;
+        // Ghi lại mọi cột của dòng (trừ `id`, `tenant_id`), như `reset_all().update()` trước đây.
+        let written = transaction
+            .update::<tracking_tag::Model>()
+            .set(tracking_tag::Model::ORG_ID, row.org_id)
+            .set(tracking_tag::Model::PROVIDER, row.provider.clone())
+            .set(tracking_tag::Model::TRACKING_ID, row.tracking_id.clone())
+            .set(tracking_tag::Model::STATUS, row.status.clone())
+            .set(tracking_tag::Model::CREATED_BY, row.created_by)
+            .set(tracking_tag::Model::CREATED_AT, row.created_at)
+            .set(tracking_tag::Model::UPDATED_AT, row.updated_at)
+            .filter(tracking_tag::Model::ID.eq(row.id))
+            .exec()
+            .await
+            .map_err(|error| if is_unique_violation(&error) { tag_exists() } else { error })?;
+        if written == 0 {
+            // Như `update()` của SeaORM trước đây: dòng biến mất giữa lúc đọc và lúc ghi là lỗi nội bộ.
+            return Err(Error::internal("a tracking tag vanished"));
+        }
+        let saved = row;
         Self::refresh_banner(
             &transaction,
             tenant,
@@ -586,8 +603,12 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<(), Error> {
         let row = self.tag_in_scope(tenant, principal, id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        tracking_tag::Entity::delete_by_id(row.id).scoped(tenant).exec(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<tracking_tag::Model>()
+            .filter(tracking_tag::Model::ID.eq(row.id))
+            .exec()
+            .await?;
         Self::refresh_banner(
             &transaction,
             tenant,
@@ -644,7 +665,7 @@ impl ComplianceService {
             return Err(Error::validation(problems));
         }
         let org = self.tracking_org(tenant, principal, Some(org)).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         Self::refresh_banner(
             &transaction,
             tenant,
@@ -683,15 +704,19 @@ impl ComplianceService {
         &self,
         tenant: &TenantContext,
     ) -> Result<Vec<(String, Recipient)>, Error> {
-        let providers: Vec<String> = tracking_tag::Entity::find()
-            .scoped(tenant)
-            .filter(tracking_tag::Column::Status.eq("active"))
-            .select_only()
-            .column(tracking_tag::Column::Provider)
-            .distinct()
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?;
+        // `GROUP BY provider`: mỗi nhà cung cấp một lần (như `DISTINCT`).
+        let providers: Vec<String> = tenant
+            .db()
+            .read()
+            .find::<tracking_tag::Model>()
+            .filter(tracking_tag::Model::STATUS.eq("active".to_owned()))
+            .select((tracking_tag::Model::PROVIDER,))
+            .group_by(tracking_tag::Model::PROVIDER)
+            .all()
+            .await?
+            .into_iter()
+            .map(|(provider,)| provider)
+            .collect();
         let mut found: Vec<(String, Recipient)> = providers
             .iter()
             .filter_map(|key| provider(key))
@@ -782,7 +807,7 @@ impl ComplianceService {
             banner.categories.iter().filter(|item| chosen.contains(*item)).cloned().collect();
         let row = cookie_consent::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: org.as_uuid(),
             consent_id: consent_id.to_owned(),
             categories: json!(chosen).to_string(),
@@ -791,8 +816,10 @@ impl ComplianceService {
             user_id: principal.map(Principal::user_id),
             created_at: now(),
         };
-        let saved =
-            cookie_consent::ActiveModel::from(row).insert(tenant.database().write()).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        let saved = row;
         // Người đã đăng nhập: ghi thêm vào sổ đồng ý chung (mục đích `analytics` / `marketing`).
         if let Some(principal) = principal {
             let subject = ConsentSubject::User(principal.user_id());
@@ -844,20 +871,23 @@ impl ComplianceService {
         principal.require(&TRACKING_MANAGE)?;
         let org = self.tracking_org(tenant, principal, Some(org)).await?;
         let since = Timestamp::now() - Duration::from_hours(24 * 30);
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let base = || {
-            cookie_consent::Entity::find()
-                .scoped(tenant)
-                .filter(cookie_consent::Column::OrgId.eq(org.as_uuid()))
-                .filter(cookie_consent::Column::CreatedAt.gte(since))
+            read.find::<cookie_consent::Model>()
+                .filter(cookie_consent::Model::ORG_ID.eq(org.as_uuid()))
+                .filter(cookie_consent::Model::CREATED_AT.gte(since))
         };
-        let total = base().count(read).await?;
+        let total = base().count().await?.unsigned_abs();
         let mut by_category = Vec::new();
         for category in OPTIONAL {
+            // Nhóm lưu trong mảng JSON chữ thường: tìm đúng `"<nhóm>"` (cả dấu ngoặc kép).
             let count = base()
-                .filter(cookie_consent::Column::Categories.like(format!("%\"{category}\"%")))
-                .count(read)
-                .await?;
+                .filter(
+                    cookie_consent::Model::CATEGORIES.contains_verbatim(&format!("\"{category}\"")),
+                )
+                .count()
+                .await?
+                .unsigned_abs();
             by_category.push((category.to_owned(), count));
         }
         Ok(Stats { total, by_category, since })
@@ -866,32 +896,35 @@ impl ComplianceService {
     /// Xoá bằng chứng đồng ý cookie quá hạn giữ (quy tắc `privacy.consent_proof_days` của từng khách).
     pub(crate) async fn purge_cookie_consents(
         &self,
-        database: &autoxide_kernel::database::Database,
+        database: &AllTenants<'_>,
     ) -> Result<u64, Error> {
-        let tenants: Vec<Uuid> = cookie_consent::Entity::find()
-            .select_only()
-            .column(cookie_consent::Column::TenantId)
-            .distinct()
+        // tenant-scope: việc nền liệt kê khách có bằng chứng cookie; mỗi khách sau đó xoá qua `tenant.db()` của mình.
+        // `GROUP BY tenant_id`: mỗi khách một lần (như `DISTINCT`).
+        let tenants: Vec<(TenantKey,)> = database
+            .read()
+            .find::<cookie_consent::Model>()
+            .select((cookie_consent::Model::TENANT_ID,))
+            .group_by(cookie_consent::Model::TENANT_ID)
             .limit(1000)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut deleted = 0;
-        for tenant_id in tenants {
-            let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id)).await else {
+        for (tenant_id,) in tenants {
+            let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await else {
                 continue;
             };
             let jurisdiction = self.jurisdiction(&tenant).await?;
             let days = self.consent_proof_days_in(&jurisdiction).await?;
-            deleted += cookie_consent::Entity::delete_many()
+            let transaction = tenant.db().begin_write().await?;
+            deleted += transaction
+                .delete::<cookie_consent::Model>()
                 .filter(
-                    cookie_consent::Column::CreatedAt
+                    cookie_consent::Model::CREATED_AT
                         .lt(Timestamp::now() - Duration::from_hours(24 * (i64::from(days)))),
                 )
-                .scoped(&tenant)
-                .exec(database.write())
-                .await?
-                .rows_affected;
+                .exec()
+                .await?;
+            transaction.commit().await?;
         }
         Ok(deleted)
     }
@@ -903,7 +936,10 @@ pub(crate) struct PurgeJob(pub Arc<ComplianceService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.purge_cookie_consents(&job.database).await.map(|_| ())
+        self.0
+            .purge_cookie_consents(&job.all_tenants("cookie consent proof past its retention"))
+            .await
+            .map(|_| ())
     }
 }
 

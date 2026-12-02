@@ -4,13 +4,12 @@
 //! nháp thông báo, sổ yêu cầu của chủ thể qua kênh khác (hạn là dữ liệu, xoá giá trị trong sổ đồng ý).
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement};
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -37,9 +36,14 @@ pub(crate) async fn app(test: &TestDatabase) -> TestApp {
 }
 
 async fn events(database: &Database, name: &str) -> usize {
-    let backend = database.read().get_database_backend();
-    let sql = format!("SELECT name FROM compliance_events WHERE name = '{name}'");
-    database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap().len()
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(database)
+        .read()
+        .sql("SELECT name FROM compliance_events WHERE name = :name")
+        .bind("name", name.to_owned())
+        .all()
+        .await
+        .unwrap();
+    rows.len()
 }
 
 pub(crate) fn at(value: &serde_json::Value) -> Timestamp {
@@ -172,23 +176,9 @@ async fn tran_muc_dich_dung_khi_tao_dong_thoi() {
             .count();
         assert_eq!((created, refused), (3, 5), "{answers:?}");
         let tenant = app.default_tenant();
-        let backend = tenant.db().read().get_database_backend();
-        let rows = tenant
-            .db()
-            .read()
-            .query_all_raw(autoxide_kernel::database::statement(
-                backend,
-                match backend {
-                    sea_orm::DbBackend::Postgres => {
-                        "SELECT id FROM compliance_purposes WHERE tenant_id = $1"
-                    }
-                    _ => "SELECT id FROM compliance_purposes WHERE tenant_id = ?",
-                },
-                [sea_orm::Value::from(tenant.id().as_uuid())],
-            ))
-            .await
-            .unwrap();
-        assert_eq!(rows.len(), 3);
+        let rows =
+            tenant.db().read().find::<crate::entity::purpose::Model>().count().await.unwrap();
+        assert_eq!(rows, 3);
     })
     .await
     .unwrap();
@@ -333,25 +323,31 @@ async fn nhac_han_dung_moc_khong_nhac_trung() {
 
         run_jobs(&app).await;
         assert_eq!(events(app.database(), "compliance.incident_deadline_near").await, 1);
-        let row =
-            // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-            incident::Entity::find_by_id(id).one(app.database().read()).await.unwrap().unwrap();
+        let tenant = app.default_tenant();
+        let row = tenant
+            .db()
+            .read()
+            .find::<incident::Model>()
+            .filter(incident::Model::ID.eq(id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.reminded_hours, 48);
         // Chạy lại cùng mốc: không nhắc lần hai.
         enqueue_deadlines(&app).await;
         run_jobs(&app).await;
         assert_eq!(events(app.database(), "compliance.incident_deadline_near").await, 1);
         // Qua mốc 60 giờ: nhắc một lần nữa.
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        incident::Entity::update_many()
-            .col_expr(
-                incident::Column::DetectedAt,
-                Expr::value(Timestamp::now() - Duration::from_hours(61)),
-            )
-            .filter(incident::Column::Id.eq(id))
-            .exec(app.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<incident::Model>()
+            .set(incident::Model::DETECTED_AT, Timestamp::now() - Duration::from_hours(61))
+            .filter(incident::Model::ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         enqueue_deadlines(&app).await;
         run_jobs(&app).await;
         assert_eq!(events(app.database(), "compliance.incident_deadline_near").await, 2);
@@ -404,7 +400,12 @@ async fn so_yeu_cau_chu_the_han_la_du_lieu_va_xoa_gia_tri() {
         assert_eq!(done["data"]["request"]["status"], "fulfilled");
         assert_eq!(done["data"]["erased"], 1);
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let rows = consent::Entity::find().all(app.database().read()).await.unwrap();
+        let rows = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .find::<consent::Model>()
+            .all()
+            .await
+            .unwrap();
         assert!(rows.iter().all(|row| row.subject_value.is_none()), "{rows:?}");
         let (status, problem) =
             call(&app, "POST", &format!("/subject-requests/{id}/fulfil"), "admin", Some(json!({}))).await;

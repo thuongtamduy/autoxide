@@ -669,14 +669,6 @@ impl IdentityVerifier for GuardedIdentity {
     ) -> Result<VerificationOutcome, Error> {
         self.inner.verify_signed_callback(headers, body).await
     }
-
-    async fn verify_callback(
-        &self,
-        headers: &HeaderMap,
-        body: &[u8],
-    ) -> Result<VerificationOutcome, Error> {
-        self.inner.verify_callback(headers, body).await
-    }
 }
 
 // ---- Mail ------------------------------------------------------------------------------------

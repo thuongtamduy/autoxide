@@ -14,21 +14,20 @@ use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};
-use crate::entity::{line, line_serial, warranty, warranty_claim};
+use crate::entity::line::{self, Model as Line};
+use crate::entity::line_serial::Model as LineSerial;
+use crate::entity::warranty::Model as Warranty;
+use crate::entity::warranty_claim::Model as Claim;
 use crate::errors;
 use crate::events::{Change, LineSerialsRecorded, WarrantyClaimChanged};
 use crate::guests::DEFAULT_COUNTRY;
@@ -87,17 +86,11 @@ impl OrdersService {
     ) -> Result<(), Error> {
         let row = self.order(tenant, id).await?;
         let Some(starts_at) = row.delivered_at else { return Ok(()) };
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
-        let serials = line_serial::Entity::find()
-            .filter(line_serial::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
-        let transaction = tenant.database().begin_write().await?;
+        let db = tenant.db();
+        let read = db.read();
+        let lines = read.find::<Line>().filter(Line::ORDER_ID.eq(id)).all().await?;
+        let serials = read.find::<LineSerial>().filter(LineSerial::ORDER_ID.eq(id)).all().await?;
+        let transaction = db.begin_write().await?;
         for item in &lines {
             let Some(months) = months_of(item) else { continue };
             let ends_at = i32::try_from(months)
@@ -113,32 +106,33 @@ impl OrdersService {
                 if found.is_empty() { vec![None] } else { found }
             };
             for serial in own {
-                let record = warranty::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(row.org_id),
-                    order_id: Set(id),
-                    order_line_id: Set(item.id),
-                    product_id: Set(item.product_id),
-                    variant_id: Set(item.variant_id),
-                    serial_key: Set(serial.clone().unwrap_or_else(|| "-".to_owned())),
-                    serial: Set(serial),
-                    buyer_user_id: Set(row.buyer_user_id),
-                    buyer_key: Set(row.buyer_key.clone()),
-                    starts_at: Set(starts_at),
-                    ends_at: Set(ends_at),
-                    status: Set(ACTIVE.to_owned()),
-                    created_at: Set(now()),
+                let record = Warranty {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    org_id: row.org_id,
+                    order_id: id,
+                    order_line_id: item.id,
+                    product_id: item.product_id,
+                    variant_id: item.variant_id,
+                    serial_key: serial.clone().unwrap_or_else(|| "-".to_owned()),
+                    serial,
+                    buyer_user_id: row.buyer_user_id,
+                    buyer_key: row.buyer_key.clone(),
+                    starts_at,
+                    ends_at,
+                    status: ACTIVE.to_owned(),
+                    created_at: now(),
                 };
-                // Event giao lại: bảo hành của (dòng, serial) đã có thì thôi. Phải nêu cột của khoá
-                // unique — `on_conflict_do_nothing()` chỉ bỏ qua trùng khoá chính (ID mới, không bao giờ trùng).
-                warranty::Entity::insert(record)
-                    .on_conflict_do_nothing_on([
-                        warranty::Column::TenantId,
-                        warranty::Column::OrderLineId,
-                        warranty::Column::SerialKey,
+                // Event giao lại: bảo hành của (dòng, serial) đã có thì thôi. Đích là cột của khoá unique
+                // (khoá chính là ID mới, không bao giờ trùng).
+                transaction
+                    .insert(record)
+                    .on_conflict_do_nothing([
+                        Warranty::TENANT_ID.key(),
+                        Warranty::ORDER_LINE_ID.key(),
+                        Warranty::SERIAL_KEY.key(),
                     ])
-                    .exec_without_returning(&transaction)
+                    .exec()
                     .await?;
             }
         }
@@ -159,11 +153,14 @@ impl OrdersService {
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), &MANAGE, target).await?;
-        let item = line::Entity::find_by_id(line_id)
-            .filter(line::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        principal.require_at(&db.read(), &MANAGE, target).await?;
+        let item = db
+            .read()
+            .find::<Line>()
+            .filter(Line::ID.eq(line_id))
+            .filter(Line::ORDER_ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::order_not_found)?;
         let cleaned: Vec<String> = serials.iter().map(|serial| serial.trim().to_owned()).collect();
@@ -179,13 +176,9 @@ impl OrdersService {
                 ));
             }
         }
-        let existing = line_serial::Entity::find()
-            .filter(line_serial::Column::LineId.eq(line_id))
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?;
-        let new_count = i64::try_from(existing).unwrap_or(i64::MAX)
-            + i64::try_from(cleaned.len()).unwrap_or(i64::MAX);
+        let existing =
+            db.read().find::<LineSerial>().filter(LineSerial::LINE_ID.eq(line_id)).count().await?;
+        let new_count = existing.saturating_add(i64::try_from(cleaned.len()).unwrap_or(i64::MAX));
         if new_count > item.quantity {
             problems.push(
                 FieldError::new(
@@ -199,29 +192,34 @@ impl OrdersService {
         if !problems.is_empty() {
             return Err(errors::serials_invalid(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = db.begin_write().await?;
         for serial in &cleaned {
-            line_serial::Entity::insert(line_serial::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                order_id: Set(id),
-                line_id: Set(line_id),
-                serial: Set(serial.clone()),
-                created_at: Set(now()),
-            })
-            .on_conflict_do_nothing()
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(LineSerial {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    order_id: id,
+                    line_id,
+                    serial: serial.clone(),
+                    created_at: now(),
+                })
+                .on_conflict_do_nothing([
+                    LineSerial::TENANT_ID.key(),
+                    LineSerial::LINE_ID.key(),
+                    LineSerial::SERIAL.key(),
+                ])
+                .exec()
+                .await?;
         }
         let status = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
         // Hàng của dòng đã tới tay người mua mà kho còn giữ vì thiếu serial: báo kho xuất bằng số vừa ghi.
         let delivered = if matches!(status, OrderStatus::Delivered | OrderStatus::Completed) {
             item.quantity - item.cancelled_quantity
         } else {
-            let rows = crate::fulfillments::fulfillments_of(&transaction, tenant, id).await?;
+            let rows = crate::fulfillments::fulfillments_of(&transaction, id).await?;
             crate::fulfillments::delivered_units(&rows).get(&line_id).copied().unwrap_or(0)
         };
         if delivered > 0 && !cleaned.is_empty() {
-            let serials = crate::fulfillments::serials_by_line(&transaction, tenant, id)
+            let serials = crate::fulfillments::serials_by_line(&transaction, id)
                 .await?
                 .remove(&line_id)
                 .unwrap_or_default();
@@ -242,19 +240,22 @@ impl OrdersService {
         transaction.commit().await?;
         if matches!(status, OrderStatus::Delivered | OrderStatus::Completed) {
             // Đã có bảo hành theo dòng (chưa có serial): thay bằng bảo hành theo serial.
-            warranty::Entity::delete_many()
-                .filter(warranty::Column::OrderLineId.eq(line_id))
-                .filter(warranty::Column::SerialKey.eq("-"))
-                .scoped(tenant)
-                .exec(tenant.database().write())
+            let transaction = db.begin_write().await?;
+            transaction
+                .delete::<Warranty>()
+                .filter(Warranty::ORDER_LINE_ID.eq(line_id))
+                .filter(Warranty::SERIAL_KEY.eq("-".to_owned()))
+                .exec()
                 .await?;
+            transaction.commit().await?;
             self.open_warranties(tenant, id).await?;
         }
-        let all: Vec<String> = line_serial::Entity::find()
-            .filter(line_serial::Column::LineId.eq(line_id))
-            .scoped(tenant)
-            .order_by_asc(line_serial::Column::CreatedAt)
-            .all(tenant.database().read())
+        let all: Vec<String> = db
+            .read()
+            .find::<LineSerial>()
+            .filter(LineSerial::LINE_ID.eq(line_id))
+            .order_asc(LineSerial::CREATED_AT)
+            .all()
             .await?
             .into_iter()
             .map(|row| row.serial)
@@ -270,11 +271,14 @@ impl OrdersService {
         serial: Option<&str>,
         phone: Option<&str>,
         page: &PageRequest,
-    ) -> Result<Page<warranty::Model>, Error> {
+    ) -> Result<Page<Warranty>, Error> {
         principal.require(&WARRANTY_MANAGE)?;
-        let mut condition = Condition::any();
+        // Serial HOẶC số điện thoại; nhóm này rồi VÀ với phạm vi quyền (hai `filter`).
+        let mut condition = Cond::any();
+        let mut given = false;
         if let Some(serial) = serial.map(str::trim).filter(|serial| !serial.is_empty()) {
-            condition = condition.add(warranty::Column::Serial.eq(serial));
+            condition = condition.with(Warranty::SERIAL.eq(Some(serial.to_owned())));
+            given = true;
         }
         if let Some(phone) = phone {
             let Some(parsed) = PhoneNumber::parse(phone, DEFAULT_COUNTRY) else {
@@ -285,20 +289,28 @@ impl OrdersService {
                 )]));
             };
             let key = self.secret.phone_key(tenant.id(), &parsed).await?;
-            condition = condition.add(warranty::Column::BuyerKey.eq(key));
+            condition = condition.with(Warranty::BUYER_KEY.eq(Some(key)));
+            given = true;
         }
-        if condition.is_empty() {
+        if !given {
             return Err(Error::validation(vec![FieldError::new(
                 "serial",
                 "required",
                 "give `serial` or `phone`",
             )]));
         }
-        let scope = principal.scope_condition(&WARRANTY_MANAGE, warranty::Column::OrgId, None)?;
+        let scope =
+            principal.scope(&WARRANTY_MANAGE, Warranty::ORG_ID, None::<Col<Warranty, Uuid>>)?;
         // Theo thứ tự tạo (id UUIDv7), keyset trong database (index `orders_warranties_serial_page_idx`,
         // `orders_warranties_key_page_idx`).
-        let select = warranty::Entity::find().filter(condition).filter(scope).scoped(tenant);
-        fetch_page(select, warranty::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Warranty>()
+            .filter(condition)
+            .filter(scope)
+            .page(Warranty::ID, page)
+            .await
     }
 
     /// `GET /me/warranties`: bảo hành của người mua.
@@ -307,11 +319,15 @@ impl OrdersService {
         tenant: &TenantContext,
         buyer: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<warranty::Model>, Error> {
+    ) -> Result<Page<Warranty>, Error> {
         // Index `orders_warranties_buyer_page_idx` (tenant_id, buyer_user_id, id).
-        let select =
-            warranty::Entity::find().filter(warranty::Column::BuyerUserId.eq(buyer)).scoped(tenant);
-        fetch_page(select, warranty::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Warranty>()
+            .filter(Warranty::BUYER_USER_ID.eq(Some(buyer)))
+            .page(Warranty::ID, page)
+            .await
     }
 
     /// `POST /warranty-claims`: tiếp nhận yêu cầu bảo hành tại nút `org` (còn hạn, chưa huỷ).
@@ -322,11 +338,10 @@ impl OrdersService {
         warranty_id: Uuid,
         org: OrgId,
         issue: &str,
-    ) -> Result<warranty_claim::Model, Error> {
+    ) -> Result<Claim, Error> {
         principal.require(&WARRANTY_MANAGE)?;
-        principal
-            .require_at(tenant.database().read(), &WARRANTY_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        let db = tenant.db();
+        principal.require_at(&db.read(), &WARRANTY_MANAGE, OrgTarget::new(org, None)).await?;
         let issue = issue.trim();
         if !(1..=5000).contains(&issue.chars().count()) {
             return Err(Error::validation(vec![FieldError::new(
@@ -335,9 +350,11 @@ impl OrdersService {
                 "must be 1 to 5000 characters",
             )]));
         }
-        let found = warranty::Entity::find_by_id(warranty_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = db
+            .read()
+            .find::<Warranty>()
+            .filter(Warranty::ID.eq(warranty_id))
+            .one()
             .await?
             .ok_or_else(errors::warranty_not_found)?;
         let at = now();
@@ -354,41 +371,39 @@ impl OrdersService {
         let user = principal.user_id();
         // Năm của số phiếu bảo hành theo ngày của người bán (#575 N4), trước transaction ghi.
         let year = self.local_year(tenant, org, at).await?;
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let outbox = &self.outbox;
         let issue = issue.to_owned();
-        database
-            .write_with_retry(move || {
-                let issue = issue.clone();
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let sequence = autoxide_kernel::numbering::next(
-                        &transaction,
-                        tenant.id(),
-                        &format!("orders.warranty_claim:{year}"),
-                    )
-                    .await?;
-                    let saved = warranty_claim::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        warranty_id: Set(warranty_id),
-                        org_id: Set(org.as_uuid()),
-                        number: Set(format!("BH{year}-{sequence:06}")),
-                        status: Set("received".to_owned()),
-                        issue: Set(issue),
-                        resolution: Set(None),
-                        due_at: Set(at + Duration::from_hours(24 * days)),
-                        created_by: Set(user),
-                        created_at: Set(at),
-                        updated_at: Set(at),
-                    }
-                    .insert(&transaction)
-                    .await?;
-                    record_claim_event(&transaction, tenant, outbox, actor, &saved, None).await?;
-                    transaction.commit().await?;
-                    Ok(saved)
-                }
-            })
-            .await
+        db.write_with_retry(move || {
+            let issue = issue.clone();
+            async move {
+                let transaction = db.begin_write().await?;
+                let sequence = autoxide_kernel::numbering::next(
+                    &transaction,
+                    tenant.id(),
+                    &format!("orders.warranty_claim:{year}"),
+                )
+                .await?;
+                let saved = Claim {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    warranty_id,
+                    org_id: org.as_uuid(),
+                    number: format!("BH{year}-{sequence:06}"),
+                    status: "received".to_owned(),
+                    issue,
+                    resolution: None,
+                    due_at: at + Duration::from_hours(24 * days),
+                    created_by: user,
+                    created_at: at,
+                    updated_at: at,
+                };
+                transaction.insert(saved.clone()).exec().await?;
+                record_claim_event(&transaction, tenant, outbox, actor, &saved, None).await?;
+                transaction.commit().await?;
+                Ok(saved)
+            }
+        })
+        .await
     }
 
     /// `POST /warranty-claims/{id}/transitions`: chuyển theo bảng; gọi lại cùng đích không đổi gì.
@@ -399,15 +414,18 @@ impl OrdersService {
         id: Uuid,
         to: &str,
         resolution: Option<String>,
-    ) -> Result<warranty_claim::Model, Error> {
+    ) -> Result<Claim, Error> {
         principal.require(&WARRANTY_MANAGE)?;
-        let found = warranty_claim::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let found = db
+            .read()
+            .find::<Claim>()
+            .filter(Claim::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::warranty_claim_not_found)?;
         let target = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
-        principal.require_at(tenant.database().read(), &WARRANTY_MANAGE, target).await?;
+        principal.require_at(&db.read(), &WARRANTY_MANAGE, target).await?;
         if found.status == to {
             return Ok(found);
         }
@@ -415,68 +433,68 @@ impl OrdersService {
             return Err(errors::warranty_claim_transition(&found.status, to));
         }
         let actor = Actor::user(principal.user_id());
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let outbox = &self.outbox;
         let to = to.to_owned();
-        database
-            .write_with_retry(move || {
-                let (to, before) = (to.clone(), found.status.clone());
-                let resolution = resolution.clone().or_else(|| found.resolution.clone());
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let changed = warranty_claim::Entity::update_many()
-                        .col_expr(warranty_claim::Column::Status, Expr::value(to.clone()))
-                        .col_expr(warranty_claim::Column::UpdatedAt, Expr::value(now()))
-                        .col_expr(warranty_claim::Column::Resolution, Expr::value(resolution))
-                        .filter(warranty_claim::Column::Id.eq(id))
-                        .filter(warranty_claim::Column::Status.eq(before.as_str()))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    if changed.rows_affected == 0 {
-                        return Err(errors::warranty_claim_transition(&before, &to));
-                    }
-                    let saved = warranty_claim::Entity::find_by_id(id)
-                        .scoped(tenant)
-                        .one(&transaction)
-                        .await?
-                        .ok_or_else(errors::warranty_claim_not_found)?;
-                    record_claim_event(&transaction, tenant, outbox, actor, &saved, Some(&before))
-                        .await?;
-                    transaction.commit().await?;
-                    Ok(saved)
+        db.write_with_retry(move || {
+            let (to, before) = (to.clone(), found.status.clone());
+            let resolution = resolution.clone().or_else(|| found.resolution.clone());
+            async move {
+                let transaction = db.begin_write().await?;
+                let changed = transaction
+                    .update::<Claim>()
+                    .set(Claim::STATUS, to.clone())
+                    .set(Claim::UPDATED_AT, now())
+                    .set(Claim::RESOLUTION, resolution)
+                    .filter(Claim::ID.eq(id))
+                    .filter(Claim::STATUS.eq(before.clone()))
+                    .exec()
+                    .await?;
+                if changed == 0 {
+                    return Err(errors::warranty_claim_transition(&before, &to));
                 }
-            })
-            .await
+                let saved = transaction
+                    .find::<Claim>()
+                    .filter(Claim::ID.eq(id))
+                    .one()
+                    .await?
+                    .ok_or_else(errors::warranty_claim_not_found)?;
+                record_claim_event(&transaction, tenant, outbox, actor, &saved, Some(&before))
+                    .await?;
+                transaction.commit().await?;
+                Ok(saved)
+            }
+        })
+        .await
     }
 
     /// Job `orders.expire_warranties`: bảo hành quá hạn → `expired` (mọi khách của database).
-    pub(crate) async fn expire_warranties(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
-        // tenant-scope: job hết hạn bảo hành của mọi khách trên database.
-        let result = warranty::Entity::update_many()
-            .col_expr(warranty::Column::Status, Expr::value(EXPIRED))
-            .filter(warranty::Column::Status.eq(ACTIVE))
-            .filter(warranty::Column::EndsAt.lte(now()))
-            .exec(database.write())
+    pub(crate) async fn expire_warranties(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
+        // tenant-scope: job hết hạn bảo hành của mọi khách trên database (một câu, transaction ngắn).
+        let transaction = database.begin_write().await?;
+        let expired = transaction
+            .update::<Warranty>()
+            .set(Warranty::STATUS, EXPIRED.to_owned())
+            .filter(Warranty::STATUS.eq(ACTIVE.to_owned()))
+            .filter(Warranty::ENDS_AT.lte(now()))
+            .exec()
             .await?;
-        Ok(result.rows_affected)
+        transaction.commit().await?;
+        Ok(expired)
     }
 }
 
 async fn record_claim_event(
-    transaction: &impl sea_orm::ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
     actor: Actor,
-    saved: &warranty_claim::Model,
+    saved: &Claim,
     before: Option<&str>,
 ) -> Result<(), Error> {
     let event = WarrantyClaimChanged(Change {
         before: before.map(|status| json!({"status": status})),
         after: Some(json!({
-            "claim_id": saved.id, "tenant_id": saved.tenant_id, "org_id": saved.org_id,
+            "claim_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(), "org_id": saved.org_id,
             "warranty_id": saved.warranty_id, "number": saved.number, "status": saved.status,
             "due_at": saved.due_at,
         })),

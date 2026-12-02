@@ -116,21 +116,19 @@ curl -X POST http://localhost:8080/api/v1/forms \
 - `PATCH /api/v1/forms/submissions/{id}` `{"status": "read" | "archived" | "spam" | "new"}`
   with `If-Match`. Moving a submission out of `spam` mails the people in charge as for a new
   one.
-- `GET /api/v1/forms/{id}/submissions/export?format=csv` — CSV for spreadsheets. Cells that
-  start with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'` so they are never run
-  as formulas.
+### CSV export
 
-### Large exports
+Submissions are exported as CSV for spreadsheets, in the background, so no request is held open
+however many submissions a form has. Cells that start with `=`, `+`, `-`, `@`, tab or carriage
+return get a leading `'` so they are never run as formulas.
 
-For a form with many submissions, export in the background instead of holding a request open:
-
-1. `POST /api/v1/forms/{id}/submissions/exports` (body optional: `{"status": "new"}` like the
-   `status` of the export above) answers `201` at once, with the export's address in `Location`.
-   A form has one export running at a time; asking again meanwhile answers `409`
-   `forms.export_in_progress`.
+1. `POST /api/v1/forms/{id}/submissions/exports` answers `201` at once, with the export's address
+   in `Location`. The body is optional: `{"status": "new"}` exports one status (left out: every
+   status but `spam`); `{"ids": ["…", "…"]}` exports only the picked submissions (1 to 200, e.g.
+   the rows ticked in a list), whatever their status unless `status` is also given. A form has one
+   export running at a time; asking again meanwhile answers `409` `forms.export_in_progress`.
 2. `GET /api/v1/forms/exports/{export_id}` gives `state`: `pending`, `running`, then `ready` (or
-   `failed`: ask for a new one). Once `ready`, `download_url` is a link to the file — the same
-   content as the export above, byte for byte.
+   `failed`: ask for a new one). Once `ready`, `download_url` is a link to the file.
 3. The link needs no sign-in, so it can be opened in a browser; it works for
    `AUTOXIDE_FORMS_EXPORT_LINK_MINUTES` (default 60). Do not share it. Ask for the export again
    for a fresh link. It is an absolute URL when `AUTOXIDE_HTTP_PUBLIC_URL` is set.

@@ -570,3 +570,75 @@ async fn ho_so_cua_nguoi_ban_chi_trong_pham_vi_nut() {
     .await
     .unwrap();
 }
+
+/// Danh sách theo phạm vi nút (sau khi chuyển sang lớp `db`): người chỉ có quyền ở nút A thấy website, mã theo dõi và
+/// số đếm tổng quan của A — có bộ lọc hay không. Phạm vi và bộ lọc phải nối bằng AND: nối bằng OR thì người của A thấy
+/// cả dữ liệu của B.
+#[tokio::test]
+async fn website_ma_theo_doi_va_tong_quan_chi_trong_pham_vi_nut() {
+    TestDatabase::run(async |test| {
+        let seller_a = OrgId::from_uuid(Uuid::from_u128(0xA));
+        let seller_b = OrgId::from_uuid(Uuid::from_u128(0xB));
+        let grants = |org: OrgId| {
+            ["compliance.legal.read", "compliance.legal.manage", "compliance.tracking.manage"]
+                .map(|name| (name.to_owned(), Grant::new(org, Scope::Unit)))
+        };
+        let mut admin = LEGAL.to_vec();
+        admin.push("compliance.tracking.manage");
+        let app = TestApp::builder(test)
+            .user("admin", 1, &admin)
+            .principal("seller_a", Principal::with_grants(Uuid::from_u128(10), grants(seller_a)))
+            .module(FakeContent)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap();
+        for org in [seller_a, seller_b] {
+            OrgTree::insert(&transaction, DEFAULT_TENANT, org, root, 8).await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        for (org, domain) in [(seller_a, "a.example"), (seller_b, "b.example")] {
+            let site = json!({"org_id": org.as_uuid(), "domain": domain, "kind": "sales"});
+            let (status, created) = call(&app, "POST", "/websites", "admin", Some(site)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            let tag =
+                json!({"org_id": org.as_uuid(), "provider": "ga4", "tracking_id": "G-ABC12345"});
+            let (status, created) = call(&app, "POST", "/tracking-tags", "admin", Some(tag)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+        }
+        let orgs = |body: &Value| -> Vec<Value> {
+            body["data"].as_array().unwrap().iter().map(|row| row["org_id"].clone()).collect()
+        };
+        let a = json!(seller_a.as_uuid());
+        let b = json!(seller_b.as_uuid());
+
+        let (_, all) = call(&app, "GET", "/websites", "admin", None).await;
+        assert_eq!(orgs(&all).len(), 2, "{all}");
+        let (_, mine) = call(&app, "GET", "/websites", "seller_a", None).await;
+        assert_eq!(orgs(&mine), vec![a.clone()], "{mine}");
+
+        // Mã theo dõi: không lọc, lọc đúng nút mình, lọc nút người khác (rỗng, không lộ của B).
+        let (_, mine) = call(&app, "GET", "/tracking-tags", "seller_a", None).await;
+        assert_eq!(orgs(&mine), vec![a.clone()], "{mine}");
+        let uri = format!("/tracking-tags?org_id={}", seller_a.as_uuid());
+        let (_, mine) = call(&app, "GET", &uri, "seller_a", None).await;
+        assert_eq!(orgs(&mine), vec![a.clone()], "{mine}");
+        let uri = format!("/tracking-tags?org_id={}", seller_b.as_uuid());
+        let (status, other) = call(&app, "GET", &uri, "seller_a", None).await;
+        assert!(status != StatusCode::OK || orgs(&other).is_empty(), "{status} {other}");
+        assert!(!orgs(&other).contains(&b), "{other}");
+        let (_, all) = call(&app, "GET", "/tracking-tags", "admin", None).await;
+        assert_eq!(orgs(&all).len(), 2, "{all}");
+
+        // Số đếm tổng quan: phạm vi VÀ trạng thái.
+        let (_, overview) = call(&app, "GET", "/overview", "admin", None).await;
+        assert_eq!(overview["data"]["websites"], json!({"to_submit": 2, "awaiting_authority": 0}));
+        let (_, overview) = call(&app, "GET", "/overview", "seller_a", None).await;
+        assert_eq!(overview["data"]["websites"], json!({"to_submit": 1, "awaiting_authority": 0}));
+    })
+    .await
+    .unwrap();
+}

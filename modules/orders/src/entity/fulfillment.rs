@@ -1,15 +1,15 @@
 //! Bảng `orders_fulfillments`: một lần giao của đơn.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_fulfillments")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_fulfillments", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub order_id: Uuid,
     pub request_key: String,
     pub lines: String,
@@ -17,12 +17,4 @@ pub struct Model {
     pub cod_collected_minor: Option<i64>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

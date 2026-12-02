@@ -492,22 +492,15 @@ async fn job_don_client_quen_cu_va_bo_dem_cu() {
 
 /// Số event `compliance.phone_unlocked` đã ghi (audit).
 async fn unlock_events(app: &TestApp) -> i64 {
-    let database = app.database();
-    let backend = database.read().get_database_backend();
-    let sql = match backend {
-        sea_orm::DatabaseBackend::Postgres => {
-            "SELECT COUNT(*) FROM compliance_events WHERE name = $1"
-        }
-        _ => "SELECT COUNT(*) FROM compliance_events WHERE name = ?",
-    };
-    let statement = autoxide_kernel::database::statement(
-        backend,
-        sql.to_owned(),
-        vec!["compliance.phone_unlocked".to_owned().into()],
-    );
-    use sea_orm::ConnectionTrait as _;
-    let row = database.read().query_one_raw(statement).await.unwrap().unwrap();
-    row.try_get_by_index::<i64>(0).unwrap()
+    use autoxide_kernel::db::Queries as _;
+    let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
+        .read()
+        .sql("SELECT COUNT(*) FROM compliance_events WHERE name = :name")
+        .bind("name", "compliance.phone_unlocked".to_owned())
+        .all()
+        .await
+        .unwrap();
+    rows.first().map_or(0, |(count,)| *count)
 }
 
 /// Hạn mức gửi mã mỗi ngày của mã đăng nhập và của mã xác minh số tách riêng: người lạ dùng hết lượt gửi mã đăng nhập

@@ -2,10 +2,10 @@
 //! việc `consumer_complaint` có hạn luật định của module này, không giữ hai bản. Đích của vụ việc là
 //! chính phiếu (`support.ticket:<id>`, tra qua sổ đối tượng); gọi lại cùng phiếu trả vụ việc cũ.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 
 use crate::api::{CaseRef, ComplaintFromTicket};
 use crate::cases::{NewCase, Reporter, check_case};
@@ -54,11 +54,13 @@ impl ComplianceService {
         tenant: &TenantContext,
         source_ref: &str,
     ) -> Result<Option<uuid::Uuid>, Error> {
-        Ok(case::Entity::find()
-            .filter(case::Column::Kind.eq("consumer_complaint"))
-            .filter(case::Column::Target.eq(source_ref))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<case::Model>()
+            .filter(case::Model::KIND.eq("consumer_complaint".to_owned()))
+            .filter(case::Model::TARGET.eq(source_ref.to_owned()))
+            .one()
             .await?
             .map(|row| row.id))
     }
