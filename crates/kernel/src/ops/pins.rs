@@ -15,6 +15,7 @@
 use crate::time::Timestamp;
 use std::sync::Arc;
 
+use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -26,7 +27,6 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::access::Principal;
 use crate::error::{Error, FieldError};

@@ -229,8 +229,8 @@ pub(crate) async fn describe<H: Handle<Access = InTenant>>(
     })
 }
 
-/// Bản ghi khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read replica
-/// có thể chưa thấy (như đọc qua kết nối ghi trước đây). Không khoá dòng. Không gọi khi đang giữ transaction ghi khác.
+/// Bản ghi khớp `condition` đọc bản commit mới nhất (`read_latest()`): thấy bản vừa commit mà read replica có thể chưa
+/// thấy, không mở transaction ghi. Không khoá dòng.
 pub(crate) async fn fresh<R: Record>(
     tenant: &TenantContext,
     condition: Cond<R>,
@@ -238,21 +238,15 @@ pub(crate) async fn fresh<R: Record>(
 where
     R::Scope: AcceptedBy<InTenant>,
 {
-    let transaction = tenant.db().begin_write().await?;
-    let found = transaction.find::<R>().filter(condition).one().await?;
-    transaction.rollback().await?;
-    Ok(found)
+    tenant.db().read_latest().find::<R>().filter(condition).one().await
 }
 
-/// [`describe`] qua đường ghi (chứng từ vừa ghi; read replica có thể chưa thấy dòng của nó), như [`fresh`].
+/// [`describe`] trên bản commit mới nhất (chứng từ vừa ghi; read replica có thể chưa thấy dòng của nó), như [`fresh`].
 pub(crate) async fn describe_fresh(
     tenant: &TenantContext,
     row: document::Model,
 ) -> Result<Document, Error> {
-    let transaction = tenant.db().begin_write().await?;
-    let described = describe(&transaction, row).await?;
-    transaction.rollback().await?;
-    Ok(described)
+    describe(&tenant.db().read_latest(), row).await
 }
 
 /// Chạy `work` (mở transaction ghi của mình rồi commit) như `reference::submit_once` của kernel, trên handle `db` của

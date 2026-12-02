@@ -255,7 +255,7 @@ tenant export job.
 | I | Tenant export leaks secrets | Export job omits the job queue, outbox and secret columns (hashes, secrets); download needs a signed-in request or a 24-hour signed link; platform staff only through a valid support grant (`data/tenancy/exports.rs`) | — |
 | I | `autoxide copy` mixes data into a used database | Target must be new (no migrations before), one transaction, same schema version (`data/transfer.rs`) | — |
 | D | SQLite write contention | One write connection, writes queue in the application; no `busy` error seen under 1,024 connections (2026-11 test) | Capacity guidance per database is a separate G13 item |
-| D | Unbounded lists or deep offsets | Keyset pagination only (`fetch_page`, no `OFFSET`), index per sorted column; gate `api-unpaged-list` | Older lists still waiting in `xtask/api-shape-allow.txt` (P9) |
+| D | Unbounded lists or deep offsets | Keyset pagination only (`Find::page`, no `OFFSET`), index per sorted column; gate `api-unpaged-list` | Older lists still waiting in `xtask/api-shape-allow.txt` (P9) |
 | E | Tenant code reaches control-plane tables | Control-plane tables (tenants, domains, placements, moves) live in the control database; tenant routes reach them only through platform-only services (`data/tenancy/admin.rs`, `require_platform`) | — |
 
 ## 6. Placement

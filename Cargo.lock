@@ -718,6 +718,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "idna",
  "jiff",
  "matchit",
  "metrics",

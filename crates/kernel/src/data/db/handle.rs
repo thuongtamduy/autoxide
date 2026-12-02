@@ -99,6 +99,15 @@ impl AcceptedBy<InTenant> for Tenant {}
 impl AcceptedBy<EveryTenant> for Tenant {}
 
 /// Reads on the read connection (the read replica when configured).
+///
+/// A handle runs only the statements of `db` (and of the kernel functions that take an [`Executor`]): a
+/// statement built with SeaORM does not run on it.
+///
+/// ```compile_fail,E0599
+/// # use autoxide_kernel::db::TenantRead;
+/// use sea_orm::ConnectionTrait as _;
+/// fn raw(read: &TenantRead<'_>, statement: sea_orm::Statement) { let _ = read.query_all_raw(statement); }
+/// ```
 pub struct Read<'a, A> {
     pub(crate) connection: &'a DatabaseConnection,
     pub(crate) access: A,
@@ -556,15 +565,14 @@ pub trait Executor: sealed_executor::Sealed + Sync {
 mod sealed_executor {
     // Niêm phong một nửa: module ngoài không cài thẳng `Executor` được, nhưng impl chung dưới đây cho mọi kiểu có
     // `ConnectionTrait` — crate ngoài tự cài `ConnectionTrait` cho kiểu của mình vẫn thành `Executor`. Thành niêm
-    // phong thật khi gỡ impl chung (cùng lúc gỡ đường cũ).
+    // phong thật khi gỡ impl chung.
     pub trait Sealed {}
     impl<C: sea_orm::ConnectionTrait> Sealed for C {}
 }
 
-// Mọi kết nối là `Executor`: kết nối SeaORM của module chưa chuyển, và — qua cầu `ConnectionTrait` ở dưới — handle
-// của `db`. Thứ tự khi gỡ cầu: xoá hai `impl ConnectionTrait` của `Read`/`Tx`
-// ở cuối file TRƯỚC, rồi mới thêm `impl Executor` + `impl Sealed` riêng cho chúng (trả `Inner::Read` /
-// `Inner::Write`) — còn cầu thì hai impl đó xung đột với impl chung. Impl chung ở lại tới khi module cuối đã chuyển.
+// Kết nối SeaORM thô (`Database::read()`, `begin_write()`) là `Executor`: chỉ còn mã của kernel và test dùng (module
+// không khai SeaORM). Handle của `db` có `impl Executor` riêng ở cuối file — không cài `ConnectionTrait` cho handle,
+// nên hai impl không chồng nhau. Impl chung gỡ khi `Database` thôi trả kết nối SeaORM.
 impl<C: ConnectionTrait> Executor for C {
     fn executor(&self) -> Connection<'_> {
         Connection(Inner::Legacy(self), None, false)
@@ -610,12 +618,38 @@ impl<'a> Via<'a> {
     }
 }
 
+impl Via<'_> {
+    // Chốt chặn lúc chạy trên câu của kernel, như trên đường của `db` (`Connection::all`): câu chạm bảng cấp khách
+    // mà không lọc theo khách của handle bị từ chối; handle của `ControlPlane::tenant` chỉ nhận bảng control-plane.
+    // Kết nối thô của kernel (khách `None`) không bị chặn. Lỗi dạng `DbErr` vì `Via` theo chữ ký của SeaORM; nguyên
+    // nhân đã ghi log ở `guard::check`.
+    fn guarded(&self, statement: &Statement) -> Result<(), DbErr> {
+        super::guard::check(self.0.1, statement)
+            .and_then(|()| super::guard::check_control_plane(self.0.2, statement))
+            .map_err(|error| {
+                DbErr::Custom(format!("statement refused by the tenant guard: {error}"))
+            })
+    }
+
+    // Câu không tham số không gắn được khách nên không lọc được: handle của khách từ chối luôn.
+    fn unprepared_allowed(&self) -> Result<(), DbErr> {
+        match self.0.1 {
+            Some(_) => Err(DbErr::Custom(
+                "a statement without parameters cannot filter by tenant; it is refused on a tenant handle"
+                    .to_owned(),
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl ConnectionTrait for Via<'_> {
     fn get_database_backend(&self) -> DbBackend {
         self.0.backend()
     }
     async fn execute_raw(&self, statement: Statement) -> Result<ExecResult, DbErr> {
+        self.guarded(&statement)?;
         match self.0.0 {
             Inner::Read(connection) => ConnectionTrait::execute_raw(connection, statement).await,
             Inner::Write(transaction) => ConnectionTrait::execute_raw(transaction, statement).await,
@@ -624,6 +658,7 @@ impl ConnectionTrait for Via<'_> {
         }
     }
     async fn execute_unprepared(&self, sql: &str) -> Result<ExecResult, DbErr> {
+        self.unprepared_allowed()?;
         match self.0.0 {
             Inner::Read(connection) => ConnectionTrait::execute_unprepared(connection, sql).await,
             Inner::Write(transaction) => {
@@ -634,6 +669,7 @@ impl ConnectionTrait for Via<'_> {
         }
     }
     async fn query_one_raw(&self, statement: Statement) -> Result<Option<QueryResult>, DbErr> {
+        self.guarded(&statement)?;
         match self.0.0 {
             Inner::Read(connection) => ConnectionTrait::query_one_raw(connection, statement).await,
             Inner::Write(transaction) => {
@@ -646,6 +682,7 @@ impl ConnectionTrait for Via<'_> {
         }
     }
     async fn query_all_raw(&self, statement: Statement) -> Result<Vec<QueryResult>, DbErr> {
+        self.guarded(&statement)?;
         match self.0.0 {
             Inner::Read(connection) => ConnectionTrait::query_all_raw(connection, statement).await,
             Inner::Write(transaction) => {
@@ -659,72 +696,57 @@ impl ConnectionTrait for Via<'_> {
     }
 }
 
-// Cầu chuyển tiếp. KHÔNG thuộc hợp đồng (impl trait của thư viện trên kiểu của
-// kernel). Hàm kernel đã nhận `Executor`, nên cầu chỉ còn giữ cho các chỗ module chạy câu SeaORM tự dựng trên handle
-// (OAuth của `auth`, `ledger` — câu đó KHÔNG qua bộ lọc khách của handle).
-// Gỡ khi các chỗ đó chuyển sang `Record`; không thêm chỗ dùng mới.
-#[async_trait::async_trait]
-impl<A: Access> ConnectionTrait for Read<'_, A> {
-    fn get_database_backend(&self) -> DbBackend {
-        self.connection.get_database_backend()
-    }
-    async fn execute_raw(&self, statement: Statement) -> Result<ExecResult, DbErr> {
-        guarded(&self.access, &statement)?;
-        self.connection.execute_raw(statement).await
-    }
-    async fn execute_unprepared(&self, sql: &str) -> Result<ExecResult, DbErr> {
-        unprepared_allowed(self.access.tenant())?;
-        self.connection.execute_unprepared(sql).await
-    }
-    async fn query_one_raw(&self, statement: Statement) -> Result<Option<QueryResult>, DbErr> {
-        guarded(&self.access, &statement)?;
-        self.connection.query_one_raw(statement).await
-    }
-    async fn query_all_raw(&self, statement: Statement) -> Result<Vec<QueryResult>, DbErr> {
-        guarded(&self.access, &statement)?;
-        self.connection.query_all_raw(statement).await
+// Handle của `db` là `Executor`: hàm kernel tự dựng câu và tự lọc khách nhận handle của module (gắn vào transaction
+// của module). Không cài `ConnectionTrait` (trait của SeaORM) cho handle: module không chạy câu SeaORM tự dựng trên đó.
+impl<A: Access> sealed_executor::Sealed for Read<'_, A> {}
+impl<A: Access> sealed_executor::Sealed for Tx<A> {}
+
+impl<A: Access> Executor for Read<'_, A> {
+    fn executor(&self) -> Connection<'_> {
+        self.connection()
     }
 }
 
-#[async_trait::async_trait]
-impl<A: Access> ConnectionTrait for Tx<A> {
-    fn get_database_backend(&self) -> DbBackend {
-        self.transaction.get_database_backend()
-    }
-    async fn execute_raw(&self, statement: Statement) -> Result<ExecResult, DbErr> {
-        guarded(&self.access, &statement)?;
-        self.transaction.execute_raw(statement).await
-    }
-    async fn execute_unprepared(&self, sql: &str) -> Result<ExecResult, DbErr> {
-        unprepared_allowed(self.access.tenant())?;
-        self.transaction.execute_unprepared(sql).await
-    }
-    async fn query_one_raw(&self, statement: Statement) -> Result<Option<QueryResult>, DbErr> {
-        guarded(&self.access, &statement)?;
-        self.transaction.query_one_raw(statement).await
-    }
-    async fn query_all_raw(&self, statement: Statement) -> Result<Vec<QueryResult>, DbErr> {
-        guarded(&self.access, &statement)?;
-        self.transaction.query_all_raw(statement).await
+impl<A: Access> Executor for Tx<A> {
+    fn executor(&self) -> Connection<'_> {
+        self.connection()
     }
 }
 
-// Chốt chặn lúc chạy trên cầu `ConnectionTrait` (câu SeaORM module tự dựng chạy trên handle của khách): câu chạm bảng
-// cấp khách mà không lọc theo khách bị từ chối như trên đường của `db`. Lỗi trả về
-// dạng `DbErr` vì cầu phải theo chữ ký của SeaORM; nguyên nhân đã ghi log ở `guard::check`.
-fn guarded(access: &impl Access, statement: &Statement) -> Result<(), DbErr> {
-    super::guard::check(access.tenant(), statement)
-        .and_then(|()| super::guard::check_control_plane(access.control_plane_rows(), statement))
-        .map_err(|error| DbErr::Custom(format!("statement refused by the tenant guard: {error}")))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-// Câu không tham số (`execute_unprepared`) không gắn được khách nên không lọc được: handle của khách từ chối luôn.
-fn unprepared_allowed(tenant: Option<Uuid>) -> Result<(), DbErr> {
-    match tenant {
-        Some(_) => Err(DbErr::Custom(
-            "a statement without parameters cannot filter by tenant; it is refused on a tenant handle"
-                .to_owned(),
-        )),
-        None => Ok(()),
+    // Câu của kernel chạy qua `Executor` của handle khách (`Outbox::record`, kiểm quyền…) vẫn qua chốt chặn khách như
+    // khi còn cầu `ConnectionTrait`: thiếu lọc khách hay không tham số thì bị từ chối TRƯỚC khi tới database. Kết nối
+    // ở đây không nối database nào: câu lọt qua chốt thì hỏng ở bước sau với lỗi khác.
+    #[tokio::test]
+    async fn cau_cua_kernel_tren_handle_khach_van_qua_chot_chan() {
+        super::super::guard::register_tenant_tables(["kernel_t_via"]);
+        let connection = DatabaseConnection::default();
+        let tenant = Uuid::from_u128(7);
+        let read = Read { connection: &connection, access: InTenant(tenant, false) };
+        let via = Via::of(&read);
+        let statement = |sql: &str, values: Vec<sea_orm::Value>| {
+            crate::database::statement(DbBackend::Sqlite, sql, values)
+        };
+
+        let unscoped = statement("SELECT id FROM kernel_t_via", Vec::new());
+        let refused = via.query_all_raw(unscoped).await.unwrap_err().to_string();
+        assert!(refused.contains("tenant guard"), "{refused}");
+        let other = statement(
+            "DELETE FROM kernel_t_via WHERE tenant_id = ?",
+            vec![Uuid::from_u128(8).into()],
+        );
+        let refused = via.execute_raw(other).await.unwrap_err().to_string();
+        assert!(refused.contains("tenant guard"), "{refused}");
+        let refused =
+            via.execute_unprepared("DELETE FROM kernel_t_via").await.unwrap_err().to_string();
+        assert!(refused.contains("without parameters"), "{refused}");
+
+        let scoped =
+            statement("SELECT id FROM kernel_t_via WHERE tenant_id = ?", vec![tenant.into()]);
+        let passed = via.query_all_raw(scoped).await.unwrap_err().to_string();
+        assert!(!passed.contains("tenant guard"), "{passed}");
     }
 }

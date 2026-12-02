@@ -69,7 +69,7 @@ pub struct SandboxCreated {
 }
 
 /// A new sandbox.
-#[derive(Debug, Clone, Default, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct NewSandbox {

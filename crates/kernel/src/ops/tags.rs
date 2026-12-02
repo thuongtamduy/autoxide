@@ -248,7 +248,7 @@ pub(crate) struct TagView {
 }
 
 /// A tag to create.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewTag {
     /// 1 to 50 characters; unique in the tenant, ignoring case and accents.
@@ -261,7 +261,7 @@ pub(crate) struct NewTag {
 }
 
 /// Changes to a tag; omitted fields stay.
-#[derive(Debug, Clone, Default, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TagChanges {
     pub name: Option<String>,
@@ -271,7 +271,7 @@ pub(crate) struct TagChanges {
 }
 
 /// The tag to merge into.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MergeTag {
     /// Every record of the merged tag gets this tag; the merged tag is deleted.
@@ -279,7 +279,7 @@ pub(crate) struct MergeTag {
 }
 
 /// The tags of a record.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecordTagsInput {
     /// The tags the record has after the call (replaces the current ones).
@@ -867,7 +867,7 @@ async fn set_record_tags(
 }
 
 /// Records to tag or untag in one call.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ApplyTagInput {
     /// Type of the records, e.g. `content.entry`.

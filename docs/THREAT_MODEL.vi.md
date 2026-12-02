@@ -251,7 +251,7 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.
 | I | Bản xuất dữ liệu khách lộ secret | Job xuất bỏ job queue, outbox và cột secret (hash, secret); tải về cần request đã đăng nhập hay link ký sống 24 giờ; nhân sự nền tảng chỉ qua lần cấp hỗ trợ còn hạn (`data/tenancy/exports.rs`) | — |
 | I | `autoxide copy` trộn dữ liệu vào database đang dùng | Database đích phải mới (chưa có migration nào), một transaction, cùng phiên bản schema (`data/transfer.rs`) | — |
 | D | Tranh chấp ghi trên SQLite | Một kết nối ghi, lệnh ghi xếp hàng trong ứng dụng; không thấy lỗi `busy` dưới 1.024 kết nối (đợt test 2026-11) | Hướng dẫn sức chứa theo database là mục riêng của G13 |
-| D | Danh sách không giới hạn hay offset sâu | Chỉ dùng keyset pagination (`fetch_page`, không `OFFSET`), index cho cột sắp; gate `api-unpaged-list` | Vài danh sách cũ còn chờ trong `xtask/api-shape-allow.txt` (P9) |
+| D | Danh sách không giới hạn hay offset sâu | Chỉ dùng keyset pagination (`Find::page`, không `OFFSET`), index cho cột sắp; gate `api-unpaged-list` | Vài danh sách cũ còn chờ trong `xtask/api-shape-allow.txt` (P9) |
 | E | Code của khách chạm bảng của mặt điều khiển | Bảng mặt điều khiển (khách, tên miền, placement, lượt chuyển) nằm ở database điều khiển; route của khách chỉ chạm qua service dành cho nền tảng (`data/tenancy/admin.rs`, `require_platform`) | — |
 
 ## 6. Placement

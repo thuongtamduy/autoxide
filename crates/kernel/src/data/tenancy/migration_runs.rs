@@ -12,6 +12,7 @@
 use crate::time::Timestamp;
 use std::sync::Arc;
 
+use crate::http::Validate;
 use crate::migration::prelude::{
     DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
 };
@@ -23,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use validator::Validate;
 
 use super::DatabaseRegistry;
 use crate::access::Principal;

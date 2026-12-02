@@ -409,7 +409,7 @@ pub(crate) struct ApprovalsQuery {
 }
 
 /// Why a request is rejected.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RejectRequest {
     /// 1 to 500 characters, shown to the agent.
@@ -778,7 +778,7 @@ async fn reject_request(
 }
 
 /// Which approval requests to list.
-#[derive(Debug, Default, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListApprovalsInput {
     /// Only `pending`, `approved`, `rejected`, `expired` or `used` requests.
@@ -794,7 +794,7 @@ pub(crate) struct ListApprovalsInput {
 }
 
 /// A decision on an approval request.
-#[derive(Debug, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DecideApprovalInput {
     /// Id of the request.

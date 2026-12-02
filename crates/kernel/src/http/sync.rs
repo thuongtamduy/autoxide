@@ -13,6 +13,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::http::Validate;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Query, Request, State};
@@ -23,7 +24,6 @@ use tower::ServiceExt;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use validator::Validate;
 
 use crate::access::Principal;
 use crate::error::{Error, FieldError};

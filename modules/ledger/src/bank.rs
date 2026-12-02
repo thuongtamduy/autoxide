@@ -667,7 +667,7 @@ impl LedgerService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        // Đọc qua đường ghi (bản vừa lưu; read replica có thể chưa thấy).
+        // Đọc bản commit mới nhất (bản vừa lưu; read replica có thể chưa thấy).
         let Some(txn) = fresh(tenant, BankTxnRow::ID.eq(id)).await? else {
             return Ok(());
         };

@@ -34,7 +34,6 @@ use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::reference::MAX_LENGTH as REFERENCE_MAX_LENGTH;
 use autoxide_kernel::resource::ResourceResolver;
 use autoxide_kernel::response::Data;
-use autoxide_kernel::rows::lock;
 use autoxide_kernel::search::normalize;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::setup::SetupStep;

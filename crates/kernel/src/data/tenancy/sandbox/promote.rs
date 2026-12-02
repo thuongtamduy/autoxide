@@ -42,7 +42,7 @@ pub struct PromoteItem {
 }
 
 /// What to promote.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PromoteInput {
