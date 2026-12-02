@@ -10,6 +10,7 @@ use autoxide_kernel::identity::{
     IdentityVerifier, OutcomeStatus, VerificationMethod, VerificationOutcome, VerificationRequest,
     VerificationSession, callback_invalid,
 };
+use autoxide_kernel::tenancy::TenantId;
 #[cfg(feature = "unstable")]
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ const SIGNATURE: &str = "x-fake-signature";
 pub struct FakeIdentityVerifier {
     /// Attempts started, keyed by the provider-side reference.
     pub started: Mutex<Vec<VerificationRequest>>,
+    /// References asked through `fetch`, in order.
+    pub fetched: Mutex<Vec<String>>,
     outcomes: Mutex<HashMap<String, VerificationOutcome>>,
 }
 
@@ -120,7 +123,14 @@ impl IdentityVerifier for FakeIdentityVerifier {
         })
     }
 
-    async fn fetch(&self, provider_reference: &str) -> Result<VerificationOutcome, Error> {
+    async fn fetch(
+        &self,
+        _tenant: TenantId,
+        provider_reference: &str,
+    ) -> Result<VerificationOutcome, Error> {
+        if let Ok(mut fetched) = self.fetched.lock() {
+            fetched.push(provider_reference.to_owned());
+        }
         Ok(self.outcome(provider_reference))
     }
 

@@ -7,7 +7,7 @@
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::Module;
 use autoxide_testkit::{TestApp, TestDatabase, template_enabled};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 
 struct M0001Items;
 
@@ -51,9 +51,10 @@ async fn count(app: &TestApp) -> i64 {
     let row = app
         .database()
         .read()
-        .query_one_raw(Statement::from_string(
+        .query_one_raw(autoxide_kernel::database::statement(
             app.database().read().get_database_backend(),
             "SELECT count(*) FROM tplcheck_items",
+            [],
         ))
         .await
         .unwrap()
@@ -112,9 +113,10 @@ async fn database_da_co_du_lieu_thi_khong_chep_de() {
         let row = app
             .database()
             .read()
-            .query_one_raw(Statement::from_string(
+            .query_one_raw(autoxide_kernel::database::statement(
                 app.database().read().get_database_backend(),
                 "SELECT count(*) FROM outside_owned",
+                [],
             ))
             .await
             .unwrap()

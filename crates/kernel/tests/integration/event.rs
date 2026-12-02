@@ -19,7 +19,7 @@ use autoxide_kernel::event::{
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -224,7 +224,12 @@ async fn nguoi_la_khac_he_thong() {
 async fn retries_due(setup: &Setup) {
     let sql = "UPDATE kernel_event_deliveries SET next_attempt_at = created_at";
     let backend = setup.database.write().get_database_backend();
-    setup.database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    setup
+        .database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 /// Bên nhận lỗi: event vẫn được chia xong, chỉ bên đó thử lại với backoff; quá `MAX_ATTEMPTS` lần thì riêng
@@ -255,9 +260,10 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
         let row = setup
             .database
             .read()
-            .query_one_raw(Statement::from_string(
+            .query_one_raw(autoxide_kernel::database::statement(
                 backend,
                 "SELECT subscriber, attempts, failed_at, last_error FROM kernel_event_deliveries",
+                [],
             ))
             .await
             .unwrap()
@@ -272,9 +278,10 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
         let event = setup
             .database
             .read()
-            .query_one_raw(Statement::from_string(
+            .query_one_raw(autoxide_kernel::database::statement(
                 backend,
                 "SELECT delivered_at, failed_at FROM notes_events",
+                [],
             ))
             .await
             .unwrap()
@@ -302,7 +309,7 @@ async fn event_xoa_tai_khoan_thu_lai_mai() {
             setup
                 .database
                 .write()
-                .execute_raw(Statement::from_string(backend, rename))
+                .execute_raw(autoxide_kernel::database::statement(backend, rename, []))
                 .await
                 .unwrap();
             let dispatcher = setup.modules.dispatcher().unwrap();
@@ -314,9 +321,10 @@ async fn event_xoa_tai_khoan_thu_lai_mai() {
             let row = setup
                 .database
                 .read()
-                .query_one_raw(Statement::from_string(
+                .query_one_raw(autoxide_kernel::database::statement(
                     backend,
                     "SELECT attempts, failed_at FROM kernel_event_deliveries",
+                    [],
                 ))
                 .await
                 .unwrap()
@@ -417,9 +425,10 @@ async fn ben_nhan_panic_hay_dong_hong_khong_chan_event_sau() {
         let rows = setup
             .database
             .read()
-            .query_all_raw(Statement::from_string(
+            .query_all_raw(autoxide_kernel::database::statement(
                 backend,
                 "SELECT subject, failed_at FROM notes_events ORDER BY id",
+                [],
             ))
             .await
             .unwrap();
@@ -429,9 +438,10 @@ async fn ben_nhan_panic_hay_dong_hong_khong_chan_event_sau() {
         let bug = setup
             .database
             .read()
-            .query_one_raw(Statement::from_string(
+            .query_one_raw(autoxide_kernel::database::statement(
                 backend,
                 "SELECT attempts, failed_at, last_error FROM kernel_event_deliveries",
+                [],
             ))
             .await
             .unwrap()

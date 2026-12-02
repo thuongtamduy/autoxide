@@ -167,6 +167,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(HOLDS_RELEASE)
+        .idempotent()
         .requires_approval_for_agent(),
         Tool::new(
             "payouts",
@@ -212,6 +213,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(PAYOUTS_CREATE)
+        .idempotent()
+        .open_world()
         .requires_approval_for_agent(),
         Tool::new(
             "create_vietqr_payment",
@@ -240,6 +243,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PAYMENTS_CREATE),
+        .requires(PAYMENTS_CREATE)
+        .idempotent(),
     ]
 }

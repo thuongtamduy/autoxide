@@ -135,6 +135,88 @@ async fn tool_mcp_tinh_chung_voi_rest() {
     .unwrap();
 }
 
+/// Module nhỏ có một tool hỏi lại người dùng khi thiếu `name` (elicitation dạng form).
+struct Asking;
+
+/// Who to greet.
+#[derive(Debug, serde::Deserialize, validator::Validate, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+struct GreetInput {
+    /// The name to greet.
+    name: String,
+}
+
+/// A greeting.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+struct Greeting {
+    /// The greeting.
+    text: String,
+}
+
+impl autoxide_kernel::module::Module for Asking {
+    fn name(&self) -> &'static str {
+        "ask"
+    }
+
+    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
+        vec![
+            autoxide_kernel::mcp::Tool::new(
+                "greet",
+                "Greet someone.",
+                |_: autoxide_kernel::tenancy::TenantContext,
+                 _: autoxide_kernel::access::Principal,
+                 input: GreetInput| async move {
+                    Ok::<_, autoxide_kernel::error::Error>(Greeting {
+                        text: format!("Hello, {}", input.name),
+                    })
+                },
+            )
+            .for_any_signed_in()
+            .read_only()
+            .asks_for(&["name"], "Who should I greet?"),
+        ]
+    }
+}
+
+/// Lượt trả form hỏi lại (`input_required`) cũng là một request của khách: qua cùng bộ đếm, lượt trả lời chạy tool
+/// chỉ đếm một lần; hết lượt thì không hỏi nữa mà trả `tenant_rate_limited`.
+#[tokio::test]
+async fn form_hoi_lai_cung_tinh_vao_gioi_han() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE", "2")
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_TENANT_BURST", "2")
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "0")
+            .tenant("a")
+            .user_in("a", "owner-a", 1, &[])
+            .module(Asking)
+            .build()
+            .await
+            .unwrap();
+        let mcp =
+            app.mcp("owner-a").await.unwrap().with_client_capabilities(json!({"elicitation": {}}));
+        let call = json!({"name": "ask.greet", "arguments": {}});
+        // Lượt 1: trả form (đếm một lần).
+        let asked = mcp.request("tools/call", call.clone()).await.unwrap();
+        assert_eq!(asked["resultType"], "input_required", "{asked}");
+        // Lượt 2: trả lời form, tool chạy — đếm đúng một lần nữa (đếm hai lần thì lượt này đã bị chặn).
+        let answer = json!({
+            "name": "ask.greet",
+            "arguments": {},
+            "inputResponses": {"missing_input": {"action": "accept", "content": {"name": "Ada"}}},
+        });
+        let greeted = mcp.request("tools/call", answer).await.unwrap();
+        assert_eq!(greeted["structuredContent"]["data"]["text"], "Hello, Ada", "{greeted}");
+        let limited = mcp.request("tools/call", call).await.unwrap();
+        assert_eq!(limited["isError"], true, "{limited}");
+        let body: serde_json::Value =
+            serde_json::from_str(limited["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["code"], "tenant_rate_limited", "{limited}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Gói giả: khách `limited` có `kernel.api_rate_per_minute` = 1; khách khác có gói "không giới hạn" mức này.
 struct Rate {
     limited: std::sync::Mutex<Option<autoxide_kernel::tenancy::TenantId>>,

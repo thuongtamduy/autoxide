@@ -69,7 +69,7 @@ impl ProvisioningStatus {
 /// Provisions a new tenant by plan: create the tenant → assign the plan → sample data → invite the
 /// administrator. Does not check permissions — the caller is responsible (the CLI command runs with the
 /// operator's authority).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Provisioning: Send + Sync {
     /// Runs all steps immediately (not through the job queue). A failed step: error
     /// `plans.provisioning_failed`; the run is recorded and can be resumed with

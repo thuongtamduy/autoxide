@@ -1,24 +1,21 @@
 //! Route REST của vòng đời thuê bao (bước 35 phần E / F): khách đổi, huỷ, tiếp tục; nhà vận hành
 //! huỷ ngay, khoá hẳn khách, thu tay kỳ thanh toán.
 
+use autoxide_kernel::http::{
+    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::billing_period;
 use crate::http::{AddonItem, SubscriptionResponse, operator};
@@ -26,23 +23,24 @@ use crate::lifecycle::ChangeInput;
 use crate::permissions::{BILLING_MANAGE, BILLING_READ, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_READ};
 use crate::service::{PlansService, subscription_not_found};
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<PlansService>> {
-    OpenApiRouter::new()
-        .routes(routes!(change_subscription))
-        .routes(routes!(cancel_subscription))
-        .routes(routes!(resume_subscription))
-        .routes(routes!(cancel_tenant_subscription))
-        .routes(routes!(suspend_tenant))
-        .routes(routes!(list_billing_periods))
-        .routes(routes!(get_billing_period))
-        .routes(routes!(tenant_billing_periods))
-        .routes(routes!(mark_paid))
-        .routes(routes!(void_period))
-        .routes(routes!(pay_period))
+pub(crate) fn routes() -> Routes<Arc<PlansService>> {
+    autoxide_kernel::routes![
+        change_subscription,
+        cancel_subscription,
+        resume_subscription,
+        cancel_tenant_subscription,
+        suspend_tenant,
+        list_billing_periods,
+        get_billing_period,
+        tenant_billing_periods,
+        mark_paid,
+        void_period,
+        pay_period,
+    ]
 }
 
 /// A billing period of a subscription: what is charged for which time, and whether it is paid.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct BillingPeriodResponse {
     id: Uuid,
     tenant_id: Uuid,
@@ -96,7 +94,7 @@ impl From<billing_period::Model> for BillingPeriodResponse {
 }
 
 /// Move your tenant to another plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangeRequest {
     /// An active base plan.
@@ -118,7 +116,7 @@ const fn at_end() -> bool {
 }
 
 /// Cancel your tenant's subscription.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CancelRequest {
     /// `true` (default): cancel when the current period ends, and keep using it until then;
@@ -128,7 +126,7 @@ pub(crate) struct CancelRequest {
 }
 
 /// Suspend a tenant completely.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SuspendRequest {
     /// Why, 1 to 500 characters (kept in the audit trail).
@@ -137,7 +135,7 @@ pub(crate) struct SuspendRequest {
 }
 
 /// Record a payment made outside the system (for example a bank transfer checked by hand).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MarkPaidRequest {
     /// The bank's or provider's reference of the payment, 1 to 200 characters.
@@ -163,10 +161,11 @@ async fn own_subscription(
 /// it only stops new use.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/subscription/change",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.billing.manage"]))),
+    permission = "plans.billing.manage",
+    approval = "agent",
     operation_id = "change_own_subscription",
     security(("bearer" = [])),
     request_body = ChangeRequest,
@@ -213,10 +212,11 @@ async fn change_subscription(
 /// `POST /subscription/resume`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/subscription/cancel",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.billing.manage"]))),
+    permission = "plans.billing.manage",
+    approval = "agent",
     operation_id = "cancel_own_subscription",
     security(("bearer" = [])),
     request_body = CancelRequest,
@@ -244,10 +244,10 @@ async fn cancel_subscription(
 ///
 /// Requires `plans.billing.manage`. Undoes a cancellation at the end of the period; a canceled
 /// subscription whose data is still kept starts again (its first period must be paid).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/subscription/resume",
-    extensions(("x-permissions" = json!(["plans.billing.manage"]))),
+    permission = "plans.billing.manage",
     operation_id = "resume_own_subscription",
     security(("bearer" = [])),
     responses(
@@ -275,10 +275,11 @@ async fn resume_subscription(
 /// for the plan's retention days.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tenants/{tenant_id}/subscription/cancel",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
+    approval = "agent",
     operation_id = "cancel_tenant_subscription",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),
@@ -308,10 +309,11 @@ async fn cancel_tenant_subscription(
 /// `PATCH /api/v1/kernel/tenants/{id}` (`status: active`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tenants/{tenant_id}/subscription/suspend",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
+    approval = "agent",
     operation_id = "suspend_tenant",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),
@@ -329,7 +331,7 @@ async fn suspend_tenant(
     principal: Principal,
     Path(tenant_id): Path<Uuid>,
     ValidJson(input): ValidJson<SuspendRequest>,
-) -> Result<axum::http::StatusCode, Error> {
+) -> Result<NoContent, Error> {
     operator(&principal, &SUBSCRIPTIONS_MANAGE)?;
     let tenant = TenantId::from_uuid(tenant_id);
     if tenant == autoxide_kernel::tenancy::DEFAULT_TENANT {
@@ -341,16 +343,16 @@ async fn suspend_tenant(
     }
     tracing::info!(tenant_id = %tenant, reason = %input.reason, "tenant suspended by platform staff");
     service.suspend_tenant(Actor::from(&principal), tenant, &input.reason).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// List your tenant's billing periods.
 ///
 /// Requires `plans.billing.read`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/billing-periods",
-    extensions(("x-permissions" = json!(["plans.billing.read"]))),
+    permission = "plans.billing.read",
     operation_id = "list_billing_periods",
     security(("bearer" = [])),
     params(PageQuery),
@@ -378,10 +380,10 @@ async fn list_billing_periods(
 /// Platform staff with `plans.subscriptions.read`. Newest first unless `order=asc`; paged with
 /// `limit` / `cursor`. Record a payment checked by hand with
 /// `POST /billing-periods/{id}/mark-paid`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tenants/{tenant_id}/billing-periods",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "list_tenant_billing_periods",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant."), PageQuery),
@@ -407,10 +409,10 @@ async fn tenant_billing_periods(
 /// Get one of your tenant's billing periods.
 ///
 /// Requires `plans.billing.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/billing-periods/{id}",
-    extensions(("x-permissions" = json!(["plans.billing.read"]))),
+    permission = "plans.billing.read",
     operation_id = "get_billing_period",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the billing period.")),
@@ -437,10 +439,11 @@ async fn get_billing_period(
 /// provider yet). A past-due or suspended subscription becomes active again.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/billing-periods/{id}/mark-paid",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
+    approval = "agent",
     operation_id = "mark_billing_period_paid",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the billing period.")),
@@ -474,10 +477,11 @@ async fn mark_paid(
 /// A period that has an invoice cannot be voided while the `invoices` module is turned off.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/billing-periods/{id}/void",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
+    approval = "agent",
     operation_id = "void_billing_period",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the billing period.")),
@@ -499,7 +503,7 @@ async fn void_period(
 }
 
 /// How to pay a billing period.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PayRequest {
     /// `card`, `wallet`, `vietqr`… — one the operator's payment partner supports; default `card`.
@@ -520,10 +524,11 @@ pub(crate) struct PayRequest {
 /// not help; the operator turns them on with `tax,ledger,invoices` in `AUTOXIDE_MODULES`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/billing-periods/{id}/pay",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.billing.manage"]))),
+    permission = "plans.billing.manage",
+    approval = "agent",
     operation_id = "pay_billing_period",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the billing period.")),

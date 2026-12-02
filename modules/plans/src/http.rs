@@ -3,6 +3,9 @@
 //! "Vận hành" (gói, thuê bao của mọi khách) cần permission giữ ở khách nền tảng; "khách"
 //! (`billing`) là permission ở khách hiện tại.
 
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,20 +14,13 @@ use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::entitlement::TenantAccess;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, require_platform};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{grant, price};
 use crate::permissions::{
@@ -39,35 +35,40 @@ mod overrides;
 mod plans;
 mod subscriptions;
 mod usage;
-pub(crate) use overrides::*;
-pub(crate) use plans::*;
-pub(crate) use subscriptions::*;
+use overrides::*;
+use plans::*;
+use subscriptions::*;
 pub(crate) use usage::*;
 
-pub(crate) fn routes(service: Arc<PlansService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(catalog))
-        .routes(routes!(list_plans, create_plan))
-        .routes(routes!(get_plan, replace_plan))
-        .routes(routes!(retire_plan))
-        .routes(routes!(add_price))
-        .routes(routes!(deactivate_price))
-        .routes(routes!(entitlements))
-        .routes(routes!(own_subscription))
-        .routes(routes!(own_usage))
-        .routes(routes!(list_subscriptions))
-        .routes(routes!(tenant_subscription, assign_subscription))
-        .routes(routes!(all_overrides))
-        .routes(routes!(tenant_entitlements))
-        .routes(routes!(list_overrides, set_override))
-        .routes(routes!(remove_override))
-        .routes(routes!(tenant_usage))
-        .merge(crate::http_lifecycle::routes())
-        .merge(crate::billing_profile::routes())
-        .merge(crate::provisioning::routes())
-        .merge(crate::signup_http::routes())
-        .merge(crate::store_http::routes())
-        .with_state(service)
+pub(crate) fn routes(service: Arc<PlansService>) -> Routes {
+    autoxide_kernel::routes![
+        catalog,
+        list_plans,
+        create_plan,
+        get_plan,
+        replace_plan,
+        retire_plan,
+        add_price,
+        deactivate_price,
+        entitlements,
+        own_subscription,
+        own_usage,
+        list_subscriptions,
+        tenant_subscription,
+        assign_subscription,
+        all_overrides,
+        tenant_entitlements,
+        list_overrides,
+        set_override,
+        remove_override,
+        tenant_usage,
+    ]
+    .merge(crate::http_lifecycle::routes())
+    .merge(crate::billing_profile::routes())
+    .merge(crate::provisioning::routes())
+    .merge(crate::signup_http::routes())
+    .merge(crate::store_http::routes())
+    .with_state(service)
 }
 
 /// Nhân sự nền tảng có `permission`.
@@ -80,7 +81,7 @@ pub(crate) fn operator(principal: &Principal, permission: &Permission) -> Result
 
 /// A price of a plan. Prices never change: a new price is a new row, the old one is deactivated;
 /// subscriptions keep their price until they change plan.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PriceResponse {
     id: Uuid,
     /// `recurring` (charged each period) or `metered` (charged for use of `limit_key`).
@@ -125,7 +126,7 @@ impl From<price::Model> for PriceResponse {
 }
 
 /// A plan: the modules, features and limits a tenant gets, and its prices.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PlanResponse {
     id: Uuid,
     #[schema(example = "pro")]
@@ -226,7 +227,7 @@ const fn default_lead() -> i32 {
 }
 
 /// A plan to create, or the whole new content of a plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlanRequest {
     /// Unique code, `[a-z][a-z0-9_-]{0,63}`.
@@ -318,7 +319,7 @@ const fn one() -> i32 {
 }
 
 /// A new price of a plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PriceRequest {
     /// `recurring` or `metered`.
@@ -354,7 +355,7 @@ impl From<PriceRequest> for PriceInput {
 }
 
 /// Use of one limit.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct LimitUse {
     /// The limit; `<limit>.<part>` is the separate cap of one part of a limit that has parts (for
     /// example `organizations.units.store`: units of type `store`), listed when the plan caps that
@@ -373,7 +374,7 @@ pub(crate) struct LimitUse {
 }
 
 /// What the tenant may use now. User interfaces use it to hide what the plan does not include.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct EntitlementsResponse {
     /// `true` when nothing is limited (no plan applies to this tenant).
     unrestricted: bool,
@@ -389,7 +390,7 @@ pub(crate) struct EntitlementsResponse {
 }
 
 /// An add-on of a subscription.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema, Validate)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema, Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddonItem {
     /// An active plan of kind `addon`.
@@ -399,7 +400,7 @@ pub(crate) struct AddonItem {
 }
 
 /// The subscription of a tenant.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = PlanSubscription)]
 pub(crate) struct SubscriptionResponse {
     id: Uuid,
@@ -473,7 +474,7 @@ const fn yes() -> bool {
 }
 
 /// Put a tenant on a plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssignRequest {
     /// An active base plan.
@@ -502,7 +503,7 @@ impl From<AssignRequest> for AssignInput {
 }
 
 /// An override for one tenant: turn a module or feature on or off, or replace a limit.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct OverrideResponse {
     id: Uuid,
     /// The tenant it applies to.
@@ -540,7 +541,7 @@ impl From<grant::Model> for OverrideResponse {
 }
 
 /// An override to set; it replaces one of the same kind and key.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OverrideRequest {
     /// `module`, `feature` or `limit`.
@@ -571,7 +572,7 @@ impl From<OverrideRequest> for OverrideInput {
 }
 
 /// Filters of the subscription list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SubscriptionsQuery {
     /// Only subscriptions with this status.
@@ -583,7 +584,7 @@ pub(crate) struct SubscriptionsQuery {
 }
 
 /// Filters of the list of every tenant's overrides.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct OverridesQuery {
     /// Only the overrides of this tenant.

@@ -183,7 +183,9 @@ pub(crate) fn all(service: &Arc<ConversationsService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(REPLY),
+        .requires(REPLY)
+        .idempotent()
+        .open_world(),
         Tool::new(
             "suggest_reply",
             "Ask the AI for a draft answer to a conversation; it is stored for an agent to edit and send, never sent by itself.",
@@ -195,7 +197,8 @@ pub(crate) fn all(service: &Arc<ConversationsService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(REPLY),
+        .requires(REPLY)
+        .open_world(),
         Tool::new(
             "list_callbacks",
             "List call-back requests in your scope (phone numbers masked); calling back needs a person at the phone, so there is no tool for it.",

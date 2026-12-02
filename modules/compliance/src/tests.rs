@@ -685,3 +685,41 @@ async fn hai_ho_so_cung_giay_to_xac_thuc_cung_luc_chi_mot_ho_so_verified() {
     .await
     .unwrap();
 }
+
+/// Bảo mật: callback có chữ ký đúng mang mã `sandbox:…` ở khách THẬT (vd lượt có mã giả còn sót lại) không được
+/// biến hồ sơ thành `verified` — lớp bọc sandbox của kernel chỉ trả kết quả giả cho khách sandbox, còn ở đây việc
+/// hỏi kết quả đi tới nhà cung cấp (chưa có kết quả → hồ sơ vẫn chờ). Trước bản vá, hồ sơ được xác thực bằng
+/// tên "Sandbox".
+#[tokio::test]
+async fn ma_sandbox_o_khach_that_khong_xac_thuc_ho_so() {
+    use crate::entity::kyc_attempt::Model as Attempt;
+    TestDatabase::run(async |test| {
+        let (app, _verifier) = app(test).await;
+        let (profile, reference) = start(&app, "alice").await;
+        let forged = reference.replacen("fake_kyc_", "sandbox:", 1);
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .update::<Attempt>()
+            .set(Attempt::PROVIDER_REFERENCE, forged.clone())
+            .filter(Attempt::PROVIDER_REFERENCE.eq(reference))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        assert_eq!(callback(&app, &forged).await, StatusCode::NO_CONTENT);
+        run_jobs(&app).await;
+        let (status, read) =
+            call(&app, "GET", &format!("/kyc/profiles/{profile}"), "admin", None).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read["data"]["status"], "pending", "{read}");
+        assert_ne!(read["data"]["verified_name"], "Sandbox", "{read}");
+        let gate = app.api::<dyn KycGate>().unwrap();
+        let alice = Subject::User(Uuid::from_u128(2));
+        let refused =
+            gate.require_verified(DEFAULT_TENANT, alice, Activity::Sell).await.unwrap_err();
+        assert_eq!(refused.code(), "compliance.kyc_required");
+    })
+    .await
+    .unwrap();
+}

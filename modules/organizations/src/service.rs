@@ -719,7 +719,12 @@ impl OrgService {
                 "The unit type `tenant` belongs to the root unit and cannot be deleted.",
             ));
         }
+        // Khoá cây như lệnh thêm nút (thêm nút kiểm loại rồi ghi nút trong khi giữ khoá này): đếm nút dùng loại
+        // rồi xoá loại trong cùng khoá, nên không có nút nào mang loại vừa xoá. Không khoá thì trên Postgres
+        // (READ COMMITTED) lượt đếm không thấy nút đang thêm dở, cả hai cùng commit.
+        self.ensure_root(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
+        OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find_type(&transaction, code).await?;
         let used = transaction
             .find::<UnitRow>()

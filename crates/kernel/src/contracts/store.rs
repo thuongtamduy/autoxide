@@ -131,10 +131,11 @@ pub trait StorePurchases: Send + Sync {
     async fn verify(&self, proof: &str) -> Result<StorePurchase, Error>;
 
     /// Reads and verifies the signature of a store server notification (`headers`: headers of the webhook
-    /// request, `body`: the untouched body). Wrong signature → error `unauthenticated`.
+    /// request as the kernel's [`Headers`](crate::http::Headers), so a connector needs no HTTP library type;
+    /// `body`: the untouched body). Wrong signature → error `unauthenticated`.
     async fn notification(
         &self,
-        headers: &axum::http::HeaderMap,
+        headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<StoreNotification, Error>;
 }
