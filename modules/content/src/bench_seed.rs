@@ -404,7 +404,7 @@ mod tests {
             assert!(images.contains(&first.featured_media_id.unwrap()));
             // Lần hai: đã có bài → từ chối.
             let error = task.run(&task.parse(&raw).unwrap()).await.unwrap_err();
-            assert_eq!(error.code(), "bench_seed_refused");
+            assert_eq!(error.code(), "task_refused");
             std::fs::remove_file(ids).unwrap();
         })
         .await
