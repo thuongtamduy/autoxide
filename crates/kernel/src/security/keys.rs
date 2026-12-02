@@ -1,0 +1,53 @@
+//! Key hierarchy for data at rest (step 71 G16, design `docs/research/g13-field-encryption-audit.md`):
+//!
+//! ```text
+//! installation key (KEK) ── wraps ──► tenant key (one per tenant, in the key store or a KMS)
+//!         │                                   └── wraps ──► data keys of the tenant (kind data / lock / index)
+//!         └──────────── wraps ──────────────────────────► keys that outlive the tenant key (kind chain / sign)
+//! ```
+//!
+//! - The KEK of the default provider is derived from the master key (`AUTOXIDE_SECRET_KEY`); rotating the master
+//!   key (old one in `AUTOXIDE_SECRET_KEY_PREVIOUS`) and running `autoxide keys rotate-kek` wraps everything
+//!   again without changing any data key.
+//! - Tenant keys live outside the database (`AUTOXIDE_KEY_STORE`, or a KMS through a [`KeyProvider`] of a
+//!   connector module): someone holding only a copy of the database cannot open them. The database records each
+//!   tenant key's check value, so a lost or replaced key store is an error, never a silently new key.
+//! - Data keys are rows of `kernel_data_keys`, always wrapped. Destroying a tenant key makes every data key it
+//!   wrapped unreadable, also in old backups of the database (crypto-shredding).
+//!
+//! Experimental tier (`autoxide_kernel::unstable::security`): the shape follows the design and may change
+//! before field encryption is stable.
+
+mod aead;
+mod errors;
+mod local;
+mod probe;
+mod provider;
+pub(crate) mod schema;
+mod store;
+
+pub use local::LocalKeyProvider;
+pub(crate) use probe::KeysProbe;
+pub use provider::{KeyCheck, KeyProvider, WrapKey};
+pub use store::{ACTIVE_TTL, DataKey, DataKeys, DataKeysOn, KeyCount, KeyKind, TenantKeyState};
+
+use crate::config::{ConfigReader, Invalid, Setting};
+
+pub(crate) const KEY_STORE: Setting = Setting::new(
+    "AUTOXIDE_KEY_STORE",
+    "Directory that keeps one key per tenant for encrypting sensitive personal data: outside the \
+     database directory and outside the database backups, readable only by the server's user. \
+     Back it up separately: losing it loses the encrypted data. Unset: tenant keys are \
+     unavailable (`autoxide keys init` refuses).",
+)
+.with_example("/var/lib/autoxide/keys");
+
+/// Reads `AUTOXIDE_KEY_STORE` (optional): an absolute path.
+pub(crate) fn read_key_store(
+    reader: &mut ConfigReader<'_>,
+) -> Result<Option<std::path::PathBuf>, Invalid> {
+    reader.optional_with(&KEY_STORE, |raw| {
+        let path = std::path::PathBuf::from(raw.trim());
+        if path.is_absolute() { Ok(path) } else { Err("must be an absolute path".to_owned()) }
+    })
+}

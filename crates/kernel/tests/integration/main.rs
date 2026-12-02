@@ -19,6 +19,7 @@ mod client_config;
 mod compression;
 mod contribute;
 mod custom_fields_limit;
+mod data_keys;
 mod database;
 mod db_expr;
 mod db_grouped;

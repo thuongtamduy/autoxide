@@ -168,6 +168,11 @@ impl TenantAdmin {
         for store in &stores {
             files += delete_files(&**store, &prefix).await?;
         }
+        // Huỷ khoá của khách (bước 71 G16): dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
+        // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
+        if let Some(keys) = self.data_keys() {
+            keys.destroy_tenant(&database, tenant_id).await?;
+        }
         // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất; khách thành bia mộ — một
         // transaction, kèm event ở khách nền tảng.
         let control = self.registry().control();
