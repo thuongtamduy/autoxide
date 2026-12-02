@@ -434,7 +434,8 @@ pub(crate) struct QuoteRequest {
     /// the regime; without one the seller declares VAT by credit.
     seller_org_id: Option<Uuid>,
     /// `consumer` (default) or `business`. Recorded in `snapshot`;
-    /// it does not change the rates or the invoice type yet.
+    /// it does not change the rates or the invoice type yet (raw farm products resold between
+    /// enterprises, untaxed in Vietnam from 2026-01-01, have no category yet).
     buyer_kind: Option<BuyerKind>,
     /// `exclusive`: amounts are before taxes; `inclusive`: they include them.
     price_mode: PriceMode,
