@@ -36207,21 +36207,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/auth/register": {
-    /** Create your own account (deprecated: use `POST /api/v1/auth/registrations`). */
-    post: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      requestBody: RegisterRequest;
-      responses: {
-        201: Data_UserResponse;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/auth/registrations": {
     /** Create your own account, without telling whether the email already has one. */
     post: {

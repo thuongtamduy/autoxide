@@ -277,17 +277,7 @@ impl PaymentGateway for GuardedPayments {
         })
     }
 
-    async fn verify_webhook(
-        &self,
-        tenant: TenantId,
-        headers: &HeaderMap,
-        body: &[u8],
-    ) -> Result<GatewayNotification, Error> {
-        // Đối tác thật không biết giao dịch giả nên không gửi webhook cho sandbox; kiểm chữ ký thật.
-        self.inner.verify_webhook(tenant, headers, body).await
-    }
-
-    // Chuyển tiếp cả hàm mới: bên gọi nào gọi `verify_signed` cũng tới kiểm thật của bên trong.
+    // Đối tác thật không biết giao dịch giả nên không gửi webhook cho sandbox; kiểm chữ ký thật.
     async fn verify_signed(
         &self,
         tenant: TenantId,
@@ -373,15 +363,6 @@ struct GuardedBankFeed {
 impl BankFeed for GuardedBankFeed {
     fn provider(&self) -> &'static str {
         self.inner.provider()
-    }
-
-    async fn verify_webhook(
-        &self,
-        tenant: TenantId,
-        headers: &HeaderMap,
-        body: &[u8],
-    ) -> Result<Vec<BankTransaction>, Error> {
-        self.inner.verify_webhook(tenant, headers, body).await
     }
 
     async fn verify_signed(

@@ -151,8 +151,7 @@ if (me.mfa_required) {
   tạo. Hiện nút khi người dùng có một trong hai, và để `403` của máy chủ quyết với bài của người khác.
 - `POST /api/v1/auth/registrations` luôn trả `202` với cùng một thân cho request hợp lệ, dù email đã có tài khoản
   hay chưa (chủ email nhận thư báo thay vào đó), nên không bao giờ lộ ai đã đăng ký. Bảo người dùng xem thư, rồi
-  đăng nhập. (`POST /api/v1/auth/register`, từng trả `409 auth.email_taken`, đã deprecated và sẽ bị bỏ ngày
-  2027-05-21.)
+  đăng nhập.
 
 ## 5. Sửa bản ghi mà không ghi đè người khác (ETag)
 

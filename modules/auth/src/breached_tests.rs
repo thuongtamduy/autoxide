@@ -43,12 +43,13 @@ async fn tu_dang_ky_chan_mat_khau_da_lo() {
     TestDatabase::run(async |test| {
         let (app, _) = app_with(test, true).await;
         let body = json!({"email": "bob@example.com", "name": "Bob", "password": BREACHED});
-        let (status, _, problem) = call(&app, "POST", "/register", None, Some(body)).await;
+        let (status, _, problem) = call(&app, "POST", "/registrations", None, Some(body)).await;
         assert_refused(status, &problem, "password");
 
         let body = json!({"email": "bob@example.com", "name": "Bob", "password": GOOD});
-        let (status, _, created) = call(&app, "POST", "/register", None, Some(body)).await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let (status, _, accepted) = call(&app, "POST", "/registrations", None, Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
+        bearer(&app, "bob@example.com", GOOD).await;
     })
     .await
     .unwrap();

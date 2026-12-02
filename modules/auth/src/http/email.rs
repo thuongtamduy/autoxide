@@ -273,9 +273,11 @@ mod tests {
         TestDatabase::run(async |test| {
             let (app, services) = app_with(test, true).await;
             let body = json!({"email": "bob@example.com", "name": "Bob", "password": PASSWORD});
-            let (status, _, created) = call(&app, "POST", "/register", None, Some(body)).await;
-            assert_eq!(status, StatusCode::CREATED, "{created}");
-            assert!(created["data"]["email_verified_at"].is_null());
+            let (status, _, accepted) =
+                call(&app, "POST", "/registrations", None, Some(body)).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
+            let bob = services.users.find_by_email(&services.tenant, "bob@example.com").await;
+            assert!(bob.unwrap().unwrap().email_verified_at.is_none());
 
             let body = json!({"token": token(&services)});
             let (status, _, verified) =

@@ -56,8 +56,16 @@ async fn register(
 ) -> (StatusCode, Value) {
     let body = json!({"email": email, "name": "Bob", "password": PASSWORD});
     let headers = [("autoxide-tenant", tenant)];
-    let (status, _, body) = call_with(app, "POST", "/register", &headers, Some(body)).await;
+    let (status, _, body) = call_with(app, "POST", "/registrations", &headers, Some(body)).await;
     (status, body)
+}
+
+/// Bob đăng nhập được ở khách `tenant`: `/registrations` trả 202 như nhau, nên kiểm tài khoản đã tạo thật.
+async fn signs_in(app: &autoxide_testkit::TestApp, tenant: &str) {
+    let body = json!({"email": "bob@example.com", "password": PASSWORD});
+    let headers = [("autoxide-tenant", tenant)];
+    let (status, _, answer) = call_with(app, "POST", "/login", &headers, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
 }
 
 /// Máy chủ tắt tự đăng ký: khách `a` tự mở thì người lạ tạo được tài khoản ở `a`, khách `b` (chưa đặt) vẫn đóng.
@@ -72,7 +80,8 @@ async fn khach_tu_mo_dang_ky_khong_mo_khach_khac() {
         .await;
         orgs.set(app.tenant("a").await.unwrap().id(), "auth.staff_registration", json!(true));
         let (status, body) = register(&app, "a", "bob@example.com").await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        signs_in(&app, "a").await;
         let (status, body) = register(&app, "b", "bob@example.com").await;
         assert_eq!(
             (status, body["code"].as_str()),
@@ -97,7 +106,8 @@ async fn khach_tu_dong_dang_ky_khi_may_chu_mo() {
         let (status, body) = register(&app, "a", "bob@example.com").await;
         assert_eq!(body["code"], "auth.registration_disabled", "{status}");
         let (status, body) = register(&app, "b", "bob@example.com").await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        signs_in(&app, "b").await;
     })
     .await
     .unwrap();

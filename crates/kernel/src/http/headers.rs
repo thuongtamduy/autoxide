@@ -68,7 +68,7 @@ impl Headers {
     }
 
     // Ngược lại của `from_map` (chỉ trong kernel): cầu nối cho bên gọi còn phải đi qua hàm cũ nhận header map
-    // (`verify_payment_webhook`). Giá trị không đọc được vẫn giữ chỗ bằng một byte không
+    // (`verify_identity_callback`). Giá trị không đọc được vẫn giữ chỗ bằng một byte không
     // phải ASCII, để `HeaderMap::get` thấy đúng header đầu tiên như trước; tên không hợp lệ bị bỏ (không đến từ request).
     pub(crate) fn to_map(&self) -> axum::http::HeaderMap {
         use axum::http::{HeaderName, HeaderValue};
