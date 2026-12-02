@@ -32,7 +32,6 @@ mod steps;
 mod store;
 
 use crate::time::Timestamp;
-use sea_orm::DatabaseTransaction;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -376,9 +375,7 @@ impl Relocation {
 /// copied), [`clean_from`](Self::clean_from) in a transaction at the source and deletes only rows that already
 /// exist at the target. Read the source with [`RelocationContext::source_snapshot`].
 ///
-/// Implement `plan`, `copy_into` and `clean_from`. `copy` and `clean` are the old path (they take the database
-/// library's transaction): an implementation that still has them keeps working, because the default `copy_into`
-/// / `clean_from` call them (D-20261129-relocate-table-handles).
+/// Implement `plan`, `copy_into` and `clean_from`.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -391,11 +388,7 @@ pub trait RelocateTable: Send + Sync {
         &self,
         context: &RelocationContext,
         target: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error> {
-        // Cầu sang hàm cũ cho bảng viết ngoài repo chưa chuyển (D-20261129-relocate-table-handles).
-        #[allow(deprecated)]
-        self.copy(context, &target.transaction).await
-    }
+    ) -> Result<u64, Error>;
 
     /// Deletes at the source, through `source` (a transaction at the source database across every tenant), the
     /// part that has moved; returns the number of rows deleted.
@@ -403,34 +396,7 @@ pub trait RelocateTable: Send + Sync {
         &self,
         context: &RelocationContext,
         source: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error> {
-        #[allow(deprecated)]
-        self.clean(context, &source.transaction).await
-    }
-
-    /// Old path: implement [`copy_into`](Self::copy_into). Not called when `copy_into` is implemented.
-    #[deprecated(
-        note = "use `copy_into` (a `db::AllTenantsTx`) instead; see D-20261129-relocate-table-handles"
-    )]
-    async fn copy(
-        &self,
-        _context: &RelocationContext,
-        _target: &DatabaseTransaction,
-    ) -> Result<u64, Error> {
-        Err(Error::internal("a relocation handler implements neither `copy_into` nor `copy`"))
-    }
-
-    /// Old path: implement [`clean_from`](Self::clean_from). Not called when `clean_from` is implemented.
-    #[deprecated(
-        note = "use `clean_from` (a `db::AllTenantsTx`) instead; see D-20261129-relocate-table-handles"
-    )]
-    async fn clean(
-        &self,
-        _context: &RelocationContext,
-        _source: &DatabaseTransaction,
-    ) -> Result<u64, Error> {
-        Err(Error::internal("a relocation handler implements neither `clean_from` nor `clean`"))
-    }
+    ) -> Result<u64, Error>;
 }
 
 /// Plan of one `Custom` table.

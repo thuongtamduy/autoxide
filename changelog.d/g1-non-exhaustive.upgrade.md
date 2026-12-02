@@ -14,6 +14,5 @@
   - add a wildcard arm `_ => …` to a `match` over a `#[non_exhaustive]` enum (`Part`, `StorageLocation`,
     `EInvoiceFormat`, `MetricValue`, `Recipient`, `SearchOp`, …) and choose the safe default for a variant added
     later (skip with a `warn` log, hand over to a person, refuse).
-- `RelocateTable::copy` and `clean` are deprecated with a note that names `copy_into` / `clean_from`.
 - `StepUp::window` is now the kernel's `time::Duration` (was `jiff::SignedDuration`), and `StepUp::new` takes
   `impl Into<Duration>`, so a `SignedDuration` still works as the argument; read the field with `Duration::as_secs`.
