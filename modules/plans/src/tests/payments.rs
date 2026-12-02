@@ -7,8 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::testing::{FakeLedger, FakeLedgerModule};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 

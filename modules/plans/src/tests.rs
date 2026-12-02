@@ -17,8 +17,8 @@ use std::sync::Arc;
 use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit, Period};
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 const ITEMS: Limit = Limit::count("demo.items", "Items kept.");
@@ -43,7 +43,7 @@ struct CountGate {
 
 struct RealCount(Arc<std::sync::atomic::AtomicI64>, Option<Arc<CountGate>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for RealCount {
     async fn count(
         &self,
@@ -116,14 +116,14 @@ async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/plans{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn expect(

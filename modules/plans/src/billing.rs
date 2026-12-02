@@ -13,6 +13,7 @@
 //! Giá của gói là số khách trả (đã gồm thuế). `plans` không tự đánh số, không tự tính thuế, không tự
 //! ghi sổ.
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -28,7 +29,6 @@ use autoxide_ledger::api::NewPayment;
 
 use crate::lifecycle::PeriodClaim;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{billing_period, plan};
@@ -48,7 +48,7 @@ impl Job for InvoicePeriod {
 }
 
 /// A payment started for a billing period.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PayResponse {
     pub period_id: Uuid,
     pub payment_id: Uuid,
@@ -459,7 +459,7 @@ impl PlansService {
 /// Job `plans.invoice_period`.
 pub(crate) struct InvoicePeriodJob(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for InvoicePeriodJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: InvoicePeriod =
@@ -471,7 +471,7 @@ impl JobHandler for InvoicePeriodJob {
 /// Nghe `ledger.payment_succeeded`: kỳ của `plans` đã được thu.
 pub(crate) struct PaymentListener(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for PaymentListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         // Kỳ thuê bao chỉ được thu ở khách vận hành (`operator`): event của khách khác — kể cả sandbox,

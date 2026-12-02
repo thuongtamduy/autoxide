@@ -102,7 +102,7 @@ impl StorePurchases for FakeStorePurchases {
 
     async fn notification(
         &self,
-        _headers: &axum::http::HeaderMap,
+        _headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<StoreNotification, Error> {
         let refused = autoxide_kernel::unstable::store::signature_invalid;

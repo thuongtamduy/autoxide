@@ -1,38 +1,31 @@
 //! REST của khách tự đăng ký: ba endpoint công khai cho người đăng ký, một danh sách cho nhân
 //! sự nền tảng. Handler chỉ lấy dữ liệu vào → gọi service (`signup.rs`) → trả envelope.
 
+use autoxide_kernel::http::{
+    ClientInfo, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::{ClientInfo, ValidJson};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::operator;
 use crate::permissions::SUBSCRIPTIONS_READ;
 use crate::service::PlansService;
 use crate::signup::{STATUSES, SignupRequest, StartedKyc, entity};
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<PlansService>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_signups, create_signup))
-        .routes(routes!(confirm_signup))
-        .routes(routes!(get_signup))
+pub(crate) fn routes() -> Routes<Arc<PlansService>> {
+    autoxide_kernel::routes![list_signups, create_signup, confirm_signup, get_signup,]
 }
 
 /// A tenant sign-up, as its applicant (with the token from the mail) or platform staff see it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SignupResponse {
     id: Uuid,
     /// `pending_email` (waiting for the link in the mail), `awaiting_kyc` (waiting for identity
@@ -70,7 +63,7 @@ pub(crate) struct SignupResponse {
 }
 
 /// Where the applicant goes for the identity checks.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SignupKyc {
     /// `redirect` (open `url`), `sdk` (start the provider's mobile SDK with `token`) or `pending`
     /// (nothing to do; the result comes later).
@@ -111,7 +104,7 @@ impl SignupResponse {
 }
 
 /// Sign up a new tenant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SignupBody {
     /// Email of the person signing up: they confirm it, then administer the new tenant.
@@ -148,21 +141,21 @@ pub(crate) struct SignupBody {
 }
 
 /// The answer to a sign-up: always the same.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SignupAccepted {
     /// Always `true`. Tell the person to open the link in the mail.
     accepted: bool,
 }
 
 /// The token from the confirmation mail.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SignupConfirmBody {
     token: String,
 }
 
 /// The token from the confirmation mail.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SignupTokenQuery {
     /// The token from the confirmation mail.
@@ -170,7 +163,7 @@ pub(crate) struct SignupTokenQuery {
 }
 
 /// Filters of the sign-up list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SignupsQuery {
     /// Only sign-ups in this state: `pending_email`, `awaiting_kyc`, `provisioning`, `completed`,
@@ -187,10 +180,10 @@ pub(crate) struct SignupsQuery {
 /// opens it and the page sends the token to `POST /signups/confirm`. Send `form_token` (and
 /// `challenge` when the server uses one). Two people waiting for the same `slug`: the first to get
 /// to the provisioning keeps it, the other is `rejected` (`tenant_slug_taken`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/signups",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "create_signup",
     request_body = SignupBody,
     responses(
@@ -206,7 +199,7 @@ async fn create_signup(
     tenant: TenantContext,
     client: ClientInfo,
     ValidJson(input): ValidJson<SignupBody>,
-) -> Result<(StatusCode, Data<SignupAccepted>), Error> {
+) -> Result<Accepted<SignupAccepted>, Error> {
     let request = SignupRequest {
         email: input.email,
         admin_name: input.admin_name,
@@ -222,7 +215,7 @@ async fn create_signup(
         challenge: input.challenge,
     };
     service.submit_signup(&tenant, &client, request).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: SignupAccepted { accepted: true } }))
+    Ok(Accepted(SignupAccepted { accepted: true }))
 }
 
 /// Confirm a tenant sign-up with the token from the mail (public).
@@ -233,10 +226,10 @@ async fn create_signup(
 /// background (`provisioning`, then `completed`, and the person gets an invitation to administer
 /// it). Calling again later answers the sign-up as it stands. Keep the token: it also reads the
 /// sign-up (`GET /signups/{id}?token=`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/signups/confirm",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "confirm_signup",
     request_body = SignupConfirmBody,
     responses(
@@ -259,10 +252,10 @@ async fn confirm_signup(
 ///
 /// No sign-in needed: the token from the confirmation mail is the key. Use it to follow a sign-up
 /// through the identity checks and the creation of the tenant.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/signups/{id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_signup",
     params(("id" = Uuid, Path, description = "Id of the sign-up."), SignupTokenQuery),
     responses(
@@ -284,10 +277,10 @@ async fn get_signup(
 ///
 /// Platform staff with `plans.subscriptions.read`. Newest first; rows that ended (`expired`,
 /// `rejected`) are deleted 30 days later.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/signups",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "list_signups",
     security(("bearer" = [])),
     params(SignupsQuery, PageQuery),
