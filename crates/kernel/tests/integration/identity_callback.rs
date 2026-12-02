@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::http::Headers;
-use autoxide_kernel::identity::{IdentityVerifier, OutcomeStatus};
+use autoxide_kernel::identity::{
+    IdentityVerifier, OutcomeStatus, PartyType, VerificationMethod, VerificationRequest,
+};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
@@ -65,6 +67,10 @@ async fn callback_kiem_chu_ky_o_moi_ben_cai() {
             .await
             .unwrap();
         let guarded = app.api::<dyn IdentityVerifier>().unwrap();
+        assert!(
+            !Arc::ptr_eq(&(fake.clone() as Arc<dyn IdentityVerifier>), &guarded),
+            "not wrapped"
+        );
         kiem_callback(guarded.as_ref()).await;
     })
     .await
@@ -117,12 +123,23 @@ async fn ma_sandbox_o_khach_that_khong_ra_verified_gia() {
         while worker.run_once().await.unwrap() > 0 {}
         let sandbox = app.registry().tenant(TenantId::from_uuid(id)).await.unwrap();
         assert!(sandbox.is_sandbox());
+        let asked = fake.fetched.lock().unwrap().len();
+        let request = VerificationRequest::new(
+            sandbox.id(),
+            uuid::Uuid::now_v7(),
+            PartyType::Individual,
+            VerificationMethod::Vneid,
+        );
+        let session = guarded.start(request).await.unwrap();
+        assert!(session.provider_reference().starts_with("sandbox:"));
+        assert!(fake.started.lock().unwrap().is_empty(), "sandbox started a real attempt");
         for reference in ["sandbox:attempt", "fake_kyc_real"] {
             let fake_outcome = guarded.fetch(sandbox.id(), reference).await.unwrap();
             assert_eq!(fake_outcome.status, OutcomeStatus::Verified, "{reference}");
             assert_eq!(fake_outcome.assurance.as_deref(), Some("sandbox"), "{reference}");
             assert_eq!(fake_outcome.provider_reference, reference);
         }
+        assert_eq!(fake.fetched.lock().unwrap().len(), asked, "sandbox asked the real provider");
     })
     .await
     .unwrap();

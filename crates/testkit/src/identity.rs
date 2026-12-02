@@ -27,6 +27,8 @@ const SIGNATURE: &str = "x-fake-signature";
 pub struct FakeIdentityVerifier {
     /// Attempts started, keyed by the provider-side reference.
     pub started: Mutex<Vec<VerificationRequest>>,
+    /// References asked through `fetch`, in order.
+    pub fetched: Mutex<Vec<String>>,
     outcomes: Mutex<HashMap<String, VerificationOutcome>>,
 }
 
@@ -126,6 +128,9 @@ impl IdentityVerifier for FakeIdentityVerifier {
         _tenant: TenantId,
         provider_reference: &str,
     ) -> Result<VerificationOutcome, Error> {
+        if let Ok(mut fetched) = self.fetched.lock() {
+            fetched.push(provider_reference.to_owned());
+        }
         Ok(self.outcome(provider_reference))
     }
 
