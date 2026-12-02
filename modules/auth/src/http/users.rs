@@ -32,7 +32,6 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
         get_user,
         update_user,
         delete_user,
-        register,
         request_registration,
         set_user_password
     ]
@@ -404,51 +403,13 @@ async fn delete_user(
     Ok(NoContent)
 }
 
-/// Create your own account (deprecated: use `POST /api/v1/auth/registrations`).
-///
-/// Open only when the server enables self-registration; otherwise answers 403. The
-/// new account has no role. A mail asking to confirm the address goes to the email,
-/// in the language of `Accept-Language`. Then sign in with `POST /api/v1/auth/login`.
-#[endpoint(
-    post,
-    path = "/register",
-    public,
-    operation_id = "register",
-    request_body = RegisterRequest,
-    responses(
-        (status = 201, description = "The account was created.", body = Data<UserResponse>),
-        (status = 403, description = "Self-registration of staff is turned off for this tenant (setting `auth.staff_registration`, otherwise the server's AUTOXIDE_AUTH_SELF_REGISTRATION; code `auth.registration_disabled`), or the shop does not let customers create accounts (code `auth.customer_registration_closed`).", body = Problem),
-        (status = 409, description = "An account has this email; code `auth.email_taken`.", body = Problem),
-        (status = 422, description = "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
-    )
-)]
-async fn register(
-    State(state): State<Arc<HttpState>>,
-    tenant: TenantContext,
-    language: Language,
-    ValidJson(input): ValidJson<RegisterRequest>,
-) -> Result<Created<UserResponse>, Error> {
-    let customer = registration_open(&state, &tenant, input.realm).await?;
-    let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
-    // Chưa đăng nhập, chưa có tài khoản: "hệ thống" tạo thay người đăng ký.
-    let user = if customer {
-        state.users.create_customer(&tenant, Actor::system(), input).await?
-    } else {
-        state.users.create(&tenant, Actor::system(), input).await?
-    };
-    state.verifications.after_signup(&tenant, Actor::system(), &user, language).await;
-    let path = format!("/auth/users/{}", user.id);
-    Ok(Created::new(path, describe(&state.users, &tenant, user).await?))
-}
-
 /// Create your own account, without telling whether the email already has one.
 ///
 /// Open only when the server enables self-registration (or, for `customer`, when the tenant
 /// lets customers create accounts); otherwise answers 403. Always answers 202 with the same
 /// body for a valid request: a new account (without any role) gets a mail to confirm the
 /// address; an email that already has an account gets a notice instead, and nothing changes.
-/// Then sign in with `POST /api/v1/auth/login`. Replaces `POST /api/v1/auth/register`, which
-/// tells with 409 that an email is taken.
+/// Then sign in with `POST /api/v1/auth/login`.
 #[endpoint(
     post,
     path = "/registrations",
@@ -884,7 +845,7 @@ mod tests {
             let (app, _) = app(test).await;
             let body = json!({"email": "eve@example.com", "name": "Eve", "password": PASSWORD});
 
-            let (status, _, problem) = call(&app, "POST", "/register", None, Some(body)).await;
+            let (status, _, problem) = call(&app, "POST", "/registrations", None, Some(body)).await;
 
             assert_eq!(status, StatusCode::FORBIDDEN);
             assert_eq!(problem["code"], "auth.registration_disabled");
@@ -899,21 +860,21 @@ mod tests {
             let (app, _) = app_with(test, true).await;
             let body = json!({"email": "Eve@Example.com", "name": "Eve", "password": PASSWORD});
 
-            let (status, _, created) =
-                call(&app, "POST", "/register", None, Some(body.clone())).await;
-            assert_eq!(status, StatusCode::CREATED, "{created}");
-            assert_eq!(created["data"]["email"], "eve@example.com");
+            let (status, _, accepted) =
+                call(&app, "POST", "/registrations", None, Some(body.clone())).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
+            assert_eq!(accepted["data"]["email"], "eve@example.com");
 
             let eve = bearer(&app, "eve@example.com", PASSWORD).await;
             let (_, _, me) = call(&app, "GET", "/me", Some(&eve), None).await;
             assert_eq!(me["data"]["permissions"], json!([]));
             assert_eq!(me["data"]["all_permissions"], false);
 
-            let (status, _, taken) = call(&app, "POST", "/register", None, Some(body)).await;
-            assert_eq!(status, StatusCode::CONFLICT);
-            assert_eq!(taken["code"], "auth.email_taken");
+            // Đăng ký lại cùng email: trả lời y hệt lần đầu, không lộ email đã có tài khoản.
+            let (status, _, again) = call(&app, "POST", "/registrations", None, Some(body)).await;
+            assert_eq!((status, &again), (StatusCode::ACCEPTED, &accepted));
             let short = json!({"email": "x@example.com", "name": "X", "password": "short"});
-            let (status, _, _) = call(&app, "POST", "/register", None, Some(short)).await;
+            let (status, _, _) = call(&app, "POST", "/registrations", None, Some(short)).await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         })
         .await

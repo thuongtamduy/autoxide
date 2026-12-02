@@ -813,7 +813,7 @@ limits:
 
 | Setting | Effect |
 | ------- | ------ |
-| `auth.staff_registration` | `true` / `false`: anyone may create their own staff account (`POST /api/v1/auth/register`, or a first sign-in with a provider that allows sign-up). Unset: `AUTOXIDE_AUTH_SELF_REGISTRATION` |
+| `auth.staff_registration` | `true` / `false`: anyone may create their own staff account (`POST /api/v1/auth/registrations`, or a first sign-in with a provider that allows sign-up). Unset: `AUTOXIDE_AUTH_SELF_REGISTRATION` |
 | `auth.password_min_length` | 15 to 128: shortest new password. Only raises the server's minimum of 15 |
 | `auth.session_days` | 1 to 365: lifetime of each refresh token. Only shortens `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`; a longer value is ignored |
 | `auth.totp_issuer` | Name shown in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
