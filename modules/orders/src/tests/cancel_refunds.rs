@@ -223,3 +223,39 @@ async fn luot_hoan_dang_duoc_gui_thi_goi_lai_khong_gui_chen() {
     .await
     .unwrap();
 }
+
+/// `ledger` đã hoàn xong mà `orders` lỡ event `ledger.payment_refunded` (event tới trước khi mã của `ledger` kịp ghi):
+/// job đọc lại kết quả ở `ledger` và ghi xong, không gửi lại.
+#[tokio::test]
+async fn lo_event_ledger_thi_job_doc_lai_ket_qua() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        shop.ledger.conflict_next_refunds(1);
+        let _ = transition(&shop, id, "cancelled", Some("*")).await;
+        let _ = transition(&shop, id, "cancelled", Some("*")).await;
+        left_to_ledger(&shop, id).await;
+        // Lịch của `ledger` gửi lại được (như `ledger.retry_refunds`), event bị lỡ.
+        let row = refunds_of(&shop, id).await.remove(0);
+        let resend = autoxide_ledger::api::NewRefund::new(
+            shop.ledger.refunds()[0].payment_id,
+            super::money(row.amount_minor),
+            row.reason.clone(),
+            format!("orders:refund:{}", row.id),
+        );
+        autoxide_ledger::api::Ledger::refund(
+            &*shop.ledger,
+            &shop.default_tenant(),
+            autoxide_kernel::event::Actor::system(),
+            resend,
+        )
+        .await
+        .unwrap();
+        assert_eq!(shop.ledger.refunds()[0].status, "succeeded");
+        age_refunds(&shop, id).await;
+        run_job(&shop, crate::jobs::RESEND_REFUNDS).await;
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}

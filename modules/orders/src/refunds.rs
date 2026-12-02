@@ -194,7 +194,13 @@ impl OrdersService {
         };
         let (id, lease) = (row.id, row.send_lease_until);
         match self.send(tenant, row).await {
-            Ok(sent) => Ok(sent),
+            Ok(sent) => {
+                // Lần gửi đã xong (dù lượt hoàn còn chờ `ledger`): trả việc, job đọc lại kết quả được ngay khi tới hạn.
+                if let Err(released) = release(tenant, id, lease).await {
+                    tracing::warn!(refund_id = %id, code = released.code(), "refund claim not released; it expires by itself");
+                }
+                Ok(sent)
+            }
             Err(error) => {
                 // Bị từ chối hẳn: `send` đã ghi `failed` và đếm riêng.
                 if !autoxide_ledger::api::refund_refused(&error) {
@@ -210,8 +216,10 @@ impl OrdersService {
 
     /// Gửi lượt hoàn `pending` chưa gửi: qua cổng nếu khoản thu qua cổng, không thì `manual`. Gửi
     /// lại (lệnh cùng `reference` sau lỗi mạng) gọi lại cổng với cùng mã — cổng không hoàn hai lần.
+    /// Lượt đã có mã của `ledger` (đang chờ event `ledger.payment_refunded`): chỉ đọc lại kết quả ở `ledger` (job:
+    /// event tới trước khi mã kịp ghi, hay `ledger` kết thúc `failed` — không có event).
     async fn send(&self, tenant: &TenantContext, row: Refund) -> Result<Refund, Error> {
-        if row.status != PENDING || row.ledger_refund_id.is_some() {
+        if row.status != PENDING {
             return Ok(row);
         }
         let db = tenant.db();
@@ -441,11 +449,11 @@ impl OrdersService {
         let now = crate::service::now();
         let stale = now - STALE_AFTER;
         // tenant-scope: job gửi lại lượt hoàn treo của mọi khách; mỗi lượt xử lý qua khách của nó.
+        // Cả lượt đã có mã của `ledger`: chỉ đọc lại kết quả ở đó (xem `send`).
         let due: Vec<(TenantKey, Uuid)> = database
             .read()
             .find::<Refund>()
             .filter(Refund::STATUS.eq(PENDING.to_owned()))
-            .filter(Refund::LEDGER_REFUND_ID.is_null())
             .filter(Refund::UPDATED_AT.lt(stale))
             .select((Refund::TENANT_ID, Refund::ID))
             .order_asc(Refund::UPDATED_AT)
@@ -475,17 +483,18 @@ impl OrdersService {
             sent += 1;
             if row.created_at < now - OVERDUE_AFTER {
                 metrics::counter!("orders_refunds_overdue_total").increment(1);
-                tracing::error!(order_id = %row.order_id, refund_id = %id, "refund still not taken by the ledger after an hour; check the payment at the ledger");
+                tracing::error!(order_id = %row.order_id, refund_id = %id, ledger_refund_id = ?row.ledger_refund_id, "refund still not done after an hour; check it at the ledger");
             }
             let lease = row.send_lease_until;
-            if let Err(error) = self.send(&tenant, row).await
-                && !autoxide_ledger::api::refund_refused(&error)
+            let outcome = self.send(&tenant, row).await;
+            if let Err(error) = &outcome
+                && !autoxide_ledger::api::refund_refused(error)
             {
                 metrics::counter!("orders_refund_send_failures_total").increment(1);
-                if let Err(released) = release(&tenant, id, lease).await {
-                    tracing::warn!(refund_id = %id, code = released.code(), "refund claim not released; it expires by itself");
-                }
                 tracing::warn!(refund_id = %id, code = error.code(), "refund still not taken by the ledger; resent later");
+            }
+            if let Err(released) = release(&tenant, id, lease).await {
+                tracing::warn!(refund_id = %id, code = released.code(), "refund claim not released; it expires by itself");
             }
         }
         Ok(sent)
@@ -497,11 +506,11 @@ impl OrdersService {
 /// còn đang chờ đối tác.
 pub(crate) const STALE_AFTER: Duration = Duration::from_mins(5);
 
-/// Lượt hoàn chờ lâu hơn ngần này mà vẫn chưa tới được `ledger`: báo lỗi cho người vận hành.
+/// Lượt hoàn chờ lâu hơn ngần này mà vẫn chưa xong: báo lỗi cho người vận hành.
 const OVERDUE_AFTER: Duration = Duration::from_hours(1);
 
-/// Nhận việc gửi lượt hoàn `id` (còn `pending`, chưa có mã của `ledger`, không ai đang gửi — `send_lease_until` trống
-/// hay đã qua; `stale`: thêm điều kiện không đổi gì từ trước mốc đó, cho job): đặt hạn nhận việc bằng một câu cập
+/// Nhận việc gửi lượt hoàn `id` (còn `pending`, không ai đang gửi — `send_lease_until` trống hay đã qua; lời gọi: chưa
+/// có mã của `ledger`; job (`stale`): không đổi gì từ trước mốc đó): đặt hạn nhận việc bằng một câu cập
 /// nhật có điều kiện — mỗi lượt chỉ một bên nhận được, kể cả lời gọi lại và job cùng lúc, trên cả hai database. Trả
 /// lượt hoàn khi nhận được.
 async fn claim(
@@ -517,15 +526,17 @@ async fn claim(
         .set(Refund::SEND_LEASE_UNTIL, Some(now + STALE_AFTER))
         .filter(Refund::ID.eq(id))
         .filter(Refund::STATUS.eq(PENDING.to_owned()))
-        .filter(Refund::LEDGER_REFUND_ID.is_null())
         .filter(
             autoxide_kernel::db::Cond::any()
                 .with(Refund::SEND_LEASE_UNTIL.is_null())
                 .with(Refund::SEND_LEASE_UNTIL.lt(Some(now))),
         );
-    if let Some(stale) = stale {
-        update = update.filter(Refund::UPDATED_AT.lt(stale));
-    }
+    // Job: cả lượt đã có mã của `ledger` (chỉ đọc lại kết quả), không đổi gì từ trước `stale`. Lời gọi: chỉ lượt chưa
+    // tới `ledger`.
+    update = match stale {
+        Some(stale) => update.filter(Refund::UPDATED_AT.lt(stale)),
+        None => update.filter(Refund::LEDGER_REFUND_ID.is_null()),
+    };
     let claimed = update.exec().await?;
     let row = transaction.find::<Refund>().filter(Refund::ID.eq(id)).one().await?;
     transaction.commit().await?;
