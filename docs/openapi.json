@@ -210112,7 +210112,7 @@
     },
     "/api/v1/kernel/tenants/{id}/exports/{export_id}/cancel": {
       "post": {
-        "description": "Same permissions as `POST /tenants/{id}/exports`. Only a `pending` or `running` export: a queued one\nnever starts, a running one stops within a few seconds and its partial file is deleted. Recorded in\nthe tenant's audit events (`kernel.tenant_export_cancelled`). Cancelling again returns the cancelled\nexport.",
+        "description": "Same permissions as `POST /tenants/{id}/exports`, and only the person who asked for the export or\nplatform staff (`kernel.tenants.operate`). Only a `pending` or `running` export: a queued one\nnever starts, a running one stops within a few seconds and its partial file is deleted. Recorded in\nthe tenant's audit events (`kernel.tenant_export_cancelled`). Cancelling again returns the cancelled\nexport.",
         "operationId": "kernel_cancel_tenant_export",
         "parameters": [
           {
@@ -210189,7 +210189,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`)."
           },
           "404": {
             "content": {

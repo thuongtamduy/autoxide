@@ -7,3 +7,5 @@
   `POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel` and the MCP tool
   `kernel.cancel_tenant_export` (event `kernel.tenant_export_cancelled`); the export status gains
   `cancelled`.
+- Only the person who asked for a tenant data export, or platform staff, can cancel it
+  (`kernel.export_not_yours` otherwise).

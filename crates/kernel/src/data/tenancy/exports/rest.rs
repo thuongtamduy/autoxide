@@ -155,7 +155,8 @@ async fn get_export(
 
 /// Cancel a data export of a tenant.
 ///
-/// Same permissions as `POST /tenants/{id}/exports`. Only a `pending` or `running` export: a queued one
+/// Same permissions as `POST /tenants/{id}/exports`, and only the person who asked for the export or
+/// platform staff (`kernel.tenants.operate`). Only a `pending` or `running` export: a queued one
 /// never starts, a running one stops within a few seconds and its partial file is deleted. Recorded in
 /// the tenant's audit events (`kernel.tenant_export_cancelled`). Cancelling again returns the cancelled
 /// export.
@@ -169,7 +170,7 @@ async fn get_export(
     responses(
         (status = 200, description = "The export, `cancelled`.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`).", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export already ended (`ready`, `failed`, `expired`); code `kernel.export_not_cancellable`.", body = Problem),
     )
@@ -180,7 +181,8 @@ async fn cancel_export(
     Path((id, export_id)): Path<(String, Uuid)>,
 ) -> Result<Data<TenantExport>, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
-    Ok(Data { data: exports.cancel(Actor::from(&principal), tenant, export_id).await? })
+    let operator = principal.has(&crate::builtin::TENANTS_OPERATE);
+    Ok(Data { data: exports.cancel(Actor::from(&principal), operator, tenant, export_id).await? })
 }
 
 /// Download a data export of a tenant.
@@ -326,6 +328,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             .working(&["pending", "running"])
             .completed(&["ready"])
             .cancelled(&["cancelled"])
+            .expired(&["expired"])
             .cancel_with("cancel_tenant_export"),
         ),
         Tool::new(
@@ -346,13 +349,15 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
         Tool::new(
             "cancel_tenant_export",
             "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a \
-             few seconds and its partial file is deleted. Cancelling again returns it unchanged.",
+             few seconds and its partial file is deleted. Only the person who asked for it, or platform \
+             staff. Cancelling again returns it unchanged.",
             move |_tenant: TenantContext, principal: Principal, input: ExportRef| {
                 let exports = cancel.clone();
                 async move {
                     let id = own(&principal, input.tenant);
                     let tenant = allowed(&exports, &principal, &id).await?;
-                    exports.cancel(Actor::from(&principal), tenant, input.export_id).await
+                    let operator = principal.has(&crate::builtin::TENANTS_OPERATE);
+                    exports.cancel(Actor::from(&principal), operator, tenant, input.export_id).await
                 }
             },
         )

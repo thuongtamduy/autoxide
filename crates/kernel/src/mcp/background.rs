@@ -19,29 +19,24 @@ pub struct Background {
     working: &'static [&'static str],
     completed: &'static [&'static str],
     cancelled: &'static [&'static str],
+    expired: &'static [&'static str],
+    error_field: Option<&'static str>,
     cancel_tool: Option<&'static str>,
 }
 
-/// Where a background work is, as an MCP task status.
+/// Where a background work is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TaskStatus {
+    /// Still going on.
     Working,
+    /// Done; its result is ready.
     Completed,
+    /// Ended without its result (failed, aborted, stopped with an error): the task completes with an error
+    /// result, as a failed tool call would (`isError`).
     Failed,
+    /// Someone cancelled it.
     Cancelled,
-}
-
-impl TaskStatus {
-    /// The status as the MCP task protocol writes it.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TaskStatus::Working => "working",
-            TaskStatus::Completed => "completed",
-            TaskStatus::Failed => "failed",
-            TaskStatus::Cancelled => "cancelled",
-        }
-    }
 }
 
 impl Background {
@@ -61,8 +56,26 @@ impl Background {
             working: &[],
             completed: &[],
             cancelled: &[],
+            expired: &[],
+            error_field: None,
             cancel_tool: None,
         }
+    }
+
+    /// States meaning the work's result is gone (e.g. an export file deleted after its retention): the task
+    /// no longer exists.
+    #[must_use]
+    pub const fn expired(mut self, states: &'static [&'static str]) -> Self {
+        self.expired = states;
+        self
+    }
+
+    /// A field that, when set (not `null`) while the work is in a working state, means it stopped with that
+    /// error (e.g. a move waiting to be resumed): the task ends as failed instead of working forever.
+    #[must_use]
+    pub const fn stops_with_error(mut self, field: &'static str) -> Self {
+        self.error_field = Some(field);
+        self
     }
 
     /// States meaning the work goes on (e.g. `pending`, `running`).
@@ -114,7 +127,10 @@ impl Background {
     /// is missing.
     pub fn status(&self, data: &Value) -> Option<TaskStatus> {
         let state = data.get(self.field)?.as_str()?;
-        Some(if self.working.contains(&state) {
+        let stopped = self
+            .error_field
+            .is_some_and(|field| data.get(field).is_some_and(|error| !error.is_null()));
+        Some(if self.working.contains(&state) && !stopped {
             TaskStatus::Working
         } else if self.completed.contains(&state) {
             TaskStatus::Completed
@@ -123,6 +139,18 @@ impl Background {
         } else {
             TaskStatus::Failed
         })
+    }
+
+    /// Whether the result `data` says the work's result is gone.
+    pub fn is_expired(&self, data: &Value) -> bool {
+        data.get(self.field)
+            .and_then(Value::as_str)
+            .is_some_and(|state| self.expired.contains(&state))
+    }
+
+    /// The state name in `data` (`unknown` when missing).
+    pub fn state<'a>(&self, data: &'a Value) -> &'a str {
+        data.get(self.field).and_then(Value::as_str).unwrap_or("unknown")
     }
 
     /// A sentence for the client: the state, and `progress.done` / `progress.total` when the result has them.
@@ -147,6 +175,7 @@ mod tests {
             .working(&["pending", "running"])
             .completed(&["ready"])
             .cancelled(&["cancelled"])
+            .expired(&["expired"])
             .cancel_with("cancel_export")
     }
 
@@ -160,6 +189,23 @@ mod tests {
         assert_eq!(background.status(&json!({"plan": []})), None);
         assert_eq!(background.arguments(&json!({"id": 7})), Some(json!({"id": 7})));
         assert_eq!(background.arguments(&json!({})), None);
+        assert!(background.is_expired(&json!({"status": "expired"})));
+    }
+
+    #[test]
+    fn dung_vi_loi_khi_con_trang_thai_dang_chay() {
+        let moving = Background::new("get", "state", |_| None)
+            .working(&["copying"])
+            .completed(&["done"])
+            .stops_with_error("error");
+        assert_eq!(
+            moving.status(&json!({"state": "copying", "error": null})),
+            Some(TaskStatus::Working)
+        );
+        assert_eq!(
+            moving.status(&json!({"state": "copying", "error": "x"})),
+            Some(TaskStatus::Failed)
+        );
     }
 
     #[test]

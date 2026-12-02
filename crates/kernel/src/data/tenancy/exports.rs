@@ -369,21 +369,30 @@ impl TenantExports {
     }
 
     /// Cancels export `id` of tenant `tenant` while it is `pending` or `running`: a queued export never
-    /// starts, a running one stops within a few seconds and its partial file is deleted. An export already
+    /// starts, a running one stops within a few seconds and its partial file is deleted. Only the person
+    /// who asked for it can, or platform staff (`operator`): a tenant administrator cannot stop an export
+    /// platform staff or the system asked for (a legal request, a canceled subscription). An export already
     /// cancelled is returned as it is; a finished one gives 409 `kernel.export_not_cancellable`.
     pub async fn cancel(
         &self,
         actor: Actor,
+        operator: bool,
         tenant: TenantId,
         id: Uuid,
     ) -> Result<TenantExport, Error> {
-        let row = self.find(tenant, id).await?;
+        // Đọc ở kết nối ghi: ngay sau khi xin xuất, bản sao chỉ đọc có thể chưa thấy lượt này.
+        let row = self.find_on(tenant, id, true).await?;
+        if !operator && (actor.user_id.is_none() || row.requested_by != actor.user_id) {
+            return Err(export_not_yours());
+        }
         if row.status == "cancelled" {
             return Ok(row.into());
         }
         // Đổi trạng thái có điều kiện: job vừa xong (`ready`) giữa lúc đọc và lúc ghi thì không đè lên.
+        // `expires_at`: sau một giờ (đủ để lượt đang chạy thấy bị huỷ và dừng), bước dọn xoá file còn sót.
         let changed = Entity::update_many()
             .col_expr(Column::Status, Expr::value("cancelled"))
+            .col_expr(Column::ExpiresAt, Expr::value(Some(now() + SignedDuration::from_hours(1))))
             .col_expr(Column::UpdatedAt, Expr::value(now()))
             .filter(Column::Id.eq(id))
             .filter(Column::TenantId.eq(tenant.as_uuid()))
@@ -391,7 +400,7 @@ impl TenantExports {
             .exec(self.control().write())
             .await?;
         if changed.rows_affected == 0 {
-            let row = self.find(tenant, id).await?;
+            let row = self.find_on(tenant, id, true).await?;
             if row.status == "cancelled" {
                 return Ok(row.into());
             }
@@ -399,7 +408,7 @@ impl TenantExports {
         }
         tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export cancelled");
         self.record(tenant, actor, id, &ExportCancelled { export_id: id }).await?;
-        self.get(tenant, id).await
+        Ok(self.find_on(tenant, id, true).await?.into())
     }
 
     /// Whether export `id` was cancelled (read errors count as "not cancelled": the next check retries).
@@ -445,11 +454,18 @@ impl TenantExports {
     }
 
     async fn find(&self, tenant: TenantId, id: Uuid) -> Result<Model, Error> {
-        Entity::find_by_id(id)
-            .filter(Column::TenantId.eq(tenant.as_uuid()))
-            .one(self.control().read())
-            .await?
-            .ok_or_else(|| export_not_found(id))
+        self.find_on(tenant, id, false).await
+    }
+
+    /// Like [`find`](Self::find), on the write connection when `fresh` (to read what was just written).
+    async fn find_on(&self, tenant: TenantId, id: Uuid, fresh: bool) -> Result<Model, Error> {
+        let select = Entity::find_by_id(id).filter(Column::TenantId.eq(tenant.as_uuid()));
+        let row = if fresh {
+            select.one(self.control().write()).await?
+        } else {
+            select.one(self.control().read()).await?
+        };
+        row.ok_or_else(|| export_not_found(id))
     }
 
     /// The exports of tenant `tenant`, newest first (at most 50).
@@ -487,10 +503,15 @@ impl TenantExports {
         let Some(row) = Entity::find_by_id(id).one(self.control().write()).await? else {
             return Ok(());
         };
+        let tenant = TenantId::from_uuid(row.tenant_id);
+        if row.status == "cancelled" {
+            // Lần chạy trước có thể đã ghi xong file rồi worker dừng: xoá lại (xoá thứ không có cũng không sao).
+            self.discard_file(tenant, id).await;
+            return Ok(());
+        }
         if !["pending", "running"].contains(&row.status.as_str()) {
             return Ok(());
         }
-        let tenant = TenantId::from_uuid(row.tenant_id);
         let started = Entity::update_many()
             .col_expr(Column::Status, Expr::value("running"))
             .col_expr(Column::UpdatedAt, Expr::value(now()))
@@ -535,7 +556,11 @@ impl TenantExports {
                     })
                     .await?;
                 if !ready {
-                    self.discard_file(tenant, id).await;
+                    // Không còn `running`: bị huỷ thì xoá file; còn lại là một lần chạy khác của cùng job đã
+                    // kết thúc lượt này (file của nó là file thật, không được xoá).
+                    if self.was_cancelled(id).await {
+                        self.discard_file(tenant, id).await;
+                    }
                     return Ok(());
                 }
                 tracing::info!(tenant_id = %tenant, export_id = %id, size, "tenant export ready");
@@ -722,6 +747,22 @@ impl TenantExports {
 
     /// Deletes the files of exports past their retention; returns the number of exports cleaned.
     pub(crate) async fn clean(&self, at: Timestamp) -> Result<usize, Error> {
+        // Lượt đã huỷ: xoá file có thể còn sót (worker dừng giữa chừng, xoá lỗi), một lần.
+        let cancelled = Entity::find()
+            .filter(Column::Status.eq("cancelled"))
+            .filter(Column::ExpiresAt.lte(at))
+            .limit(200)
+            .all(self.control().read())
+            .await?;
+        for row in &cancelled {
+            if let Ok(tenant) = self.registry.tenant(TenantId::from_uuid(row.tenant_id)).await
+                && let Err(error) = self.store(&tenant)?.delete(&key(row.id)).await
+            {
+                tracing::warn!(export_id = %row.id, error = %error, "cannot delete a cancelled export");
+                continue;
+            }
+            self.set(row.id, |active| active.expires_at = Set(None)).await?;
+        }
         let due = Entity::find()
             .filter(Column::Status.eq("ready"))
             .filter(Column::ExpiresAt.lte(at))
@@ -752,6 +793,13 @@ fn key(id: Uuid) -> String {
 pub(crate) fn export_not_found(id: Uuid) -> Error {
     Error::not_found("kernel.export_not_found", "There is no data export `{id}` of this tenant.")
         .with_param("id", id)
+}
+
+fn export_not_yours() -> Error {
+    Error::forbidden(
+        "kernel.export_not_yours",
+        "Only the person who asked for this data export, or platform staff, can cancel it.",
+    )
 }
 
 fn export_not_cancellable(status: &str) -> Error {

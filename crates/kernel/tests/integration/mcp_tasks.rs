@@ -202,13 +202,17 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(cancelled, json!({}));
         assert_eq!(get(&runner, &second).await.unwrap()["status"], "cancelled");
 
-        // Việc hỏng: `failed` với lỗi JSON-RPC.
+        // Việc hỏng: task `completed` với kết quả lỗi (như một lời gọi tool lỗi), không phải `failed`.
         for status in board.lock().unwrap().values_mut() {
             *status = "broken".to_owned();
         }
         let failed = get(&runner, &id).await.unwrap();
-        assert_eq!(failed["status"], "failed");
-        assert_eq!(failed["error"]["code"], -32603);
+        assert_eq!(failed["status"], "completed", "{failed}");
+        assert_eq!(failed["result"]["isError"], true);
+        let body: Value =
+            serde_json::from_str(failed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["code"], "background_failed");
+        assert_eq!(body["state"]["data"]["status"], "broken");
 
         // Người không có permission, hay id giả: như task không tồn tại.
         let other = with_tasks(McpClient::new(router.clone(), "/mcp", Some("other")));
@@ -218,6 +222,11 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(forged.error.unwrap()["code"], -32602);
         let update = runner.request("tasks/update", json!({"taskId": id})).await.unwrap_err();
         assert_eq!(update.error.unwrap()["code"], -32602);
+        // Client không khai extension: -32021.
+        let undeclared = get(&plain, &id).await.unwrap_err();
+        assert_eq!(undeclared.error.unwrap()["code"], -32021);
+        // Huỷ việc đã xong: vẫn ack (huỷ là "hợp tác").
+        assert_eq!(runner.request("tasks/cancel", json!({"taskId": id})).await.unwrap(), json!({}));
 
         // Bản cũ không có extension này.
         let legacy = McpClient::legacy(router, "/mcp", Some("runner"), "2025-11-25").await.unwrap();

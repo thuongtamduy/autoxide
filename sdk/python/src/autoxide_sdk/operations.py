@@ -13658,7 +13658,8 @@ class Operations:
     ) -> TenantExport:
         """`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel`: Cancel a data export of a tenant.
 
-        Same permissions as `POST /tenants/{id}/exports`. Only a `pending` or `running` export: a queued one
+        Same permissions as `POST /tenants/{id}/exports`, and only the person who asked for the export or
+        platform staff (`kernel.tenants.operate`). Only a `pending` or `running` export: a queued one
         never starts, a running one stops within a few seconds and its partial file is deleted. Recorded in
         the tenant's audit events (`kernel.tenant_export_cancelled`). Cancelling again returns the cancelled
         export.

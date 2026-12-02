@@ -379,11 +379,9 @@ impl McpServer {
             "prompts/list" => listed("prompts", "name", self.list_prompts(caller).await, &params),
             "prompts/get" => self.get_prompt(&params, caller).await,
             // Extension tasks chỉ có ở bản mới (bản 2025-11-25 có tasks riêng, hình dạng khác).
-            "tasks/get" if caller.modern => self.get_task(&params, caller).await,
-            "tasks/cancel" if caller.modern => self.cancel_task(&params, caller).await,
-            "tasks/update" if caller.modern => Err(RpcError::invalid_params(
-                "This server's tasks never ask for input: there is nothing to update.",
-            )),
+            "tasks/get" | "tasks/cancel" | "tasks/update" if caller.modern => {
+                self.task_method(method, &params, caller).await
+            }
             other => Err(RpcError::method_not_found(other)),
         }
     }
@@ -429,9 +427,6 @@ impl McpServer {
                     "Unknown tool `{name}`. Call `tools/list` for the tools you may use."
                 ))
             })?;
-        if tool.is_secret() {
-            caller.secret.store(true, Ordering::Relaxed);
-        }
         let mut arguments = match params.get("arguments") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::Object(arguments)) => Value::Object(arguments.clone()),
@@ -468,6 +463,9 @@ impl McpServer {
     /// Runs a tool the caller may use, as `tools/call` does: the tenant's rate limit, the plan and quota checks
     /// of [`call_tool`], the request log. `tasks/get` and `tasks/cancel` go through here too.
     async fn invoke(&self, tool: &Tool, arguments: Value, caller: &Caller) -> Result<Value, Error> {
+        if tool.is_secret() {
+            caller.secret.store(true, Ordering::Relaxed);
+        }
         metrics::counter!("mcp_tool_calls_total").increment(1);
         // Đếm cho hạn mức `kernel.api_requests` và giới hạn theo khách, như lớp REST: người gọi đã xác thực,
         // không tính nhân sự nền tảng hay quyền hỗ trợ.

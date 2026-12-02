@@ -37112,7 +37112,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a few seconds and its partial file is deleted. Cancelling again returns it unchanged.",
+      "description": "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
