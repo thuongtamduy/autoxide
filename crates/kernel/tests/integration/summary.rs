@@ -98,7 +98,7 @@ async fn so_lieu_tom_tat_kem_dinh_nghia() {
             .await
             .unwrap();
         let all = app.get("/api/v1/kernel/summary").token("clerk").send().await.unwrap();
-        assert_eq!(all.status(), StatusCode::OK, "{}", all.json());
+        assert_eq!(all.status_code(), StatusCode::OK, "{}", all.json());
         let body = all.json();
         let metric = &body["data"]["metrics"][0];
         assert_eq!(metric["id"], "shop.revenue_today");

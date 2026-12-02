@@ -8,7 +8,7 @@ async fn greets_the_caller() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let response = app.get("/api/v1/hello").send().await.unwrap();
-        assert_eq!(response.status(), 200);
+        assert_eq!(response.status_code(), 200);
         assert_eq!(response.json()["data"]["message"], "Welcome to Autoxide!");
     })
     .await

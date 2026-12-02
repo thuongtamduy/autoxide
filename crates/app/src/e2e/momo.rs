@@ -10,8 +10,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::provider::{hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_ledger::api::{AccountKey, Counterparty, Ledger, NewPayment, NewRefund, Payment};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -65,7 +65,7 @@ async fn setup(test: &TestDatabase) -> Setup {
 async fn set(app: &TestApp, token: &str, field: &str, value: &str) -> (StatusCode, Value) {
     let path = format!("/api/v1/kernel/settings/momo.connection.account.{field}");
     let answer = app.put(&path).token(token).json(json!({"value": value})).send().await.unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 /// Khách có token `token` nhập tài khoản MoMo của mình qua API cấu hình.
@@ -89,7 +89,7 @@ async fn allow_return(app: &TestApp, token: &str) {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
 }
 
 fn ledger(app: &TestApp) -> Arc<dyn Ledger> {
@@ -182,7 +182,7 @@ async fn push(app: &TestApp, path: &str, body: &Value) -> (StatusCode, Value) {
         .await
         .unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Chạy hết job đang chờ (xử lý thông báo).
@@ -397,7 +397,7 @@ async fn trang_quay_ve_phai_thuoc_cua_hang() {
         // Khách hai không khai origin nào: tên miền đã xác minh của mình (https) vẫn được nhận.
         let path = "/api/v1/kernel/settings/ledger.payments.return_origins";
         let cleared = app.delete(path).token("two").send().await.unwrap();
-        assert!(cleared.status().is_success(), "{}", cleared.json());
+        assert!(cleared.status_code().is_success(), "{}", cleared.json());
         attempt("two", "https://two.example/thanks", "P-3").await.unwrap();
         let refused = attempt("two", "http://two.example/thanks", "P-4").await.unwrap_err();
         assert_eq!(refused.fields()[0].code, "ledger.return_url_not_allowed");
@@ -520,7 +520,7 @@ async fn ipn_bao_so_tien_khac_thi_cho_nguoi_doi_soat() {
             .send()
             .await
             .unwrap();
-        assert_eq!(resolved.status(), StatusCode::OK, "{}", resolved.json());
+        assert_eq!(resolved.status_code(), StatusCode::OK, "{}", resolved.json());
         assert_eq!(resolved.json()["data"]["status"], "resolved");
         drain(app).await;
         assert_eq!(status_of(app, &payment).await, "succeeded");

@@ -5,6 +5,7 @@ Tiếng Anh: [`errors.md`](errors.md). Ví dụ dùng `curl` với biến `API` 
 Mọi lỗi theo RFC 9457 Problem Details (`application/problem+json`):
 
 - `code` — ổn định, cho chương trình: **rẽ nhánh theo nó**, không theo câu chữ. Mã của module bắt đầu bằng tên module (`content.not_found`).
+- `type` — URI cố định sinh từ `code`: dòng của mã trong [danh mục lỗi](../error-codes.md) (`…/docs/error-codes.md#content.not_found`), có trạng thái HTTP, câu báo và việc nên làm. Cùng mã thì cùng `type` trên mọi máy chủ; mã của module ngoài repo này không có dòng trong danh mục.
 - `detail` — câu cho người đọc, theo ngôn ngữ của `Accept-Language` (mặc định `en`, hoặc `vi`).
 - `errors` — với `422`, mỗi trường sai một mục: `field` (vd `items[0].url`), `code`, `detail`. Mọi lỗi của request được báo một lần.
 - header `X-Request-Id` — ghi kèm khi báo lỗi.
@@ -30,7 +31,7 @@ curl -sS "$API/api/v1/content/entries"
 
 <!-- example: invalid-input -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H 'Accept-Language: vi' \
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
   --json '{"kind":"essay","title":"x"}'
 # expect: 422
 ```
@@ -60,7 +61,7 @@ Câu trả lời đã nén là một biểu diễn khác, nên `ETag` của nó 
 
 <!-- example: create-entry -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"kind":"post","title":"First title"}'
 # expect: 201
 # save: ENTRY=.data.id
@@ -114,6 +115,7 @@ người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đ�
 | 409 | `<module>.…_taken`, `conflict` | Giá trị duy nhất đã có người dùng, hoặc trạng thái không cho phép | Hiện `detail` cạnh trường |
 | 412 | `precondition_failed` | Có người đã sửa bản ghi sau khi bạn đọc | Đọc lại, hiện bản mới, áp lại thay đổi |
 | 413 | `payload_too_large` | Thân request hay file lớn hơn máy chủ nhận | Báo giới hạn; file lớn thì [tải thẳng lên nơi lưu](direct-uploads.vi.md) |
+| 416 | `range_not_satisfiable`, `<module>.range_not_satisfiable` | Đoạn `Range` xin đọc nằm ngoài file; `Content-Range: bytes */<size>` cho biết cỡ file | Xin lại đoạn nằm trong cỡ file, hay bỏ `Range` |
 | 422 | `validation_failed` | Đầu vào sai; **mọi** trường sai nằm trong `errors[]` | Hiện từng `errors[].detail` cạnh `errors[].field` của nó |
 | 422 | `invalid_body` | Trường lạ hay viết sai, sai kiểu JSON | Lỗi của ứng dụng: sửa request |
 | 422 | `idempotency_key_reused` | Cùng key gửi với một request khác | Lỗi của ứng dụng: mỗi thao tác một key mới |

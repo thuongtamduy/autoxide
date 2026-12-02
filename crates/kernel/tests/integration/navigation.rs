@@ -11,8 +11,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::Value;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
@@ -170,7 +170,7 @@ async fn so_dieu_huong_loc_theo_goi_quyen_va_khong_gian() {
         };
 
         let clerk = get("clerk", "acme", &[]).await;
-        assert_eq!(clerk.status(), StatusCode::OK, "{}", clerk.json());
+        assert_eq!(clerk.status_code(), StatusCode::OK, "{}", clerk.json());
         let view = clerk.json();
         let items = ids(&view);
         assert!(items.contains(&"sales.orders".to_owned()), "{items:?}");
@@ -213,7 +213,7 @@ async fn so_dieu_huong_loc_theo_goi_quyen_va_khong_gian() {
         );
         let etag = clerk.header("etag").to_owned();
         let again = get("clerk", "acme", &[("if-none-match", etag.as_str())]).await;
-        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(again.status_code(), StatusCode::NOT_MODIFIED);
     })
     .await
     .unwrap();
@@ -249,7 +249,7 @@ async fn dieu_huong_mobile_toi_da_5_muc_primary() {
             app.get(&path).token("clerk").header("autoxide-tenant", "acme").send().await.unwrap()
         };
         let mobile = get("mobile").await;
-        assert_eq!(mobile.status(), StatusCode::OK, "{}", mobile.json());
+        assert_eq!(mobile.status_code(), StatusCode::OK, "{}", mobile.json());
         let items = items_of(&mobile.json());
         let primary: Vec<&str> = items
             .iter()
@@ -284,7 +284,7 @@ async fn dieu_huong_mobile_toi_da_5_muc_primary() {
 
         let wrong = get("watch").await;
         assert_eq!(
-            (wrong.status(), wrong.json()["errors"][0]["field"].as_str()),
+            (wrong.status_code(), wrong.json()["errors"][0]["field"].as_str()),
             (StatusCode::UNPROCESSABLE_ENTITY, Some("device"))
         );
     })

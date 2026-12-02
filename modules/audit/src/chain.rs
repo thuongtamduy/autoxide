@@ -18,8 +18,20 @@
 //! không băm dữ liệu). Lúc kiểm, dòng đã bỏ dữ liệu chỉ được chấp nhận khi chuỗi có event xoá tài
 //! khoản cùng `subject` — bỏ dữ liệu của dòng khác vẫn bị báo.
 //!
+//! **Chuỗi có khoá `audit-v2`** (bước 71 G16): `v1` không có khoá, nên ai ghi được database thì tính lại được cả
+//! chuỗi. Từ `v2`, mỗi dòng mới là HMAC-SHA256 dưới khoá chuỗi của khách (`kernel_data_keys`, loại `chain`, purpose
+//! [`KEY_PURPOSE`], bọc bằng khoá của bản cài — không bằng khoá của khách, nên xoá khách vẫn kiểm được phần audit
+//! luật buộc giữ). Dòng ghi id khoá đã ký; xoay khoá thì khoá cũ giữ lại để kiểm. Đầu chuỗi cũng được ký (khách, số
+//! thứ tự, mã băm, điểm chuyển `v2_from`) và **mọi** đầu chuỗi đều phải có chữ ký (data upgrade
+//! `u0001_sign_chain_heads` ký đầu chuỗi có sẵn; bộ ghi, tách / gộp và lần chạy lại của data upgrade không bao giờ ký
+//! lại đầu chuỗi chưa ký hay ký sai), nên kẻ chỉ có quyền ghi database không sửa, không chèn, không hạ chuỗi về `v1`
+//! mà không bị báo — trừ khi xoá luôn các dòng khoá chuỗi trong `kernel_data_keys` rồi chờ data upgrade chạy lại
+//! (cùng nhóm "dựng lại cả chuỗi", việc của neo ra ngoài). Dòng `v1` (trước `v2_from`) giữ nguyên cách băm cũ. Còn hở (việc của neo ra ngoài —
+//! checkpoint): đặt lại một đầu chuỗi đã ký **cũ** (lấy từ một bản backup) rồi xoá các dòng sau nó, hay khôi phục cả
+//! database về một bản cũ nhất quán — chữ ký không gắn với thứ gì tăng dần nằm ngoài database.
+//!
 //! Cách băm dưới đây là định dạng lưu trữ: đổi nó làm mọi chuỗi đã ghi thành "bị sửa". Cần đổi
-//! thì thêm phiên bản mới (tiền tố `audit-v2`), không sửa bản `v1`.
+//! thì thêm phiên bản mới, không sửa bản `v1` / `v2`.
 
 use autoxide_kernel::db::{
     AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
@@ -27,14 +39,34 @@ use autoxide_kernel::db::{
 use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
+use autoxide_kernel::provider::{constant_time_eq, hex, hmac_sha256};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Precision, Timestamp};
-use std::collections::HashSet;
+use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::entity::{AuditEntry, ChainHead};
 
 /// Khoá chính của dòng duy nhất trong `audit_chain`.
 pub(crate) const HEAD: &str = "entries";
+
+/// Purpose của khoá chuỗi trong `kernel_data_keys` (loại `chain`).
+pub(crate) const KEY_PURPOSE: &str = "kernel.audit_chain";
+
+/// Mọi khoá chuỗi của một khách (kể cả khoá đã nghỉ), theo id.
+pub(crate) type ChainKeys = HashMap<Uuid, DataKey>;
+
+/// Khoá chuỗi đang ký của khách `tenant` (tạo nếu chưa có), trên database `keys` trỏ tới. Gọi trước transaction ghi.
+pub(crate) async fn active_key(keys: &DataKeysOn, tenant: TenantKey) -> Result<DataKey, Error> {
+    keys.active(TenantId::from_uuid(tenant.as_uuid()), KEY_PURPOSE, KeyKind::Chain).await
+}
+
+/// Mọi khoá chuỗi của khách `tenant`, để kiểm.
+pub(crate) async fn keys_of(keys: &DataKeysOn, tenant: TenantKey) -> Result<ChainKeys, Error> {
+    let all = keys.all(TenantId::from_uuid(tenant.as_uuid()), KEY_PURPOSE, KeyKind::Chain).await?;
+    Ok(all.into_iter().map(|key| (key.id(), key)).collect())
+}
 
 /// Các cột của một dòng mà chuỗi băm bảo vệ.
 pub(crate) struct Link<'a> {
@@ -82,9 +114,42 @@ pub(crate) fn payload_hash(
     autoxide_kernel::secret::sha256(&text)
 }
 
-/// Mã băm của `link` nối sau dòng có mã băm `previous` (`""` cho dòng đầu tiên).
+/// Mã băm `v1` của `link` nối sau dòng có mã băm `previous` (`""` cho dòng đầu tiên).
 pub(crate) fn chain_hash(previous: &str, link: &Link<'_>) -> String {
-    let mut text = String::from("audit-v1");
+    autoxide_kernel::secret::sha256(&link_text(String::from("audit-v1"), previous, link))
+}
+
+/// Mã `v2` của `link` (khách `tenant`) nối sau `previous`: HMAC-SHA256 dưới khoá chuỗi `key`, dạng hex. Khách và id
+/// khoá nằm trong phần được ký: dòng chép sang khách khác hay đổi id khoá đều không khớp.
+pub(crate) fn chain_hash_v2(
+    key: &DataKey,
+    tenant: TenantKey,
+    previous: &str,
+    link: &Link<'_>,
+) -> String {
+    let mut text = String::from("audit-v2");
+    push(&mut text, Some(&tenant.as_uuid().to_string()));
+    push(&mut text, Some(&key.id().to_string()));
+    hex(&hmac_sha256(key.bytes(), link_text(text, previous, link).as_bytes()))
+}
+
+/// Chữ ký của đầu chuỗi: khách, số thứ tự, mã băm của dòng cuối, điểm chuyển.
+fn head_mac(key: &DataKey, tenant: TenantKey, sequence: i64, hash: &str, v2_from: i64) -> String {
+    let mut text = String::from("audit-v2-head");
+    for part in [
+        tenant.as_uuid().to_string(),
+        key.id().to_string(),
+        sequence.to_string(),
+        hash.to_owned(),
+        v2_from.to_string(),
+    ] {
+        push(&mut text, Some(&part));
+    }
+    hex(&hmac_sha256(key.bytes(), text.as_bytes()))
+}
+
+/// Chuỗi đem băm của `link` sau `previous`, nối vào `text` (đã có tiền tố phiên bản).
+fn link_text(mut text: String, previous: &str, link: &Link<'_>) -> String {
     let sequence = link.sequence.to_string();
     let (id, user, key) = (
         link.id.to_string(),
@@ -111,7 +176,25 @@ pub(crate) fn chain_hash(previous: &str, link: &Link<'_>) -> String {
     ] {
         push(&mut text, part);
     }
-    autoxide_kernel::secret::sha256(&text)
+    text
+}
+
+/// Dòng `row` nối vào chuỗi sau `head`, ký bằng `key`: trả dòng đã điền vị trí, mã và id khoá.
+pub(crate) fn link(
+    key: &DataKey,
+    tenant: TenantKey,
+    head: &ChainHead,
+    row: &AuditEntry,
+) -> AuditEntry {
+    let sequence = head.sequence + 1;
+    let payload = row.payload_hash.as_deref().unwrap_or_default();
+    let hash = chain_hash_v2(key, tenant, &head.hash, &Link::of(row, sequence, payload));
+    AuditEntry {
+        sequence: Some(sequence),
+        chain_hash: Some(hash),
+        chain_key_id: Some(key.id()),
+        ..row.clone()
+    }
 }
 
 /// Nối một phần vào chuỗi đem băm: `|<độ dài>:<giá trị>` hoặc `|-` khi không có. Ghi độ dài nên
@@ -151,16 +234,24 @@ where
         .ok_or_else(|| Error::internal("audit_chain has no head row; run `autoxide migrate up`"))
 }
 
-/// Gieo đầu chuỗi trống (số thứ tự 0) cho khách `tenant`. Chạy lại vô hại: đã có thì giữ nguyên.
+/// Gieo đầu chuỗi trống (số thứ tự 0, đã ký bằng `key`) cho khách `tenant`. Chạy lại vô hại: đã có thì giữ nguyên.
 pub(crate) async fn seed_head<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,
+    key: &DataKey,
 ) -> Result<(), Error>
 where
     Tenant: AcceptedBy<A>,
 {
-    let row =
-        ChainHead { tenant_id: tenant, name: HEAD.to_owned(), sequence: 0, hash: String::new() };
+    let row = ChainHead {
+        tenant_id: tenant,
+        name: HEAD.to_owned(),
+        sequence: 0,
+        hash: String::new(),
+        v2_from: Some(1),
+        key_id: Some(key.id()),
+        mac: Some(head_mac(key, tenant, 0, "", 1)),
+    };
     transaction
         .insert(row)
         .on_conflict_do_nothing([ChainHead::TENANT_ID.key(), ChainHead::NAME.key()])
@@ -169,20 +260,132 @@ where
     Ok(())
 }
 
-/// Dời đầu chuỗi của khách `tenant` tới dòng vừa thêm.
+/// Trạng thái chữ ký của đầu chuỗi `head` của khách `tenant`, với mọi khoá chuỗi `keys` của khách.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeadState {
+    /// Ký đúng; điểm chuyển `v2_from`.
+    Signed(i64),
+    /// Đã lùi về `v1` bằng data upgrade (dấu "đã lùi" ký đúng): chỉ lần ký lại của data upgrade nhận.
+    Downgraded,
+    /// Chưa từng ký (cột chữ ký trống: ngay sau migration `m0008`, trước data upgrade).
+    Unsigned,
+    /// Ký bằng khoá không có trong `keys`.
+    UnknownKey,
+    /// Chữ ký không khớp, hay thiếu một phần.
+    Forged,
+}
+
+/// Kiểm chữ ký của đầu chuỗi.
+pub(crate) fn head_state(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HeadState {
+    let (Some(key_id), Some(mac)) = (head.key_id, head.mac.as_deref()) else {
+        return if head.v2_from.is_none() && head.key_id.is_none() && head.mac.is_none() {
+            HeadState::Unsigned
+        } else {
+            HeadState::Forged
+        };
+    };
+    let Some(key) = keys.get(&key_id) else { return HeadState::UnknownKey };
+    let matches = |wanted: String| constant_time_eq(wanted.as_bytes(), mac.as_bytes());
+    match head.v2_from {
+        Some(from)
+            if (1..=head.sequence + 1).contains(&from)
+                && matches(head_mac(key, tenant, head.sequence, &head.hash, from)) =>
+        {
+            HeadState::Signed(from)
+        }
+        None if matches(downgrade_mac(key, tenant, head.sequence, &head.hash)) => {
+            HeadState::Downgraded
+        }
+        _ => HeadState::Forged,
+    }
+}
+
+/// Dấu "đã lùi về `v1`" của đầu chuỗi: data upgrade lùi ký nó, để chạy lại lượt lùi (hay lượt ký lại) phân biệt được
+/// với đầu chuỗi bị xoá chữ ký.
+fn downgrade_mac(key: &DataKey, tenant: TenantKey, sequence: i64, hash: &str) -> String {
+    let mut text = String::from("audit-v1-downgraded");
+    for part in
+        [tenant.as_uuid().to_string(), key.id().to_string(), sequence.to_string(), hash.to_owned()]
+    {
+        push(&mut text, Some(&part));
+    }
+    hex(&hmac_sha256(key.bytes(), text.as_bytes()))
+}
+
+/// Lỗi khi đầu chuỗi không ký đúng: không nối thêm, không ký lại — ký lại sẽ "rửa" chuỗi đã bị sửa.
+pub(crate) fn head_refused(state: HeadState) -> Error {
+    Error::internal(format!(
+        "the audit chain head is not validly signed ({state:?}): the audit log was tampered with, or a \
+         rollback was left half done (then run the rollback again, then `autoxide migrate up`); nothing \
+         is appended — run `autoxide doctor`"
+    ))
+}
+
+/// Dời đầu chuỗi của khách `tenant` (đang là `head`, đã khoá, ĐÃ KÝ ĐÚNG — kiểm bằng [`head_state`] với `keys`) tới
+/// dòng (`sequence`, `hash`) và ký lại bằng `key`. Đầu chuỗi chưa ký hay ký sai thì từ chối.
 pub(crate) async fn advance<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,
+    key: &DataKey,
+    keys: &ChainKeys,
+    head: &ChainHead,
     sequence: i64,
     hash: &str,
 ) -> Result<(), Error>
 where
     Tenant: AcceptedBy<A>,
 {
+    let HeadState::Signed(v2_from) = head_state(head, tenant, keys) else {
+        return Err(head_refused(head_state(head, tenant, keys)));
+    };
+    write_head(transaction, tenant, key, sequence, hash, Some(v2_from)).await
+}
+
+/// Ký đầu chuỗi lần đầu (data upgrade `u0001`): chỉ khi `head` chưa từng ký hay mang dấu "đã lùi" hợp lệ. Điểm chuyển
+/// là dòng kế tiếp.
+pub(crate) async fn sign_head<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+    key: &DataKey,
+    keys: &ChainKeys,
+    head: &ChainHead,
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    match head_state(head, tenant, keys) {
+        HeadState::Unsigned | HeadState::Downgraded => {
+            write_head(transaction, tenant, key, head.sequence, &head.hash, Some(head.sequence + 1))
+                .await
+        }
+        HeadState::Signed(_) => Ok(()),
+        state => Err(head_refused(state)),
+    }
+}
+
+/// Ghi đầu chuỗi (`v2_from` có: ký `v2`; không: dấu "đã lùi").
+pub(crate) async fn write_head<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+    key: &DataKey,
+    sequence: i64,
+    hash: &str,
+    v2_from: Option<i64>,
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    let mac = match v2_from {
+        Some(from) => head_mac(key, tenant, sequence, hash, from),
+        None => downgrade_mac(key, tenant, sequence, hash),
+    };
     let updated = transaction
         .update::<ChainHead>()
         .set(ChainHead::SEQUENCE, sequence)
         .set(ChainHead::HASH, hash.to_owned())
+        .set(ChainHead::V2_FROM, v2_from)
+        .set(ChainHead::KEY_ID, Some(key.id()))
+        .set(ChainHead::MAC, Some(mac))
         .filter(ChainHead::TENANT_ID.eq(tenant))
         .filter(ChainHead::NAME.eq(HEAD.to_owned()))
         .exec()
@@ -210,12 +413,26 @@ pub(crate) enum Verdict {
     Broken { sequence: i64, id: Option<Uuid>, reason: &'static str },
 }
 
-/// Kiểm cả chuỗi của khách `tenant` từ dòng đầu tới đầu chuỗi, dừng ở dòng hỏng đầu tiên. `handle` thường là một
-/// snapshot (mọi lần đọc thấy cùng một trạng thái).
-pub(crate) async fn verify<H: Handle>(handle: &H, tenant: TenantKey) -> Result<Verdict, Error>
+/// Kiểm cả chuỗi của khách `tenant` từ dòng đầu tới đầu chuỗi, dừng ở dòng hỏng đầu tiên, với mọi khoá chuỗi
+/// `keys` của khách. `handle` thường là một snapshot (mọi lần đọc thấy cùng một trạng thái); `keys` đọc SAU khi mở
+/// snapshot để có đủ khoá của mọi dòng snapshot thấy.
+pub(crate) async fn verify<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
+    keys: &ChainKeys,
+) -> Result<Verdict, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
+    let head = handle
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+        .one()
+        .await?
+        .ok_or_else(|| Error::internal("audit_chain has no head row"))?;
+    // Đầu chuỗi chưa ký thì coi mọi dòng là `v1` để còn chỉ ra dòng hỏng; đầu chuỗi vẫn bị báo ở cuối.
+    let v2_from = head.v2_from.unwrap_or(i64::MAX);
     // Subject đã có event xoá tài khoản: dòng về chúng được phép đã bỏ dữ liệu.
     let forgotten: HashSet<String> = handle
         .find::<AuditEntry>()
@@ -266,8 +483,18 @@ where
             } else if payload_hash(data.0, data.1, data.2) != stored_payload {
                 return Ok(broken("its data was changed"));
             }
-            let hash = chain_hash(&previous, &Link::of(row, sequence, stored_payload));
-            if hash != stored_chain {
+            let link = Link::of(row, sequence, stored_payload);
+            let hash = if sequence >= v2_from {
+                let Some(key) = row.chain_key_id.and_then(|id| keys.get(&id)) else {
+                    return Ok(broken("the entry is not signed with a known audit chain key"));
+                };
+                chain_hash_v2(key, tenant, &previous, &link)
+            } else if row.chain_key_id.is_some() {
+                return Ok(broken("the entry claims a key before the keyed part of the chain"));
+            } else {
+                chain_hash(&previous, &link)
+            };
+            if !constant_time_eq(hash.as_bytes(), stored_chain.as_bytes()) {
                 return Ok(broken("the entry or the one before it was changed"));
             }
             previous = hash;
@@ -291,19 +518,23 @@ where
             reason: "the entry was inserted outside the chain",
         });
     }
-    let head = handle
-        .find::<ChainHead>()
-        .filter(ChainHead::TENANT_ID.eq(tenant))
-        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
-        .one()
-        .await?
-        .ok_or_else(|| Error::internal("audit_chain has no head row"))?;
     if head.sequence != expected - 1 || head.hash != previous {
         return Ok(Verdict::Broken {
             sequence: expected,
             id: None,
             reason: "entries at the end of the log are missing (deleted)",
         });
+    }
+    let head_broken = |reason| Verdict::Broken { sequence: expected, id: None, reason };
+    match head_state(&head, tenant, keys) {
+        HeadState::Signed(_) => {}
+        HeadState::Unsigned | HeadState::Downgraded => {
+            return Ok(head_broken("the head of the chain is not signed"));
+        }
+        HeadState::UnknownKey => {
+            return Ok(head_broken("the head of the chain is signed with an unknown key"));
+        }
+        HeadState::Forged => return Ok(head_broken("the head of the chain was changed")),
     }
     Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
 }
@@ -313,6 +544,8 @@ pub(crate) struct ChainProbe {
     pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
     /// Handle control-plane của `audit`: mở handle quét mọi khách trên từng database (đếm theo module).
     pub control: ControlPlane,
+    /// Khoá chuỗi của mọi khách.
+    pub keys: DataKeys,
 }
 
 impl ChainProbe {
@@ -332,7 +565,8 @@ impl ChainProbe {
             snapshot.find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
         let mut total = 0;
         for (tenant,) in tenants {
-            match verify(&snapshot, tenant).await? {
+            let keys = keys_of(&self.keys.on(database), tenant).await?;
+            match verify(&snapshot, tenant, &keys).await? {
                 Verdict::Intact(count) => total += count,
                 Verdict::Broken { sequence, id, reason } => {
                     let at = id.map_or_else(String::new, |id| format!(" (id {id})"));
@@ -374,6 +608,39 @@ impl Probe for ChainProbe {
                 Err(error) => {
                     return Finding::failed(format!(
                         "cannot verify the audit log on placement `{name}`: {error}"
+                    ));
+                }
+            }
+        }
+        // Xoá trọn đầu chuỗi cùng mọi dòng của một khách thì không còn chuỗi để kiểm: đối chiếu với sổ khách.
+        let tenants = match self.databases.all_tenants().await {
+            Ok(tenants) => tenants,
+            Err(error) => return Finding::failed(format!("cannot list the tenants: {error}")),
+        };
+        for tenant in tenants {
+            let head = tenant
+                .db()
+                .read()
+                .find::<ChainHead>()
+                .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+                .exists()
+                .await;
+            match head {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Finding::failed(format!(
+                        "The audit log of tenant `{}` has no chain head: its entries were removed.",
+                        tenant.slug()
+                    ))
+                    .with_hint(
+                        "Restore the audit_entry and audit_chain tables from a backup, and find out \
+                         who had write access to the database.",
+                    );
+                }
+                Err(error) => {
+                    return Finding::failed(format!(
+                        "cannot read the audit chain of tenant `{}`: {error}",
+                        tenant.slug()
                     ));
                 }
             }

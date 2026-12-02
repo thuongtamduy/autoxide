@@ -560,4 +560,147 @@ mod tests {
         );
         assert!(messages.iter().any(|message| message.contains("from 0 to 1000")), "{messages:?}");
     }
+
+    /// Gói tối thiểu hợp lệ (một vùng `XX`, một nhóm `a`), `edit` sửa trên JSON trước khi đọc. Trả các lỗi đọc được
+    /// (rỗng khi gói hợp lệ).
+    fn problems_of(edit: impl FnOnce(&mut serde_json::Value)) -> Vec<String> {
+        let mut pack = serde_json::json!({
+            "code": "x", "version": 1, "checked_on": "2026-01-01", "source_note": "",
+            "jurisdictions": [{"code": "XX", "name": "X", "default_currency": "VND"},
+                              {"code": "YY", "name": "Y", "default_currency": "VND"}],
+            "categories": [{"jurisdiction": "XX", "code": "a", "name_en": "a", "name_vi": "a", "tax_kind": "vat"},
+                           {"jurisdiction": "YY", "code": "a", "name_en": "a", "name_vi": "a", "tax_kind": "vat"}],
+            "rates": [{"jurisdiction": "XX", "category_code": "a", "tax_kind": "vat", "basis": "percent",
+                       "rate_percent": "10", "stage": 2, "effective_from": "2026-01-01", "effective_to": null,
+                       "legal_basis": ""}],
+            "withholding_rates": [{"jurisdiction": "XX", "payer_kind": "platform", "payee_regime": "household",
+                                   "business_line": "goods", "tax_kind": "vat", "rate_percent": "1",
+                                   "effective_from": "2026-01-01", "effective_to": null, "legal_basis": ""}],
+        });
+        edit(&mut pack);
+        match parse_pack(&pack.to_string()) {
+            Ok(_) => Vec::new(),
+            Err(error) => {
+                assert_eq!(error.code(), "validation_failed", "{error:?}");
+                error.fields().iter().map(|field| field.message.clone()).collect()
+            }
+        }
+    }
+
+    fn rate(from: &str, to: Option<&str>) -> serde_json::Value {
+        serde_json::json!({"jurisdiction": "XX", "category_code": "a", "tax_kind": "vat", "basis": "percent",
+                           "rate_percent": "10", "stage": 2, "effective_from": from, "effective_to": to,
+                           "legal_basis": ""})
+    }
+
+    fn has(problems: &[String], text: &str) -> bool {
+        problems.iter().any(|problem| problem.contains(text))
+    }
+
+    #[test]
+    fn goi_mau_hop_le() {
+        assert_eq!(problems_of(|_| {}), Vec::<String>::new());
+    }
+
+    /// Biên của `code` (1–32 ký tự) và `version` (≥ 1).
+    #[test]
+    fn goi_kiem_bien_code_va_version() {
+        let code = |value: &str| {
+            let value = value.to_owned();
+            problems_of(move |pack| pack["code"] = value.into())
+        };
+        assert!(has(&code(""), "`code` must be 1 to 32 characters"));
+        assert!(code(&"c".repeat(32)).is_empty());
+        assert!(has(&code(&"c".repeat(33)), "`code` must be 1 to 32 characters"));
+        let version = |value: i64| problems_of(move |pack| pack["version"] = value.into());
+        assert!(has(&version(0), "`version` must be at least 1"));
+        assert!(has(&version(-3), "`version` must be at least 1"));
+        assert!(version(1).is_empty());
+        assert!(version(2).is_empty());
+    }
+
+    /// Khoảng hiệu lực: ngày sai dạng (cả `effective_to`), `effective_to` không sau `effective_from`.
+    #[test]
+    fn goi_kiem_khoang_hieu_luc() {
+        let window = |from: &str, to: Option<&str>| {
+            let found = rate(from, to);
+            problems_of(move |pack| pack["rates"] = serde_json::json!([found]))
+        };
+        assert!(window("2026-01-01", Some("2026-01-02")).is_empty());
+        assert!(has(&window("2026-01-01", Some("2026-01-01")), "`effective_to` must be after"));
+        assert!(has(&window("2026-01-02", Some("2026-01-01")), "`effective_to` must be after"));
+        assert!(has(&window("2026-13-01", None), "dates must be `YYYY-MM-DD`"));
+        assert!(has(&window("2026-01-01", Some("2026-02-30")), "dates must be `YYYY-MM-DD`"));
+        // Khấu trừ thay và quy tắc dùng cùng phép kiểm.
+        let problems =
+            problems_of(|pack| pack["withholding_rates"][0]["effective_to"] = "2025-12-31".into());
+        assert!(has(&problems, "withholding rate 0: `effective_to` must be after"), "{problems:?}");
+    }
+
+    /// `basis` lạ; thuế theo đơn vị phải có `per_unit`, có thì hợp lệ.
+    #[test]
+    fn goi_kiem_cach_tinh() {
+        let problems = problems_of(|pack| pack["rates"][0]["basis"] = "nope".into());
+        assert!(has(&problems, "`basis` must be percent, per_unit or exempt"), "{problems:?}");
+        let problems = problems_of(|pack| pack["rates"][0]["basis"] = "per_unit".into());
+        assert!(has(&problems, "a per-unit rate needs `per_unit`"), "{problems:?}");
+        let problems = problems_of(|pack| {
+            pack["rates"][0]["basis"] = "per_unit".into();
+            pack["rates"][0]["rate_percent"] = "0".into();
+            pack["rates"][0]["per_unit"] = serde_json::json!({"amount": "2000", "currency": "VND"});
+        });
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(problems_of(|pack| pack["rates"][0]["basis"] = "exempt".into()).is_empty());
+    }
+
+    /// Hai thuế suất cùng vùng, cùng nhóm, cùng tầng không chồng ngày; nối tiếp (ngày hết = ngày bắt đầu sau) thì
+    /// được; khác vùng hay khác tầng thì không xét.
+    #[test]
+    fn goi_kiem_thue_suat_chong_ngay() {
+        let rates = |found: Vec<serde_json::Value>| {
+            problems_of(move |pack| pack["rates"] = serde_json::Value::Array(found))
+        };
+        let overlap = "rates of a (stage 2) overlap in time";
+        assert!(has(&rates(vec![rate("2026-01-01", None), rate("2026-06-01", None)]), overlap));
+        assert!(has(
+            &rates(vec![rate("2026-01-01", Some("2026-07-01")), rate("2026-06-01", None)]),
+            overlap
+        ));
+        assert!(has(
+            &rates(vec![rate("2026-06-01", None), rate("2026-01-01", Some("2026-07-01"))]),
+            overlap
+        ));
+        assert!(
+            rates(vec![rate("2026-01-01", Some("2026-06-01")), rate("2026-06-01", None)])
+                .is_empty()
+        );
+        assert!(
+            rates(vec![rate("2026-06-01", None), rate("2026-01-01", Some("2026-06-01"))])
+                .is_empty()
+        );
+        let mut other = rate("2026-01-01", None);
+        other["jurisdiction"] = "YY".into();
+        assert!(rates(vec![rate("2026-01-01", None), other]).is_empty());
+        let mut later = rate("2026-01-01", None);
+        later["stage"] = 3.into();
+        assert!(rates(vec![rate("2026-01-01", None), later]).is_empty());
+    }
+
+    /// Khấu trừ thay: 0–100%.
+    #[test]
+    fn goi_kiem_ty_le_khau_tru_thay() {
+        let withholding = |value: &str| {
+            let value = value.to_owned();
+            problems_of(move |pack| pack["withholding_rates"][0]["rate_percent"] = value.into())
+        };
+        let message = "`rate_percent` must be a decimal string from 0 to 100";
+        assert!(withholding("0").is_empty());
+        assert!(withholding("100").is_empty());
+        assert!(has(&withholding("100.01"), message));
+        assert!(has(&withholding("-1"), message));
+        assert!(has(&withholding("abc"), message));
+        let problems =
+            problems_of(|pack| pack["withholding_rates"][0]["jurisdiction"] = "ZZ".into());
+        assert!(has(&problems, "withholding rate 0: unknown jurisdiction"), "{problems:?}");
+    }
 }

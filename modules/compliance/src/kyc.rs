@@ -76,6 +76,9 @@ impl ReturnUrl {
     }
 }
 
+/// Thân của callback giả mà sandbox tự ghi sau `start` (không có nhà cung cấp thật nào gửi).
+const SANDBOX_CALLBACK: &str = r#"{"sandbox":true}"#;
+
 /// Job xử lý một callback đã lưu.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct ProcessCallback {
@@ -320,10 +323,36 @@ impl ComplianceService {
             .await?;
         transaction
             .update::<Profile>()
-            .set(Profile::PROVIDER_REFERENCE, Some(reference))
+            .set(Profile::PROVIDER_REFERENCE, Some(reference.clone()))
             .filter(Profile::ID.eq(profile.id))
             .exec()
             .await?;
+        // Sandbox: không nhà cung cấp thật nào gửi callback ký cho lượt giả, nên lượt đứng `pending` mãi. Ghi một
+        // callback giả rồi xếp đúng job xử lý callback: job hỏi `fetch` (lớp bọc sandbox của kernel trả kết quả
+        // giả, quyết theo khách) và áp như lượt thật. Khách thật không đi nhánh này.
+        if tenant.is_sandbox() && matches!(session, VerificationSession::Pending { .. }) {
+            let callback_id = Uuid::now_v7();
+            transaction
+                .insert(Callback {
+                    id: callback_id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    provider: provider.to_owned(),
+                    provider_reference: reference,
+                    body: SANDBOX_CALLBACK.to_owned(),
+                    received_at: now(),
+                    processed_at: None,
+                })
+                .exec()
+                .await?;
+            self.jobs
+                .enqueue(
+                    &transaction,
+                    tenant,
+                    &ProcessCallback { callback_id },
+                    EnqueueOptions::default(),
+                )
+                .await?;
+        }
         transaction.commit().await?;
         let (kind, url, token, expires_at) = match session {
             VerificationSession::Redirect { url, expires_at, .. } => {
@@ -356,9 +385,7 @@ impl ComplianceService {
         if verifier.provider() != provider {
             return Err(verification_disabled());
         }
-        let outcome =
-            autoxide_kernel::identity::verify_identity_callback(verifier.as_ref(), headers, body)
-                .await?;
+        let outcome = verifier.verify_signed_callback(headers, body).await?;
         let transaction = tenant.db().begin_write().await?;
         let id = Uuid::now_v7();
         transaction
@@ -404,7 +431,7 @@ impl ComplianceService {
             return Ok(());
         }
         let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;
-        let outcome = verifier.fetch(&callback.provider_reference).await?;
+        let outcome = verifier.fetch(tenant.id(), &callback.provider_reference).await?;
         self.apply_outcome(tenant, &callback.provider, outcome).await?;
         let transaction = db.begin_write().await?;
         transaction

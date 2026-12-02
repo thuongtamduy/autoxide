@@ -6,8 +6,8 @@
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
@@ -37,7 +37,7 @@ async fn call(
     token: &str,
     tenant: &str,
     body: Option<Value>,
-) -> (StatusCode, Value, axum::http::HeaderMap) {
+) -> (StatusCode, Value, std::collections::HashMap<String, String>) {
     let mut request =
         app.request(method, &format!("/api/v1{path}")).header("autoxide-tenant", tenant);
     if !token.is_empty() {
@@ -47,9 +47,14 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     let body = if response.body().is_empty() { Value::Null } else { response.json() };
-    (status, body, response.headers().clone())
+    let headers = response
+        .header_pairs()
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    (status, body, headers)
 }
 
 /// Chủ khách `slug` (role `admin`), đã đăng nhập; trả access token.
@@ -86,7 +91,7 @@ async fn create(app: &TestApp, token: &str, shop: &TenantContext) -> String {
     let (status, created, headers) =
         call(app, Method::POST, &path, token, "shop", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    assert!(headers.get("location").is_some());
+    assert!(headers.contains_key("location"));
     assert_eq!(created["data"]["status"], "provisioning");
     assert!(created["data"]["job_id"].is_string(), "{created}");
     let id = created["data"]["id"].as_str().unwrap().to_owned();
@@ -143,8 +148,8 @@ async fn lifecycle(dedicated: bool) {
         let (_, current, headers) =
             call(&app, Method::GET, "/kernel/tenant", &token, "shop", None).await;
         assert_eq!(current["data"]["kind"], "production");
-        assert!(headers.get("autoxide-sandbox").is_none());
-        assert!(headers.get("x-robots-tag").is_none());
+        assert!(!headers.contains_key("autoxide-sandbox"));
+        assert!(!headers.contains_key("x-robots-tag"));
 
         // tao_sandbox_tu_sandbox_bi_tu_choi.
         let path = format!("/kernel/tenants/{id}/sandboxes");

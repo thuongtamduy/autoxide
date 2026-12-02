@@ -14,7 +14,7 @@ pub(crate) const RETENTION_DAYS: Setting = Setting::new(
 )
 .with_default("0");
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug)]
 pub(crate) struct BookmarksConfig {
     /// 0: keep until deleted by hand.
     pub retention_days: u32,

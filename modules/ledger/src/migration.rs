@@ -4,6 +4,7 @@
 use autoxide_kernel::migration::prelude::*;
 
 mod m0014_refund_retry_index;
+mod m0015_exception_claims;
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -29,6 +30,17 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(AddSandboxFlag),
         // Quét lượt hoàn treo để gửi lại.
         Box::new(m0014_refund_retry_index::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "ledger",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
+        // Mục `resolving` nhớ thanh toán đang ghi thu; quét mục kẹt để hoàn tất.
+        Box::new(m0015_exception_claims::Migration),
     ]
 }
 

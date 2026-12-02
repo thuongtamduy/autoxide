@@ -13,8 +13,8 @@ use autoxide_kernel::tenancy::{
     DEFAULT_TENANT, OrgTree, TenantAdmin, TenantChanges, TenantContext, root_of,
 };
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use futures_util::TryStreamExt as _;
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
@@ -75,7 +75,7 @@ async fn app_with(test: &TestDatabase, settings: &[(&str, &str)]) -> TestApp {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
     app
 }
 
@@ -86,14 +86,14 @@ async fn call(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, uri).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn series(app: &TestApp, who: &str, kind: &str) {
@@ -251,7 +251,7 @@ async fn mau_in_html_pdf_va_mau_cua_khach() {
         let document = issued(&app, &tenant, sale(&tenant, Currency::VND, 1_000_000, buyer, "P-1")).await;
         let render = format!("/api/v1/invoices/documents/{}/render", document.id);
         let answer = app.get(&format!("{render}?locale=vi")).token("reader").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert!(answer.header("content-type").starts_with("text/html"));
         let html = answer.text();
         assert!(html.contains("Hoá đơn giá trị gia tăng"), "{html}");
@@ -259,7 +259,7 @@ async fn mau_in_html_pdf_va_mau_cua_khach() {
         assert!(!html.contains("<script>alert"));
         assert!(html.contains("1.000.000 ₫"), "{html}");
         let pdf = app.get(&format!("{render}?format=pdf&locale=vi")).token("reader").send().await.unwrap();
-        assert_eq!(pdf.status(), StatusCode::OK);
+        assert_eq!(pdf.status_code(), StatusCode::OK);
         assert_eq!(pdf.header("content-type"), "application/pdf");
         assert!(pdf.body().starts_with(b"%PDF"));
         assert!(pdf.body().len() > 1000);
@@ -391,7 +391,10 @@ async fn export(app: &TestApp, profile: &str, format: &str) -> Vec<u8> {
         .send()
         .await
         .unwrap();
-    assert_eq!(file.status(), StatusCode::OK);
+    assert_eq!(file.status_code(), StatusCode::OK);
+    assert_eq!(file.header("cache-control"), "no-store");
+    assert!(file.header("content-disposition").starts_with("attachment;"));
+    assert_eq!(file.header("content-length"), file.body().len().to_string());
     file.body().to_vec()
 }
 
@@ -652,8 +655,10 @@ async fn ban_in_html_tu_mang_csp_sandbox() {
             issued(&app, &tenant, sale(&tenant, Currency::VND, 1_000_000, buyer, "P-9")).await;
         let render = format!("/api/v1/invoices/documents/{}/render", document.id);
         let answer = app.get(&render).token("reader").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert!(answer.header("content-security-policy").contains("sandbox"));
+        assert_eq!(answer.header("cache-control"), "no-store");
+        assert!(answer.header("content-disposition").starts_with("inline;"));
     })
     .await
     .unwrap();

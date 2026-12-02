@@ -46,23 +46,17 @@ autoxide = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 
-async-trait = "0.1"
-axum = "0.8"
-sea-orm = { version = "2.0", default-features = false, features = ["macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"
-utoipa = "6.0"
-utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v7"] }
-validator = { version = "0.21", features = ["derive"] }
 ```
 
 Three things to know:
 
 - **All three core crates use the same tag.** Cargo then builds one copy of the kernel; two tags would give two kernels whose types do not match.
-- **Libraries under the core are not part of the module contract.** A new major version of `sea-orm`, `axum`, `utoipa`… changes the kernel, not your module: modules reach them through the kernel's layers (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — see "Stability of the module contract" in [`MODULE_GUIDE.md`](../MODULE_GUIDE.md)). Only the vocabulary libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) are shared with the core; keep their major versions. Until 1.0 this example still declares some wrapped libraries (it predates the layers and moves with the official modules); keep their major versions too while you use them, and write new code against the kernel layers. The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses. For `sea-orm`, turn the default features off as above.
+- **Libraries under the core are not part of the module contract.** A new major version of `sea-orm`, `axum`, `utoipa`… changes the kernel, not your module: modules reach them through the kernel's layers (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — see "Stability of the module contract" in [`MODULE_GUIDE.md`](../MODULE_GUIDE.md)). Only the vocabulary libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) are shared with the core; keep their major versions. The module does not declare `sea-orm`, `axum`, `utoipa` or `validator` at all (`cargo xtask check-module` refuses them). The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses.
 - **Library versions.** A git dependency does not bring the core's `Cargo.lock`: cargo picks the newest compatible version of every library. To start from exactly the versions the release was tested with, copy the `Cargo.lock` of the tag into your repository before the first build (cargo trims what you do not use). Commit your `Cargo.lock`.
 
 [The example's `Cargo.toml`](../../examples/external-module/Cargo.toml) also sets the lints of the core (no `unsafe`, no `unwrap` outside tests) and a build profile that keeps test programs small; copy both, with [`clippy.toml`](../../examples/external-module/clippy.toml) and [`.cargo/config.toml`](../../examples/external-module/.cargo/config.toml): it builds the bundled SQLite with `SQLITE_ENABLE_QPSG`, without which SQLite re-compiles most statements on every run (about twice the CPU per request; `autoxide doctor` warns).
@@ -77,18 +71,16 @@ name = "acme-bookmarks"
 version = "0.1.0"
 edition = "2024"
 
+# The module's name, for `#[derive(Record)]` to check that every table is named `bookmarks_…`.
+[package.metadata.autoxide]
+module = "bookmarks"
+
 [dependencies]
-async-trait.workspace = true
 autoxide-kernel.workspace = true
-axum.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 autoxide-testkit.workspace = true
@@ -105,7 +97,7 @@ A module crate shows exactly two things to other crates: `pub mod api` (traits a
 | [`src/api.rs`](../../examples/external-module/bookmarks/src/api.rs) | the contract for other modules |
 | [`src/config.rs`](../../examples/external-module/bookmarks/src/config.rs) | settings |
 | [`src/migration/`](../../examples/external-module/bookmarks/src/migration/mod.rs) | tables |
-| [`src/entity.rs`](../../examples/external-module/bookmarks/src/entity.rs) | the SeaORM entity of each table |
+| [`src/entity.rs`](../../examples/external-module/bookmarks/src/entity.rs) | the record of each table (`#[derive(Record)]`) |
 | [`src/permissions.rs`](../../examples/external-module/bookmarks/src/permissions.rs) | permissions |
 | [`src/events.rs`](../../examples/external-module/bookmarks/src/events.rs) | events |
 | [`src/service.rs`](../../examples/external-module/bookmarks/src/service.rs) | all the logic |
@@ -115,7 +107,7 @@ A module crate shows exactly two things to other crates: `pub mod api` (traits a
 | [`locales/vi.json`](../../examples/external-module/bookmarks/locales/vi.json) | Vietnamese texts |
 | [`src/tests.rs`](../../examples/external-module/bookmarks/src/tests.rs) | tests |
 
-`lib.rs` is the table of contents. Every function of `Module` except `name` has a default, so a module declares only what it has:
+`lib.rs` is the table of contents. `manifest` declares everything known before the server starts; `start` builds the service and registers what needs it:
 
 ```rust
 pub mod api;
@@ -126,8 +118,15 @@ pub fn module() -> impl Module {
 }
 
 impl Module for BookmarksModule {
-    fn name(&self) -> &'static str {
-        "bookmarks"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("bookmarks", "Bookmarks: links each user keeps, with a title.")
+            .depends_on(["auth"])
+            .migrations(migration::all)
+            .records([RecordInfo::of::<entity::Bookmark>()])
+            .permissions(permissions::all())
+            .events(events::all())
+            .translation("vi", include_str!("../locales/vi.json"))
+            .schedules([retention::schedule()])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -135,26 +134,14 @@ impl Module for BookmarksModule {
         Ok(())
     }
 
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let config = self.config.clone().unwrap_or_default();
-        let service = Arc::new(BookmarkService::new(context.outbox()?, config));
-        self.service = Some(service.clone());
+        let service = Arc::new(BookmarkService::new(context.kernel()?));
+        context.subscribe(Subscription::new(USER_DELETED, service.clone()))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
+        // … the scheduled job …
         context.provide::<dyn api::Bookmarks>(service)
     }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    // … events, translations, subscriptions, jobs, schedules, tools …
 }
 ```
 
@@ -175,7 +162,7 @@ The rules that matter most, each shown in the example file named:
   ```
 
   Ask only for what the module uses (`&[HelperTable::Events]` for a module without jobs). Each helper table is its own chain of migrations with fixed names, so a table you need later is one more call **at the end** of the list, never a change to an earlier one. The official modules of the core keep their older step-by-step lists, because those names are already recorded in existing databases.
-- **Logic in the service** (`service.rs`): every method takes the `TenantContext` of the customer, reads through `tenant.database().read()`, writes in one short `begin_write()` transaction, and filters every query with `.scoped(tenant)`. A write records its event in the same transaction (`Outbox::record`).
+- **Logic in the service** (`service.rs`): every method takes the `TenantContext` of the customer, reads through `tenant.db().read()` and writes in one short `tenant.db().begin_write()` transaction; these handles filter every query by the customer, so the module never writes the `tenant_id` filter itself. A write records its event in the same transaction (`Outbox::record`).
 - **Handlers and tools only call the service** (`http.rs`, `tools.rs`): take the input (`ValidJson<T>`), check the permission (`principal.require(&BOOKMARKS_WRITE)?`), call one service method, return `Data<T>`, `Page<T>` or `Created<T>`. Routes are registered with `routes!`, which puts them in the OpenAPI document; the `///` comment and every response `description` are copied there, so write them in English for the API's callers.
 - **Errors** carry a stable `code` with the module prefix (`bookmarks.url_taken`) and an English text; the Vietnamese text goes under the same code in `locales/vi.json`.
 - **Settings** (`config.rs`) are declared once with `Setting` and read through `ConfigReader`, never `std::env::var`. Use a prefix of your own (`ACME_…`); `AUTOXIDE_…` belongs to the core.
@@ -239,7 +226,7 @@ export API=http://127.0.0.1:8080
 TOKEN=$(curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}' \
   | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
 curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN"
 ```
@@ -316,6 +303,9 @@ It checks: the crate exposes only `pub mod api` and `pub fn module`; `api` does 
 What it cannot see lives in the database and is checked by your tests (step 5): the table prefix, no foreign key to another module, `tenant_id` first in every key and index, no data crossing tenants.
 
 ## 7. Upgrading to a newer Autoxide
+
+The full walk-through, with the usual compiler errors and their fixes, is in
+[Moving your module to a newer Autoxide](upgrading-modules.md). In short:
 
 1. Read `CHANGELOG.md` of the new release: breaking changes for modules are under **Changed** and **Removed**, the Rust items under `### Breaking (Rust)`.
 2. Change the tag in your workspace `Cargo.toml` (all three core crates) and build: cargo updates `Cargo.lock` for the core crates. Run your tests on both databases.

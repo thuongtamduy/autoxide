@@ -11,6 +11,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from email.message import Message
@@ -160,7 +161,8 @@ class Client(Operations):
         `{"not_modified": True}` when you pass `if_none_match` and the resource has not changed (304).
         """
         extra: dict[str, str | None] = dict(headers or {})
-        extra["Idempotency-Key"] = idempotency_key
+        if idempotency_key is not None:
+            extra["Idempotency-Key"] = idempotency_key
         extra["If-Match"] = if_match
         extra["If-None-Match"] = if_none_match
         return self._exchange(
@@ -220,6 +222,9 @@ class Client(Operations):
         if self._language:
             headers["Accept-Language"] = self._language
         headers.update({name: value for name, value in extra.items() if value is not None})
+        # A signed-in POST must carry `Idempotency-Key`: one per call, kept for the retry after a token refresh.
+        if method.lower() == "post" and not any(name.lower() == "idempotency-key" for name in headers):
+            extra["Idempotency-Key"] = headers["Idempotency-Key"] = str(uuid.uuid4())
         payload, kind = _encode(body, content_type)
         if kind is not None:
             headers["Content-Type"] = kind

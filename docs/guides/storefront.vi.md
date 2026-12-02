@@ -17,7 +17,7 @@ Một **vị trí** (placement) là chỗ có tên trên trang (`top_strip`, `ho
 
 <!-- example: presets -->
 ```bash
-curl -sS -X POST "$API/api/v1/content/placements/presets" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/api/v1/content/placements/presets" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 ## Một banner
@@ -26,7 +26,7 @@ Banner dạng chữ ở dải trên cùng, trỏ tới một trang của website
 
 <!-- example: create-banner -->
 ```bash
-curl -sS "$API/api/v1/content/banners" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/content/banners" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"placement":"top_strip","locale":"en","kind":"text","title":"Free delivery over 500,000 VND","tone":"accent","link":{"url":"/shipping"},"status":"active"}'
 # expect: 201
 ```
@@ -39,7 +39,7 @@ Bộ sưu tập gom sản phẩm cho một trang: chọn tay theo thứ tự (`m
 
 <!-- example: create-collection -->
 ```bash
-curl -sS "$API/api/v1/catalog/collections" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/catalog/collections" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"kind":"rule","rules":{"new_within_days":30},"status":"active","texts":{"en":{"title":"New this month"}}}'
 # expect: 201
 ```

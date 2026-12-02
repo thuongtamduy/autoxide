@@ -59,7 +59,7 @@ async fn measure(test: &TestDatabase, lines: usize) -> Vec<(&'static str, usize)
         .json(body(&cart, &quote, "cod"));
     let (placed, statements) = app.statements(request.send()).await;
     let placed = placed.unwrap();
-    assert!(placed.status().is_success(), "{}", placed.text());
+    assert!(placed.status_code().is_success(), "{}", placed.text());
     assert!(own(&statements) > 0, "POST checkout: no statement counted");
     counted.borrow_mut().push(("POST checkout", own(&statements)));
     let order = placed.json()["data"]["orders"][0]["id"].as_str().unwrap().to_owned();

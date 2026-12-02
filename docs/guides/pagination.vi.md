@@ -14,19 +14,19 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: first-post -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" --json '{"kind":"post","title":"One"}'
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"kind":"post","title":"One"}'
 # expect: 201
 ```
 
 <!-- example: second-post -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" --json '{"kind":"post","title":"Two"}'
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"kind":"post","title":"Two"}'
 # expect: 201
 ```
 
 <!-- example: third-post -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" --json '{"kind":"post","title":"Three"}'
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"kind":"post","title":"Three"}'
 # expect: 201
 ```
 

@@ -6,6 +6,7 @@
 mod advance;
 mod blocks;
 mod buyer_keys;
+mod cancel_refunds;
 mod carts;
 mod checkout;
 mod fakes;
@@ -206,7 +207,8 @@ pub(crate) async fn shop_with<'a>(
     let inventory = Arc::new(FakeInventory::default());
     let promotions = Arc::new(FakePromotions::default());
     let ledger = Arc::new(FakeLedger::default());
-    let (emitter, ledger_outbox) = Emitter::new("ledger", &[PAYMENT_SUCCEEDED]);
+    let (emitter, ledger_outbox) =
+        Emitter::new("ledger", &[PAYMENT_SUCCEEDED, crate::refunds::LEDGER_PAYMENT_REFUNDED]);
     let (shipping_emitter, shipping_outbox) = Emitter::new("shipping", &SHIPPING_EVENTS);
     let (catalog_emitter, catalog_outbox) = Emitter::new(
         "catalog",
@@ -340,6 +342,15 @@ impl Event for PaymentSucceeded {
     const NAME: &'static str = PAYMENT_SUCCEEDED;
 }
 
+/// `ledger.payment_refunded` do module giả phát (lượt hoàn `ledger` báo xong sau).
+#[derive(Debug, serde::Serialize)]
+#[serde(transparent)]
+pub(crate) struct PaymentRefunded(pub Value);
+
+impl Event for PaymentRefunded {
+    const NAME: &'static str = crate::refunds::LEDGER_PAYMENT_REFUNDED;
+}
+
 /// Module giả phát event thay `ledger`: khai tên event, giữ `Outbox` sau `start`.
 pub(crate) struct Emitter {
     name: &'static str,
@@ -419,6 +430,7 @@ now_job!(UnacceptedNow, crate::jobs::EXPIRE_UNACCEPTED);
 now_job!(PickupsNow, crate::jobs::EXPIRE_PICKUPS);
 now_job!(WarrantiesNow, crate::jobs::EXPIRE_WARRANTIES);
 now_job!(BalancesNow, crate::jobs::EXPIRE_PREORDER_BALANCES);
+now_job!(ResendRefundsNow, crate::jobs::RESEND_REFUNDS);
 
 /// Đưa job định kỳ `kind` vào hàng đợi của cả database rồi chạy hết.
 pub(crate) async fn run_job(app: &TestApp, kind: &'static str) {
@@ -449,6 +461,9 @@ pub(crate) async fn run_job(app: &TestApp, kind: &'static str) {
         }
         crate::jobs::EXPIRE_PREORDER_BALANCES => {
             queue.enqueue_database(write, &BalancesNow {}, options()).await
+        }
+        crate::jobs::RESEND_REFUNDS => {
+            queue.enqueue_database(write, &ResendRefundsNow {}, options()).await
         }
         other => panic!("no test job for `{other}`"),
     }

@@ -565,9 +565,8 @@ impl InvoicesService {
         expected: Option<Timestamp>,
     ) -> Result<Document, Error> {
         let found = self.document_for(tenant, principal, &WRITE, id).await?;
-        // Bản làm gốc cho lượt sửa đọc qua đường ghi, không qua read replica: replica trễ sẽ làm lượt sửa ngay sau
-        // lượt trước luôn trả 412 (bản đọc cũ hơn dòng đang khoá) — và `stored_lines` cũng đọc qua đường ghi.
-        // Transaction ngắn chỉ đọc qua handle `tenant.db()` của kernel (luật raw-database).
+        // Bản làm gốc cho lượt sửa đọc bản commit mới nhất (`read_latest()`), không qua read replica: replica trễ sẽ
+        // làm lượt sửa ngay sau lượt trước luôn trả 412 (bản đọc cũ hơn dòng đang khoá) — `stored_lines` cũng vậy.
         let found = fresh(tenant, document::Model::ID.eq(found.id))
             .await?
             .ok_or_else(document_not_found)?;
@@ -613,7 +612,7 @@ impl InvoicesService {
         };
         let currency = Currency::parse(&found.currency)?;
         let seller = OrgId::from_uuid(found.on_behalf_of_org_id.unwrap_or(found.org_id));
-        // Nháp điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, như lúc tạo (qua đường ghi).
+        // Nháp điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, như lúc tạo (bản commit mới nhất).
         let original_date = match found.related_document_id {
             Some(original) => fresh(tenant, document::Model::ID.eq(original))
                 .await?
@@ -690,23 +689,22 @@ impl InvoicesService {
         Ok(described)
     }
 
-    /// Dòng đã lưu, dạng đầu vào (để tính lại khi đổi người mua / ngày). Đọc qua đường ghi, không qua read
-    /// replica: hai nơi gọi (sửa nháp, lập) ghi lại các dòng này — replica trễ sẽ ghi đè dòng vừa sửa bằng dòng cũ
-    /// (kiểm độc lập #575, V1).
+    /// Dòng đã lưu, dạng đầu vào (để tính lại khi đổi người mua / ngày). Đọc bản commit mới nhất
+    /// (`read_latest()`), không qua read replica: hai nơi gọi (sửa nháp, lập) ghi lại các dòng này — replica trễ
+    /// sẽ ghi đè dòng vừa sửa bằng dòng cũ (kiểm độc lập #575, V1).
     pub(crate) async fn stored_lines(
         &self,
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Vec<NewDocumentLine>, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let row = transaction
+        let latest = tenant.db().read_latest();
+        let row = latest
             .find::<document::Model>()
             .filter(document::Model::ID.eq(id))
             .one()
             .await?
             .ok_or_else(document_not_found)?;
-        let found = describe(&transaction, row).await?;
-        transaction.rollback().await?;
+        let found = describe(&latest, row).await?;
         Ok(found
             .lines
             .into_iter()

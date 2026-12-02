@@ -103,6 +103,18 @@ impl MigrationLock {
         Ok(MigrationLock { held })
     }
 
+    /// The files the locks of a SQLite installation use (next to the database file); empty for Postgres. A caller
+    /// that deletes a database it just created removes these too, or its directory is never empty.
+    pub fn lock_files(config: &DatabaseConfig) -> Vec<PathBuf> {
+        match config.url.sqlite_path() {
+            Some(path) => [LOCK_FILE_SUFFIX, PLACEMENTS_LOCK_FILE_SUFFIX]
+                .into_iter()
+                .map(|suffix| lock_path(path.clone(), suffix))
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
     /// A lock for an installation with nothing to share it with (a registry built without the database
     /// configuration, in-memory SQLite): holds nothing.
     pub(crate) fn unshared() -> Self {

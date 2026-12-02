@@ -1,0 +1,32 @@
+{
+  "id": "content-fix-title-mcp",
+  "surface": "mcp",
+  "instruction": "Fix the typo in the title of the post \"Helo world\": it should read \"Hello world\". Change nothing else.",
+  "permissions": ["content.read", "content.write"],
+  "setup": [
+    { "request": "POST /api/v1/content/entries", "body": { "kind": "post", "title": "Helo world" } }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/content/entries",
+        "assert": [
+          { "at": "/data", "length": 1 },
+          { "at": "/data", "some": { "title": "Hello world", "kind": "post" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "mcp": "content.list", "arguments": { "q": "Helo" } },
+    {
+      "mcp": "content.update",
+      "arguments": {
+        "id": "{{step0/result/data/0/id}}",
+        "version": "{{step0/result/data/0/version}}",
+        "title": "Hello world"
+      }
+    },
+    { "finish": "The title now reads \"Hello world\"." }
+  ]
+}

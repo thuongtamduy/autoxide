@@ -28,8 +28,7 @@ async fn availability(
     }
     let answer = request.send().await.unwrap();
     let status = answer.status_code();
-    let tag =
-        answer.headers().get("etag").map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
+    let tag = answer.header("etag").to_owned();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
     (status, tag, body)
 }

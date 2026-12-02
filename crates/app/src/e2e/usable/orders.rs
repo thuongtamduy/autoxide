@@ -74,7 +74,7 @@ async fn shop(test: &TestDatabase) -> (TestApp, String) {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), 200, "{}", answer.text());
+    assert_eq!(answer.status_code(), 200, "{}", answer.text());
     (app, variant)
 }
 
@@ -141,7 +141,7 @@ async fn nguoi_mua_dat_thu_khi_giao_nhan_hang_tra_hang_va_bao_hanh() {
             .await
             .unwrap();
         let placed = answer.json();
-        assert_eq!(answer.status(), 201, "{placed}");
+        assert_eq!(answer.status_code(), 201, "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
         let line = placed["data"]["orders"][0]["lines"][0]["id"].clone();
 

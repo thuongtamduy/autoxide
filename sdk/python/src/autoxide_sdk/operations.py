@@ -3797,17 +3797,19 @@ class Operations:
         change_id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> CatalogPriceChange:
+    ) -> CatalogPriceChange | dict[str, Any]:
         """`POST /api/v1/catalog/price-lists/{id}/changes/{change_id}/approve`: Approve a previewed bulk price change; a job writes the prices.
 
         Requires `catalog.prices.approve` covering the list. When the unit setting
         `catalog.price_change_requires_second_person` is on, the approver must not be the person who
         made the change.
 
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
         return cast(
-            'CatalogPriceChange',
+            'CatalogPriceChange | dict[str, Any]',
             self._call('post', '/api/v1/catalog/price-lists/{id}/changes/{change_id}/approve', path_params={'id': id, 'change_id': change_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -8829,14 +8831,14 @@ class Operations:
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
-    ) -> Page_EntryResponse:
-        """`GET /api/v1/content/entries`: List posts and pages (drafts included).
+    ) -> Page_EntrySummaryResponse:
+        """`GET /api/v1/content/entries`: List posts and pages (drafts included), without their bodies.
 
-        Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
+        Each item has every field of `GET /entries/{id}` except `body`. Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
         custom fields with `cf.<key>=<eq|in|gte|lte|prefix>:<value>`, e.g. `cf.owner=eq:ada`.
         """
         return cast(
-            'Page_EntryResponse',
+            'Page_EntrySummaryResponse',
             self._call('get', '/api/v1/content/entries', query={'kind': kind, 'type_id': type_id, 'locale': locale, 'status': status, 'parent_id': parent_id, 'q': q, 'term_id': term_id, 'author_id': author_id, 'translation_group_id': translation_group_id, 'sort': sort, 'review_requested': review_requested, 'scheduled': scheduled, 'created_by': created_by, 'ai_generated': ai_generated, 'missing_locale': missing_locale, 'owner_org': owner_org, 'site': site, 'tags_any': tags_any, 'tags_all': tags_all, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
@@ -9900,7 +9902,7 @@ class Operations:
         self,
         id: str,
         *,
-        idempotency_key: str,
+        idempotency_key: str | None = None,
     ) -> ConversationCall:
         """`POST /api/v1/conversations/callbacks/{id}/call`: Call a customer back.
 
@@ -13641,7 +13643,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions. The agent may then send the command again,
+        A person holding one of the command's permissions, at least as widely as the agent that asked.
+        The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
         return cast(
@@ -15044,7 +15047,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/reject`: Reject an agent's command.
 
-        A person holding one of the command's permissions; `reason` is shown to the agent. Emits
+        A person holding one of the command's permissions, at least as widely as the agent that asked;
+        `reason` is shown to the agent. Emits
         `kernel.approval_decided`.
         """
         return cast(
@@ -15169,7 +15173,7 @@ class Operations:
         action: str,
         *,
         body: BulkRequest,
-        idempotency_key: str,
+        idempotency_key: str | None = None,
     ) -> BulkPreview | JobRunView:
         """`POST /api/v1/kernel/bulk/{resource}/{action}`: Run an action on many records.
 
@@ -18675,7 +18679,8 @@ class Operations:
 
         Signed in: an order you placed. Allowed until the status the shop's policy says
         (`orders.buyer_cancel_until`, by default while the order is not being prepared yet); a paid
-        order is refunded through the payment partner.
+        order is refunded through the payment partner (if the partner is busy, the refund is sent again
+        by the server — never refunded twice).
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 
@@ -19579,7 +19584,7 @@ class Operations:
         self,
         *,
         body: OrdersCheckoutRequest,
-        idempotency_key: str,
+        idempotency_key: str | None = None,
         cart_token: str | None = None,
     ) -> OrdersCheckoutResult:
         """`POST /api/v1/orders/checkout`: Place an order from a cart.
@@ -20107,7 +20112,8 @@ class Operations:
 
         Requires `orders.manage` at the order's shop and the `If-Match` header with the order's
         `ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it
-        through the payment partner. An AI agent cannot cancel an order that still holds money (refund it
+        through the payment partner (if the partner is busy, the refunds stay `pending` and are sent again
+        by the server — never refunded twice). An AI agent cannot cancel an order that still holds money (refund it
         first with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
@@ -20766,7 +20772,8 @@ class Operations:
         Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
         (a `proration` billing period charges the rest of the current period); a cheaper one applies
         when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
-        it only stops new use.
+        it only stops new use. Sending the same change again (a retry after a lost answer) changes
+        nothing more: no new charge, no new event.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
@@ -21363,14 +21370,16 @@ class Operations:
         body: PlanRequest,
         if_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> PlanResponse:
+    ) -> PlanResponse | dict[str, Any]:
         """`PUT /api/v1/plans/plans/{id}`: Replace a plan.
 
         Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new
         modules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
-            'PlanResponse',
+            'PlanResponse | dict[str, Any]',
             self._call('put', '/api/v1/plans/plans/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -21581,16 +21590,18 @@ class Operations:
         participation_id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> PromotionsParticipation:
+    ) -> PromotionsParticipation | dict[str, Any]:
         """`POST /api/v1/promotions/promotions/{id}/participations/{participation_id}/approve`: Approve a seller's application.
 
         Requires `promotions.publish` on the promotion's unit. The products join the flash sale at
         the prices offered; their discount is paid by the seller. Only before the sale starts.
 
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
         return cast(
-            'PromotionsParticipation',
+            'PromotionsParticipation | dict[str, Any]',
             self._call('post', '/api/v1/promotions/promotions/{id}/participations/{participation_id}/approve', path_params={'id': id, 'participation_id': participation_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 

@@ -97,7 +97,7 @@ khi nào và lỗi cuối của nó.
 
 ```bash
 curl -X POST https://your-server/api/v1/kernel/settings/esms.connection.sms.api_key/test \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 Lời gọi này hỏi eSMS số dư tài khoản (số dư không được trả ra). `"ok": true` nghĩa là ApiKey và

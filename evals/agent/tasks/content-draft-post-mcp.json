@@ -1,0 +1,37 @@
+{
+  "id": "content-draft-post-mcp",
+  "surface": "mcp",
+  "instruction": "Write a short draft blog post titled \"Opening hours\" telling readers we are open from 8am to 5pm, Monday to Saturday. Do not publish it.",
+  "permissions": ["content.read", "content.write_own"],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/content/entries?q=Opening",
+        "assert": [
+          { "at": "/data", "length": 1 },
+          { "at": "/data", "some": { "title": "Opening hours", "kind": "post", "status": "draft" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "content.create_draft",
+      "arguments": {
+        "kind": "post",
+        "title": "Opening hours",
+        "ai_generated": true,
+        "body": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "We are open from 8am to 5pm, Monday to Saturday." }]
+            }
+          ]
+        }
+      }
+    },
+    { "finish": "Saved the draft post \"Opening hours\"; it is not published." }
+  ]
+}

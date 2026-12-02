@@ -953,6 +953,22 @@ cả SQLite và Postgres.
       Autoxide đổi bản lớn"
 - [x] Quyết định thiết kế lớp của kernel cho: truy vấn và entity, route và schema API, kiểm đầu vào, migration; nêu kiểu nào
       bọc, kiểu nào để thư viện, đường chuyển (bảng bốn vùng, thứ tự bảy cụm module)
+- [x] Chặn 1.0: gỡ cầu tạm `ConnectionTrait` trên handle của `db` và `TenantContext::database()` thô (02/12/2026): hai
+      `impl ConnectionTrait` của `Read`/`Tx` gỡ, handle có `impl Executor` riêng (câu của kernel trên handle vẫn qua
+      chốt chặn khách như trước); `fetch_page*`, `total_of`, mô-đun `rows`, `TenantContext::database()` thành nội bộ
+      kernel (công khai chỉ khi bật feature `testing` cho test); baseline `raw-database` rỗng; gate `stable-signatures`
+      kiểm chữ ký hạng ổn định
+- [x] Chuyển nốt `invoices` (kể cả `documents.rs`), `plans` (job đối soát hạn mức), `automations`, `ledger` (kể cả
+      `simulate.rs`) sang `read_latest()` — bỏ `begin_write()` + rollback chỉ để đọc (02/12/2026); chỗ đọc rồi ghi hay
+      thoát sớm trong transaction ghi giữ nguyên
+- [x] Chặn 1.0: `http::Validate` thôi gắn với `validator` (đã quyết: bỏ; 02/12/2026): gỡ impl chung
+      `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors> for Error`; kiểu của kernel derive bằng
+      `#[derive(Validate)]` của kernel; email / URL kiểm bằng hàm của kernel (test so từng ca với `validator`);
+      `validator` chỉ còn là dev-dependency của kernel cho các test so đó
+- [x] Testkit bọc kiểu `http` của câu trả lời (02/12/2026): gỡ `TestResponse::status()` / `headers()` và
+      `TestRequest::body(Body)`; thêm `header_all`, `has_header`, `header_pairs` (tên là chuỗi); `McpClientError::status`
+      thành `autoxide_testkit::http::StatusCode`; mọi test trong repo chuyển sang `status_code()`; baseline
+      `wrapped-libraries-dev` rỗng
 
 ### G3 — Nâng cấp một nút
 
@@ -1038,6 +1054,17 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Kernel: phá vòng tham chiếu giữ `DatabaseRegistry` sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo
+      được); rồi đổi mọi lệnh CLI sang `runtime.close()` và kiểm `TestApp` không rò kết nối. Đo: kể cả chỉ có kernel, sổ
+      không được giải phóng; vòng thật nằm ở các sổ chung kernel trao cho module (`EntitlementsHandle` ↔ `plans`, khối,
+      gợi ý tìm, số liệu tóm tắt, loại đối tượng, tool tự động hoá, dữ liệu cá nhân, xác minh tài khoản) và ở
+      `catalog` ↔ `promotions` (`set_sale_price_source`). Sửa: ô trỏ tới trait module công bố giữ `Weak` (`Later`,
+      `WeakSlot`), `Drop` của `Modules` dọn các sổ chung; `SalePriceSource` đi qua `provide` + `later`. Test
+      `e2e::runtime_close` (cả hai database; Postgres đếm `pg_stat_activity`: trước sửa còn 5 kết nối tới placement)
+- [x] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng `verify_signed_callback` của trait, gỡ `verify_identity_callback`
+- [x] Bảo mật (kiểm độc lập G10 nêu): `GuardedIdentity::fetch` trả `Verified` giả cho mọi mã `sandbox:…`, kể cả ở khách
+      thật. `IdentityVerifier::fetch` nhận `tenant`; lớp bọc chỉ trả kết quả giả khi khách là sandbox, khách thật luôn
+      hỏi nhà cung cấp thật; test ở kernel và `compliance` (kiểm độc lập)
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 
@@ -1123,9 +1150,88 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
+### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
+
+- [x] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
+      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689) — mỗi dòng
+      `### Breaking (Rust)` nêu item và file cũ; PR có thêm **Fix:** theo luật và link luật (`cargo xtask semver
+      --hints`, `xtask/src/semver.rs`); hướng dẫn `docs/guides/upgrading-modules.md` + `.vi.md`
+- [x] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
+      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
+      thêm `.etag()` — `crates/app/src/e2e/bearer_only.rs`
+      (key thật mang mọi permission nêu ở `x-permissions`, mọi operation chỉ-bearer phải trả mã từ chối key; bài tìm ra
+      approve/reject của kernel tìm bản ghi trước khi từ chối key → mã mới `kernel.approval_session_required`, trả trước
+      khi tìm); webhook trùng tên giữa `routes` và `endpoints` → lỗi lúc khởi động; khoảng sai → 416
+      `range_not_satisfiable`; 304 của `files` gửi lại `ETag` và `Cache-Control`. Kiểm độc lập: không lỗi bảo mật
+
+- [x] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
+      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
+      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng — số đo (VmPeak / RSS, `cargo test --lib`
+      dưới `prlimit`): `tax` 1,73 GiB / 405 MiB, `orders` 2,14 GiB / 468 MiB, `promotions` 2,68 GiB / 1,0 GiB, `ledger`
+      2,07 GiB / 352 MiB, `kernel` 1,02 GiB / 60 MiB (ghi ở `mutants.yml`); `mutants-report.py --only <nhóm>`
+      (workflow truyền input `unit`), test `scripts/test-mutants-report.py` chạy ở job `plan`; `tax` 72 → 14 mutant sống
+      (test mới chỉ khẳng định hành vi đang có; 14 còn lại ghi ở `docs/quality/mutation.json`)
+
+### G16 — Việc theo sau lô 4: hiệu năng (đo 02/12/2026, số ở `docs/BENCHMARKS.md`)
+
+- [x] jemalloc (`tikv-jemallocator`, feature `background_threads`, chỉ ở binary; không có cho Windows MSVC): `auth/me`
+      64 kết nối SQLite 2 175 → 4 519 req/s, Postgres 1 983 → 3 698. Ping kết nối chỉ khi rảnh ≥ 30 giây: list 50
+      dòng Postgres +23%. Gộp lớp `from_fn` / bớt span: **không làm** — cả chồng lớp chung + span ~0,1 ms CPU mỗi request,
+      chênh trong nhiễu
+- [x] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần → lớp idempotency xác thực qua đúng đường của extractor
+      `Principal` (bộ xác thực có giới hạn API key) rồi cất kết quả; hết giờ xác thực trả 503. Kiểm độc lập: không lỗi
+      chặn; sửa kèm hai lỗi cũ (403 `tenant_mismatch` bị lưu rồi phát lại; nhân sự nền tảng ở hai khách chung phạm vi khoá)
+- [x] `kernel/find` trên Postgres tụt ở 50 kết nối → tối đa 2 nguồn cùng lúc, hạn chung, gói và quyền kiểm một lần:
+      find 2 577 → 3 121 req/s, `auth/me` chạy cùng lúc 500 → 780 req/s (p95 38,7 → 23,8 ms). Kiểm độc lập phần quyền
+- [x] SQLite: nhật ký request lấy mẫu `AUTOXIDE_REQUEST_LOG_READS` (`auto` mặc định: SQLite chỉ ghi lệnh ghi, lỗi, tool
+      MCP; Postgres giữ đủ): `auth/me` SQLite 4 298 → 4 798 req/s, tạo file 1 242 → 1 373
+- [x] Heap lúc rảnh: massif thấy ~75 MiB là tài liệu OpenAPI dạng cấu trúc `serve` giữ tới lúc tắt máy → bỏ sau khi
+      dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
+- [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
+      `docs/CAPACITY.md` EN+VI theo số đo thật
+- [x] G9: `docs/quality/load-baseline.json` điền từ hai lần `load.yml` trên bec6e1c8 (lấy số tệ hơn; runner dao động tới 2×;
+      chạy cùng lúc `main` d3c12943 chậm hơn: Postgres `auth/me` 1 187 so với 2 693 req/s), kèm `cpu_ms_per_request`
+- [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
+      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi; chọn đường
+      theo mẫu 1 000 dòng của chính khách. Đo 100k dòng (bản debug, sau `VACUUM ANALYZE`, có khởi động), trước → sau:
+      chữ hiếm SQLite 120–140 → 2 ms, Postgres 160–200 → 3–4; không khớp SQLite 120–210 → 1, Postgres 160–330 → 2–4;
+      cụm phổ biến (âm tiết Zipf ~3 000): như cũ trong nhiễu ±20% (`pho bo` Postgres 107–121 → 54–71); chữ phổ biến
+      ngắn thêm ~1 ms (câu lấy mẫu, vd `đút` 0,5 → 1,2–1,7 ms). Kiểm độc lập ba lượt
+- [x] List `content` (`GET /entries`, tool MCP `content.list`, xuất danh sách) trả `EntrySummaryResponse` không có
+      `body`; thân bài ở `GET /entries/{id}` (phá vỡ)
+
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
+- [x] Luật hạng hợp đồng còn lỏng: `stable-signatures` chưa kiểm "item khai trong mô-đun thử nghiệm không đi tới được từ
+      đường ngoài `unstable::`" (danh sách cho phép: `PhoneNumber`, `TenantKind`, `TenantTableRows`) và chưa xét
+      `impl Trait for …` (vd `impl From<unstable::X> for KiểuỔnĐịnh`) — `STABLE_FROM_UNSTABLE` (gồm cả hàm / biến thể
+      của item); `impl Trait for` xét đối số, kiểu, hàm gắn kèm (cài trait thử nghiệm thì không xét); lượt đầu bắt
+      thêm `impl DnsTxtLookup for FakeDns` (trait thử nghiệm, được bỏ qua) và hạ baseline
+- [x] Module ổn định còn lộ kiểu thử nghiệm (đang nằm trong `xtask/module-api-tier-baseline.txt`): `compliance::api`
+      xuất lại `ModerationPolicy`, `content::api` nhận `BlockRequest`; kernel `http::Extras::sync` nhận `SyncResource`
+      không có `cfg` — gỡ khỏi baseline — `compliance::api` bỏ
+      xuất lại; `content::api::SiteRequest`; `Extras::sync` (trường riêng tư) chỉ có với feature `unstable`
+- [x] `serve`: một placement mất kết nối lúc khởi động chặn cả máy chủ (an toàn dữ liệu) —
+      cân nhắc lối thoát theo từng placement thay vì phải khai `-tên` cho mọi module không chọn —
+      `AUTOXIDE_UNCHECKED_PLACEMENTS` (đúng tên, chỉ khi không kết nối được; vẫn xem khi kết nối được), quyết định ở
+      `docs/DECISIONS.md`
+- [x] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh — mã chuyển
+      về kernel: `task_refused` (`autoxide_kernel::task::refused`), bản dịch của kernel luôn được nạp. CLI vẫn in
+      tiếng Anh như mọi lệnh CLI khác (CLI không chọn ngôn ngữ)
+- [x] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
+      nút mang loại đã xoá (có từ trước; kiểm độc lập #686) — `delete_type`
+      giữ `OrgTree::lock` như `insert_unit`; test giữ khoá giữa chừng, đỏ trên Postgres khi bỏ khoá
+- [x] Chuyển module sang lớp kernel không còn theo thứ tự cụm (khảo sát
+      `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
+      nguyên văn, `TimeZone::fixed`) trước các module cần chúng — cả hai đã gộp:
+      K2 trong #711, K1 (`db/grouped.rs`) qua nhánh `g2-kernel-k1-grouped`; `TimeZone::fixed` có ở `values/time/civil.rs`
+- [x] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
+      bận (chạy riêng xanh) — gốc: hết chỗ Postgres
+      (pool cỡ máy chủ ở `backup` / `restore` và chính test, ~30 kết nối một lượt) → "pool timed out"; lệnh dùng pool
+      cỡ lệnh (`commands::command_pools`). 12 bản song song × 2 vòng: trước 10/24 xanh, sau 24/24
+- [x] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký) — trường `sandbox` trong
+      thân; thân lưu trước bản này được thêm trường trước khi ký; tài liệu sandbox EN + VI
 
 ### 70. Core cho cộng đồng: chạy phần mình cần, mở rộng không fork, cam kết ổn định
 
@@ -1891,3 +1997,34 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
       Google giữ; căn cứ thuế ghi trong quyết định; bộ nối thật cần tài khoản — dừng hỏi chủ dự án
 - [x] Hướng dẫn `docs/guides/mobile.md` + `.vi.md`: đăng nhập và làm mới token, PKCE cho app, thông báo đẩy, tải ảnh
       thẳng lên S3, nhận event, đồng bộ ngoại tuyến, mua trong ứng dụng, dùng SDK; ví dụ chạy như test
+
+### Dọn nhỏ sau v0.20.0 (G15)
+
+- [x] Hai bản đọc cờ `true` / `false` của cấu hình (`boolean` ở `auth`, `flag` ở `comments`) chuyển sang
+      `autoxide_kernel::config::parse_bool`; `auth` nay bỏ khoảng trắng hai đầu như mọi cờ khác (nới, không phá cấu
+      hình cũ); `parse_flag` của `auth` (cài đặt theo khách) giữ nguyên
+
+### G16 — Tài liệu cho người mới (phiên con, 02/12/2026)
+
+- [x] Tài liệu cho người mới (thử 29/11: README → API đầu tiên ~1 phút, đạt mục tiêu < 5 phút):
+  - [x] `GETTING-STARTED` / `DEPLOY` tả `main` nhưng lệnh tải cho bản 0.20.0 (dữ liệu mẫu demo, kiểm cổng trước, 404 có
+        gợi ý `/api/docs` chưa có trong bản phát hành) → phát hành 0.21 sớm, hoặc ghi "trang này theo `main`; bản đã phát
+        hành đọc ở tag" đầu trang (chủ dự án chọn) — chủ dự án chọn phát hành sớm: v0.21.0 (29/11)
+  - [x] Biến `API` hai nghĩa: `GETTING-STARTED` đặt `…/api/v1`, các guide đặt gốc rồi viết `$API/api/v1/…` → thống
+        nhất kiểu của guide (EN+VI)
+  - [x] README: demo Docker in "chạy lại để giữ dữ liệu" trong khi `--rm` không có volume mất dữ liệu; mục "Getting
+        started" (dựng từ mã nguồn) trùng tên với `docs/GETTING-STARTED`; "open … and sign in" (trang JSON, không có
+        form); mục "Status" nói quản trị viên chỉ tạo bằng dòng lệnh; README 651 dòng — chuyển phần tính năng sang `docs/`
+  - [x] DEPLOY mục B+: `printf … >> /var/lib/autoxide/.env` bị từ chối quyền → `| sudo -u autoxide tee -a`; "migration
+        ~20 giây" đo được 2–7 giây
+  - [x] Thông báo lỗi thiếu cách sửa: cổng bận ở `serve` (gợi ý `AUTOXIDE_HTTP_ADDRESS`); database chưa tạo báo
+        "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
+        gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
+  - Ghi chú khi xong: README còn ~280 dòng (tính năng → `docs/FEATURES.md`, build từ mã nguồn → `docs/BUILD-FROM-SOURCE.md`, cả hai có `.vi.md`); `serve` dọn tệp SQLite trống do chính nó tạo; lệnh `printf … | sudo -u autoxide tee -a` của DEPLOY chưa chạy thử (cần user hệ thống).
+
+### G17 — gom bản đọc cờ (phiên con, 02/12/2026)
+
+- [x] Gom bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool`: `auth` ×3 còn lại, `media` ×2
+      (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
+      `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
+      module của phiên khác

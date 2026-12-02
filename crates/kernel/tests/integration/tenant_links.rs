@@ -4,8 +4,8 @@
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{SiteLinks, TenantSetting};
 use autoxide_kernel::unstable::tenancy::TenantDomains;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 const PAGE: TenantSetting = TenantSetting::link(
@@ -46,7 +46,7 @@ async fn app(test: &TestDatabase) -> TestApp {
 async fn put(app: &TestApp, token: &str, name: &str, value: &str) -> (StatusCode, Value) {
     let path = format!("/api/v1/kernel/settings/{name}");
     let response = app.put(&path).token(token).json(json!({"value": value})).send().await.unwrap();
-    (response.status(), response.json())
+    (response.status_code(), response.json())
 }
 
 fn codes(body: &Value) -> Vec<String> {

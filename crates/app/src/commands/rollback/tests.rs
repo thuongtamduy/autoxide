@@ -14,12 +14,16 @@ use autoxide_testkit::TestDatabase;
 /// mới (migration sau thêm vào không làm bài này đỏ).
 const NEWEST: &str = "kernel/m0043_migration_run_kind";
 
-/// Các migration kernel từ [`NEWEST`] trở đi, theo thứ tự chạy.
+/// Chuỗi audit có khoá (bước 71 G16) phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
+/// `v2` là trạng thái không có ở bản phát hành thật nào, nên bản giả cũng đặt chúng cùng một bản.
+const RELEASED_WITH_KEYS: [&str; 2] = ["audit/m0008_keyed_chain", "audit/u0001_sign_chain_heads"];
+
+/// Các migration kernel từ [`NEWEST`] trở đi, theo thứ tự chạy, cùng [`RELEASED_WITH_KEYS`].
 fn newest(names: &[String]) -> Vec<String> {
     names
         .iter()
         .skip_while(|name| name.as_str() != NEWEST)
-        .filter(|name| name.starts_with("kernel/"))
+        .filter(|name| name.starts_with("kernel/") || RELEASED_WITH_KEYS.contains(&name.as_str()))
         .cloned()
         .collect()
 }
@@ -116,25 +120,44 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
             dry.output
         );
         // `kind` chỉ có giá trị mặc định (`placements`), hai cột phiên bản toàn NULL, bảng mới của các migration
-        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng).
+        // sau còn trống: lùi không mất gì (bảng trống bị bỏ vẫn được liệt kê, với 0 dòng) — trừ đúng phần G16: chữ ký
+        // đầu chuỗi audit và khoá chuỗi (`u0001` ký đầu chuỗi của khách mặc định lúc migrate). Mất chúng là mất khả năng
+        // kiểm chuỗi, nên lùi thật đòi `--accept-data-loss`.
+        let keyed_chain = [
+            "Drops column audit_chain.key_id (1 value(s))",
+            "Drops column audit_chain.mac (1 value(s))",
+            "Drops column audit_chain.v2_from (1 value(s))",
+            "Drops table kernel_data_keys (1 row(s))",
+        ];
         assert!(
-            dry.output
-                .lines()
-                .filter(|line| line.starts_with("Drops"))
-                .all(|line| line.starts_with("Drops table") && line.ends_with("(0 row(s))")),
+            dry.output.lines().filter(|line| line.starts_with("Drops")).all(|line| {
+                keyed_chain.contains(&line)
+                    || (line.starts_with("Drops table") && line.ends_with("(0 row(s))"))
+            }),
             "{}",
             dry.output
         );
+        for lost in keyed_chain {
+            assert_eq!(
+                dry.output.matches(&format!("{lost}\n")).count(),
+                2,
+                "{lost}: {}",
+                dry.output
+            );
+        }
         assert!(
             migrator.pending(&setup.database).await.unwrap().is_empty(),
             "chạy thử không đổi gì"
         );
 
         let refused =
-            execute(&arguments(false, false, false), &context, &mut main_lock).await.err().unwrap();
+            execute(&arguments(false, false, true), &context, &mut main_lock).await.err().unwrap();
+        assert!(refused.contains("--accept-data-loss"), "{refused}");
+        let refused =
+            execute(&arguments(false, true, false), &context, &mut main_lock).await.err().unwrap();
         assert!(refused.contains("--yes"), "{refused}");
 
-        let done = execute(&arguments(false, false, true), &context, &mut main_lock).await.unwrap();
+        let done = execute(&arguments(false, true, true), &context, &mut main_lock).await.unwrap();
         assert!(!done.failed && done.output.contains("Rolled back to 0.0.1"), "{}", done.output);
         for target in [&setup.database, &setup.p1] {
             assert_eq!(pending(&migrator, target).await, newer);
@@ -597,8 +620,13 @@ async fn lui_khi_database_chinh_da_mat_so_luot() {
         let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
         let names = migrator.names();
         let newer = newest(&names);
-        let count = <u32 as TryFrom<usize>>::try_from(newer.len()).unwrap();
-        migrator.down(&setup.database, "kernel", count).await.unwrap();
+        // Như `rollback` lùi thật: `audit` (đăng ký sau) lùi trước `kernel`.
+        for module in ["audit", "kernel"] {
+            let prefix = format!("{module}/");
+            let steps = newer.iter().filter(|name| name.starts_with(&prefix)).count();
+            let count = <u32 as TryFrom<usize>>::try_from(steps).unwrap();
+            migrator.down(&setup.database, module, count).await.unwrap();
+        }
         let releases = releases(names, &newer.iter().map(String::as_str).collect::<Vec<_>>());
         let context = Context {
             releases: &releases,

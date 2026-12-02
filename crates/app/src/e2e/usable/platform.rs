@@ -55,7 +55,7 @@ async fn goi_gia_dang_ky_han_muc_va_mo_khach() {
         let price = json!({"kind": "recurring", "interval": "month", "amount": {"amount": "299000", "currency": "VND"}});
         let pro = expect(&app, "POST", &format!("/api/v1/plans/plans/{pro_id}/prices"), ADMIN, Some(price), 201).await;
         let pro_price = pro["data"]["prices"][0]["id"].clone();
-        let change = json!({"plan_id": pro_id, "price_id": pro_price, "reference": "upgrade-1"});
+        let change = json!({"plan_id": pro_id, "price_id": pro_price});
         call_tool(&app, "owner", "plans.change_subscription", change).await;
 
         expect(&app, "POST", &format!("/api/v1/plans/prices/{price_id}/deactivate"), ADMIN, None, 200).await;

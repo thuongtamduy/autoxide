@@ -18,10 +18,10 @@ use uuid::Uuid;
 
 use crate::api::PriceQuery;
 use crate::http::dto::{
-    CategoryResponse, CreateProductRequest, KindDto, PriceResponse, ProductListItem,
-    ProductResponse, StatusDto, VariantRequest, VariantResponse,
+    CategoryResponse, CreateProductRequest, KindDto, ProductListItem, ProductResponse, StatusDto,
+    VariantRequest, VariantResponse,
 };
-use crate::http::pricing::ResolvedPriceDto;
+use crate::http::pricing::{AddedPricesResponse, ResolvedPriceResponse};
 use crate::http::products::{ProductsQuery, UpdateVariantRequest};
 use crate::permissions::{
     PRICES_READ, PRICES_WRITE, PRODUCTS_PUBLISH, PRODUCTS_READ, PRODUCTS_WRITE,
@@ -370,14 +370,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                     let added = service
                         .add_prices(&tenant, &principal, input.price_list_id, reference, items)
                         .await?;
-                    Ok::<_, Error>(serde_json::json!({
-                        "prices": added.prices.into_iter().map(PriceResponse::from).collect::<Vec<_>>(),
-                        "warnings": added.warnings.iter().map(|warning| serde_json::json!({
-                            "variant_id": warning.variant_id,
-                            "code": "catalog.price_below_floor",
-                            "floor": warning.floor,
-                        })).collect::<Vec<_>>(),
-                    }))
+                    Ok::<_, Error>(AddedPricesResponse::from(added))
                 }
             },
         )
@@ -401,15 +394,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                         query = query.for_customer_group(group);
                     }
                     let resolved = service.explain_price(&tenant, &principal, &query).await?;
-                    Ok::<_, Error>(serde_json::json!({
-                        "variant_id": input.variant_id,
-                        "price": resolved.price.map(ResolvedPriceDto::from),
-                        "candidates": resolved
-                            .candidates
-                            .into_iter()
-                            .map(crate::http::dto::PriceListResponse::from)
-                            .collect::<Vec<_>>(),
-                    }))
+                    Ok::<_, Error>(ResolvedPriceResponse::new(input.variant_id, resolved))
                 }
             },
         )

@@ -158,7 +158,7 @@ async fn catalog_lay_gia_giam_tu_dong_qua_nguon_da_cam() {
         let setup = setup(test, true).await;
         let variant = setup.catalog.add(setup.tree.a, 100_000, &[]);
         let id = super::running(&setup, body(setup.tree.a, json!({}))).await;
-        let source = setup.catalog.sale_source().unwrap();
+        let source = setup.app.api::<dyn autoxide_catalog::api::SalePriceSource>().unwrap();
         let found = source
             .sale_prices(
                 &setup.tenant(),
@@ -224,7 +224,7 @@ async fn ma_cong_khai_cho_trang_san_pham() {
             )
         };
         let answer = setup.app.request(autoxide_testkit::http::Method::GET, &uri(product)).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
         let rows = found["data"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{found}");
@@ -235,7 +235,7 @@ async fn ma_cong_khai_cho_trang_san_pham() {
         // Biến thể không thuộc sản phẩm: 404.
         let answer =
             setup.app.request(autoxide_testkit::http::Method::GET, &uri(Uuid::now_v7())).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();

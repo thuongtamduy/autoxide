@@ -6,10 +6,10 @@ use super::*;
 ///
 /// No sign-in needed: a sign-up page shows these. Only active plans and active prices. By code
 /// (A→Z unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/catalog",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "plans_catalog",
     params(NaturalOrderPageQuery),
     responses(
@@ -28,10 +28,10 @@ pub(super) async fn catalog(
 /// List every plan, including drafts and retired plans.
 ///
 /// Platform staff with `plans.plans.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/plans",
-    extensions(("x-permissions" = json!(["plans.plans.read"]))),
+    permission = "plans.plans.read",
     operation_id = "list_plans",
     security(("bearer" = [])),
     params(PageQuery),
@@ -54,10 +54,10 @@ pub(super) async fn list_plans(
 ///
 /// Platform staff with `plans.plans.manage`. Modules, features and limits must be ones the
 /// installed modules declare.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/plans",
-    extensions(("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
     operation_id = "create_plan",
     security(("bearer" = [])),
     request_body = PlanRequest,
@@ -82,10 +82,10 @@ pub(super) async fn create_plan(
 /// Get a plan.
 ///
 /// Platform staff with `plans.plans.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/plans/{id}",
-    extensions(("x-permissions" = json!(["plans.plans.read"]))),
+    permission = "plans.plans.read",
     operation_id = "get_plan",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the plan.")),
@@ -110,10 +110,13 @@ pub(super) async fn get_plan(
 ///
 /// Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new
 /// modules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.
-#[utoipa::path(
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[endpoint(
     put,
     path = "/plans/{id}",
-    extensions(("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
+    approval = "agent",
     operation_id = "replace_plan",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the plan."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the plan since; otherwise `412`.")),
@@ -147,10 +150,11 @@ pub(super) async fn replace_plan(
 /// it keep it. A plan is never deleted.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/plans/{id}/retire",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
+    approval = "agent",
     operation_id = "retire_plan",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the plan.")),
@@ -173,10 +177,10 @@ pub(super) async fn retire_plan(
 /// Add a price to a plan.
 ///
 /// Platform staff with `plans.plans.manage`. To change a price, add a new one and deactivate the old.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/plans/{id}/prices",
-    extensions(("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
     operation_id = "add_plan_price",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the plan.")),
@@ -204,10 +208,10 @@ pub(super) async fn add_price(
 ///
 /// Platform staff with `plans.plans.manage`. Subscriptions at this price keep it until they change
 /// plan.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/prices/{id}/deactivate",
-    extensions(("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
     operation_id = "deactivate_plan_price",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price.")),

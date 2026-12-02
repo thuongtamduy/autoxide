@@ -30,7 +30,7 @@ use std::time::SystemTime;
 use autoxide_kernel::config::{DatabaseBackend, DatabaseConfig, DatabaseUrl};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::Migrator;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend};
 use uuid::Uuid;
 
 use crate::{TEST_DATABASE_URL, TestDatabaseError, postgres, sqlite};
@@ -86,6 +86,8 @@ fn key(backend: DatabaseBackend, migrator: &Migrator) -> std::io::Result<String>
     metadata.len().hash(&mut hasher);
     metadata.modified()?.hash(&mut hasher);
     migrator.uses_configured_key().hash(&mut hasher);
+    // Khoá dữ liệu bọc bằng khoá gốc lúc migrate (chuỗi audit): khoá gốc khác thì bản mẫu khác.
+    migrator.configured_key_fingerprint().hash(&mut hasher);
     Ok(format!("{:016x}", hasher.finish()))
 }
 
@@ -215,11 +217,12 @@ async fn postgres_prepare(
 async fn postgres_is_pristine(url: &str) -> Result<bool, TestDatabaseError> {
     let connection = postgres::connect_admin(url).await?;
     let count = connection
-        .query_one_raw(Statement::from_string(
+        .query_one_raw(autoxide_kernel::database::statement(
             DbBackend::Postgres,
             "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
              WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') \
              AND n.nspname NOT LIKE 'pg\\_toast%'",
+            [],
         ))
         .await;
     connection.close().await?;
@@ -263,9 +266,10 @@ async fn postgres_find(
     key: &str,
 ) -> Result<Option<String>, TestDatabaseError> {
     let rows = admin
-        .query_all_raw(Statement::from_string(
+        .query_all_raw(autoxide_kernel::database::statement(
             DbBackend::Postgres,
             "SELECT datname::text FROM pg_database WHERE datistemplate",
+            [],
         ))
         .await?;
     let prefix = format!("{POSTGRES_PREFIX}{key}_");
@@ -323,9 +327,10 @@ pub(crate) async fn remove_stale_postgres(
     now: SystemTime,
 ) -> Result<usize, TestDatabaseError> {
     let rows = admin
-        .query_all_raw(Statement::from_string(
+        .query_all_raw(autoxide_kernel::database::statement(
             DbBackend::Postgres,
             "SELECT datname::text FROM pg_database",
+            [],
         ))
         .await?;
     let mut removed = 0;

@@ -26,7 +26,7 @@ async fn import(app: &TestApp, csv: &str) -> Value {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
     let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
     drain(app).await;
     let (status, found) = call(app, "GET", &format!("/imports/{id}"), "boss", None).await;
@@ -127,7 +127,7 @@ async fn xuat_chan_csv_injection() {
         assert_eq!(done["data"]["total_rows"], 1);
         let path = done["data"]["content_path"].as_str().unwrap().to_owned();
         let answer = app.request(Method::GET, &path).token("boss").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         let text = answer.text();
         assert!(text.contains("\"'=HYPERLINK(\"\"http://x\"\")\""), "{text}");
         // Người khác không thấy bản xuất của mình.
@@ -156,7 +156,7 @@ async fn nhap_khong_co_noi_luu_file() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(answer.status_code(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(answer.json()["code"], "catalog.storage_unavailable");
     })
     .await

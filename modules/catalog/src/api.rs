@@ -63,8 +63,8 @@ pub mod events {
 
     /// Event of the `promotions` module (step 43): the automatic-discount prices of changed variants.
     /// `catalog` reads `after.variant_ids`, rebuilds the storefront, and asks for prices through the
-    /// [`SalePriceSource`](super::SalePriceSource) that `promotions` plugs in with
-    /// [`CatalogExtensions`](super::CatalogExtensions). If a field is missing, the event is ignored.
+    /// [`SalePriceSource`](super::SalePriceSource) that `promotions` publishes. If a field is missing, the event
+    /// is ignored.
     pub const PROMOTIONS_AUTOMATIC_PRICES_CHANGED: &str = "promotions.automatic_prices_changed";
 
     /// Event of the `orders` module (step 45): an order completed. `catalog` reads `after.order_id` and
@@ -455,8 +455,8 @@ impl SalePrice {
 }
 
 /// Source of automatic-discount prices for the public storefront. `promotions` registers AFTER `catalog` and
-/// depends on `catalog`, so `catalog` cannot call its trait directly (a dependency cycle): the promotions
-/// module implements this trait and plugs it in with [`CatalogExtensions::set_sale_price_source`].
+/// depends on `catalog`: it publishes this trait (`context.provide::<dyn SalePriceSource>(…)`) and `catalog`
+/// reads it late (`context.later`), once every module has started.
 #[autoxide_kernel::async_trait]
 pub trait SalePriceSource: Send + Sync {
     /// Discounted prices of the variants at selling branch `org_id` at `at`, from the list prices `prices`
@@ -520,9 +520,6 @@ pub trait ListingGate: Send + Sync {
 /// Extension point for modules registered after `catalog`: obtain it with
 /// `context.require::<dyn CatalogExtensions>()` in `Module::start`.
 pub trait CatalogExtensions: Send + Sync {
-    /// Plugs in the automatic-discount price source (one source; plugging a second keeps the first and returns `false`).
-    fn set_sale_price_source(&self, source: std::sync::Arc<dyn SalePriceSource>) -> bool;
-
     /// Plugs in the listing condition (one condition; plugging a second keeps the first and returns `false`).
     /// Has a default implementation (accepts nothing, returns `false`) so existing implementations — e.g.
     /// fakes in other modules' tests — need no changes when the trait gains a function.

@@ -7,20 +7,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{BookmarkResponse, CreateBookmarkRequest};
 use crate::permissions::{BOOKMARKS_READ, BOOKMARKS_WRITE};
 use crate::service::BookmarkService;
 
 /// A bookmark to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BookmarkId {
     /// Id of the bookmark.

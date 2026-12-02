@@ -23,7 +23,7 @@ are on for everyone.
 
 ```bash
 curl -X POST https://api.example.com/api/v1/plans/plans \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d '{"code": "pro", "name": "Pro", "status": "active", "trial_days": 14,
        "modules": ["content", "media", "forms"],
        "features": ["content.ai_suggestions", "auth.api_keys"],
@@ -58,7 +58,7 @@ and an email invitation of its administrator with the role `admin`.
 
 ```bash
 curl -X POST https://api.example.com/api/v1/plans/provisionings \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d '{"slug": "acme", "name": "Acme Ltd", "plan_id": "...", "admin_email": "owner@acme.example"}'
 ```
 
@@ -125,7 +125,8 @@ Changes take effect at once on the server that made them and within
   `429 quota_exhausted` (only when the plan sets a maximum).
 - With `plans.billing.read` / `plans.billing.manage`: `GET /subscription`, `GET /usage`,
   `GET /billing-periods`, `POST /subscription/change` (an upgrade applies at once and bills the
-  rest of the period; a downgrade applies when the period ends), `POST /subscription/cancel`,
+  rest of the period; a downgrade applies when the period ends; sending the same change again changes
+  nothing more), `POST /subscription/cancel`,
   `POST /subscription/resume`.
 
 ## Lifecycle

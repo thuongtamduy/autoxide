@@ -63,9 +63,11 @@ pub(crate) async fn checkout(
     if let Some(token) = call.cart_token {
         request = request.header("Cart-Token", token);
     }
-    if let Some(key) = key {
-        request = request.header("Idempotency-Key", key);
-    }
+    request = match key {
+        Some(key) => request.header("Idempotency-Key", key),
+        // Không key thật sự (testkit mặc định tự thêm key cho `POST`).
+        None => request.without_idempotency_key(),
+    };
     let answer = request.send().await.unwrap();
     let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })

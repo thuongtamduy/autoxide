@@ -10,13 +10,13 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::http::Validate;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use validator::Validate;
 
 use crate::access::Principal;
 use crate::ai::{Effort, Part, Prompt, TextModel};

@@ -682,3 +682,68 @@
     index ledger_refunds_provider_ref_idx (tenant_id, provider_ref)
     index ledger_refunds_status_sweep_idx (status, updated_at)
     FOREIGN KEY (payment_id) REFERENCES ledger_payments(id)
+
+## k0002_trace_context
+~ table ledger_events
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(128) NOT NULL
+    column actor_user_id uuid NULL
+    column actor_api_key_id uuid NULL
+    column subject character varying(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp with time zone NOT NULL
+    column claimed_until timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column actor_kind character varying(16) NULL
+    column actor_access character varying(16) NULL
+    column actor_access_id uuid NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    index ledger_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+~ table ledger_jobs
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column kind character varying(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by character varying(64) NULL
+    column claimed_until timestamp with time zone NULL
+    column completed_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column unique_key character varying(200) NULL
+    column created_at timestamp with time zone NOT NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index ledger_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index ledger_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0015_exception_claims
+~ table ledger_exceptions
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column kind character varying(32) NOT NULL
+    column subject character varying(100) NOT NULL
+    column details text NOT NULL
+    column dedupe_key character varying(200) NOT NULL
+    column status character varying(16) NOT NULL
+    column resolution character varying(32) NULL
+    column note character varying(500) NULL
+    column resolved_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column claimed_payment_id uuid NULL
+    column claim_captured boolean NOT NULL DEFAULT false
+    column claim_id uuid NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index ledger_exceptions_dedupe_idx (tenant_id, dedupe_key)
+    index ledger_exceptions_status_idx (tenant_id, status, created_at)
+    index ledger_exceptions_status_sweep_idx (status, updated_at)

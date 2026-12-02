@@ -4,9 +4,9 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
 async fn call(
@@ -22,7 +22,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 #[tokio::test]
@@ -43,7 +43,10 @@ async fn migrate_placement_bang_api() {
             "DROP TABLE kernel_sequences",
             "DELETE FROM kernel_migrations WHERE version = 'm0016_create_sequences'",
         ] {
-            write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+            write
+                .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
         }
 
         // Không phải nhân sự vận hành: bị chặn.
@@ -164,7 +167,10 @@ async fn luot_migrate_lam_tiep_qua_placement_hong() {
             let write = tenant.database().write();
             let backend = write.get_database_backend();
             for sql in sqls {
-                write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+                write
+                    .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+                    .await
+                    .unwrap();
             }
         }
 
@@ -214,7 +220,7 @@ async fn job_api_va_lenh_cung_luc_va_luot_bo_do() {
             let write = tenant.database().write();
             let backend = write.get_database_backend();
             for sql in forget {
-                write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+                write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
             }
         }
         let placements = app.modules().placements(app.registry()).unwrap();

@@ -43,16 +43,16 @@ Rồi mở `http://127.0.0.1:8080/api/docs` xem tài liệu API và đăng nhậ
 Dùng mật khẩu demo đã in:
 
 ```bash
-API=http://127.0.0.1:8080/api/v1
-TOKEN=$(curl -sS $API/auth/login --json '{"email":"admin@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
+API=http://127.0.0.1:8080
+TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
 
-curl -sS $API/content/entries -H "Authorization: Bearer $TOKEN" --json '{
+curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "kind": "post",
   "title": "Hello from Autoxide",
   "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}
 }'
 
-curl -sS "$API/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
 ```
 
 Bài mới là bản nháp (`status: draft`) và hiện trong danh sách. Mọi endpoint, kèm trường và permission cần có, nằm ở

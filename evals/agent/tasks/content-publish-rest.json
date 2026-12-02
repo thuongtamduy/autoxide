@@ -1,0 +1,32 @@
+{
+  "id": "content-publish-rest",
+  "surface": "rest",
+  "instruction": "Publish the draft post \"Summer sale\" now.",
+  "permissions": ["content.read", "content.publish"],
+  "setup": [
+    { "request": "POST /api/v1/content/entries", "body": { "kind": "post", "title": "Summer sale" } },
+    { "request": "POST /api/v1/content/entries", "body": { "kind": "post", "title": "Winter sale" } }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/content/entries",
+        "assert": [
+          { "at": "/data", "some": { "title": "Summer sale", "status": "published" } },
+          { "at": "/data", "some": { "title": "Winter sale", "status": "draft" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "rest": "GET /api/v1/content/entries?q=Summer%20sale" },
+    { "rest": "GET /api/v1/content/entries/{{step0/body/data/0/id}}" },
+    { "describe": "POST /api/v1/content/entries/{id}/publish" },
+    {
+      "rest": "POST /api/v1/content/entries/{{step0/body/data/0/id}}/publish", "expect": { "status": 200 },
+      "headers": { "If-Match": "{{step1/headers/etag}}" },
+      "body": {}
+    },
+    { "finish": "\"Summer sale\" is published." }
+  ]
+}

@@ -7,7 +7,6 @@ use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::storage::StorageLocation;
 use autoxide_kernel::tenancy::PlacementId;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::body::Body;
 
 use crate::commands::backup::run_backup;
 use crate::commands::backup_placements::restore_placement;
@@ -17,7 +16,7 @@ const FILE_PERMISSIONS: [&str; 2] = ["files.upload", "files.manage"];
 
 /// Database mất sạch: mọi bảng bị xoá, database trống ở đúng địa chỉ cũ (như dựng lại máy chủ database).
 async fn lose(database: &autoxide_kernel::database::Database) {
-    use sea_orm::{ConnectionTrait as _, Statement};
+    use sea_orm::ConnectionTrait as _;
     let write = database.write();
     let backend = write.get_database_backend();
     let (list, drop, before) = match backend {
@@ -27,23 +26,26 @@ async fn lose(database: &autoxide_kernel::database::Database) {
             None,
         ),
         _ => (
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            // Bảng phụ của FTS5 đi theo bảng ảo của nó: xoá bảng ảo là đủ.
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+             AND name NOT IN (SELECT name FROM pragma_table_list WHERE type = 'shadow')",
             "DROP TABLE IF EXISTS \"{}\"",
             Some("PRAGMA foreign_keys = OFF"),
         ),
     };
     if let Some(sql) = before {
-        write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
     }
-    let rows = write.query_all_raw(Statement::from_string(backend, list)).await.unwrap();
+    let rows =
+        write.query_all_raw(autoxide_kernel::database::statement(backend, list, [])).await.unwrap();
     for row in rows {
         let name: String = row.try_get("", "name").unwrap();
         let sql = drop.replace("{}", &name);
-        write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
     }
     if before.is_some() {
         let sql = "PRAGMA foreign_keys = ON";
-        write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
     }
 }
 
@@ -77,11 +79,11 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
                 .post("/api/v1/files?name=hello.txt")
                 .token(token)
                 .header("content-type", "text/plain")
-                .body(Body::from(text))
+                .bytes(text)
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), 201, "{}", answer.json());
+            assert_eq!(answer.status_code(), 201, "{}", answer.json());
             answer.json()["data"]["id"].as_str().unwrap().to_owned()
         };
         let file_a = upload("token-a", "the data of tenant a").await;
@@ -93,7 +95,7 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
                 .send()
                 .await
                 .unwrap();
-            (answer.status().as_u16(), answer.body().to_vec())
+            (answer.status_code().as_u16(), answer.body().to_vec())
         };
 
         // 2. `autoxide backup --all`: database chính, rồi database và kho file riêng của placement `a`.

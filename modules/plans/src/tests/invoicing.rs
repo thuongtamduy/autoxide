@@ -12,8 +12,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::Method;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -56,7 +56,7 @@ fn document(draft: &NewDocument) -> Document {
     .unwrap()
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Invoices for SlowInvoices {
     async fn create_document(
         &self,
@@ -217,7 +217,7 @@ fn invoices_error(code: &str, status: &str) -> Error {
     Error::conflict(code.to_owned(), "The document cannot be changed.").with_param("status", status)
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Invoices for NoCancelInvoices {
     async fn create_document(
         &self,
@@ -476,7 +476,7 @@ async fn huy_ky_co_hoa_don_khi_invoices_tat_thi_tu_choi_truoc_khi_ghi() {
         assert_eq!(changed, 1);
         let uri = format!("/plans/billing-periods/{id}/void");
         let (status, answer) = super::lifecycle::call(&app, Method::POST, &uri, "ops", None).await;
-        assert_eq!(status, axum::http::StatusCode::CONFLICT, "{answer}");
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
         assert_eq!(answer["code"], "plans.invoicing_unavailable", "{answer}");
         let period =
             ok(&app, Method::GET, &format!("/plans/billing-periods/{id}"), "owner", None).await;

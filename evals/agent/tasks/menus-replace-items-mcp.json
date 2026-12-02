@@ -1,0 +1,54 @@
+{
+  "id": "menus-replace-items-mcp",
+  "surface": "mcp",
+  "instruction": "Add a \"Blog\" link to /blog at the end of the `main` website menu, keeping the existing items.",
+  "permissions": ["menus.read", "menus.manage"],
+  "setup": [
+    {
+      "request": "POST /api/v1/menus",
+      "body": {
+        "key": "main",
+        "items": [
+          { "label": "Home", "url": "/" },
+          { "label": "Shop", "url": "/shop" }
+        ]
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/menus?limit=200",
+        "save": "menu",
+        "select": { "from": "/data", "where": { "key": "main" } }
+      },
+      {
+        "request": "GET /api/v1/menus/{{menu/id}}",
+        "assert": [
+          { "at": "/data/items", "length": 3 },
+          { "at": "/data/items/0/label", "equals": "Home" },
+          { "at": "/data/items/1/label", "equals": "Shop" },
+          { "at": "/data/items/2/label", "equals": "Blog" },
+          { "at": "/data/items/2/url", "equals": "/blog" }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "mcp": "menus.list_menus", "arguments": {} },
+    { "mcp": "menus.get_menu", "arguments": { "id": "{{step0/result/data/0/id}}" } },
+    {
+      "mcp": "menus.replace_menu_items",
+      "arguments": {
+        "id": "{{step0/result/data/0/id}}",
+        "version": "{{step1/result/data/version}}",
+        "items": [
+          { "label": "Home", "url": "/" },
+          { "label": "Shop", "url": "/shop" },
+          { "label": "Blog", "url": "/blog" }
+        ]
+      }
+    },
+    { "finish": "Added Blog at the end of the main menu." }
+  ]
+}

@@ -13,7 +13,6 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::body::Body;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde_json::{Value, json};
@@ -62,7 +61,7 @@ async fn rows(on: &TenantContext, table: &str, tenant: &TenantContext) -> i64 {
 async fn entry(app: &TestApp, token: &str, title: &str) -> String {
     let body = json!({"kind": "post", "title": title, "slug": title.to_lowercase()});
     let answer = app.post("/api/v1/content/entries").token(token).json(body).send().await.unwrap();
-    assert_eq!(answer.status(), 201, "{}", answer.json());
+    assert_eq!(answer.status_code(), 201, "{}", answer.json());
     answer.json()["data"]["id"].as_str().unwrap().to_owned()
 }
 
@@ -78,7 +77,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         let post = entry(&app, "token-a", "Hello").await;
         // Bài đã đăng: dòng của bản đăng và của chỉ mục từ (`content_published_words`) đi theo khách.
         let read = app.get(&format!("/api/v1/content/entries/{post}")).token("token-a").send();
-        let etag = read.await.unwrap().headers()["etag"].to_str().unwrap().to_owned();
+        let etag = read.await.unwrap().header("etag").to_owned();
         let published = app
             .post(&format!("/api/v1/content/entries/{post}/publish"))
             .token("token-a")
@@ -86,7 +85,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
             .send()
             .await
             .unwrap();
-        assert_eq!(published.status(), 200, "{}", published.json());
+        assert_eq!(published.status_code(), 200, "{}", published.json());
         let other = entry(&app, "token-b", "Other").await;
         let accounts = app.api::<dyn Accounts>().unwrap();
         let account = NewAccount::new("ada@a.example".to_owned(), "Ada".to_owned());
@@ -95,11 +94,11 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
             .post("/api/v1/files?name=hello.txt")
             .token("token-a")
             .header("content-type", "text/plain")
-            .body(Body::from("hello from a"))
+            .bytes("hello from a")
             .send()
             .await
             .unwrap();
-        assert_eq!(upload.status(), 201, "{}", upload.json());
+        assert_eq!(upload.status_code(), 201, "{}", upload.json());
         let file = upload.json()["data"]["id"].as_str().unwrap().to_owned();
         // Event chưa giao (bộ phát chưa chạy): đi theo dữ liệu.
         let undelivered = rows(&main, "content_events", &a).await;
@@ -140,17 +139,17 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         // Mọi thứ đọc lại được qua REST và service, từ database mới; file vẫn ở nơi lưu chung.
         let read = app.get(&format!("/api/v1/content/entries/{post}")).token("token-a").send();
         let read = read.await.unwrap();
-        assert_eq!(read.status(), 200);
+        assert_eq!(read.status_code(), 200);
         assert_eq!(read.json()["data"]["title"], json!("Hello"));
         let content =
             app.get(&format!("/api/v1/files/{file}/content")).token("token-a").send().await;
         let content = content.unwrap();
-        assert_eq!(content.status(), 200);
+        assert_eq!(content.status_code(), 200);
         assert_eq!(content.body(), b"hello from a");
         let users = app.api::<dyn Users>().unwrap();
         assert!(users.find(&a, ada.id).await.unwrap().is_some());
         let theirs = app.get(&format!("/api/v1/content/entries/{other}")).token("token-b").send();
-        assert_eq!(theirs.await.unwrap().status(), 200);
+        assert_eq!(theirs.await.unwrap().status_code(), 200);
 
         // Event chưa giao được giao ở database mới.
         let dispatcher = app.modules().dispatcher().unwrap();
@@ -224,10 +223,10 @@ async fn doi_khach_sang_placement_co_noi_luu_file_rieng() {
             app.post("/api/v1/files?name=hello.txt")
                 .token("token-a")
                 .header("content-type", "text/plain")
-                .body(Body::from(text))
+                .bytes(text)
         };
         let first = upload("before the move").send().await.unwrap();
-        assert_eq!(first.status(), 201, "{}", first.json());
+        assert_eq!(first.status_code(), 201, "{}", first.json());
         let file = first.json()["data"]["id"].as_str().unwrap().to_owned();
         let a = tenant(&app, "a").await;
         assert_eq!(keys_in(&shared_dir, &a), [format!("files/{file}")]);
@@ -247,11 +246,11 @@ async fn doi_khach_sang_placement_co_noi_luu_file_rieng() {
             app.get(&format!("/api/v1/files/{file}/content")).token("token-a").send().await;
         let content = content.unwrap();
         assert_eq!(
-            (content.status().as_u16(), content.body()),
+            (content.status_code().as_u16(), content.body()),
             (200, b"before the move".as_slice())
         );
         let second = upload("after the move").send().await.unwrap();
-        assert_eq!(second.status(), 201);
+        assert_eq!(second.status_code(), 201);
         let after = second.json()["data"]["id"].as_str().unwrap().to_owned();
         assert_eq!(keys_in(&own_dir, &a).len(), 2);
         assert!(keys_in(&shared_dir, &a).is_empty());

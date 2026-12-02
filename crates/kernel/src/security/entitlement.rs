@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use crate::error::Error;
+use crate::module::WeakSlot;
 use crate::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
 
 /// A feature switched on / off by plan, key `<module>.<name>` (e.g. `content.ai_suggestions`).
@@ -376,9 +377,10 @@ impl TenantPlanView {
 /// one; otherwise it means "unlimited". Cheap to clone (an `Arc`).
 #[derive(Clone, Default)]
 pub struct EntitlementsHandle {
-    // `Arc<OnceLock<…>>`: mọi bản clone dùng chung một ô, kernel ghi đúng một lần sau khi mọi
-    // module khởi động; đọc từ nhiều thread không cần lock.
-    provider: Arc<OnceLock<Arc<dyn Entitlements>>>,
+    // `Arc<WeakSlot<…>>`: mọi bản clone dùng chung một ô, kernel ghi đúng một lần sau khi mọi
+    // module khởi động; đọc từ nhiều thread không cần lock. Ô giữ `Weak`, không giữ provider sống: service của
+    // `plans` (provider) cũng giữ handle này, `Arc` ở đây thành vòng tham chiếu giữ cả chương trình sống mãi.
+    provider: Arc<WeakSlot<dyn Entitlements>>,
     catalog: EntitlementCatalog,
     meter: Arc<Meter>,
 }
@@ -410,7 +412,7 @@ impl EntitlementsHandle {
     /// tenant: no counting. Only a signed-in caller's tenant counts ([`SignedInTenant`](crate::tenancy::SignedInTenant)).
     pub fn count_request(&self, tenant: crate::tenancy::SignedInTenant) {
         let tenant = tenant.id();
-        if self.provider_for(tenant).is_none() {
+        if !matches!(self.provider_for(tenant), Ok(Some(_))) {
             return;
         }
         if let Ok(mut counts) = self.meter.counts.lock() {
@@ -461,13 +463,13 @@ impl EntitlementsHandle {
     /// Attaches the provider; later calls are ignored.
     pub(crate) fn fill(&self, provider: Option<Arc<dyn Entitlements>>) {
         if let Some(provider) = provider {
-            let _ = self.provider.set(provider);
+            self.provider.fill(&provider);
         }
     }
 
     /// Whether there is an entitlement provider (`plans` is installed).
     pub fn is_enforced(&self) -> bool {
-        self.provider.get().is_some()
+        self.provider.is_filled()
     }
 
     /// Registry of every module's features and limits.
@@ -476,13 +478,14 @@ impl EntitlementsHandle {
     }
 
     /// The provider, unless the tenant is exempt (the platform tenant) or there is no provider yet.
-    fn provider_for(&self, tenant: TenantId) -> Option<&Arc<dyn Entitlements>> {
-        if tenant == DEFAULT_TENANT { None } else { self.provider.get() }
+    /// An error once the program owning the provider has been dropped (never "unlimited" by accident).
+    fn provider_for(&self, tenant: TenantId) -> Result<Option<Arc<dyn Entitlements>>, Error> {
+        if tenant == DEFAULT_TENANT { Ok(None) } else { self.provider.get() }
     }
 
     /// Current entitlements of tenant `tenant`.
     pub async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.snapshot(tenant).await,
             None => Ok(Arc::new(TenantEntitlements::unrestricted())),
         }
@@ -494,7 +497,7 @@ impl EntitlementsHandle {
         tenant: TenantId,
         need: &PlanNeed,
     ) -> Result<Vec<String>, Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.plans_offering(need).await,
             None => Ok(Vec::new()),
         }
@@ -533,7 +536,7 @@ impl EntitlementsHandle {
 
     /// See [`Entitlements::tenants_with_status`]; with no provider: none.
     pub async fn tenants_with_status(&self, status: &str) -> Result<Vec<TenantId>, Error> {
-        match self.provider.get() {
+        match self.provider.get()? {
             Some(provider) => provider.tenants_with_status(status).await,
             None => Ok(Vec::new()),
         }
@@ -546,7 +549,7 @@ impl EntitlementsHandle {
         subscription: bool,
         usage: bool,
     ) -> Result<BTreeMap<TenantId, TenantPlanView>, Error> {
-        match self.provider.get() {
+        match self.provider.get()? {
             Some(provider) if !tenants.is_empty() && (subscription || usage) => {
                 provider.describe_tenants(tenants, subscription, usage).await
             }
@@ -556,7 +559,7 @@ impl EntitlementsHandle {
 
     /// See [`Entitlements::tenants_near_limit`]; with no provider: none.
     pub async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
-        match self.provider.get() {
+        match self.provider.get()? {
             Some(provider) => provider.tenants_near_limit().await,
             None => Ok(Vec::new()),
         }
@@ -570,7 +573,7 @@ impl EntitlementsHandle {
         amount: i64,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.reserve(tenant, limit, amount, reference).await,
             None => Ok(()),
         }
@@ -583,7 +586,7 @@ impl EntitlementsHandle {
         limit: &Limit,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.confirm(tenant, limit, reference).await,
             None => Ok(()),
         }
@@ -596,7 +599,7 @@ impl EntitlementsHandle {
         limit: &Limit,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.release(tenant, limit, reference).await,
             None => Ok(()),
         }
@@ -613,7 +616,7 @@ impl EntitlementsHandle {
         amount: i64,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.reserve_part(tenant, limit, part, amount, reference).await,
             None => Ok(()),
         }
@@ -627,7 +630,7 @@ impl EntitlementsHandle {
         part: &str,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.confirm_part(tenant, limit, part, reference).await,
             None => Ok(()),
         }
@@ -641,7 +644,7 @@ impl EntitlementsHandle {
         part: &str,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.release_part(tenant, limit, part, reference).await,
             None => Ok(()),
         }
@@ -655,7 +658,7 @@ impl EntitlementsHandle {
         quantity: i64,
         reference: &str,
     ) -> Result<(), Error> {
-        match self.provider_for(tenant) {
+        match self.provider_for(tenant)? {
             Some(provider) => provider.record_usage(tenant, limit, quantity, reference).await,
             None => Ok(()),
         }

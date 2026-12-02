@@ -299,7 +299,7 @@ async fn xoa_han_khach_xoa_ca_bang_cua_module_nghi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 200, "{}", answer.json());
+        assert_eq!(answer.status_code(), 200, "{}", answer.json());
         let body = json!({"confirm": "a", "reason": "Asked to close the account"});
         let answer = app
             .post(&format!("/api/v1/kernel/tenants/{id}/erase"))
@@ -308,7 +308,7 @@ async fn xoa_han_khach_xoa_ca_bang_cua_module_nghi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 200, "{}", answer.json());
+        assert_eq!(answer.status_code(), 200, "{}", answer.json());
         let erased = answer.json()["data"].clone();
         let tables: Vec<&str> = erased["tables"]
             .as_array()

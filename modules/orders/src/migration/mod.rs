@@ -12,6 +12,7 @@ mod m0014_reviews_risk;
 mod m0015_warranty_fields;
 mod m0016_advance;
 mod m0017_list_indexes;
+mod m0018_refund_resend;
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -56,6 +57,17 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0016_advance::Migration),
         // Index cho danh sách có phân trang (bước 70 P9 mục 3).
         Box::new(m0017_list_indexes::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "orders",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
+        // Gửi lại lượt hoàn an toàn: hạn nhận việc gửi, index cho job `orders.resend_refunds`.
+        Box::new(m0018_refund_resend::Migration),
     ]
 }
 

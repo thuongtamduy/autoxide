@@ -147,12 +147,12 @@ itself, so confirm, preferences and unsubscribe calls work on any host of the AP
 ```bash
 # Draft (newsletter.manage)
 curl -X POST http://localhost:8080/api/v1/newsletter/campaigns \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H "Content-Type: application/json" \
   -d '{"list_id": "…", "subject": "This week", "body_text": "Hello…",
        "body_html": "<p>Hello…</p>", "locale": "en"}'
 # Read it, then send exactly that version (newsletter.send)
 curl -X POST http://localhost:8080/api/v1/newsletter/campaigns/$ID/send \
-  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1762934400000000"'
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'If-Match: "1762934400000000"'
 ```
 
 - `POST /campaigns/{id}/test {"email": …}` sends one test mail. `GET /campaigns/{id}/preview`

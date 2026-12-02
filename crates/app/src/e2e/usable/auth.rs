@@ -38,7 +38,7 @@ async fn scim(app: &TestApp, method: &str, path: &str, token: &str, body: Value)
         .await
         .unwrap();
     let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert!(answer.status().is_success(), "{path}: {} {json}", answer.status());
+    assert!(answer.status_code().is_success(), "{path}: {} {json}", answer.status_code());
     json
 }
 
@@ -109,7 +109,9 @@ async fn role_loi_moi_cho_lam_viec_va_dang_nhap_bang_link() {
         assert_eq!(current["data"].as_array().unwrap().len(), 1, "{current}");
         let mut tool_body = body;
         tool_body["user_id"] = json!(lan);
-        call_tool(app, admin, "auth.set_memberships", tool_body).await;
+        let after = call_tool(app, admin, "auth.set_memberships", tool_body).await;
+        assert_eq!(after.as_array().unwrap().len(), 1, "{after}");
+        assert_eq!(after[0]["org_id"], json!(root), "{after}");
         call_tool(app, admin, "auth.set_user_roles", json!({"user_id": lan, "role_ids": [role_id]})).await;
         call_tool(app, admin, "auth.get_user_roles", json!({"id": lan})).await;
 

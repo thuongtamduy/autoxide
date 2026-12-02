@@ -3,7 +3,8 @@
 //! A module marks a risky command with the OpenAPI extension `x-approval: "agent"` on `#[utoipa::path]`. When
 //! the caller is an agent (an API key of kind `agent`), the [`gate`] layer does not let the command run: it
 //! records an **approval request** (`kernel_approval_requests`, tenant level) and returns `202` with that
-//! request. A person holding one of the command's permissions approves or rejects it
+//! request. A person holding one of the command's permissions (at least as widely as the agent: the request keeps the
+//! agent's reach) approves or rejects it
 //! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
@@ -218,6 +219,7 @@ async fn checked(
             "summary",
             "body_hash",
             "permissions",
+            "requester",
             "status",
             "expires_at",
             "created_at",
@@ -230,6 +232,7 @@ async fn checked(
             summary.into(),
             hash.into(),
             serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
+            requester_snapshot(&principal, &permissions)?.into(),
             "pending".into(),
             (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
             now.into(),
@@ -349,6 +352,21 @@ async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<ApprovalView, Err
     row.as_ref().map(view).transpose()?.ok_or_else(|| not_found(id))
 }
 
+/// The agent's reach kept with request `id` (`None` for a request recorded before it was kept).
+async fn requester_of(tenant: &TenantContext, id: Uuid) -> Result<Option<String>, Error> {
+    let select = SqlQuery::select()
+        .column(Alias::new("requester"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    let row = tenant.database().read().query_one(&select).await?;
+    Ok(match row {
+        Some(row) => row.try_get("", "requester")?,
+        None => None,
+    })
+}
+
 fn not_found(id: Uuid) -> Error {
     Error::not_found("kernel.approval_not_found", "There is no approval request `{id}` for you.")
         .with_param("id", id)
@@ -382,11 +400,83 @@ fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
     approval.requested_by == principal.user_id() || may_decide(principal, approval)
 }
 
+/// The agent's reach for the command's permissions, kept with the request: who decides must reach at least as far
+/// ([`covers_requester`]).
+fn requester_snapshot(principal: &Principal, permissions: &[String]) -> Result<String, Error> {
+    let only = principal.clone().only(permissions.iter().map(String::as_str));
+    serde_json::to_string(&only.snapshot()).map_err(Error::internal)
+}
+
+/// Whether `approver` holds one of the command's permissions everywhere the agent held it when it asked: a branch
+/// manager does not approve what an agent with tenant-wide reach may do across every branch. A request recorded
+/// before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
+//
+// Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Dùng lại
+// `bounded_by` (phần cả hai cùng với tới): mỗi grant của agent còn nguyên sau khi cắt theo người duyệt ⇔ người duyệt
+// phủ nó.
+async fn covers_requester(
+    state: &ApprovalsState,
+    tenant: &TenantContext,
+    approver: &Principal,
+    approval: &ApprovalView,
+    requester: Option<&str>,
+) -> Result<bool, Error> {
+    let Some(requester) = requester.filter(|text| !text.is_empty()) else { return Ok(true) };
+    if approval.permissions.is_empty() || approver.has_all_permissions() {
+        return Ok(true);
+    }
+    let snapshot: crate::access::PrincipalSnapshot =
+        serde_json::from_str(requester).map_err(Error::internal)?;
+    let mut agent = snapshot.restore();
+    let empty;
+    let catalog = match &state.permissions {
+        Some(catalog) => catalog,
+        None => {
+            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
+                Error::internal(format!("empty permission catalog: {problems:?}"))
+            })?;
+            &empty
+        }
+    };
+    // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý nhánh
+    // duyệt được lệnh của agent nhánh mình.
+    if let Some(fence) = agent.fence() {
+        let grants = approval.permissions.iter().map(|permission| {
+            (permission.clone(), crate::access::Grant::new(fence, crate::access::Scope::Subtree))
+        });
+        let limit = Principal::with_grants(agent.user_id(), grants).in_tenant(agent.tenant_id());
+        agent = agent.bounded_by(tenant, &limit, catalog).await?;
+    }
+    let both = agent.clone().bounded_by(tenant, approver, catalog).await?;
+    let reach = |principal: &Principal, permission: &str| {
+        principal.grant_map().and_then(|map| map.get(permission).cloned()).unwrap_or_default()
+    };
+    // Chỉ xét permission agent thật sự giữ: người duyệt giữ một permission agent không có thì không "phủ" gì cả.
+    let mut held = false;
+    for permission in &approval.permissions {
+        let wanted = reach(&agent, permission);
+        if wanted.is_empty() {
+            continue;
+        }
+        held = true;
+        if approver.allows(permission)
+            && wanted.iter().all(|grant| reach(&both, permission).contains(grant))
+        {
+            return Ok(true);
+        }
+    }
+    // Agent không giữ permission nào của lệnh: handler từ chối nó, duyệt không mở thêm gì.
+    Ok(!held)
+}
+
+/// Only a person signed in with a session decides approvals: never an API key or an OAuth client.
+fn decides_at_all(principal: &Principal) -> bool {
+    principal.is_session()
+        && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
+}
+
 fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
-    // Duyệt là việc của người trong phiên đăng nhập: không API key, không client OAuth.
-    if !principal.is_session()
-        || !matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
-    {
+    if !decides_at_all(principal) {
         return false;
     }
     // Lệnh không đòi permission nào (việc của chính người gọi: huỷ đơn của mình, trả tiền đơn của mình…): người
@@ -406,7 +496,7 @@ pub(crate) struct ApprovalsQuery {
 }
 
 /// Why a request is rejected.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RejectRequest {
     /// 1 to 500 characters, shown to the agent.
@@ -416,6 +506,9 @@ pub(crate) struct RejectRequest {
 #[derive(Clone)]
 pub(crate) struct ApprovalsState {
     pub outbox: Outbox,
+    /// The permission registry (which permissions are scoped); `None` before `start` — every permission is then
+    /// treated as scoped (stricter).
+    pub permissions: Option<crate::access::PermissionCatalog>,
 }
 
 /// List approval requests.
@@ -649,6 +742,14 @@ async fn decide(
     status: &str,
     reason: Option<String>,
 ) -> Result<ApprovalView, Error> {
+    // API key, client OAuth hay agent không bao giờ duyệt: từ chối trước khi tìm bản ghi, để câu trả lời không
+    // phụ thuộc `id` (không dò được yêu cầu nào tồn tại) và khớp tài liệu (operation chỉ khai `bearer`).
+    if !decides_at_all(principal) {
+        return Err(Error::forbidden(
+            "kernel.approval_session_required",
+            "Only a person signed in with a session decides an approval request, not an API key or an agent.",
+        ));
+    }
     let approval = find_view(tenant, id).await?;
     if !may_see(principal, &approval) {
         return Err(not_found(id));
@@ -657,6 +758,15 @@ async fn decide(
         return Err(Error::forbidden(
             "kernel.approval_forbidden",
             "Only a person holding one of the command's permissions decides: {permissions}.",
+        )
+        .with_param("permissions", approval.permissions.join(", ")));
+    }
+    let requester = requester_of(tenant, id).await?;
+    if !covers_requester(state, tenant, principal, &approval, requester.as_deref()).await? {
+        return Err(Error::forbidden(
+            "kernel.approval_out_of_scope",
+            "The agent asked with {permissions} over a wider part of the organization than you hold it: \
+             someone who holds it at least as widely decides.",
         )
         .with_param("permissions", approval.permissions.join(", ")));
     }
@@ -701,7 +811,8 @@ async fn decide(
 
 /// Approve an agent's command.
 ///
-/// A person holding one of the command's permissions. The agent may then send the command again,
+/// A person holding one of the command's permissions, at least as widely as the agent that asked.
+/// The agent may then send the command again,
 /// once, before `expires_at`. Emits `kernel.approval_decided`.
 #[utoipa::path(
     post,
@@ -713,7 +824,7 @@ async fn decide(
     responses(
         (status = 200, description = "Approved.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not decide it (an agent, or none of its permissions); code `kernel.approval_forbidden`.", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (an API key or an agent; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending (decided or expired); code `kernel.approval_decided`.", body = Problem),
     )
@@ -729,7 +840,8 @@ async fn approve_request(
 
 /// Reject an agent's command.
 ///
-/// A person holding one of the command's permissions; `reason` is shown to the agent. Emits
+/// A person holding one of the command's permissions, at least as widely as the agent that asked;
+/// `reason` is shown to the agent. Emits
 /// `kernel.approval_decided`.
 #[utoipa::path(
     post,
@@ -742,7 +854,7 @@ async fn approve_request(
     responses(
         (status = 200, description = "Rejected.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not decide it; code `kernel.approval_forbidden`.", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending; code `kernel.approval_decided`.", body = Problem),
         (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
@@ -767,7 +879,7 @@ async fn reject_request(
 }
 
 /// Which approval requests to list.
-#[derive(Debug, Default, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListApprovalsInput {
     /// Only `pending`, `approved`, `rejected`, `expired` or `used` requests.
@@ -783,7 +895,7 @@ pub(crate) struct ListApprovalsInput {
 }
 
 /// A decision on an approval request.
-#[derive(Debug, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DecideApprovalInput {
     /// Id of the request.
@@ -818,7 +930,7 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
         Tool::new(
             "decide_approval",
             "Approve or reject a command an AI agent asked to run. Only a person holding one of \
-             the command's permissions decides; an agent cannot.",
+             the command's permissions at least as widely as the agent decides; an agent cannot.",
             move |tenant: TenantContext, principal: Principal, input: DecideApprovalInput| {
                 let state = state.clone();
                 async move {
@@ -863,6 +975,38 @@ pub(crate) fn routes(state: ApprovalsState) -> OpenApiRouter {
         .routes(routes!(approve_request))
         .routes(routes!(reject_request))
         .with_state(Arc::new(state))
+}
+
+/// Migration that adds `requester` (the agent's reach for the command's permissions, a `PrincipalSnapshot` as
+/// JSON) to `kernel_approval_requests`.
+pub(crate) struct AddApprovalRequester;
+
+impl MigrationName for AddApprovalRequester {
+    fn name(&self) -> &str {
+        "k0005_approval_requester"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddApprovalRequester {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter()
+                    .table(Alias::new(TABLE))
+                    .add_column(schema::text_null("requester"))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter().table(Alias::new(TABLE)).drop_column("requester").to_owned(),
+            )
+            .await
+    }
 }
 
 /// Migration that creates the table `kernel_approval_requests` (tenant level, every data database).

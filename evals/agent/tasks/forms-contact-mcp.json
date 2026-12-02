@@ -1,0 +1,40 @@
+{
+  "id": "forms-contact-mcp",
+  "surface": "mcp",
+  "instruction": "Create an open contact form with the key `contact` and the name \"Contact us\". Fields, in this order: `name` (short text, required), `email` (email address, required) and `message` (long text, optional).",
+  "permissions": ["forms.read", "forms.manage"],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/forms",
+        "save": "form",
+        "select": { "from": "/data", "where": { "key": "contact" } }
+      },
+      {
+        "request": "GET /api/v1/forms/{{form/id}}",
+        "assert": [
+          { "at": "/data/status", "equals": "open" },
+          { "at": "/data/fields", "length": 3 },
+          { "at": "/data/fields/0/key", "equals": "name" },
+          { "at": "/data/fields", "some": { "key": "email", "type": "email", "required": true } },
+          { "at": "/data/fields", "some": { "key": "message", "type": "textarea" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "forms.create",
+      "arguments": {
+        "key": "contact",
+        "name": "Contact us",
+        "fields": [
+          { "key": "name", "type": "text", "label": { "en": "Name" }, "required": true },
+          { "key": "email", "type": "email", "label": { "en": "Email" }, "required": true },
+          { "key": "message", "type": "textarea", "label": { "en": "Message" } }
+        ]
+      }
+    },
+    { "finish": "Created the contact form." }
+  ]
+}

@@ -59,7 +59,7 @@ Sau khi đăng nhập, và mỗi khi hệ điều hành cấp push token mới c
 
 <!-- example: register-device -->
 ```bash
-curl -sS "$API/api/v1/notifications/me/device-tokens" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/notifications/me/device-tokens" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"platform":"ios","token":"apns-device-token-from-the-os","app_id":"com.example.app","locale":"vi"}'
 # expect: 201
 # save: DEVICE=.data.id

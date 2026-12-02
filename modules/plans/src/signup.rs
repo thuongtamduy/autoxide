@@ -32,6 +32,7 @@ use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
 use autoxide_kernel::throttle::Throttle;
@@ -184,7 +185,7 @@ impl Job for SignupJob {
 
 pub(crate) struct SignupLinkJob(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SignupLinkJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let job: SignupJob =
@@ -195,7 +196,7 @@ impl JobHandler for SignupLinkJob {
 
 pub(crate) struct ExpireSignupsJob(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireSignupsJob {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         self.0.expire_signups(now()).await.map(|_| ())
@@ -205,7 +206,7 @@ impl JobHandler for ExpireSignupsJob {
 /// Nghe `compliance.kyc_verified` / `compliance.kyc_rejected` của hồ sơ `plans.signup:<id>`.
 pub(crate) struct KycListener(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for KycListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         // Chỉ hồ sơ mở ở khách nền tảng (do chính module này mở): khách khác không giả được.
@@ -694,7 +695,11 @@ impl PlansService {
         request.price_id = row.price_id;
         request.admin_name = row.admin_name.clone();
         let link = SignupLink { id: row.id, terms, confirmed_at };
-        match self.start_provisioning_for(Actor::system(), request, true, Some(link)).await {
+        match self
+            .start_provisioning_for(Actor::system(), request, true, Some(link))
+            .await
+            .map(Submitted::into_inner)
+        {
             Ok(_) => self.signup(row.id).await,
             Err(error) if (400..500).contains(&error.kind().status()) => {
                 tracing::info!(signup_id = %row.id, code = error.code(), "tenant sign-up turned down");
@@ -771,16 +776,13 @@ impl PlansService {
         self.fresh_signup(entity::Model::ID.eq(id)).await?.ok_or_else(signup_not_found)
     }
 
-    /// Đăng ký khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read
-    /// replica có thể chưa thấy (như đọc qua kết nối ghi trước đây).
+    /// Đăng ký khớp `condition` đọc bản commit mới nhất (`read_latest()`): thấy bản vừa commit mà read replica có thể
+    /// chưa thấy, không mở transaction ghi.
     async fn fresh_signup(
         &self,
         condition: Cond<entity::Model>,
     ) -> Result<Option<entity::Model>, Error> {
-        let transaction = self.control.begin_write().await?;
-        let found = transaction.find::<entity::Model>().filter(condition).one().await?;
-        transaction.rollback().await?;
-        Ok(found)
+        self.control.read_latest().find::<entity::Model>().filter(condition).one().await
     }
 
     /// Ghi đăng ký `id` theo `edit` (cột và điều kiện thêm) trong transaction ghi ngắn; số dòng đã đổi.

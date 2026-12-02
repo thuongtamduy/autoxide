@@ -95,6 +95,7 @@ pub use placements::{
 };
 pub use registry::{
     ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_READ_URL, PLACEMENT_STORAGE, PLACEMENT_URL,
+    RegistryWatch,
 };
 pub use relocate::{
     Merge, RELOCATIONS_REQUEST, RelocateTable, Relocation, RelocationBlocker, RelocationConflict,
@@ -511,8 +512,17 @@ impl TenantContext {
         self.0.database.read_pool_size()
     }
 
-    /// The database that holds the tenant's data.
+    /// The database that holds the tenant's data, unfiltered. Kernel-only (a module goes through [`db`](Self::db),
+    /// which filters by tenant); tests reach it with the `testing` feature.
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
     pub fn database(&self) -> &Database {
+        &self.0.database
+    }
+
+    // Database thô của khách, không lọc khách: chỉ kernel dùng; module đi qua `db()`.
+    #[cfg(not(feature = "testing"))]
+    pub(crate) fn database(&self) -> &Database {
         &self.0.database
     }
 

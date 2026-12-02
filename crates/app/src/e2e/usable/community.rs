@@ -24,7 +24,7 @@ async fn write(
     let answer = request.send().await.unwrap();
     let json: serde_json::Value =
         serde_json::from_slice(answer.body()).unwrap_or(serde_json::Value::Null);
-    assert_eq!(answer.status().as_u16(), expected, "{method} {path}: {json}");
+    assert_eq!(answer.status_code().as_u16(), expected, "{method} {path}: {json}");
     json
 }
 
@@ -66,7 +66,7 @@ async fn ban_tin_danh_sach_nguoi_dang_ky_va_chien_dich() {
         let at = (autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_rfc3339();
         // Phiên bản để hẹn giờ bằng tool là ETag của chiến dịch.
         let read = app.get(&path).token(ADMIN).send().await.unwrap();
-        let version = read.headers()["etag"].to_str().unwrap().to_owned();
+        let version = read.header("etag").to_owned();
         call_tool(&app, ADMIN, "newsletter.schedule_campaign", json!({"id": first_id, "at": at, "version": version})).await;
         write(&app, "POST", &format!("{path}/schedule"), Some(json!({"at": at})), 200).await;
         write(&app, "POST", &format!("{path}/cancel"), None, 200).await;
@@ -134,7 +134,7 @@ async fn bieu_mau_binh_luan_menu_va_thu_vien_anh() {
             .send()
             .await
             .unwrap();
-        assert_eq!(uploaded.status(), 201, "{}", uploaded.text());
+        assert_eq!(uploaded.status_code(), 201, "{}", uploaded.text());
         let item = uploaded.json()["data"]["id"].as_str().unwrap().to_owned();
         call_tool(&app, ADMIN, "media.get", json!({"id": item})).await;
         write(&app, "DELETE", &format!("/api/v1/media/{item}"), None, 200).await;

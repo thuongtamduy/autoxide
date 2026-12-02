@@ -93,10 +93,12 @@ impl SeedArgs {
     }
 }
 
-/// Error when a command refuses to run (missing flag, database already has data).
+/// Error when a command refuses to run (missing flag, database already has data): the kernel's `task_refused`.
+//
+// Mã lỗi và bản dịch nằm ở kernel (`autoxide_kernel::task::refused`): bản dịch của testkit không được nạp lúc chạy
+// (testkit không phải module), còn bản dịch của kernel luôn được nạp.
 pub fn refused(reason: &str) -> Error {
-    Error::bad_request("bench_seed_refused", "The benchmark seed task refused to run: {reason}.")
-        .with_param("reason", reason)
+    autoxide_kernel::task::refused(reason)
 }
 
 /// IDs written under key `key` of file `path`; when the file or key does not exist the error says which command
@@ -308,7 +310,7 @@ mod tests {
             |task, argument| task.argument(argument),
         );
         let args = task.parse(&["confirm=yes".to_owned()]).unwrap();
-        assert_eq!(SeedArgs::parse(&args, 5).unwrap_err().code(), "bench_seed_refused");
+        assert_eq!(SeedArgs::parse(&args, 5).unwrap_err().code(), "task_refused");
         let args = task.parse(&[format!("confirm={CONFIRM}"), "count=7".to_owned()]).unwrap();
         let parsed = SeedArgs::parse(&args, 5).unwrap();
         assert_eq!((parsed.count, parsed.tenant.as_str()), (7, "default"));
@@ -324,7 +326,7 @@ mod tests {
         write_ids(&path, "media", &[b]).unwrap();
         assert_eq!(read_ids(&path, "users").unwrap(), vec![a]);
         assert_eq!(read_ids(&path, "media").unwrap(), vec![b]);
-        assert_eq!(read_ids(&path, "entries").unwrap_err().code(), "bench_seed_refused");
+        assert_eq!(read_ids(&path, "entries").unwrap_err().code(), "task_refused");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

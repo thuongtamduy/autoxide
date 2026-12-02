@@ -521,10 +521,6 @@ pub trait LegalProfiles: Send + Sync {
 /// changes (payload `website_id`, `domain`, `kind`, `status`, `previous_status`).
 pub const WEBSITE_STATUS_CHANGED: &str = "compliance.website_status_changed";
 
-/// Consumer content moderation rule — moved to the kernel (`autoxide_kernel::unstable::moderation::ModerationPolicy`) so
-/// modules that hide reviews ask it without depending on `compliance`; re-exported here, same trait.
-pub use autoxide_kernel::unstable::moderation::ModerationPolicy;
-
 /// A consumer complaint forwarded from a support ticket (step 53): `compliance` creates a
 /// `consumer_complaint` case with a statutory deadline (Law 19/2023/QH15), whose target is the ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]

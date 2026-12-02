@@ -21,6 +21,7 @@ older curl, replace `--json '…'` with `-H 'Content-Type: application/json' -H 
 - [Upgrading clients: every list is a page](list-pages-upgrade.md): `data` + `pagination`, `count`, default orders, MCP tools
 - [Reading errors](errors.md): `code`, `errors`, `Retry-After`
 - [Connecting an AI agent over MCP](mcp.md): a key for the agent, client setup, the tools
+- [Untrusted content: agents that data cannot steer](untrusted-content.md): `_meta` `autoxide/untrusted`, `x-autoxide-untrusted`, least permissions, approvals
 - [Connecting MCP clients with OAuth sign-in](mcp-oauth.md): Claude, ChatGPT and other clients without a key, the consent page, revoking
 - [Receiving events in real time](realtime-events.md): Server-Sent Events, `Last-Event-ID`, limits
 - [Uploading large files straight to storage](direct-uploads.md): signed links to S3, completing, checks
@@ -39,4 +40,5 @@ For developers who extend the core:
 - [Your first module](first-module.md): `cargo xtask new-module --minimal`, one endpoint in under 50 lines, then one part at a time
 - [Module recipes](module-recipes.md): add a field, a list, a permission, a background job, an MCP tool — each pointing to real code
 - [Writing a module in your own repository](writing-a-module.md): your module and your server next to the official modules, tests on both databases, no fork
+- [Moving your module to a newer Autoxide](upgrading-modules.md): reading `### Breaking (Rust)`, changing the tag, the usual compiler errors and fixes
 - [Common Rust compiler errors when writing a module](rust-errors.md): nine errors from the first week, what they mean here, how to fix them (for developers)

@@ -208,8 +208,8 @@ impl InvoicesService {
         guard: Option<&Principal>,
     ) -> Result<Document, Error> {
         let db = tenant.db();
-        // Đường ghi, không qua read replica: `version_seen` lấy từ đây, replica trễ sẽ cho `draft_changed` giả
-        // ngay sau một PATCH (hay sau `adjust` / `create_document` của job).
+        // Bản commit mới nhất (`fresh`), không qua read replica: `version_seen` lấy từ đây, replica trễ sẽ cho
+        // `draft_changed` giả ngay sau một PATCH (hay sau `adjust` / `create_document` của job).
         let current =
             fresh(tenant, document::Model::ID.eq(id)).await?.ok_or_else(document_not_found)?;
         let seller_org = OrgId::from_uuid(current.on_behalf_of_org_id.unwrap_or(current.org_id));
@@ -226,8 +226,8 @@ impl InvoicesService {
         // `TaxEngine` đọc database điều khiển.
         let mut current = current;
         let recomputed = if current.status == "draft" {
-            // Điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, không theo ngày lập. Đường ghi như `current`:
-            // replica trễ chưa có gốc vừa lập thì điều chỉnh sẽ tính theo thuế suất hôm nay.
+            // Điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, không theo ngày lập. Bản commit mới nhất như
+            // `current`: replica trễ chưa có gốc vừa lập thì điều chỉnh sẽ tính theo thuế suất hôm nay.
             let original = match current.related_document_id {
                 Some(original) => fresh(tenant, document::Model::ID.eq(original))
                     .await?
@@ -788,7 +788,7 @@ impl InvoicesService {
         principal: &Principal,
         id: Uuid,
         format: EInvoiceFormat,
-    ) -> Result<axum::body::Bytes, Error> {
+    ) -> Result<bytes::Bytes, Error> {
         let row = self.document_for(tenant, principal, &READ, id).await?;
         let (Some(provider_ref), Some(series_id)) = (row.provider_ref, row.series_id) else {
             return Err(Error::conflict(
@@ -1056,7 +1056,7 @@ pub(crate) struct Correction {
 /// Job `invoices.submit_einvoice`.
 pub(crate) struct SubmitJob(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SubmitJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: SubmitEInvoice =
@@ -1072,7 +1072,7 @@ impl JobHandler for SubmitJob {
 /// Lịch `invoices.poll_einvoice_status` (5 phút, mọi database).
 pub(crate) struct PollJob(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PollJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.poll_einvoices(job).await.map(|_| ())

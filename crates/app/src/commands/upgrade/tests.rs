@@ -321,11 +321,11 @@ fn pool_co_lenh() {
     big.config.tenancy.read_connections = 4;
     big.config.tenancy.write_connections = 5;
     big.config.database.write_connections = 1;
-    let small = command_pools(big);
-    assert_eq!(small.config.database.read_connections, COMMAND_CONNECTIONS);
-    assert_eq!(small.config.tenancy.read_connections, COMMAND_CONNECTIONS);
+    let small = super::super::command_pools(big);
+    assert_eq!(small.config.database.read_connections, super::super::COMMAND_CONNECTIONS);
+    assert_eq!(small.config.tenancy.read_connections, super::super::COMMAND_CONNECTIONS);
     assert_eq!(small.config.database.write_connections, 1);
-    assert_eq!(small.config.tenancy.write_connections, COMMAND_CONNECTIONS);
+    assert_eq!(small.config.tenancy.write_connections, super::super::COMMAND_CONNECTIONS);
     let _ = std::fs::remove_dir_all(dir);
 }
 

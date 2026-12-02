@@ -29,7 +29,7 @@ done
 
 # Test it: gets a token and reads the provider accounts
 curl -X POST "$API/api/v1/kernel/settings/einvoice_sepay.connection.api.client_id/test" \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 | Cấu hình | Là gì |

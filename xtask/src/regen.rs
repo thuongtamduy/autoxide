@@ -4,6 +4,7 @@
 //! - `docs/openapi.json` ← `autoxide openapi`
 //! - `docs/mcp-tools.json` ← `autoxide mcp-manifest`
 //! - `.env.example` ← `autoxide config --env-example`
+//! - `docs/error-codes.md` ← mã nguồn (`error_catalog.rs`, không cần binary)
 //! - `sdk/typescript/src/schema.ts`, `sdk/python/src/autoxide_sdk/{schema,operations}.py` ← `cargo xtask sdk` (đọc
 //!   `docs/openapi.json` vừa sinh, nên đứng sau nó)
 //!

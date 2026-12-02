@@ -18,7 +18,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: create-agent-key -->
 ```bash
-curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Writing agent","permissions":["content.read","content.write_own"],"current_password":"correct horse battery staple"}'
 # expect: 201
 # save: AGENT_KEY=.data.key
@@ -354,7 +354,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `plans.provision_tenant` | `plans.provision` | writes |
 | `plans.retire_plan` | `plans.plans.manage` | writes |
 | `plans.set_override` | `plans.subscriptions.manage` | writes |
-| `plans.update_plan` | `plans.plans.manage` | writes |
+| `plans.update_plan` | `plans.plans.manage` | destructive |
 | `promotions.activate_promotion` | `promotions.publish` | writes |
 | `promotions.create_promotion` | `promotions.write` | writes |
 | `promotions.end_promotion` | `promotions.publish` | writes |
@@ -464,7 +464,7 @@ Làm trọn trên máy của bạn, từ một thư mục trống tới một tr
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"<password from the log>"}' | jq -r .data.access_token)
-curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Desk assistant","permissions":["inventory.read","catalog.products.read","catalog.prices.read","reporting.read","analytics.read","invoices.write"],"current_password":"<password from the log>"}' \
   | jq -r .data.key
 ```

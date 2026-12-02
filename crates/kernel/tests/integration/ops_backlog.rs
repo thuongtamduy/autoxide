@@ -20,7 +20,7 @@ async fn ops_backlog_can_permission() {
             .unwrap();
 
         let answer = app.get("/api/v1/kernel/ops/backlog").token("ops").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         let body = answer.json();
         let main = &body["data"]["databases"][0];
         assert_eq!(main["database"], "main");
@@ -38,7 +38,7 @@ async fn ops_backlog_can_permission() {
         // Thiếu permission: 403. Quản trị của một khách (không phải nền tảng): 403 — số liệu là của
         // cả database, gồm khách khác.
         let refused = app.get("/api/v1/kernel/ops/backlog").token("nobody").send().await.unwrap();
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
         let shop = app
             .get("/api/v1/kernel/ops/backlog")
             .token("owner")
@@ -46,7 +46,7 @@ async fn ops_backlog_can_permission() {
             .send()
             .await
             .unwrap();
-        assert_eq!(shop.status(), StatusCode::FORBIDDEN, "{}", shop.json());
+        assert_eq!(shop.status_code(), StatusCode::FORBIDDEN, "{}", shop.json());
 
         // MCP: cùng service, cùng kết quả.
         let agent = app.mcp("ops").await.unwrap();

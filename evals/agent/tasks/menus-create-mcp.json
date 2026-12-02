@@ -1,0 +1,37 @@
+{
+  "id": "menus-create-mcp",
+  "surface": "mcp",
+  "instruction": "Create a website menu with the key `footer` holding two links: \"About\" to /about and \"Contact\" to /contact.",
+  "permissions": ["menus.read", "menus.manage"],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/menus?limit=200",
+        "assert": [{ "at": "/data", "some": { "key": "footer" } }],
+        "save": "menu",
+        "select": { "from": "/data", "where": { "key": "footer" } }
+      },
+      {
+        "request": "GET /api/v1/menus/{{menu/id}}",
+        "assert": [
+          { "at": "/data/items", "length": 2 },
+          { "at": "/data/items", "some": { "label": "About", "url": "/about" } },
+          { "at": "/data/items", "some": { "label": "Contact", "url": "/contact" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "mcp": "menus.create_menu",
+      "arguments": {
+        "key": "footer",
+        "items": [
+          { "label": "About", "url": "/about" },
+          { "label": "Contact", "url": "/contact" }
+        ]
+      }
+    },
+    { "finish": "Created the `footer` menu with About and Contact." }
+  ]
+}

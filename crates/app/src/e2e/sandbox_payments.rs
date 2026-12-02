@@ -10,8 +10,8 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_ledger::api::{Ledger, NewPayment, Payment};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
@@ -64,12 +64,10 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let replayed = response
-        .headers()
-        .get("idempotent-replayed")
-        .map(|value| value.to_str().unwrap().to_owned());
+    let replayed =
+        Some(response.header("idempotent-replayed").to_owned()).filter(|value| !value.is_empty());
     let body = if response.body().is_empty() { Value::Null } else { response.json() };
-    (response.status(), replayed, body)
+    (response.status_code(), replayed, body)
 }
 
 /// Chủ khách `shop` (admin, email đã xác minh), đã đăng nhập; trả access token.
@@ -269,12 +267,18 @@ async fn gia_lap_chi_trong_sandbox_va_di_duong_cua_webhook() {
         assert_eq!(status, StatusCode::OK, "{again}");
         assert_eq!(replayed.as_deref(), Some("true"));
         assert_eq!(again, paid);
-        // Khoá khác: lượt thu không còn `pending`.
-        let (status, _, refused) =
+        // Khoá khác (hay không khoá), cùng kết quả: gọi lại sau khi mất phản hồi — trả lượt thu như hiện có.
+        let (status, _, same) =
             call(&app, Method::POST, &path, &token, &id, Some("sim-2"), succeeded.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{same}");
+        assert_eq!(same["data"]["status"], "succeeded", "{same}");
+        // Kết quả khác: 409, không đổi gì.
+        let failed = Some(json!({"outcome": "failed"}));
+        let (status, _, refused) =
+            call(&app, Method::POST, &path, &token, &id, Some("sim-3"), failed).await;
         assert_eq!(
             (status, refused["code"].as_str()),
-            (StatusCode::CONFLICT, Some("ledger.payment_state")),
+            (StatusCode::CONFLICT, Some("ledger.payment_already_simulated")),
             "{refused}"
         );
         settle(&app).await;
@@ -454,6 +458,34 @@ async fn hai_lenh_gia_lap_dong_thoi_chi_mot_ket_qua() {
     .unwrap();
 }
 
+/// Hai lệnh giả lập cùng KẾT QUẢ cùng lúc (gọi lại khi chưa có phản hồi): cả hai trả 200, đúng một thông báo, một bút
+/// toán, một event.
+#[tokio::test]
+async fn hai_lenh_gia_lap_cung_ket_qua_cung_luc() {
+    TestDatabase::run(async |test| {
+        let app = app(test, true).await;
+        let shop = app.tenant("shop").await.unwrap();
+        let token = owner(&app, &shop).await;
+        let (id, sandbox) = sandbox(&app, &token, &shop).await;
+        let payment = pay(&app, &sandbox, "S-same").await;
+        let path = simulate_path(&payment);
+        let body = || Some(json!({"outcome": "succeeded"}));
+        let ((first, _, one), (second, _, two)) = tokio::join!(
+            call(&app, Method::POST, &path, &token, &id, Some("same-1"), body()),
+            call(&app, Method::POST, &path, &token, &id, Some("same-2"), body()),
+        );
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK), "{one} / {two}");
+        settle(&app).await;
+        let notice = format!("sandbox:{}", payment.id);
+        assert_eq!(count(&sandbox, "ledger_gateway_events", "provider_event_id", &notice).await, 1);
+        let captured = format!("payment:{}:captured", payment.id);
+        assert_eq!(count(&sandbox, "ledger_entries", "reference", &captured).await, 1);
+        assert_eq!(succeeded_events(&sandbox, payment.id).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
 /// Như hướng dẫn hứa: trong sandbox, đặt một đơn trả bằng thẻ (cổng giả), tìm lượt thu của đơn theo
 /// `source_id`, giả lập "đã thu" → đơn `confirmed` / `paid`. Đủ mọi module như chương trình thật.
 #[tokio::test]
@@ -510,7 +542,7 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(uploaded.status(), StatusCode::CREATED, "{}", uploaded.text());
+        assert_eq!(uploaded.status_code(), StatusCode::CREATED, "{}", uploaded.text());
         let file = json!({"file_id": uploaded.json()["data"]["id"]});
         let uri = format!("/catalog/variants/{variant}/digital-assets");
         let (status, _, attached) = staff(Method::POST, &uri, Some(file)).await;
@@ -524,7 +556,7 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(active.status(), StatusCode::OK, "{}", active.text());
+        assert_eq!(active.status_code(), StatusCode::OK, "{}", active.text());
 
         // Người mua vãng lai trong sandbox: giỏ, đặt hàng trả bằng thẻ.
         let guest = |method: Method, path: &str, cart: Option<&str>, body: Value| {
@@ -536,14 +568,14 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             request.json(body)
         };
         let cart = guest(Method::POST, "/orders/carts", None, json!({})).send().await.unwrap();
-        assert_eq!(cart.status(), StatusCode::CREATED, "{}", cart.text());
+        assert_eq!(cart.status_code(), StatusCode::CREATED, "{}", cart.text());
         let cart = cart.json();
         let cart_id = cart["data"]["id"].as_str().unwrap().to_owned();
         let cart_token = cart["data"]["cart_token"].as_str().unwrap().to_owned();
         let uri = format!("/orders/carts/{cart_id}/lines/{variant}");
         let line = guest(Method::PUT, &uri, Some(&cart_token), json!({"quantity": 1}));
         let line = line.send().await.unwrap();
-        assert_eq!(line.status(), StatusCode::OK, "{}", line.text());
+        assert_eq!(line.status_code(), StatusCode::OK, "{}", line.text());
         let quote = line.json()["data"]["quote_token"].as_str().unwrap().to_owned();
         let body = json!({"cart_id": cart_id, "quote_token": quote, "payment_method": "card",
             "contact": {"name": "An", "phone": "0901234567"}});
@@ -552,7 +584,7 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(placed.status(), StatusCode::CREATED, "{}", placed.text());
+        assert_eq!(placed.status_code(), StatusCode::CREATED, "{}", placed.text());
         let order = placed.json()["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
 
         // Lượt thu của đơn theo `source_id`, rồi đóng vai đối tác.

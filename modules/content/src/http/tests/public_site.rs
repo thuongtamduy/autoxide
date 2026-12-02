@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::api::{SiteExtension, SiteExtensions};
+use crate::api::{SiteExtension, SiteExtensions, SiteRequest};
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
@@ -38,7 +38,7 @@ struct Cookies;
 
 #[autoxide_kernel::async_trait]
 impl SiteExtension for Cookies {
-    async fn site(&self, request: &BlockRequest<'_>) -> Result<Option<Value>, Error> {
+    async fn site(&self, request: &SiteRequest<'_>) -> Result<Option<Value>, Error> {
         Ok(Some(json!({"cookie_banner": true, "locale": request.locale})))
     }
 }

@@ -56,7 +56,7 @@ pub(super) async fn transition(
 
 pub(super) async fn etag(shop: &Shop, id: Uuid) -> String {
     let answer = shop.get(&format!("/api/v1/orders/{id}")).token("boss").send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(answer.status_code(), StatusCode::OK);
     answer.header("etag").to_owned()
 }
 
@@ -105,7 +105,7 @@ async fn staff_moves_order_with_if_match_and_table_rejects_others() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();
@@ -133,7 +133,7 @@ async fn buyer_cancels_per_policy_and_paid_order_is_refunded() {
             .send()
             .await
             .unwrap();
-        assert_eq!(accepted.status(), StatusCode::OK);
+        assert_eq!(accepted.status_code(), StatusCode::OK);
         let (status, error) = buyer.send("POST", &format!("/me/orders/{second}/cancel"), Some(json!({}))).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "orders.cancel_not_allowed");
@@ -164,7 +164,7 @@ async fn buyer_cancels_per_policy_and_paid_order_is_refunded() {
             .send()
             .await
             .unwrap();
-        assert_eq!(by_agent.status(), StatusCode::FORBIDDEN);
+        assert_eq!(by_agent.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(by_agent.json()["code"], "orders.agent_cannot_refund");
         assert_eq!(status_of(&shop, paid).await, "confirmed");
         let (status, moved) = transition(&shop, paid, "cancelled", Some("*")).await;

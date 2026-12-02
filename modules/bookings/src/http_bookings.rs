@@ -496,11 +496,11 @@ async fn no_show_booking(
     params(("id" = Uuid, Path, description = "Id of the booking.")),
     request_body = CancelBookingRequest,
     responses(
-        (status = 200, description = "The booking, now `cancelled`.", body = Data<BookingRecord>),
+        (status = 200, description = "The booking, now `cancelled`. Cancelling an already cancelled booking again returns it as it is (nothing more is refunded).", body = Data<BookingRecord>),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Staff and read-only users cannot cancel; code `bookings.not_allowed`.", body = Problem),
         (status = 404, description = "No such booking; code `bookings.booking_not_found`.", body = Problem),
-        (status = 409, description = "Already over or cancelled (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`).", body = Problem),
+        (status = 409, description = "Already over (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`).", body = Problem),
         (status = 422, description = "Invalid reason; see `errors`.", body = Problem),
     )
 )]

@@ -78,7 +78,9 @@ async fn san_pham_gia_ban_dich_thuoc_tinh_bo_suu_tap_va_nhap_csv() {
         let list = id(&expect(&app, "POST", "/api/v1/catalog/price-lists", ADMIN, Some(list), 201).await);
         let prices = json!({"price_list_id": list, "reference": "opening",
                             "prices": [{"variant_id": variant, "amount": "150000"}]});
-        call_tool(&app, ADMIN, "catalog.add_prices", prices).await;
+        let added = call_tool(&app, ADMIN, "catalog.add_prices", prices).await;
+        assert_eq!(added["prices"].as_array().unwrap().len(), 1, "{added}");
+        assert!(added["warnings"].as_array().unwrap().is_empty(), "{added}");
         call_tool(&app, ADMIN, "catalog.set_product_status", json!({"id": product, "status": "active"})).await;
 
         let translation = format!("/api/v1/catalog/products/{product}/translations/en");

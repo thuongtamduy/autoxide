@@ -21,6 +21,7 @@ Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`c
 - [Nâng cấp client: mọi danh sách là một trang](list-pages-upgrade.vi.md): `data` + `pagination`, `count`, thứ tự mặc định, tool MCP
 - [Đọc lỗi](errors.vi.md): `code`, `errors`, `Retry-After`
 - [Nối AI agent qua MCP](mcp.vi.md): key cho agent, cấu hình client, các tool
+- [Nội dung chưa tin cậy: agent không bị dữ liệu điều khiển](untrusted-content.vi.md): `_meta` `autoxide/untrusted`, `x-autoxide-untrusted`, ít permission nhất, duyệt
 - [Kết nối client MCP bằng đăng nhập OAuth](mcp-oauth.vi.md): Claude, ChatGPT và client khác không cần key, trang consent, thu hồi
 - [Nhận event theo thời gian thực](realtime-events.vi.md): Server-Sent Events, `Last-Event-ID`, giới hạn
 - [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md): link đã ký tới S3, xác nhận, kiểm file
@@ -39,4 +40,5 @@ Cho lập trình viên mở rộng core:
 - [Module đầu tiên](first-module.vi.md): `cargo xtask new-module --minimal`, một endpoint dưới 50 dòng, rồi thêm từng phần
 - [Sổ công thức cho module](module-recipes.vi.md): thêm trường, danh sách, permission, việc nền, tool MCP — mỗi công thức trỏ tới code thật
 - [Viết module ở repo riêng của bạn](writing-a-module.vi.md): module và máy chủ của bạn bên cạnh các module chính thức, test trên cả hai database, không cần fork
+- [Chuyển module của bạn sang bản Autoxide mới hơn](upgrading-modules.vi.md): đọc `### Breaking (Rust)`, đổi tag, lỗi biên dịch hay gặp và cách sửa
 - [Lỗi biên dịch Rust hay gặp khi viết module](rust-errors.vi.md): chín lỗi của tuần đầu, nghĩa của chúng ở đây và cách sửa (cho người phát triển)

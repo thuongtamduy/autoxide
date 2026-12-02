@@ -1,6 +1,7 @@
 //! Tool MCP của module `plans`: cùng service, cùng permission với REST. Không có tool cho thanh
 //! toán hay đăng ký công khai (chỉ danh sách đăng ký cho nhân sự nền tảng, chỉ đọc).
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -11,9 +12,7 @@ use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{
     EntitlementsResponse, LimitUse, OverrideResponse, PlanRequest, PlanResponse,
@@ -26,7 +25,7 @@ use crate::provisioning::ProvisioningResponse;
 use crate::service::{PlansService, subscription_not_found};
 use crate::signup_http::SignupResponse;
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListPlansInput {
     /// Maximum number of plans to return, 1 to 200. Defaults to 50.
@@ -39,7 +38,7 @@ pub(crate) struct ListPlansInput {
     count: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListSignupsInput {
     /// Only sign-ups in this state: `pending_email`, `awaiting_kyc`, `provisioning`, `completed`,
@@ -56,7 +55,7 @@ pub(crate) struct ListSignupsInput {
 }
 
 /// A tenant and a page of its limits.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UsageInput {
     /// Id of the tenant.
@@ -71,7 +70,7 @@ pub(crate) struct UsageInput {
     count: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlanId {
     /// Id of the plan.
@@ -80,7 +79,7 @@ pub(crate) struct PlanId {
 
 // Trường phẳng (client MCP không đọc `$ref`), nên chép lại các trường của `PlanRequest`.
 /// The whole new content of a plan, with its id.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdatePlanInput {
     /// Id of the plan.
@@ -148,14 +147,14 @@ impl From<UpdatePlanInput> for crate::service::PlanInput {
     }
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TenantInput {
     /// Id of the tenant.
     tenant_id: Uuid,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssignInput {
     /// Id of the tenant.
@@ -171,7 +170,7 @@ pub(crate) struct AssignInput {
     addon_plan_ids: Option<Vec<Uuid>>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OverrideInput {
     /// Id of the tenant.
@@ -190,7 +189,7 @@ pub(crate) struct OverrideInput {
     expires_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangeInput {
     /// An active base plan.
@@ -198,9 +197,9 @@ pub(crate) struct ChangeInput {
     /// An active recurring price of that plan.
     price_id: Option<Uuid>,
     /// Where billing reminders go.
+    // Cùng luật kiểm với REST (`ChangeRequest`): MCP không đặt được điều REST từ chối.
+    #[validate(email)]
     billing_email: Option<String>,
-    /// Your reference for this change, 1 to 200 characters.
-    reference: String,
 }
 
 pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
@@ -235,19 +234,11 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
         Tool::new(
             "change_subscription",
             "Move your tenant to another plan: a plan costing at least as much per month applies \
-             at once (the rest of the period is billed), a cheaper one when the period ends.",
+             at once (the rest of the period is billed), a cheaper one when the period ends. \
+             Sending the same change again changes nothing more.",
             move |tenant: TenantContext, principal: Principal, input: ChangeInput| {
                 let service = change.clone();
                 async move {
-                    if input.reference.trim().is_empty() || input.reference.len() > 200 {
-                        return Err(Error::validation(vec![
-                            autoxide_kernel::error::FieldError::new(
-                                "reference",
-                                "length",
-                                "must be 1 to 200 characters long",
-                            ),
-                        ]));
-                    }
                     let change = crate::lifecycle::ChangeInput {
                         plan_id: input.plan_id,
                         price_id: input.price_id,
@@ -267,6 +258,8 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
             },
         )
         .requires(crate::permissions::BILLING_MANAGE)
+        .open_world()
+        .idempotent()
         .requires_approval_for_agent(),
     );
     tools
@@ -336,7 +329,11 @@ fn plan_tools(service: &Arc<PlansService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PLANS_MANAGE),
+        .requires(PLANS_MANAGE)
+        // Thay toàn bộ: module / tính năng / hạn mức cũ của gói bị xoá (event không giữ bản cũ), mọi khách trên gói
+        // đổi theo — không chỉ thêm, nên `destructive`; agent chờ người duyệt (luật trong docs/DECISIONS.md).
+        .destructive()
+        .requires_approval_for_agent(),
         Tool::new(
             "retire_plan",
             "Platform staff: stop selling a plan; tenants on it keep it.",
@@ -350,6 +347,7 @@ fn plan_tools(service: &Arc<PlansService>) -> Vec<Tool> {
             },
         )
         .requires(PLANS_MANAGE)
+        .idempotent()
         .requires_approval_for_agent(),
     ]
 }
@@ -466,7 +464,8 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
             "provision_tenant",
             "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data \
              when asked, and an email invitation of its administrator with the role `admin`. Runs \
-             in the background; follow it with `get_provisioning`.",
+             in the background; follow it with `get_provisioning`. Sending the same request again returns the \
+             provisioning already made for that slug.",
             move |_: TenantContext, principal: Principal, input: ProvisionInput| {
                 let service = provision.clone();
                 async move {
@@ -484,12 +483,14 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
                     request.sample_data = input.sample_data;
                     request.trial = input.trial.unwrap_or(true);
                     let row =
-                        service.start_provisioning(Actor::from(&principal), request, true).await?;
+                        service.start_provisioning(Actor::from(&principal), request, true).await?.into_inner();
                     Ok::<_, Error>(ProvisioningResponse::from(row))
                 }
             },
         )
-        .requires(PROVISION),
+        .requires(PROVISION)
+        .idempotent()
+        .open_world(),
         Tool::new(
             "get_provisioning",
             "Platform staff: how far a tenant provisioning went — its steps, and the error when it \
@@ -511,7 +512,7 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
 
 // Trường phẳng (client MCP không đọc `$ref`), như `ProvisioningRequest` của REST.
 /// A tenant to create on a plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProvisionInput {
     /// Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`.
@@ -536,7 +537,7 @@ pub(crate) struct ProvisionInput {
     trial: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProvisioningId {
     /// Id of the provisioning.

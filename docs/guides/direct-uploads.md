@@ -19,7 +19,7 @@ Give the file's name, media type, exact size in bytes and SHA-256 (64 hex digits
 
 <!-- example: start-upload -->
 ```bash
-curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"hello.txt","content_type":"text/plain","size":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}'
 # expect: 409
 ```
@@ -44,7 +44,7 @@ curl -sS -X PUT "$URL" -H 'content-type: text/plain' \
 ## 3. Complete the upload
 
 ```bash
-curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 - `201` with the new file (the same shape as `POST /api/v1/files`); calling it again answers `200` with the same file, so retrying is safe.

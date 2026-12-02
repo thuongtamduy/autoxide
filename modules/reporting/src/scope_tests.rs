@@ -85,7 +85,7 @@ async fn summary(fixture: &Fixture, token: &str, extra: &str) -> (u16, i64) {
         .send()
         .await
         .unwrap();
-    let status = response.status().as_u16();
+    let status = response.status_code().as_u16();
     if status != 200 {
         return (status, 0);
     }
@@ -162,7 +162,7 @@ async fn other_tree_not_found() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), 404);
+        assert_eq!(response.status_code(), 404);
         assert_eq!(response.json()["code"], "reporting.tenant_not_found");
     })
     .await
@@ -259,7 +259,7 @@ async fn do_tre_va_loai_so_lieu_phan_trang() {
             let mut uri = first.to_owned();
             loop {
                 let response = fixture.app.get(&uri).token("manager").send().await.unwrap();
-                assert_eq!(response.status().as_u16(), 200, "{}", response.json());
+                assert_eq!(response.status_code().as_u16(), 200, "{}", response.json());
                 let page = response.json();
                 let rows = page["data"].as_array().unwrap();
                 assert!(rows.len() <= 1, "{page}");

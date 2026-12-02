@@ -12,10 +12,10 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -53,7 +53,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn settle(app: &TestApp) {
@@ -77,8 +77,11 @@ async fn settle(app: &TestApp) {
 async fn count(tenant: &TenantContext, sql: &str) -> i64 {
     let connection = tenant.database().read();
     let backend = connection.get_database_backend();
-    let row =
-        connection.query_one_raw(Statement::from_string(backend, sql)).await.unwrap().unwrap();
+    let row = connection
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap()
+        .unwrap();
     row.try_get::<i64>("", "n").unwrap()
 }
 

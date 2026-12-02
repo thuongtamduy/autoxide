@@ -970,3 +970,84 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0046_tenant_move_gave_up
+~ table kernel_tenant_moves
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column from_placement_id uuid_text NOT NULL
+    column to_placement_id uuid_text NOT NULL
+    column keep_source boolean NOT NULL
+    column state varchar(16) NOT NULL
+    column tables text NOT NULL
+    column error text NULL
+    column runner varchar(64) NULL
+    column runner_until timestamp_with_timezone_text NULL
+    column moving_since timestamp_with_timezone_text NOT NULL
+    column requested_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column finished_at timestamp_with_timezone_text NULL
+    column gave_up boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    index kernel_tenant_moves_tenant_idx (tenant_id, id)
+
+## k0003_key_tables
++ table kernel_data_keys
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column purpose varchar(120) NOT NULL
+    column kind varchar(16) NOT NULL
+    column sealed_key text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column retired_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
+    index kernel_data_keys_lookup (tenant_id, purpose, kind, id)
++ table kernel_tenant_keys
+    column tenant_id uuid_text NOT NULL
+    column provider varchar(32) NOT NULL
+    column check_value varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column destroyed_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (tenant_id)
+
+## k0004_search_text_index
++ table kernel_search_docs_fold_key_text
+    column fold_key  NULL
++ table kernel_search_docs_fold_key_text_config
+    column k  NOT NULL
+    column v  NULL
+    UNIQUE index (auto) (k)
++ table kernel_search_docs_fold_key_text_data
+    column id integer NOT NULL
+    column block blob NULL
++ table kernel_search_docs_fold_key_text_docsize
+    column id integer NOT NULL
+    column sz blob NULL
+    column origin integer NULL
++ table kernel_search_docs_fold_key_text_idx
+    column segid  NOT NULL
+    column term  NOT NULL
+    column pgno  NULL
+    UNIQUE index (auto) (segid, term)
+
+## k0005_approval_requester
+~ table kernel_approval_requests
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column requested_by uuid_text NOT NULL
+    column api_key_id uuid_text NULL
+    column summary varchar(600) NOT NULL
+    column body_hash varchar(64) NOT NULL
+    column permissions text NOT NULL
+    column status varchar(16) NOT NULL
+    column decided_by uuid_text NULL
+    column decided_at timestamp_with_timezone_text NULL
+    column reason varchar(2000) NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column requester text NULL
+    UNIQUE index (auto) (id)
+    index kernel_approval_requests_list_idx (tenant_id, id)
+    index kernel_approval_requests_status_page_idx (tenant_id, status, id)

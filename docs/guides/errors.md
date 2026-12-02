@@ -5,6 +5,7 @@ Vietnamese: [`errors.vi.md`](errors.vi.md). Examples use `curl` with `API` set t
 Every error is RFC 9457 Problem Details (`application/problem+json`):
 
 - `code` — stable, for programs: **branch on it**, never on the text. A module's codes start with its name (`content.not_found`).
+- `type` — a stable URI built from `code`: the row of the code in the [error catalog](../error-codes.md) (`…/docs/error-codes.md#content.not_found`), with the HTTP status, the message and what to do. Same code, same `type`, on every server; codes of a module from outside this repository have no row there.
 - `detail` — a sentence for people, in the language of `Accept-Language` (`en` by default, or `vi`).
 - `errors` — on `422`, one entry per invalid input field: `field` (e.g. `items[0].url`), `code`, `detail`. Every problem of the request is listed at once.
 - the `X-Request-Id` header — quote it when you report a problem.
@@ -30,7 +31,7 @@ Invalid input, with the details in Vietnamese:
 
 <!-- example: invalid-input -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H 'Accept-Language: vi' \
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
   --json '{"kind":"essay","title":"x"}'
 # expect: 422
 ```
@@ -60,7 +61,7 @@ A compressed answer is another representation, so its `ETag` names the encoding 
 
 <!-- example: create-entry -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"kind":"post","title":"First title"}'
 # expect: 201
 # save: ENTRY=.data.id
@@ -114,6 +115,7 @@ user (it is already in their language). Codes of a module start with its name (`
 | 409 | `<module>.…_taken`, `conflict` | A unique value is taken, or the state does not allow it | Show `detail` next to the field |
 | 412 | `precondition_failed` | Someone changed the record since you read it | Read it again, show the new version, apply the change again |
 | 413 | `payload_too_large` | The body or file is larger than the server accepts | Tell the user the limit; upload big files [straight to storage](direct-uploads.md) |
+| 416 | `range_not_satisfiable`, `<module>.range_not_satisfiable` | The `Range` you asked for is outside the file; `Content-Range: bytes */<size>` gives its size | Ask again for a range inside the size, or without `Range` |
 | 422 | `validation_failed` | Invalid input; **every** invalid field is in `errors[]` | Show each `errors[].detail` next to its `errors[].field` |
 | 422 | `invalid_body` | Unknown or misspelt field, wrong JSON type | A bug in the app: fix the request |
 | 422 | `idempotency_key_reused` | The same key was sent with a different request | A bug in the app: one new key per user action |

@@ -1,8 +1,31 @@
 # Thiết kế G13: mã hoá mức trường cho dữ liệu cá nhân nhạy cảm, nhật ký kiểm toán khó sửa lén
 
-Trạng thái: **thiết kế, chưa code.** Code sau khi PR 2–5 của G1 (hợp đồng kernel, `docs/research/kernel-contract-1-0.md`)
-được merge, vì cả hai phần cắm vào lớp `db` mới (`#[derive(Record)]`, handle) và bước egress che dữ liệu (§14.1 của thiết
-kế G1). Mục lộ trình: bước 71 G13. Đầu vào: `docs/THREAT_MODEL.md`, ranh giới 3 và 5.
+Trạng thái: **đang code (G16, từ 02/12/2026)** — xem "Đối chiếu với code" ngay dưới. Mục lộ trình: bước 71 G16 (thiết kế
+lập ở G13). Đầu vào: `docs/THREAT_MODEL.md`, ranh giới 3 và 5.
+
+## Đối chiếu với code (G16)
+
+Đã làm:
+
+- Cây khoá (PR 1 phần khoá, PR 2 phần lệnh): `crates/kernel/src/security/keys/` — `KeyProvider` + `LocalKeyProvider` (kho
+  `AUTOXIDE_KEY_STORE`, ghi không đè, dấu vân tay), `kernel_data_keys` (partial unique index, `ON CONFLICT … WHERE`),
+  `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá khách huỷ tenant key.
+- Chuỗi `audit-v2` (PR 4): HMAC theo khách, khoá loại `chain` purpose `kernel.audit_chain` bọc bằng KEK, dòng ghi id khoá,
+  doctor kiểm cả hai đoạn.
+
+Khác thiết kế (đã ghi `docs/DECISIONS.md`):
+
+- Thêm bảng `kernel_tenant_keys` (khách, nhà cung cấp, dấu vân tay, lúc huỷ) thay vì ghi dấu vân tay lẫn vào
+  `kernel_data_keys`.
+- §3.2 chỉ nói "điểm chuyển ghi ở `audit_chain.format`": điểm chuyển nằm trong một cột mà ai ghi database cũng sửa được thì
+  hạ chuỗi về `v1` rồi tính lại là qua. Code **ký cả đầu chuỗi** (khách, số thứ tự, mã băm, `v2_from`) và đòi mọi đầu chuỗi có
+  chữ ký; data upgrade `audit/u0001_sign_chain_heads` ký đầu chuỗi có sẵn lúc nâng cấp.
+- §3.4 (job niêm phong): bộ ghi audit đã chạy ngoài đường request (nhận event), nên nối chuỗi HMAC ngay trong bộ ghi như
+  `v1`. Job niêm phong chỉ cần khi có audit ghi đồng bộ của `reveal` (đi cùng mã hoá theo trường).
+- `KeyProvider` của module bộ nối chưa cắm được: kernel luôn dùng `LocalKeyProvider`. Không có bộ nối KMS nào trước 1.0.
+
+Còn lại (theo thứ tự): neo ra ngoài (PR 5); mã hoá theo trường (PR 1 phần `Sensitive`/codec, PR 2 phần rekey/finalize, PR 3
+module) — cần bước egress §14.1 cho `reveal` và chạm `crates/kernel/src/data/db/`; retention key; tài liệu `KeyProvider`.
 
 Văn bản pháp luật nêu dưới đây cần đối chiếu văn bản gốc / người có chuyên môn pháp lý.
 

@@ -6,8 +6,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgTree, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use autoxide_invoices::api::{Buyer, Invoices, NewDocument, NewDocumentLine};
@@ -34,7 +34,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn drain(app: &TestApp) {
@@ -176,7 +176,7 @@ async fn chung_tu_phat_hanh_duoc_gui_qua_sepay_va_duoc_chap_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(file.status(), StatusCode::OK);
+        assert_eq!(file.status_code(), StatusCode::OK);
         assert!(file.body().starts_with(b"%PDF-1.4"));
         // Client secret không xuất hiện ở đâu trong câu trả lời của API cài đặt.
         let (_, listed) = call(&app, Method::GET, "/api/v1/kernel/settings?group=connection", None).await;

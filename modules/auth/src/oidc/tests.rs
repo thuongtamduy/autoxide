@@ -239,7 +239,7 @@ pub(super) async fn app(test: &TestDatabase, private: bool) -> (TestApp, Service
 pub(super) async fn token(app: &TestApp, email: &str) -> String {
     let body = json!({"email": email, "password": PASSWORD});
     let response = app.post("/api/v1/auth/login").json(body).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 
@@ -247,7 +247,7 @@ pub(super) async fn token(app: &TestApp, email: &str) -> String {
 pub(super) async fn provider(app: &TestApp, admin: &str, body: Value) -> Value {
     let response = app.post("/api/v1/auth/oidc-providers").token(admin).json(body).send().await;
     let response = response.unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::CREATED, "{}", response.json());
     response.json()["data"].clone()
 }
 
@@ -279,7 +279,7 @@ pub(super) async fn start(
         request = request.header("autoxide-tenant", tenant);
     }
     let response = request.json(json!({"redirect_uri": REDIRECT})).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
     let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
     let url = reqwest::Url::parse(&url).unwrap();
     url.query_pairs().map(|(name, value)| (name.into_owned(), value.into_owned())).collect()
@@ -326,7 +326,7 @@ pub(super) async fn sign_in(
 
 pub(super) async fn me(app: &TestApp, access: &str) -> Value {
     let response = app.get("/api/v1/auth/me").token(access).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
     response.json()["data"].clone()
 }
 
@@ -648,7 +648,7 @@ async fn redirect_uri_ngoai_danh_sach_va_tat_mac_dinh() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+            assert_eq!(response.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
             assert_eq!(response.json()["code"], "auth.oidc_redirect_not_allowed");
         }
         let response =
@@ -666,7 +666,7 @@ async fn redirect_uri_ngoai_danh_sach_va_tat_mac_dinh() {
     TestDatabase::run(async |test| {
         let (app, _) = crate::http::test_support::app(test).await;
         let response = app.get("/api/v1/auth/oidc/providers").send().await.unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(response.json()["code"], "auth.oidc_disabled");
     })
     .await
@@ -690,7 +690,7 @@ async fn issuer_mang_noi_bo_bi_chan() {
             });
             let response = app.post("/api/v1/auth/oidc-providers").token(&admin).json(body).send();
             let response = response.await.unwrap();
-            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{issuer}");
+            assert_eq!(response.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{issuer}");
             assert_eq!(response.json()["errors"][0]["field"], "issuer", "{}", response.json());
         }
     })
@@ -717,7 +717,7 @@ async fn quan_tri_nha_cung_cap_khong_tra_secret() {
         // Người không có `auth.oidc.manage`.
         let ada = token(&app, "ada@example.com").await;
         let response = app.get("/api/v1/auth/oidc-providers").token(&ada).send().await.unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.status_code(), StatusCode::FORBIDDEN);
         // Sửa: tắt thì không còn trong danh sách công khai.
         let response = app
             .request(Method::PATCH, &format!("/api/v1/auth/oidc-providers/{id}"))
@@ -726,13 +726,13 @@ async fn quan_tri_nha_cung_cap_khong_tra_secret() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
         assert_eq!(response.json()["data"]["name"], "Renamed");
         let public = app.get("/api/v1/auth/oidc/providers").send().await.unwrap().json();
         assert_eq!(public["data"], json!([]));
         let response =
             app.delete(&format!("/api/v1/auth/oidc-providers/{id}")).token(&admin).send();
-        assert_eq!(response.await.unwrap().status(), StatusCode::NO_CONTENT);
+        assert_eq!(response.await.unwrap().status_code(), StatusCode::NO_CONTENT);
         let response = app.get(&format!("/api/v1/auth/oidc-providers/{id}")).token(&admin).send();
         assert_eq!(response.await.unwrap().json()["code"], "auth.oidc_provider_not_found");
     })
@@ -801,7 +801,7 @@ async fn go_cach_dang_nhap_cuoi_bi_chan_va_lien_ket_khi_da_dang_nhap() {
         let response =
             app.delete(&format!("/api/v1/auth/me/identities/{id}")).token(&access).send();
         let response = response.await.unwrap();
-        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.status_code(), StatusCode::CONFLICT);
         assert_eq!(response.json()["code"], "auth.identity_last_method");
 
         // Liên kết nhà cung cấp thứ hai khi đã đăng nhập (xác nhận bằng token reauth qua mail —
@@ -816,7 +816,7 @@ async fn go_cach_dang_nhap_cuoi_bi_chan_va_lien_ket_khi_da_dang_nhap() {
             let body = json!({"redirect_uri": REDIRECT, "reauth_token": reauth_token});
             let request = app.post("/api/v1/auth/me/identities/second/start").token(access);
             let response = request.json(body).send().await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+            assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
             let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
             reqwest::Url::parse(&url)
                 .unwrap()
@@ -843,12 +843,12 @@ async fn go_cach_dang_nhap_cuoi_bi_chan_va_lien_ket_khi_da_dang_nhap() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::CREATED, "{}", response.json());
+        assert_eq!(response.status_code(), StatusCode::CREATED, "{}", response.json());
         assert_eq!(response.json()["data"]["provider"], "second");
         // Còn cách khác: gỡ được.
         let response =
             app.delete(&format!("/api/v1/auth/me/identities/{id}")).token(&access).send();
-        assert_eq!(response.await.unwrap().status(), StatusCode::NO_CONTENT);
+        assert_eq!(response.await.unwrap().status_code(), StatusCode::NO_CONTENT);
         let linked =
             app.get("/api/v1/auth/me/identities").token(&access).send().await.unwrap().json();
         assert_eq!(linked["data"].as_array().unwrap().len(), 1);
@@ -933,7 +933,7 @@ async fn provider_cua_khach_a_khong_dung_duoc_o_khach_b() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::CREATED, "{}", response.json());
+        assert_eq!(response.status_code(), StatusCode::CREATED, "{}", response.json());
         // Khách `b` không thấy, không bắt đầu được.
         let public = app.get("/api/v1/auth/oidc/providers").header("autoxide-tenant", "b").send();
         assert_eq!(public.await.unwrap().json()["data"], json!([]));
@@ -1039,7 +1039,7 @@ async fn luot_gan_trinh_duyet_doi_browser_secret() {
         let bound = async || {
             let body = json!({"redirect_uri": REDIRECT, "bind_browser": true});
             let response = app.post("/api/v1/auth/oidc/idp/start").json(body).send().await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+            assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
             let data = response.json()["data"].clone();
             let url = reqwest::Url::parse(data["authorization_url"].as_str().unwrap()).unwrap();
             let query: HashMap<String, String> =
@@ -1053,7 +1053,7 @@ async fn luot_gan_trinh_duyet_doi_browser_secret() {
             }
             let response =
                 app.post("/api/v1/auth/oidc/idp/callback").json(body).send().await.unwrap();
-            (response.status(), response.json())
+            (response.status_code(), response.json())
         };
         for wrong in [None, Some("not-the-secret")] {
             let (query, _) = bound().await;

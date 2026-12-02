@@ -9,7 +9,7 @@ use autoxide_kernel::pagination::PageQuery;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::list_exports::{ExportInfo, ExportPage, ExportQuery, ExportSource};
 
-use crate::http::entries::{EntriesQuery, describe};
+use crate::http::entries::{EntriesQuery, summarize};
 use crate::http::page_request;
 use crate::permissions::CONTENT_READ;
 use crate::service::ContentService;
@@ -59,7 +59,7 @@ impl ExportSource for Entries {
         let filter = filters.filter(principal.user_id(), &mut problems);
         let page = page_request(paging, problems)?;
         let page = self.0.list(tenant, principal, &filter, &page).await?;
-        let rows = describe(&self.0, tenant, page.data).await?;
+        let rows = summarize(&self.0, tenant, page.data).await?;
         ExportPage::from_json(&rows, &COLUMNS, page.pagination.next_cursor)
     }
 }

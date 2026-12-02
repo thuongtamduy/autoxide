@@ -16,7 +16,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: upload -->
 ```bash
-curl -sS "$API/api/v1/media?name=photo.png" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/media?name=photo.png" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H 'Content-Type: image/png' --data-binary @photo.png
 # expect: 201
 # save: MEDIA=.data.id
@@ -40,7 +40,7 @@ curl -sS -X PATCH "$API/api/v1/media/$MEDIA" -H "Authorization: Bearer $TOKEN" -
 
 <!-- example: create-post -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"kind":"post","title":"Hello world","featured_media_id":"'"$MEDIA"'"}'
 # expect: 201
 # save: POST=.data.id
@@ -54,7 +54,7 @@ curl -sS "$API/api/v1/content/entries/$POST" -H "Authorization: Bearer $TOKEN"
 
 <!-- example: publish -->
 ```bash
-curl -sS "$API/api/v1/content/entries/$POST/publish" -H "Authorization: Bearer $TOKEN" -H "If-Match: $POST_ETAG" \
+curl -sS "$API/api/v1/content/entries/$POST/publish" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H "If-Match: $POST_ETAG" \
   --json '{}' 
 ```
 

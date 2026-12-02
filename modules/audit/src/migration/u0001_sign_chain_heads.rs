@@ -1,0 +1,195 @@
+//! Ký đầu chuỗi băm của mọi khách bằng khoá chuỗi (bước 71 G16), ngay sau `m0008_keyed_chain`: từ đây mọi đầu
+//! chuỗi đều có chữ ký, nên đầu chuỗi không chữ ký là dấu hiệu bị sửa (`crate::chain::verify`). Điểm chuyển
+//! `v2_from` = số thứ tự kế tiếp; dòng cũ giữ cách băm `v1`. Chạy lại được: đầu chuỗi đã ký thì bỏ qua.
+//!
+//! `down` (để bản cũ đọc được): kiểm chuỗi trước — chuỗi đã bị sửa thì dừng, không "rửa" nó thành `v1` hợp lệ — rồi
+//! băm lại phần `v2` theo cách `v1` và bỏ chữ ký.
+
+use autoxide_kernel::db::{AllTenantsTx, Queries as _, TenantKey};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
+
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::security::KeyKind;
+
+use crate::chain::{self, Verdict};
+use crate::entity::{AuditEntry, ChainHead};
+
+pub(crate) struct SignChainHeads;
+
+#[autoxide_kernel::async_trait]
+impl DataUpgrade for SignChainHeads {
+    fn name(&self) -> &'static str {
+        "u0001_sign_chain_heads"
+    }
+
+    fn after(&self) -> &'static str {
+        "m0008_keyed_chain"
+    }
+
+    async fn up(&self, context: &UpgradeContext) -> Result<(), Error> {
+        let keys = context.data_keys();
+        let tenants = heads(context).await?;
+        for tenant in tenants {
+            // Khoá lấy (hay tạo) trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
+            // Khoá chuỗi đang hoạt động có từ trước lượt này (lùi thì khoá đã nghỉ) mà đầu chuỗi chưa ký: có người đã xoá chữ ký (hạ chuỗi về `v1`) — không
+            // ký lại. Lượt trước bị ngắt ngay sau khi tạo khoá cũng rơi vào đây: người vận hành kiểm rồi mới xử lý.
+            let before = chain::keys_of(&keys, tenant).await?;
+            let active_before = before.values().any(|key| !key.is_retired());
+            let key = chain::active_key(&keys, tenant).await?;
+            let known = chain::keys_of(&keys, tenant).await?;
+            let transaction = context
+                .all_tenants("sign the audit chain head of every tenant")
+                .begin_write()
+                .await?;
+            let head = chain::lock_head(&transaction, tenant).await?;
+            // Đầu chuỗi đã lùi (dấu "đã lùi" ký đúng): các dòng phải còn nguyên theo `v1` mới ký lại.
+            if chain::head_state(&head, tenant, &known) == chain::HeadState::Downgraded
+                && !rows_intact(&transaction, tenant, &known).await?
+            {
+                transaction.rollback().await?;
+                return Err(tampered(tenant, "the entries changed after the rollback"));
+            }
+            if chain::head_state(&head, tenant, &known) == chain::HeadState::Unsigned
+                && active_before
+            {
+                transaction.rollback().await?;
+                return Err(tampered(
+                    tenant,
+                    "its chain head lost its signature while chain keys exist; if an earlier \
+                     `migrate up` stopped right after creating the key, verify the log by hand first",
+                ));
+            }
+            chain::sign_head(&transaction, tenant, &key, &known, &head).await?;
+            transaction.commit().await?;
+        }
+        Ok(())
+    }
+
+    async fn down(&self, context: &UpgradeContext) -> Result<(), Error> {
+        let keys = context.data_keys();
+        let tenants = heads(context).await?;
+        // Khoá đọc trước transaction ghi (SQLite chỉ có một kết nối ghi).
+        let mut known = Vec::with_capacity(tenants.len());
+        for tenant in tenants {
+            known.push((tenant, chain::keys_of(&keys, tenant).await?));
+        }
+        // Một transaction cho mọi khách: kiểm rồi đổi trong cùng transaction, chuỗi bị sửa (kể cả đầu chuỗi mất chữ ký:
+        // sau `up` mọi đầu chuỗi đều có) thì huỷ cả lượt — không khách nào bị đổi nửa chừng, chạy lại thấy đúng trạng
+        // thái cũ.
+        let transaction = context
+            .all_tenants("turn the audit chain of every tenant back to v1")
+            .begin_write()
+            .await?;
+        for (tenant, keys) in &known {
+            let head = chain::lock_head(&transaction, *tenant).await?;
+            let verdict = chain::verify(&transaction, *tenant, keys).await?;
+            match chain::head_state(&head, *tenant, keys) {
+                // Lần lùi trước đã xong khách này (dấu "đã lùi" ký đúng): chỉ cần các dòng còn nguyên theo `v1`.
+                chain::HeadState::Downgraded
+                    if rows_intact(&transaction, *tenant, keys).await? => {}
+                chain::HeadState::Signed(from) if matches!(verdict, Verdict::Intact(_)) => {
+                    let signer = keys
+                        .values()
+                        .find(|key| !key.is_retired())
+                        .or_else(|| keys.values().next())
+                        .ok_or_else(|| tampered(*tenant, "it has no chain key"))?;
+                    downgrade(&transaction, *tenant, from, signer).await?;
+                }
+                _ => {
+                    transaction.rollback().await?;
+                    let reason = match verdict {
+                        Verdict::Broken { reason, .. } => reason,
+                        Verdict::Intact(_) => "the head of the chain is not validly signed",
+                    };
+                    return Err(tampered(*tenant, reason));
+                }
+            }
+        }
+        transaction.commit().await?;
+        // Sau khi lùi xong: cho nghỉ khoá chuỗi (vẫn kiểm được dòng cũ). Nâng cấp lại thấy đầu chuỗi chưa ký mà không có
+        // khoá đang hoạt động nào là trạng thái hợp lệ; còn khoá đang hoạt động thì là dấu hiệu chữ ký bị xoá.
+        for (tenant, _) in &known {
+            keys.retire(TenantId::from_uuid(tenant.as_uuid()), chain::KEY_PURPOSE, KeyKind::Chain)
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+fn tampered(tenant: TenantKey, reason: &str) -> Error {
+    Error::internal(format!(
+        "the audit log of tenant {} was tampered with ({reason}); it is not turned back to the unkeyed \
+         format nor signed again",
+        tenant.as_uuid()
+    ))
+}
+
+/// Mọi dòng của khách `tenant` khớp chuỗi `v1` và đầu chuỗi (chỉ còn thiếu chữ ký `v2`): kết quả kiểm chỉ báo đúng
+/// một điều — đầu chuỗi chưa ký, ở sau dòng cuối.
+async fn rows_intact(
+    transaction: &AllTenantsTx,
+    tenant: TenantKey,
+    keys: &chain::ChainKeys,
+) -> Result<bool, Error> {
+    let head = chain::lock_head(transaction, tenant).await?;
+    Ok(matches!(
+        chain::verify(transaction, tenant, keys).await?,
+        Verdict::Broken { sequence, id: None, reason: "the head of the chain is not signed" }
+            if sequence == head.sequence + 1
+    ))
+}
+
+/// Khách có đầu chuỗi trên database đang nâng cấp.
+async fn heads(context: &UpgradeContext) -> Result<Vec<TenantKey>, Error> {
+    let rows: Vec<(TenantKey,)> = context
+        .all_tenants("list the audit chain heads of every tenant")
+        .read()
+        .find::<ChainHead>()
+        .filter(ChainHead::NAME.eq(chain::HEAD.to_owned()))
+        .select((ChainHead::TENANT_ID,))
+        .all()
+        .await?;
+    Ok(rows.into_iter().map(|(tenant,)| tenant).collect())
+}
+
+/// Băm lại theo `v1` mọi dòng từ `from` của khách `tenant`; đầu chuỗi mang dấu "đã lùi" ký bằng `signer`.
+async fn downgrade(
+    transaction: &AllTenantsTx,
+    tenant: TenantKey,
+    from: i64,
+    signer: &autoxide_kernel::unstable::security::DataKey,
+) -> Result<(), Error> {
+    let before = transaction
+        .find::<AuditEntry>()
+        .filter(AuditEntry::TENANT_ID.eq(tenant))
+        .filter(AuditEntry::SEQUENCE.eq(Some(from - 1)))
+        .one()
+        .await?;
+    let mut previous = before.and_then(|row| row.chain_hash).unwrap_or_default();
+    let mut last = from - 1;
+    let rows = transaction
+        .find::<AuditEntry>()
+        .filter(AuditEntry::TENANT_ID.eq(tenant))
+        .filter(AuditEntry::SEQUENCE.gte(Some(from)))
+        .order_asc(AuditEntry::SEQUENCE)
+        .all()
+        .await?;
+    for row in rows {
+        let (Some(sequence), Some(payload)) = (row.sequence, row.payload_hash.as_deref()) else {
+            continue;
+        };
+        let hash = chain::chain_hash(&previous, &chain::Link::of(&row, sequence, payload));
+        transaction
+            .update::<AuditEntry>()
+            .set(AuditEntry::CHAIN_HASH, Some(hash.clone()))
+            .set(AuditEntry::CHAIN_KEY_ID, None)
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::ID.eq(row.id))
+            .exec()
+            .await?;
+        previous = hash;
+        last = sequence;
+    }
+    chain::write_head(transaction, tenant, signer, last.max(0), &previous, None).await
+}

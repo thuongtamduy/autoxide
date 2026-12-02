@@ -28,7 +28,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: add-provider -->
 ```bash
-curl -sS "$API/api/v1/auth/oidc-providers" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/oidc-providers" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"slug":"google","kind":"google","name":"Google","client_id":"1234.apps.googleusercontent.com","client_secret":"from-google","redirect_uris":["https://app.example.com/sign-in/callback"]}'
 # expect: 201
 ```

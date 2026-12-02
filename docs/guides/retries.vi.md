@@ -4,6 +4,8 @@ Tiếng Anh: [`retries.md`](retries.md). Ví dụ dùng `curl` với biến `API
 
 Lỗi mạng sau khi gửi một lệnh ghi khiến bạn không chắc nó đã chạy chưa. Gửi header `Idempotency-Key` (một UUID ngẫu nhiên cho mỗi thao tác) với mọi lệnh ghi: gửi lại cùng key trong 24 giờ trả **kết quả đầu tiên**, kèm `Idempotent-Replayed: true`, thay vì làm hai lần.
 
+`POST` của người đã đăng nhập **bắt buộc** có header này: thiếu thì máy chủ trả `400` mã `idempotency_key_required` và không làm gì. `PUT`, `PATCH`, `DELETE` cũng nhận nhưng không bắt buộc (bản thân chúng gọi lại được an toàn). SDK TypeScript và Python tự gửi một key mới với mỗi `POST` bạn không đưa key; tự đưa key khi muốn gửi lại một thao tác sau khi chương trình chết giữa chừng. Với `curl`, `-H "Idempotency-Key: $(uuidgen)"` tạo key mới mỗi lệnh.
+
 <!-- example: sign-in -->
 ```bash
 curl -sS "$API/api/v1/auth/login" \

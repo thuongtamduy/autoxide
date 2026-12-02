@@ -51,7 +51,7 @@ async fn tag_truong_tuy_bien_ghi_chu_va_duyet_lenh_agent() {
             .await
             .unwrap();
         let pending = answer.json();
-        assert_eq!(answer.status(), 202, "{pending}");
+        assert_eq!(answer.status_code(), 202, "{pending}");
         let approval = id(&pending);
         let reason = json!({"reason": "Keep this post"});
         let rejected =
@@ -127,7 +127,7 @@ async fn sandbox_tao_gia_han_va_dua_ban_ghi_ve_khach_that_bang_tool() {
             .await
             .unwrap();
         let page = answer.json();
-        assert_eq!(answer.status(), 201, "{page}");
+        assert_eq!(answer.status_code(), 201, "{page}");
         let item = format!("content.page:{}", id(&page));
         let promoted = call_tool(
             app,

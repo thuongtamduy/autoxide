@@ -8,21 +8,19 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, Event, EventHandler, EventInfo, Outbox, Subscription};
+use autoxide_kernel::http::{State, endpoint};
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::mcp::{NoInput, Tool};
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::migration::MigrationTrait;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::extract::State;
-use axum::http::StatusCode;
 use serde::Serialize;
 use serde_json::{Value, json};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 #[derive(Debug, Serialize)]
 struct ItemAdded {}
@@ -51,13 +49,13 @@ struct GatedState {
 }
 
 /// Count the items.
-#[utoipa::path(get, path = "/items", extensions(("x-permissions" = json!([]))), responses((status = 200, description = "The count.", body = Data<u32>)))]
+#[endpoint(get, path = "/items", signed_in, responses((status = 200, description = "The count.", body = Data<u32>)))]
 async fn count_items(_tenant: TenantContext) -> Data<u32> {
     Data { data: 0 }
 }
 
 /// Add an item.
-#[utoipa::path(post, path = "/items", extensions(("x-permissions" = json!([]))), responses((status = 200, description = "Added.", body = Data<u32>)))]
+#[endpoint(post, path = "/items", signed_in, responses((status = 200, description = "Added.", body = Data<u32>)))]
 async fn add_item(
     State(state): State<GatedState>,
     tenant: TenantContext,
@@ -72,7 +70,7 @@ async fn add_item(
 
 struct CountJob(Arc<Counters>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CountJob {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         self.0.jobs.fetch_add(1, Ordering::SeqCst);
@@ -82,7 +80,7 @@ impl JobHandler for CountJob {
 
 struct CountEvent(Arc<Counters>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for CountEvent {
     async fn handle(&self, _event: &Delivered) -> Result<(), Error> {
         self.0.events.fetch_add(1, Ordering::SeqCst);
@@ -93,45 +91,36 @@ impl EventHandler for CountEvent {
 /// Module bị gói chi phối: route, tool đọc / ghi, job, event.
 struct Gated {
     counters: Arc<Counters>,
-    state: Option<GatedState>,
+}
+
+fn gated_migrations() -> Vec<Box<dyn MigrationTrait>> {
+    vec![
+        autoxide_kernel::event::outbox_migration("m0001_create_events", "gated"),
+        autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "gated"),
+        autoxide_kernel::job::jobs_migration("m0003_create_jobs", "gated"),
+        autoxide_kernel::tenancy::migration::adopt(
+            "m0004_tenancy",
+            vec![
+                autoxide_kernel::event::tenant_table("gated"),
+                autoxide_kernel::job::tenant_table("gated"),
+            ],
+        ),
+        autoxide_kernel::event::outbox_access_migration("k0001_event_access", "gated"),
+    ]
 }
 
 impl Module for Gated {
-    fn name(&self) -> &'static str {
-        "gated"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_create_events", "gated"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "gated"),
-            autoxide_kernel::job::jobs_migration("m0003_create_jobs", "gated"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0004_tenancy",
-                vec![
-                    autoxide_kernel::event::tenant_table("gated"),
-                    autoxide_kernel::job::tenant_table("gated"),
-                ],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "gated"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("gated.item_added", "An item was added.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("gated", "A module the plans gate.")
+            .migrations(gated_migrations)
+            .events([EventInfo::new("gated.item_added", "An item was added.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        self.state = Some(GatedState { outbox: context.outbox()?, jobs: context.jobs() });
-        Ok(())
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("gated.work", Arc::new(CountJob(self.counters.clone())))]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![
+        let state = GatedState { outbox: context.kernel()?, jobs: context.kernel()? };
+        context
+            .job(JobRegistration::new("gated.work", Arc::new(CountJob(self.counters.clone()))))?;
+        context.tools([
             Tool::new("count", "Count the items.", |_: TenantContext, _, _: NoInput| async {
                 Ok::<_, Error>(json!(0))
             })
@@ -141,13 +130,8 @@ impl Module for Gated {
                 Ok::<_, Error>(json!(1))
             })
             .for_any_signed_in(),
-        ]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.state.clone().map_or_else(OpenApiRouter::new, |state| {
-            OpenApiRouter::new().routes(routes!(count_items, add_item)).with_state(state)
-        })
+        ])?;
+        context.routes(autoxide_kernel::routes![count_items, add_item].with_state(state))
     }
 }
 
@@ -155,12 +139,13 @@ impl Module for Gated {
 struct Watcher(Arc<Counters>);
 
 impl Module for Watcher {
-    fn name(&self) -> &'static str {
-        "watcher"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("watcher", "Counts the events of `gated`.")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("gated.item_added", Arc::new(CountEvent(self.0.clone())))]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context
+            .subscribe(Subscription::new("gated.item_added", Arc::new(CountEvent(self.0.clone()))))
     }
 }
 
@@ -169,7 +154,7 @@ const OPS: [&str; 2] = ["plans.plans.manage", "plans.subscriptions.manage"];
 async fn app(test: &TestDatabase, cache: &str, counters: &Arc<Counters>) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_PLANS_CACHE_SECONDS", cache)
-        .module(Gated { counters: counters.clone(), state: None })
+        .module(Gated { counters: counters.clone() })
         .module(Watcher(counters.clone()))
         .module(crate::module())
         .tenant("acme")
@@ -187,14 +172,14 @@ async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Đặt khách `acme` vào gói bật đúng các module `modules`.

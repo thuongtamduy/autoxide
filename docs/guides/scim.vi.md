@@ -21,7 +21,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: create-token -->
 ```bash
-curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Microsoft Entra ID"}'
 # expect: 201
 # save: SCIM=.data.token_secret

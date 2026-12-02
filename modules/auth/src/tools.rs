@@ -1112,9 +1112,10 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                         .roles
                         .set_memberships(&tenant, &principal, input.user_id, wanted)
                         .await?;
+                    // Cùng danh sách `MembershipResponse` như REST `PUT /users/{id}/memberships`.
                     let after =
                         crate::http::memberships::memberships(&state, &tenant, after).await?;
-                    Ok::<_, Error>(serde_json::json!({ "memberships": after.data }))
+                    Ok::<_, Error>(after.data)
                 }
             },
         )

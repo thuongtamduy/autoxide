@@ -297,6 +297,12 @@ impl Client {
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
+        // Như SDK: `POST` không có key thì gửi một key mới (máy chủ bắt key với `POST` đã đăng nhập).
+        if method.as_str().eq_ignore_ascii_case("post")
+            && !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("idempotency-key"))
+        {
+            builder = builder.header("idempotency-key", uuid::Uuid::new_v4().to_string());
+        }
         let request = builder
             .body(body.map_or_else(axum::body::Body::empty, axum::body::Body::from))
             .map_err(|error| error.to_string())?;

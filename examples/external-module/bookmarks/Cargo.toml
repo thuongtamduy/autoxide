@@ -7,18 +7,18 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# The module this crate holds. `#[derive(Record)]` reads it to check that every table is named
+# `bookmarks_…`; an official crate takes it from its name (`autoxide-<module>`), a crate of your own
+# declares it here.
+[package.metadata.autoxide]
+module = "bookmarks"
+
 [dependencies]
-async-trait.workspace = true
 autoxide-kernel.workspace = true
-axum.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 autoxide-testkit.workspace = true

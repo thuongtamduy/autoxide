@@ -1,8 +1,9 @@
 //! Checks the per-tenant schema (step 33) on a migrated database:
 //!
 //! - tenant-level tables (every table except control-plane tables a module declares through
-//!   `Module::control_plane_tables` and the history table `<m>_migrations`) have `tenant_id` NOT NULL,
-//!   with no `DEFAULT`;
+//!   `Module::control_plane_tables`, the history table `<m>_migrations` and the tables of a kernel "contains" index,
+//!   [`autoxide_kernel::search::index_source_table`]) have `tenant_id` NOT NULL, with no `DEFAULT`;
+//! - the kernel's Postgres "contains" index ([`autoxide_kernel::search::is_text_index`]) is exempt from the index rule;
 //! - every unique key (primary keys included) starts with `tenant_id`, except a key made only of UUID columns
 //!   (IDs generated in the application, globally unique — e.g. the primary key `id`);
 //! - every ordinary index starts with `tenant_id`, except an index that sweeps the whole database and is named `…_sweep_idx`.
@@ -63,6 +64,14 @@ pub fn schema_tenancy_violations(snapshot: &SchemaSnapshot, control_plane: &[&st
         if name.ends_with("_migrations") || control_plane.contains(&name) {
             continue;
         }
+        // Bảng của chỉ mục "chứa" (SQLite FTS5 và bảng phụ của nó, danh sách tên chính xác do kernel giữ) là dữ liệu
+        // phái sinh của bảng nguồn: không có `tenant_id` được, mọi câu tìm đọc nó qua bảng nguồn đã lọc khách. Chỉ bỏ
+        // qua khi bảng nguồn có mặt — chính bảng nguồn vẫn bị xét đủ luật.
+        if autoxide_kernel::search::index_source_table(name)
+            .is_some_and(|source| snapshot.tables.iter().any(|table| table.name == source))
+        {
+            continue;
+        }
         let tenant = table.columns.iter().find(|column| column.name == "tenant_id");
         match tenant {
             None => {
@@ -97,7 +106,9 @@ fn index_violations(table: &TableSnapshot) -> Vec<String> {
     let mut violations = Vec::new();
     for index in &table.indexes {
         let scoped = index.columns.first().is_some_and(|column| column == "tenant_id");
-        if scoped {
+        // Index "chứa" của kernel (Postgres GIN trigram, đúng tên, đúng bảng nguồn): index theo chữ, không theo khách;
+        // câu tìm qua nó vẫn giữ điều kiện khách trên chính bảng này.
+        if scoped || autoxide_kernel::search::is_text_index(&table.name, &index.name) {
             continue;
         }
         if index.unique {
@@ -208,5 +219,50 @@ mod tests {
         assert!(violations.iter().any(|v| v.contains("index `shop_bad_sku_idx`")));
         assert!(violations.iter().any(|v| v.contains("table `shop_plain` has no `tenant_id`")));
         assert!(!found.iter().any(|v| v.contains("shop_item") || v.contains("kernel_secrets")));
+    }
+
+    // Bảng của chỉ mục "chứa" chỉ được bỏ qua khi đúng tên kernel khai và bảng nguồn có mặt; bảng khác trùng
+    // dạng tên vẫn bị báo.
+    #[test]
+    fn chi_bo_qua_dung_bang_chi_muc_cua_kernel() {
+        let plain = |name: &str| table(name, vec![column("rowid", "integer", false, None)], vec![]);
+        let source = table(
+            "kernel_search_docs",
+            vec![column("tenant_id", "uuid", false, None)],
+            // Index GIN của Postgres: chỉ được bỏ qua đúng tên, trên đúng bảng nguồn.
+            vec![index("kernel_search_docs_fold_key_text", &["fold_key"], false)],
+        );
+        let elsewhere = table(
+            "shop_items",
+            vec![column("tenant_id", "uuid", false, None)],
+            vec![index("kernel_search_docs_fold_key_text", &["fold_key"], false)],
+        );
+        let index_tables = [
+            "kernel_search_docs_fold_key_text",
+            "kernel_search_docs_fold_key_text_data",
+            "kernel_search_docs_fold_key_text_idx",
+            "kernel_search_docs_fold_key_text_docsize",
+            "kernel_search_docs_fold_key_text_config",
+        ];
+        let lookalikes = [
+            "kernel_search_docs_other_text",
+            "shop_notes_data",
+            "kernel_search_docs_fold_key_text_x",
+        ];
+        let mut tables: Vec<TableSnapshot> = index_tables.iter().map(|name| plain(name)).collect();
+        tables.extend(lookalikes.iter().map(|name| plain(name)));
+        tables.push(source);
+        tables.push(elsewhere);
+        let violations = schema_tenancy_violations(&SchemaSnapshot { tables: tables.clone() }, &[]);
+        assert_eq!(violations.len(), lookalikes.len() + 1, "{violations:#?}");
+        assert!(violations.iter().any(|v| v.contains("of `shop_items`")), "{violations:#?}");
+        for name in lookalikes {
+            assert!(violations.iter().any(|v| v.contains(&format!("`{name}`"))), "{name}");
+        }
+
+        // Thiếu bảng nguồn: không còn gì để lọc khách, bảng chỉ mục bị báo như mọi bảng.
+        tables.retain(|table| table.name != "kernel_search_docs");
+        let violations = schema_tenancy_violations(&SchemaSnapshot { tables }, &[]);
+        assert_eq!(violations.len(), lookalikes.len() + index_tables.len() + 1, "{violations:#?}");
     }
 }

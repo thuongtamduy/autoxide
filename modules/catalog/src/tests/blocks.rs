@@ -36,7 +36,7 @@ async fn khoi_ban_hang_doc_nhu_trang_cong_khai() {
             .send()
             .await
             .unwrap();
-        assert_eq!(items.status(), StatusCode::OK, "{}", items.json());
+        assert_eq!(items.status_code(), StatusCode::OK, "{}", items.json());
 
         // Khối có trong sổ, kèm schema.
         let listed = app.get("/api/v1/kernel/blocks").token("boss").send().await.unwrap().json();

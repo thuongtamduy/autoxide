@@ -14,7 +14,7 @@ async fn record_rate(app: &TestApp, token: &str, base: &str, rate: &str) {
     let body = json!({"base": base, "quote": "VND", "rate": rate, "effective_date": "2026-01-01"});
     let response =
         app.post("/api/v1/ledger/exchange-rates").token(token).json(body).send().await.unwrap();
-    assert_eq!(response.status(), 201, "{}", response.text());
+    assert_eq!(response.status_code(), 201, "{}", response.text());
 }
 
 /// Ghi doanh thu `amount` ở khách `tenant` (nút gốc).
@@ -74,7 +74,7 @@ async fn multi_currency_converted_with_viewer_rates_and_lists_missing() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), 200, "{}", response.text());
+        assert_eq!(response.status_code(), 200, "{}", response.text());
         let body: Value = response.json();
         let totals = &body["data"]["totals"];
         // Theo từng tiền gốc: không cộng hai loại tiền với nhau.

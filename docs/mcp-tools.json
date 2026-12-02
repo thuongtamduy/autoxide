@@ -642,7 +642,48 @@
       "name": "address.validate_address",
       "output_schema": {
         "properties": {
-          "data": {}
+          "data": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -5507,8 +5548,144 @@
       },
       "name": "auth.set_memberships",
       "output_schema": {
+        "$defs": {
+          "RoleGrant": {
+            "additionalProperties": false,
+            "description": "A permission a role grants, with how far it reaches in the organization tree.",
+            "properties": {
+              "permission": {
+                "example": "notes.read",
+                "type": "string"
+              },
+              "scope": {
+                "description": "How far a permission reaches in the organization tree, from the unit of the membership:\n`own` (records the person owns), `unit` (that unit), `subtree` (that unit and every unit below\nit), `tenant` (the whole tenant).",
+                "enum": [
+                  "own",
+                  "unit",
+                  "subtree",
+                  "tenant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "permission",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "RoleResponse": {
+            "description": "A role: a named set of permissions given to users.",
+            "properties": {
+              "all_permissions": {
+                "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
+                "type": "boolean"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "denies": {
+                "description": "Permissions the role denies, sorted by name; they win over every grant of the user's\nother roles.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "grants": {
+                "description": "The same permissions with their scope in the organization tree. Empty when\n`all_permissions`.",
+                "items": {
+                  "$ref": "#/$defs/RoleGrant"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "editor",
+                "type": "string"
+              },
+              "permissions": {
+                "description": "Permissions the role grants, sorted by name. Empty when `all_permissions`.",
+                "example": [
+                  "auth.roles.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "requires_mfa": {
+                "description": "`true`: the role's permissions work only for accounts with two-step sign-in.",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description",
+              "all_permissions",
+              "requires_mfa",
+              "permissions",
+              "grants",
+              "denies",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "items": {
+              "description": "The roles a user has in one organization unit.",
+              "properties": {
+                "org_id": {
+                  "description": "The unit; the root unit has the id of the tenant.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "org_name": {
+                  "description": "Name of the unit, so a user who cannot read the organization tree still sees where they\nwork; `null` when the unit no longer exists (or no organization module is installed).",
+                  "example": "Store 1",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "org_unit_type": {
+                  "description": "Type of the unit (see `GET /api/v1/organizations/unit-types`); `tenant` for the root, `null`\nlike `org_name`.",
+                  "example": "store",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "roles": {
+                  "description": "The roles there, sorted by name. A role grants each permission at its scope from this\nunit (`unit`: this unit, `subtree`: this unit and the units below it).",
+                  "items": {
+                    "$ref": "#/$defs/RoleResponse"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "org_id",
+                "roles"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
         },
         "required": [
           "data"
@@ -7301,8 +7478,8 @@
     {
       "annotations": {
         "destructive": true,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -7542,7 +7719,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -8207,7 +8384,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -8529,8 +8706,142 @@
       },
       "name": "catalog.add_prices",
       "output_schema": {
+        "$defs": {
+          "CatalogPrice": {
+            "description": "A price row. Rows are never changed: a new price is a new row.",
+            "properties": {
+              "amount": {
+                "$ref": "#/$defs/Money"
+              },
+              "compare_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money",
+                    "description": "Struck-through price, for display only."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "price_list_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "source": {
+                "description": "`manual`, `derived`, `bulk` or `import`.",
+                "type": "string"
+              },
+              "valid_from": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "valid_to": {
+                "description": "End of a temporary price; the earlier price applies again after it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "price_list_id",
+              "variant_id",
+              "amount",
+              "valid_from",
+              "source",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "CatalogPriceWarning": {
+            "description": "A price below a `warn` price floor.",
+            "properties": {
+              "code": {
+                "description": "Always `catalog.price_below_floor`.",
+                "type": "string"
+              },
+              "floor": {
+                "$ref": "#/$defs/Money"
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "variant_id",
+              "code",
+              "floor"
+            ],
+            "type": "object"
+          },
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "Prices added, with warnings.",
+            "properties": {
+              "prices": {
+                "items": {
+                  "$ref": "#/$defs/CatalogPrice"
+                },
+                "type": "array"
+              },
+              "warnings": {
+                "description": "Prices below a `warn` price floor; they were saved.",
+                "items": {
+                  "$ref": "#/$defs/CatalogPriceWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "prices",
+              "warnings"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -10728,8 +11039,230 @@
       },
       "name": "catalog.resolve_price",
       "output_schema": {
+        "$defs": {
+          "CatalogPriceList": {
+            "description": "A price list.",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "adjust_bp": {
+                "description": "Adjustment of a derived list, basis points.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "adjust_minor": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "audience": {
+                "description": "`consumer` or `business`.",
+                "type": "string"
+              },
+              "channel": {
+                "description": "Only for this sales channel (step 48).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "company_id": {
+                "description": "Only for this B2B company (step 59).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "currency": {
+                "example": "VND",
+                "type": "string"
+              },
+              "customer_group": {
+                "description": "Only for this customer group.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "derived_from": {
+                "description": "Source list of a derived list.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "market": {
+                "description": "Only for this market (step 63).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The store or chain unit the list applies to (and every unit below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "priority": {
+                "description": "Higher wins among lists that tie on unit and filters.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "rounding_rule_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tax_inclusive": {
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "org_id",
+              "name",
+              "currency",
+              "tax_inclusive",
+              "audience",
+              "priority",
+              "adjust_bp",
+              "active",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "CatalogPriceSnapshot": {
+            "description": "A resolved price.",
+            "properties": {
+              "amount": {
+                "$ref": "#/$defs/Money"
+              },
+              "compare_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "price_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "price_list_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "tax_inclusive": {
+                "type": "boolean"
+              },
+              "valid_from": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "valid_to": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "price_list_id",
+              "price_id",
+              "amount",
+              "tax_inclusive",
+              "valid_from"
+            ],
+            "type": "object"
+          },
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "The price of a variant and why.",
+            "properties": {
+              "candidates": {
+                "description": "The lists that apply, in selection order; the first with a price wins.",
+                "items": {
+                  "$ref": "#/$defs/CatalogPriceList"
+                },
+                "type": "array"
+              },
+              "price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/CatalogPriceSnapshot",
+                    "description": "The winning price; `null` when no candidate list has a price for the variant."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "variant_id",
+              "candidates"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -19898,7 +20431,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -19915,10 +20468,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -20117,7 +20666,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -20340,7 +20888,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -20357,10 +20925,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -20559,7 +21123,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -20908,7 +21471,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -20925,10 +21508,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -21127,7 +21706,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -21793,7 +22371,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List posts and pages, drafts included, newest first. Filter by kind, language, status, parent page, text, category/tag or author. Follow `pagination.next_cursor` with the same filters for more.",
+      "description": "List posts and pages, drafts included, newest first, without their bodies (read one with `get`). Filter by kind, language, status, parent page, text, category/tag or author. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the entry list; omitted fields do not filter.",
@@ -21886,81 +22464,8 @@
       "name": "content.list",
       "output_schema": {
         "$defs": {
-          "BodyMark": {
-            "description": "A mark of a `text` node: `bold`, `italic`, `underline`, `strike`, `code`, or `link`\n(`attrs.href`: `http://`, `https://`, `mailto:` or a path starting with `/`).",
-            "properties": {
-              "attrs": {
-                "additionalProperties": {},
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "type": "object"
-          },
-          "BodyNode": {
-            "description": "A node of a body, in the ProseMirror / Tiptap JSON shape. The server accepts only these\n`type`s (anything else is refused):\n\n- blocks: `paragraph`, `heading` (`attrs.level` 2–4), `bulletList`, `orderedList`\n  (`attrs.start`), `listItem`, `blockquote`, `codeBlock` (`attrs.language`; plain\n  `text` only), `horizontalRule`, `image` (`attrs.mediaId` — a media item id — `alt`,\n  `caption`; no `src`), `table`, `tableRow`, `tableHeader`, `tableCell` (`attrs.colspan`,\n  `rowspan`, `colwidth`), `embed` (`attrs.url`, an `https://` address on an allowed host; or\n  `attrs.kind` + `attrs.id`, a record of another module such as `catalog.product`, which must\n  exist — public reads list it in `embeds`);\n- inline: `text` (with `marks`), `hardBreak`.\n\nThe root is `{\"type\": \"doc\", \"content\": [...]}`.",
-            "properties": {
-              "attrs": {
-                "additionalProperties": {},
-                "description": "Attributes; only those listed for the type.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "content": {
-                "description": "Child nodes.",
-                "items": {
-                  "$ref": "#/$defs/BodyNode"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              },
-              "marks": {
-                "description": "Marks of a `text` node.",
-                "items": {
-                  "$ref": "#/$defs/BodyMark"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              },
-              "text": {
-                "description": "The text of a `text` node.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "description": "Node type.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "type": "object"
-          },
-          "EntryResponse": {
-            "description": "A post or page — its working draft.",
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -21977,10 +22482,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -22179,7 +22680,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -22281,7 +22781,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "$ref": "#/$defs/EntryResponse"
+              "$ref": "#/$defs/EntrySummaryResponse"
             },
             "type": "array"
           },
@@ -23443,7 +23943,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -23460,10 +23980,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -23662,7 +24178,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -23869,7 +24384,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -23886,10 +24421,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -24088,7 +24619,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -24949,7 +25479,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -24966,10 +25516,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -25168,7 +25714,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -26676,7 +27221,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -26693,10 +27258,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -26895,7 +27456,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -27177,7 +27737,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -27194,10 +27774,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -27396,7 +27972,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -28445,8 +29020,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -28571,7 +29146,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -37492,7 +38067,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Approve or reject a command an AI agent asked to run. Only a person holding one of the command's permissions decides; an agent cannot.",
+      "description": "Approve or reject a command an AI agent asked to run. Only a person holding one of the command's permissions at least as widely as the agent decides; an agent cannot.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A decision on an approval request.",
@@ -39104,6 +39679,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -39151,6 +39730,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],
@@ -41846,6 +42426,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -41893,6 +42477,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],
@@ -43398,8 +43983,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -43562,7 +44147,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -45163,7 +45748,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -45442,7 +46027,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -45553,7 +46138,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -45701,7 +46286,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -45799,7 +46384,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -45889,8 +46474,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -53074,8 +53659,8 @@
     {
       "annotations": {
         "destructive": true,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -54695,7 +55280,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -54880,8 +55465,8 @@
     {
       "annotations": {
         "destructive": true,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -55029,8 +55614,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -55061,8 +55646,65 @@
       },
       "name": "orders.request_shipment",
       "output_schema": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "A shipment requested from the shipping module.",
+            "properties": {
+              "cod_amount": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money",
+                    "description": "Cash to collect on delivery, if any."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "order_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "request_key": {
+                "description": "Key of the request at the shipping module.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "order_id",
+              "request_key"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -55079,7 +55721,7 @@
       "annotations": {
         "destructive": true,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -55512,7 +56154,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -57332,15 +57974,15 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends.",
+      "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends. Sending the same change again changes nothing more.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -57363,15 +58005,10 @@
               "string",
               "null"
             ]
-          },
-          "reference": {
-            "description": "Your reference for this change, 1 to 200 characters.",
-            "type": "string"
           }
         },
         "required": [
-          "plan_id",
-          "reference"
+          "plan_id"
         ],
         "type": "object"
       },
@@ -59486,15 +60123,15 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data when asked, and an email invitation of its administrator with the role `admin`. Runs in the background; follow it with `get_provisioning`.",
+      "description": "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data when asked, and an email invitation of its administrator with the role `admin`. Runs in the background; follow it with `get_provisioning`. Sending the same request again returns the provisioning already made for that slug.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A tenant to create on a plan.",
@@ -59730,7 +60367,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -60160,11 +60797,11 @@
     },
     {
       "annotations": {
-        "destructive": false,
+        "destructive": true,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
@@ -70101,7 +70738,12 @@
       "name": "support.link_ticket",
       "output_schema": {
         "properties": {
-          "data": {}
+          "data": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
         },
         "required": [
           "data"

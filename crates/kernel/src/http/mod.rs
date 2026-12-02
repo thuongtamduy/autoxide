@@ -229,9 +229,9 @@ pub struct Extras {
     /// Per-tenant entitlements (step 35): routes and MCP tools of modules that the tenant's plan lacks are
     /// blocked. Default: no provider, nothing blocked.
     pub entitlements: crate::entitlement::EntitlementsHandle,
-    /// Syncable record kinds of the modules (`Modules::sync_resources`, step 69 P2): when present the
-    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
-    pub sync: Vec<(&'static str, crate::sync::SyncResource)>,
+    // Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
+    // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
+    sync: Vec<(&'static str, crate::sync::SyncResource)>,
     // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
     without_permission_gate: bool,
 }
@@ -318,7 +318,9 @@ impl Extras {
         self
     }
 
-    /// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`.
+    /// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`. When present the
+    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
+    #[cfg(feature = "unstable")]
     pub fn sync(mut self, sync: Vec<(&'static str, crate::sync::SyncResource)>) -> Self {
         self.sync = sync;
         self
@@ -462,7 +464,8 @@ pub fn build(
             }));
         }
         // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler (PT-14).
-        let permissions = permission_gate::rules(name, routes.get_openapi());
+        let permissions =
+            permission_gate::rules(name, routes.get_openapi(), extras.idempotency.is_some());
         if !permissions.is_empty() && !extras.without_permission_gate {
             let permissions = Arc::new(permissions);
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -530,8 +533,9 @@ pub fn build(
         );
     }
 
-    // REST và MCP xác thực qua bộ có giới hạn theo API key; lớp idempotency giữ bộ gốc (nó chỉ
-    // xác thực để biết khoá thuộc về ai, không được đếm thêm một lần).
+    // REST, MCP và lớp idempotency xác thực qua bộ có giới hạn theo API key. Kết quả xác thực được giữ trong
+    // request: lớp nào xác thực trước (idempotency, giới hạn theo khách, permission) thì các lớp sau và handler
+    // dùng lại, mỗi request chỉ đếm một lần.
     let limited = extras.authenticator.clone().map(|inner| {
         // Đếm chung qua database (bước 40 P6) cần sổ database; không có thì đếm trong bộ nhớ.
         let shared = match config.rate_limit_store {
@@ -543,7 +547,11 @@ pub fn build(
     let translations = Arc::new(extras.translations);
     // Nhật ký request theo khách (bước 52): chỉ khi có sổ database và hạn lưu > 0.
     let request_log = extras.tenancy.as_ref().and_then(|registry| {
-        crate::ops::request_log::RequestLog::start(registry.clone(), config.request_log_days)
+        crate::ops::request_log::RequestLog::start(
+            registry.clone(),
+            config.request_log_days,
+            config.request_log_reads,
+        )
     });
     let catalog = mcp::McpCatalog {
         tools: extras.tools,
@@ -566,6 +574,7 @@ pub fn build(
     }
 
     let databases = extras.tenancy.clone();
+    let idempotency_authenticator = limited.clone();
     if let Some(registry) = extras.tenancy {
         // Sổ database trong "extensions" của mọi request, nơi extractor `TenantContext` tìm nó.
         router = router.layer(Extension(registry));
@@ -586,7 +595,7 @@ pub fn build(
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
             store,
-            authenticator: extras.authenticator.clone(),
+            authenticator: idempotency_authenticator,
             body_limits: body_limits.clone(),
             request_timeout: config.request_timeout,
             databases: databases.clone(),

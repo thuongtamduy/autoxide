@@ -259,13 +259,24 @@ impl TenantRelocations {
         let policies = self.setup.policies()?;
         let merge = prepared.kind == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
+        // Bảng `Custom` lấy trước thứ cần ở ngoài transaction (khoá…): trong transaction, SQLite chỉ có một kết nối ghi.
+        for table in &resolved {
+            if let Treatment::Custom(handler) = &table.treatment {
+                handler.before_copy(&context).await?;
+            }
+        }
         // Một transaction ở đích cho mọi bảng; bảng `Custom` nhận nó dạng handle của `db` (quét mọi khách: dòng ghi với
         // ID khách nhận), các bước của kernel dùng transaction bên trong.
         let target = RelocationContext::begin_on(context.target()).await?;
         let transaction = &target.transaction;
         if !merge {
             // Lần chép trước bị ngắt sau khi commit: đích có dòng của khách mới — chép lại từ đầu.
-            tables.delete(transaction, target_tenant, |_| true).await.map_err(transfer)?;
+            // Trừ khoá của khách đích: `before_copy` vừa tạo chúng (khoá chuỗi audit…), và khoá không bao giờ bị xoá ngầm.
+            let keep = crate::security::keys::schema::KEY_TABLES;
+            tables
+                .delete(transaction, target_tenant, |table| !keep.contains(&table))
+                .await
+                .map_err(transfer)?;
         }
         let mut copied = Vec::new();
         for table in &resolved {

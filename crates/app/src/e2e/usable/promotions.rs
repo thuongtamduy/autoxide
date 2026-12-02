@@ -54,7 +54,7 @@ async fn ma_giam_gia_tu_nhap_toi_ket_thuc() {
         let listed = get(&app, &format!("{path}/codes")).await;
         assert_eq!(listed["data"].as_array().unwrap().len(), 3, "{listed}");
         let csv = app.get(&format!("{path}/codes/export")).token(ADMIN).send().await.unwrap();
-        assert_eq!(csv.status(), 200);
+        assert_eq!(csv.status_code(), 200);
         assert!(csv.text().contains("TET"), "{}", csv.text());
 
         activate(&app, &promotion).await;

@@ -360,7 +360,7 @@ async fn khong_ghi_duoc_du_lieu_qua_websocket() {
         let backend = sea_orm::ConnectionTrait::get_database_backend(database.read());
         let rows = sea_orm::ConnectionTrait::query_all_raw(
             database.read(),
-            sea_orm::Statement::from_string(backend, "SELECT id FROM notes_events"),
+            autoxide_kernel::database::statement(backend, "SELECT id FROM notes_events", []),
         )
         .await
         .unwrap();
@@ -411,7 +411,7 @@ async fn loi_cua_ban_tay_theo_thu_tu_nhu_sse() {
         let path = "/api/v1/kernel/events/ws?names=notes.*";
         // Chưa đăng nhập: 401 trước khi xét bắt tay.
         let response = server.app.get(path).send().await.unwrap();
-        assert_eq!(response.status().as_u16(), 401, "{}", response.text());
+        assert_eq!(response.status_code().as_u16(), 401, "{}", response.text());
         // Tên event không có: 422, cũng trước khi xét bắt tay.
         let response = server
             .app
@@ -420,10 +420,10 @@ async fn loi_cua_ban_tay_theo_thu_tu_nhu_sse() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status().as_u16(), 422, "{}", response.text());
+        assert_eq!(response.status_code().as_u16(), 422, "{}", response.text());
         // Đủ điều kiện nhưng không phải bắt tay WebSocket: 400.
         let response = server.app.get(path).token("ada").send().await.unwrap();
-        assert_eq!(response.status().as_u16(), 400, "{}", response.text());
+        assert_eq!(response.status_code().as_u16(), 400, "{}", response.text());
         assert_eq!(response.json()["code"], "bad_request");
     })
     .await
@@ -436,7 +436,7 @@ async fn may_chu_tat_stream_tra_404_ca_khi_khong_phai_ban_tay() {
         let app = TestApp::builder(test).user("ada", 0xada, &[]).build().await.unwrap();
         let response =
             app.get("/api/v1/kernel/events/ws?names=notes.*").token("ada").send().await.unwrap();
-        assert_eq!(response.status().as_u16(), 404, "{}", response.text());
+        assert_eq!(response.status_code().as_u16(), 404, "{}", response.text());
         assert_eq!(response.json()["code"], "kernel.stream_disabled");
     })
     .await
@@ -465,7 +465,7 @@ async fn origin_la_khong_mo_duoc_websocket() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status().as_u16(), 403, "{}", response.text());
+        assert_eq!(response.status_code().as_u16(), 403, "{}", response.text());
         assert_eq!(response.json()["code"], "kernel.ws_origin_not_allowed");
         for origin in [Some("https://app.example"), None] {
             let mut request = app.get(path).token("ada");
@@ -473,7 +473,7 @@ async fn origin_la_khong_mo_duoc_websocket() {
                 request = request.header("origin", origin);
             }
             let response = request.send().await.unwrap();
-            assert_eq!(response.status().as_u16(), 422, "{origin:?}: {}", response.text());
+            assert_eq!(response.status_code().as_u16(), 422, "{origin:?}: {}", response.text());
         }
     })
     .await

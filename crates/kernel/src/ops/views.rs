@@ -265,7 +265,7 @@ pub(crate) struct SavedView {
 }
 
 /// A view to save.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewView {
     /// The list, as `x-autoxide-list` of its endpoint.
@@ -292,7 +292,7 @@ pub(crate) struct NewView {
 }
 
 /// Changes to a saved view; omitted fields stay as they are.
-#[derive(Debug, Clone, Default, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ViewChanges {
     pub name: Option<String>,

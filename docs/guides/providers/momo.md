@@ -43,7 +43,7 @@ curl -X PUT "$API/api/v1/kernel/settings/momo.connection.account.secret_key" \
 # Test it: Autoxide asks MoMo about a payment that does not exist. MoMo answers "not found" when it
 # accepts your keys.
 curl -X POST "$API/api/v1/kernel/settings/momo.connection.account.secret_key/test" \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 | Setting | Required | What it is |

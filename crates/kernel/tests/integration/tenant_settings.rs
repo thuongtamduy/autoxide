@@ -22,7 +22,7 @@ use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -143,7 +143,11 @@ async fn call(
 
 async fn texts(database: &Database, sql: &str) -> Vec<String> {
     let backend = database.read().get_database_backend();
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let rows = database
+        .read()
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
     rows.iter().map(|row| row.try_get_by_index::<String>(0).unwrap()).collect()
 }
 
@@ -434,14 +438,14 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         let path = "/api/v1/kernel/tenants/shop/settings/demo.connection.partner.account";
         let set = app.put(path).token("platform").json(json!({"value": "acct-1"})).send().await;
         let set = set.unwrap();
-        assert_eq!(set.status(), StatusCode::OK, "{}", set.json());
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.json());
         let listed = app
             .get("/api/v1/kernel/tenants/shop/settings?group=connection")
             .token("platform")
             .send()
             .await
             .unwrap();
-        assert_eq!(listed.status(), StatusCode::OK, "{}", listed.json());
+        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.json());
         let listed = listed.json();
         let rows = listed["data"].as_array().unwrap();
         assert_eq!(rows.len(), 2, "{listed}");
@@ -583,7 +587,7 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
         let (one, two) = (app.tenant("one").await.unwrap(), app.tenant("two").await.unwrap());
         let path = "/api/v1/kernel/settings/demo.connection.partner.key";
         let set = app.put(path).token("one").json(json!({"value": "key-of-one"})).send().await;
-        assert_eq!(set.unwrap().status(), StatusCode::OK);
+        assert_eq!(set.unwrap().status_code(), StatusCode::OK);
 
         let found = accounts.require(&one, &PARTNER_KEY).await.unwrap();
         assert_eq!(found.as_str(), "key-of-one");
@@ -614,7 +618,7 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
 
         let listed =
             app.get("/api/v1/kernel/connections/webhooks").token("one").send().await.unwrap();
-        assert_eq!(listed.status(), StatusCode::OK, "{}", listed.json());
+        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.json());
         let listed = listed.json();
         assert_eq!(listed["data"][0]["path"], format!("{HOOK}/{token_one}"));
         assert_eq!(listed["data"][0]["connection"], "demo.connection.partner");
@@ -652,18 +656,18 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
             app.put(uri).token(token).json(json!({"value": "v-1"})).send().await.unwrap()
         };
         let refused = put("stale", account).await;
-        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED, "{}", refused.text());
+        assert_eq!(refused.status_code(), StatusCode::UNAUTHORIZED, "{}", refused.text());
         assert_eq!(refused.json()["code"], "step_up_required");
         // Cài đặt thường không đòi; phiên vừa xác thực và người gọi không gắn step-up (API key) được.
         assert_eq!(
-            put("stale", "/api/v1/kernel/settings/demo.color").await.status(),
+            put("stale", "/api/v1/kernel/settings/demo.color").await.status_code(),
             StatusCode::OK
         );
-        assert_eq!(put("fresh", account).await.status(), StatusCode::OK);
-        assert_eq!(put("key", account).await.status(), StatusCode::OK);
+        assert_eq!(put("fresh", account).await.status_code(), StatusCode::OK);
+        assert_eq!(put("key", account).await.status_code(), StatusCode::OK);
         let removed = app.delete(account).token("stale").send().await.unwrap();
-        assert_eq!(removed.status(), StatusCode::UNAUTHORIZED);
-        assert_eq!(app.delete(account).token("fresh").send().await.unwrap().status(), 204);
+        assert_eq!(removed.status_code(), StatusCode::UNAUTHORIZED);
+        assert_eq!(app.delete(account).token("fresh").send().await.unwrap().status_code(), 204);
 
         let accounts = app.api::<ProviderAccounts>().unwrap();
         let tenant = app.default_tenant();
@@ -705,13 +709,13 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
         for who in ["branch", "fenced"] {
             let put = app.put(model).token(who).json(body.clone()).send().await.unwrap();
             assert_eq!(
-                (put.status(), put.json()["code"].clone()),
-                (StatusCode::FORBIDDEN, json!("org_out_of_scope")),
+                (put.status_code(), put.json()["code"].clone()),
+                (autoxide_testkit::http::StatusCode::FORBIDDEN, json!("org_out_of_scope")),
                 "{who}: {}",
                 put.json()
             );
             let deleted = app.delete(model).token(who).send().await.unwrap();
-            assert_eq!(deleted.status(), StatusCode::FORBIDDEN, "{who}");
+            assert_eq!(deleted.status_code(), StatusCode::FORBIDDEN, "{who}");
             let client = app.mcp(who).await.unwrap();
             let args = json!({"name": "kernel.business_model", "value": "marketplace"});
             let refused = client.call_tool(tool("kernel.set_setting", args)).await;
@@ -725,7 +729,7 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
         assert!(texts(app.database(), events).await.is_empty(), "lệnh bị từ chối không ghi gì");
 
         let put = app.put(model).token("owner").json(body).send().await.unwrap();
-        assert_eq!(put.status(), StatusCode::OK, "{}", put.json());
+        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         let client = app.mcp("owner").await.unwrap();
         let args = json!({"name": "kernel.business_model"});
         client.call_tool(tool("kernel.delete_setting", args)).await.unwrap();

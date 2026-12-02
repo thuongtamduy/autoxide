@@ -975,3 +975,70 @@
     index orders_warranties_due_idx (tenant_id, status, ends_at)
     index orders_warranties_key_page_idx (tenant_id, buyer_key, id)
     index orders_warranties_serial_page_idx (tenant_id, serial, id)
+
+## k0002_trace_context
+~ table orders_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    index orders_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+~ table orders_jobs
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column kind varchar(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by varchar(64) NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column unique_key varchar(200) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index orders_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index orders_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0018_refund_resend
+~ table orders_refunds
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column order_id uuid_text NOT NULL
+    column return_id uuid_text NULL
+    column payment_id uuid_text NOT NULL
+    column reference varchar(200) NOT NULL
+    column reference_fingerprint varchar(64) NOT NULL
+    column amount_minor integer NOT NULL
+    column currency varchar(3) NOT NULL
+    column status varchar(16) NOT NULL
+    column ledger_refund_id uuid_text NULL
+    column reason varchar(200) NOT NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column send_lease_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index orders_refunds_reference_unique (tenant_id, reference)
+    index orders_refunds_ledger_idx (tenant_id, ledger_refund_id)
+    index orders_refunds_order_page_idx (tenant_id, order_id, id)
+    index orders_refunds_status_sweep_idx (status, ledger_refund_id, updated_at)

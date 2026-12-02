@@ -31,7 +31,7 @@ curl -X PUT "$API/api/v1/kernel/settings/sepay.connection.bank.api_token" \
 
 # 3. Test it
 curl -X POST "$API/api/v1/kernel/settings/sepay.connection.bank.api_token/test" \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 | Cấu hình | Là gì |
@@ -66,7 +66,7 @@ phút trước, và thông báo gửi lại chỉ được lưu một lần.
 
 ```bash
 curl -X POST "$API/api/v1/ledger/bank-accounts" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H "Content-Type: application/json" \
   -d '{"bank_bin": "970436", "account_number": "1017588888", "account_name": "CUA HANG A", "feed_provider": "sepay"}'
 ```
 

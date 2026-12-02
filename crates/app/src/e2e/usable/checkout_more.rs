@@ -32,7 +32,7 @@ pub(super) async fn activate_product(app: &TestApp, product: &str) {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), 200, "{}", answer.text());
+    assert_eq!(answer.status_code(), 200, "{}", answer.text());
 }
 
 /// Cửa hàng thu qua cổng giả, giao tiêu chuẩn 30.000đ; trả (app, cổng, biến thể ấm trà, ID bảng giá).
@@ -129,8 +129,8 @@ async fn don_the_ma_giam_gia_link_thanh_toan_va_tra_lai_suat_giu() {
             app.request(method, path).header("cart-token", &token).json(body)
         };
         let path = format!("/api/v1/orders/carts/{cart}");
-        assert_eq!(guest("PUT", &format!("{path}/lines/{variant}"), json!({"quantity": 1})).send().await.unwrap().status(), 200);
-        assert_eq!(guest("PUT", &format!("{path}/codes"), json!({"codes": ["GIAM10"]})).send().await.unwrap().status(), 200);
+        assert_eq!(guest("PUT", &format!("{path}/lines/{variant}"), json!({"quantity": 1})).send().await.unwrap().status_code(), 200);
+        assert_eq!(guest("PUT", &format!("{path}/codes"), json!({"codes": ["GIAM10"]})).send().await.unwrap().status_code(), 200);
         let mut delivery = json!({"recipient_name": "An", "phone": "0901234567",
             "address": {"country": "VN", "province_code": "01", "commune_code": "00004", "line": "12 Tràng Tiền"}});
         let priced = guest("PUT", &format!("{path}/delivery"), delivery.clone()).send().await.unwrap().json();
@@ -140,7 +140,7 @@ async fn don_the_ma_giam_gia_link_thanh_toan_va_tra_lai_suat_giu() {
                           "return_url": "https://shop.example/done", "contact": {"name": "An", "phone": "0901234567"}});
         let answer = guest("POST", "/api/v1/orders/checkout", body).header("idempotency-key", "card-1").send().await.unwrap();
         let placed = answer.json();
-        assert_eq!(answer.status(), 201, "{placed}");
+        assert_eq!(answer.status_code(), 201, "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
 
         // Người mua đóng trang thanh toán: nhân viên gửi lại link.
@@ -179,7 +179,7 @@ async fn hang_so_quay_ban_hang_dia_chi_da_luu_va_chung_tu() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(uploaded.status(), 201, "{}", uploaded.text());
+            assert_eq!(uploaded.status_code(), 201, "{}", uploaded.text());
             let file = json!({"file_id": uploaded.json()["data"]["id"]});
             let asset = expect(&app, "POST", &format!("/api/v1/catalog/variants/{variant}/digital-assets"), ADMIN, Some(file), 201).await;
             files.push(id(&asset));
@@ -198,7 +198,7 @@ async fn hang_so_quay_ban_hang_dia_chi_da_luu_va_chung_tu() {
                           "return_url": "https://shop.example/done", "contact": {"name": "An", "phone": "0901234567"}});
         let answer = app.post("/api/v1/orders/checkout").token(BUYER).header("idempotency-key", "course-1").json(body).send().await.unwrap();
         let placed = answer.json();
-        assert_eq!(answer.status(), 201, "{placed}");
+        assert_eq!(answer.status_code(), 201, "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
         let payment = *gateway.payments.lock().unwrap().keys().next().unwrap();
         let money = autoxide_kernel::money::Money::new(500_000, autoxide_kernel::money::Currency::VND);
@@ -207,7 +207,7 @@ async fn hang_so_quay_ban_hang_dia_chi_da_luu_va_chung_tu() {
         for (name, value) in &headers {
             webhook = webhook.header(name, value);
         }
-        assert!(webhook.send().await.unwrap().status().is_success());
+        assert!(webhook.send().await.unwrap().status_code().is_success());
         drain(&app).await;
         expect(&app, "POST", &format!("/api/v1/catalog/orders/{order}/downloads/revoke"), ADMIN, None, 200).await;
 
@@ -268,7 +268,7 @@ async fn khach_vang_lai_tra_don_bang_ma_sms_roi_xem_va_tai_hoa_don() {
             app.request(method, path).header("cart-token", &token).json(body)
         };
         let path = format!("/api/v1/orders/carts/{cart}");
-        assert_eq!(guest("PUT", &format!("{path}/lines/{variant}"), json!({"quantity": 1})).send().await.unwrap().status(), 200);
+        assert_eq!(guest("PUT", &format!("{path}/lines/{variant}"), json!({"quantity": 1})).send().await.unwrap().status_code(), 200);
         let mut delivery = json!({"recipient_name": "An", "phone": "0901234567",
             "address": {"country": "VN", "province_code": "01", "commune_code": "00004", "line": "12 Tràng Tiền"}});
         let priced = guest("PUT", &format!("{path}/delivery"), delivery.clone()).send().await.unwrap().json();
@@ -278,7 +278,7 @@ async fn khach_vang_lai_tra_don_bang_ma_sms_roi_xem_va_tai_hoa_don() {
                           "contact": {"name": "An", "phone": "0901234567"}});
         let answer = guest("POST", "/api/v1/orders/checkout", body).header("idempotency-key", "guest-cod-1").send().await.unwrap();
         let placed = answer.json();
-        assert_eq!(answer.status(), 201, "{placed}");
+        assert_eq!(answer.status_code(), 201, "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
         let number = placed["data"]["orders"][0]["number"].clone();
         for to in ["preparing", "shipping", "delivered"] {
@@ -315,7 +315,7 @@ async fn khach_vang_lai_tra_don_bang_ma_sms_roi_xem_va_tai_hoa_don() {
             .await
             .unwrap();
         let documents = answer.json();
-        assert_eq!(answer.status(), 200, "{documents}");
+        assert_eq!(answer.status_code(), 200, "{documents}");
         let document = documents["data"][0]["document_id"].as_str().unwrap_or_else(|| panic!("{documents}")).to_owned();
         // Cùng ngày, cùng hồ sơ thuế: hoá đơn khớp thuế và tổng tiền đã chốt của đơn (LG-10).
         assert_eq!(documents["data"][0]["differs_from_order"], false, "{documents}");
@@ -332,7 +332,7 @@ async fn khach_vang_lai_tra_don_bang_ma_sms_roi_xem_va_tai_hoa_don() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 200, "{}", answer.text());
+        assert_eq!(answer.status_code(), 200, "{}", answer.text());
         assert_eq!(answer.header("content-type"), "application/pdf");
     })
     .await
@@ -367,7 +367,7 @@ async fn card_checkout(
             .send()
             .await
             .unwrap()
-            .status(),
+            .status_code(),
         200
     );
     let mut delivery = json!({"recipient_name": "An", "phone": "0901234567",
@@ -384,7 +384,7 @@ async fn card_checkout(
         .await
         .unwrap();
     let placed = answer.json();
-    assert_eq!(answer.status(), 201, "{placed}");
+    assert_eq!(answer.status_code(), 201, "{placed}");
     placed
 }
 
@@ -459,10 +459,10 @@ async fn return_url_la_bi_tu_choi_qua_checkout_va_link_thanh_toan() {
                 .send()
         };
         let answer = guest_link("https://shop.example.evil.example/done", "g1").await.unwrap();
-        assert_eq!(answer.status(), 422, "{}", answer.text());
+        assert_eq!(answer.status_code(), 422, "{}", answer.text());
         assert_eq!(answer.json()["code"], "orders.return_url_not_allowed");
         let answer = guest_link("https://shop.example/done", "g2").await.unwrap();
-        assert_eq!(answer.status(), 200, "{}", answer.text());
+        assert_eq!(answer.status_code(), 200, "{}", answer.text());
         assert_eq!(answer.json()["data"][0]["kind"], "redirect");
 
         // Người mua đã đăng nhập: cùng như vậy qua `me/orders/{id}/payment-link`.
@@ -485,16 +485,16 @@ async fn return_url_la_bi_tu_choi_qua_checkout_va_link_thanh_toan() {
                 .send()
         };
         let answer = link("https://evil.example/done", "b1").await.unwrap();
-        assert_eq!(answer.status(), 422, "{}", answer.text());
+        assert_eq!(answer.status_code(), 422, "{}", answer.text());
         assert_eq!(answer.json()["code"], "orders.return_url_not_allowed");
         // Sai định dạng (không phải http(s)) là lý do khác, câu khác.
         for (url, key) in [("ftp://shop.example/done", "b3"), ("//shop.example/done", "b4")] {
             let answer = link(url, key).await.unwrap();
-            assert_eq!(answer.status(), 422, "{}", answer.text());
+            assert_eq!(answer.status_code(), 422, "{}", answer.text());
             assert_eq!(answer.json()["code"], "orders.return_url_invalid", "{url}");
         }
         let answer = link("https://shop.example/thanks", "b2").await.unwrap();
-        assert_eq!(answer.status(), 200, "{}", answer.text());
+        assert_eq!(answer.status_code(), 200, "{}", answer.text());
         assert_eq!(answer.json()["data"][0]["kind"], "redirect");
     })
     .await

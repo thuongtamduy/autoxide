@@ -18,6 +18,7 @@ mod contracts;
 mod data;
 mod ops;
 mod security;
+mod untrusted;
 mod values;
 
 pub use contracts::{accounts, ai, identity, mail, privacy, provider, resource, storage};
@@ -28,9 +29,16 @@ pub(crate) use contracts::{
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
 pub use data::{
-    backup, database, db, migration, numbering, pagination, reference, rows, search, tenancy,
-    transfer, upload, version,
+    backup, database, db, migration, numbering, pagination, reference, search, tenancy, transfer,
+    upload, version,
 };
+// Khoá dòng và cộng trừ có điều kiện trên câu SeaORM: chỉ kernel dùng (module dùng `Update::adjust`, `for_update`,
+// `Tx::lock_key` của `db`). Test của kernel (crate ngoài) gọi được khi bật feature `testing`.
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub use data::rows;
+#[cfg(not(feature = "testing"))]
+pub(crate) use data::rows;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{automation, find, work};
 pub(crate) use ops::{builtin, module_catalog, user_flags};

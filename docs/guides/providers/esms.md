@@ -98,7 +98,7 @@ last used and its last error.
 
 ```bash
 curl -X POST https://your-server/api/v1/kernel/settings/esms.connection.sms.api_key/test \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 This asks eSMS for the account balance (the balance itself is not returned). `"ok": true` means the

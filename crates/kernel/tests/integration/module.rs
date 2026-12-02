@@ -639,6 +639,69 @@ async fn route_trung_giua_routes_va_endpoints_thi_khong_khoi_dong() {
     .unwrap();
 }
 
+/// Thân webhook dùng trong test.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct HookBody {
+    id: String,
+}
+
+/// Module khai webhook ở cả cách cũ (tài liệu OpenAPI của `routes`) lẫn cách mới (`Routes::webhook`); tên webhook
+/// cách mới là `new_name`.
+struct Hooks {
+    new_name: &'static str,
+}
+
+impl Module for Hooks {
+    fn name(&self) -> &'static str {
+        "hooks"
+    }
+
+    fn routes(&self) -> OpenApiRouter {
+        use utoipa::openapi::path::{HttpMethod, OperationBuilder};
+        let mut router = OpenApiRouter::new().routes(routes!(list_notes));
+        let operation = OperationBuilder::new().summary(Some("Old event.")).build();
+        router.get_openapi_mut().webhooks.get_or_insert_default().paths.insert(
+            "event".to_owned(),
+            utoipa::openapi::PathItem::new(HttpMethod::Post, operation),
+        );
+        router
+    }
+
+    fn endpoints(&self) -> autoxide_kernel::http::Routes {
+        autoxide_kernel::routes![other].webhook::<HookBody>(autoxide_kernel::http::Webhook::new(
+            self.new_name,
+            "New event.",
+            "Answer 2xx.",
+        ))
+    }
+}
+
+/// Webhook cùng tên ở `Module::routes` và `Module::endpoints`: không khởi động (trước đây bản mới đè bản cũ trong
+/// tài liệu, không báo); khác tên thì tài liệu giữ cả hai.
+#[tokio::test]
+async fn webhook_trung_ten_giua_hai_cach_thi_khong_khoi_dong() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let mut modules = Modules::new(vec![Box::new(Hooks { new_name: "event" })]).unwrap();
+        let error = modules.start(&db).unwrap_err().to_string();
+        assert!(
+            error.contains("hooks: webhook `event` is in both routes and endpoints"),
+            "{error}"
+        );
+
+        let mut modules = Modules::new(vec![Box::new(Hooks { new_name: "other" })]).unwrap();
+        modules.start(&db).unwrap();
+        let routes = modules.routes();
+        let (_, router) = routes.iter().find(|(name, _)| *name == "hooks").unwrap();
+        let webhooks = router.get_openapi().webhooks.as_ref().unwrap();
+        let names: Vec<&String> = webhooks.paths.keys().collect();
+        assert_eq!(names, ["event", "other"]);
+    })
+    .await
+    .unwrap();
+}
+
 /// Get one item by `id` (cách cũ).
 #[utoipa::path(get, path = "/{id}", params(("id" = String, Path, description = "Id.")), responses((status = 200, description = "Item.")))]
 async fn item_by_id() -> &'static str {

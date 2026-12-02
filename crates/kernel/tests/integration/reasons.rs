@@ -10,8 +10,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::reasons::{ReasonCodes, ReasonDefault, ReasonList};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
@@ -85,33 +85,33 @@ async fn danh_sach_ly_do_theo_khach() {
 
         // Mã mặc định tự có, đọc được với permission đọc của module.
         let defaults = get("clerk", "").await;
-        assert_eq!(defaults.status(), StatusCode::OK, "{}", defaults.json());
+        assert_eq!(defaults.status_code(), StatusCode::OK, "{}", defaults.json());
         assert_eq!(codes(&defaults.json()), ["customer_request", "out_of_stock", "fraud"]);
         assert_eq!(defaults.json()["data"][2]["legal"], true);
-        assert_eq!(get("nobody", "").await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(get("nobody", "").await.status_code(), StatusCode::NOT_FOUND);
 
         // Khách thêm mã riêng, đổi nhãn, tắt một mã; mã pháp luật không tắt được.
         let added = put("manager", "wrong_address", json!({"labels": {"vi": "Sai địa chỉ"}})).await;
-        assert_eq!(added.status(), StatusCode::OK, "{}", added.json());
+        assert_eq!(added.status_code(), StatusCode::OK, "{}", added.json());
         let renamed = put(
             "manager",
             "customer_request",
             json!({"labels": {"vi": "Khách yêu cầu"}, "active": false}),
         )
         .await;
-        assert_eq!(renamed.status(), StatusCode::OK);
+        assert_eq!(renamed.status_code(), StatusCode::OK);
         let legal = put("manager", "fraud", json!({"active": false})).await;
         assert_eq!(
-            (legal.status(), legal.json()["code"].as_str()),
+            (legal.status_code(), legal.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("kernel.reason_legal"))
         );
         let bad = put("manager", "Bad-Code", json!({"labels": {"en": "x"}})).await;
         assert_eq!(
-            (bad.status(), bad.json()["code"].as_str()),
+            (bad.status_code(), bad.json()["code"].as_str()),
             (StatusCode::UNPROCESSABLE_ENTITY, Some("kernel.reason_invalid"))
         );
         assert_eq!(
-            put("clerk", "x", json!({"labels": {"en": "x"}})).await.status(),
+            put("clerk", "x", json!({"labels": {"en": "x"}})).await.status_code(),
             StatusCode::FORBIDDEN
         );
 
@@ -141,7 +141,7 @@ async fn danh_sach_ly_do_theo_khach() {
 
         // Khách khác không thấy mã riêng hay mã đã tắt của khách này.
         let theirs = get("other", "").await;
-        assert_eq!(theirs.status(), StatusCode::OK, "{}", theirs.json());
+        assert_eq!(theirs.status_code(), StatusCode::OK, "{}", theirs.json());
         assert_eq!(codes(&theirs.json()), ["customer_request", "out_of_stock", "fraud"]);
     })
     .await
@@ -169,15 +169,23 @@ async fn tran_ly_do_rieng_va_phan_trang() {
                 .await
                 .unwrap()
         };
-        assert_eq!(put("damaged").await.status(), StatusCode::OK);
-        assert_eq!(put("late").await.status(), StatusCode::OK);
+        assert_eq!(put("damaged").await.status_code(), StatusCode::OK);
+        assert_eq!(put("late").await.status_code(), StatusCode::OK);
         let third = put("wrong_size").await;
         assert_eq!(
-            (third.status(), third.json()["code"].as_str()),
+            (third.status_code(), third.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("kernel.reason_limit_reached"))
         );
-        assert_eq!(put("late").await.status(), StatusCode::OK, "sửa lý do đã có không tính thêm");
-        assert_eq!(put("out_of_stock").await.status(), StatusCode::OK, "lý do mặc định không tính");
+        assert_eq!(
+            put("late").await.status_code(),
+            StatusCode::OK,
+            "sửa lý do đã có không tính thêm"
+        );
+        assert_eq!(
+            put("out_of_stock").await.status_code(),
+            StatusCode::OK,
+            "lý do mặc định không tính"
+        );
 
         let mut seen = Vec::new();
         let mut cursor: Option<String> = None;

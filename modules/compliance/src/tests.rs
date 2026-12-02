@@ -118,7 +118,7 @@ async fn dinh_danh_qua_nha_cung_cap_roi_cong_kyc_mo() {
             .send()
             .await
             .unwrap();
-        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(bad.status_code(), StatusCode::UNAUTHORIZED);
 
         verifier.complete(&reference, true, "NGUYEN VAN A", "001099012345");
         assert_eq!(callback(&app, &reference).await, StatusCode::NO_CONTENT);
@@ -198,9 +198,9 @@ async fn nhan_vien_dinh_danh_to_chuc_qua_dang_ky_kinh_doanh() {
                 .json(json!({"value": value}))
         };
         let answer = setting("https://shop.example/kyc").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "an origin has no path");
+        assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "an origin has no path");
         let answer = setting("https://shop.example, http://localhost:3000").send().await.unwrap();
-        assert!(answer.status().is_success(), "{}", answer.json());
+        assert!(answer.status_code().is_success(), "{}", answer.json());
         let (status, session) = call(&app, "POST", &uri, "admin", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{session}");
         assert_eq!(session["data"]["profile_id"], profile.as_str());
@@ -412,7 +412,7 @@ async fn van_ban_co_phien_ban_va_phai_chap_nhan_lai() {
 
         // Trang công khai: bản hiện hành, không cần đăng nhập.
         let public = app.get("/api/v1/compliance/public/documents/terms_of_use?locale=vi").send().await.unwrap();
-        assert_eq!(public.status(), StatusCode::OK);
+        assert_eq!(public.status_code(), StatusCode::OK);
         assert_eq!(public.json()["data"]["version"], 3);
 
         let (_, stats) = call(&app, "GET", &format!("/documents/{id}/acceptance-stats"), "admin", None).await;
@@ -681,6 +681,96 @@ async fn hai_ho_so_cung_giay_to_xac_thuc_cung_luc_chi_mot_ho_so_verified() {
                 ]
             );
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Bảo mật: callback có chữ ký đúng mang mã `sandbox:…` ở khách THẬT (vd lượt có mã giả còn sót lại) không được
+/// biến hồ sơ thành `verified` — lớp bọc sandbox của kernel chỉ trả kết quả giả cho khách sandbox, còn ở đây việc
+/// hỏi kết quả đi tới nhà cung cấp (chưa có kết quả → hồ sơ vẫn chờ). Trước bản vá, hồ sơ được xác thực bằng
+/// tên "Sandbox".
+#[tokio::test]
+async fn ma_sandbox_o_khach_that_khong_xac_thuc_ho_so() {
+    use crate::entity::kyc_attempt::Model as Attempt;
+    TestDatabase::run(async |test| {
+        let (app, _verifier) = app(test).await;
+        let (profile, reference) = start(&app, "alice").await;
+        let forged = reference.replacen("fake_kyc_", "sandbox:", 1);
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .update::<Attempt>()
+            .set(Attempt::PROVIDER_REFERENCE, forged.clone())
+            .filter(Attempt::PROVIDER_REFERENCE.eq(reference))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        assert_eq!(callback(&app, &forged).await, StatusCode::NO_CONTENT);
+        run_jobs(&app).await;
+        let (status, read) =
+            call(&app, "GET", &format!("/kyc/profiles/{profile}"), "admin", None).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read["data"]["status"], "pending", "{read}");
+        assert_ne!(read["data"]["verified_name"], "Sandbox", "{read}");
+        let gate = app.api::<dyn KycGate>().unwrap();
+        let alice = Subject::User(Uuid::from_u128(2));
+        let refused =
+            gate.require_verified(DEFAULT_TENANT, alice, Activity::Sell).await.unwrap_err();
+        assert_eq!(refused.code(), "compliance.kyc_required");
+    })
+    .await
+    .unwrap();
+}
+
+/// Sandbox: lượt định danh giả tự hoàn tất. Không nhà cung cấp thật nào gửi callback ký cho lượt `sandbox:…`, nên
+/// trước đây hồ sơ đứng `pending` mãi; nay `start` ghi một callback giả và xếp job xử lý, job hỏi `fetch` (lớp bọc
+/// sandbox trả kết quả giả) và hồ sơ thành `verified`. Nhà cung cấp thật không bị gọi lần nào.
+#[tokio::test]
+async fn sandbox_tu_hoan_tat_luot_dinh_danh_gia() {
+    TestDatabase::run(async |test| {
+        let verifier = Arc::new(FakeIdentityVerifier::new());
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .provide::<dyn IdentityVerifier>(verifier.clone())
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let acme = app.tenant("acme").await.unwrap();
+        let path = format!("/api/v1/kernel/tenants/{}/sandboxes", acme.id());
+        let created = app
+            .request(Method::POST, &path)
+            .token("owner")
+            .json(json!({"name": "Try"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{:?}", created.json());
+        let id: Uuid = created.json()["data"]["id"].as_str().unwrap().parse().unwrap();
+        run_jobs(&app).await;
+        let sandbox = autoxide_kernel::tenancy::TenantId::from_uuid(id);
+        assert!(app.registry().tenant(sandbox).await.unwrap().is_sandbox());
+
+        let gate = app.api::<dyn KycGate>().unwrap();
+        let subject = Subject::User(Uuid::from_u128(9));
+        let party = autoxide_kernel::identity::PartyType::Individual;
+        let session = gate.start(sandbox, subject.clone(), party, None).await.unwrap();
+        assert_eq!(session.kind, "pending");
+        assert_eq!(gate.status(sandbox, subject.clone()).await.unwrap().status, "pending");
+        run_jobs(&app).await;
+        let status = gate.status(sandbox, subject).await.unwrap();
+        assert_eq!(status.status, "verified", "{status:?}");
+        assert!(verifier.started.lock().unwrap().is_empty(), "the real provider was started");
+        assert!(verifier.fetched.lock().unwrap().is_empty(), "the real provider was asked");
+
+        // Khách thật: lượt vẫn chờ callback của nhà cung cấp, không có job giả.
+        let real = Subject::User(Uuid::from_u128(10));
+        let session = gate.start(acme.id(), real.clone(), party, None).await.unwrap();
+        run_jobs(&app).await;
+        assert_ne!(gate.status(acme.id(), real).await.unwrap().status, "verified", "{session:?}");
     })
     .await
     .unwrap();

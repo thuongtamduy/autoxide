@@ -12,7 +12,9 @@
 //! fake mailbox.
 //!
 //! Whether a tenant is a sandbox is looked up in the tenant registry by ID ([`DatabaseRegistry::tenant`],
-//! with a TTL cache); single-tenant mode never has a sandbox so it does no lookup.
+//! with a TTL cache); single-tenant mode never has a sandbox so it does no lookup. In multi-tenant mode a
+//! tenant missing from the registry (e.g. a leftover job of a deleted sandbox) is refused with
+//! `tenant_not_found` and never reaches the real partner.
 //!
 //! Not wrapped: `TextModel` / `Embedder` (no legal or monetary consequence; the AI quota is counted separately
 //! for sandboxes), `ExchangeRateSource` (reads public data only), `Storage`.
@@ -56,7 +58,7 @@ use crate::zns::{ZnsMessage, ZnsSender};
 
 /// Prefix of every code issued by the fake implementations: never a legal basis at a real tenant.
 pub const SANDBOX_PREFIX: &str = "SANDBOX-";
-/// Prefix of fake eKYC session codes (`fetch` carries no tenant, so a fake session is recognized by its code).
+/// Prefix of fake eKYC session codes (readability only: `fetch` decides by the tenant, never by the code).
 const IDENTITY_PREFIX: &str = "sandbox:";
 
 /// Who receives real mail from a sandbox: the verified email of staff of the source tenant who may enter the
@@ -89,16 +91,26 @@ impl PartnerGuard {
         let _ = self.0.recipients.set(recipients);
     }
 
-    /// The context of tenant `tenant` if it is a sandbox.
+    /// The context of tenant `tenant` if it is a sandbox. A tenant missing from the registry (multi-tenant
+    /// mode) is refused with `tenant_not_found`: the call never reaches the real partner.
+    //
+    // Khách không có trong sổ: TỪ CHỐI, không coi là khách thật. Trước đây lỗi `tenant_not_found` được hiểu
+    // "không phải sandbox" nên job còn sót của một sandbox đã xoá hẳn khỏi sổ gọi đối tác THẬT (thanh toán, SMS,
+    // eKYC…). Không chọn "coi như sandbox": nhánh giả cần ngữ cảnh khách để ghi hộp thư giả, mà khách đã không
+    // còn; trả kết quả giả (vd thanh toán thành công) cho một khách không tồn tại cũng sai. Lỗi để job thử lại
+    // rồi bỏ cuộc — không ai nhận kết quả, không đối tác nào bị gọi.
     async fn sandbox(&self, tenant: TenantId) -> Result<Option<TenantContext>, Error> {
         if self.0.registry.mode() == TenancyMode::Single {
             return Ok(None);
         }
         match self.0.registry.tenant(tenant).await {
             Ok(context) => Ok(context.is_sandbox().then_some(context)),
-            // Khách không có trong sổ (test dựng ngữ cảnh tay…): không phải sandbox.
-            Err(error) if error.code() == "tenant_not_found" => Ok(None),
-            Err(error) => Err(error),
+            Err(error) => {
+                if error.code() == "tenant_not_found" {
+                    tracing::warn!(tenant = %tenant, "partner call refused: the tenant is not in the registry");
+                }
+                Err(error)
+            }
         }
     }
 
@@ -643,9 +655,16 @@ impl IdentityVerifier for GuardedIdentity {
         })
     }
 
-    async fn fetch(&self, provider_reference: &str) -> Result<VerificationOutcome, Error> {
-        if !provider_reference.starts_with(IDENTITY_PREFIX) {
-            return self.inner.fetch(provider_reference).await;
+    // Quyết theo khách, không theo mã: trước đây mọi mã `sandbox:…` đều ra `Verified` giả, kể cả ở khách thật.
+    // Khách thật luôn hỏi nhà cung cấp thật (mã lạ thì nhà cung cấp trả lời không có); sandbox không bao giờ
+    // gọi nhà cung cấp thật, mã nào cũng nhận kết quả giả.
+    async fn fetch(
+        &self,
+        tenant: TenantId,
+        provider_reference: &str,
+    ) -> Result<VerificationOutcome, Error> {
+        if self.guard.sandbox(tenant).await?.is_none() {
+            return self.inner.fetch(tenant, provider_reference).await;
         }
         // Đủ mục người bán của NĐ 248/2026 Điều 18 (quy tắc `kyc.required_activities` từ 01/01/2027): luồng thử
         // ở sandbox không hỏng từ ngày đó.
@@ -680,7 +699,10 @@ struct GuardedMailer {
 #[async_trait::async_trait]
 impl Mailer for GuardedMailer {
     async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
-        if !tenant.is_sandbox() || self.guard.mail_allowed(tenant, &mail.to).await? {
+        // Như các đối tác khác, tra sổ khách: ngữ cảnh dựng tay cho khách không có trong sổ bị từ chối
+        // (`tenant_not_found`), không gửi thật.
+        let sandbox = tenant.is_sandbox() || self.guard.sandbox(tenant.id()).await?.is_some();
+        if !sandbox || self.guard.mail_allowed(tenant, &mail.to).await? {
             return self.inner.send(tenant, mail).await;
         }
         let message = HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)

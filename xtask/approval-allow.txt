@@ -26,6 +26,11 @@ api-approval DELETE /api/v1/auth/me/identities/{id} # chỉ phiên đăng nhập
 api-approval DELETE /api/v1/auth/me/passkeys/{id} # chỉ phiên đăng nhập
 api-approval POST /api/v1/auth/oidc-providers # chỉ phiên đăng nhập làm được (service gọi require_session)
 api-approval PATCH /api/v1/auth/oidc-providers/{id} # chỉ phiên đăng nhập làm được (service gọi require_session)
+api-approval POST /api/v1/auth/all-api-keys/{id}/approve # API key bị từ chối (`auth.api_key_cannot_approve_keys`): chỉ phiên đăng nhập
+api-approval POST /api/v1/auth/oauth/requests/{token}/approve # consent OAuth: chỉ phiên đăng nhập bằng mật khẩu (`auth.session_required`)
+api-approval POST /api/v1/kernel/approvals/{id}/approve # chính bước duyệt: chỉ người trong phiên đăng nhập, agent bị từ chối
+api-approval POST /api/v1/compliance/kyc/profiles/{id}/approve # API key bị từ chối: chỉ người trong phiên đăng nhập duyệt hồ sơ KYC
+api-approval POST /api/v1/automations/runs/{id}/approve # agent bị từ chối (`automations.human_required`): người duyệt bước rủi ro
 
 # Dữ liệu nhỏ của chính người gọi, tạo lại được.
 api-approval POST /api/v1/conversations/me/threads/{id}/close # đóng hội thoại của mình; tin mới mở lại
@@ -50,6 +55,7 @@ api-approval DELETE /api/v1/content/entries/{id}/request-review # rút yêu cầ
 api-approval POST /api/v1/content/entries/{id}/move # dời trang sang cha khác, dời lại được
 api-approval POST /api/v1/catalog/categories/{id}/move # dời danh mục, dời lại được
 api-approval POST /api/v1/organizations/units/{id}/move # dời đơn vị, dời lại được
+api-approval POST /api/v1/orders/review-summaries/{id}/approve # đăng bản tóm tắt đánh giá do AI soạn: nội dung gỡ / sửa lại được, không chạm tiền
 api-approval POST /api/v1/compliance/cases/{id}/close # đóng hồ sơ xử lý, quyết định đã ghi riêng
 api-approval POST /api/v1/conversations/callbacks/{id}/close # đóng yêu cầu gọi lại
 api-approval POST /api/v1/conversations/threads/{id}/close # đóng hội thoại; tin mới mở lại

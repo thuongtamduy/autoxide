@@ -160,6 +160,9 @@ pub(super) fn probe(document: &Value, method: &str, path: &str, operation: &Valu
             Some("header") if parameter.get("required") == Some(&json!(true)) => {
                 let value = if name.eq_ignore_ascii_case("if-match") {
                     "*".to_owned()
+                } else if name.eq_ignore_ascii_case("idempotency-key") {
+                    // Key mới cho mỗi lần dò: dùng chung ví dụ của tài liệu thì lần sau là "key đã dùng" (422).
+                    uuid::Uuid::new_v4().to_string()
                 } else {
                     as_text(&value)
                 };
@@ -215,7 +218,7 @@ pub(super) async fn send(app: &TestApp, probe: &Probe, token: Option<&str>) -> (
         request = request.header("content-type", media).bytes(bytes.clone());
     }
     let answer = request.send().await.unwrap();
-    (answer.status().as_u16(), answer.json())
+    (answer.status_code().as_u16(), answer.json())
 }
 
 /// Access token của một tài khoản mới, không quản trị, không role nào.

@@ -207,8 +207,8 @@ pub(crate) fn all(service: &Arc<SupportService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: LinkInput| {
                 let service = link.clone();
                 async move {
-                    let links = service.add_link(&tenant, &principal, input.id, &input.target).await?;
-                    Ok::<_, Error>(serde_json::json!({"links": links}))
+                    // Cùng danh sách liên kết như REST `POST /tickets/{id}/links`.
+                    service.add_link(&tenant, &principal, input.id, &input.target).await
                 }
             },
         )

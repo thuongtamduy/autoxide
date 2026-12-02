@@ -3,9 +3,8 @@
 //! Postgres.
 
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::body::Body;
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
@@ -26,6 +25,7 @@ async fn app(test: &TestDatabase) -> TestApp {
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
         .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+        .setting("AUTOXIDE_KEY_STORE", &dir.join("keys").display().to_string())
         .tenant("acme")
         .user(
             "ops",
@@ -62,7 +62,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Đặt khách `acme` vào gói bật `modules` với hạn mức `limits`.
@@ -130,13 +130,13 @@ async fn han_muc_dung_luong_file_tra_lai_khi_xoa() {
             app.request(Method::POST, "/api/v1/files?name=a.txt")
                 .token("owner")
                 .header("content-type", "text/plain")
-                .body(Body::from(bytes))
+                .bytes(bytes)
         };
         let first = upload(b"12345678").send().await.unwrap();
-        assert_eq!(first.status(), StatusCode::CREATED, "{}", first.text());
+        assert_eq!(first.status_code(), StatusCode::CREATED, "{}", first.text());
         let full = upload(b"12345").send().await.unwrap();
         assert_eq!(
-            (full.status(), full.json()["code"].clone()),
+            (full.status_code(), full.json()["code"].clone()),
             (StatusCode::FORBIDDEN, json!("limit_exceeded"))
         );
         let id = first.json()["data"]["id"].as_str().unwrap().to_owned();
@@ -144,7 +144,7 @@ async fn han_muc_dung_luong_file_tra_lai_khi_xoa() {
             call(&app, Method::DELETE, &format!("/api/v1/files/{id}"), "owner", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let again = upload(b"12345").send().await.unwrap();
-        assert_eq!(again.status(), StatusCode::CREATED, "{}", again.text());
+        assert_eq!(again.status_code(), StatusCode::CREATED, "{}", again.text());
     })
     .await
     .unwrap();
@@ -176,7 +176,7 @@ async fn dem_request_api_va_het_quota_tra_429() {
         // nó đi tiếp tới handler, nhận lỗi của chính nó (401).
         let anonymous =
             app.request(Method::GET, "/api/v1/forms").header("autoxide-tenant", "acme").send();
-        assert_eq!(anonymous.await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(anonymous.await.unwrap().status_code(), StatusCode::UNAUTHORIZED);
         // MCP như REST: tool của module bị gói chi phối cũng bị chặn khi hết lượng.
         let mcp = app.mcp("owner").await.unwrap();
         let refused = mcp.call_tool(tool("forms.list", json!({}))).await.unwrap();
@@ -293,7 +293,7 @@ async fn xuat_toan_bo_du_lieu_mot_khach() {
         let (_, got) = call(&app, Method::GET, &format!("{base}/{id}"), "owner", None).await;
         assert_eq!(got["data"]["status"], "ready", "{got}");
         let content = app.get(&format!("{base}/{id}/content")).token("owner").send().await.unwrap();
-        assert_eq!(content.status(), StatusCode::OK);
+        assert_eq!(content.status_code(), StatusCode::OK);
         let text = content.text();
         let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
         assert_eq!(first["format"], "autoxide-tenant-export");
@@ -303,12 +303,12 @@ async fn xuat_toan_bo_du_lieu_mot_khach() {
         let (_, link) = call(&app, Method::POST, &format!("{base}/{id}/link"), "owner", None).await;
         let url = link["data"]["url"].as_str().unwrap().to_owned();
         let opened = app.get(&url).send().await.unwrap();
-        assert_eq!(opened.status(), StatusCode::OK);
+        assert_eq!(opened.status_code(), StatusCode::OK);
         assert_eq!(opened.text(), text);
         call(&app, Method::POST, &format!("{base}/{id}/link"), "owner", None).await;
         let stale = app.get(&url).send().await.unwrap();
         assert_eq!(
-            (stale.status(), stale.json()["code"].clone()),
+            (stale.status_code(), stale.json()["code"].clone()),
             (StatusCode::NOT_FOUND, json!("kernel.export_link_invalid"))
         );
     })
@@ -453,6 +453,15 @@ async fn xoa_han_mot_khach_chi_khi_da_tam_khoa() {
         let types = "organizations_unit_type";
         assert!(rows_of(&app, types, acme).await > 0);
         let beta_before = rows_of(&app, types, beta).await;
+        // Khoá của hai khách trong kho khoá (`autoxide keys init`).
+        let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
+        for slug in ["acme", "beta"] {
+            let tenant = app.tenant(slug).await.unwrap();
+            keys.init_tenant(tenant.database(), tenant.id()).await.unwrap();
+        }
+        let store = keys.store().unwrap().to_path_buf();
+        let key_file = |id: uuid::Uuid| store.join(format!("tenant-{id}.key"));
+        assert!(key_file(acme).exists() && key_file(beta).exists());
 
         let erase = format!("/api/v1/kernel/tenants/{acme}/erase");
         let body = json!({"confirm": "acme", "reason": "Asked to close the account"});
@@ -479,6 +488,10 @@ async fn xoa_han_mot_khach_chi_khi_da_tam_khoa() {
         assert_eq!(rows_of(&app, types, acme).await, 0);
         assert_eq!(rows_of(&app, types, beta).await, beta_before);
         assert_eq!(rows_of(&app, "kernel_tenant_exports", acme).await, 0);
+        // Khoá của khách bị huỷ (dữ liệu mã hoá trong backup cũ không mở được nữa); khách khác giữ khoá.
+        assert!(!key_file(acme).exists());
+        assert!(key_file(beta).exists());
+        assert_eq!(rows_of(&app, "kernel_tenant_keys", acme).await, 0);
 
         let (_, row) = call(&app, Method::GET, &uri, "ops", None).await;
         assert_eq!(row["data"]["status"], "deleted");

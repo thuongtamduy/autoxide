@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, CorsOrigins, HttpConfig};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::http::{self, Api, Shutdown, ValidJson};
 use autoxide_kernel::response::{Data, Problem};
 use axum::Router;
@@ -26,7 +27,6 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 struct CreateNote {
@@ -182,7 +182,9 @@ async fn problem(response: Response, status: u16, code: &str) -> Problem {
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/problem+json");
     let problem: Problem = serde_json::from_value(json(response).await).unwrap();
     assert_eq!((problem.status, problem.code.as_str()), (status, code), "{problem:?}");
-    assert_eq!(problem.type_uri, "about:blank");
+    // `type` là URI cố định sinh từ `code`: dòng của mã trong danh mục lỗi.
+    assert_eq!(problem.type_uri, autoxide_kernel::response::problem_type(code));
+    assert!(problem.type_uri.ends_with(&format!("/docs/error-codes.md#{code}")), "{problem:?}");
     problem
 }
 

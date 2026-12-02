@@ -21,7 +21,7 @@
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, SelectStatement};
@@ -118,6 +118,20 @@ struct Pools {
     tick: u64,
 }
 
+/// A weak handle to a [`DatabaseRegistry`] (see [`DatabaseRegistry::watch`]).
+//
+// `Weak`: con trỏ không tính vào số chủ sở hữu của `Arc`; khi chủ cuối cùng bỏ đi, vùng nhớ được giải phóng và
+// `Weak` chỉ còn biết "đã mất". Dùng nó để hỏi "còn ai giữ registry không" mà chính câu hỏi không giữ registry sống.
+#[derive(Debug, Clone)]
+pub struct RegistryWatch(Weak<Inner>);
+
+impl RegistryWatch {
+    /// Something still holds the registry (a clone of it, or a service built on it).
+    pub fn is_alive(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
+
 impl std::fmt::Debug for DatabaseRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DatabaseRegistry").field("mode", &self.0.mode).finish_non_exhaustive()
@@ -170,6 +184,12 @@ impl DatabaseRegistry {
     /// Configuration of the control database (`DATABASE_URL`); `None` for a [`single`](Self::single) registry.
     pub(crate) fn control_config(&self) -> Option<&DatabaseConfig> {
         self.0.base.as_ref()
+    }
+
+    /// A handle that does not keep the registry alive: tells whether anything still holds the registry (and with
+    /// it every placement pool) once the program built on it was dropped. For leak checks in tests.
+    pub fn watch(&self) -> RegistryWatch {
+        RegistryWatch(Arc::downgrade(&self.0))
     }
 
     /// The control database (placement `main`): the control-plane tables and the default tenant's data.
@@ -591,8 +611,8 @@ impl DatabaseRegistry {
 
     /// Closes every placement pool this registry opened (the control database is the caller's to close) and
     /// waits for their connections to close. Call it when done with the registry, before closing the control
-    /// database: dropping the registry is not enough, since module services may keep it alive until the process
-    /// ends, and with it every connection to every placement. The registry stays usable: a later
+    /// database: dropping the program also frees the pools, but their connections then close in the background
+    /// with nobody waiting, and a clone of a pool kept elsewhere keeps it open. The registry stays usable: a later
     /// [`placement_database`](Self::placement_database) opens a new pool. Not for a server that is serving
     /// requests: a request holding a clone of a closed pool gets an error.
     pub async fn close_placements(&self) {

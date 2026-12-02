@@ -60,7 +60,7 @@ async fn check(settings: Settings) -> Result<(String, bool), String> {
         }
         _ => Err("the `ai` module is not registered".to_owned()),
     };
-    let closed = runtime.database.close().await.map_err(|error| format!("database: {error}"));
+    let closed = runtime.close().await;
     let outcome = outcome?;
     closed?;
     Ok(outcome)

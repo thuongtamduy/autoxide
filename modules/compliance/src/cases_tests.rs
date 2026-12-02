@@ -20,9 +20,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::ModerationPolicy;
 use crate::entity::case;
 use crate::tests::{call, run_jobs};
+use autoxide_kernel::unstable::moderation::ModerationPolicy;
 
 const HANDLER: &[&str] = &[
     "compliance.cases.read",
@@ -102,7 +102,7 @@ async fn set_time(app: &TestApp, id: &str, column: Col<case::Model, Timestamp>, 
 
 async fn token(app: &TestApp, scope: &str) -> String {
     let issued = app.get(&format!("/api/v1/antispam/token?scope={scope}")).send().await.unwrap();
-    assert_eq!(issued.status(), StatusCode::OK, "{}", issued.text());
+    assert_eq!(issued.status_code(), StatusCode::OK, "{}", issued.text());
     issued.json()["data"]["token"].as_str().unwrap().to_owned()
 }
 
@@ -170,12 +170,12 @@ async fn bao_cong_khai_co_chong_spam() {
             .send()
             .await
             .unwrap();
-        assert_eq!(found.status(), StatusCode::OK, "{}", found.text());
+        assert_eq!(found.status_code(), StatusCode::OK, "{}", found.text());
         assert_eq!(found.json()["data"]["kind"], "counterfeit");
         assert!(found.json()["data"].get("reporter_email").is_none());
         let wrong =
             app.get(&format!("/api/v1/compliance/public/cases/{id}?token=nope")).send().await.unwrap();
-        assert_eq!(wrong.status(), StatusCode::NOT_FOUND);
+        assert_eq!(wrong.status_code(), StatusCode::NOT_FOUND);
 
         // Khiếu nại của người tiêu dùng: kênh riêng, hạn từ quy tắc.
         let complaint = json!({
@@ -444,7 +444,7 @@ async fn ly_do_an_danh_gia_va_kenh_khieu_nai() {
             policy.check_hide_reason(DEFAULT_TENANT, "reviews", "negative").await.unwrap_err();
         assert_eq!(error.code(), "compliance.hide_reason_not_allowed");
         let reasons = app.get("/api/v1/compliance/public/moderation-reasons").send().await.unwrap();
-        assert_eq!(reasons.status(), StatusCode::OK);
+        assert_eq!(reasons.status_code(), StatusCode::OK);
         assert!(reasons.json()["data"]["reasons"].as_array().unwrap().contains(&json!("spam")));
 
         let (status, _) = call(
@@ -457,7 +457,7 @@ async fn ly_do_an_danh_gia_va_kenh_khieu_nai() {
         .await;
         assert_eq!(status, StatusCode::OK);
         let channel = app.get("/api/v1/compliance/public/complaints").send().await.unwrap();
-        assert_eq!(channel.status(), StatusCode::OK, "{}", channel.text());
+        assert_eq!(channel.status_code(), StatusCode::OK, "{}", channel.text());
         let data = &channel.json()["data"];
         assert_eq!(data["contact"]["email"], "care@shop.example");
         assert_eq!(data["decide_within_working_days"], 7);

@@ -44,16 +44,16 @@ Sign in, keep the token, create a post and list the posts again (`jq` is only us
 needs curl 7.82 or newer). Use the password the demo printed:
 
 ```bash
-API=http://127.0.0.1:8080/api/v1
-TOKEN=$(curl -sS $API/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.access_token)
+API=http://127.0.0.1:8080
+TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.access_token)
 
-curl -sS $API/content/entries -H "Authorization: Bearer $TOKEN" --json '{
+curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "kind": "post",
   "title": "Hello from Autoxide",
   "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}
 }'
 
-curl -sS "$API/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
+curl -sS "$API/api/v1/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
 ```
 
 The new post is a draft (`status: draft`) and shows up in the list. Every endpoint, with its fields and the permission it

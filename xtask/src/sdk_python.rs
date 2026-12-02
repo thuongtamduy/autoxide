@@ -439,8 +439,11 @@ impl Generator<'_> {
             while !taken.insert(argument.clone()) {
                 argument.push('_');
             }
-            let required =
-                place == "path" || parameter.get("required").and_then(Value::as_bool) == Some(true);
+            // `Idempotency-Key` bắt buộc ở máy chủ nhưng client tự sinh khi bỏ trống (`_exchange`): đối số tuỳ chọn.
+            let client_filled = place == "header" && name.eq_ignore_ascii_case("idempotency-key");
+            let required = place == "path"
+                || (!client_filled
+                    && parameter.get("required").and_then(Value::as_bool) == Some(true));
             let kind = parameter.get("schema").map_or_else(
                 || "str".to_owned(),
                 |schema| self.annotation(schema, &format!("{owner}{}", pascal(name))),

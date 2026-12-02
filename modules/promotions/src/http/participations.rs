@@ -104,9 +104,12 @@ async fn list_participations(
 ///
 /// Requires `promotions.publish` on the promotion's unit. The products join the flash sale at
 /// the prices offered; their discount is paid by the seller. Only before the sale starts.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     post,
     path = "/promotions/{id}/participations/{participation_id}/approve",
+    approval = "agent",
     permission = "promotions.publish",
     operation_id = "approve_promotion_participation",
     params(("id" = Uuid, Path, description = "Id of the platform promotion."), ("participation_id" = Uuid, Path, description = "Id of the application.")),

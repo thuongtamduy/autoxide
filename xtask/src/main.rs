@@ -2,8 +2,8 @@
 //!
 //! - `api-diff [--base <ref>]` — tìm thay đổi phá vỡ của `/api/v1` (còn 0.x chỉ báo, từ 1.0 chặn) so với bản phát hành gần
 //!   nhất (xem `api_diff.rs`). `./gate.sh` gọi lệnh này ở cả hai mức.
-//! - `semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--shard k/n]` — báo thay đổi phá vỡ của hợp
-//!   đồng Rust (kernel, testkit, `autoxide`, module chính thức) bằng `cargo semver-checks`; chạy ở job
+//! - `semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard k/n]` — báo thay đổi phá
+//!   vỡ của hợp đồng Rust (kernel, testkit, `autoxide`, module chính thức) bằng `cargo semver-checks`; chạy ở job
 //!   CI `semver` và lúc phát hành (xem `semver.rs`).
 //! - `sdk [--check | --extract-examples <dir>]` — sinh kiểu TypeScript và SDK Python từ
 //!   `docs/openapi.json`; `--check` (trong gate) báo khi file đã commit lệch (xem `sdk.rs`, `sdk_python.rs`).
@@ -63,6 +63,7 @@ mod deploy_metrics;
 mod doc_language;
 mod docs;
 mod doctor;
+mod error_catalog;
 mod exhaustive;
 mod external;
 mod hints;
@@ -101,12 +102,12 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask doctor                        is this machine ready to work on Autoxide? (read-only)
        cargo xtask check-module <dir>            the module rules of `check`, on a crate outside this repository
        cargo xtask coverage-api [--run]          endpoints and MCP tools no test calls successfully
-       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, SDK)
+       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
-       cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--shard <k>/<n>]
+       cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard <k>/<n>]
        cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
@@ -227,12 +228,13 @@ fn api_diff(base: Option<&str>) -> ExitCode {
 
 fn semver(args: &[&str], shard: affected::Shard) -> ExitCode {
     let (mut base, mut changed) = (None, None);
-    let (mut deny, mut markdown) = (false, false);
+    let (mut deny, mut markdown, mut hints) = (false, false, false);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match *arg {
             "--deny" => deny = true,
             "--markdown" => markdown = true,
+            "--hints" => hints = true,
             "--base" => base = args.next().copied(),
             "--changed" => changed = args.next().copied(),
             _ => {
@@ -248,7 +250,7 @@ fn semver(args: &[&str], shard: affected::Shard) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match semver::run(&root, base, changed, deny, markdown, shard) {
+    match semver::run(&root, base, changed, deny, markdown, hints, shard) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -284,7 +286,11 @@ fn publish_check(args: &[&str]) -> ExitCode {
 /// `cargo xtask regen [--check]` (xem `regen.rs`).
 fn regen(check: bool) -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let stale = regen::outputs(&workspace.root, check)?;
+        let mut stale = regen::outputs(&workspace.root, check)?;
+        // Danh mục mã lỗi đọc thẳng mã nguồn, không cần binary.
+        if error_catalog::apply(&workspace, check)? {
+            stale.push(error_catalog::FILE);
+        }
         if check {
             for file in &stale {
                 eprintln!("{}", regen::stale_message(file));
