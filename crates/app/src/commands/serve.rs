@@ -81,7 +81,7 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
         Ok(listener) => listener,
         Err(error) => {
             let _ = runtime.database.close().await;
-            return Err(format!("http: cannot listen on `{address}`: {error}"));
+            return Err(listen_error(&address.to_string(), "AUTOXIDE_HTTP_ADDRESS", &error));
         }
     };
     let metrics = match runtime.config.http.metrics_address {
@@ -89,14 +89,36 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
             Ok(listener) => Some(listener),
             Err(error) => {
                 let _ = runtime.database.close().await;
-                return Err(format!(
-                    "http: cannot listen on `{address}` (AUTOXIDE_HTTP_METRICS_ADDRESS): {error}"
+                return Err(listen_error(
+                    &address.to_string(),
+                    "AUTOXIDE_HTTP_METRICS_ADDRESS",
+                    &error,
                 ));
             }
         },
         _ => None,
     };
     Ok((runtime, Listeners { api, metrics }))
+}
+
+/// Lỗi mở cổng nghe, kèm cách sửa: cổng bận là lỗi người mới hay gặp nhất (máy chủ khác, hay lần chạy trước
+/// chưa tắt), và biến đổi địa chỉ khó đoán ra (`AUTOXIDE_PORT` không tồn tại).
+fn listen_error(address: &str, variable: &str, error: &std::io::Error) -> String {
+    let fix = match error.kind() {
+        std::io::ErrorKind::AddrInUse => format!(
+            "another program (maybe a previous Autoxide) is using that port. Stop it, or pick a free \
+             address with {variable}, for example {variable}=127.0.0.1:8081 (with Docker, publish \
+             another host port instead: -p 127.0.0.1:8081:8080)"
+        ),
+        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::PermissionDenied => {
+            format!(
+                "check the address in {variable} (this machine has no such address, or ports below \
+                 1024 need extra privileges)"
+            )
+        }
+        _ => format!("check the address in {variable}"),
+    };
+    format!("http: cannot listen on `{address}`: {error}. {fix}")
 }
 
 /// Khoảng giữa hai lần kiểm migration của các placement.
@@ -580,6 +602,7 @@ mod tests {
             let error = serve(settings, std::future::ready(())).await.unwrap_err();
 
             assert!(error.starts_with(&format!("http: cannot listen on `{address}`: ")), "{error}");
+            assert!(error.contains("AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081"), "gợi ý cách sửa: {error}");
         })
         .await
         .unwrap();
