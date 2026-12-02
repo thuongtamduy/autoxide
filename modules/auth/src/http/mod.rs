@@ -73,7 +73,7 @@ pub(crate) struct HttpState {
     pub reauth: Arc<crate::reauth::Reauthentication>,
     /// Dữ liệu cá nhân của mọi module, cho `GET /me/export`.
     pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
-    /// Cho người lạ tự đăng ký (`POST /register`).
+    /// Cho người lạ tự đăng ký (`POST /registrations`).
     pub self_registration: bool,
     /// Header mang quốc gia của người gọi do proxy tin cậy đặt (`AUTOXIDE_AUTH_COUNTRY_HEADER`); `None`: phiên không có quốc gia.
     pub country_header: Option<String>,

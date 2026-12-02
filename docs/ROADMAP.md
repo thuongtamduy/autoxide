@@ -284,13 +284,15 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 ### G10 — Giảm tải cho agent phát triển
 
 - [ ] Rút `CLAUDE.md` thêm (quy trình chuyển sang skill); chuyển mục đã xong của lộ trình sang `docs/roadmap/done.md`
-- [ ] Gỡ đường tương thích cũ (trước 1.0 không cần giữ), mỗi mục một việc nhỏ:
-  - menu cũ của `content` (endpoint deprecated, `LegacyMenus`, bảng `content_menus*`, `menus.import_content_menus`);
-  - `POST /auth/register` cạnh `POST /auth/registrations` (bản cũ lộ email đã có — làm như việc bảo mật, kiểm độc lập);
-  - tên cấu hình cũ còn alias `.formerly(…)` (`ai.api_key`, `ai.model`, `mail.smtp_url`, `mail.from`);
-  - đường cũ còn giữ trong lúc chuyển lớp kernel: `RelocateTable::copy`/`clean`, `verify_webhook`, kiểu `http` cũ của
-    testkit, `search::contains_exact` — gỡ thẳng và đổi bên gọi, không qua bước `#[deprecated]`;
-  - xuất CSV đồng bộ của `forms` (đã có bản chạy bằng job); bảng câu thay thế `notifications_templates` (đã có bộ mẫu).
+- [x] Gỡ đường tương thích cũ: menu cũ của `content` và lệnh nhập sang `menus`; `POST /auth/register`; alias tên cấu
+      hình cũ và cơ chế `Setting::renamed_from`; `verify_webhook` của thanh toán; `RelocateTable::copy`/`clean`; bảng câu
+      thay thế `notifications_templates` (kiểm độc lập phần bảo mật / tiền / cách ly khách: đạt)
+- [ ] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
+      `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
+      toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
+      rồi gỡ bản xuất CSV đồng bộ
+- [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
+      alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
       `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment`
