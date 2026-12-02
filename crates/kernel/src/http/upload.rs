@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 
 use super::{Disposition, content_disposition};
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 use crate::storage::ByteStream;
 
 /// Why reading an [`Upload`] stopped early.
@@ -161,9 +161,22 @@ impl StreamedDownload {
     }
 
     /// `206 Partial Content`: `content` holds bytes `start..end` (end excluded) of the `size` bytes of the file,
-    /// sent with `Content-Range`.
+    /// sent with `Content-Range`. A range that is not `start < end <= size` becomes
+    /// [`range_not_satisfiable`](Self::range_not_satisfiable) (416, code `range_not_satisfiable`, `content` is not
+    /// sent): never a `Content-Range` that describes bytes the file does not have.
     #[must_use]
     pub fn range(mut self, start: u64, end: u64, size: u64) -> Self {
+        if !(start < end && end <= size) {
+            // Khoảng rỗng hay vượt cỡ file: header `Content-Range` sẽ sai (vd `bytes 5-4/10`), client đọc
+            // nhầm. Trả 416 như RFC 9110 §15.5.17 thay vì gửi 206 hỏng.
+            let error = Error::new(
+                ErrorKind::RangeNotSatisfiable,
+                "range_not_satisfiable",
+                "The requested range is outside the content, which is {size} bytes long.",
+            )
+            .with_param("size", size);
+            return Self::range_not_satisfiable(error, size);
+        }
         if let Reply::File { range, .. } = &mut self.0 {
             *range = Some((start, end, size));
         }
@@ -360,6 +373,28 @@ mod tests {
         let response = StreamedDownload::range_not_satisfiable(error, 10).into_response();
         assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
         assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */10");
+
+        // Khoảng không thoả `start < end <= size`: 416 kèm `Content-Range: bytes */size`, không gửi nội dung.
+        for (start, end) in [(4, 4), (5, 4), (0, 11), (10, 11)] {
+            let part = futures_util::stream::iter([Ok(bytes::Bytes::from("x"))]).boxed();
+            let response = StreamedDownload::new(part, "image/png", "a.png")
+                .range(start, end, 10)
+                .length(1)
+                .etag("\"v1\"")
+                .into_response();
+            assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE, "{start}..{end}");
+            assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */10");
+            let body =
+                axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap_or_default();
+            let problem: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            assert_eq!(problem["code"], "range_not_satisfiable");
+        }
+        // Biên: phần cuối cùng đúng tới hết file vẫn là 206.
+        let part = futures_util::stream::iter([Ok(bytes::Bytes::from("j"))]).boxed();
+        let response =
+            StreamedDownload::new(part, "image/png", "a.png").range(9, 10, 10).into_response();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes 9-9/10");
 
         let response =
             StreamedDownload::headers_only("application/pdf", "a.pdf").length(10).into_response();
