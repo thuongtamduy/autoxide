@@ -141,10 +141,10 @@ struct Inner {
     active: Mutex<HashMap<ActiveSlot, (DataKey, Instant)>>,
 }
 
-/// Khoá đã mở, dùng chung; về 0 khi bản cuối bị bỏ.
+/// An opened key, shared; zeroed when the last copy is dropped.
 type OpenedKey = Arc<Zeroizing<[u8; 32]>>;
 
-/// (khách, purpose, loại) của một khoá đang hoạt động.
+/// (tenant, purpose, kind) of an active key.
 type ActiveSlot = (TenantId, String, KeyKind);
 
 /// How long a server keeps using the active key it read: after another server rotates a key, this one may still

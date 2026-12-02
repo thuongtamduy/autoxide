@@ -495,18 +495,7 @@ mod tests {
             // Xoá trọn chuỗi của `b` (dòng lẫn đầu chuỗi), sửa lại `a`: doctor vẫn thấy `b` mất chuỗi.
             let b = app.tenant("b").await.unwrap();
             crate::chain::tests::erase_chain(&b).await;
-            let tx = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
-            tx.sql("DELETE FROM audit_entry WHERE tenant_id = :tenant_id")
-                .bind("tenant_id", autoxide_kernel::db::TenantKey::new(a.id()))
-                .execute()
-                .await
-                .unwrap();
-            tx.sql("UPDATE audit_chain SET sequence = 0 WHERE tenant_id = :tenant_id")
-                .bind("tenant_id", autoxide_kernel::db::TenantKey::new(a.id()))
-                .execute()
-                .await
-                .unwrap();
-            tx.commit().await.unwrap();
+            crate::chain::tests::empty_chain(&a).await;
             let finding = probe.probe().await;
             assert_eq!(finding.status, Status::Failed, "{finding:?}");
         })

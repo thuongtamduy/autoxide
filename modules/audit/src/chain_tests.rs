@@ -116,6 +116,22 @@ pub(crate) async fn erase_chain(tenant: &autoxide_kernel::tenancy::TenantContext
     tx.commit().await.unwrap();
 }
 
+/// Xoá mọi dòng của khách `tenant` và lùi đầu chuỗi về 0 (giữ chữ ký cũ) — đầu chuỗi bị dời.
+pub(crate) async fn empty_chain(tenant: &autoxide_kernel::tenancy::TenantContext) {
+    let tx = all_tenants(tenant.database()).begin_write().await.unwrap();
+    tx.sql("DELETE FROM audit_entry WHERE tenant_id = :tenant_id")
+        .bind("tenant_id", TenantKey::new(tenant.id()))
+        .execute()
+        .await
+        .unwrap();
+    tx.sql("UPDATE audit_chain SET sequence = 0 WHERE tenant_id = :tenant_id")
+        .bind("tenant_id", TenantKey::new(tenant.id()))
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Bước kiểm chuỗi của doctor trên mọi database của `databases` (dùng cả ở test HTTP).
 pub(crate) fn probe(databases: autoxide_kernel::tenancy::DatabaseRegistry) -> ChainProbe {
     let database = databases.default_tenant().database().clone();

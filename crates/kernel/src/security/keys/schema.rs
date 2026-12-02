@@ -12,7 +12,7 @@ use sea_orm::sea_query::{Expr, ExprTrait as _};
 pub(crate) const TENANT_KEYS: &str = "kernel_tenant_keys";
 pub(crate) const DATA_KEYS: &str = "kernel_data_keys";
 pub(crate) const ACTIVE_INDEX: &str = "kernel_data_keys_active";
-/// Hai bảng khoá: không bị chép, không bị xoá theo khách ngoài lúc xoá hẳn khách.
+/// The two key tables: never copied, never deleted per tenant except when the tenant is erased.
 pub(crate) const KEY_TABLES: [&str; 2] = [TENANT_KEYS, DATA_KEYS];
 
 pub(crate) struct CreateKeyTables;
