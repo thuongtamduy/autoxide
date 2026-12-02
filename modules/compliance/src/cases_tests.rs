@@ -508,3 +508,72 @@ async fn khieu_nai_tu_phieu_goi_lai_khong_tao_hai_vu_viec() {
     .await
     .unwrap();
 }
+
+/// Danh sách vụ của bên bị phản ánh (sau khi chuyển sang lớp `db`): người có `compliance.cases.respond` chỉ ở nút A
+/// thấy vụ phản ánh nút A, không thấy vụ của nút B; người có tên trong danh sách bên bị phản ánh vẫn thấy vụ của mình.
+/// Nhóm "có tên HOẶC trong phạm vi nút" phải nối với điều kiện "không bị giữ" bằng AND.
+#[tokio::test]
+async fn ben_bi_phan_anh_theo_nut_chi_thay_vu_cua_nut_minh() {
+    use autoxide_kernel::access::{Grant, Scope};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let seller_a = OrgId::from_uuid(Uuid::from_u128(0xA));
+        let seller_b = OrgId::from_uuid(Uuid::from_u128(0xB));
+        let grants = [("compliance.cases.respond".to_owned(), Grant::new(seller_a, Scope::Unit))];
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")
+            .user("admin", 1, HANDLER)
+            .user("bob", 3, &[])
+            .principal("seller_a", Principal::with_grants(Uuid::from_u128(10), grants))
+            .module(FakeShop)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap();
+        for org in [seller_a, seller_b] {
+            OrgTree::insert(&transaction, DEFAULT_TENANT, org, root, 8).await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        let mut ids = Vec::new();
+        for org in [seller_a, seller_b] {
+            let mut input = staff_case("ip_infringement", "shop.item:1");
+            input["respondent_org_id"] = json!(org.as_uuid());
+            let (status, opened) = call(&app, "POST", "/cases", "admin", Some(input)).await;
+            assert_eq!(status, StatusCode::CREATED, "{opened}");
+            ids.push(opened["data"]["id"].as_str().unwrap().to_owned());
+        }
+        let listed = |body: &Value| -> Vec<String> {
+            let mut ids: Vec<String> = body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["id"].as_str().unwrap().to_owned())
+                .collect();
+            ids.sort();
+            ids
+        };
+        let (status, mine) = call(&app, "GET", "/respondent/cases", "seller_a", None).await;
+        assert_eq!(status, StatusCode::OK, "{mine}");
+        assert_eq!(listed(&mine), vec![ids[0].clone()], "{mine}");
+        // bob là chủ đối tượng (có tên trong danh sách) của cả hai vụ.
+        let (_, bobs) = call(&app, "GET", "/respondent/cases", "bob", None).await;
+        let mut both = ids.clone();
+        both.sort();
+        assert_eq!(listed(&bobs), both, "{bobs}");
+        // Vụ của nút B: với người của nút A như không có.
+        let (status, _) = call(
+            &app,
+            "POST",
+            &format!("/cases/{}/responses", ids[1]),
+            "seller_a",
+            Some(json!({"body": "Not ours."})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    })
+    .await
+    .unwrap();
+}
