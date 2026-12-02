@@ -17,7 +17,7 @@ use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::secret::{SecretKey, is_sealed};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 
 const KEY_A: &str = "first-key-first-key-first-key-first-key";
 const KEY_B: &str = "second-key-second-key-second-key-second";
@@ -111,7 +111,11 @@ struct SealValues(Arc<AtomicUsize>);
 
 async fn rows(database: &Database) -> Vec<(String, String)> {
     let backend = database.read().get_database_backend();
-    let select = Statement::from_string(backend, "SELECT id, value FROM vault_items ORDER BY id");
+    let select = autoxide_kernel::database::statement(
+        backend,
+        "SELECT id, value FROM vault_items ORDER BY id",
+        [],
+    );
     let rows = database.read().query_all_raw(select).await.unwrap();
     rows.iter()
         .map(|row| (row.try_get_by_index(0).unwrap(), row.try_get_by_index(1).unwrap()))
@@ -190,7 +194,11 @@ async fn upgrade_du_lieu_chay_mot_lan_va_serve_tu_choi_khi_con_cho() {
         old.unwrap().migrator().unwrap().up(&database).await.unwrap();
         let backend = database.write().get_database_backend();
         let insert = "INSERT INTO vault_items (id, value) VALUES ('a', 'alpha'), ('b', 'beta')";
-        database.write().execute_raw(Statement::from_string(backend, insert)).await.unwrap();
+        database
+            .write()
+            .execute_raw(autoxide_kernel::database::statement(backend, insert, []))
+            .await
+            .unwrap();
 
         // Bản mới: upgrade chờ — như migration chờ, chương trình không phục vụ (`serve` từ chối).
         let new = Modules::new(vec![Box::new(Vault { upgraded: true, runs: runs.clone() })]);

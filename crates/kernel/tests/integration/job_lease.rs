@@ -20,7 +20,7 @@ use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -124,7 +124,11 @@ async fn job_mat_quyen_giu_thi_dung() {
         // Ai đó (lệnh vận hành, worker khác sau khi hết hạn) lấy job đi.
         let backend = database.write().get_database_backend();
         let sql = "UPDATE slow_jobs SET claimed_by = 'someone-else'";
-        database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        database
+            .write()
+            .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+            .await
+            .unwrap();
 
         running.await.unwrap();
         // Worker dừng job ở lần gia hạn kế tiếp, trước khi nó chạy xong 4 giây.
@@ -132,7 +136,7 @@ async fn job_mat_quyen_giu_thi_dung() {
         let check = "SELECT claimed_by FROM slow_jobs WHERE completed_at IS NULL";
         let row = database
             .read()
-            .query_one_raw(Statement::from_string(backend, check))
+            .query_one_raw(autoxide_kernel::database::statement(backend, check, []))
             .await
             .unwrap()
             .unwrap();

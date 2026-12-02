@@ -30,7 +30,7 @@ use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, DatabaseTransaction, Statement};
+use sea_orm::{ConnectionTrait, DatabaseTransaction};
 use serde::Serialize;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -217,13 +217,21 @@ async fn create_note(server: &Server, index: usize, padding: usize) -> Result<()
 
 async fn execute(database: &Database, sql: &str) {
     let backend = database.write().get_database_backend();
-    database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 async fn count(database: &Database, sql: &str) -> i64 {
     let backend = database.read().get_database_backend();
-    let row =
-        database.read().query_one_raw(Statement::from_string(backend, sql)).await.unwrap().unwrap();
+    let row = database
+        .read()
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap()
+        .unwrap();
     row.try_get("", "n").unwrap()
 }
 
@@ -295,7 +303,10 @@ async fn cut_connections(
             let sql = "SELECT COUNT(pg_terminate_backend(pid)) AS n FROM pg_stat_activity \
                        WHERE datname = current_database() AND pid <> pg_backend_pid()";
             let backend = admin.get_database_backend();
-            let row = admin.query_one_raw(Statement::from_string(backend, sql)).await.unwrap();
+            let row = admin
+                .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
             let cut: i64 = row.unwrap().try_get("", "n").unwrap();
             assert!(cut > 0, "the server had connections to cut");
             admin.close().await.unwrap();
@@ -366,9 +377,10 @@ async fn mat_ket_noi_giua_transaction_khong_de_lai_du_lieu_do() {
                 // Cắt đúng kết nối đang giữ transaction.
                 let backend = transaction.get_database_backend();
                 let pid = transaction
-                    .query_one_raw(Statement::from_string(
+                    .query_one_raw(autoxide_kernel::database::statement(
                         backend,
                         "SELECT pg_backend_pid() AS pid",
+                        [],
                     ))
                     .await
                     .unwrap()
@@ -378,7 +390,10 @@ async fn mat_ket_noi_giua_transaction_khong_de_lai_du_lieu_do() {
                 let admin = test.connect().await.unwrap();
                 let backend = admin.get_database_backend();
                 let sql = format!("SELECT pg_terminate_backend({pid})");
-                admin.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+                admin
+                    .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+                    .await
+                    .unwrap();
                 admin.close().await.unwrap();
                 assert!(transaction.commit().await.is_err(), "the commit cannot succeed");
             }

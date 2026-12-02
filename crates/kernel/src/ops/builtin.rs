@@ -341,6 +341,8 @@ impl Module for KernelModule {
                 NAME,
                 &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
             ),
+            // Lượt dời khách mà job đã hết lượt thử lại (bước 71 G4): task MCP báo lỗi thay vì `working` mãi.
+            Box::new(crate::tenancy::moves::AddTenantMoveGaveUp),
             // Cây khoá cho dữ liệu lưu trữ: khoá của khách, khoá dữ liệu đã bọc (bước 71 G16).
             Box::new(crate::security::keys::schema::CreateKeyTables),
         ]

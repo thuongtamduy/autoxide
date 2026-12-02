@@ -184,7 +184,7 @@ impl Job for SignupJob {
 
 pub(crate) struct SignupLinkJob(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SignupLinkJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let job: SignupJob =
@@ -195,7 +195,7 @@ impl JobHandler for SignupLinkJob {
 
 pub(crate) struct ExpireSignupsJob(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireSignupsJob {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         self.0.expire_signups(now()).await.map(|_| ())
@@ -205,7 +205,7 @@ impl JobHandler for ExpireSignupsJob {
 /// Nghe `compliance.kyc_verified` / `compliance.kyc_rejected` của hồ sơ `plans.signup:<id>`.
 pub(crate) struct KycListener(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for KycListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         // Chỉ hồ sơ mở ở khách nền tảng (do chính module này mở): khách khác không giả được.

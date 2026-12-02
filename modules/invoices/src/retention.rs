@@ -291,7 +291,7 @@ impl InvoicesService {
 /// Job `invoices.purge_expired` (hằng ngày, mọi database).
 pub(crate) struct PurgeExpiredJob(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeExpiredJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let every = job.all_tenants("purge accounting documents past retention");

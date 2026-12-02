@@ -57,7 +57,7 @@ docker compose up -d --build
 
 The first build compiles everything from source: count on roughly 20 minutes to well over an hour,
 and at least 4 GB of memory for Docker. Behind a company proxy, give Docker the proxy first (see
-[Requirements in the README](../README.md#requirements)).
+[Requirements](BUILD-FROM-SOURCE.md#requirements)).
 
 Or skip building and use a released image (see the project's GitHub releases):
 
@@ -353,7 +353,7 @@ sudo -u autoxide autoxide user create --tenant acme --email owner@acme.example -
 
 Before setting up a service, run it in the foreground and read something back. Order matters: `migrate up`
 (step 3) creates the tables, and `serve` refuses to start while migrations are pending (a first start applies
-about four hundred of them, around twenty seconds).
+about four hundred of them, which took 2–7 seconds when measured).
 
 ```bash
 cd /var/lib/autoxide
@@ -472,7 +472,8 @@ a database and a user, then put the URL in `.env` instead of the SQLite file:
 ```bash
 sudo -u postgres psql -c "CREATE USER autoxide WITH PASSWORD 'choose-a-long-password'" \
   -c "CREATE DATABASE autoxide OWNER autoxide"
-printf 'DATABASE_URL=postgres://autoxide:choose-a-long-password@127.0.0.1:5432/autoxide\n' >> /var/lib/autoxide/.env
+printf 'DATABASE_URL=postgres://autoxide:choose-a-long-password@127.0.0.1:5432/autoxide\n' \
+  | sudo -u autoxide tee -a /var/lib/autoxide/.env > /dev/null
 ```
 
 Add `AUTOXIDE_HTTP_API_DOCS=true` to `.env` too if you want the API reference page at `/api/docs`. Then B steps 3, 3b and 4 as written (`migrate up`, create the administrator, `serve`). If the server cannot connect,

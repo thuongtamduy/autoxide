@@ -18,7 +18,7 @@ use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
 use autoxide_kernel::throttle::{Outcome, Throttle, tenant_table, throttle_migration};
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 
 struct Demo;
 
@@ -46,7 +46,11 @@ async fn database(test: &TestDatabase) -> Database {
 
 async fn sql(database: &Database, text: &str) -> i64 {
     let backend = database.read().get_database_backend();
-    let row = database.read().query_one_raw(Statement::from_string(backend, text)).await.unwrap();
+    let row = database
+        .read()
+        .query_one_raw(autoxide_kernel::database::statement(backend, text, []))
+        .await
+        .unwrap();
     row.map_or(0, |row| row.try_get_by_index::<i64>(0).unwrap())
 }
 
@@ -98,7 +102,7 @@ async fn het_cua_so_thi_dem_lai_va_don_dep() {
         // Thời gian trôi qua: hết chặn và hết cửa sổ.
         let backend = database.write().get_database_backend();
         let past = "UPDATE demo_throttle SET locked_until = '2000-01-01 00:00:00+00:00', window_started_at = '2000-01-01 00:00:00+00:00'";
-        database.write().execute_raw(Statement::from_string(backend, past)).await.unwrap();
+        database.write().execute_raw(autoxide_kernel::database::statement(backend, past, [])).await.unwrap();
         assert!(throttle.hit(&tenant, "k").await.unwrap().is_allowed());
         assert_eq!(sql(&database, "SELECT CAST(count AS BIGINT) FROM demo_throttle").await, 1);
         throttle.refund(&tenant, "k").await.unwrap();
@@ -106,7 +110,7 @@ async fn het_cua_so_thi_dem_lai_va_don_dep() {
         // Dọn: dòng của cửa sổ cũ, không còn chặn.
         throttle.record(&tenant, "old").await.unwrap();
         let old = "UPDATE demo_throttle SET window_started_at = '2000-01-01 00:00:00+00:00'";
-        database.write().execute_raw(Statement::from_string(backend, old)).await.unwrap();
+        database.write().execute_raw(autoxide_kernel::database::statement(backend, old, [])).await.unwrap();
         throttle.record(&tenant, "fresh").await.unwrap();
         let removed = throttle.purge(&database, Timestamp::now() - SignedDuration::from_hours(24)).await.unwrap();
         assert_eq!(removed, 2);
@@ -185,7 +189,11 @@ async fn take_cap_phan_con_lai_roi_het() {
         // Cửa sổ đã qua: đếm lại.
         let backend = database.write().get_database_backend();
         let old = "UPDATE demo_throttle SET window_started_at = '2000-01-01 00:00:00+00:00'";
-        database.write().execute_raw(Statement::from_string(backend, old)).await.unwrap();
+        database
+            .write()
+            .execute_raw(autoxide_kernel::database::statement(backend, old, []))
+            .await
+            .unwrap();
         assert_eq!(throttle.take(&tenant, "key", 4).await.unwrap().granted, 4);
     })
     .await

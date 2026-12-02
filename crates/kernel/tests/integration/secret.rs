@@ -50,9 +50,10 @@ async fn khoa_sinh_mot_lan_dung_chung_moi_may_chu() {
         use sea_orm::ConnectionTrait as _;
         let backend = rows.get_database_backend();
         let count = rows
-            .query_one_raw(sea_orm::Statement::from_string(
+            .query_one_raw(autoxide_kernel::database::statement(
                 backend,
                 "SELECT COUNT(*) AS n FROM kernel_secrets",
+                [],
             ))
             .await
             .unwrap()

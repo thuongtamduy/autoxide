@@ -158,7 +158,7 @@ async fn catalog_lay_gia_giam_tu_dong_qua_nguon_da_cam() {
         let setup = setup(test, true).await;
         let variant = setup.catalog.add(setup.tree.a, 100_000, &[]);
         let id = super::running(&setup, body(setup.tree.a, json!({}))).await;
-        let source = setup.catalog.sale_source().unwrap();
+        let source = setup.app.api::<dyn autoxide_catalog::api::SalePriceSource>().unwrap();
         let found = source
             .sale_prices(
                 &setup.tenant(),

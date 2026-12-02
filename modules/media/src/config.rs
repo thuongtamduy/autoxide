@@ -1,7 +1,7 @@
 //! Cấu hình của module `media`, tiền tố `AUTOXIDE_MEDIA_`. Nơi lưu nội dung là nơi lưu
 //! chung của chương trình (module `files`, `AUTOXIDE_FILES_…`).
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use autoxide_kernel::error::FieldError;
 use autoxide_kernel::tenancy::TenantSetting;
 
@@ -195,23 +195,18 @@ impl MediaConfig {
                 Ok(widths)
             }
         });
-        let avif = reader.get_with(&AVIF, |raw| match raw.trim() {
+        let avif = reader.get_with(&AVIF, |raw| {
+            let on = parse_bool(raw)?;
             // Bộ mã hoá AVIF (`rav1e`) chỉ có trong bản build bật feature `avif`:
             // bật cấu hình trên bản không có thì báo ngay lúc khởi động, không để job hỏng âm thầm.
-            "true" if !cfg!(feature = "avif") => Err(
-                "is `true`, but this server was built without the `avif` feature; build it with \
-                 `cargo build --release --features avif`, or set `false`"
-                    .to_owned(),
-            ),
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
+            if on && !cfg!(feature = "avif") {
+                return Err("is `true`, but this server was built without the `avif` feature; build it with \
+                     `cargo build --release --features avif`, or set `false`"
+                    .to_owned());
+            }
+            Ok(on)
         });
-        let ai_send_private = reader.get_with(&AI_SEND_PRIVATE, |raw| match raw.trim() {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let ai_send_private = reader.get_with(&AI_SEND_PRIVATE, parse_bool);
         let alt_locales = reader.get_with(&ALT_LOCALES, |raw| {
             let mut locales: Vec<String> = Vec::new();
             for locale in raw.split(',').map(str::trim).filter(|item| !item.is_empty()) {

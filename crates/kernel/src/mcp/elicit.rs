@@ -35,10 +35,55 @@ const KEPT: [&str; 9] = [
     "default",
 ];
 const FORMATS: [&str; 4] = ["email", "uri", "date", "date-time"];
-// Từ trong tên trường (tách theo `_`) cho thấy đó là bí mật hay dữ liệu thanh toán. So cả từ, không so chuỗi con:
-// `shipping` chứa `pin`, `discard` chứa `card`.
-const SENSITIVE: [&str; 8] =
-    ["password", "passcode", "secret", "token", "apikey", "card", "cvv", "pin"];
+// Từ trong tên trường cho thấy đó là bí mật hay dữ liệu thanh toán. Tách từ ở `_`, `-`, chỗ chữ thường → chữ hoa
+// (`apiKey`), chỗ cuối một cụm viết hoa (`APIToken` → `API` + `Token`) và chỗ chữ ↔ số (`cvv2`). So cả từ (và cặp từ
+// liền nhau, cho `api_key` / `apiKey` / `private_key`), không so chuỗi con: `shipping` chứa `pin`, `discard` chứa `card`.
+const SENSITIVE: [&str; 11] = [
+    "password",
+    "passcode",
+    "secret",
+    "token",
+    "apikey",
+    "privatekey",
+    "card",
+    "cvv",
+    "cvc",
+    "pin",
+    "otp",
+];
+
+/// Whether the field name `field` holds a word of [`SENSITIVE`] (`new_password`, `cardNumber`, `APIToken`).
+fn sensitive_name(field: &str) -> bool {
+    let characters: Vec<char> = field.chars().collect();
+    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for (index, &character) in characters.iter().enumerate() {
+        if !character.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if let Some(&previous) = index.checked_sub(1).and_then(|at| characters.get(at)) {
+            let next = characters.get(index + 1).copied();
+            let boundary = (previous.is_ascii_lowercase() && character.is_ascii_uppercase())
+                || (previous.is_ascii_uppercase()
+                    && character.is_ascii_uppercase()
+                    && next.is_some_and(|next| next.is_ascii_lowercase()))
+                || (previous.is_ascii_alphanumeric()
+                    && previous.is_ascii_digit() != character.is_ascii_digit());
+            if boundary && !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+        }
+        current.push(character.to_ascii_lowercase());
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    let pairs = words.windows(2).map(|pair| format!("{}{}", pair[0], pair[1]));
+    words.iter().cloned().chain(pairs).any(|word| SENSITIVE.contains(&word.as_str()))
+}
 
 impl Elicitation {
     /// The form for `fields` of the input schema `input`, introduced by the English sentence `message`.
@@ -67,10 +112,9 @@ impl Elicitation {
         }
         // Đặc tả cấm hỏi dữ liệu nhạy cảm (mật khẩu, key, token, thanh toán) bằng form: chặn ngay lúc khởi động.
         for field in fields {
-            let lower = field.to_ascii_lowercase().replace("api_key", "apikey");
             let format =
                 input.pointer(&format!("/properties/{field}/format")).and_then(Value::as_str);
-            let secret = lower.split('_').any(|word| SENSITIVE.contains(&word));
+            let secret = sensitive_name(field);
             if secret || format == Some("password") {
                 problem = Some(format!(
                     "asks for `{field}`, which looks like a secret: a form must never ask for a \
@@ -197,6 +241,49 @@ mod tests {
         assert!(Elicitation::new(&["shipping_note"], "x", &input).problem().is_none());
         for field in [&["new_password"][..], &["code"], &["level"]] {
             assert!(Elicitation::new(field, "x", &input).problem().is_some(), "{field:?}");
+        }
+    }
+
+    #[test]
+    fn ten_bi_mat_nhan_ca_camel_case_va_gach_noi() {
+        for name in [
+            "new_password",
+            "newPassword",
+            "NewPassword",
+            "apiKey",
+            "api_key",
+            "api-key",
+            "apikey",
+            "cardNumber",
+            "card_cvv",
+            "PIN",
+            "accessToken",
+            "client_secret",
+            "APIToken",
+            "APISecret",
+            "PINCode",
+            "CVVCode",
+            "cvv2",
+            "pin1",
+            "otp",
+            "otpCode",
+            "cvc",
+            "private_key",
+            "privateKey",
+        ] {
+            assert!(sensitive_name(name), "{name}");
+        }
+        for name in [
+            "shipping_note",
+            "shippingNote",
+            "discard",
+            "title",
+            "opinion",
+            "keyword",
+            "HTMLTitle",
+            "line2",
+        ] {
+            assert!(!sensitive_name(name), "{name}");
         }
     }
 

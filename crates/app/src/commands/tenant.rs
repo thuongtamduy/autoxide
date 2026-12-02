@@ -183,7 +183,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             }
             None => Err("the kernel did not start its tenant services".to_owned()),
         };
-        runtime.database.close().await.map_err(|error| format!("database: {error}"))?;
+        runtime.close().await?;
         Ok(outcome)
     });
     match outcome {

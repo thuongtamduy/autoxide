@@ -5,5 +5,4 @@ address.validate_address # cũ: trả `{"data": …}` thành hai lớp `data`
 auth.set_memberships # cũ, chờ kiểu kết quả riêng
 catalog.add_prices # cũ, chờ kiểu kết quả riêng
 catalog.resolve_price # cũ, chờ kiểu kết quả riêng
-orders.request_shipment # module `orders` do phiên khác giữ lúc thêm luật
 support.link_ticket # cũ, chờ kiểu kết quả riêng

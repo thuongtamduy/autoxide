@@ -299,7 +299,7 @@ mod tests {
             );
             // Lần hai: đã có bình luận → từ chối.
             let error = task.run(&task.parse(&raw).unwrap()).await.unwrap_err();
-            assert_eq!(error.code(), "bench_seed_refused");
+            assert_eq!(error.code(), "task_refused");
             std::fs::remove_file(ids).unwrap();
         })
         .await

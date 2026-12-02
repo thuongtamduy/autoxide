@@ -22,7 +22,7 @@ use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -143,7 +143,11 @@ async fn call(
 
 async fn texts(database: &Database, sql: &str) -> Vec<String> {
     let backend = database.read().get_database_backend();
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let rows = database
+        .read()
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
     rows.iter().map(|row| row.try_get_by_index::<String>(0).unwrap()).collect()
 }
 

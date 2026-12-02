@@ -7301,8 +7301,8 @@
     {
       "annotations": {
         "destructive": true,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -7542,7 +7542,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -8207,7 +8207,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -28445,8 +28445,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -28571,7 +28571,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -39104,6 +39104,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -39151,6 +39155,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],
@@ -41846,6 +41851,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -41893,6 +41902,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],
@@ -43398,8 +43408,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -43562,7 +43572,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -45163,7 +45173,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -45442,7 +45452,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -45553,7 +45563,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -45701,7 +45711,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -45799,7 +45809,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -45889,8 +45899,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -53074,8 +53084,8 @@
     {
       "annotations": {
         "destructive": true,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -54695,7 +54705,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -54880,8 +54890,8 @@
     {
       "annotations": {
         "destructive": true,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -55029,8 +55039,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -55061,8 +55071,65 @@
       },
       "name": "orders.request_shipment",
       "output_schema": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "A shipment requested from the shipping module.",
+            "properties": {
+              "cod_amount": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money",
+                    "description": "Cash to collect on delivery, if any."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "order_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "request_key": {
+                "description": "Key of the request at the shipping module.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "order_id",
+              "request_key"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -55079,7 +55146,7 @@
       "annotations": {
         "destructive": true,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -55512,7 +55579,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -57333,7 +57400,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -59486,8 +59553,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -59730,7 +59797,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,

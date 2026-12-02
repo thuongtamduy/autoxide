@@ -18,8 +18,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 async fn app(test: &TestDatabase) -> TestApp {
+    app_with(test, Arc::new(MemoryStorage::new())).await
+}
+
+async fn app_with(test: &TestDatabase, storage: Arc<MemoryStorage>) -> TestApp {
     // Bản xuất cần nơi lưu file (ở bản thật: module `files`).
-    let storage: Arc<dyn Storage> = Arc::new(MemoryStorage::new());
+    let storage: Arc<dyn Storage> = storage;
     TestApp::builder(test)
         .provide::<dyn Storage>(storage)
         .tenant("acme")
@@ -214,10 +218,14 @@ async fn huy_luot_xuat_qua_rest_va_task_mcp() {
             .await
             .unwrap();
         assert_eq!(task["resultType"], "task", "{task}");
+        // `ttlMs`: hạn lưu file của lượt xuất (mặc định 30 ngày), không còn `null`.
+        let thirty_days = 30_u64 * 24 * 3600 * 1000;
+        assert_eq!(task["ttlMs"], thirty_days, "{task}");
         let task_id = task["taskId"].as_str().unwrap().to_owned();
         let polled =
             mcp.request("tasks/get", serde_json::json!({"taskId": task_id})).await.unwrap();
         assert_eq!(polled["status"], "working");
+        assert_eq!(polled["ttlMs"], thirty_days, "{polled}");
         mcp.request("tasks/cancel", serde_json::json!({"taskId": task_id})).await.unwrap();
         let polled =
             mcp.request("tasks/get", serde_json::json!({"taskId": task_id})).await.unwrap();
@@ -305,6 +313,97 @@ async fn huy_luot_xuat_dung_nguoi_dong_thoi_va_task_gia() {
                 stranger.request(method, serde_json::json!({"taskId": forged})).await.unwrap_err();
             assert_eq!(refused.error.unwrap()["code"], -32602, "{method}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Đổi trạng thái (database điều khiển) và ghi event (database của khách) là hai transaction: ghi event lỗi sau khi
+/// lượt đã thành `cancelled` thì lần huỷ lại ghi bù đúng một event. Trước bản vá, lần huỷ lại thấy `cancelled` và
+/// trả luôn — khách không bao giờ thấy event huỷ.
+#[tokio::test]
+async fn huy_lai_ghi_bu_event_huy_bi_mat() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let (_, export) = call(&app, Method::POST, &base, "owner", None).await;
+        let id = export["data"]["id"].as_str().unwrap().to_owned();
+
+        // Như lần huỷ đã đổi trạng thái rồi ghi event lỗi.
+        let cancelled = Query::update()
+            .table(Alias::new("kernel_tenant_exports"))
+            .value(Alias::new("status"), "cancelled")
+            .value(Alias::new("updated_at"), autoxide_kernel::time::Timestamp::now())
+            .and_where(Expr::col(Alias::new("id")).eq(Uuid::parse_str(&id).unwrap()))
+            .to_owned();
+        app.database().write().execute(&cancelled).await.unwrap();
+        assert!(actors(&acme, "kernel.tenant_export_cancelled").await.is_empty());
+
+        let cancel = format!("{base}/{id}/cancel");
+        for _ in 0..2 {
+            let (status, body) = call(&app, Method::POST, &cancel, "owner", None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["data"]["status"], "cancelled");
+        }
+        assert_eq!(
+            actors(&acme, "kernel.tenant_export_cancelled").await,
+            [Some(Uuid::from_u128(2))]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt xuất lỗi (nơi lưu tạm hỏng) còn lượt thử thì vẫn `running`, có `error`, và job chạy lại làm xong; lượt thử
+/// cuối lỗi mới thành `failed`. Trước bản vá, lỗi đầu tiên đặt `failed` và lần chạy lại của job (`max_attempts: 3`)
+/// thấy `failed` nên không làm gì.
+#[tokio::test]
+async fn luot_xuat_loi_duoc_job_chay_lai() {
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(MemoryStorage::new());
+        let app = app_with(test, storage.clone()).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let worker = app.modules().worker(4).unwrap();
+        // Lần chạy lại tới hạn ngay (bỏ khoảng chờ backoff).
+        let due_now = || {
+            Query::update()
+                .table(Alias::new("kernel_jobs"))
+                .value(Alias::new("run_at"), autoxide_kernel::time::Timestamp::now())
+                .and_where(Expr::col(Alias::new("kind")).eq("kernel.export_tenant"))
+                .to_owned()
+        };
+
+        // Chạy hết việc tới hạn (lần đầu có các job lịch); job lỗi hẹn lại sau (backoff) nên vòng dừng.
+        let drain = async || while worker.run_once().await.unwrap() > 0 {};
+        drain().await;
+        storage.fail_writes(true);
+        let (_, export) = call(&app, Method::POST, &base, "owner", None).await;
+        let get = format!("{base}/{}", export["data"]["id"].as_str().unwrap());
+        drain().await;
+        let (_, after) = call(&app, Method::GET, &get, "owner", None).await;
+        assert_eq!(after["data"]["status"], "running", "{after}");
+        assert!(after["data"]["error"].is_string(), "{after}");
+
+        storage.fail_writes(false);
+        app.database().write().execute(&due_now()).await.unwrap();
+        drain().await;
+        let (_, after) = call(&app, Method::GET, &get, "owner", None).await;
+        assert_eq!(after["data"]["status"], "ready", "{after}");
+        assert_eq!(after["data"]["error"], Value::Null, "{after}");
+
+        // Lượt thử cuối cũng lỗi: `failed`.
+        storage.fail_writes(true);
+        let (_, export) = call(&app, Method::POST, &base, "owner", None).await;
+        let get = format!("{base}/{}", export["data"]["id"].as_str().unwrap());
+        drain().await;
+        for _ in 0..2 {
+            app.database().write().execute(&due_now()).await.unwrap();
+            drain().await;
+        }
+        let (_, after) = call(&app, Method::GET, &get, "owner", None).await;
+        assert_eq!(after["data"]["status"], "failed", "{after}");
     })
     .await
     .unwrap();

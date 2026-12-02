@@ -18,7 +18,7 @@ use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_ledger::api::{AccountKey, Ledger, LineAccount, NewEntry, NewLine};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use sea_orm::{ConnectionTrait as _, DatabaseBackend, Statement};
+use sea_orm::{ConnectionTrait as _, DatabaseBackend};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -105,7 +105,11 @@ async fn tenant_tables(database: &Database) -> Vec<String> {
              table_schema = current_schema() AND column_name = 'tenant_id' ORDER BY table_name"
         }
     };
-    let rows = database.write().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let rows = database
+        .write()
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
     rows.iter().map(|row| row.try_get::<String>("", "name").unwrap()).collect()
 }
 

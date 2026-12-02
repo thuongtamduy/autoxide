@@ -279,6 +279,7 @@ trú dữ liệu; khách trong lúc chuyển, tách hay gộp.
 | I | Lộ thông tin kết nối của placement | URL kết nối và cài đặt kho file riêng được seal, gắn với ID placement (`data/tenancy/registry.rs`) | — |
 | I | Dữ liệu rời khỏi quốc gia đã cam kết | Lưu trú dữ liệu theo khách; chuyển tới placement ở nước khác hay không rõ nước bị từ chối (`data/tenancy/residency.rs`) | Quốc gia của placement do người vận hành khai, không đo được |
 | I | Sandbox sao chép dữ liệu cá nhân | Sandbox chỉ chép cấu hình, ở cùng placement với khách gốc và tự hết hạn (`data/tenancy/sandbox.rs`) | Tính trọn vẹn của "chỉ cấu hình" ở từng module **(cần kiểm chứng)** |
+| S | Khách thật nhận kết quả giả của sandbox từ đối tác (thanh toán thành công, eKYC đã xác thực) | Kernel bọc mọi hợp đồng đối tác (`data/tenancy/sandbox/partners.rs`); lớp bọc quyết theo khách tra trong sổ khách, không bao giờ theo dạng của mã: `IdentityVerifier::fetch` nhận khách, và mã `sandbox:…` ở khách thật đi tới nhà cung cấp thật | — |
 | D | Mở quá nhiều pool | Tối đa `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pool, bỏ pool ít dùng nhất (`data/tenancy/registry.rs`) | — |
 | D | Cache cũ sau khi tạm ngừng khách hay gỡ tên miền | Xoá cache ngay trên máy chủ thực hiện thay đổi; máy chủ khác trong `AUTOXIDE_TENANCY_CACHE_SECONDS` | Tạm ngừng và gỡ tên miền mất tới một TTL ở máy chủ khác |
 | E | Khách chạm database của khách khác | Sổ database chỉ mở placement cho khách tìm từ credential, header hay tên miền đã xác minh; khách không tự đưa chuỗi kết nối | — |

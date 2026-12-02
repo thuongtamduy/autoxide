@@ -34,6 +34,7 @@ mod oauth;
 #[cfg(test)]
 mod properties;
 mod step_up;
+mod stopped;
 
 pub use authenticator::Authenticator;
 pub use decision::Decision;

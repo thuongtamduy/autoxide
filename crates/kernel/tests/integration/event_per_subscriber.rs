@@ -20,8 +20,8 @@ use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use sea_orm::{ConnectionTrait, Statement};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -158,7 +158,12 @@ async fn record(setup: &Setup, title: &str) {
 
 async fn execute(setup: &Setup, sql: &str) {
     let backend = setup.database.write().get_database_backend();
-    setup.database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    setup
+        .database
+        .write()
+        .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
 }
 
 /// Cho mọi lần thử lại theo bên nhận tới hạn ngay.
@@ -171,8 +176,12 @@ async fn retries(setup: &Setup) -> Vec<(String, i32, bool, bool)> {
     let backend = setup.database.read().get_database_backend();
     let sql = "SELECT subscriber, attempts, delivered_at, failed_at FROM kernel_event_deliveries \
                ORDER BY id";
-    let rows =
-        setup.database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let rows = setup
+        .database
+        .read()
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap();
     rows.iter()
         .map(|row| {
             (
@@ -190,7 +199,7 @@ async fn count(setup: &Setup, sql: &str) -> i64 {
     let row = setup
         .database
         .read()
-        .query_one_raw(Statement::from_string(backend, sql))
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
         .await
         .unwrap()
         .unwrap();

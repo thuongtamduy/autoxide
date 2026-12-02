@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 pub(crate) const TOKEN_SECRET: Setting = Setting::new(
     "AUTOXIDE_AUTH_TOKEN_SECRET",
@@ -350,18 +350,15 @@ impl AuthConfig {
             reader.get_with(&LOGIN_MAX_FAILURES, |raw| parse_in_range(raw, 1u32, 100));
         let lock = reader.get_with(&LOGIN_LOCK_MINUTES, |raw| parse_in_range(raw, 1u64, 1440));
         let reauth = reader.get_with(&REAUTH_MINUTES, |raw| parse_in_range(raw, 1u64, 60));
-        let login_link = reader.get_with(&LOGIN_LINK, |raw| match raw {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let login_link = reader.get_with(&LOGIN_LINK, parse_bool);
         let login_link_url = reader.optional_with(&LOGIN_LINK_URL, token_url);
-        let oidc = reader.get_with(&OIDC, boolean);
-        let oidc_allow_private_networks = reader.get_with(&OIDC_ALLOW_PRIVATE_NETWORKS, boolean);
+        let oidc = reader.get_with(&OIDC, parse_bool);
+        let oidc_allow_private_networks = reader.get_with(&OIDC_ALLOW_PRIVATE_NETWORKS, parse_bool);
         let invitation_url = reader.optional_with(&INVITATION_URL, token_url);
         let oauth_consent_url = reader.optional_with(&OAUTH_CONSENT_URL, token_url);
-        let oauth_dynamic_registration = reader.get_with(&OAUTH_DYNAMIC_REGISTRATION, boolean);
-        let oauth_allow_private_networks = reader.get_with(&OAUTH_ALLOW_PRIVATE_NETWORKS, boolean);
+        let oauth_dynamic_registration = reader.get_with(&OAUTH_DYNAMIC_REGISTRATION, parse_bool);
+        let oauth_allow_private_networks =
+            reader.get_with(&OAUTH_ALLOW_PRIVATE_NETWORKS, parse_bool);
         let oauth_grant_days =
             reader.get_with(&OAUTH_GRANT_DAYS, |raw| parse_in_range(raw, 1i64, 365));
         let support_max_hours =
@@ -374,11 +371,7 @@ impl AuthConfig {
             reader.get_with(&INVITATION_DAYS, |raw| parse_in_range(raw, 1i64, 30));
         let login_link_minutes =
             reader.get_with(&LOGIN_LINK_MINUTES, |raw| parse_in_range(raw, 5i64, 60));
-        let self_registration = reader.get_with(&SELF_REGISTRATION, |raw| match raw {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let self_registration = reader.get_with(&SELF_REGISTRATION, parse_bool);
         let totp_issuer = reader.get_with(&TOTP_ISSUER, |raw| {
             let issuer = raw.trim();
             if issuer.is_empty() || issuer.contains(':') || issuer.chars().count() > 64 {
@@ -494,14 +487,6 @@ fn passkey_config(
         }
     }
     Ok(Some(PasskeyConfig { rp_id, origins }))
-}
-
-fn boolean(raw: &str) -> Result<bool, String> {
-    match raw {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err("must be `true` or `false`".to_owned()),
-    }
 }
 
 /// Địa chỉ http(s) có chỗ điền `{token}`.

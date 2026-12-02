@@ -293,6 +293,13 @@ impl Blocks {
         Ok(())
     }
 
+    /// Drops every attached [`BlockData`] (the module registry does this when it is dropped): a module's service
+    /// both holds this registry and is held by it through its block data, so without this the two keep each other
+    /// alive after the program is dropped.
+    pub(crate) fn release(&self) {
+        self.0.sources.write().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     /// Blocks declared `with_data` to which the module has not attached a [`BlockData`] (checked after all modules start).
     pub(crate) fn missing_sources(&self) -> Vec<&'static str> {
         let sources = self.0.sources.read().unwrap_or_else(PoisonError::into_inner);

@@ -788,7 +788,7 @@ impl InvoicesService {
         principal: &Principal,
         id: Uuid,
         format: EInvoiceFormat,
-    ) -> Result<axum::body::Bytes, Error> {
+    ) -> Result<bytes::Bytes, Error> {
         let row = self.document_for(tenant, principal, &READ, id).await?;
         let (Some(provider_ref), Some(series_id)) = (row.provider_ref, row.series_id) else {
             return Err(Error::conflict(
@@ -1056,7 +1056,7 @@ pub(crate) struct Correction {
 /// Job `invoices.submit_einvoice`.
 pub(crate) struct SubmitJob(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SubmitJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: SubmitEInvoice =
@@ -1072,7 +1072,7 @@ impl JobHandler for SubmitJob {
 /// Lịch `invoices.poll_einvoice_status` (5 phút, mọi database).
 pub(crate) struct PollJob(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PollJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.poll_einvoices(job).await.map(|_| ())

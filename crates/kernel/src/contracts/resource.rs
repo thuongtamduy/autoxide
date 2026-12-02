@@ -22,7 +22,7 @@
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use uuid::Uuid;
 
@@ -245,6 +245,14 @@ fn is_badge(code: &str) -> bool {
 }
 
 impl ResourceDirectory {
+    /// Drops everything modules registered (the module registry does this when it is dropped): a module's service
+    /// both holds this registry and is held by it, so without this the two keep each other alive after the program
+    /// is dropped.
+    pub(crate) fn release(&self) {
+        self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.badges.write().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     /// Registers kind `kind` of module `module` (the name must be `<module>.<kind>`). Modules use
     /// [`StartContext::resource_type`](crate::module::StartContext::resource_type).
     pub fn register(
