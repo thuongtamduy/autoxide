@@ -254,7 +254,8 @@ async fn lich_cua_toi_tep_lich_va_tool_mcp() {
 
 #[tokio::test]
 async fn doan_ma_dong_thoi_van_bi_chan_sau_nam_lan() {
-    use sea_orm::EntityTrait as _;
+    use crate::entity::guest_challenge::Model as Challenge;
+    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let setup = setup(test).await;
         let shop = &setup.shop;
@@ -276,8 +277,13 @@ async fn doan_ma_dong_thoi_van_bi_chan_sau_nam_lan() {
         }
         // Mỗi lần được so mã là một lần thử đã đếm: không lần nào quá 5.
         let challenge: uuid::Uuid = right["challenge_id"].as_str().unwrap().parse().unwrap();
-        let row = crate::entity::guest_challenge::Entity::find_by_id(challenge)
-            .one(shop.database().read())
+        let row = shop
+            .default_tenant()
+            .db()
+            .read()
+            .find::<Challenge>()
+            .filter(Challenge::ID.eq(challenge))
+            .one()
             .await
             .unwrap()
             .unwrap();

@@ -7,7 +7,6 @@ use std::sync::Arc;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
-use sea_orm::{ConnectionTrait, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -85,9 +84,10 @@ async fn expire_now(app: &TestApp) {
 }
 
 async fn sql(app: &TestApp, statement: &str) {
-    let write = app.database().write();
-    let backend = write.get_database_backend();
-    write.execute_raw(Statement::from_string(backend, statement.to_owned())).await.unwrap();
+    use autoxide_kernel::db::Queries as _;
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.sql(statement).execute().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// `ledger` báo đã thu cọc của lịch `booking` (event `ledger.payment_succeeded`), rồi giao event.
@@ -704,8 +704,9 @@ async fn hai_lan_doi_gio_cung_luc_khong_ro_cho() {
 /// xoá thì lịch còn (chứng từ cọc) nhưng không còn tên, số, email và mối nối tới tài khoản.
 #[tokio::test]
 async fn du_lieu_ca_nhan_xuat_va_xoa_theo_tai_khoan() {
+    use crate::entity::booking::Model as Booking;
+    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::event::{Delivered, EventHandler as _};
-    use sea_orm::EntityTrait as _;
 
     TestDatabase::run(async |test| {
         let (shop, _) = shop(test).await;
@@ -734,8 +735,12 @@ async fn du_lieu_ca_nhan_xuat_va_xoa_theo_tai_khoan() {
         crate::privacy::BookingPrivacy.handle(&deleted).await.unwrap();
         let exported = shop.modules().personal_data().export(&tenant, ben).await.unwrap();
         assert_eq!(exported["bookings"]["bookings"], json!([]));
-        let row = crate::entity::booking::Entity::find_by_id(uuid::Uuid::parse_str(&id).unwrap())
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Booking>()
+            .filter(Booking::ID.eq(uuid::Uuid::parse_str(&id).unwrap()))
+            .one()
             .await
             .unwrap()
             .unwrap();

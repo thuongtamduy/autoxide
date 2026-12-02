@@ -8,7 +8,7 @@
 # - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
 
 wrapped-libraries 7 modules/automations/Cargo.toml
-wrapped-libraries 7 modules/bookings/Cargo.toml
+wrapped-libraries 6 modules/bookings/Cargo.toml
 wrapped-libraries 2 modules/compliance/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
@@ -23,16 +23,6 @@ raw-database 2 modules/automations/src/runner/triggers.rs
 raw-database 6 modules/automations/src/service/rules.rs
 raw-database 6 modules/automations/src/service/runs.rs
 raw-database 4 modules/automations/src/work.rs
-raw-database 7 modules/bookings/src/actions.rs
-raw-database 4 modules/bookings/src/booking.rs
-raw-database 3 modules/bookings/src/guests.rs
-raw-database 1 modules/bookings/src/http_me.rs
-raw-database 3 modules/bookings/src/jobs.rs
-raw-database 2 modules/bookings/src/listing.rs
-raw-database 1 modules/bookings/src/openings.rs
-raw-database 2 modules/bookings/src/privacy.rs
-raw-database 3 modules/bookings/src/reminders.rs
-raw-database 14 modules/bookings/src/setup.rs
 raw-database 5 modules/compliance/src/cases.rs
 raw-database 2 modules/compliance/src/cases/reminders.rs
 raw-database 2 modules/compliance/src/cases/respond.rs

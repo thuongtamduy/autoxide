@@ -4,13 +4,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::job::{Job, JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -45,23 +44,20 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 
 impl BookingsService {
     /// Trả chỗ của mọi lịch `held` quá hạn trong `database` (tối đa 500 một lượt).
-    pub(crate) async fn expire_due_holds(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid)> = booking::Entity::find()
-            .select_only()
-            .column(booking::Column::TenantId)
-            .column(booking::Column::Id)
-            .filter(booking::Column::Status.eq(HELD))
-            .filter(booking::Column::HoldExpiresAt.lte(now()))
+    pub(crate) async fn expire_due_holds(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
+        // tenant-scope: việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách.
+        let due: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<booking::Model>()
+            .filter(booking::Model::STATUS.eq(HELD.to_owned()))
+            .filter(booking::Model::HOLD_EXPIRES_AT.lte(Some(now())))
+            .select((booking::Model::TENANT_ID, booking::Model::ID))
             .limit(500)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut expired = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             match self.expire(&tenant, id).await {
                 Ok(true) => expired += 1,
                 Ok(false) => {}
@@ -79,7 +75,7 @@ impl BookingsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let row = Self::booking_row(tenant.database().read(), tenant, id).await?;
+        let row = Self::booking_row(&tenant.db().read(), id).await?;
         if row.deposit_status != "refund_pending" || row.refund_minor <= 0 {
             return Ok(());
         }
@@ -96,14 +92,14 @@ impl BookingsService {
             refund_reference(id),
         );
         ledger.refund(tenant, Actor::system(), refund).await?;
-        let transaction = tenant.database().begin_write().await?;
-        booking::Entity::update_many()
-            .col_expr(booking::Column::DepositStatus, Expr::value("refunded"))
-            .col_expr(booking::Column::UpdatedAt, Expr::value(now()))
-            .filter(booking::Column::Id.eq(id))
-            .filter(booking::Column::DepositStatus.eq("refund_pending"))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<booking::Model>()
+            .set(booking::Model::DEPOSIT_STATUS, "refunded".to_owned())
+            .set(booking::Model::UPDATED_AT, now())
+            .filter(booking::Model::ID.eq(id))
+            .filter(booking::Model::DEPOSIT_STATUS.eq("refund_pending".to_owned()))
+            .exec()
             .await?;
         transaction.commit().await?;
         tracing::info!(booking_id = %id, "booking deposit refunded");
@@ -125,14 +121,15 @@ impl BookingsService {
         payment_id: Uuid,
         received: Option<Money>,
     ) -> Result<DepositClaim, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá lịch: lịch đang bị `expire` (held → expired, trả chỗ) thì chờ nó xong rồi đi
         // nhánh hoàn cọc — không ghi đè `expired` thành `confirmed` trên chỗ đã nhả cho người khác.
-        let Some(before) = autoxide_kernel::rows::lock_one(
-            &transaction,
-            booking::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
+        let Some(before) = transaction
+            .find::<booking::Model>()
+            .for_update()
+            .filter(booking::Model::ID.eq(id))
+            .one()
+            .await?
         else {
             return Ok(DepositClaim::Unclaimed("booking_not_found"));
         };
@@ -177,18 +174,10 @@ impl BookingsService {
             // Hoàn đúng số đã thu (thu thiếu hay thừa), không phải số cọc.
             after.refund_minor = received.map_or(before.deposit_minor, Money::minor);
         }
-        let active: booking::ActiveModel =
-            sea_orm::IntoActiveModel::into_active_model(after).reset_all();
-        let saved = booking::Entity::update(active)
-            .validate()?
-            .filter(booking::Column::DepositStatus.eq(before.deposit_status.clone()))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await
-            .map_err(|error| match error {
-                sea_orm::DbErr::RecordNotUpdated => crate::actions::invalid_status("changed"),
-                error => Error::from(error),
-            })?;
+        let guard = booking::Model::DEPOSIT_STATUS.eq(before.deposit_status.clone());
+        let saved = booking::save(&transaction, &after, guard)
+            .await?
+            .ok_or_else(|| crate::actions::invalid_status("changed"))?;
         if saved.status == CONFIRMED && before.status == HELD {
             let event = events::BookingConfirmed(Change {
                 before: Some(snapshot(&before)),
@@ -224,7 +213,7 @@ struct ExpireHolds(Arc<BookingsService>);
 #[async_trait::async_trait]
 impl JobHandler for ExpireHolds {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_due_holds(&job.database).await.map(|_| ())
+        self.0.expire_due_holds(&job.all_tenants("held bookings past their hold")).await.map(|_| ())
     }
 }
 

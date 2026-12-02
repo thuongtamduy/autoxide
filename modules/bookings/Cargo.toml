@@ -20,7 +20,6 @@ autoxide-notifications.workspace = true
 autoxide-organizations.workspace = true
 axum.workspace = true
 getrandom.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

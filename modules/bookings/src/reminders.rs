@@ -7,14 +7,13 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
+use autoxide_kernel::db::{AllTenants, Col, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
 };
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -91,28 +90,25 @@ fn recipient(row: &Booking) -> Option<Recipient> {
 
 impl BookingsService {
     /// Gửi nhắc tới hạn cho mọi lịch đã xác nhận trong `database` (tối đa 500 một lượt).
-    pub(crate) async fn send_due_reminders(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
+    pub(crate) async fn send_due_reminders(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         if self.notifier.is_none() {
             return Ok(0);
         }
         let at = now();
-        let due_rows: Vec<(Uuid, Uuid)> = booking::Entity::find()
-            .select_only()
-            .column(booking::Column::TenantId)
-            .column(booking::Column::Id)
-            .filter(booking::Column::Status.eq(CONFIRMED))
-            .filter(booking::Column::StartsAt.gt(at))
-            .filter(booking::Column::StartsAt.lte(at + SignedDuration::from_hours(24)))
+        // tenant-scope: việc nền quét mọi khách của database; mỗi lịch sau đó xử lý qua `TenantContext` của đúng khách.
+        let due_rows: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<Booking>()
+            .filter(booking::Model::STATUS.eq(CONFIRMED.to_owned()))
+            .filter(booking::Model::STARTS_AT.gt(at))
+            .filter(booking::Model::STARTS_AT.lte(at + SignedDuration::from_hours(24)))
+            .select((booking::Model::TENANT_ID, booking::Model::ID))
             .limit(500)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut sent = 0;
         for (tenant, id) in due_rows {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             match self.remind(&tenant, id).await {
                 Ok(true) => sent += 1,
                 Ok(false) => {}
@@ -129,17 +125,19 @@ impl BookingsService {
         let Some(notifier) = &self.notifier else {
             return Ok(false);
         };
-        let read = tenant.database().read();
-        let Some(row) = booking::Entity::find_by_id(id).scoped(tenant).one(read).await? else {
+        let read = tenant.db().read();
+        let Some(row) = read.find::<Booking>().filter(booking::Model::ID.eq(id)).one().await?
+        else {
             return Ok(false);
         };
         let at = now();
         let (Some(mark), Some(recipient)) = (due(&row, at), recipient(&row)) else {
             return Ok(false);
         };
-        let name = service::Entity::find_by_id(row.service_id)
-            .scoped(tenant)
-            .one(read)
+        let name = read
+            .find::<service::Model>()
+            .filter(service::Model::ID.eq(row.service_id))
+            .one()
             .await?
             .map(|found| found.name)
             .unwrap_or_default();
@@ -164,37 +162,47 @@ impl BookingsService {
             notification = notification.locale(locale.clone());
         }
         let column = match mark {
-            Mark::Day => booking::Column::Reminded24hAt,
-            Mark::TwoHours => booking::Column::Reminded2hAt,
+            Mark::Day => booking::Model::REMINDED_24H_AT,
+            Mark::TwoHours => booking::Model::REMINDED_2H_AT,
         };
         // Giành mốc nhắc bằng câu UPDATE có điều kiện TRƯỚC khi gửi: hai job chạy cùng lúc thì chỉ một
         // bên được 1 dòng. Gửi lỗi thì trả mốc lại để lần sau gửi tiếp (khoá chống trùng của
         // `notifications` chặn tin thứ hai nếu lần trước thật ra đã ghi).
-        let mark_at = |value: Option<Timestamp>, only_if: Option<Timestamp>| {
-            let mut update = booking::Entity::update_many()
-                .col_expr(column, Expr::value(value))
-                .filter(booking::Column::Id.eq(id))
-                .scoped(tenant);
-            update = match only_if {
-                Some(claimed) => update.filter(column.eq(claimed)),
-                None => update.filter(column.is_null()),
-            };
-            update
-        };
-        let transaction = tenant.database().begin_write().await?;
-        let claimed = mark_at(Some(at), None).exec(&transaction).await?;
-        transaction.commit().await?;
-        if claimed.rows_affected == 0 {
+        let claimed = mark_at(tenant, id, column, Some(at), None).await?;
+        if claimed == 0 {
             return Ok(false);
         }
         if let Err(error) = notifier.notify(tenant.id(), notification).await {
-            let transaction = tenant.database().begin_write().await?;
-            mark_at(None, Some(at)).exec(&transaction).await?;
-            transaction.commit().await?;
+            mark_at(tenant, id, column, None, Some(at)).await?;
             return Err(error);
         }
         Ok(true)
     }
+}
+
+/// Ghi mốc nhắc `column` của lịch `id` thành `value`, chỉ khi mốc đang là `only_if` (`None`: chưa nhắc). Trả số dòng
+/// đã ghi (0 / 1).
+async fn mark_at(
+    tenant: &TenantContext,
+    id: Uuid,
+    column: Col<Booking, Option<Timestamp>>,
+    value: Option<Timestamp>,
+    only_if: Option<Timestamp>,
+) -> Result<u64, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let current = match only_if {
+        Some(claimed) => column.eq(Some(claimed)),
+        None => column.is_null(),
+    };
+    let written = transaction
+        .update::<Booking>()
+        .set(column, value)
+        .filter(booking::Model::ID.eq(id))
+        .filter(current)
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(written)
 }
 
 struct SendReminders(Arc<BookingsService>);
@@ -202,7 +210,10 @@ struct SendReminders(Arc<BookingsService>);
 #[async_trait::async_trait]
 impl JobHandler for SendReminders {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.send_due_reminders(&job.database).await.map(|_| ())
+        self.0
+            .send_due_reminders(&job.all_tenants("confirmed bookings due for a reminder"))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -215,7 +226,7 @@ mod tests {
         let starts_at = at + SignedDuration::from_hours(starts_in_hours);
         Booking {
             id: Uuid::nil(),
-            tenant_id: Uuid::nil(),
+            tenant_id: TenantKey::new(TenantId::from_uuid(Uuid::nil())),
             org_id: Uuid::nil(),
             service_id: Uuid::nil(),
             resource_id: Uuid::nil(),

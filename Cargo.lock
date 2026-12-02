@@ -428,7 +428,6 @@ dependencies = [
  "axum",
  "getrandom 0.4.3",
  "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
