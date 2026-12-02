@@ -450,9 +450,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
 - [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
-- [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
-      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
-      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
+- [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
+      loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
+      (chạm thuế, không tự sửa)
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`

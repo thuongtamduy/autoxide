@@ -1141,6 +1141,14 @@ cả SQLite và Postgres.
       khi tìm); webhook trùng tên giữa `routes` và `endpoints` → lỗi lúc khởi động; khoảng sai → 416
       `range_not_satisfiable`; 304 của `files` gửi lại `ETag` và `Cache-Control`. Kiểm độc lập: không lỗi bảo mật
 
+- [x] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
+      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
+      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng — số đo (VmPeak / RSS, `cargo test --lib`
+      dưới `prlimit`): `tax` 1,73 GiB / 405 MiB, `orders` 2,14 GiB / 468 MiB, `promotions` 2,68 GiB / 1,0 GiB, `ledger`
+      2,07 GiB / 352 MiB, `kernel` 1,02 GiB / 60 MiB (ghi ở `mutants.yml`); `mutants-report.py --only <nhóm>`
+      (workflow truyền input `unit`), test `scripts/test-mutants-report.py` chạy ở job `plan`; `tax` 72 → 14 mutant sống
+      (test mới chỉ khẳng định hành vi đang có; 14 còn lại ghi ở `docs/quality/mutation.json`)
+
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
