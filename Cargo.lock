@@ -534,7 +534,6 @@ dependencies = [
  "http-body-util",
  "jiff",
  "metrics",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",

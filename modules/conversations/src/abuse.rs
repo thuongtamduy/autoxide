@@ -3,12 +3,11 @@
 //! cáo. Không đọc tin để làm việc gì khác.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::{Condition, Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -36,7 +35,7 @@ impl ConversationsService {
         reason: &str,
     ) -> Result<bool, Error> {
         let thread = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(tenant.database().read(), &MANAGE, target(&thread)).await?;
+        principal.require_at(&tenant.db().read(), &MANAGE, target(&thread)).await?;
         let reason = reason.trim();
         if reason.chars().count() > BLOCK_REASON_MAX {
             return Err(Error::validation(vec![
@@ -47,39 +46,32 @@ impl ConversationsService {
         let Some(customer) = thread.customer_user_id else {
             return Ok(false);
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let changed = if blocked {
-            block::Entity::insert(
-                block::Model {
+            transaction
+                .insert(block::Model {
                     id: Uuid::now_v7(),
-                    tenant_id: tenant.id().as_uuid(),
+                    tenant_id: TenantKey::new(tenant.id()),
                     org_id: thread.org_id,
                     user_id: customer,
                     reason: reason.to_owned(),
                     blocked_by: Some(principal.user_id()),
                     created_at: now(),
-                }
-                .into_active_model(),
-            )
-            .on_conflict(
-                OnConflict::columns([
-                    block::Column::TenantId,
-                    block::Column::OrgId,
-                    block::Column::UserId,
+                })
+                .on_conflict_do_nothing([
+                    block::Model::TENANT_ID.key(),
+                    block::Model::ORG_ID.key(),
+                    block::Model::USER_ID.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?
-        } else {
-            block::Entity::delete_many()
-                .filter(block::Column::OrgId.eq(thread.org_id))
-                .filter(block::Column::UserId.eq(customer))
-                .scoped(tenant)
-                .exec(&transaction)
+                .exec()
                 .await?
-                .rows_affected
+        } else {
+            transaction
+                .delete::<block::Model>()
+                .filter(block::Model::ORG_ID.eq(thread.org_id))
+                .filter(block::Model::USER_ID.eq(customer))
+                .exec()
+                .await?
         };
         if changed > 0 {
             let event = events::CustomerBlocked(Change {
@@ -119,12 +111,15 @@ impl ConversationsService {
             );
         }
         if let Some(message_id) = message_id {
-            let known = message::Entity::find_by_id(message_id)
-                .filter(message::Column::ThreadId.eq(id))
-                .scoped(tenant)
-                .one(tenant.database().read())
+            let known = tenant
+                .db()
+                .read()
+                .find::<message::Model>()
+                .filter(message::Model::ID.eq(message_id))
+                .filter(message::Model::THREAD_ID.eq(id))
+                .exists()
                 .await?;
-            if known.is_none() {
+            if !known {
                 problems.push(FieldError::new(
                     "message_id",
                     "unknown",
@@ -135,7 +130,7 @@ impl ConversationsService {
         finish(problems)?;
         let row = report::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: thread.org_id,
             thread_id: id,
             message_id,
@@ -147,10 +142,8 @@ impl ConversationsService {
             resolved_at: None,
             created_at: now(),
         };
-        let transaction = tenant.database().begin_write().await?;
-        report::Entity::insert(row.clone().into_active_model())
-            .exec_without_returning(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::ReportCreated(Change {
             before: None,
             after: Some(report_snapshot(&row)),
@@ -170,14 +163,12 @@ impl ConversationsService {
         status: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<Report>, Error> {
-        let scope =
-            principal.scope_condition(&MANAGE, report::Column::OrgId, None::<report::Column>)?;
-        let mut condition = Condition::all().add(scope);
+        let scope = principal.scope(&MANAGE, report::Model::ORG_ID, None::<Col<Report, Uuid>>)?;
+        let mut condition = Cond::all().with(scope);
         if let Some(status) = status {
-            condition = condition.add(report::Column::Status.eq(status));
+            condition = condition.with(report::Model::STATUS.eq(status.to_owned()));
         }
-        let select = report::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, report::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant.db().read().find::<Report>().filter(condition).page(report::Model::ID, page).await
     }
 
     /// Đánh dấu báo cáo `id` đã xử lý (`conversations.manage` ở nút của nó).
@@ -194,26 +185,30 @@ impl ConversationsService {
             )
             .with_param("id", id)
         };
-        let read = tenant.database().read();
-        let before =
-            report::Entity::find_by_id(id).scoped(tenant).one(read).await?.ok_or_else(missing)?;
+        let read = tenant.db().read();
+        let before = read
+            .find::<Report>()
+            .filter(report::Model::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(missing)?;
         let at = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(before.org_id), None);
         principal
-            .require_at(read, &MANAGE, at)
+            .require_at(&read, &MANAGE, at)
             .await
             .map_err(|error| if error.code() == "org_out_of_scope" { missing() } else { error })?;
         if before.status == "resolved" {
             return Ok(before);
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let moment = now();
-        report::Entity::update_many()
-            .col_expr(report::Column::Status, Expr::value("resolved"))
-            .col_expr(report::Column::ResolvedBy, Expr::value(Some(principal.user_id())))
-            .col_expr(report::Column::ResolvedAt, Expr::value(Some(moment)))
-            .filter(report::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<Report>()
+            .set(report::Model::STATUS, "resolved".to_owned())
+            .set(report::Model::RESOLVED_BY, Some(principal.user_id()))
+            .set(report::Model::RESOLVED_AT, Some(moment))
+            .filter(report::Model::ID.eq(id))
+            .exec()
             .await?;
         let mut after = before.clone();
         after.status = "resolved".to_owned();

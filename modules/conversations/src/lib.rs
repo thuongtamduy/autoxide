@@ -80,6 +80,10 @@ impl Module for ConversationsModule {
         migration::all()
     }
 
+    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
+        entity::records()
+    }
+
     fn permissions(&self) -> Vec<Permission> {
         permissions::all()
     }

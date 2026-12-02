@@ -13,13 +13,12 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Part, Prompt};
+use autoxide_kernel::db::{Expr, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_support::api::{InboundQuestion, NewTicket, ReplyDecision, Requester};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -83,10 +82,9 @@ impl ConversationsService {
         let Some(responder) = &self.parts.responder else {
             return Ok(());
         };
-        let Some(thread) = thread::Entity::find_by_id(thread_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
+        let read = tenant.db().read();
+        let Some(thread) =
+            read.find::<Thread>().filter(thread::Model::ID.eq(thread_id)).one().await?
         else {
             return Ok(());
         };
@@ -96,22 +94,20 @@ impl ConversationsService {
         if thread.status == CLOSED || thread.auto_reply_paused {
             return Ok(());
         }
-        let question = message::Entity::find_by_id(message_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?;
+        let question =
+            read.find::<message::Model>().filter(message::Model::ID.eq(message_id)).one().await?;
         let Some(question) = question.filter(|row| row.recalled_at.is_none()) else {
             return Ok(());
         };
         // Nhân viên đã trả lời sau tin này: không chen vào.
-        let answered = message::Entity::find()
-            .filter(message::Column::ThreadId.eq(thread_id))
-            .filter(message::Column::Id.gt(message_id))
-            .filter(message::Column::AuthorKind.eq(AuthorKind::Agent.as_str()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let answered = read
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(thread_id))
+            .filter(message::Model::ID.gt(message_id))
+            .filter(message::Model::AUTHOR_KIND.eq(AuthorKind::Agent.as_str().to_owned()))
+            .exists()
             .await?;
-        if answered.is_some() {
+        if answered {
             return Ok(());
         }
         let decision = responder
@@ -128,15 +124,16 @@ impl ConversationsService {
             )
             .await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Đọc lại và khoá hội thoại trong transaction: người mua vừa bấm "gặp nhân viên"
         // hay nhân viên vừa đóng thì thôi — đọc không khoá thì Postgres vẫn thấy trạng thái cũ
         // trong lúc lệnh kia chưa commit, tin tự động chèn vào hội thoại đã đóng.
-        let Some(current) = autoxide_kernel::rows::lock_one(
-            &transaction,
-            thread::Entity::find_by_id(thread_id).scoped(tenant),
-        )
-        .await?
+        let Some(current) = transaction
+            .find::<Thread>()
+            .for_update()
+            .filter(thread::Model::ID.eq(thread_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -144,8 +141,10 @@ impl ConversationsService {
             transaction.rollback().await?;
             return Ok(());
         }
-        let mut changes =
-            thread::Entity::update_many().col_expr(thread::Column::UpdatedAt, Expr::value(at));
+        let changes = transaction
+            .update::<Thread>()
+            .set(thread::Model::UPDATED_AT, at)
+            .filter(thread::Model::ID.eq(thread_id));
         match decision {
             ReplyDecision::Send { text, .. } => {
                 let new = NewMessage {
@@ -172,36 +171,26 @@ impl ConversationsService {
                     transaction.rollback().await?;
                     return Ok(());
                 };
-                changes = changes.col_expr(
-                    thread::Column::AutoRepliesInRow,
-                    Expr::col(thread::Column::AutoRepliesInRow).add(1),
-                );
                 changes
-                    .filter(thread::Column::Id.eq(thread_id))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                    .set_expr(
+                        thread::Model::AUTO_REPLIES_IN_ROW,
+                        thread::Model::AUTO_REPLIES_IN_ROW.expr() + Expr::value(1),
+                    )
+                    .exec()
                     .await?;
                 self.after_message(&transaction, tenant, Actor::system(), &current, &sent).await?;
             }
             ReplyDecision::Draft { text } => {
-                changes = changes
-                    .col_expr(thread::Column::DraftReply, Expr::value(Some(text)))
-                    .col_expr(thread::Column::DraftFor, Expr::value(Some(message_id)));
                 changes
-                    .filter(thread::Column::Id.eq(thread_id))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                    .set(thread::Model::DRAFT_REPLY, Some(text))
+                    .set(thread::Model::DRAFT_FOR, Some(message_id))
+                    .exec()
                     .await?;
                 self.record_update(&transaction, tenant, Actor::system(), &current).await?;
             }
             // `ReplyDecision` is `#[non_exhaustive]`: a decision this build does not know goes to a person.
             ReplyDecision::Handoff | _ => {
-                changes = changes.col_expr(thread::Column::NeedsAgent, Expr::value(true));
-                changes
-                    .filter(thread::Column::Id.eq(thread_id))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
+                changes.set(thread::Model::NEEDS_AGENT, true).exec().await?;
                 self.record_update(&transaction, tenant, Actor::system(), &current).await?;
             }
         }
@@ -210,16 +199,17 @@ impl ConversationsService {
     }
 
     /// Ghi `thread_updated` với trạng thái trước `before` và sau (đọc lại trong `connection`).
-    pub(crate) async fn record_update<C: sea_orm::ConnectionTrait>(
+    pub(crate) async fn record_update(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         before: &Thread,
     ) -> Result<Thread, Error> {
-        let after = thread::Entity::find_by_id(before.id)
-            .scoped(tenant)
-            .one(connection)
+        let after = connection
+            .find::<Thread>()
+            .filter(thread::Model::ID.eq(before.id))
+            .one()
             .await?
             .ok_or_else(|| not_found(before.id))?;
         let event = events::ThreadUpdated(Change {
@@ -246,14 +236,14 @@ impl ConversationsService {
         if before.auto_reply_paused && before.needs_agent {
             return Ok(before);
         }
-        let transaction = tenant.database().begin_write().await?;
-        thread::Entity::update_many()
-            .col_expr(thread::Column::AutoReplyPaused, Expr::value(true))
-            .col_expr(thread::Column::NeedsAgent, Expr::value(true))
-            .col_expr(thread::Column::UpdatedAt, Expr::value(now()))
-            .filter(thread::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Thread>()
+            .set(thread::Model::AUTO_REPLY_PAUSED, true)
+            .set(thread::Model::NEEDS_AGENT, true)
+            .set(thread::Model::UPDATED_AT, now())
+            .filter(thread::Model::ID.eq(id))
+            .exec()
             .await?;
         let after =
             self.record_update(&transaction, tenant, Actor::user(customer), &before).await?;
@@ -270,7 +260,7 @@ impl ConversationsService {
         id: Uuid,
     ) -> Result<Thread, Error> {
         let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(tenant.database().read(), &REPLY, target(&before)).await?;
+        principal.require_at(&tenant.db().read(), &REPLY, target(&before)).await?;
         let Some(model) = &self.parts.ai else {
             return Err(ai_unavailable());
         };
@@ -302,14 +292,14 @@ impl ConversationsService {
         // Ngoài transaction ghi: gọi mạng.
         let generation = model.generate(tenant, prompt).await?;
         let draft = generation.output["reply"].as_str().unwrap_or_default().trim().to_owned();
-        let transaction = tenant.database().begin_write().await?;
-        thread::Entity::update_many()
-            .col_expr(thread::Column::DraftReply, Expr::value(Some(draft)))
-            .col_expr(thread::Column::DraftFor, Expr::value(last_customer))
-            .col_expr(thread::Column::UpdatedAt, Expr::value(now()))
-            .filter(thread::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Thread>()
+            .set(thread::Model::DRAFT_REPLY, Some(draft))
+            .set(thread::Model::DRAFT_FOR, last_customer)
+            .set(thread::Model::UPDATED_AT, now())
+            .filter(thread::Model::ID.eq(id))
+            .exec()
             .await?;
         let after =
             self.record_update(&transaction, tenant, Actor::from(principal), &before).await?;
@@ -323,12 +313,14 @@ impl ConversationsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Vec<crate::service::Message>, Error> {
-        let mut rows = message::Entity::find()
-            .filter(message::Column::ThreadId.eq(id))
-            .scoped(tenant)
-            .order_by_desc(message::Column::Id)
+        let mut rows = tenant
+            .db()
+            .read()
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(id))
+            .order_desc(message::Model::ID)
             .limit(HISTORY)
-            .all(tenant.database().read())
+            .all()
             .await?;
         rows.reverse();
         Ok(rows)
@@ -343,7 +335,7 @@ impl ConversationsService {
         id: Uuid,
     ) -> Result<(Thread, autoxide_support::api::TicketRef), Error> {
         let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(tenant.database().read(), &REPLY, target(&before)).await?;
+        principal.require_at(&tenant.db().read(), &REPLY, target(&before)).await?;
         let Some(intake) = &self.parts.intake else {
             return Err(Error::unavailable(
                 "conversations.support_unavailable",
@@ -378,13 +370,13 @@ impl ConversationsService {
         if before.ticket_id == Some(opened.id) {
             return Ok((before, opened));
         }
-        let transaction = tenant.database().begin_write().await?;
-        thread::Entity::update_many()
-            .col_expr(thread::Column::TicketId, Expr::value(Some(opened.id)))
-            .col_expr(thread::Column::UpdatedAt, Expr::value(now()))
-            .filter(thread::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Thread>()
+            .set(thread::Model::TICKET_ID, Some(opened.id))
+            .set(thread::Model::UPDATED_AT, now())
+            .filter(thread::Model::ID.eq(id))
+            .exec()
             .await?;
         let after =
             self.record_update(&transaction, tenant, Actor::from(principal), &before).await?;

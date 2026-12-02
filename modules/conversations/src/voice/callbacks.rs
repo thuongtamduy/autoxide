@@ -8,17 +8,15 @@ use jiff::SignedDuration;
 use std::time::Duration as StdDuration;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::rows::lock_one;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::voice::{CallStatus, OutboundCall};
-use sea_orm::sea_query::{Condition, Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -130,7 +128,7 @@ impl ConversationsService {
         let sealed = self.seal_phone(tenant, id, &phone).await?;
         let row = callback::Model {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: thread.org_id,
             thread_id,
             requester_user_id: Some(customer),
@@ -149,12 +147,9 @@ impl ConversationsService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`).
-        let inserted = callback::Entity::insert(row.clone().into_active_model())
-            .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .exec_without_returning(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`, mọi khoá duy nhất).
+        let inserted = transaction.insert(row.clone()).on_conflict_do_nothing([]).exec().await?;
         if inserted == 0 {
             transaction.rollback().await?;
             if let Some(existing) = self.callback_by_client(tenant, thread_id, &client_id).await? {
@@ -187,12 +182,14 @@ impl ConversationsService {
         thread_id: Uuid,
         client_id: &str,
     ) -> Result<Option<Callback>, Error> {
-        Ok(callback::Entity::find()
-            .filter(callback::Column::ThreadId.eq(thread_id))
-            .filter(callback::Column::ClientId.eq(client_id.trim()))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<Callback>()
+            .filter(callback::Model::THREAD_ID.eq(thread_id))
+            .filter(callback::Model::CLIENT_ID.eq(client_id.trim().to_owned()))
+            .one()
+            .await
     }
 
     /// Số đã xác thực của tài khoản; không có → 403.
@@ -254,10 +251,13 @@ impl ConversationsService {
         callback_id: Uuid,
     ) -> Result<Callback, Error> {
         self.get(tenant, Viewer::Customer(customer), thread_id).await?;
-        let row = callback::Entity::find_by_id(callback_id)
-            .filter(callback::Column::ThreadId.eq(thread_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Callback>()
+            .filter(callback::Model::ID.eq(callback_id))
+            .filter(callback::Model::THREAD_ID.eq(thread_id))
+            .one()
             .await?
             .ok_or_else(|| callback_not_found(callback_id))?;
         self.finish_callback(tenant, Actor::user(customer), &row, "cancelled").await
@@ -286,19 +286,20 @@ impl ConversationsService {
             return Ok(row.clone());
         }
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        callback::Entity::update_many()
-            .col_expr(callback::Column::Status, Expr::value(to))
-            .col_expr(callback::Column::OpenKey, Expr::value(Option::<String>::None))
-            .col_expr(callback::Column::UpdatedAt, Expr::value(at))
-            .filter(callback::Column::Id.eq(row.id))
-            .filter(callback::Column::Status.eq("open"))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Callback>()
+            .set(callback::Model::STATUS, to.to_owned())
+            .set(callback::Model::OPEN_KEY, None)
+            .set(callback::Model::UPDATED_AT, at)
+            .filter(callback::Model::ID.eq(row.id))
+            .filter(callback::Model::STATUS.eq("open".to_owned()))
+            .exec()
             .await?;
-        let after = callback::Entity::find_by_id(row.id)
-            .scoped(tenant)
-            .one(&transaction)
+        let after = transaction
+            .find::<Callback>()
+            .filter(callback::Model::ID.eq(row.id))
+            .one()
             .await?
             .ok_or_else(|| callback_not_found(row.id))?;
         if after.status == "calling" {
@@ -317,17 +318,18 @@ impl ConversationsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Callback, Error> {
-        let read = tenant.database().read();
-        let row = callback::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let row = read
+            .find::<Callback>()
+            .filter(callback::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| callback_not_found(id))?;
         let target = autoxide_kernel::access::OrgTarget::new(
             autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id),
             row.assigned_user_id,
         );
-        principal.require_at(read, &CALL, target).await.map_err(|error| {
+        principal.require_at(&read, &CALL, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { callback_not_found(id) } else { error }
         })?;
         Ok(row)
@@ -342,26 +344,31 @@ impl ConversationsService {
         filter: &CallbackFilter,
         page: &PageRequest,
     ) -> Result<Page<Callback>, Error> {
-        let scope = principal.scope_condition(
+        let scope = principal.scope(
             &CALL,
-            callback::Column::OrgId,
-            Some(callback::Column::AssignedUserId),
+            callback::Model::ORG_ID,
+            Some(callback::Model::ASSIGNED_USER_ID),
         )?;
-        let mut condition = Condition::all().add(scope);
+        let mut condition = Cond::all().with(scope);
         if let Some(status) = &filter.status {
-            condition = condition.add(callback::Column::Status.eq(status.as_str()));
+            condition = condition.with(callback::Model::STATUS.eq(status.clone()));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(callback::Column::OrgId.eq(org));
+            condition = condition.with(callback::Model::ORG_ID.eq(org));
         }
         if let Some(from) = filter.from {
-            condition = condition.add(callback::Column::WindowEnd.gte(from));
+            condition = condition.with(callback::Model::WINDOW_END.gte(from));
         }
         if let Some(to) = filter.to {
-            condition = condition.add(callback::Column::WindowStart.lte(to));
+            condition = condition.with(callback::Model::WINDOW_START.lte(to));
         }
-        let select = callback::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, callback::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Callback>()
+            .filter(condition)
+            .page(callback::Model::ID, page)
+            .await
     }
 
     /// Nhân viên gọi lại cho người mua. Hai người bấm cùng lúc → một cuộc gọi, người sau 409.
@@ -377,11 +384,14 @@ impl ConversationsService {
         let thread = self.reload(tenant, row.thread_id).await?;
         let at = now();
         let call_id = Uuid::now_v7();
-        let transaction = tenant.database().begin_write().await?;
-        let locked =
-            lock_one(&transaction, callback::Entity::find_by_id(callback_id).scoped(tenant))
-                .await?
-                .ok_or_else(|| callback_not_found(callback_id))?;
+        let transaction = tenant.db().begin_write().await?;
+        let locked = transaction
+            .find::<Callback>()
+            .for_update()
+            .filter(callback::Model::ID.eq(callback_id))
+            .one()
+            .await?
+            .ok_or_else(|| callback_not_found(callback_id))?;
         if locked.status != "open" {
             transaction.rollback().await?;
             return Err(if locked.status == "calling" {
@@ -390,19 +400,19 @@ impl ConversationsService {
                 callback_not_found(callback_id)
             });
         }
-        callback::Entity::update_many()
-            .col_expr(callback::Column::Status, Expr::value("calling"))
-            .col_expr(callback::Column::AssignedUserId, Expr::value(Some(principal.user_id())))
-            .col_expr(callback::Column::LastCallId, Expr::value(Some(call_id)))
-            .col_expr(callback::Column::UpdatedAt, Expr::value(at))
-            .filter(callback::Column::Id.eq(callback_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<Callback>()
+            .set(callback::Model::STATUS, "calling".to_owned())
+            .set(callback::Model::ASSIGNED_USER_ID, Some(principal.user_id()))
+            .set(callback::Model::LAST_CALL_ID, Some(call_id))
+            .set(callback::Model::UPDATED_AT, at)
+            .filter(callback::Model::ID.eq(callback_id))
+            .exec()
             .await?;
         let record = line.recording_enabled && locked.recording_ack_at.is_some();
         let new_call = call::Model {
             id: call_id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: row.org_id,
             thread_id: row.thread_id,
             callback_id: Some(callback_id),
@@ -424,9 +434,7 @@ impl ConversationsService {
             created_at: at,
             updated_at: at,
         };
-        call::Entity::insert(new_call.clone().into_active_model())
-            .exec_without_returning(&transaction)
-            .await?;
+        transaction.insert(new_call.clone()).exec().await?;
         self.record_call(&transaction, tenant, Actor::from(principal), &thread, None, &new_call)
             .await?;
         transaction.commit().await?;
@@ -447,16 +455,15 @@ impl ConversationsService {
         };
         match outbound.await {
             Ok(placed) => {
-                call::Entity::update_many()
-                    .col_expr(
-                        call::Column::ProviderCallId,
-                        Expr::value(Some(placed.provider_call_id)),
-                    )
-                    .filter(call::Column::Id.eq(call_id))
-                    .filter(call::Column::ProviderCallId.is_null())
-                    .scoped(tenant)
-                    .exec(tenant.database().write())
+                let transaction = tenant.db().begin_write().await?;
+                transaction
+                    .update::<call::Model>()
+                    .set(call::Model::PROVIDER_CALL_ID, Some(placed.provider_call_id))
+                    .filter(call::Model::ID.eq(call_id))
+                    .filter(call::Model::PROVIDER_CALL_ID.is_null())
+                    .exec()
                     .await?;
+                transaction.commit().await?;
                 self.call(tenant, call_id).await
             }
             Err(error) => {
@@ -471,24 +478,27 @@ impl ConversationsService {
     /// Job: yêu cầu còn mở quá `window_end` + 2 giờ → `expired`, báo người mua một lần.
     pub(crate) async fn expire_callbacks(&self, tenant: &TenantContext) -> Result<u64, Error> {
         let before = now() - EXPIRE_AFTER;
-        let expired = callback::Entity::find()
-            .filter(callback::Column::Status.eq("open"))
-            .filter(callback::Column::WindowEnd.lt(before))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let expired = tenant
+            .db()
+            .read()
+            .find::<Callback>()
+            .filter(callback::Model::STATUS.eq("open".to_owned()))
+            .filter(callback::Model::WINDOW_END.lt(before))
+            .all()
             .await?;
         let mut count = 0;
         for row in expired {
-            let changed = callback::Entity::update_many()
-                .col_expr(callback::Column::Status, Expr::value("expired"))
-                .col_expr(callback::Column::OpenKey, Expr::value(Option::<String>::None))
-                .col_expr(callback::Column::UpdatedAt, Expr::value(now()))
-                .filter(callback::Column::Id.eq(row.id))
-                .filter(callback::Column::Status.eq("open"))
-                .scoped(tenant)
-                .exec(tenant.database().write())
-                .await?
-                .rows_affected;
+            let transaction = tenant.db().begin_write().await?;
+            let changed = transaction
+                .update::<Callback>()
+                .set(callback::Model::STATUS, "expired".to_owned())
+                .set(callback::Model::OPEN_KEY, None)
+                .set(callback::Model::UPDATED_AT, now())
+                .filter(callback::Model::ID.eq(row.id))
+                .filter(callback::Model::STATUS.eq("open".to_owned()))
+                .exec()
+                .await?;
+            transaction.commit().await?;
             if changed == 0 {
                 continue;
             }
@@ -517,16 +527,19 @@ pub(crate) struct ExpireCallbacks(
 #[async_trait::async_trait]
 impl JobHandler for ExpireCallbacks {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        use sea_orm::QuerySelect;
-        let tenants: Vec<Uuid> = callback::Entity::find()
-            .select_only()
-            .column(callback::Column::TenantId)
-            .distinct()
-            .filter(callback::Column::Status.eq("open"))
-            .into_tuple()
-            .all(job.database.read())
+        // tenant-scope: lịch chạy một lần cho cả database, tìm khách còn yêu cầu mở; mỗi khách sau đó xử lý qua
+        // `TenantContext` của đúng khách.
+        let tenants: Vec<(TenantKey,)> = job
+            .all_tenants("tenants with open call-back requests")
+            .read()
+            .find::<Callback>()
+            .filter(callback::Model::STATUS.eq("open".to_owned()))
+            .select((callback::Model::TENANT_ID,))
+            .group_by(callback::Model::TENANT_ID)
+            .all()
             .await?;
-        for tenant in tenants {
+        for (tenant,) in tenants {
+            let tenant = tenant.as_uuid();
             let id = autoxide_kernel::tenancy::TenantId::from_uuid(tenant);
             let context = match self.1.tenant(id).await {
                 Ok(context) => context,
