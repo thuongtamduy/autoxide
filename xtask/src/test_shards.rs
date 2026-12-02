@@ -6,8 +6,8 @@
 //!   Postgres 6 phần (D-20261121-ci-mold-shards).
 //! - `--tests <file> --filter <file>`: pull request — `cargo nextest list --message-format json` với filterset của PR và
 //!   chính filterset đó (`./gate.sh --pr --only build` ghi `tests.json` và `filter` cạnh archive). Số phần của mỗi
-//!   database tính theo chi phí ước lượng của các test được chọn, tối đa bằng gate đầy đủ: PR chỉ chạm vài crate không
-//!   chiếm 10 máy cho vài trăm test. Matrix rỗng (`[]`, workflow bỏ qua job `tests`) chỉ khi filterset là `none()`;
+//!   database tính theo chi phí ước lượng của các test được chọn, tối đa SQLite 4, Postgres 8 (D-20261202-ci-fast-pr):
+//!   PR chỉ chạm vài crate không chiếm nhiều máy cho vài trăm test. Matrix rỗng (`[]`, workflow bỏ qua job `tests`) chỉ khi filterset là `none()`;
 //!   JSON lạ hay không test nào khớp một filterset khác là lỗi (fail-closed).
 //!
 //! Chỉ đổi SỐ máy, không đổi test nào chạy: `--partition count:k/n` của nextest chia đúng tập test đã chọn thành n phần
@@ -36,6 +36,11 @@ const SQLITE: Cost =
     Cost { app_seconds: 11.5, other_seconds: 0.6, shard_budget: 1300.0, max_shards: 4 };
 const POSTGRES: Cost =
     Cost { app_seconds: 37.0, other_seconds: 3.4, shard_budget: 3450.0, max_shards: 6 };
+// Pull request chia Postgres nhỏ hơn, tối đa 8 máy (D-20261202-ci-fast-pr): PR thường đã bỏ các job chỉ cần trước phát
+// hành nên còn máy trống trong hạn mức 20 máy chạy cùng lúc, và Postgres là shard dài nhất trên đường của gate
+// (đo ngày 2026-12-01: 8–9 phút khi không phải chờ máy). Ngân sách ~20700 giây / 8. Gate đầy đủ giữ 6 (cố định ở trên).
+const POSTGRES_PR: Cost =
+    Cost { app_seconds: 37.0, other_seconds: 3.4, shard_budget: 2600.0, max_shards: 8 };
 
 #[derive(Deserialize)]
 struct List {
@@ -152,7 +157,7 @@ fn shards(selected: Selected, cost: &Cost) -> usize {
 pub fn matrix(selected: Option<Selected>, postgres_18: bool) -> String {
     let (sqlite, postgres) = match selected {
         None => (SQLITE.max_shards, POSTGRES.max_shards),
-        Some(selected) => (shards(selected, &SQLITE), shards(selected, &POSTGRES)),
+        Some(selected) => (shards(selected, &SQLITE), shards(selected, &POSTGRES_PR)),
     };
     let mut entries = Vec::new();
     for k in 1..=sqlite {
@@ -205,7 +210,7 @@ mod tests {
     fn pr_cham_moi_crate_van_chia_toi_da() {
         let all = Selected { app: 300, other: 2800 };
         assert_eq!(shards(all, &SQLITE), 4);
-        assert_eq!(shards(all, &POSTGRES), 6);
+        assert_eq!(shards(all, &POSTGRES_PR), 8);
     }
 
     #[test]
@@ -213,8 +218,8 @@ mod tests {
         // Module + crate phụ thuộc + `autoxide` (luôn phụ thuộc mọi module).
         let leaf = Selected { app: 300, other: 100 };
         assert_eq!(shards(leaf, &SQLITE), 3);
-        assert_eq!(shards(leaf, &POSTGRES), 4);
-        assert_eq!(names(&matrix(Some(leaf), false)).len(), 7);
+        assert_eq!(shards(leaf, &POSTGRES_PR), 5);
+        assert_eq!(names(&matrix(Some(leaf), false)).len(), 8);
     }
 
     #[test]

@@ -92,9 +92,16 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # PR thường: bỏ, push `main` chạy (D-20261202-ci-fast-pr).
+          if [ "$(scripts/ci-full-run.sh "$EVENT_NAME" "origin/$BASE_REF" "$LABELS")" = false ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Ordinary pull request: the AVIF feature is checked on the push to main."
             exit 0
           fi
           base="$(git merge-base "origin/$BASE_REF" HEAD)"
@@ -154,9 +161,14 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(scripts/ci-full-run.sh "$EVENT_NAME" "origin/$BASE_REF" "$LABELS")" = false ]; then
+            # PR thường: ví dụ dựng lại cả core (~11–13 phút, một máy); push `main` chạy (D-20261202-ci-fast-pr).
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Ordinary pull request: the external module example is built on the push to main."
           else
             echo "run=$(scripts/rust-changed.sh "origin/$BASE_REF")" >> "$GITHUB_OUTPUT"
           fi
@@ -270,7 +282,7 @@ jobs:
         if: always() && steps.changed.outputs.run == 'true'
       # Số máy chạy test (D-20261127-ci-runner-budget): gate đầy đủ chia cố định (SQLite 4, Postgres 6 mỗi bản); pull
       # request chia theo chi phí ước lượng của các test được chọn (`tests.json` do `gate.sh --pr --only build` ghi), tối
-      # đa như gate đầy đủ — PR chạm vài crate không giữ 10 máy. `[]` (job `tests` bỏ qua) chỉ khi filterset là `none()`;
+      # đa SQLite 4, Postgres 8 (D-20261202-ci-fast-pr) — PR chạm vài crate không giữ nhiều máy. `[]` (job `tests` bỏ qua) chỉ khi filterset là `none()`;
       # JSON lạ hay 0 test khớp một filterset khác thì bước này đỏ (fail-closed).
       # Chỉ đổi số máy; `--partition count:k/n` của nextest vẫn chạy đủ mọi test đã chọn.
       - name: test shards
@@ -311,7 +323,7 @@ jobs:
         # `--partition count:k/n`). Không build nên chia thêm máy rẻ: mỗi máy chỉ tải archive rồi chạy.
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn,
-        # D-20261121-ci-mold-shards); pull request chia theo các test được chọn, không quá số đó.
+        # D-20261121-ci-mold-shards); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8 (D-20261202-ci-fast-pr).
         # Postgres thấp nhất được hỗ trợ (STACK.md) và mới nhất: `postgres-18` tắt thì chỉ chạy bản thấp
         # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main và chạy tay
         # thì chạy cả hai (D-20261118-public-ci-openapi-dup).

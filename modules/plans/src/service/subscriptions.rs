@@ -1,8 +1,8 @@
 //! Thuê bao của khách: đọc, liệt kê, gán gói (đổi gói, add-on, kỳ thanh toán).
 
 use super::*;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 
 impl PlansService {
     pub(crate) async fn subscription(
@@ -157,8 +157,8 @@ impl PlansService {
         let row = match current {
             None => {
                 let trial = input.trial && chosen.trial_days > 0;
-                let trial_ends = trial
-                    .then(|| at + SignedDuration::from_hours(24 * (i64::from(chosen.trial_days))));
+                let trial_ends =
+                    trial.then(|| at + Duration::from_hours(24 * (i64::from(chosen.trial_days))));
                 let row = subscription::ActiveModel {
                     id: Set(Uuid::now_v7()),
                     tenant_id: Set(tenant.as_uuid()),

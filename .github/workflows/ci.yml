@@ -69,6 +69,8 @@ jobs:
       semver: ${{ steps.plan.outputs.semver }}
       signatures: ${{ steps.plan.outputs.signatures }}
       release: ${{ steps.plan.outputs.release }}
+      msrv: ${{ steps.plan.outputs.msrv }}
+      full: ${{ steps.plan.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PUBLISH_CHECK: ${{ inputs.publish-check }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           base=""
           case "$EVENT" in
@@ -163,8 +166,29 @@ jobs:
           fi
           # Chạy tay có thể bật riêng `publish-check` (thử job trên một nhánh mà không phải mở PR phát hành).
           [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH_CHECK" = true ] && release=true
-          echo "semver=$semver" >> "$GITHUB_OUTPUT"
-          echo "release=$release" >> "$GITHUB_OUTPUT"
+          # PR thường chạy bản nhanh (D-20261202-ci-fast-pr, chủ dự án quyết): bỏ các job chỉ cần trước phát hành —
+          # semver (chỉ cảnh báo khi còn 0.x), test nâng cấp, dựng image, MCP OAuth, chữ ký phần ổn định, MSRV. Push `main`
+          # ngay sau khi merge vẫn chạy chúng (bản phát hành dùng lại CI xanh của commit trên `main`); PR phát hành hay PR
+          # mang nhãn `full-ci` chạy đủ. Mẫu file ở trên vẫn áp khi chạy đủ.
+          full="$(scripts/ci-full-run.sh "$EVENT" "$BASE_SHA" "$LABELS")"
+          msrv="$(grep -E '^rust=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2)"
+          if [ "$full" = false ]; then
+            echo "Ordinary pull request: release-only checks run on the push to main (label 'full-ci' runs them here)."
+            semver=skip
+            msrv=false
+            {
+              echo "upgrade=false"
+              echo "image=false"
+              echo "mcp=false"
+              echo "signatures=false"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "semver=$semver"
+            echo "release=$release"
+            echo "msrv=$msrv"
+            echo "full=$full"
+          } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   # Gate chia nhiều máy, định nghĩa ở gate.yml (dùng chung với release.yml). Tên job gọi `gate` nên các
@@ -622,7 +646,7 @@ jobs:
   msrv:
     name: MSRV build (rust-version)
     needs: plan
-    if: ${{ needs.plan.outputs.rust == 'true' }}
+    if: ${{ needs.plan.outputs.msrv == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

@@ -13,8 +13,8 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{TenantChanges, TenantId};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
@@ -157,7 +157,7 @@ impl PlansService {
             .one(&transaction)
             .await?
             .ok_or_else(|| plan_not_found(sub.plan_id))?;
-        let days = |value: i32| SignedDuration::from_hours(24 * (i64::from(value)));
+        let days = |value: i32| Duration::from_hours(24 * (i64::from(value)));
         let mut deleted = false;
         let changed = match sub.status.as_str() {
             "trialing" | "active" if sub.current_period_end <= at => {
@@ -294,7 +294,7 @@ impl PlansService {
         } else {
             true
         };
-        let grace = at + SignedDuration::from_hours(24 * (i64::from(plan.grace_days)));
+        let grace = at + Duration::from_hours(24 * (i64::from(plan.grace_days)));
         let to = if paid { "active" } else { "past_due" };
         self.move_to(connection, sub, to, at, |row| {
             row.plan_id = Set(plan_id);
@@ -473,7 +473,7 @@ impl PlansService {
                 continue;
             };
             if sub.current_period_end
-                - SignedDuration::from_hours(24 * (i64::from(plan.renewal_lead_days)))
+                - Duration::from_hours(24 * (i64::from(plan.renewal_lead_days)))
                 > at
             {
                 continue;
@@ -506,7 +506,7 @@ impl PlansService {
         let open = billing_period::Entity::find()
             .filter(billing_period::Column::Status.eq("open"))
             .filter(billing_period::Column::DueAt.lte(
-                at + SignedDuration::from_hours(
+                at + Duration::from_hours(
                     24 * (i64::from(self.reminder_days.iter().copied().max().unwrap_or(0))),
                 ),
             ))
@@ -945,8 +945,7 @@ impl PlansService {
                 .one(&transaction)
                 .await?
                 .ok_or_else(|| plan_not_found(sub.plan_id))?;
-            let delete_after =
-                at + SignedDuration::from_hours(24 * (i64::from(plan.retention_days)));
+            let delete_after = at + Duration::from_hours(24 * (i64::from(plan.retention_days)));
             self.move_to(&transaction, sub, "canceled", at, |row| {
                 row.canceled_at = Set(Some(at));
                 row.delete_after = Set(Some(delete_after));
@@ -1126,7 +1125,7 @@ mod tests {
         assert_eq!(proration(100_000, 200_001, start, end, half), 50_000);
         // Hết kỳ: 0; trước kỳ: cả phần chênh; hạ giá: 0 (không hoàn tiền).
         assert_eq!(proration(1, 2, start, end, end), 0);
-        assert_eq!(proration(0, 300, start, end, start - SignedDuration::from_hours(24)), 300);
+        assert_eq!(proration(0, 300, start, end, start - Duration::from_hours(24)), 300);
         assert_eq!(proration(500, 100, start, end, half), 0);
         // Số lớn không tràn (i128).
         assert_eq!(proration(0, i64::MAX, start, end, start), i64::MAX);

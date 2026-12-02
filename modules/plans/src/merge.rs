@@ -109,7 +109,7 @@ fn toggle(set: &mut BTreeSet<String>, key: &str, enabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration;
 
     fn grants(modules: &[&str], features: &[&str], limits: &[(&str, Option<i64>)]) -> Grants {
         Grants {
@@ -177,8 +177,8 @@ mod tests {
             &["content.ai_suggestions"],
             &[("organizations.units", Some(3))],
         );
-        let later = Some(now() + SignedDuration::from_hours(24));
-        let earlier = Some(now() - SignedDuration::from_hours(24));
+        let later = Some(now() + Duration::from_hours(24));
+        let earlier = Some(now() - Duration::from_hours(24));
         let overrides = [
             Override {
                 kind: OverrideKind::Limit,

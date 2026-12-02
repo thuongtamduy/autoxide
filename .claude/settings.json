@@ -32,9 +32,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"${CLAUDE_CODE_REMOTE:-}\" != true ] || \"$CLAUDE_PROJECT_DIR/scripts/cloud-setup.sh\" >&2",
+            "command": "[ \"${CLAUDE_CODE_REMOTE:-}\" != true ] || \"$CLAUDE_PROJECT_DIR/scripts/cloud-setup.sh\" --prebuild-bg >&2",
             "timeout": 300,
-            "statusMessage": "cloud-setup (toolchain + gate tools)"
+            "statusMessage": "cloud-setup (toolchain + gate tools + background prebuild)"
           }
         ]
       }
