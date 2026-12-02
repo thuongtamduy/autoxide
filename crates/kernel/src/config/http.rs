@@ -238,6 +238,15 @@ pub const REQUEST_LOG_DAYS: Setting = Setting::new(
 )
 .with_default("14");
 
+pub const REQUEST_LOG_READS: Setting = Setting::new(
+    "AUTOXIDE_REQUEST_LOG_READS",
+    "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, \
+     errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is \
+     SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors and MCP tool \
+     calls are always logged.",
+)
+.with_default("auto");
+
 pub const HSTS_INCLUDE_SUBDOMAINS: Setting = Setting::new(
     "AUTOXIDE_HTTP_HSTS_INCLUDE_SUBDOMAINS",
     "Add `includeSubDomains` to the `Strict-Transport-Security` header (`true` or `false`): \
@@ -444,6 +453,22 @@ pub struct HttpConfig {
     pub security_headers: SecurityHeaders,
     /// Number of days to keep the per-tenant request log (step 52); `0`: nothing is recorded.
     pub request_log_days: u16,
+    /// Which successful reads the request log keeps.
+    pub request_log_reads: RequestLogReads,
+}
+
+/// Which successful reads the per-tenant request log keeps (`AUTOXIDE_REQUEST_LOG_READS`). Writes, errors and MCP
+/// tool calls are always kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum RequestLogReads {
+    /// `none` for a tenant whose database is SQLite (one writer for everything), `all` otherwise.
+    #[default]
+    Auto,
+    /// Every request.
+    All,
+    /// No successful read.
+    None,
 }
 
 /// Where per-API-key rate limit counts are kept.
@@ -549,6 +574,12 @@ impl HttpConfig {
         let hsts_include_subdomains = reader.get_with(&HSTS_INCLUDE_SUBDOMAINS, parse_bool);
         let request_log_days =
             reader.get_with(&REQUEST_LOG_DAYS, |raw| parse_in_range(raw, 0u16, 365));
+        let request_log_reads = reader.get_with(&REQUEST_LOG_READS, |raw| match raw.trim() {
+            "auto" => Ok(RequestLogReads::Auto),
+            "all" => Ok(RequestLogReads::All),
+            "none" => Ok(RequestLogReads::None),
+            _ => Err("must be `auto`, `all` or `none`".to_owned()),
+        });
         // Port riêng mà không bật số đo, hay trùng port của API: báo sai thay vì lặng lẽ bỏ qua.
         if let Ok(Some(own)) = &metrics_address {
             let own = *own;
@@ -602,6 +633,7 @@ impl HttpConfig {
                 hsts_include_subdomains: hsts_include_subdomains?,
             },
             request_log_days: request_log_days?,
+            request_log_reads: request_log_reads?,
         })
     }
 }

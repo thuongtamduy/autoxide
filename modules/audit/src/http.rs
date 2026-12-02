@@ -284,8 +284,14 @@ mod tests {
             .build()
             .await
             .unwrap();
-        let recorder = crate::recorder::Recorder;
+        let recorder = app_recorder(&app);
         (app, recorder)
+    }
+
+    /// Bộ ghi audit dùng cây khoá của `app`.
+    fn app_recorder(app: &TestApp) -> crate::recorder::Recorder {
+        let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
+        crate::recorder::Recorder { keys: (*keys).clone() }
     }
 
     fn event(app: &TestApp, name: &str, actor: Uuid, subject: &str) -> Delivered {
@@ -404,7 +410,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let recorder = crate::recorder::Recorder;
+            let recorder = app_recorder(&app);
             let gone = Uuid::now_v7();
             recorder.handle(&event(&app, "auth.user_updated", ada, "auth.user:1")).await.unwrap();
             recorder.handle(&event(&app, "auth.user_updated", gone, "auth.user:2")).await.unwrap();
@@ -456,7 +462,7 @@ mod tests {
                 if tenant.id() == a.id() {
                     seeded.push(("id", event.id.to_string()));
                 }
-                crate::recorder::Recorder.handle(&event).await.unwrap();
+                app_recorder(&app).handle(&event).await.unwrap();
             }
             for (tenant, expected) in [(&a, 2), (&b, 1)] {
                 let rows = tenant.db().read().find::<AuditEntry>().all().await.unwrap();
@@ -485,6 +491,13 @@ mod tests {
             let finding = probe.probe().await;
             assert_eq!(finding.status, Status::Failed);
             assert!(finding.message.contains(&a.id().as_uuid().to_string()), "{finding:?}");
+
+            // Xoá trọn chuỗi của `b` (dòng lẫn đầu chuỗi), sửa lại `a`: doctor vẫn thấy `b` mất chuỗi.
+            let b = app.tenant("b").await.unwrap();
+            crate::chain::tests::erase_chain(&b).await;
+            crate::chain::tests::empty_chain(&a).await;
+            let finding = probe.probe().await;
+            assert_eq!(finding.status, Status::Failed, "{finding:?}");
         })
         .await
         .unwrap();
@@ -527,7 +540,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let recorder = crate::recorder::Recorder;
+            let recorder = app_recorder(&app);
             let actor = Uuid::now_v7();
             for name in ["shop.item_added", "shop.item_viewed"] {
                 let delivered = Delivered::new(
@@ -569,7 +582,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let recorder = crate::recorder::Recorder;
+            let recorder = app_recorder(&app);
             let mut ids = Vec::new();
             for index in 0..7 {
                 let name = if index % 2 == 0 { "shop.item_added" } else { "shop.item_viewed" };
@@ -627,7 +640,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let recorder = crate::recorder::Recorder;
+            let recorder = app_recorder(&app);
             let ada = Uuid::now_v7();
             for (name, subject) in
                 [("auth.user_updated", "auth.user:1"), ("auth.role_created", "auth.role:1")]

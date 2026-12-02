@@ -97,6 +97,13 @@ impl UpgradeContext {
     pub fn secret(&self) -> &SecretKey {
         &self.secret
     }
+
+    /// Data keys wrapped with the installation key (kinds `chain`, `sign`) on the database being upgraded:
+    /// built from the program key; tenant keys are not available here (no key store).
+    #[cfg(feature = "unstable")]
+    pub fn data_keys(&self) -> crate::security::keys::DataKeysOn {
+        crate::security::keys::DataKeys::new(self.secret.clone(), None).on(&self.database)
+    }
 }
 
 /// Everything needed to write a migration.
@@ -398,6 +405,13 @@ impl Migrator {
     /// differ; the template-database cache key in tests includes this part.
     pub fn uses_configured_key(&self) -> bool {
         self.keys.is_configured()
+    }
+
+    /// A short fingerprint of the configured root key (none when it is not configured): data upgrades that
+    /// wrap keys with it give different results per key, so the template-database cache key in tests
+    /// includes it. Reveals nothing usable about the key.
+    pub fn configured_key_fingerprint(&self) -> Option<String> {
+        self.keys.fingerprint()
     }
 
     /// State of every migration, in module registration order then declaration order.

@@ -27,3 +27,121 @@ async fn cau_tim_qua_dai_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+mod song_song {
+    //! Tìm xuyên module hỏi tối đa hai nguồn cùng lúc (mỗi nguồn giữ một kết nối đọc), giữ thứ tự nguồn, và chỉ hỏi
+    //! nguồn người gọi có quyền — kiểm quyền một lần cho mỗi permission.
+
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+    use autoxide_kernel::error::Error;
+    use autoxide_kernel::module::{Module, StartContext};
+    use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::find::{FinderSource, Found};
+    use autoxide_testkit::{TestApp, TestDatabase};
+
+    const READ: Permission = Permission::new("shop.read", "Read the shop.");
+    const SECRET: Permission = Permission::new("shop.secret.read", "Read secret things.");
+
+    /// Đếm số nguồn đang chạy cùng lúc và mức cao nhất.
+    #[derive(Default)]
+    struct Gauge {
+        now: AtomicUsize,
+        peak: AtomicUsize,
+        asked: AtomicUsize,
+    }
+
+    struct Source {
+        kind: &'static str,
+        permission: Permission,
+        gauge: Arc<Gauge>,
+    }
+
+    #[async_trait::async_trait]
+    impl FinderSource for Source {
+        fn kind(&self) -> &'static str {
+            self.kind
+        }
+
+        fn permission(&self) -> Permission {
+            self.permission
+        }
+
+        async fn find(
+            &self,
+            _: &TenantContext,
+            _: &Principal,
+            _: OrgTarget,
+            query: &str,
+            _: u16,
+        ) -> Result<Vec<Found>, Error> {
+            let now = self.gauge.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.gauge.peak.fetch_max(now, Ordering::SeqCst);
+            self.gauge.asked.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            self.gauge.now.fetch_sub(1, Ordering::SeqCst);
+            Ok(vec![Found::new(self.kind, format!("{query} in {}", self.kind), "shop.things")])
+        }
+    }
+
+    struct Shop(Arc<Gauge>);
+
+    impl Module for Shop {
+        fn name(&self) -> &'static str {
+            "shop"
+        }
+
+        fn permissions(&self) -> Vec<Permission> {
+            vec![READ, SECRET]
+        }
+
+        fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+            for (kind, permission) in [
+                ("shop.a", READ),
+                ("shop.b", READ),
+                ("shop.hidden", SECRET),
+                ("shop.c", READ),
+                ("shop.d", READ),
+            ] {
+                context.finder_source(Arc::new(Source {
+                    kind,
+                    permission,
+                    gauge: self.0.clone(),
+                }))?;
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn toi_da_hai_nguon_cung_luc_giu_thu_tu_va_quyen() {
+        TestDatabase::run(async |test| {
+            let gauge = Arc::new(Gauge::default());
+            let app = TestApp::builder(test)
+                .user("clerk", 1, &["shop.read"])
+                .module(Shop(gauge.clone()))
+                .build()
+                .await
+                .unwrap();
+            let body =
+                app.get("/api/v1/kernel/find?q=lamp").token("clerk").send().await.unwrap().json();
+            let kinds: Vec<&str> = body["data"]["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|group| group["kind"].as_str())
+                .filter(|kind| kind.starts_with("shop."))
+                .collect();
+            // Nguồn cần `shop.secret.read` không được hỏi; các nguồn còn lại theo thứ tự đăng ký.
+            assert_eq!(kinds, ["shop.a", "shop.b", "shop.c", "shop.d"], "{body}");
+            assert_eq!(gauge.asked.load(Ordering::SeqCst), 4);
+            assert_eq!(gauge.peak.load(Ordering::SeqCst), 2, "at most two sources at once");
+            assert!(body["data"]["incomplete"].as_array().unwrap().is_empty(), "{body}");
+        })
+        .await
+        .unwrap();
+    }
+}

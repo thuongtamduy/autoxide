@@ -43,6 +43,7 @@ pub(crate) mod relocation;
 pub(crate) mod reporting;
 pub(crate) mod restore_drill;
 pub(crate) mod restore_drill_tenants;
+pub(crate) mod runtime_close;
 pub(crate) mod sandbox;
 pub(crate) mod sandbox_copy;
 pub(crate) mod sandbox_isolation;

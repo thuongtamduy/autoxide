@@ -397,7 +397,7 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Value, Error> {
         let tool = self.tools.tool(GET_PROMOTION).ok_or_else(|| unavailable("promotions"))?;
-        self.tools.call(tool, tenant.clone(), principal.clone(), json!({"id": id})).await
+        self.tools.call(&tool, tenant.clone(), principal.clone(), json!({"id": id})).await
     }
 
     /// Trang đích: trang nháp mới, rồi một lượt AI dựng bố cục (không tính hạn mức lần nữa).
@@ -505,7 +505,7 @@ impl ContentService {
         if ["en", "vi"].contains(&language) {
             arguments["locale"] = json!(language);
         }
-        match self.tools.call(tool, tenant.clone(), principal.clone(), arguments).await {
+        match self.tools.call(&tool, tenant.clone(), principal.clone(), arguments).await {
             Ok(campaign) => match campaign["id"].as_str().and_then(|id| Uuid::parse_str(id).ok()) {
                 Some(id) => ChannelResult::created("newsletter", "newsletter.campaign", id),
                 None => ChannelResult::failed(

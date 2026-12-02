@@ -89,6 +89,18 @@ impl Modules {
                                 tool.name()
                             ));
                         }
+                        // Task gọi tool trạng thái / huỷ thay người gọi nên client không thấy cảnh báo
+                        // deprecation của chúng; tới hạn bỏ thì task hỏng. Bắt người viết module trỏ
+                        // `Background` sang tool dùng thay trước (tool bắt đầu cũng deprecated thì được).
+                        let follow_deprecated =
+                            deprecated.iter().any(|deprecation| deprecation.tool == Some(follow));
+                        if follow_deprecated && tool.deprecation().is_none() {
+                            problems.push(format!(
+                                "tool `{}` runs in the background with tool `{follow}`, which is \
+                                 deprecated: point its `Background` at the successor",
+                                tool.name()
+                            ));
+                        }
                     }
                 }
                 for permission in tool.permission().into_iter().chain(tool.alternative()) {

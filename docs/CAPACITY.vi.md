@@ -12,12 +12,15 @@ bạn mới quyết định. Tự đo bằng `scripts/loadtest.sh` trước khi 
 
 | Việc (4 nhân, 64 kết nối)                     | SQLite            | PostgreSQL        |
 | -------------------------------------------- | ----------------- | ----------------- |
-| Đọc bằng access token (`GET /auth/me`)       | ~7.000 request/s  | ~6.000 request/s  |
-| Một trang 50 dòng (`GET /auth/users`)        | ~2.600 request/s  | ~4.100 request/s  |
-| Một lệnh ghi kèm event, cùng một dòng         | ~1.250 request/s  | ~1.500 request/s  |
-| Ghi dòng mới (`POST /files`, 4 KiB)          | ~1.700 request/s  | ~2.600 request/s  |
-| Đăng nhập (Argon2id, chậm có chủ ý)          | ~150 request/s    | ~160 request/s    |
+| Đọc bằng access token (`GET /auth/me`)       | ~4.500 request/s  | ~4.000 request/s  |
+| Một trang 50 dòng (`GET /auth/users`)        | ~1.750 request/s  | ~3.000 request/s  |
+| Một lệnh ghi kèm event, cùng một dòng         | ~1.500 request/s  | ~1.000 request/s  |
+| Ghi dòng mới (`POST /files`, 4 KiB)          | ~1.400 request/s  | ~1.900 request/s  |
+| Đăng nhập (Argon2id, chậm có chủ ý)          | ~150 request/s    | ~150 request/s    |
 
+- Đo ngày 02/12/2026 (binary chính thức, có jemalloc). Thời gian CPU của chính máy chủ cho mỗi request khoảng
+  0,5–0,8 ms với một lần đọc đã đăng nhập và 1–1,5 ms với một lệnh ghi; `scripts/loadtest.sh` in số này cho máy của bạn.
+- Lúc rảnh máy chủ dùng khoảng 170 MB bộ nhớ thường trú, một nửa là chính chương trình.
 - Quá ngưỡng thì máy chủ xếp hàng: thời gian chờ tăng theo số kết nối, request không hỏng (đã thử tới 1.024 kết nối
   cùng lúc, không lỗi).
 - Đăng nhập chậm có chủ ý (hash mật khẩu để chống dò). Máy và AI agent nên dùng API key thay vì đăng nhập lại.

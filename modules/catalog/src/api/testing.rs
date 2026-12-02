@@ -4,8 +4,7 @@
 //! Keeps variants, price history, price floors and combos in memory. Prices follow history like the real
 //! `catalog`: `prices` takes the most recent price in effect up to `at` (inclusive), `reference_prices` takes
 //! the price in effect BEFORE `at` (the reference price of a promotion). `display_prices`: for a variant it
-//! is the current price, for a product the lowest price among variants on sale. A discount price source can
-//! be plugged in (`CatalogExtensions`) so the promotions module exercises the real path.
+//! is the current price, for a product the lowest price among variants on sale.
 //!
 //! Each module builds its own variants (weight, SKU…) and then calls `insert_variant`; [`variant`] gives the
 //! default.
@@ -19,7 +18,7 @@
 //! ```
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
@@ -29,8 +28,7 @@ use uuid::Uuid;
 
 use super::{
     BundleComponent, Catalog, CatalogExtensions, DisplayPrices, FloorAction, PriceFloor,
-    PriceQuery, PriceSnapshot, ProductKind, ProductStatus, SaleMode, SalePriceSource,
-    VariantSnapshot,
+    PriceQuery, PriceSnapshot, ProductKind, ProductStatus, SaleMode, VariantSnapshot,
 };
 
 #[derive(Default)]
@@ -41,11 +39,10 @@ struct State {
     prices: HashMap<Uuid, Vec<(Timestamp, Money)>>,
     floors: HashMap<Uuid, (Money, FloorAction)>,
     bundles: HashMap<Uuid, Vec<BundleComponent>>,
-    sale_source: Option<Arc<dyn SalePriceSource>>,
 }
 
 /// Fake catalog. Publish it with `TestApp::builder(…).provide::<dyn Catalog>(catalog.clone())` (and
-/// `provide::<dyn CatalogExtensions>` when the module under test plugs in a discount price source).
+/// `provide::<dyn CatalogExtensions>` when the module under test plugs in a listing gate).
 #[derive(Default)]
 pub struct FakeCatalog {
     state: Mutex<State>,
@@ -160,11 +157,6 @@ impl FakeCatalog {
     /// Components of combo `id`.
     pub fn set_bundle(&self, id: Uuid, components: Vec<BundleComponent>) {
         lock(&self.state).bundles.insert(id, components);
-    }
-
-    /// The discount price source another module plugged in (`CatalogExtensions::set_sale_price_source`).
-    pub fn sale_source(&self) -> Option<Arc<dyn SalePriceSource>> {
-        lock(&self.state).sale_source.clone()
     }
 
     fn prices_for(&self, query: &PriceQuery, before: bool) -> Vec<PriceSnapshot> {
@@ -304,13 +296,4 @@ impl Catalog for FakeCatalog {
     }
 }
 
-impl CatalogExtensions for FakeCatalog {
-    fn set_sale_price_source(&self, source: Arc<dyn SalePriceSource>) -> bool {
-        let mut state = lock(&self.state);
-        if state.sale_source.is_some() {
-            return false;
-        }
-        state.sale_source = Some(source);
-        true
-    }
-}
+impl CatalogExtensions for FakeCatalog {}

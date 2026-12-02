@@ -27,6 +27,8 @@ pub(crate) struct AuditEntry {
     pub sequence: Option<i64>,
     pub payload_hash: Option<String>,
     pub chain_hash: Option<String>,
+    /// Khoá chuỗi đã ký dòng (`audit-v2`, bước 71 G16); trống ở dòng `v1`.
+    pub chain_key_id: Option<Uuid>,
 }
 
 /// Bảng `audit_chain`: mỗi khách một dòng (`name` = [`HEAD`](crate::chain::HEAD)) giữ số thứ tự và mã băm của dòng
@@ -38,4 +40,11 @@ pub(crate) struct ChainHead {
     pub name: String,
     pub sequence: i64,
     pub hash: String,
+    /// Số thứ tự đầu tiên của đoạn `audit-v2` (dòng trước đó băm `v1`); có ở mọi đầu chuỗi sau
+    /// `u0001_sign_chain_heads`.
+    pub v2_from: Option<i64>,
+    /// Khoá đã ký đầu chuỗi.
+    pub key_id: Option<Uuid>,
+    /// Chữ ký của đầu chuỗi: khách, số thứ tự, mã băm, điểm chuyển.
+    pub mac: Option<String>,
 }

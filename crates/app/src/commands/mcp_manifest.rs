@@ -36,7 +36,7 @@ pub async fn render(settings: Settings) -> Result<String, String> {
     let declared = runtime.modules.tools().and_then(|tools| {
         Ok((tools, runtime.modules.mcp_resources()?, runtime.modules.prompts()?))
     });
-    runtime.database.close().await.map_err(|error| format!("database: {error}"))?;
+    runtime.close().await?;
     let (mut tools, mut resources, mut prompts) = declared.map_err(|error| error.to_string())?;
     tools.sort_by(|a, b| a.name().cmp(b.name()));
     resources.sort_by(|a, b| a.uri().cmp(b.uri()));

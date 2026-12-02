@@ -145,6 +145,7 @@ impl TenantMoves {
             rows: tables.iter().map(|table| table.rows).sum(),
             tables,
             error: moving.error,
+            gave_up: moving.gave_up,
             created_at: moving.created_at,
             updated_at: moving.updated_at,
             finished_at: moving.finished_at,

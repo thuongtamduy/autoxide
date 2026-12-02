@@ -487,6 +487,8 @@ pub struct TenantAdmin {
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Tables of the modules (for deleting a tenant for good); `None` when not attached.
     setup: Option<super::moves::MoveSetup>,
+    /// Tenant keys (step 71 G16): erasing a tenant destroys its key; `None` when not attached.
+    data_keys: Option<crate::security::keys::DataKeys>,
 }
 
 impl std::fmt::Debug for TenantAdmin {
@@ -508,7 +510,24 @@ pub(super) fn is_slug(slug: &str) -> bool {
 
 impl TenantAdmin {
     pub(crate) fn new(registry: DatabaseRegistry, seeds: Seeds, outbox: Outbox) -> Self {
-        TenantAdmin { registry, seeds, outbox, entitlements: Default::default(), setup: None }
+        TenantAdmin {
+            registry,
+            seeds,
+            outbox,
+            entitlements: Default::default(),
+            setup: None,
+            data_keys: None,
+        }
+    }
+
+    /// Tenant keys: erasing a tenant destroys its key (crypto-shredding).
+    pub(crate) fn with_data_keys(mut self, keys: crate::security::keys::DataKeys) -> Self {
+        self.data_keys = Some(keys);
+        self
+    }
+
+    pub(super) fn data_keys(&self) -> Option<&crate::security::keys::DataKeys> {
+        self.data_keys.as_ref()
     }
 
     /// Tables of the modules, for deleting a tenant for good.

@@ -153,7 +153,7 @@ impl Automations {
             })
             .collect();
         let mut tools = Vec::new();
-        for tool in self.directory.tools() {
+        for tool in self.directory.tools().iter() {
             if tool.name().starts_with("automations.") || !tool.allows(principal) {
                 continue;
             }
@@ -180,7 +180,7 @@ impl Automations {
     ) -> Result<Page<TemplateInfo>, Error> {
         principal.require(&AUTOMATIONS_READ)?;
         let mut usable = Vec::new();
-        for template in self.directory.templates() {
+        for template in self.directory.templates().iter() {
             let raw = RawBody {
                 trigger: template.rule.get("trigger").cloned().unwrap_or(Value::Null),
                 conditions: template.rule.get("conditions").cloned().unwrap_or(Value::Null),
