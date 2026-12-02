@@ -80,14 +80,15 @@ impl CreatedByThisRun {
                 side.push(suffix);
                 let _ = std::fs::remove_file(side);
             }
-        }
-        let _ = lock.release().await;
-        // Tệp khoá nằm cạnh tệp database; chỉ xoá khi tệp database đã đi (Windows không xoá được tệp đang giữ,
-        // nên làm sau khi nhả khoá).
-        if !file.exists() {
+            // Tệp khoá xoá KHI CÒN GIỮ khoá: xoá sau khi nhả thì tiến trình đang chờ khoá cũ giữ inode đã mất,
+            // một tiến trình thứ ba tạo tệp khoá mới và hai bên cùng migrate. (Windows không xoá được tệp đang
+            // giữ: lỗi bỏ qua, thư mục ở lại, không hại dữ liệu.)
             for lock_file in MigrationLock::lock_files(&self.config) {
                 let _ = std::fs::remove_file(lock_file);
             }
+        }
+        let _ = lock.release().await;
+        if !file.exists() {
             for directory in &self.directories {
                 // `remove_dir` chỉ xoá thư mục rỗng.
                 if std::fs::remove_dir(directory).is_err() {
