@@ -475,9 +475,16 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
         60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
         hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
-- [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
-      loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
-      (chạm thuế, không tự sửa)
+- [ ] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, hiệu lực 01/01/2026; căn cứ và phạm vi ở
+      `docs/DECISIONS.md` mục engine thuế) — hiện `buyer_kind` của `POST /tax/quote` chỉ ghi vào `snapshot`. Thiết kế:
+      (1) gói `vn` thêm nhóm `vat.farm_produce_trade` 5% từ 01/7/2025 và một `rule` có ngày hiệu lực (vd
+      `vat.not_declared_between_businesses`: nhóm áp dụng, chế độ người bán `vat_credit`, loại người mua) từ 01/01/2026 —
+      không viết cứng trong engine; (2) `BuyerKind` thêm loại cho hộ / cá nhân kinh doanh (họ mua vẫn chịu 5%; hiện
+      `invoices` coi người mua có mã số thuế là `business`, nên phải tách trước khi luật này đổi thuế, không thì hoá đơn
+      cho hộ kinh doanh thiếu thuế); (3) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác
+      `exempt` và 0%) đi qua `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice;
+      (4) test SQLite + Postgres cho cả hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn và
+      người mua đủ điều kiện cần người có chuyên môn xác nhận trước
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`

@@ -433,7 +433,8 @@ pub(crate) struct QuoteRequest {
     /// The selling unit; default the tenant's root. Its tax profile (or the nearest above) decides
     /// the regime; without one the seller declares VAT by credit.
     seller_org_id: Option<Uuid>,
-    /// `consumer` (default) or `business`.
+    /// `consumer` (default) or `business`. Recorded in `snapshot`;
+    /// it does not change the rates or the invoice type yet.
     buyer_kind: Option<BuyerKind>,
     /// `exclusive`: amounts are before taxes; `inclusive`: they include them.
     price_mode: PriceMode,

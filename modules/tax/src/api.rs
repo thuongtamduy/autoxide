@@ -13,7 +13,8 @@ use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Who buys.
+/// Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
+/// depends on it yet, so today it changes neither the rates nor the invoice type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxBuyerKind)]
