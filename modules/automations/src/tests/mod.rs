@@ -8,6 +8,7 @@ mod metrics;
 mod rules;
 mod runs;
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,7 +19,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
 use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
@@ -27,9 +28,7 @@ use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric}
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{rule, run};
 use crate::service::Automations;
@@ -42,7 +41,7 @@ pub(crate) use fixtures::*;
 /// cùng hàm module `organizations` dùng); các hàm khác trả rỗng.
 pub(crate) struct TreeOrgs;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for TreeOrgs {
     async fn unit(
         &self,
@@ -257,7 +256,7 @@ mod fixtures {
     }
 
     /// An order to tag.
-    #[derive(Debug, Deserialize, Validate, ToSchema)]
+    #[derive(Debug, Deserialize, Validate, Schema)]
     #[serde(deny_unknown_fields)]
     pub(crate) struct TagInput {
         /// Id of the order.
@@ -268,7 +267,7 @@ mod fixtures {
     }
 
     /// No arguments.
-    #[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+    #[derive(Debug, Default, Deserialize, Validate, Schema)]
     #[serde(deny_unknown_fields)]
     pub(crate) struct Nothing {}
 
@@ -280,7 +279,7 @@ mod fixtures {
 
     struct Pending(Arc<Counters>);
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl SummaryMetric for Pending {
         fn info(&self) -> MetricInfo {
             MetricInfo::new(
@@ -492,7 +491,7 @@ mod fixtures {
         }
     }
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl Authenticator for People {
         async fn authenticate(
             &self,
@@ -521,7 +520,7 @@ mod fixtures {
     #[derive(Default)]
     pub(crate) struct MemoryStore(Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>);
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl IdempotencyStore for MemoryStore {
         async fn begin(
             &self,

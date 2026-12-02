@@ -33,7 +33,7 @@ impl MigrationName for RuleCredential {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for RuleCredential {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Mỗi lệnh một cột: SQLite chỉ thêm được một cột mỗi `ALTER TABLE`.
@@ -109,7 +109,7 @@ const TABLES: [&str; 5] = [
     "automations_rules",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateAutomations {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Luật. Thân luật (kích hoạt, điều kiện, hành động) lưu JSON dạng chữ: chạy giống nhau trên

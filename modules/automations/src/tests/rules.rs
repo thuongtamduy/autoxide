@@ -285,18 +285,15 @@ async fn luat_tao_qua_client_oauth_giu_loai_credential() {
 #[tokio::test]
 async fn luu_luat_tool_nhay_cam_doi_xac_nhan_lai() {
     use autoxide_kernel::access::StepUp;
-    use autoxide_kernel::time::Timestamp;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::{Duration, Timestamp};
 
     TestDatabase::run(async |test| {
         let harness = Harness::new(test).await;
         let mut permissions = super::OWNER.to_vec();
         permissions.push("shop.refund");
-        let window = SignedDuration::from_mins(15);
-        let stale = person(4, &permissions).with_step_up(StepUp::new(
-            Some(Timestamp::now() - SignedDuration::from_mins(60)),
-            window,
-        ));
+        let window = Duration::from_mins(15);
+        let stale = person(4, &permissions)
+            .with_step_up(StepUp::new(Some(Timestamp::now() - Duration::from_mins(60)), window));
         let actions = json!([{"tool": "shop.refund"}]);
         let error =
             harness.rule_by(&stale, on_order(), json!(null), actions.clone()).await.unwrap_err();
@@ -382,7 +379,12 @@ async fn mau_luat_phan_trang_theo_id() {
             let mut uri = first.clone();
             loop {
                 let answer = harness.app.get(&uri).token("1").send().await.unwrap();
-                assert_eq!(answer.status(), axum::http::StatusCode::OK, "{}", answer.json());
+                assert_eq!(
+                    answer.status(),
+                    autoxide_testkit::http::StatusCode::OK,
+                    "{}",
+                    answer.json()
+                );
                 let body = answer.json();
                 let page = body["data"].as_array().unwrap();
                 assert!(page.len() <= 3);
@@ -396,7 +398,7 @@ async fn mau_luat_phan_trang_theo_id() {
         }
         let wrong = harness.app.get("/api/v1/automations/templates?cursor=x").token("1");
         let wrong = wrong.send().await.unwrap();
-        assert_eq!(wrong.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status(), autoxide_testkit::http::StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();

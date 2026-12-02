@@ -5,9 +5,8 @@ use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::report::FactSource;
-use jiff::SignedDuration;
 
 use super::hour_of;
 use crate::entity::{metric_hour, metric_seen, rule};
@@ -23,7 +22,7 @@ pub(crate) struct FactHandler {
     pub source: FactSource,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for FactHandler {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let tenant = &event.tenant;
@@ -172,16 +171,14 @@ impl Automations {
         let transaction = database.begin_write().await?;
         transaction
             .delete::<metric_hour::Model>()
-            .filter(metric_hour::Model::HOUR.lt(now - SignedDuration::from_hours(24 * KEEP_DAYS)))
+            .filter(metric_hour::Model::HOUR.lt(now - Duration::from_hours(24 * KEEP_DAYS)))
             .exec()
             .await?;
         transaction.commit().await?;
         let transaction = database.begin_write().await?;
         transaction
             .delete::<metric_seen::Model>()
-            .filter(
-                metric_seen::Model::CREATED_AT.lt(now - SignedDuration::from_hours(24 * SEEN_DAYS)),
-            )
+            .filter(metric_seen::Model::CREATED_AT.lt(now - Duration::from_hours(24 * SEEN_DAYS)))
             .exec()
             .await?;
         transaction.commit().await

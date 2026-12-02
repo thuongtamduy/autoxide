@@ -4,6 +4,7 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Serialize;
@@ -17,7 +18,7 @@ use crate::definition::{Action, RuleBody, Trigger, fill, schema};
 use crate::permissions::AUTOMATIONS_READ;
 
 /// An event that can trigger a rule.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct EventTriggerInfo {
     /// `<module>.<event>`.
     #[schema(example = "notes.note_created")]
@@ -26,7 +27,7 @@ pub(crate) struct EventTriggerInfo {
 }
 
 /// A figure that a `metric` trigger can watch.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct MetricTriggerInfo {
     /// `fact:<kind>` (daily total of a report figure) or `summary:<id>` (a dashboard figure read
     /// at check time).
@@ -38,7 +39,7 @@ pub(crate) struct MetricTriggerInfo {
 }
 
 /// An MCP tool that a rule can run as an action.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct ActionInfo {
     /// Full tool name `<module>.<tool>`.
     pub tool: String,
@@ -54,7 +55,7 @@ pub(crate) struct ActionInfo {
 }
 
 /// The triggers and actions you may use in rules.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct Catalog {
     pub events: Vec<EventTriggerInfo>,
     pub metrics: Vec<MetricTriggerInfo>,
@@ -62,7 +63,7 @@ pub(crate) struct Catalog {
 }
 
 /// A ready-made rule you can save now.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct TemplateInfo {
     /// `<module>.<name>`.
     pub id: String,
@@ -74,7 +75,7 @@ pub(crate) struct TemplateInfo {
 }
 
 /// What one step would do in a dry run.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct DryStep {
     pub index: usize,
     /// The tool name, or `wait`, `stop_if`, `notify`.
@@ -93,7 +94,7 @@ pub(crate) struct DryStep {
 }
 
 /// A problem a real run would hit.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct DryProblem {
     pub field: String,
     pub code: String,
@@ -111,7 +112,7 @@ impl From<&FieldError> for DryProblem {
 }
 
 /// What a run would do, without calling any tool.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct DryRun {
     /// The conditions hold for the sample: a real run would run the actions.
     pub matched: bool,
