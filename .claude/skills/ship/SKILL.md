@@ -39,6 +39,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR `develop` → `main`, sửa khi CI đỏ, lưu trữ phiên
   con đã xong, xoá nhánh con đã gộp (proxy cloud chặn thì liệt kê để chủ dự án chạy
   `git push origin --delete <nhánh…>`).
+- Push `develop` không chạy CI: luôn giữ **một PR `develop` → `main` mở** (chưa bật auto-merge) để CI kiểm `develop` sau
+  mỗi push; gộp xong thì mở PR mới ngay.
 - Gộp `develop` → `main` **theo lô lớn** (chủ dự án): gom nhiều việc trên `develop`; PR mở sẵn cũng được (CI chạy
   theo mỗi push, không ai chờ) nhưng **chỉ bật auto-merge khi chốt lô** — khi chủ dự án bảo, hay khi các phiên con của
   đợt đã xong hết. Chốt lô: bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
