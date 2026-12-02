@@ -20,7 +20,7 @@ const OPS: [&str; 4] = [
     "kernel.tenants.read",
 ];
 
-async fn app(test: &TestDatabase, mails: &Arc<Outbox>) -> TestApp {
+pub(super) async fn app(test: &TestDatabase, mails: &Arc<Outbox>) -> TestApp {
     let mailer: Arc<dyn Mailer> = mails.clone();
     TestApp::builder(test)
         .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
@@ -86,7 +86,7 @@ async fn acme(app: &TestApp) -> TenantId {
     app.tenant("acme").await.unwrap().id()
 }
 
-async fn assign(app: &TestApp, plan: &(String, Option<String>), trial: bool) -> Value {
+pub(super) async fn assign(app: &TestApp, plan: &(String, Option<String>), trial: bool) -> Value {
     let tenant = acme(app).await;
     let body = json!({"plan_id": plan.0, "price_id": plan.1, "trial": trial});
     ok(app, Method::PUT, &format!("/plans/tenants/{tenant}/subscription"), "ops", Some(body)).await

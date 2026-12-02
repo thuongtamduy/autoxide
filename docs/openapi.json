@@ -255412,7 +255412,7 @@
     },
     "/api/v1/plans/provisionings/{id}/retry": {
       "post": {
-        "description": "Platform staff with `plans.provision`. It goes on from the last step done.",
+        "description": "Platform staff with `plans.provision`. It goes on from the last step done. Besides a `failed`\none, a provisioning left `pending` or `running` with no progress for over an hour (the process\nrunning it died, e.g. a stopped `autoxide tenant create`) can be run again.",
         "operationId": "plans_retry_provisioning",
         "parameters": [
           {
@@ -255500,7 +255500,7 @@
                 }
               }
             },
-            "description": "It did not fail; code `plans.provisioning_not_retryable`."
+            "description": "It did not fail and is not abandoned; code `plans.provisioning_not_retryable`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -255517,7 +255517,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Run a failed tenant provisioning again.",
+        "summary": "Run a failed or abandoned tenant provisioning again.",
         "tags": [
           "plans"
         ],
@@ -256883,7 +256883,7 @@
     },
     "/api/v1/plans/subscription/change": {
       "post": {
-        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use. Sending the same change again (a retry after a lost answer) changes\nnothing more: no new charge, no new event.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period at the difference of the\ntwo prices per second, each price spread over its own cycle — so moving between a monthly and a\nyearly price compares like with like — rounded down to the minor unit); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use. Sending the same change again (a retry after a lost answer) changes\nnothing more: no new charge, no new event.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_change_own_subscription",
         "parameters": [
           {
@@ -256981,7 +256981,7 @@
                 }
               }
             },
-            "description": "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store."
+            "description": "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store, or the price is in another currency than the current one (`plans.currency_mismatch`)."
           },
           "422": {
             "content": {

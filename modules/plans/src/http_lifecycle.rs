@@ -153,7 +153,9 @@ async fn own_subscription(
 /// Move your tenant to another plan.
 ///
 /// Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
-/// (a `proration` billing period charges the rest of the current period); a cheaper one applies
+/// (a `proration` billing period charges the rest of the current period at the difference of the
+/// two prices per second, each price spread over its own cycle — so moving between a monthly and a
+/// yearly price compares like with like — rounded down to the minor unit); a cheaper one applies
 /// when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
 /// it only stops new use. Sending the same change again (a retry after a lost answer) changes
 /// nothing more: no new charge, no new event.
@@ -172,7 +174,7 @@ async fn own_subscription(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `plans.billing.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No subscription (`plans.subscription_not_found`), plan (`plans.plan_not_found`) or price (`plans.price_not_found`).", body = Problem),
-        (status = 409, description = "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store.", body = Problem),
+        (status = 409, description = "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store, or the price is in another currency than the current one (`plans.currency_mismatch`).", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or an add-on is of the wrong kind (`plans.addon_not_allowed`).", body = Problem),
     )
 )]

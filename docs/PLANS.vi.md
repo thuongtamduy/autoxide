@@ -59,7 +59,9 @@ curl -X POST https://api.example.com/api/v1/plans/provisionings \
 Việc chạy nền: theo dõi bằng `GET /api/v1/plans/provisionings/{id}` (`steps`, và `error` khi
 `failed`); sửa nguyên nhân rồi `POST …/retry` chạy tiếp từ bước đã xong. Trên máy chủ:
 `autoxide tenant create --slug acme --name "Acme Ltd" --plan <id gói> --admin-email
-owner@acme.example` làm như vậy ngay. Gói `dedicated` cần `placement`: một placement loại `dedicated`
+owner@acme.example` làm như vậy ngay. Lượt cấp phát kẹt `pending` hay `running` quá một giờ (tiến
+trình chạy nó đã chết) coi như bỏ dở: `POST …/retry`, hay chạy lại cùng lệnh `tenant create`, sẽ chạy
+tiếp. Gói `dedicated` cần `placement`: một placement loại `dedicated`
 thêm trước bằng `autoxide placement add`. Gói `requires_kyc` không cấp phát thẳng được: khách tự đăng
 ký và qua bước xác thực danh tính (mục sau).
 
@@ -116,7 +118,10 @@ Thay đổi có hiệu lực ngay ở máy chủ làm thay đổi, và sau tối
   mức tối đa).
 - Có `plans.billing.read` / `plans.billing.manage`: `GET /subscription`, `GET /usage`,
   `GET /billing-periods`, `POST /subscription/change` (nâng gói có hiệu lực ngay và tính tiền phần
-  còn lại của kỳ; hạ gói có hiệu lực khi hết kỳ; gửi lại cùng lệnh không đổi gì thêm), `POST /subscription/cancel`,
+  còn lại của kỳ theo chênh lệch hai giá mỗi giây, mỗi giá trải trên chu kỳ của chính nó — từ 100 000 VND
+  mỗi tháng lên 2 400 000 VND mỗi năm ngay đầu một tháng 31 ngày tính 2 400 000 × 31 / 365 − 100 000 =
+  103 835, làm tròn xuống; chu kỳ năm bắt đầu từ lần gia hạn sau; giá khác tiền tệ bị từ chối với
+  `plans.currency_mismatch`; hạ gói có hiệu lực khi hết kỳ; gửi lại cùng lệnh không đổi gì thêm), `POST /subscription/cancel`,
   `POST /subscription/resume`.
 
 ## Vòng đời

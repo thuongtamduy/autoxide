@@ -234,8 +234,9 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
         Tool::new(
             "change_subscription",
             "Move your tenant to another plan: a plan costing at least as much per month applies \
-             at once (the rest of the period is billed), a cheaper one when the period ends. \
-             Sending the same change again changes nothing more.",
+             at once (the rest of the period is billed at the price difference per day, monthly and \
+             yearly prices compared at the same rate), a cheaper one when the period ends; the new \
+             price must be in the same currency. Sending the same change again changes nothing more.",
             move |tenant: TenantContext, principal: Principal, input: ChangeInput| {
                 let service = change.clone();
                 async move {

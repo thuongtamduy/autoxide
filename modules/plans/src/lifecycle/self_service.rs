@@ -31,6 +31,12 @@ impl PlansService {
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
         let old_price = price_of(&transaction, sub.price_id).await?;
+        // Không đổi tiền tệ giữa chừng: tiền bù và lần gia hạn sau đều cộng trừ trên cùng một đồng tiền.
+        if let (Some(old), Some(new)) = (&old_price, &new_price)
+            && old.amount_currency != new.amount_currency
+        {
+            return Err(currency_mismatch(&new.amount_currency, &old.amount_currency));
+        }
         let before = subscription_json(&sub);
         let upgrade = monthly(new_price.as_ref()) >= monthly(old_price.as_ref());
         let email = input
@@ -102,14 +108,13 @@ impl PlansService {
             && sub.status == "active"
             && let Some(price) = &new_price
         {
-            let old = old_price.as_ref().map_or(0, |row| row.amount_minor);
-            let amount = proration(
-                old,
-                price.amount_minor,
+            let amount = upgrade_charge(
+                old_price.as_ref(),
+                price,
                 sub.current_period_start,
                 sub.current_period_end,
                 at,
-            );
+            )?;
             if amount > 0 {
                 let period = NewPeriod {
                     kind: "proration",
@@ -244,6 +249,16 @@ impl PlansService {
         self.cache.forget(tenant);
         Ok(())
     }
+}
+
+/// Giá đích khác tiền tệ với giá đang dùng.
+fn currency_mismatch(wanted: &str, current: &str) -> Error {
+    Error::conflict(
+        "plans.currency_mismatch",
+        "This price is in {wanted} but the subscription is billed in {current}: pick a price in {current}.",
+    )
+    .with_param("wanted", wanted.to_owned())
+    .with_param("current", current.to_owned())
 }
 
 /// Đặt cờ huỷ cuối kỳ của thuê bao `sub` (chỉ hai cột `cancel_at_period_end`, `updated_at`).

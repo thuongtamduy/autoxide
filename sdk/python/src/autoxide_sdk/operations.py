@@ -20770,7 +20770,9 @@ class Operations:
         """`POST /api/v1/plans/subscription/change`: Move your tenant to another plan.
 
         Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
-        (a `proration` billing period charges the rest of the current period); a cheaper one applies
+        (a `proration` billing period charges the rest of the current period at the difference of the
+        two prices per second, each price spread over its own cycle — so moving between a monthly and a
+        yearly price compares like with like — rounded down to the minor unit); a cheaper one applies
         when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
         it only stops new use. Sending the same change again (a retry after a lost answer) changes
         nothing more: no new charge, no new event.
@@ -21422,9 +21424,11 @@ class Operations:
         *,
         idempotency_key: str | None = None,
     ) -> ProvisioningResponse:
-        """`POST /api/v1/plans/provisionings/{id}/retry`: Run a failed tenant provisioning again.
+        """`POST /api/v1/plans/provisionings/{id}/retry`: Run a failed or abandoned tenant provisioning again.
 
-        Platform staff with `plans.provision`. It goes on from the last step done.
+        Platform staff with `plans.provision`. It goes on from the last step done. Besides a `failed`
+        one, a provisioning left `pending` or `running` with no progress for over an hour (the process
+        running it died, e.g. a stopped `autoxide tenant create`) can be run again.
         """
         return cast(
             'ProvisioningResponse',

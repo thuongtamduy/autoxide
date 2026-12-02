@@ -51001,7 +51001,7 @@ export interface paths {
     };
   };
   "/api/v1/plans/provisionings/{id}/retry": {
-    /** Run a failed tenant provisioning again. */
+    /** Run a failed or abandoned tenant provisioning again. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       responses: {
