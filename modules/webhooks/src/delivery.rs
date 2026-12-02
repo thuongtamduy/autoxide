@@ -121,14 +121,26 @@ impl Fanout {
     }
 }
 
-/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data` (kiểu ở `payload`, cũng
-/// là schema khai trong phần `webhooks` của OpenAPI).
+/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data`, thêm `sandbox` (kiểu ở
+/// `payload`, cũng là schema khai trong phần `webhooks` của OpenAPI).
 /// Không dựng được (không xảy ra với các kiểu này) thì báo lỗi để event được giao lại, không gửi thân rỗng.
 pub(crate) fn body(event: &Delivered) -> Result<String, Error> {
-    // Qua `Value` như trước: khoá sắp theo tên, thân gửi đi giữ đúng từng byte như các bản trước.
+    // Qua `Value`: khoá sắp theo tên, thân gửi đi ổn định từng byte.
     serde_json::to_value(crate::payload::WebhookEvent::of(event))
         .map(|value| value.to_string())
         .map_err(Error::internal)
+}
+
+/// Thân lưu trước khi có trường `sandbox` (lần giao cũ đang thử lại, hay được giao lại): thêm trường theo khách của lần
+/// gửi trước khi ký, để mọi thân đã ký đều nói rõ có phải dữ liệu thử không. Thân đã có trường thì giữ nguyên từng byte.
+pub(crate) fn with_sandbox_flag(body: &str, sandbox: bool) -> String {
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(mut map)) if !map.contains_key("sandbox") => {
+            map.insert("sandbox".to_owned(), serde_json::Value::Bool(sandbox));
+            serde_json::Value::Object(map).to_string()
+        }
+        _ => body.to_owned(),
+    }
 }
 
 pub(crate) const STATUS_PENDING: &str = "pending";
@@ -259,7 +271,8 @@ impl JobHandler for Sender {
         )?;
         let secret = String::from_utf8(secret.to_vec())
             .map_err(|_| Error::internal("a stored webhook secret is not text"))?;
-        let signature = signature::sign(&secret, &message_id, timestamp, &row.body)?;
+        let body = with_sandbox_flag(&row.body, tenant.is_sandbox());
+        let signature = signature::sign(&secret, &message_id, timestamp, &body)?;
         // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
         let mut request = autoxide_kernel::telemetry::propagate(self.client.post(&target.url))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -272,7 +285,7 @@ impl JobHandler for Sender {
         if tenant.is_sandbox() {
             request = request.header(SANDBOX_HEADER, "true");
         }
-        let sent = request.body(row.body.clone()).send().await;
+        let sent = request.body(body).send().await;
         let last = job.attempt >= MAX_ATTEMPTS;
         match sent {
             Ok(response) if response.status().is_success() => {

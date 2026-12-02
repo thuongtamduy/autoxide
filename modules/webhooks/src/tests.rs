@@ -940,3 +940,15 @@ async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
     .await
     .unwrap();
 }
+
+/// Thân lưu trước khi có trường `sandbox`: thêm trường trước khi ký; thân đã có trường giữ nguyên từng byte.
+#[test]
+fn than_cu_duoc_them_co_sandbox() {
+    let old = r#"{"data":{"id":"x"},"timestamp":"t","type":"demo.thing_happened"}"#;
+    let added: Value =
+        serde_json::from_str(&crate::delivery::with_sandbox_flag(old, true)).unwrap();
+    assert_eq!(added["sandbox"], true);
+    assert_eq!(added["type"], "demo.thing_happened");
+    let current = r#"{"data":{},"sandbox":false,"timestamp":"t","type":"x"}"#;
+    assert_eq!(crate::delivery::with_sandbox_flag(current, true), current);
+}
