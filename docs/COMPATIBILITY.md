@@ -195,11 +195,13 @@ this is done for the module contract (`Stability`, `SelectionError`, `InactiveMo
 has no public fields) and for some operations types; the rest of the stable tier gets it, with a check in
 `cargo xtask check`, before 1.0.
 
-### TypeScript SDK
+### TypeScript and Python SDKs
 
-The SDK (`sdk/typescript`) is generated from `docs/openapi.json` and carries the same version. It
-follows the REST rules: a minor release adds methods and optional fields; a method or type disappears
-only in a major release. Deprecated endpoints stay in the SDK until their sunset date.
+The SDKs (`sdk/typescript`, `sdk/python`) are generated from `docs/openapi.json` and carry the same
+version. They follow the REST rules: a minor release adds methods and optional fields; a method or type
+disappears only in a major release. Deprecated endpoints stay in the SDKs until their sunset date. In the
+Python SDK, the names of the types made for nested objects (e.g. `OrderShipTo`) are not stable: use the
+types named in `docs/openapi.json`, or none.
 
 ## What is not covered
 

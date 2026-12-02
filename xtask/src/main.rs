@@ -5,8 +5,8 @@
 //! - `semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--shard k/n]` — báo thay đổi phá vỡ của hợp
 //!   đồng Rust (kernel, testkit, `autoxide`, module chính thức) bằng `cargo semver-checks`; chạy ở job
 //!   CI `semver` và lúc phát hành (xem `semver.rs`).
-//! - `sdk [--check | --extract-examples <dir>]` — sinh kiểu TypeScript của SDK từ
-//!   `docs/openapi.json`; `--check` (trong gate) báo khi file đã commit lệch (xem `sdk.rs`).
+//! - `sdk [--check | --extract-examples <dir>]` — sinh kiểu TypeScript và SDK Python từ
+//!   `docs/openapi.json`; `--check` (trong gate) báo khi file đã commit lệch (xem `sdk.rs`, `sdk_python.rs`).
 //! - `upgrade-test [--from <tag>] [--image <image>] [--database …]` — test nâng cấp từ bản phát
 //!   hành trước bằng image Docker của nó; chạy trong CI và lúc phát hành (xem `upgrade.rs`).
 //! - `check` — kiểm luật ranh giới của workspace (xem `boundaries.rs`), bản dịch i18n
@@ -81,6 +81,7 @@ mod regen;
 mod rust_free;
 mod scaffold;
 mod sdk;
+mod sdk_python;
 mod semver;
 mod site_links;
 mod source;

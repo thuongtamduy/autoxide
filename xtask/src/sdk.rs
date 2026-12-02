@@ -5,8 +5,9 @@
 //! trước (`type` / nullable kiểu danh sách, `properties`, `required`, `items`, `enum`, `oneOf`,
 //! `anyOf`, `allOf`, `$ref`, `additionalProperties`). Kiểm kiểu bằng `tsc` chỉ chạy trong CI.
 //!
-//! - `--check`: so với file đã commit, và kiểm `version` của `sdk/typescript/package.json` bằng
-//!   `version` của workspace.
+//! - `--check`: so với file đã commit, và kiểm `version` của `sdk/typescript/package.json` và
+//!   `sdk/python/pyproject.toml` bằng `version` của workspace.
+//! - Cùng lệnh sinh SDK Python (`sdk/python/src/autoxide_sdk/schema.py`, `operations.py`): xem `sdk_python.rs`.
 //! - `--extract-examples <thư mục>`: chép các khối ```ts của `docs/guides/*.md` (bản EN) ra file,
 //!   để CI chạy `tsc --noEmit` trên chúng cùng SDK (A5).
 
@@ -304,21 +305,34 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
         .map_err(|error| format!("cannot read docs/openapi.json: {error}"))?;
     let document: Value = serde_json::from_str(&text)
         .map_err(|error| format!("docs/openapi.json is not JSON: {error}"))?;
-    let generated = generate(&document);
-    let path = root.join(OUTPUT);
+    let (python_schema, python_operations) = crate::sdk_python::generate(&document);
+    let outputs = [
+        (OUTPUT, generate(&document)),
+        (crate::sdk_python::SCHEMA, python_schema),
+        (crate::sdk_python::OPERATIONS, python_operations),
+    ];
     if !check {
-        std::fs::write(&path, &generated)
-            .map_err(|error| format!("cannot write {OUTPUT}: {error}"))?;
-        println!("sdk: wrote {OUTPUT}");
+        for (file, generated) in &outputs {
+            let path = root.join(file);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+            }
+            std::fs::write(&path, generated)
+                .map_err(|error| format!("cannot write {file}: {error}"))?;
+            println!("sdk: wrote {file}");
+        }
         return Ok(true);
     }
     let mut ok = true;
-    let committed = std::fs::read_to_string(&path).unwrap_or_default();
-    if committed != generated {
-        eprintln!(
-            "sdk: {OUTPUT} is out of date with docs/openapi.json; regenerate it with `cargo xtask sdk`"
-        );
-        ok = false;
+    for (file, generated) in &outputs {
+        let committed = std::fs::read_to_string(root.join(file)).unwrap_or_default();
+        if &committed != generated {
+            eprintln!(
+                "sdk: {file} is out of date with docs/openapi.json; regenerate it with `cargo xtask sdk`"
+            );
+            ok = false;
+        }
     }
     let package = std::fs::read_to_string(root.join("sdk/typescript/package.json"))
         .map_err(|error| format!("cannot read sdk/typescript/package.json: {error}"))?;
@@ -327,6 +341,19 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
         other => {
             eprintln!(
                 "sdk: sdk/typescript/package.json has version {} but the workspace is {workspace_version}; \
+                 set them equal (docs/RELEASING.md, step 2)",
+                other.unwrap_or_else(|| "none".to_owned())
+            );
+            ok = false;
+        }
+    }
+    let project = std::fs::read_to_string(root.join(PYPROJECT))
+        .map_err(|error| format!("cannot read {PYPROJECT}: {error}"))?;
+    match pyproject_version(&project) {
+        Some(version) if version == workspace_version => {}
+        other => {
+            eprintln!(
+                "sdk: {PYPROJECT} has version {} but the workspace is {workspace_version}; \
                  set them equal (docs/RELEASING.md, step 2)",
                 other.unwrap_or_else(|| "none".to_owned())
             );
@@ -349,12 +376,28 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
         }
     }
     if ok {
-        println!("sdk: {OUTPUT} matches docs/openapi.json");
+        println!("sdk: the TypeScript and Python SDKs match docs/openapi.json");
     }
     Ok(ok)
 }
 
 const QUICKSTART: &str = "compose.quickstart.yml";
+const PYPROJECT: &str = "sdk/python/pyproject.toml";
+
+/// `version = "…"` của bảng `[project]` trong `pyproject.toml` (đủ cho file do repo viết).
+fn pyproject_version(text: &str) -> Option<String> {
+    let mut in_project = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_project = line == "[project]";
+        } else if in_project && let Some(value) = line.strip_prefix("version") {
+            let value = value.trim_start().strip_prefix('=')?.trim();
+            return Some(value.trim_matches('"').to_owned());
+        }
+    }
+    None
+}
 
 /// Phiên bản trong giá trị mặc định `${AUTOXIDE_IMAGE:-<repo>/autoxide:<phiên bản>}` của dòng `image:`.
 fn quickstart_image_version(text: &str) -> Option<String> {
@@ -523,12 +566,24 @@ mod tests {
         .unwrap();
         std::fs::write(root.join("sdk/typescript/package.json"), r#"{"version": "1.2.3"}"#)
             .unwrap();
+        std::fs::create_dir_all(root.join("sdk/python")).unwrap();
+        std::fs::write(
+            root.join(PYPROJECT),
+            "[build-system]\nrequires = []\n\n[project]\nname = \"x\"\nversion = \"1.2.3\"\n",
+        )
+        .unwrap();
         assert!(!run(&root, true, "1.2.3").unwrap(), "missing file");
         run(&root, false, "1.2.3").unwrap();
         assert!(run(&root, true, "1.2.3").unwrap());
         assert!(!run(&root, true, "1.2.4").unwrap(), "version differs");
         std::fs::write(root.join(OUTPUT), "// edited\n").unwrap();
         assert!(!run(&root, true, "1.2.3").unwrap(), "edited by hand");
+        run(&root, false, "1.2.3").unwrap();
+        std::fs::write(root.join(crate::sdk_python::OPERATIONS), "# edited\n").unwrap();
+        assert!(!run(&root, true, "1.2.3").unwrap(), "Python edited by hand");
+        run(&root, false, "1.2.3").unwrap();
+        std::fs::write(root.join(PYPROJECT), "[project]\nversion = \"1.2.4\"\n").unwrap();
+        assert!(!run(&root, true, "1.2.3").unwrap(), "Python version differs");
         let _ = std::fs::remove_dir_all(&root);
     }
 
