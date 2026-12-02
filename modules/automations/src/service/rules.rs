@@ -7,20 +7,20 @@
 //! chạy với quyền của người đó).
 
 use autoxide_kernel::access::{ActorKind, OrgTarget, Principal, Scope};
+use autoxide_kernel::db::{Col, InTenant, Queries as _, TenantKey, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{self, Timestamp};
 use jiff::tz::TimeZone;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::validate::RawBody;
 use super::{Automations, human_required, now, rule_not_found};
 use crate::definition::RuleBody;
-use crate::entity::rule::{self, Column, Entity};
+use crate::entity::rule;
 use crate::events::{self, Change};
 use crate::permissions::{AUTOMATIONS_MANAGE, AUTOMATIONS_READ};
 
@@ -87,38 +87,37 @@ impl Automations {
         };
         let id = Uuid::now_v7();
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &AUTOMATIONS_MANAGE, OrgTarget::new(org, None))
             .await?;
         let (key, limit) = super::credential(principal)?;
-        let rule = rule::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            name: Set(input.name.trim().to_owned()),
-            description: Set(input.description.filter(|text| !text.trim().is_empty())),
-            trigger_type: Set(body.trigger.kind().to_owned()),
-            trigger_ref: Set(body.trigger.reference().map(str::to_owned)),
-            trigger: Set(input.body.trigger.to_string()),
-            conditions: Set(input.body.conditions.to_string()),
-            actions: Set(input.body.actions.to_string()),
-            status: Set(status.to_owned()),
-            status_reason: Set(None),
-            timezone: Set(zone_name(&zone)),
-            run_as: Set(principal.user_id()),
-            run_as_api_key: Set(key),
-            run_as_limit: Set(limit),
-            created_by: Set(principal.user_id()),
-            created_by_kind: Set(principal.actor_kind().as_str().to_owned()),
-            updated_by: Set(principal.user_id()),
-            version: Set(1),
-            next_run_at: Set(next_run(&body, status, &zone, now)),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let rule = Rule {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            name: input.name.trim().to_owned(),
+            description: input.description.filter(|text| !text.trim().is_empty()),
+            trigger_type: body.trigger.kind().to_owned(),
+            trigger_ref: body.trigger.reference().map(str::to_owned),
+            trigger: input.body.trigger.to_string(),
+            conditions: input.body.conditions.to_string(),
+            actions: input.body.actions.to_string(),
+            status: status.to_owned(),
+            status_reason: None,
+            timezone: zone_name(&zone),
+            run_as: principal.user_id(),
+            run_as_api_key: key,
+            run_as_limit: limit,
+            created_by: principal.user_id(),
+            created_by_kind: principal.actor_kind().as_str().to_owned(),
+            updated_by: principal.user_id(),
+            version: 1,
+            next_run_at: next_run(&body, status, &zone, now),
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(rule.clone()).exec().await?;
         let event = events::RuleChanged(Change { before: None, after: Some(snapshot(&rule)) });
         self.outbox.record(&transaction, tenant, actor, events::rule_subject(id), &event).await?;
         transaction.commit().await?;
@@ -134,15 +133,16 @@ impl Automations {
         filter: &RuleFilter,
         page: &PageRequest,
     ) -> Result<Page<Rule>, Error> {
-        let scope = principal.scope_condition(&AUTOMATIONS_READ, Column::OrgId, None)?;
-        let mut select = Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(&AUTOMATIONS_READ, Rule::ORG_ID, None::<Col<Rule, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<Rule>().filter(scope);
         if let Some(status) = &filter.status {
-            select = select.filter(Column::Status.eq(status.as_str()));
+            select = select.filter(Rule::STATUS.eq(status.clone()));
         }
         if let Some(kind) = &filter.trigger_type {
-            select = select.filter(Column::TriggerType.eq(kind.as_str()));
+            select = select.filter(Rule::TRIGGER_TYPE.eq(kind.clone()));
         }
-        fetch_page(select, Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Rule::ID, page).await
     }
 
     /// Luật `id`. Ngoài phạm vi `automations.read` (hay của khách khác) báo như không có.
@@ -152,13 +152,14 @@ impl Automations {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Rule, Error> {
-        let read = tenant.database().read();
-        let rule = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let rule = read
+            .find::<Rule>()
+            .filter(Rule::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| rule_not_found(id))?;
-        hidden(principal.require_at(read, &AUTOMATIONS_READ, target(&rule)).await, id)?;
+        hidden(principal.require_at(&read, &AUTOMATIONS_READ, target(&rule)).await, id)?;
         Ok(rule)
     }
 
@@ -190,44 +191,49 @@ impl Automations {
         let agent = principal.actor_kind() == ActorKind::Agent;
         let now = now();
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá luật: hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
         // bản bên trước vừa ghi, không cùng ghi `version + 1` từ bản cũ.
-        let before =
-            autoxide_kernel::rows::lock_one(&transaction, Entity::find_by_id(id).scoped(tenant))
-                .await?
-                .ok_or_else(|| rule_not_found(id))?;
+        let before = transaction
+            .find::<Rule>()
+            .for_update()
+            .filter(Rule::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| rule_not_found(id))?;
         principal.require_write_at(&transaction, &AUTOMATIONS_MANAGE, target(&before)).await?;
-        let mut row = before.clone().into_active_model();
+        // Chỉ ghi cột được đổi (như `ActiveModel` trước đây).
+        let mut row = transaction.update::<Rule>().filter(Rule::ID.eq(id));
         if let Some(name) = changes.name {
-            row.name = Set(name.trim().to_owned());
+            row = row.set(Rule::NAME, name.trim().to_owned());
         }
         if let Some(description) = changes.description {
-            row.description = Set(description.filter(|text| !text.trim().is_empty()));
+            row = row.set(Rule::DESCRIPTION, description.filter(|text| !text.trim().is_empty()));
         }
         let mut status = before.status.clone();
         if body_changed {
-            row.trigger_type = Set(body.trigger.kind().to_owned());
-            row.trigger_ref = Set(body.trigger.reference().map(str::to_owned));
-            row.trigger = Set(raw.trigger.to_string());
-            row.conditions = Set(raw.conditions.to_string());
-            row.actions = Set(raw.actions.to_string());
-            row.run_as = Set(principal.user_id());
             let (key, limit) = super::credential(principal)?;
-            row.run_as_api_key = Set(key);
-            row.run_as_limit = Set(limit);
+            row = row
+                .set(Rule::TRIGGER_TYPE, body.trigger.kind().to_owned())
+                .set(Rule::TRIGGER_REF, body.trigger.reference().map(str::to_owned))
+                .set(Rule::TRIGGER, raw.trigger.to_string())
+                .set(Rule::CONDITIONS, raw.conditions.to_string())
+                .set(Rule::ACTIONS, raw.actions.to_string())
+                .set(Rule::RUN_AS, principal.user_id())
+                .set(Rule::RUN_AS_API_KEY, key)
+                .set(Rule::RUN_AS_LIMIT, limit);
             if agent {
                 status = PENDING_APPROVAL.to_owned();
-                row.status = Set(status.clone());
-                row.status_reason = Set(None);
+                row = row.set(Rule::STATUS, status.clone()).set(Rule::STATUS_REASON, None);
             }
         }
-        row.timezone = Set(zone_name(&zone));
-        row.next_run_at = Set(next_run(&body, &status, &zone, now));
-        row.version = Set(before.version + 1);
-        row.updated_by = Set(principal.user_id());
-        row.updated_at = Set(now);
-        let after = self.save(&transaction, tenant, row, expected).await?;
+        let row = row
+            .set(Rule::TIMEZONE, zone_name(&zone))
+            .set(Rule::NEXT_RUN_AT, next_run(&body, &status, &zone, now))
+            .set(Rule::VERSION, before.version + 1)
+            .set(Rule::UPDATED_BY, principal.user_id())
+            .set(Rule::UPDATED_AT, now);
+        let after = save(row, expected).await?;
         // Luật rời `active` (tắt, tạm dừng, chuyển sang chờ duyệt): lần chạy đang chờ kết thúc cùng transaction.
         if after.status != ACTIVE {
             self.close_pending_runs(&transaction, tenant, id, &after.status).await?;
@@ -295,13 +301,16 @@ impl Automations {
         expected: Option<Timestamp>,
     ) -> Result<Rule, Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá luật: hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
         // bản bên trước vừa ghi, không cùng ghi `version + 1` từ bản cũ.
-        let before =
-            autoxide_kernel::rows::lock_one(&transaction, Entity::find_by_id(id).scoped(tenant))
-                .await?
-                .ok_or_else(|| rule_not_found(id))?;
+        let before = transaction
+            .find::<Rule>()
+            .for_update()
+            .filter(Rule::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| rule_not_found(id))?;
         principal.require_write_at(&transaction, &AUTOMATIONS_MANAGE, target(&before)).await?;
         // Bật luật đúng bản đã kiểm lại với quyền người bật: luật bị sửa chen giữa (vd agent sửa,
         // luật chuyển sang chờ duyệt) thì từ chối — không bật bản chưa ai kiểm dưới quyền người này.
@@ -310,25 +319,27 @@ impl Automations {
         {
             return Err(autoxide_kernel::version::changed());
         }
-        let mut row = before.clone().into_active_model();
-        row.status = Set(status.to_owned());
-        row.status_reason = Set(None);
+        let mut row = transaction
+            .update::<Rule>()
+            .filter(Rule::ID.eq(id))
+            .set(Rule::STATUS, status.to_owned())
+            .set(Rule::STATUS_REASON, None);
         if let Some((body, zone, _)) = body {
             // Bật lại đổi người chịu trách nhiệm (`run_as`): tăng phiên bản để lần chạy tạo trước đó (định nghĩa và
             // người cũ) không chạy tiếp bằng quyền của người bật.
-            row.version = Set(before.version + 1);
-            row.run_as = Set(principal.user_id());
             let (key, limit) = super::credential(principal)?;
-            row.run_as_api_key = Set(key);
-            row.run_as_limit = Set(limit);
-            row.timezone = Set(zone_name(&zone));
-            row.next_run_at = Set(next_run(body, status, &zone, now));
+            row = row
+                .set(Rule::VERSION, before.version + 1)
+                .set(Rule::RUN_AS, principal.user_id())
+                .set(Rule::RUN_AS_API_KEY, key)
+                .set(Rule::RUN_AS_LIMIT, limit)
+                .set(Rule::TIMEZONE, zone_name(&zone))
+                .set(Rule::NEXT_RUN_AT, next_run(body, status, &zone, now));
         } else {
-            row.next_run_at = Set(None);
+            row = row.set(Rule::NEXT_RUN_AT, None);
         }
-        row.updated_by = Set(principal.user_id());
-        row.updated_at = Set(now);
-        let after = self.save(&transaction, tenant, row, expected).await?;
+        let row = row.set(Rule::UPDATED_BY, principal.user_id()).set(Rule::UPDATED_AT, now);
+        let after = save(row, expected).await?;
         // Luật rời `active` (tắt, tạm dừng, chuyển sang chờ duyệt): lần chạy đang chờ kết thúc cùng transaction.
         if after.status != ACTIVE {
             self.close_pending_runs(&transaction, tenant, id, &after.status).await?;
@@ -356,19 +367,22 @@ impl Automations {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         self.get_rule(tenant, principal, id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá luật: hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
         // bản bên trước vừa ghi, không cùng ghi `version + 1` từ bản cũ.
-        let before =
-            autoxide_kernel::rows::lock_one(&transaction, Entity::find_by_id(id).scoped(tenant))
-                .await?
-                .ok_or_else(|| rule_not_found(id))?;
+        let before = transaction
+            .find::<Rule>()
+            .for_update()
+            .filter(Rule::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| rule_not_found(id))?;
         principal.require_write_at(&transaction, &AUTOMATIONS_MANAGE, target(&before)).await?;
-        let mut delete = Entity::delete_many().filter(Column::Id.eq(id)).scoped(tenant);
+        let mut delete = transaction.delete::<Rule>().filter(Rule::ID.eq(id));
         if let Some(expected) = expected {
-            delete = delete.filter(Column::UpdatedAt.eq(expected));
+            delete = delete.filter(Rule::UPDATED_AT.eq(expected));
         }
-        if delete.exec(&transaction).await?.rows_affected == 0 {
+        if delete.exec().await? == 0 {
             transaction.rollback().await?;
             return Err(autoxide_kernel::version::changed());
         }
@@ -386,24 +400,6 @@ impl Automations {
             .await?;
         transaction.commit().await?;
         Ok(())
-    }
-
-    /// Ghi `row`; `expected`: chỉ ghi khi luật còn đúng phiên bản đó.
-    async fn save<C: sea_orm::ConnectionTrait>(
-        &self,
-        connection: &C,
-        tenant: &TenantContext,
-        row: rule::ActiveModel,
-        expected: Option<Timestamp>,
-    ) -> Result<Rule, Error> {
-        let mut update = Entity::update(row).validate()?.scoped(tenant);
-        if let Some(expected) = expected {
-            update = update.filter(Column::UpdatedAt.eq(expected));
-        }
-        update.exec(connection).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => error.into(),
-        })
     }
 
     /// Múi giờ của lịch: khai trong kích hoạt, không thì của nút (`organizations.timezone`, kế
@@ -431,12 +427,25 @@ impl Automations {
     }
 }
 
-/// Lần chạy theo lịch kế tiếp của luật đang bật.
+/// Ghi lệnh sửa `update` (đã lọc theo id) và trả dòng sau khi ghi; `expected`: chỉ ghi khi luật còn đúng phiên bản
+/// đó, không thì `version::changed` (như khi không dòng nào được ghi).
+async fn save(
+    update: Update<'_, InTenant, Rule>,
+    expected: Option<Timestamp>,
+) -> Result<Rule, Error> {
+    let update = match expected {
+        Some(expected) => update.filter(Rule::UPDATED_AT.eq(expected)),
+        None => update,
+    };
+    update.returning().await?.into_iter().next().ok_or_else(autoxide_kernel::version::changed)
+}
+
 /// Tên IANA của múi giờ để lưu (`Asia/Ho_Chi_Minh`); múi nào ở đây cũng lấy theo tên nên luôn có tên.
 fn zone_name(zone: &TimeZone) -> String {
     zone.iana_name().unwrap_or("UTC").to_owned()
 }
 
+/// Lần chạy theo lịch kế tiếp của luật đang bật.
 fn next_run(body: &RuleBody, status: &str, zone: &TimeZone, now: Timestamp) -> Option<Timestamp> {
     if status != ACTIVE {
         return None;
