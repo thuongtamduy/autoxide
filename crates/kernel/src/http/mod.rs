@@ -530,8 +530,9 @@ pub fn build(
         );
     }
 
-    // REST và MCP xác thực qua bộ có giới hạn theo API key; lớp idempotency giữ bộ gốc (nó chỉ
-    // xác thực để biết khoá thuộc về ai, không được đếm thêm một lần).
+    // REST, MCP và lớp idempotency xác thực qua bộ có giới hạn theo API key. Kết quả xác thực được giữ trong
+    // request: lớp nào xác thực trước (idempotency, giới hạn theo khách, permission) thì các lớp sau và handler
+    // dùng lại, mỗi request chỉ đếm một lần.
     let limited = extras.authenticator.clone().map(|inner| {
         // Đếm chung qua database (bước 40 P6) cần sổ database; không có thì đếm trong bộ nhớ.
         let shared = match config.rate_limit_store {
@@ -566,6 +567,7 @@ pub fn build(
     }
 
     let databases = extras.tenancy.clone();
+    let idempotency_authenticator = limited.clone();
     if let Some(registry) = extras.tenancy {
         // Sổ database trong "extensions" của mọi request, nơi extractor `TenantContext` tìm nó.
         router = router.layer(Extension(registry));
@@ -586,7 +588,7 @@ pub fn build(
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
             store,
-            authenticator: extras.authenticator.clone(),
+            authenticator: idempotency_authenticator,
             body_limits: body_limits.clone(),
             request_timeout: config.request_timeout,
             databases: databases.clone(),
