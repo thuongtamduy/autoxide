@@ -9256,19 +9256,6 @@ export type Data_IdentityResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_ImportContentMenusReport = {
-  /** What the import did (or, with `dry_run`, would do). */
-  data: {
-    dry_run: boolean;
-    failed: FailedMenu[];
-    /** Imported (with `dry_run`: would be imported). */
-    imported: ImportedMenu[];
-    /** Already here with the same key and language: left as they are. */
-    skipped: ImportedMenu[];
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_ImportReport = {
   /** Result of an import. */
   data: {
@@ -10396,19 +10383,6 @@ export type Data_MembershipTier = {
 };
 
 /** Envelope of a single result. */
-export type Data_MenuResponse = {
-  /** A navigation menu. */
-  data: {
-    created_at: string;
-    id: string;
-    items: MenuItemResponse[];
-    key: string;
-    locale: string;
-    updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_MfaChallengeResponse = {
   /** Two-step sign-in: the password was right, a code is needed. */
   data: {
@@ -10760,23 +10734,6 @@ export type Data_NotificationReadAll = {
   /** How many notifications were marked read. */
   data: {
     updated: number;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_NotificationTemplate = {
-  /** A text of the tenant that replaces the default text of a kind on one channel and language. */
-  data: {
-    body: string;
-    channel: string;
-    kind: string;
-    locale: string;
-    /** For SMS, ZNS and push. */
-    short: string;
-    title: string;
-    updated_at: string;
-    /** Approved Zalo ZNS template id (channel `zns`). */
-    zns_template_id?: string | null;
   };
 };
 
@@ -12323,17 +12280,6 @@ export type Data_PublicListsResponse = {
      * sign-up form is shown, and send it as `form_token`.
      */
     token_scope: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_PublicMenu = {
-  /** A navigation menu as readers see it. */
-  data: {
-    items: PublicMenuItem[];
-    key: string;
-    /** The language actually returned (the default language when the menu is not translated). */
-    locale: string;
   };
 };
 
@@ -15514,14 +15460,6 @@ export type FactResponse = {
   tenant_id: string;
 };
 
-/** A menu that could not be imported, and why. */
-export type FailedMenu = {
-  key: string;
-  locale: string;
-  /** Why, in English (e.g. the language is not one of the menu languages). */
-  reason: string;
-};
-
 /** A field of a form. */
 export type Field = {
   help?: Localized | null;
@@ -15925,22 +15863,6 @@ export type IdentityResponse = {
   provider_name: string;
 };
 
-/** What the import did (or, with `dry_run`, would do). */
-export type ImportContentMenusReport = {
-  dry_run: boolean;
-  failed: FailedMenu[];
-  /** Imported (with `dry_run`: would be imported). */
-  imported: ImportedMenu[];
-  /** Already here with the same key and language: left as they are. */
-  skipped: ImportedMenu[];
-};
-
-/** What to do when importing the old menus. */
-export type ImportContentMenusRequest = {
-  /** `true`: only say what would be imported; nothing is saved. Defaults to `false`. */
-  dry_run?: boolean;
-};
-
 /** One person to import. */
 export type ImportPersonRequest = {
   /** Up to 16 KiB of JSON; replaces the attributes of a known subscriber. */
@@ -15996,12 +15918,6 @@ export type ImportShippingCodStatement = {
    * nothing.
    */
   reference?: string | null;
-};
-
-/** A menu of the import, by key and language. */
-export type ImportedMenu = {
-  key: string;
-  locale: string;
 };
 
 /** One event sent by a page. */
@@ -18246,48 +18162,6 @@ export type MenuBadge = {
   until?: string | null;
 };
 
-/** A menu item to set. Give exactly one of `entry_id`, `term_id` and `url`. */
-export type MenuItemInput = {
-  /** Sub-items; menus nest at most 4 levels. */
-  children?: MenuItemInput[];
-  /** An entry in the menu's language; shown only while published. */
-  entry_id?: string | null;
-  /** 1 to 200 characters. */
-  label: string;
-  /** A category or tag. */
-  term_id?: string | null;
-  /** An `https://` or `mailto:` address, or a path starting with `/`. */
-  url?: string | null;
-};
-
-/** A menu item: points to an entry, a term or an address. */
-export type MenuItemResponse = {
-  children: MenuItemResponse[];
-  entry_id?: string | null;
-  id: string;
-  label: string;
-  term_id?: string | null;
-  url?: string | null;
-};
-
-/** A navigation menu. */
-export type MenuResponse = {
-  created_at: string;
-  id: string;
-  items: MenuItemResponse[];
-  key: string;
-  locale: string;
-  updated_at: string;
-};
-
-/** A menu in the list. */
-export type MenuSummary = {
-  id: string;
-  key: string;
-  locale: string;
-  updated_at: string;
-};
-
 /**
  * An object of a module, as a resource type (`<module>.<type>`, e.g. `content.entry`,
  * `content.term`) and its id.
@@ -19242,20 +19116,6 @@ export type NotificationSkipped = {
   reason: NotificationSkipReason;
 };
 
-/** A text of the tenant that replaces the default text of a kind on one channel and language. */
-export type NotificationTemplate = {
-  body: string;
-  channel: string;
-  kind: string;
-  locale: string;
-  /** For SMS, ZNS and push. */
-  short: string;
-  title: string;
-  updated_at: string;
-  /** Approved Zalo ZNS template id (channel `zns`). */
-  zns_template_id?: string | null;
-};
-
 /** The draft of a template (not in use until published). */
 export type NotificationTemplateDraft = {
   body_html?: string | null;
@@ -19307,17 +19167,6 @@ export type NotificationTemplatePreviewRequest = {
   source?: string | null;
   /** With `source = version`. */
   version?: number | null;
-};
-
-/**
- * A text to replace the default one. Use only the `{name}` values of the default text (and
- * `{link}`).
- */
-export type NotificationTemplateRequest = {
-  body: string;
-  short: string;
-  title: string;
-  zns_template_id?: string | null;
 };
 
 /** Which version to use again. */
@@ -24334,18 +24183,6 @@ export type Page_MembershipTier = {
 };
 
 /** One page of a list. */
-export type Page_MenuSummary = {
-  /** The items of this page, in the requested order. */
-  data: {
-    id: string;
-    key: string;
-    locale: string;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_MigrationRun = {
   /** The items of this page, in the requested order. */
   data: {
@@ -24552,24 +24389,6 @@ export type Page_NotificationMessage = {
      */
     status: string;
     user_id?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_NotificationTemplate = {
-  /** The items of this page, in the requested order. */
-  data: {
-    body: string;
-    channel: string;
-    kind: string;
-    locale: string;
-    /** For SMS, ZNS and push. */
-    short: string;
-    title: string;
-    updated_at: string;
-    /** Approved Zalo ZNS template id (channel `zns`). */
-    zns_template_id?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -29625,14 +29444,6 @@ export type PublicMedia = {
   width?: number | null;
 };
 
-/** A navigation menu as readers see it. */
-export type PublicMenu = {
-  items: PublicMenuItem[];
-  key: string;
-  /** The language actually returned (the default language when the menu is not translated). */
-  locale: string;
-};
-
 /** A small label on a menu item. */
 export type PublicMenuBadge = {
   text: string;
@@ -29656,19 +29467,6 @@ export type PublicMenuImage = {
   /** Address of the picture; it changes when the picture changes, so it may be cached long. */
   url: string;
   width?: number | null;
-};
-
-/** An item of a public menu. */
-export type PublicMenuItem = {
-  children: PublicMenuItem[];
-  entry_id?: string | null;
-  /**
-   * The address: a path in the site (for an entry), or the address given. Empty for a
-   * term: build its address from `term`.
-   */
-  href: string;
-  label: string;
-  term?: PublicTerm | null;
 };
 
 /** An object of a module, as a resource type and an id. */
@@ -29939,12 +29737,6 @@ export type PublishRequest = {
    * `errors[].code` `not_allowed`).
    */
   published_at?: string | null;
-};
-
-/** The whole item tree of a menu. */
-export type PutMenuRequest = {
-  /** At most 200 items in all. */
-  items: MenuItemInput[];
 };
 
 /** One row of a ranking. */
@@ -41582,49 +41374,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/content/menus": {
-    /** List menus. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_MenuSummary;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/content/menus/{key}": {
-    /** Get a menu. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { key: string }; query: { locale?: string }; };
-      responses: {
-        200: Data_MenuResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create or replace a menu. */
-    put: {
-      parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; query: { locale?: string }; };
-      requestBody: PutMenuRequest;
-      responses: {
-        200: Data_MenuResponse;
-        401: Problem;
-        403: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/content/page-templates": {
     /** List page templates. */
     get: {
@@ -41804,20 +41553,6 @@ export interface paths {
       responses: {
         200: Page_PublicEntryResponse;
         403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/content/public/menus/{key}": {
-    /** Get a navigation menu (public). */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { key: string }; query: { locale: string }; };
-      responses: {
-        200: Data_PublicMenu;
-        403: Problem;
-        404: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -48405,21 +48140,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/menus/import-content": {
-    /** Import the old menus of module `content`. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: ImportContentMenusRequest;
-      responses: {
-        200: Data_ImportContentMenusReport;
-        400: Problem;
-        401: Problem;
-        403: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/menus/public/{key}": {
     /** Get a website menu, ready to show (public). */
     get: {
@@ -49269,49 +48989,6 @@ export interface paths {
         200: Data_NotificationWebPushKey;
         429: Problem;
         503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/notifications/templates": {
-    /** List the replaced texts of the tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_NotificationTemplate;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/notifications/templates/{kind}/{channel}/{locale}": {
-    /** Replace the text of a kind on one channel and language. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
-      requestBody: NotificationTemplateRequest;
-      responses: {
-        200: Data_NotificationTemplate;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Go back to the default text of a kind on one channel and language. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
         default: Problem;
       };
     };
