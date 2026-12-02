@@ -78,21 +78,29 @@ async fn postgres(
             DbBackend::Postgres,
             format!("SELECT pg_backend_pid(), {XACT_START_MICROS}"),
         ))
-        .await?
+        .await
+        // Câu phụ này đã chạy dưới trần: máy bận (mở transaction chậm) thì nó cũng có thể bị dừng — vẫn là hết trần.
+        .map_err(timeout_or)?
         .ok_or_else(|| Error::internal("pg_backend_pid() returned no row"))?;
     let pid = row.try_get_by_index::<i32>(0)?;
     let started = row.try_get_by_index::<i64>(1)?;
     let mut cancel = CancelOnDrop { connection: Some(connection.clone()), pid, started };
     let rows = transaction.query_all_raw(statement).await;
     cancel.connection = None;
-    transaction.rollback().await?;
-    rows.map_err(|error| {
-        if code(&error).as_deref() == Some(POSTGRES_CANCELED) {
-            query_timeout()
-        } else {
-            error.into()
-        }
-    })
+    // ROLLBACK cũng chạy dưới trần (`SET LOCAL` còn hiệu lực tới hết transaction): trần ngắn, hay tín hiệu hết giờ
+    // tới trễ, thì nó cũng bị dừng (57014). Khi đó transaction bị drop xếp lại ROLLBACK, sqlx gửi nó lúc trả kết
+    // nối về pool (kết nối hỏng thì đóng hẳn) — không có transaction nào bị bỏ ngỏ, nên chỉ cần trả kết quả của câu.
+    if let Err(error) = transaction.rollback().await
+        && code(&error).as_deref() != Some(POSTGRES_CANCELED)
+    {
+        return Err(error.into());
+    }
+    rows.map_err(timeout_or)
+}
+
+// Lỗi của một câu chạy sau `SET LOCAL statement_timeout`: bị database dừng (57014) là hết trần, còn lại giữ nguyên.
+fn timeout_or(error: DbErr) -> Error {
+    if code(&error).as_deref() == Some(POSTGRES_CANCELED) { query_timeout() } else { error.into() }
 }
 
 // Giờ bắt đầu transaction hiện tại, micro giây từ epoch (`now()` là giờ bắt đầu transaction, cũng là
