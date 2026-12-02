@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::http::dto::OrderResponse;
+use crate::http::lifecycle::ShipmentRequestedResponse;
 use crate::http::returns::{
     ReceivedLineRequest, RefundResponse, ReturnResponse, ReturnTransitionRequest, return_action,
 };
@@ -232,6 +233,8 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             },
         )
         .requires(MANAGE)
+        .idempotent()
+        .open_world()
         .destructive(),
         Tool::new(
             "request_shipment",
@@ -242,14 +245,17 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
                 async move {
                     let request =
                         service.request_shipment(&tenant, &principal, input.id, input.note).await?;
-                    Ok::<_, Error>(serde_json::json!({
-                        "order_id": input.id, "request_key": request.request_key,
-                        "cod_amount": request.cod_amount,
-                    }))
+                    // Cùng kiểu kết quả với REST `POST /orders/{id}/shipments`.
+                    Ok::<_, Error>(ShipmentRequestedResponse {
+                        order_id: input.id,
+                        request_key: request.request_key,
+                        cod_amount: request.cod_amount,
+                    })
                 }
             },
         )
-        .requires(MANAGE),
+        .requires(MANAGE)
+        .idempotent(),
         Tool::new(
             "refund_order",
             "Refund part or all of an order: through the payment partner when the payment came \
@@ -275,6 +281,8 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             },
         )
         .requires(REFUND)
+        .idempotent()
+        .open_world()
         .destructive()
         .requires_approval_for_agent(),
         Tool::new(
@@ -330,6 +338,8 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             },
         )
         .requires(RETURNS_MANAGE)
+        .idempotent()
+        .open_world()
         .destructive(),
         Tool::new(
             "lookup_warranty",
@@ -358,7 +368,8 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
         )
         // Không đánh dấu `read_only`: `orders.warranty.manage` là quyền mức ghi (tiếp nhận, xử lý
         // phiếu), không có quyền mức đọc riêng cho tra bảo hành.
-        .requires(WARRANTY_MANAGE),
+        .requires(WARRANTY_MANAGE)
+        .idempotent(),
         Tool::new(
             "update_warranty_claim",
             "Move a warranty claim on: `received` → `inspecting` / `rejected`; `inspecting` → \
@@ -374,6 +385,7 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(WARRANTY_MANAGE),
+        .requires(WARRANTY_MANAGE)
+        .idempotent(),
     ]
 }

@@ -35,10 +35,34 @@ const KEPT: [&str; 9] = [
     "default",
 ];
 const FORMATS: [&str; 4] = ["email", "uri", "date", "date-time"];
-// Từ trong tên trường (tách theo `_`) cho thấy đó là bí mật hay dữ liệu thanh toán. So cả từ, không so chuỗi con:
-// `shipping` chứa `pin`, `discard` chứa `card`.
+// Từ trong tên trường (tách theo `_`, `-` và chữ hoa của camelCase) cho thấy đó là bí mật hay dữ liệu thanh toán.
+// So cả từ (và cặp từ liền nhau, cho `api_key` / `apiKey`), không so chuỗi con: `shipping` chứa `pin`, `discard`
+// chứa `card`.
 const SENSITIVE: [&str; 8] =
     ["password", "passcode", "secret", "token", "apikey", "card", "cvv", "pin"];
+
+/// Whether the field name `field` holds a word of [`SENSITIVE`] (`new_password`, `cardNumber`, `api-key`).
+fn sensitive_name(field: &str) -> bool {
+    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut previous_lower = false;
+    for character in field.chars() {
+        let boundary = !character.is_ascii_alphanumeric()
+            || (character.is_ascii_uppercase() && previous_lower);
+        if boundary && !current.is_empty() {
+            words.push(std::mem::take(&mut current));
+        }
+        if character.is_ascii_alphanumeric() {
+            current.push(character.to_ascii_lowercase());
+        }
+        previous_lower = character.is_ascii_lowercase() || character.is_ascii_digit();
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    let pairs = words.windows(2).map(|pair| format!("{}{}", pair[0], pair[1]));
+    words.iter().cloned().chain(pairs).any(|word| SENSITIVE.contains(&word.as_str()))
+}
 
 impl Elicitation {
     /// The form for `fields` of the input schema `input`, introduced by the English sentence `message`.
@@ -67,10 +91,9 @@ impl Elicitation {
         }
         // Đặc tả cấm hỏi dữ liệu nhạy cảm (mật khẩu, key, token, thanh toán) bằng form: chặn ngay lúc khởi động.
         for field in fields {
-            let lower = field.to_ascii_lowercase().replace("api_key", "apikey");
             let format =
                 input.pointer(&format!("/properties/{field}/format")).and_then(Value::as_str);
-            let secret = lower.split('_').any(|word| SENSITIVE.contains(&word));
+            let secret = sensitive_name(field);
             if secret || format == Some("password") {
                 problem = Some(format!(
                     "asks for `{field}`, which looks like a secret: a form must never ask for a \
@@ -197,6 +220,29 @@ mod tests {
         assert!(Elicitation::new(&["shipping_note"], "x", &input).problem().is_none());
         for field in [&["new_password"][..], &["code"], &["level"]] {
             assert!(Elicitation::new(field, "x", &input).problem().is_some(), "{field:?}");
+        }
+    }
+
+    #[test]
+    fn ten_bi_mat_nhan_ca_camel_case_va_gach_noi() {
+        for name in [
+            "new_password",
+            "newPassword",
+            "NewPassword",
+            "apiKey",
+            "api_key",
+            "api-key",
+            "apikey",
+            "cardNumber",
+            "card_cvv",
+            "PIN",
+            "accessToken",
+            "client_secret",
+        ] {
+            assert!(sensitive_name(name), "{name}");
+        }
+        for name in ["shipping_note", "shippingNote", "discard", "title", "opinion", "keyword"] {
+            assert!(!sensitive_name(name), "{name}");
         }
     }
 

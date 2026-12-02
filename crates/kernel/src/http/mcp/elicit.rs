@@ -89,6 +89,14 @@ impl McpServer {
         {
             return Ok(Next::Refused(error));
         }
+        // Lượt trả form cũng là một request của khách: qua cùng giới hạn tốc độ theo khách như `tools/call` (không
+        // tiêu hạn mức `kernel.api_requests` — tool chưa chạy).
+        let budget = crate::http::tenant_rate_limit::budget_tenant(&caller.principal);
+        if let (Some(limiter), Some(tenant)) = (&self.tenant_limiter, budget)
+            && let Err(error) = limiter.admit(tenant).await
+        {
+            return Ok(Next::Refused(error));
+        }
         // Chỉ hỏi những trường còn thiếu.
         let mut schema = elicitation.schema().clone();
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {

@@ -145,6 +145,7 @@ pub(crate) fn all(service: &Arc<Automations>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(AUTOMATIONS_MANAGE),
+        .requires(AUTOMATIONS_MANAGE)
+        .idempotent(),
     ]
 }

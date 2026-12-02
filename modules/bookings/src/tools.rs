@@ -178,6 +178,8 @@ pub(crate) fn all(service: &Arc<BookingsService>) -> Vec<Tool> {
             },
         )
         .requires(BOOKINGS_MANAGE)
+        .idempotent()
+        .open_world()
         .destructive()
         .requires_approval_for_agent(),
     ]

@@ -224,7 +224,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(RECONCILE),
+        .requires(RECONCILE)
+        .idempotent(),
         Tool::new(
             "payment",
             "A payment collected through a payment partner, with its status and refunded amount.",
@@ -286,7 +287,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(RECONCILE),
+        .requires(RECONCILE)
+        .idempotent(),
         Tool::new(
             "settle_refund",
             "Settle a refund whose result is unknown (a `refund_unknown` item: the partner may have taken it \
@@ -303,6 +305,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(crate::permissions::REFUNDS_CREATE)
+        .idempotent()
         .requires_approval_for_agent(),
         Tool::new(
             "balance",
@@ -418,6 +421,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(POST)
+        .idempotent()
         .requires_approval_for_agent(),
         Tool::new(
             "exchange_rate",
@@ -448,7 +452,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(SETTINGS_MANAGE),
+        .requires(SETTINGS_MANAGE)
+        .idempotent(),
     ]
 }
 
