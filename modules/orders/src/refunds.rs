@@ -250,6 +250,12 @@ impl OrdersService {
                     }
                     return latest(tenant, row.id).await;
                 }
+                // Đã có mã của `ledger` mà tra không thấy (`Ledger` cài ngoài không tra được): không gửi lại — có thể
+                // chen lịch gửi lại của chính nó. Người vận hành xem.
+                if row.ledger_refund_id.is_some() {
+                    tracing::error!(refund_id = %row.id, "the ledger does not find this refund any more; check it at the ledger");
+                    return Ok(row);
+                }
                 let intent = NewRefund::new(ledger_payment, amount, row.reason.clone(), key);
                 let answer = match ledger.refund(tenant, Actor::system(), intent).await {
                     Ok(answer) => answer.into_inner(),
@@ -271,6 +277,11 @@ impl OrdersService {
                     "failed" => self.finish(tenant, row.id, FAILED, Some(answer.id)).await?,
                     _ => self.note_ledger_refund(tenant, row.id, answer.id).await?,
                 }
+            }
+            // Đã nằm ở `ledger` mà giờ không có `ledger` (cấu hình đổi): không bao giờ ghi "đã hoàn tay".
+            _ if row.ledger_refund_id.is_some() => {
+                tracing::error!(refund_id = %row.id, "a refund sent to the ledger cannot be checked: the ledger is not available");
+                return Ok(row);
             }
             _ => self.finish(tenant, row.id, MANUAL, None).await?,
         }
@@ -448,20 +459,37 @@ impl OrdersService {
     pub(crate) async fn resend_refunds(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         let now = crate::service::now();
         let stale = now - STALE_AFTER;
+        let checked = now - CHECK_AFTER;
         // tenant-scope: job gửi lại lượt hoàn treo của mọi khách; mỗi lượt xử lý qua khách của nó.
-        // Cả lượt đã có mã của `ledger`: chỉ đọc lại kết quả ở đó (xem `send`).
-        let due: Vec<(TenantKey, Uuid)> = database
-            .read()
+        let all = database.read();
+        // Hai lô riêng: lượt chưa tới `ledger` (gửi lại, mỗi 5 phút) không xếp hàng sau lượt đang chờ đối tác (chỉ đọc
+        // lại kết quả ở `ledger`, thưa hơn).
+        let unsent: Vec<(TenantKey, Uuid)> = all
             .find::<Refund>()
             .filter(Refund::STATUS.eq(PENDING.to_owned()))
+            .filter(Refund::LEDGER_REFUND_ID.is_null())
             .filter(Refund::UPDATED_AT.lt(stale))
             .select((Refund::TENANT_ID, Refund::ID))
             .order_asc(Refund::UPDATED_AT)
             .limit(crate::jobs::BATCH)
             .all()
             .await?;
+        let waiting: Vec<(TenantKey, Uuid)> = all
+            .find::<Refund>()
+            .filter(Refund::STATUS.eq(PENDING.to_owned()))
+            .filter(Refund::LEDGER_REFUND_ID.is_not_null())
+            .filter(Refund::UPDATED_AT.lt(checked))
+            .select((Refund::TENANT_ID, Refund::ID))
+            .order_asc(Refund::UPDATED_AT)
+            .limit(crate::jobs::BATCH)
+            .all()
+            .await?;
+        let due = unsent
+            .into_iter()
+            .map(|row| (row, stale))
+            .chain(waiting.into_iter().map(|row| (row, checked)));
         let mut sent = 0;
-        for (tenant_id, id) in due {
+        for ((tenant_id, id), before) in due {
             // Một khách lỗi (vd đã gỡ khỏi danh bạ) không chặn cả lô.
             let tenant = match self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await
             {
@@ -472,7 +500,7 @@ impl OrdersService {
                 }
             };
             // Lỗi database ở một lượt không cắt ngang cả lô.
-            let row = match claim(&tenant, id, Some(stale)).await {
+            let row = match claim(&tenant, id, Some(before)).await {
                 Ok(Some(row)) => row,
                 Ok(None) => continue,
                 Err(error) => {
@@ -481,7 +509,9 @@ impl OrdersService {
                 }
             };
             sent += 1;
-            if row.created_at < now - OVERDUE_AFTER {
+            let overdue =
+                if row.ledger_refund_id.is_some() { WAITING_OVERDUE } else { OVERDUE_AFTER };
+            if row.created_at < now - overdue {
                 metrics::counter!("orders_refunds_overdue_total").increment(1);
                 tracing::error!(order_id = %row.order_id, refund_id = %id, ledger_refund_id = ?row.ledger_refund_id, "refund still not done after an hour; check it at the ledger");
             }
@@ -506,8 +536,15 @@ impl OrdersService {
 /// còn đang chờ đối tác.
 pub(crate) const STALE_AFTER: Duration = Duration::from_mins(5);
 
-/// Lượt hoàn chờ lâu hơn ngần này mà vẫn chưa xong: báo lỗi cho người vận hành.
+/// Lượt hoàn chưa tới được `ledger` lâu hơn ngần này: báo lỗi cho người vận hành.
 const OVERDUE_AFTER: Duration = Duration::from_hours(1);
+
+/// Lượt hoàn đang chờ đối tác (đã ở `ledger`) được job đọc lại kết quả sau mỗi khoảng này (event `ledger.payment_refunded`
+/// có thể bị lỡ, `ledger` kết thúc `failed` không có event).
+const CHECK_AFTER: Duration = Duration::from_mins(30);
+
+/// Lượt hoàn đang chờ đối tác lâu hơn ngần này (hoàn qua ngân hàng, ví thường vài ngày): báo lỗi cho người vận hành.
+const WAITING_OVERDUE: Duration = Duration::from_hours(24 * 7);
 
 /// Nhận việc gửi lượt hoàn `id` (còn `pending`, không ai đang gửi — `send_lease_until` trống hay đã qua; lời gọi: chưa
 /// có mã của `ledger`; job (`stale`): không đổi gì từ trước mốc đó): đặt hạn nhận việc bằng một câu cập

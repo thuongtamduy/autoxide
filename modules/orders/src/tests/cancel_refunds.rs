@@ -80,12 +80,13 @@ async fn refunds_of(shop: &Shop, id: Uuid) -> Vec<Refund> {
         .unwrap()
 }
 
-/// Lượt hoàn của đơn `id` coi như đã đứng yên lâu (job chỉ gửi lại lượt đứng yên quá 5 phút).
+/// Lượt hoàn của đơn `id` coi như đã đứng yên lâu (job gửi lại lượt chưa tới `ledger` sau 5 phút, đọc lại lượt đang chờ
+/// đối tác sau 30 phút).
 async fn age_refunds(shop: &Shop, id: Uuid) {
     let transaction = shop.default_tenant().db().begin_write().await.unwrap();
     transaction
         .update::<Refund>()
-        .set(Refund::UPDATED_AT, Timestamp::now() - Span::from_mins(10))
+        .set(Refund::UPDATED_AT, Timestamp::now() - Span::from_mins(40))
         .filter(Refund::ORDER_ID.eq(id))
         .exec()
         .await
