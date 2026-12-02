@@ -296,6 +296,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       nóng của kernel
       — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; còn: lần chạy CI đầu để đặt số gốc trong
       `docs/quality/load-baseline.json` (đang `null`, chưa chặn được hồi quy nào)
+      - [ ] `scripts/loadtest.sh` gửi `POST /files` không kèm `Idempotency-Key`: từ khi POST cần quyền bắt buộc khoá
+            (G4) đo này nhận 400 thay vì ghi thật; `oha` không sinh khoá khác nhau mỗi request (cùng một khoá thì thành
+            phát lại, đo sai). Cần công cụ / cách đo ghi khác rồi chạy lại `load.yml` và sửa số gốc của các dòng ghi
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
       tiên dưới 30 phút; nâng cấp trong CI 100% thành công kể cả nhiều khách; agent thật làm xong việc mẫu trên 90%; p95
       đường nóng không tệ đi giữa hai bản
