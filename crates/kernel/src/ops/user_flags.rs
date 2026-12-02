@@ -14,6 +14,7 @@
 use crate::time::Timestamp;
 use std::sync::{Arc, OnceLock};
 
+use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use sea_orm::sea_query::{LikeExpr, OnConflict};
@@ -24,7 +25,6 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::access::Principal;
 use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};

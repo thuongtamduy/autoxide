@@ -139,7 +139,7 @@ async fn tool_mcp_tinh_chung_voi_rest() {
 struct Asking;
 
 /// Who to greet.
-#[derive(Debug, serde::Deserialize, validator::Validate, utoipa::ToSchema)]
+#[derive(Debug, serde::Deserialize, autoxide_kernel::http::Validate, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct GreetInput {
     /// The name to greet.

@@ -27,7 +27,9 @@ async fn lose(database: &autoxide_kernel::database::Database) {
             None,
         ),
         _ => (
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            // Bảng phụ của FTS5 đi theo bảng ảo của nó: xoá bảng ảo là đủ.
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+             AND name NOT IN (SELECT name FROM pragma_table_list WHERE type = 'shadow')",
             "DROP TABLE IF EXISTS \"{}\"",
             Some("PRAGMA foreign_keys = OFF"),
         ),

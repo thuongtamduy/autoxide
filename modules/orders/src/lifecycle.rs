@@ -80,11 +80,21 @@ pub(crate) struct Transition {
     pub cause: Cause,
     pub actor: Actor,
     pub reason: Option<String>,
+    /// Huỷ đơn đã thu: ghi lượt hoàn `pending` cho phần còn lại của mọi khoản đã thu CÙNG transaction huỷ, giữ lại
+    /// số này của khoản trả trước (người mua huỷ sau mốc chốt). `None`: chuyển không hoàn gì.
+    pub refund_keep: Option<i64>,
 }
 
 impl Transition {
     pub(crate) fn new(to: OrderStatus, cause: Cause, actor: Actor) -> Self {
-        Transition { to, cause, actor, reason: None }
+        Transition { to, cause, actor, reason: None, refund_keep: None }
+    }
+
+    /// Huỷ và hoàn tiền đã thu, giữ lại `keep` của khoản trả trước (xem [`Transition::refund_keep`]).
+    #[must_use]
+    pub(crate) fn refund_paid(mut self, keep: i64) -> Self {
+        self.refund_keep = Some(keep.max(0));
+        self
     }
 
     #[must_use]
@@ -154,6 +164,13 @@ pub(crate) async fn apply(
         .ok_or_else(errors::order_not_found)?;
     record_history(transaction, tenant, updated.id, Some(from), transition, now).await?;
     emit(transaction, tenant, outbox, &updated, Some(from), transition).await?;
+    // Lượt hoàn ghi cùng transaction huỷ: huỷ đã commit thì lượt hoàn chắc chắn có, kể cả khi gửi cổng sau đó lỗi
+    // (gọi huỷ lại hay job `orders.resend_refunds` gửi lại).
+    if transition.to == Cancelled
+        && let Some(keep) = transition.refund_keep
+    {
+        crate::refunds::reserve_cancel_refunds(transaction, tenant, &updated, keep).await?;
+    }
     Ok(Applied::Changed)
 }
 

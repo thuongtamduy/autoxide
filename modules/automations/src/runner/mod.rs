@@ -482,16 +482,19 @@ impl Automations {
     /// Luật của lần chạy `run`, nếu lần chạy còn được chạy: luật còn `active` VÀ đúng phiên bản lúc tạo lần chạy.
     /// Sửa luật hay bật lại luật tăng `version` — bật lại đổi `run_as` sang người bật — nên lần chạy cũ (định nghĩa
     /// cũ, người chịu trách nhiệm cũ) không chạy bằng quyền của người mới.
-    /// Đọc qua kết nối GHI: bản đọc có thể trễ sau lệnh tạm dừng vừa ghi.
+    /// Đọc bản commit mới nhất (`read_latest()`): bản sao đọc có thể trễ sau lệnh tạm dừng vừa ghi.
     async fn current_rule(
         &self,
         tenant: &TenantContext,
         run: &run::Model,
     ) -> Result<Result<Rule, Error>, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let rule =
-            transaction.find::<rule::Model>().filter(rule::Model::ID.eq(run.rule_id)).one().await?;
-        transaction.rollback().await?;
+        let rule = tenant
+            .db()
+            .read_latest()
+            .find::<rule::Model>()
+            .filter(rule::Model::ID.eq(run.rule_id))
+            .one()
+            .await?;
         let Some(rule) = rule else { return Ok(Err(crate::service::rule_not_found(run.rule_id))) };
         if rule.status != crate::service::rules::ACTIVE {
             return Ok(Err(rule_not_active(&rule.status)));
@@ -638,21 +641,20 @@ fn pending_statuses() -> [String; 3] {
     [QUEUED.to_owned(), WAITING.to_owned(), AWAITING_APPROVAL.to_owned()]
 }
 
-/// Luật đang bật của khách khớp `condition`. Đọc trong transaction ghi ngắn (kết nối ghi, như trước): lệnh tạm dừng
-/// vừa ghi đã thấy ngay, không qua bản sao đọc có thể trễ.
+/// Luật đang bật của khách khớp `condition`. Đọc bản commit mới nhất (`read_latest()`): lệnh tạm dừng vừa ghi đã thấy
+/// ngay, không qua bản sao đọc có thể trễ.
 async fn active_rules(
     tenant: &TenantContext,
     condition: Cond<rule::Model>,
 ) -> Result<Vec<Rule>, Error> {
-    let transaction = tenant.db().begin_write().await?;
-    let rules = transaction
+    tenant
+        .db()
+        .read_latest()
         .find::<rule::Model>()
         .filter(condition)
         .filter(rule::Model::STATUS.eq(ACTIVE.to_owned()))
         .all()
-        .await?;
-    transaction.rollback().await?;
-    Ok(rules)
+        .await
 }
 
 /// Đặt nhật ký của bước `log.index` (thay bản cũ của cùng bước, vd lúc chờ duyệt).

@@ -208,8 +208,8 @@ impl InvoicesService {
         guard: Option<&Principal>,
     ) -> Result<Document, Error> {
         let db = tenant.db();
-        // Đường ghi, không qua read replica: `version_seen` lấy từ đây, replica trễ sẽ cho `draft_changed` giả
-        // ngay sau một PATCH (hay sau `adjust` / `create_document` của job).
+        // Bản commit mới nhất (`fresh`), không qua read replica: `version_seen` lấy từ đây, replica trễ sẽ cho
+        // `draft_changed` giả ngay sau một PATCH (hay sau `adjust` / `create_document` của job).
         let current =
             fresh(tenant, document::Model::ID.eq(id)).await?.ok_or_else(document_not_found)?;
         let seller_org = OrgId::from_uuid(current.on_behalf_of_org_id.unwrap_or(current.org_id));
@@ -226,8 +226,8 @@ impl InvoicesService {
         // `TaxEngine` đọc database điều khiển.
         let mut current = current;
         let recomputed = if current.status == "draft" {
-            // Điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, không theo ngày lập. Đường ghi như `current`:
-            // replica trễ chưa có gốc vừa lập thì điều chỉnh sẽ tính theo thuế suất hôm nay.
+            // Điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, không theo ngày lập. Bản commit mới nhất như
+            // `current`: replica trễ chưa có gốc vừa lập thì điều chỉnh sẽ tính theo thuế suất hôm nay.
             let original = match current.related_document_id {
                 Some(original) => fresh(tenant, document::Model::ID.eq(original))
                     .await?

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
@@ -16,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 /// Something private.
 #[derive(Deserialize, Validate, ToSchema)]

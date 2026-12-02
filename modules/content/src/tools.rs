@@ -25,7 +25,7 @@ use uuid::Uuid;
 use crate::entries::{Entry, EntryFields, Kind, NewEntry};
 use crate::http::{
     EntriesQuery, EntryResponse, Resolution, RevisionResponse, SearchHit, SeoReport, SeoSuggestion,
-    TranslationRequestResponse, choice, describe, page_request, resolution, revision,
+    TranslationRequestResponse, choice, describe, page_request, resolution, revision, summarize,
 };
 use crate::permissions::{
     CONTENT_PUBLISH, CONTENT_PUBLISH_OWN, CONTENT_READ, CONTENT_WRITE, CONTENT_WRITE_OWN,
@@ -361,9 +361,9 @@ fn entry_tools(service: &Arc<ContentService>) -> Vec<Tool> {
     vec![
         Tool::new(
             "list",
-            "List posts and pages, drafts included, newest first. Filter by kind, language, \
-             status, parent page, text, category/tag or author. Follow `pagination.next_cursor` \
-             with the same filters for more.",
+            "List posts and pages, drafts included, newest first, without their bodies (read \
+             one with `get`). Filter by kind, language, status, parent page, text, category/tag \
+             or author. Follow `pagination.next_cursor` with the same filters for more.",
             move |tenant: TenantContext, principal: Principal, input: ListEntriesInput| {
                 let service = list.clone();
                 async move {
@@ -389,7 +389,7 @@ fn entry_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                     let Page { data, pagination } =
                         service.list(&tenant, &principal, &filter, &page).await?;
                     Ok::<_, Error>(Page {
-                        data: describe(&service, &tenant, data).await?,
+                        data: summarize(&service, &tenant, data).await?,
                         pagination,
                     })
                 }

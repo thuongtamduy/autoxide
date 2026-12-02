@@ -382,11 +382,14 @@ fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
     approval.requested_by == principal.user_id() || may_decide(principal, approval)
 }
 
+/// Only a person signed in with a session decides approvals: never an API key or an OAuth client.
+fn decides_at_all(principal: &Principal) -> bool {
+    principal.is_session()
+        && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
+}
+
 fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
-    // Duyệt là việc của người trong phiên đăng nhập: không API key, không client OAuth.
-    if !principal.is_session()
-        || !matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
-    {
+    if !decides_at_all(principal) {
         return false;
     }
     // Lệnh không đòi permission nào (việc của chính người gọi: huỷ đơn của mình, trả tiền đơn của mình…): người
@@ -406,7 +409,7 @@ pub(crate) struct ApprovalsQuery {
 }
 
 /// Why a request is rejected.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RejectRequest {
     /// 1 to 500 characters, shown to the agent.
@@ -649,6 +652,14 @@ async fn decide(
     status: &str,
     reason: Option<String>,
 ) -> Result<ApprovalView, Error> {
+    // API key, client OAuth hay agent không bao giờ duyệt: từ chối trước khi tìm bản ghi, để câu trả lời không
+    // phụ thuộc `id` (không dò được yêu cầu nào tồn tại) và khớp tài liệu (operation chỉ khai `bearer`).
+    if !decides_at_all(principal) {
+        return Err(Error::forbidden(
+            "kernel.approval_session_required",
+            "Only a person signed in with a session decides an approval request, not an API key or an agent.",
+        ));
+    }
     let approval = find_view(tenant, id).await?;
     if !may_see(principal, &approval) {
         return Err(not_found(id));
@@ -713,7 +724,7 @@ async fn decide(
     responses(
         (status = 200, description = "Approved.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not decide it (an agent, or none of its permissions); code `kernel.approval_forbidden`.", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (an API key or an agent; code `kernel.approval_session_required`), or none of its permissions (code `kernel.approval_forbidden`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending (decided or expired); code `kernel.approval_decided`.", body = Problem),
     )
@@ -742,7 +753,7 @@ async fn approve_request(
     responses(
         (status = 200, description = "Rejected.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not decide it; code `kernel.approval_forbidden`.", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (code `kernel.approval_session_required`), or none of its permissions (code `kernel.approval_forbidden`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending; code `kernel.approval_decided`.", body = Problem),
         (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
@@ -767,7 +778,7 @@ async fn reject_request(
 }
 
 /// Which approval requests to list.
-#[derive(Debug, Default, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListApprovalsInput {
     /// Only `pending`, `approved`, `rejected`, `expired` or `used` requests.
@@ -783,7 +794,7 @@ pub(crate) struct ListApprovalsInput {
 }
 
 /// A decision on an approval request.
-#[derive(Debug, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DecideApprovalInput {
     /// Id of the request.

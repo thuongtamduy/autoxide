@@ -345,6 +345,8 @@ impl Module for KernelModule {
             Box::new(crate::tenancy::moves::AddTenantMoveGaveUp),
             // Cây khoá cho dữ liệu lưu trữ: khoá của khách, khoá dữ liệu đã bọc (bước 71 G16).
             Box::new(crate::security::keys::schema::CreateKeyTables),
+            // Chỉ mục "chứa" của tìm kiếm mặc định: FTS5 trigram (SQLite), `pg_trgm` (Postgres) (G16).
+            Box::new(crate::search::database::AddSearchTextIndex),
         ]
     }
 

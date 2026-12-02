@@ -992,17 +992,15 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
 
 // Chốt chặn lúc chạy: câu chạy trên handle của khách mà chạm bảng cấp khách không lọc
 // theo khách bị từ chối trước khi tới database, dù câu dựng bằng đường nào — SQL viết tay mà `:tenant` chỉ nằm trong
-// comment, câu SeaORM chạy qua cầu chuyển tiếp, câu không tham số. Câu đúng vẫn chạy; dữ liệu không đổi.
+// comment, câu ghi lọc theo khách khác. Câu đúng vẫn chạy; dữ liệu không đổi. (Câu SeaORM không chạy được trên handle
+// — doctest `compile_fail` ở `db::Read`; câu của kernel qua `Executor` — test đơn vị ở `handle.rs`.)
 #[tokio::test]
 async fn chot_chan_luc_chay_tu_choi_cau_thieu_khach() {
-    use sea_orm::ConnectionTrait as _;
-
     TestDatabase::run(async |test| {
         let database = open(test).await;
         let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
         seed(&a, &b).await;
         let read = a.db().read();
-        let backend = read.get_database_backend();
 
         // SQL viết tay: rào chữ `:tenant` cũ cho qua vì thấy chữ đó; chốt mới thấy nó nằm trong comment.
         let commented = read
@@ -1012,51 +1010,15 @@ async fn chot_chan_luc_chay_tu_choi_cau_thieu_khach() {
             .unwrap_err();
         assert_eq!(commented.code(), "internal_error");
 
-        // Câu SeaORM tự dựng chạy trên handle của khách (cầu chuyển tiếp): thiếu lọc thì bị chặn, có lọc thì chạy.
-        let placeholder = |n: usize| match backend {
-            sea_orm::DbBackend::Postgres => format!("${n}"),
-            _ => "?".to_owned(),
-        };
-        let unscoped = autoxide_kernel::database::statement(
-            backend,
-            format!(
-                r#"SELECT "kernel_t_line"."id" FROM "kernel_t_line" WHERE "kernel_t_line"."account_id" = {}"#,
-                placeholder(1)
-            ),
-            [sea_orm::Value::from(id(0x2001))],
-        );
-        assert!(read.query_all_raw(unscoped).await.is_err());
-        let scoped = autoxide_kernel::database::statement(
-            backend,
-            format!(
-                r#"SELECT "kernel_t_line"."id" FROM "kernel_t_line" WHERE "kernel_t_line"."account_id" = {} AND "kernel_t_line"."tenant_id" = {}"#,
-                placeholder(1),
-                placeholder(2)
-            ),
-            [sea_orm::Value::from(id(0x1001)), sea_orm::Value::from(a.id().as_uuid())],
-        );
-        assert_eq!(read.query_all_raw(scoped).await.unwrap().len(), 3);
-
-        // Ghi qua cầu: xoá không lọc khách bị chặn, câu không tham số bị chặn; dòng của khách B còn nguyên.
+        // Ghi trên handle của A: xoá không lọc khách hay lọc theo khách khác bị chặn; dòng của khách B còn nguyên.
         let count_of_b = async || -> Vec<(i64,)> {
             b.db().read().sql("SELECT COUNT(*) FROM kernel_t_line WHERE tenant_id = :tenant").all().await.unwrap()
         };
         let before = count_of_b().await;
         let tx = a.db().begin_write().await.unwrap();
-        let delete_all = autoxide_kernel::database::statement(
-            backend,
-            r#"DELETE FROM "kernel_t_line""#,
-            Vec::<sea_orm::Value>::new(),
-        );
-        assert!(tx.execute_raw(delete_all).await.is_err());
-        assert!(tx.execute_unprepared("DELETE FROM kernel_t_line").await.is_err());
+        assert!(tx.sql("DELETE FROM kernel_t_line").execute().await.is_err());
         // Lọc theo khách khác cũng bị chặn: handle của A chỉ chạy câu gắn khách A.
-        let other = autoxide_kernel::database::statement(
-            backend,
-            format!(r#"DELETE FROM "kernel_t_line" WHERE "kernel_t_line"."tenant_id" = {}"#, placeholder(1)),
-            [sea_orm::Value::from(b.id().as_uuid())],
-        );
-        assert!(tx.execute_raw(other).await.is_err());
+        assert!(tx.sql("DELETE FROM kernel_t_line WHERE tenant_id = :other").bind("other", b.id().as_uuid()).execute().await.is_err());
         // Bộ câu dò của kiểm độc lập (mỗi lần dùng bảng cần vế lọc riêng): chạy thật trên handle, đều bị chặn.
         let probes = [
             "UPDATE kernel_t_line SET amount_minor = (SELECT MAX(amount_minor) FROM kernel_t_line) WHERE tenant_id = :tenant",

@@ -439,7 +439,7 @@ async fn list_on<C: ConnectionTrait>(
 }
 
 /// A field to define.
-#[derive(Debug, Clone, Default, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema, crate::http::Validate)]
 pub(crate) struct NewCustomField {
     /// The record type, e.g. `content.entry`.
     pub target: String,
@@ -452,7 +452,7 @@ pub(crate) struct NewCustomField {
 }
 
 /// The changeable settings of a field; omitted fields stay (or take their default).
-#[derive(Debug, Clone, Default, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FieldSettings {
     pub labels: Option<BTreeMap<String, String>>,

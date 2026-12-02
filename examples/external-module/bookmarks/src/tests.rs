@@ -7,20 +7,19 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, leak_check, tool};
-use sea_orm::{ActiveModelTrait, ConnectionTrait, Set, Statement};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::Bookmarks;
-use crate::config::BookmarksConfig;
-use crate::service::BookmarkService;
+use crate::service::{Bookmark, BookmarkService};
 
 const ALL: [&str; 2] = ["bookmarks.read", "bookmarks.write"];
 const ADA: u128 = 0xada;
@@ -49,26 +48,28 @@ async fn create(app: &TestApp, token: &str, url: &str, title: &str) -> (StatusCo
     (answer.status_code(), answer.json())
 }
 
+/// The names of the events in the outbox table of the module, oldest first. A test reads a table
+/// across every tenant with `autoxide_testkit::all_tenants`; a service never does.
 async fn events(app: &TestApp) -> Vec<String> {
-    let read = app.database().read();
     let sql = "SELECT name FROM bookmarks_events ORDER BY id";
-    let rows = read.query_all_raw(Statement::from_string(read.get_database_backend(), sql)).await;
-    rows.unwrap().iter().map(|row| row.try_get("", "name").unwrap()).collect()
+    let rows: Vec<(String,)> =
+        autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+    rows.into_iter().map(|(name,)| name).collect()
 }
 
 /// Puts a bookmark created `age_days` ago into the table of `tenant`.
 async fn old_bookmark(tenant: &TenantContext, owner: u128, age_days: i64) {
-    crate::entity::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        owner_id: Set(Uuid::from_u128(owner)),
-        url: Set(format!("https://example.com/{age_days}")),
-        title: Set("old".to_owned()),
-        created_at: Set(Timestamp::now() - Duration::from_days(age_days)),
-    }
-    .insert(tenant.database().write())
-    .await
-    .unwrap();
+    let bookmark = Bookmark {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        owner_id: Uuid::from_u128(owner),
+        url: format!("https://example.com/{age_days}"),
+        title: "old".to_owned(),
+        created_at: Timestamp::now() - Duration::from_days(age_days),
+    };
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction.insert(bookmark).exec().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -307,8 +308,7 @@ async fn bookmarks_of_a_deleted_user_are_removed() {
         old_bookmark(&tenant, ADA, 1).await;
         old_bookmark(&tenant, BOB, 1).await;
 
-        let service =
-            BookmarkService::new(Outbox::standalone("bookmarks"), BookmarksConfig::default());
+        let service = BookmarkService::new(Outbox::standalone("bookmarks"));
         let deleted = Delivered::new(
             tenant.clone(),
             "auth",

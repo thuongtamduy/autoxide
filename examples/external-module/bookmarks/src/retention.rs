@@ -4,15 +4,11 @@
 //! (or of a process with `AUTOXIDE_PROCESS_ROLE=worker`) runs it. A job that fails is retried
 //! with backoff, so it must be safe to run again.
 
-use std::sync::Arc;
-
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::time::{Duration, Timestamp};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
-use crate::entity::{Column, Entity};
-use crate::service::BookmarkService;
+use crate::entity::Bookmark;
 
 /// The job kind, also the name of the schedule: `<module>.<work>`.
 pub(crate) const CLEANUP: &str = "bookmarks.cleanup";
@@ -22,30 +18,32 @@ pub(crate) fn schedule() -> Schedule {
 }
 
 pub(crate) struct Cleanup {
-    service: Arc<BookmarkService>,
+    /// 0: keep bookmarks until their owner deletes them.
+    retention_days: u32,
 }
 
 impl Cleanup {
-    pub(crate) fn new(service: Arc<BookmarkService>) -> Self {
-        Cleanup { service }
+    pub(crate) fn new(retention_days: u32) -> Self {
+        Cleanup { retention_days }
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let days = self.service.config().retention_days;
-        if days == 0 {
+        if self.retention_days == 0 {
             return Ok(());
         }
-        let cutoff = Timestamp::now() - Duration::from_days(i64::from(days));
-        // tenant-scope: the retention job of a database deletes the old bookmarks of every tenant
-        // in it; the setting is one for the whole installation.
-        let removed = Entity::delete_many()
-            .filter(Column::CreatedAt.lt(cutoff))
-            .exec(job.database.write())
-            .await?;
-        tracing::info!(removed = removed.rows_affected, "old bookmarks removed");
+        let cutoff = Timestamp::now() - Duration::from_days(i64::from(self.retention_days));
+        // The job of a database deletes the old bookmarks of EVERY tenant in it: the setting is one
+        // for the whole installation. `all_tenants` is the one way to leave the tenant filter, and
+        // it asks for the reason in words. The sweep uses the index `…_created_sweep_idx`.
+        let sweep = job.all_tenants("old bookmarks of every tenant");
+        let transaction = sweep.begin_write().await?;
+        let removed =
+            transaction.delete::<Bookmark>().filter(Bookmark::CREATED_AT.lt(cutoff)).exec().await?;
+        transaction.commit().await?;
+        tracing::info!(removed, "old bookmarks removed");
         Ok(())
     }
 }
