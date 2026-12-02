@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::ModerationPolicy;
+use autoxide_kernel::unstable::moderation::ModerationPolicy;
 use crate::entity::case;
 use crate::tests::{call, run_jobs};
 
