@@ -9,7 +9,10 @@
 //!
 //! - Còn `0.x`: chỉ báo cáo (thoát 0 dù có phá vỡ) — mọi bản minor của `0.x` được phép phá vỡ.
 //!   Từ `1.0.0`, hay với `--deny`: có phá vỡ thì thoát 1.
-//! - `--markdown`: in mục `### Breaking (Rust)` để chép vào `CHANGELOG.md` lúc phát hành.
+//! - `--markdown`: in mục `### Breaking (Rust)` để chép vào `CHANGELOG.md` lúc phát hành: mỗi dòng nêu crate, luật,
+//!   từng item bị đổi và chỗ cũ của nó.
+//! - `--hints`: mỗi dòng thêm cách sửa (giữ tương thích thế nào, hay chờ bản major) và link mục tương ứng của
+//!   Cargo SemVer guide — cho người sửa PR (job CI của pull request); bản chạy không `--markdown` luôn in cách sửa.
 //! - Còn `0.x`, công cụ ép so như bản **patch** (`--release-type patch`): với `0.x`, bản minor được coi
 //!   như major nên công cụ sẽ không báo gì; so như patch thì mọi thay đổi phá vỡ đều hiện. Từ `1.0` so
 //!   như **minor**: chỉ phá vỡ bị báo; bản tăng major (`2.0.0` so với `v1.x`) chỉ báo cáo.
@@ -168,6 +171,8 @@ pub struct Failure {
     pub title: String,
     /// Từng chỗ vi phạm, vd `function autoxide_kernel::x, previously in file …`.
     pub places: Vec<String>,
+    /// Link `ref:` của luật (mục của Cargo SemVer guide hay tài liệu của luật), nếu công cụ in.
+    pub reference: Option<String>,
 }
 
 /// Đọc kết quả của `cargo semver-checks` cho một crate: mỗi khối `--- failure <lint>: <title> ---`
@@ -186,8 +191,13 @@ pub fn parse(krate: &str, output: &str) -> Vec<Failure> {
                 lint: lint.to_owned(),
                 title: title.to_owned(),
                 places: Vec::new(),
+                reference: None,
             });
             in_places = false;
+        } else if let Some(link) = trimmed.strip_prefix("ref: ") {
+            if let Some(failure) = failures.last_mut() {
+                failure.reference = Some(link.trim().to_owned());
+            }
         } else if trimmed == "Failed in:" {
             in_places = true;
         } else if in_places {
@@ -209,20 +219,77 @@ fn combined(stdout: &[u8], stderr: &[u8]) -> String {
 }
 
 /// Bỏ phần đường dẫn trên máy build (`…/target/semver-checks/git-v0_13_0/<hash>/crates/…`) trong
-/// `previously in file …`: repo công khai, CHANGELOG không ghi đường dẫn riêng.
+/// `previously in file …` / `in file …`: repo công khai, CHANGELOG không ghi đường dẫn riêng.
 fn relative(place: &str) -> String {
-    let Some((head, path)) = place.split_once("previously in file ") else {
+    let Some((head, marker, path)) = ["previously in file ", " in file "]
+        .into_iter()
+        .find_map(|marker| place.split_once(marker).map(|(head, path)| (head, marker, path)))
+    else {
         return place.to_owned();
     };
     let start = ["/crates/", "/modules/"].iter().filter_map(|marker| path.find(marker)).min();
     match start {
-        Some(start) => format!("{head}previously in file {}", &path[start + 1..]),
+        Some(start) => format!("{head}{marker}{}", &path[start + 1..]),
         None => place.to_owned(),
     }
 }
 
-/// Mục `### Breaking (Rust)` cho `CHANGELOG.md` (tiếng Anh); rỗng khi không có gì.
-pub fn markdown(failures: &[Failure]) -> String {
+/// Tách một chỗ vi phạm thành item và file chứa nó: `IfMatch::from_value, previously in file a.rs:91` →
+/// (`IfMatch::from_value`, `a.rs:91`). Dạng lạ thì cả dòng là item.
+pub fn item_and_file(place: &str) -> (&str, Option<&str>) {
+    for marker in [", previously in file ", " in file "] {
+        if let Some((item, file)) = place.split_once(marker) {
+            return (item.trim(), Some(file.trim()));
+        }
+    }
+    (place.trim(), None)
+}
+
+/// Cách sửa một thay đổi phá vỡ, theo mã luật của `cargo semver-checks` (tiếng Anh: hiện trong tóm tắt của job CI).
+/// Luật mới chưa biết thì câu chung; link `ref:` của công cụ đi kèm.
+pub fn fix_hint(lint: &str) -> &'static str {
+    if lint.ends_with("_missing") || lint.ends_with("_removed") && !lint.contains("impl") {
+        // Mất tên cũ: giữ đường cũ chạy được.
+        return "The item is gone under its old path. If it was renamed or moved, keep the old path working \
+                (`pub use new::Name as OldName;`, or a thin wrapper marked `#[deprecated(note = \"use … instead\")]`) \
+                until the next major version; a real removal waits for a major release.";
+    }
+    if lint.contains("impl_removed") {
+        return "A trait the type implemented is gone (often `Send`/`Sync`/`Unpin` lost through a new private field): \
+                restore it (wrap the field, e.g. in `Arc<Mutex<…>>`, or implement the trait again), or wait for a \
+                major release.";
+    }
+    if lint.contains("variant_added") || lint.contains("field_added") {
+        return "Code that matches or builds this type exhaustively stops compiling. Mark types meant to grow \
+                `#[non_exhaustive]` when they are introduced (gate `exhaustive`); for this one, ship the addition \
+                in a major release or add a new type next to it.";
+    }
+    if lint.starts_with("trait_") && lint.ends_with("_added") {
+        return "Every existing implementation of the trait stops compiling. Give the new item a default (a \
+                provided method body, a default associated type or const), or seal the trait, or wait for a major \
+                release.";
+    }
+    if lint.contains("parameter_count_changed")
+        || lint.contains("generic")
+        || lint.contains("requires")
+        || lint.contains("_changed")
+    {
+        return "The signature changed. Add a new item with the new signature (e.g. `foo_with(…)`) and keep the \
+                old one calling it, marked `#[deprecated(note = \"use foo_with instead\")]`, until the next \
+                major version.";
+    }
+    if lint.contains("_now_") || lint.contains("_marked_") {
+        return "The item became more restrictive (hidden, `unsafe`, `#[must_use]`, `#[non_exhaustive]`, private…): \
+                undo the restriction, or ship it in a major release.";
+    }
+    "Restore the previous shape of the item, or ship the change in a major release; the reference link \
+     explains the rule."
+}
+
+/// Mục `### Breaking (Rust)` cho `CHANGELOG.md` (tiếng Anh); rỗng khi không có gì. Mỗi dòng: crate, câu của luật,
+/// mã luật, rồi từng item bị đổi (`` `IfMatch::from_value` (was in `crates/kernel/src/version.rs:91`) ``).
+/// `hints`: thêm `Fix:` (cách sửa, [`fix_hint`]) và link của luật — cho người sửa PR, không chép vào CHANGELOG.
+pub fn markdown(failures: &[Failure], hints: bool) -> String {
     if failures.is_empty() {
         return String::new();
     }
@@ -236,13 +303,26 @@ pub fn markdown(failures: &[Failure]) -> String {
                 failure
                     .places
                     .iter()
-                    .map(|place| format!("`{place}`"))
+                    .map(|place| match item_and_file(place) {
+                        (item, Some(file)) => format!("`{item}` (was in `{file}`)"),
+                        (item, None) => format!("`{item}`"),
+                    })
                     .collect::<Vec<_>>()
                     .join(", ")
             )
         };
+        let fix = if hints {
+            let link = failure
+                .reference
+                .as_ref()
+                .map(|link| format!(" ([rule]({link}))"))
+                .unwrap_or_default();
+            format!(" **Fix:** {}{link}", fix_hint(&failure.lint))
+        } else {
+            String::new()
+        };
         text.push_str(&format!(
-            "- `{}` — {} (`{}`){places}\n",
+            "- `{}` — {} (`{}`){places}.{fix}\n",
             failure.krate, failure.title, failure.lint
         ));
     }
@@ -264,6 +344,7 @@ pub fn run(
     changed_since: Option<&str>,
     deny: bool,
     as_markdown: bool,
+    hints: bool,
     shard: Shard,
 ) -> Result<bool, String> {
     let mut crates = contract(root)?;
@@ -341,16 +422,17 @@ pub fn run(
     // `--markdown`: stdout chỉ chứa mục cho CHANGELOG (rỗng khi không có gì) — CI xét file rỗng hay không;
     // dòng thông tin đi stderr.
     if as_markdown {
-        print!("{}", markdown(&failures));
+        print!("{}", markdown(&failures, hints));
     } else {
         for failure in &failures {
-            println!(
-                "warning: {} {}: {} ({})",
-                failure.krate,
-                failure.lint,
-                failure.title,
-                failure.places.join("; ")
-            );
+            println!("warning: {} {}: {}", failure.krate, failure.lint, failure.title);
+            for place in &failure.places {
+                println!("  changed: {place}");
+            }
+            println!("  fix: {}", fix_hint(&failure.lint));
+            if let Some(link) = &failure.reference {
+                println!("  rule: {link}");
+            }
         }
         println!(
             "semver: {} breaking change(s) to {} since {base}{}",
@@ -547,6 +629,9 @@ Failed in:
                     "IfMatch::from_value, previously in file crates/kernel/src/version.rs:91"
                         .to_owned()
                 ],
+                reference: Some(
+                    "https://doc.rust-lang.org/cargo/reference/semver.html#item-remove".to_owned()
+                ),
             }]
         );
         assert!(parse("autoxide-kernel", "     Summary no semver update required").is_empty());
@@ -564,13 +649,75 @@ Failed in:
 
     #[test]
     fn semver_markdown_dung_dang_changelog() {
-        assert_eq!(markdown(&[]), "");
-        let text = markdown(&parse("autoxide-kernel", OUTPUT));
+        assert_eq!(markdown(&[], false), "");
+        let text = markdown(&parse("autoxide-kernel", OUTPUT), false);
         assert_eq!(
             text,
             "### Breaking (Rust)\n\n- `autoxide-kernel` — pub method removed or renamed \
-             (`inherent_method_missing`): `IfMatch::from_value, previously in file \
-             crates/kernel/src/version.rs:91`\n"
+             (`inherent_method_missing`): `IfMatch::from_value` (was in \
+             `crates/kernel/src/version.rs:91`).\n"
         );
+    }
+
+    /// Bản cho người sửa PR: cùng dòng (CI gộp các dòng `- …` của mọi phần), thêm cách sửa và link của luật.
+    #[test]
+    fn semver_markdown_cho_pr_co_cach_sua() {
+        let text = markdown(&parse("autoxide-kernel", OUTPUT), true);
+        let line = text.lines().find(|line| line.starts_with("- ")).unwrap();
+        assert!(
+            line.contains("`IfMatch::from_value` (was in `crates/kernel/src/version.rs:91`)"),
+            "{line}"
+        );
+        assert!(line.contains("**Fix:** The item is gone under its old path"), "{line}");
+        assert!(line.contains("`pub use new::Name as OldName;`"), "{line}");
+        assert!(
+            line.ends_with(
+                "([rule](https://doc.rust-lang.org/cargo/reference/semver.html#item-remove))"
+            ),
+            "{line}"
+        );
+        assert_eq!(text.lines().filter(|line| line.starts_with("- ")).count(), 1);
+    }
+
+    #[test]
+    fn semver_tach_item_va_file() {
+        assert_eq!(
+            item_and_file(
+                "IfMatch::from_value, previously in file crates/kernel/src/version.rs:91"
+            ),
+            ("IfMatch::from_value", Some("crates/kernel/src/version.rs:91"))
+        );
+        assert_eq!(
+            item_and_file("variant Kind::Other in file crates/kernel/src/k.rs:7"),
+            ("variant Kind::Other", Some("crates/kernel/src/k.rs:7"))
+        );
+        assert_eq!(item_and_file("Kind::Other"), ("Kind::Other", None));
+        // Đường dẫn máy build của dạng `in file` cũng bị cắt.
+        assert_eq!(
+            relative(
+                "struct X in file /b/target/semver-checks/git-v0_14_0/0a/modules/tax/src/api.rs:3"
+            ),
+            "struct X in file modules/tax/src/api.rs:3"
+        );
+    }
+
+    /// Mỗi nhóm luật hay gặp có cách sửa riêng; luật lạ có câu chung.
+    #[test]
+    fn semver_cach_sua_theo_nhom_luat() {
+        let cases = [
+            ("function_missing", "gone under its old path"),
+            ("enum_variant_added", "#[non_exhaustive]"),
+            ("struct_pub_field_added", "#[non_exhaustive]"),
+            ("trait_method_added", "default"),
+            ("function_parameter_count_changed", "new signature"),
+            ("method_requires_different_generic_type_params", "new signature"),
+            ("auto_trait_impl_removed", "`Send`/`Sync`"),
+            ("struct_now_doc_hidden", "more restrictive"),
+            ("enum_marked_non_exhaustive", "more restrictive"),
+            ("some_future_lint", "Restore the previous shape"),
+        ];
+        for (lint, expected) in cases {
+            assert!(fix_hint(lint).contains(expected), "{lint}: {}", fix_hint(lint));
+        }
     }
 }

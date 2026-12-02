@@ -2,6 +2,11 @@
 //! tới hết 2026 rồi 10%), tách thuế từ giá đã gồm khớp từng đồng, TTĐB rồi GTGT, khấu trừ thay của
 //! sàn, hồ sơ thuế kế thừa theo cây và theo phạm vi, chế độ hộ kinh doanh, gói cũ bị từ chối, doctor.
 
+mod bundled;
+mod doctor;
+mod engine_api;
+mod listing;
+mod migrations;
 mod pages;
 mod tenants;
 

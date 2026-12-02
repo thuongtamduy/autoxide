@@ -317,6 +317,9 @@ What it cannot see lives in the database and is checked by your tests (step 5): 
 
 ## 7. Upgrading to a newer Autoxide
 
+The full walk-through, with the usual compiler errors and their fixes, is in
+[Moving your module to a newer Autoxide](upgrading-modules.md). In short:
+
 1. Read `CHANGELOG.md` of the new release: breaking changes for modules are under **Changed** and **Removed**, the Rust items under `### Breaking (Rust)`.
 2. Change the tag in your workspace `Cargo.toml` (all three core crates) and build: cargo updates `Cargo.lock` for the core crates. Run your tests on both databases.
 3. On each server: `acme migrate up`, then start the new binary — as for the official server ([`docs/DEPLOY.md`](../DEPLOY.md)).
