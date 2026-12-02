@@ -327,9 +327,12 @@ async fn preview_price_change(
 /// Requires `catalog.prices.approve` covering the list. When the unit setting
 /// `catalog.price_change_requires_second_person` is on, the approver must not be the person who
 /// made the change.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     post,
     path = "/price-lists/{id}/changes/{change_id}/approve",
+    approval = "agent",
     permission = "catalog.prices.approve",
     operation_id = "approve_catalog_price_change",
     params(("id" = Uuid, Path, description = "Id of the price list."), ("change_id" = Uuid, Path, description = "Id of the change.")),

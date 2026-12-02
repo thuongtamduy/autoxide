@@ -414,3 +414,112 @@ async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
     .await
     .unwrap();
 }
+
+/// Ghi thẳng một yêu cầu duyệt cần `permission`, kèm phạm vi của agent lúc xin (`requester`).
+async fn insert_scoped_request(app: &TestApp, agent: &Principal, permission: &str) -> String {
+    use sea_orm::ConnectionTrait;
+    use sea_orm::sea_query::{Alias, Query};
+    let id = Uuid::now_v7();
+    let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
+        .default_tenant()
+        .id()
+        .as_uuid();
+    let now = Timestamp::now();
+    let requester = serde_json::to_string(&agent.clone().only([permission]).snapshot()).unwrap();
+    let insert = Query::insert()
+        .into_table(Alias::new("kernel_approval_requests"))
+        .columns(
+            [
+                "id",
+                "tenant_id",
+                "requested_by",
+                "summary",
+                "body_hash",
+                "permissions",
+                "requester",
+                "status",
+                "expires_at",
+                "created_at",
+            ]
+            .map(Alias::new),
+        )
+        .values_panic([
+            id.into(),
+            tenant.into(),
+            agent.user_id().into(),
+            "DELETE /api/v1/shop/things/1".into(),
+            "h".into(),
+            format!("[\"{permission}\"]").into(),
+            requester.into(),
+            "pending".into(),
+            (now + SignedDuration::from_hours(1)).into(),
+            now.into(),
+        ])
+        .to_owned();
+    app.database().write().execute(&insert).await.unwrap();
+    id.to_string()
+}
+
+// Người duyệt phải giữ permission ít nhất rộng bằng agent lúc xin: quản lý một đơn vị không duyệt lệnh của agent có
+// phạm vi cả khách (403 `kernel.approval_out_of_scope`, yêu cầu vẫn chờ); người có phạm vi cả khách thì duyệt được;
+// agent chỉ ở đơn vị đó thì quản lý đơn vị đó duyệt được.
+#[tokio::test]
+async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
+    use autoxide_kernel::access::{Grant, Scope};
+    use autoxide_kernel::tenancy::OrgId;
+    TestDatabase::run(async |test| {
+        // Permission module không khai trong app: kernel coi như có phạm vi (chặt hơn).
+        const PERMISSION: &str = "shop.things.delete";
+        let branch = OrgId::from_uuid(Uuid::from_u128(77));
+        let wide_agent = Principal::new(Uuid::from_u128(9), [PERMISSION.to_owned()])
+            .via_api_key(Uuid::from_u128(10))
+            .with_actor_kind(ActorKind::Agent);
+        let branch_agent = Principal::with_grants(
+            Uuid::from_u128(8),
+            [(PERMISSION.to_owned(), Grant::new(branch, Scope::Unit))],
+        )
+        .via_api_key(Uuid::from_u128(11))
+        .with_actor_kind(ActorKind::Agent);
+        let manager = Principal::with_grants(
+            Uuid::from_u128(2),
+            [(PERMISSION.to_owned(), Grant::new(branch, Scope::Unit))],
+        );
+        let app = TestApp::builder(test)
+            .user("boss", 1, &[PERMISSION])
+            .principal("manager", manager)
+            .build()
+            .await
+            .unwrap();
+        let approve = |who: &'static str, id: String| {
+            let app = &app;
+            async move {
+                app.post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+                    .token(who)
+                    .send()
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let wide = insert_scoped_request(&app, &wide_agent, PERMISSION).await;
+        let refused = approve("manager", wide.clone()).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{}", refused.json());
+        assert_eq!(refused.json()["code"], "kernel.approval_out_of_scope");
+        let still = app
+            .get(&format!("/api/v1/kernel/approvals/{wide}"))
+            .token("boss")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(still.json()["data"]["status"], "pending");
+        let approved = approve("boss", wide).await;
+        assert_eq!(approved.status(), StatusCode::OK, "{}", approved.json());
+
+        let narrow = insert_scoped_request(&app, &branch_agent, PERMISSION).await;
+        let approved = approve("manager", narrow).await;
+        assert_eq!(approved.status(), StatusCode::OK, "{}", approved.json());
+        assert_eq!(approved.json()["data"]["status"], "approved");
+    })
+    .await
+    .unwrap();
+}

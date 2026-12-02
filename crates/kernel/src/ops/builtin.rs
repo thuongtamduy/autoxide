@@ -335,6 +335,8 @@ impl Module for KernelModule {
                 NAME,
                 &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
             ),
+            // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
+            Box::new(crate::ops::approvals::AddApprovalRequester),
         ]
     }
 
@@ -522,7 +524,10 @@ impl Module for KernelModule {
         }
         if let Some(outbox) = &self.outbox {
             routes = routes.merge(crate::ops::approvals::routes(
-                crate::ops::approvals::ApprovalsState { outbox: outbox.clone() },
+                crate::ops::approvals::ApprovalsState {
+                    outbox: outbox.clone(),
+                    permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
+                },
             ));
         }
         routes = routes.merge(crate::ops::request_log::routes());
@@ -726,6 +731,7 @@ impl Module for KernelModule {
         if let Some(outbox) = &self.outbox {
             tools.extend(crate::ops::approvals::tools(crate::ops::approvals::ApprovalsState {
                 outbox: outbox.clone(),
+                permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
             }));
         }
         tools

@@ -218,6 +218,7 @@ async fn checked(
             "summary",
             "body_hash",
             "permissions",
+            "requester",
             "status",
             "expires_at",
             "created_at",
@@ -230,6 +231,7 @@ async fn checked(
             summary.into(),
             hash.into(),
             serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
+            requester_snapshot(&principal, &permissions)?.into(),
             "pending".into(),
             (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
             now.into(),
@@ -349,6 +351,21 @@ async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<ApprovalView, Err
     row.as_ref().map(view).transpose()?.ok_or_else(|| not_found(id))
 }
 
+/// The agent's reach kept with request `id` (`None` for a request recorded before it was kept).
+async fn requester_of(tenant: &TenantContext, id: Uuid) -> Result<Option<String>, Error> {
+    let select = SqlQuery::select()
+        .column(Alias::new("requester"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    let row = tenant.database().read().query_one(&select).await?;
+    Ok(match row {
+        Some(row) => row.try_get("", "requester")?,
+        None => None,
+    })
+}
+
 fn not_found(id: Uuid) -> Error {
     Error::not_found("kernel.approval_not_found", "There is no approval request `{id}` for you.")
         .with_param("id", id)
@@ -380,6 +397,65 @@ fn visible_to(principal: &Principal) -> sea_orm::sea_query::Condition {
 /// The caller sees the request: their own, or one they can decide with a permission (and is not an agent).
 fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
     approval.requested_by == principal.user_id() || may_decide(principal, approval)
+}
+
+/// The agent's reach for the command's permissions, kept with the request: who decides must reach at least as far
+/// ([`covers_requester`]).
+fn requester_snapshot(principal: &Principal, permissions: &[String]) -> Result<String, Error> {
+    let only = principal.clone().only(permissions.iter().map(String::as_str));
+    serde_json::to_string(&only.snapshot()).map_err(Error::internal)
+}
+
+/// Whether `approver` holds one of the command's permissions everywhere the agent held it when it asked: a branch
+/// manager does not approve what an agent with tenant-wide reach may do across every branch. A request recorded
+/// before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
+//
+// Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Dùng lại
+// `bounded_by` (phần cả hai cùng với tới): mỗi grant của agent còn nguyên sau khi cắt theo người duyệt ⇔ người duyệt
+// phủ nó.
+async fn covers_requester(
+    state: &ApprovalsState,
+    tenant: &TenantContext,
+    approver: &Principal,
+    approval: &ApprovalView,
+    requester: Option<&str>,
+) -> Result<bool, Error> {
+    let Some(requester) = requester.filter(|text| !text.is_empty()) else { return Ok(true) };
+    if approval.permissions.is_empty() || approver.has_all_permissions() {
+        return Ok(true);
+    }
+    let snapshot: crate::access::PrincipalSnapshot =
+        serde_json::from_str(requester).map_err(Error::internal)?;
+    let agent = snapshot.restore();
+    let empty;
+    let catalog = match &state.permissions {
+        Some(catalog) => catalog,
+        None => {
+            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
+                Error::internal(format!("empty permission catalog: {problems:?}"))
+            })?;
+            &empty
+        }
+    };
+    let both = agent.clone().bounded_by(tenant, approver, catalog).await?;
+    for permission in &approval.permissions {
+        if !approver.allows(permission) {
+            continue;
+        }
+        let reach = |principal: &Principal| {
+            principal.grant_map().map(|map| map.get(permission).cloned().unwrap_or_default())
+        };
+        let covered = match (reach(&agent), reach(&both)) {
+            // Agent có mọi permission (admin): chỉ người cũng với tới cả khách mới phủ được.
+            (None, _) => approver.has_all_permissions(),
+            (Some(wanted), Some(kept)) => wanted.iter().all(|grant| kept.contains(grant)),
+            (Some(_), None) => true,
+        };
+        if covered {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
@@ -416,6 +492,9 @@ pub(crate) struct RejectRequest {
 #[derive(Clone)]
 pub(crate) struct ApprovalsState {
     pub outbox: Outbox,
+    /// The permission registry (which permissions are scoped); `None` before `start` — every permission is then
+    /// treated as scoped (stricter).
+    pub permissions: Option<crate::access::PermissionCatalog>,
 }
 
 /// List approval requests.
@@ -660,6 +739,15 @@ async fn decide(
         )
         .with_param("permissions", approval.permissions.join(", ")));
     }
+    let requester = requester_of(tenant, id).await?;
+    if !covers_requester(state, tenant, principal, &approval, requester.as_deref()).await? {
+        return Err(Error::forbidden(
+            "kernel.approval_out_of_scope",
+            "The agent asked with {permissions} over a wider part of the organization than you hold it: \
+             someone who holds it at least as widely decides.",
+        )
+        .with_param("permissions", approval.permissions.join(", ")));
+    }
     let transaction = tenant.database().begin_write().await?;
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
@@ -863,6 +951,38 @@ pub(crate) fn routes(state: ApprovalsState) -> OpenApiRouter {
         .routes(routes!(approve_request))
         .routes(routes!(reject_request))
         .with_state(Arc::new(state))
+}
+
+/// Migration that adds `requester` (the agent's reach for the command's permissions, a `PrincipalSnapshot` as
+/// JSON) to `kernel_approval_requests`.
+pub(crate) struct AddApprovalRequester;
+
+impl MigrationName for AddApprovalRequester {
+    fn name(&self) -> &str {
+        "m0046_approval_requester"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddApprovalRequester {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter()
+                    .table(Alias::new(TABLE))
+                    .add_column(schema::text_null("requester"))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter().table(Alias::new(TABLE)).drop_column("requester").to_owned(),
+            )
+            .await
+    }
 }
 
 /// Migration that creates the table `kernel_approval_requests` (tenant level, every data database).
