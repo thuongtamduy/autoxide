@@ -96,6 +96,9 @@ impl Event for ExportCancelled {
     const NAME: &'static str = "kernel.tenant_export_cancelled";
 }
 
+/// Runs of the export job: a failed run is retried until the last one, which marks the export `failed`.
+const EXPORT_ATTEMPTS: i32 = 3;
+
 /// How often a running export checks whether it was cancelled.
 const CANCEL_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -267,6 +270,19 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
+/// Id of the `kernel.tenant_export_cancelled` event of cancelled export `row`: a UUIDv7 at the moment of the
+/// cancel (`updated_at`, ordered like other events), whose random part is taken from the export id — the same
+/// export cancelled at the same moment always gives the same id.
+fn cancel_event_id(row: &Model) -> Uuid {
+    let millis = u64::try_from(row.updated_at.as_unix_millis()).unwrap_or(0);
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(row.id.as_bytes());
+    let mut random = [0u8; 10];
+    for (slot, byte) in random.iter_mut().zip(digest.iter()) {
+        *slot = *byte;
+    }
+    uuid::Builder::from_unix_timestamp_millis(millis, &random).into_uuid()
+}
+
 /// Tenant data export. Published by the `kernel` module (`context.require::<TenantExports>()`).
 pub struct TenantExports {
     registry: DatabaseRegistry,
@@ -344,7 +360,7 @@ impl TenantExports {
             .enqueue_database(
                 &transaction,
                 &ExportTenant { export_id: row.id },
-                EnqueueOptions { max_attempts: Some(3), ..EnqueueOptions::default() },
+                EnqueueOptions { max_attempts: Some(EXPORT_ATTEMPTS), ..EnqueueOptions::default() },
             )
             .await?;
         transaction.commit().await?;
@@ -386,6 +402,7 @@ impl TenantExports {
             return Err(export_not_yours());
         }
         if row.status == "cancelled" {
+            self.record_cancelled(tenant, actor, &row).await?;
             return Ok(row.into());
         }
         // Đổi trạng thái có điều kiện: job vừa xong (`ready`) giữa lúc đọc và lúc ghi thì không đè lên.
@@ -399,16 +416,39 @@ impl TenantExports {
             .filter(Column::Status.is_in(["pending", "running"]))
             .exec(self.control().write())
             .await?;
-        if changed.rows_affected == 0 {
-            let row = self.find_on(tenant, id, true).await?;
-            if row.status == "cancelled" {
-                return Ok(row.into());
-            }
+        let row = self.find_on(tenant, id, true).await?;
+        if changed.rows_affected == 0 && row.status != "cancelled" {
             return Err(export_not_cancellable(&row.status));
         }
-        tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export cancelled");
-        self.record(tenant, actor, id, &ExportCancelled { export_id: id }).await?;
-        Ok(self.find_on(tenant, id, true).await?.into())
+        if changed.rows_affected > 0 {
+            tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export cancelled");
+        }
+        self.record_cancelled(tenant, actor, &row).await?;
+        Ok(row.into())
+    }
+
+    /// Records `kernel.tenant_export_cancelled` for cancelled export `row` exactly once. The status change (control
+    /// database) and the event (the tenant's database) are separate transactions: if writing the event failed,
+    /// cancelling again writes it then. The event id is derived from the export and the moment it was cancelled,
+    /// so concurrent or repeated cancels write it once.
+    //
+    // Chỉ ghi bù trong một ngày sau lúc huỷ: event đã giao bị xoá sau 7 ngày, ghi lại sau đó sẽ thành bản trùng.
+    async fn record_cancelled(
+        &self,
+        tenant: TenantId,
+        actor: Actor,
+        row: &Model,
+    ) -> Result<(), Error> {
+        if row.updated_at < now() - SignedDuration::from_hours(24) {
+            return Ok(());
+        }
+        let context = self.registry.tenant(tenant).await?;
+        let subject = Some(format!("kernel.tenant_export:{}", row.id));
+        let event = ExportCancelled { export_id: row.id };
+        let event_id = cancel_event_id(row);
+        self.outbox
+            .record_once(context.database().write(), &context, actor, subject, &event, event_id)
+            .await
     }
 
     /// Whether export `id` was cancelled (read errors count as "not cancelled": the next check retries).
@@ -498,8 +538,9 @@ impl TenantExports {
         Ok(rows.map(Into::into))
     }
 
-    /// Runs export `id`: writes the file to the tenant's store, then `ready` (or `failed`).
-    async fn run(&self, id: Uuid) -> Result<(), Error> {
+    /// Runs export `id` (job run `attempt`, from 1): writes the file to the tenant's store, then `ready`. A failed
+    /// run keeps the export `running` with its `error` and lets the job retry; the last run marks it `failed`.
+    async fn run(&self, id: Uuid, attempt: i32) -> Result<(), Error> {
         let Some(row) = Entity::find_by_id(id).one(self.control().write()).await? else {
             return Ok(());
         };
@@ -568,15 +609,21 @@ impl TenantExports {
             }
             Err(error) => {
                 let message: String = error.to_string().chars().take(2000).collect();
-                let failed = self
+                // Còn lượt thử: giữ `running` (lần chạy lại tiếp tục được), chỉ ghi lỗi để người xem thấy. Trước
+                // đây đặt `failed` ngay, nên lần chạy lại của job thấy `failed` và không làm gì dù còn 2 lượt.
+                let last = attempt >= EXPORT_ATTEMPTS;
+                let still_running = self
                     .finish_running(id, |update| {
-                        update
-                            .col_expr(Column::Status, Expr::value("failed"))
-                            .col_expr(Column::Error, Expr::value(Some(message)))
+                        let update = update.col_expr(Column::Error, Expr::value(Some(message)));
+                        if last {
+                            update.col_expr(Column::Status, Expr::value("failed"))
+                        } else {
+                            update
+                        }
                     })
                     .await?;
                 // Đã bị huỷ: không phải lỗi, không chạy lại.
-                if failed { Err(error) } else { Ok(()) }
+                if still_running { Err(error) } else { Ok(()) }
             }
         }
     }
@@ -834,7 +881,7 @@ impl JobHandler for ExportRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: ExportTenant =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        self.0.run(payload.export_id).await
+        self.0.run(payload.export_id, job.attempt).await
     }
 }
 
