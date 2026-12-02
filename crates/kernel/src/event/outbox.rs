@@ -2,7 +2,7 @@
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Query, SimpleExpr};
+use sea_orm::sea_query::{Alias, OnConflict, Query, SimpleExpr};
 use std::sync::Arc;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -47,6 +47,44 @@ impl Outbox {
         C: crate::db::Executor,
         E: Event,
     {
+        self.insert(connection, tenant, actor, subject, event, None).await
+    }
+
+    /// Like [`record`](Self::record) with a fixed event `id`: if an event with that id already exists, nothing
+    /// is written. For an event written in its own transaction after the change (another database), so that
+    /// calling again after a failed write records it exactly once.
+    //
+    // Chỉ kernel dùng (bản xuất dữ liệu ghi event vào database của khách, khác database điều khiển): `id` dựng
+    // xác định từ bản ghi đã đổi, nên lần gọi lại ghi bù event bị mất mà không sinh bản trùng.
+    pub(crate) async fn record_once<C, E>(
+        &self,
+        connection: &C,
+        tenant: &TenantContext,
+        actor: Actor,
+        subject: Option<String>,
+        event: &E,
+        id: Uuid,
+    ) -> Result<(), Error>
+    where
+        C: crate::db::Executor,
+        E: Event,
+    {
+        self.insert(connection, tenant, actor, subject, event, Some(id)).await
+    }
+
+    async fn insert<C, E>(
+        &self,
+        connection: &C,
+        tenant: &TenantContext,
+        actor: Actor,
+        subject: Option<String>,
+        event: &E,
+        fixed: Option<Uuid>,
+    ) -> Result<(), Error>
+    where
+        C: crate::db::Executor,
+        E: Event,
+    {
         let connection = &crate::db::Via::of(connection);
         // Lỗi của người viết module, không phải của người dùng: báo to để sửa sớm.
         if E::NAME.split_once('.').map(|(module, _)| module) != Some(self.module) {
@@ -76,7 +114,7 @@ impl Outbox {
         ];
         let mut values: Vec<SimpleExpr> = vec![
             tenant.id().as_uuid().into(),
-            Uuid::now_v7().into(),
+            fixed.unwrap_or_else(Uuid::now_v7).into(),
             E::NAME.into(),
             actor.user_id.into(),
             actor.api_key_id.into(),
@@ -102,6 +140,9 @@ impl Outbox {
             .columns(columns)
             .values(values)
             .map_err(|error| Error::internal(format!("event insert: {error}")))?;
+        if fixed.is_some() {
+            insert.on_conflict(OnConflict::column(Alias::new("id")).do_nothing().to_owned());
+        }
         connection.execute(&insert).await?;
         // Đánh thức sớm; nếu bộ phát thức dậy trước khi transaction commit, nó sẽ thấy
         // event ở lượt hỏi kế tiếp.

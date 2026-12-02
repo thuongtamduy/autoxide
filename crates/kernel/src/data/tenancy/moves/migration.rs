@@ -52,3 +52,36 @@ impl MigrationTrait for CreateTenantMoves {
         manager.drop_table(Table::drop().table("kernel_tenant_moves").to_owned()).await
     }
 }
+
+/// The `gave_up` column of `kernel_tenant_moves`: the background job ran out of retries (the move stays in its
+/// state until someone starts it again or aborts it). Expand-only: a new column with a default, so a server
+/// that does not know it keeps working.
+pub(crate) struct AddTenantMoveGaveUp;
+
+impl MigrationName for AddTenantMoveGaveUp {
+    fn name(&self) -> &str {
+        "m0046_tenant_move_gave_up"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddTenantMoveGaveUp {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter()
+                    .table("kernel_tenant_moves")
+                    .add_column(schema::boolean("gave_up").default(false))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter().table("kernel_tenant_moves").drop_column("gave_up").to_owned(),
+            )
+            .await
+    }
+}

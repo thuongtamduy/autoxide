@@ -144,3 +144,41 @@ async fn ma_sandbox_o_khach_that_khong_ra_verified_gia() {
     .await
     .unwrap();
 }
+
+/// Khách không có trong sổ (vd job còn sót của một sandbox đã xoá hẳn) ở chế độ nhiều khách: lớp bọc TỪ CHỐI với
+/// `tenant_not_found`, nhà cung cấp thật không bị gọi. Trước bản vá, lớp bọc coi khách lạ là khách thật và gọi
+/// thẳng nhà cung cấp thật.
+#[tokio::test]
+async fn khach_khong_co_trong_so_khong_toi_doi_tac_that() {
+    TestDatabase::run(async |test| {
+        let fake = Arc::new(FakeIdentityVerifier::new());
+        let app = TestApp::builder(test)
+            .provide::<dyn IdentityVerifier>(fake.clone())
+            .tenant("acme")
+            .build()
+            .await
+            .unwrap();
+        let guarded = app.api::<dyn IdentityVerifier>().unwrap();
+        let missing = TenantId::from_uuid(uuid::Uuid::now_v7());
+
+        let request = VerificationRequest::new(
+            missing,
+            uuid::Uuid::now_v7(),
+            PartyType::Individual,
+            VerificationMethod::Vneid,
+        );
+        let refused = guarded.start(request).await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_not_found");
+        let refused = guarded.fetch(missing, "fake_kyc_any").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_not_found");
+        assert!(fake.started.lock().unwrap().is_empty(), "the real provider was started");
+        assert!(fake.fetched.lock().unwrap().is_empty(), "the real provider was asked");
+
+        // Khách có trong sổ vẫn đi tới nhà cung cấp như cũ.
+        let acme = app.tenant("acme").await.unwrap();
+        guarded.fetch(acme.id(), "fake_kyc_any").await.unwrap();
+        assert_eq!(fake.fetched.lock().unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}

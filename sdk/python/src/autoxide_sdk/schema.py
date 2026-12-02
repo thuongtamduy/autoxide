@@ -28263,6 +28263,10 @@ TenantMove = TypedDict(
         'error': 'NotRequired[str | None]',
         'finished_at': 'NotRequired[str | None]',
         'from': 'str',
+        #: `true`: the background job gave up after its last retry (see `error`). The move stays in
+        #: `state` (the tenant may still answer `503`) until it is started again (which resumes it)
+        #: or aborted.
+        'gave_up': 'bool',
         'id': 'str',
         'keep_source': 'bool',
         #: Sum of `tables[].rows`.

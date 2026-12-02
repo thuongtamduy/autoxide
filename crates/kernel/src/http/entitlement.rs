@@ -4,7 +4,10 @@
 //!
 //! - The tenant's plan lacks the module: 403 `module_not_enabled`;
 //! - the tenant is read-only due to its subscription (suspended / cancelled): write requests (`POST`,
-//!   `PUT`, `PATCH`, `DELETE`) get 403 `tenant_read_only`; reads still pass.
+//!   `PUT`, `PATCH`, `DELETE`) get 403 `tenant_read_only`; reads still pass;
+//! - the tenant's `kernel.api_requests` quota is used up: 429 `quota_exhausted`.
+//!
+//! In this order, the same as MCP: refusals that do not go away by waiting come before the 429.
 //!
 //! Only signed-in callers are counted and held to the quota, against the tenant they act in (see
 //! `tenant_rate_limit::budget_tenant`); a request refused by the rate limit per tenant is not counted. The request's tenant
@@ -50,14 +53,6 @@ pub(crate) async fn gate(
     if let Ok(tenant) = crate::tenancy::request::tenant(&mut parts).await
         && !always_enabled
     {
-        // Hết lượng request của kỳ (gói đặt mức tối đa): module nền vẫn chạy (đăng nhập, xem gói).
-        if let Some(wait) = budget.and_then(|budget| entitlements.request_quota_wait(budget)) {
-            return crate::entitlement::quota_exhausted(
-                crate::entitlement::API_REQUESTS.key(),
-                wait,
-            )
-            .into_response();
-        }
         let snapshot = match entitlements.snapshot(tenant.id()).await {
             Ok(snapshot) => snapshot,
             Err(error) => return error.into_response(),
@@ -70,6 +65,15 @@ pub(crate) async fn gate(
         if writes && snapshot.access == TenantAccess::ReadOnly {
             metrics::counter!("entitlement_denials_total", "kind" => "read_only").increment(1);
             return crate::tenancy::errors::tenant_read_only().into_response();
+        }
+        // Hết lượng request của kỳ (gói đặt mức tối đa): module nền vẫn chạy (đăng nhập, xem gói). Kiểm SAU các lỗi
+        // không tự hết (module ngoài gói, khách chỉ đọc), cùng thứ tự với MCP: 429 hứa "thử lại sau là được".
+        if let Some(wait) = budget.and_then(|budget| entitlements.request_quota_wait(budget)) {
+            return crate::entitlement::quota_exhausted(
+                crate::entitlement::API_REQUESTS.key(),
+                wait,
+            )
+            .into_response();
         }
     }
     // Đếm khi request được cho qua (sau giới hạn theo khách ở lớp ngoài và các chốt của gói ở trên): request bị

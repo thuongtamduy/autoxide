@@ -311,6 +311,8 @@ pub(crate) struct ExportRef {
 
 pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
+    // Hạn lưu file tính từ lúc lượt xuất xong, nên task (tính từ lúc tạo) sống ít nhất chừng này.
+    let kept = exports.retention.unsigned_abs();
     let (start, get, cancel) = (exports.clone(), exports.clone(), exports);
     let own = |principal: &Principal, tenant: Option<String>| {
         tenant.unwrap_or_else(|| principal.tenant_id().to_string())
@@ -342,7 +344,8 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             .completed(&["ready"])
             .cancelled(&["cancelled"])
             .expired(&["expired"])
-            .cancel_with("cancel_tenant_export"),
+            .cancel_with("cancel_tenant_export")
+            .kept_for(kept),
         ),
         Tool::new(
             "get_tenant_export",

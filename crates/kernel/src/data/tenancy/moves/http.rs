@@ -214,7 +214,9 @@ pub(crate) fn tools(moves: Arc<TenantMoves>) -> Vec<Tool> {
                 }))
             })
             .working(&["copying", "copied", "switched"])
-            // Bước lỗi ghi `error` rồi job tự thử lại: task vẫn `working`, lỗi nằm trong câu báo.
+            // Bước lỗi ghi `error` rồi job tự thử lại: task vẫn `working`, lỗi nằm trong câu báo. Job hết lượt
+            // thử (`gave_up`): task thất bại, không `working` mãi.
+            .failed_when("gave_up")
             .completed(&["done"]),
         ),
         Tool::new(

@@ -13967,6 +13967,12 @@ export type Data_TenantMove = {
     error?: string | null;
     finished_at?: string | null;
     from: string;
+    /**
+     * `true`: the background job gave up after its last retry (see `error`). The move stays in
+     * `state` (the tenant may still answer `503`) until it is started again (which resumes it)
+     * or aborted.
+     */
+    gave_up: boolean;
     id: string;
     keep_source: boolean;
     /** Sum of `tables[].rows`. */
@@ -33291,6 +33297,12 @@ export type TenantMove = {
   error?: string | null;
   finished_at?: string | null;
   from: string;
+  /**
+   * `true`: the background job gave up after its last retry (see `error`). The move stays in
+   * `state` (the tenant may still answer `503`) until it is started again (which resumes it)
+   * or aborted.
+   */
+  gave_up: boolean;
   id: string;
   keep_source: boolean;
   /** Sum of `tables[].rows`. */
