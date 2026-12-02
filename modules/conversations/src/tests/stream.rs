@@ -3,28 +3,26 @@
 
 use std::time::Duration;
 
-use autoxide_testkit::{TestApp, TestDatabase};
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use http_body_util::BodyExt as _;
-use tower::ServiceExt as _;
+use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::{TestApp, TestDatabase, TestStream};
 
 use super::{harness_with, reply, start};
 
 struct Stream {
-    body: Body,
+    body: TestStream,
     buffer: String,
 }
 
 impl Stream {
     async fn open(app: &TestApp, token: &str) -> Stream {
-        let request = Request::get("/api/v1/kernel/events/stream?names=conversations.*")
-            .header("authorization", format!("Bearer {token}"))
-            .body(Body::empty())
+        let body = app
+            .get("/api/v1/kernel/events/stream?names=conversations.*")
+            .token(token)
+            .open_stream()
+            .await
             .unwrap();
-        let response = app.router().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "stream of {token}");
-        Stream { body: response.into_body(), buffer: String::new() }
+        assert_eq!(body.status_code(), StatusCode::OK, "stream of {token}");
+        Stream { body, buffer: String::new() }
     }
 
     /// Tên các event nhận được trong `wait`.
@@ -42,13 +40,11 @@ impl Stream {
                     assert!(!line.contains("Bí mật") && !line.contains("audience"), "{line}");
                 }
             }
-            let Ok(Some(Ok(frame))) = tokio::time::timeout_at(deadline, self.body.frame()).await
-            else {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let Some(data) = self.body.next_chunk(left).await else {
                 return names;
             };
-            if let Ok(data) = frame.into_data() {
-                self.buffer.push_str(&String::from_utf8_lossy(&data));
-            }
+            self.buffer.push_str(&String::from_utf8_lossy(&data));
         }
     }
 }

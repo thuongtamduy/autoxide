@@ -24,7 +24,7 @@ impl Callbacks {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for Callbacks {
     fn id(&self) -> &'static str {
         "conversations.callbacks"

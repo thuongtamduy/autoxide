@@ -10,61 +10,64 @@ pub(crate) mod voice;
 
 use std::sync::Arc;
 
-use autoxide_kernel::response::{Created, Data};
-use axum::response::{IntoResponse, Response};
+use autoxide_kernel::http::{Routes, Schema, Validate};
+use autoxide_kernel::response::{Created, Saved};
 use serde::Deserialize;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::messages::NewMessage;
 use crate::service::{ConversationsService, Message};
 use views::MessageResponse;
 
-pub(crate) fn routes(service: Arc<ConversationsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(staff::list_threads))
-        .routes(routes!(staff::get_thread))
-        .routes(routes!(staff::list_messages, staff::reply))
-        .routes(routes!(staff::read))
-        .routes(routes!(staff::typing))
-        .routes(routes!(staff::recall))
-        .routes(routes!(staff::assign))
-        .routes(routes!(staff::close))
-        .routes(routes!(staff::escalate))
-        .routes(routes!(staff::suggest_reply))
-        .routes(routes!(staff::block, staff::unblock))
-        .routes(routes!(staff::report))
-        .routes(routes!(staff::list_reports))
-        .routes(routes!(staff::resolve_report))
-        .routes(routes!(me::list_mine, me::start))
-        .routes(routes!(me::get_mine))
-        .routes(routes!(me::list_my_messages, me::add_my_message))
-        .routes(routes!(me::read_mine))
-        .routes(routes!(me::typing_mine))
-        .routes(routes!(me::recall_mine))
-        .routes(routes!(me::close_mine))
-        .routes(routes!(me::handoff))
-        .routes(routes!(me::report_mine))
-        .routes(routes!(voice::voice_info))
-        .routes(routes!(voice::start_call))
-        .routes(routes!(voice::request_callback))
-        .routes(routes!(voice::cancel_callback))
-        .routes(routes!(voice::list_callbacks))
-        .routes(routes!(voice::call_back))
-        .routes(routes!(voice::close_callback))
-        .routes(routes!(voice::list_calls))
-        .routes(routes!(voice::agent_session))
-        .routes(routes!(voice::get_recording, voice::delete_recording))
-        .routes(routes!(voice::get_line, voice::set_line))
-        .routes(routes!(voice::receive_webhook))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<ConversationsService>) -> Routes {
+    autoxide_kernel::routes![
+        staff::list_threads,
+        staff::get_thread,
+        staff::list_messages,
+        staff::reply,
+        staff::read,
+        staff::typing,
+        staff::recall,
+        staff::assign,
+        staff::close,
+        staff::escalate,
+        staff::suggest_reply,
+        staff::block,
+        staff::unblock,
+        staff::report,
+        staff::list_reports,
+        staff::resolve_report,
+        me::list_mine,
+        me::start,
+        me::get_mine,
+        me::list_my_messages,
+        me::add_my_message,
+        me::read_mine,
+        me::typing_mine,
+        me::recall_mine,
+        me::close_mine,
+        me::handoff,
+        me::report_mine,
+        voice::voice_info,
+        voice::start_call,
+        voice::request_callback,
+        voice::cancel_callback,
+        voice::list_callbacks,
+        voice::call_back,
+        voice::close_callback,
+        voice::list_calls,
+        voice::agent_session,
+        voice::get_recording,
+        voice::delete_recording,
+        voice::get_line,
+        voice::set_line,
+        voice::receive_webhook,
+    ]
+    .with_state(service)
 }
 
 /// A chat message to send.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ConversationMessageRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MessageRequest {
@@ -86,7 +89,7 @@ impl From<MessageRequest> for NewMessage {
 }
 
 /// How far you have read.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = ReadConversationRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReadRequest {
@@ -95,7 +98,7 @@ pub(crate) struct ReadRequest {
 }
 
 /// A report of abuse.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ReportConversationRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReportRequest {
@@ -106,11 +109,7 @@ pub(crate) struct ReportRequest {
 }
 
 /// 201 cho tin mới, 200 cho tin đã gửi trước với cùng `client_id`.
-fn sent(location: String, message: Message, created: bool) -> Response {
+fn sent(location: String, message: Message, created: bool) -> Saved<MessageResponse> {
     let data = MessageResponse::from(message);
-    if created {
-        Created::new(location, data).into_response()
-    } else {
-        Data { data }.into_response()
-    }
+    if created { Saved::Created(Created::new(location, data)) } else { Saved::Existing(data) }
 }

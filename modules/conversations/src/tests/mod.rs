@@ -8,9 +8,8 @@ mod privacy;
 mod stream;
 mod voice;
 
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
-use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Principal, Scope};
@@ -18,8 +17,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, TenantContext, root_of};
 use autoxide_notifications::api::Notifier;
 use autoxide_support::api::{AutoResponder, InboundQuestion, ReplyDecision};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -50,7 +49,7 @@ pub(crate) struct FakeResponder {
     pub questions: Mutex<Vec<InboundQuestion>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AutoResponder for FakeResponder {
     async fn decide(
         &self,
@@ -112,7 +111,7 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/conversations{uri}"));
     if !who.is_empty() {
         request = request.token(who);
@@ -121,7 +120,7 @@ pub(crate) async fn call(
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -154,7 +153,7 @@ pub(crate) async fn run_jobs(app: &TestApp) {
 
 /// Đưa mọi job đang hẹn giờ của module về tới hạn ngay (thay cho chờ thật).
 pub(crate) async fn due_now(app: &TestApp) {
-    let past = Timestamp::now() - SignedDuration::from_mins(1);
+    let past = Timestamp::now() - Duration::from_mins(1);
     use autoxide_kernel::db::Queries as _;
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     transaction

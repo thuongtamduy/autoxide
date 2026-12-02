@@ -1,9 +1,8 @@
 //! Tin nhắn: gửi (chống trùng theo `client_id` của máy gửi), danh sách, thu hồi trong
 //! [`RECALL_WINDOW`], "đang gõ". Tin chỉ thêm — không sửa được.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use std::time::Duration;
+use autoxide_kernel::time::{Duration, Timestamp};
+use std::time::Duration as StdDuration;
 
 use autoxide_kernel::db::{Cond, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
@@ -28,7 +27,7 @@ use crate::settings::Policy;
 use crate::threads::actor_of;
 
 /// Thu hồi được trong chừng này sau khi gửi.
-pub(crate) const RECALL_WINDOW: SignedDuration = SignedDuration::from_mins(2);
+pub(crate) const RECALL_WINDOW: Duration = Duration::from_mins(2);
 /// Số ảnh tối đa của một tin.
 pub(crate) const MEDIA_MAX: usize = 5;
 /// Độ dài tối đa của `client_id`.
@@ -270,7 +269,7 @@ impl ConversationsService {
         } else {
             ("customer", thread::Model::NOTIFY_CUSTOMER_FROM)
         };
-        let window = SignedDuration::from_mins(i64::from(self.config.notify_after_minutes));
+        let window = Duration::from_mins(i64::from(self.config.notify_after_minutes));
         let opened = connection
             .update::<Thread>()
             .set(window_column, Some(message.created_at))
@@ -341,7 +340,7 @@ impl ConversationsService {
     /// Số tin mỗi phút của một người (mọi cuộc trò chuyện).
     async fn throttle(&self, tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
         let limit = self.config.messages_per_minute;
-        let throttle = Throttle::new(MODULE, limit, Duration::from_secs(60))?;
+        let throttle = Throttle::new(MODULE, limit, StdDuration::from_secs(60))?;
         match throttle.hit(tenant, &format!("send:{user}")).await? {
             autoxide_kernel::throttle::Outcome::Allowed => Ok(()),
             autoxide_kernel::throttle::Outcome::Limited { retry_after } => Err(Error::new(
@@ -425,7 +424,7 @@ impl ConversationsService {
             return Ok(before);
         }
         let at = now();
-        if at - before.created_at > RECALL_WINDOW {
+        if at.since(before.created_at) > RECALL_WINDOW {
             return Err(Error::new(
                 ErrorKind::Conflict,
                 "conversations.recall_expired",
@@ -472,7 +471,7 @@ impl ConversationsService {
         if thread.status == CLOSED {
             return Err(thread_closed(thread_id));
         }
-        let throttle = Throttle::new(MODULE, 1, Duration::from_secs(3))?;
+        let throttle = Throttle::new(MODULE, 1, StdDuration::from_secs(3))?;
         let key = format!("typing:{}:{thread_id}", viewer.user_id());
         if !throttle.hit(tenant, &key).await?.is_allowed() {
             return Ok(());

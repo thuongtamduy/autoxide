@@ -8,7 +8,7 @@ use autoxide_kernel::tenancy::TenantContext;
 
 pub(crate) struct ThreadResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for ThreadResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let Ok(id) = id.parse::<uuid::Uuid>() else {

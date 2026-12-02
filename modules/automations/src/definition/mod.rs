@@ -8,7 +8,7 @@ pub(crate) mod schema;
 pub(crate) mod trigger;
 
 use autoxide_kernel::error::FieldError;
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::TimeZone;
 use serde_json::Value;
 
 pub(crate) use action::Action;

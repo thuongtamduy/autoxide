@@ -7,9 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use autoxide_kernel::time::{self, Date, Timestamp};
-use jiff::SignedDuration;
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::{Date, Duration, TimeOfDay, TimeUnit, TimeZone, Timestamp};
 use uuid::Uuid;
 
 /// Độ mịn của ô giờ bị chiếm.
@@ -54,14 +52,14 @@ pub(crate) struct Shape {
 impl Shape {
     /// Khoảng phục vụ khách khi bắt đầu lúc `start`.
     pub(crate) fn service_span(&self, start: Timestamp) -> Span {
-        Span::new(start, start + SignedDuration::from_mins(self.duration))
+        Span::new(start, start + Duration::from_mins(self.duration))
     }
 
     /// Khoảng tài nguyên bị chiếm (gồm đệm) khi bắt đầu lúc `start`.
     pub(crate) fn occupied_span(&self, start: Timestamp) -> Span {
         Span::new(
-            start - SignedDuration::from_mins(self.buffer_before),
-            start + SignedDuration::from_mins(self.duration + self.buffer_after),
+            start - Duration::from_mins(self.buffer_before),
+            start + Duration::from_mins(self.duration + self.buffer_after),
         )
     }
 }
@@ -90,7 +88,7 @@ impl Plan {
             let mut found = Vec::new();
             let mut day = first;
             while day <= last {
-                let weekday = u32::from(day.weekday().to_monday_one_offset().unsigned_abs());
+                let weekday = u32::from(day.day_of_week().number_from_monday().unsigned_abs());
                 for range in self.weekly.iter().filter(|range| range.weekday == weekday) {
                     let start = local(zone, day, range.start_minute);
                     let end = local(zone, day, range.end_minute);
@@ -121,8 +119,8 @@ impl Plan {
         // Giờ làm việc quanh lịch là đủ (một ngày mỗi bên cho ca qua nửa đêm).
         self.working(
             zone,
-            occupied.start - SignedDuration::from_hours(24),
-            occupied.end + SignedDuration::from_hours(24),
+            occupied.start - Duration::from_hours(24),
+            occupied.end + Duration::from_hours(24),
         )
         .iter()
         .any(|span| span.contains(&occupied))
@@ -155,23 +153,23 @@ pub(crate) fn cells(span: Span) -> Vec<Timestamp> {
 fn local(zone: &TimeZone, day: Date, minute: i64) -> Timestamp {
     let date = day.checked_add_days(minute.div_euclid(1440)).unwrap_or(day);
     let minute = minute.rem_euclid(1440);
-    let time = jiff::civil::Time::new(
-        i8::try_from(minute / 60).unwrap_or(0),
-        i8::try_from(minute % 60).unwrap_or(0),
-        0,
-        0,
-    )
-    .unwrap_or(jiff::civil::Time::MIN);
-    let mut naive = date.to_jiff().to_datetime(time);
+    // Thử giờ đó, rồi mỗi lần lùi về sau 30 phút (tối đa 4 lần, có thể sang ngày sau).
+    let mut total = minute;
     for _ in 0..4 {
-        if let Some(found) = time::from_local(zone, naive) {
+        let on = date.checked_add_days(total / 1440);
+        let rest = total % 1440;
+        let clock = TimeOfDay::new(
+            i8::try_from(rest / 60).unwrap_or(0),
+            i8::try_from(rest % 60).unwrap_or(0),
+            0,
+        );
+        if let Some(found) = on.zip(clock).and_then(|(on, clock)| zone.to_timestamp(on.at(clock))) {
             return found;
         }
-        let Ok(later) = naive.checked_add(SignedDuration::from_mins(30)) else { break };
-        naive = later;
+        total += 30;
     }
     // Không gặp giờ hợp lệ nào (không xảy ra với múi giờ thật): coi giờ đó là UTC, như trước.
-    TimeZone::UTC.to_timestamp(naive).map_or_else(|_| date.start_of_day_utc(), Timestamp::from)
+    date.start_of_day_utc() + Duration::from_mins(total)
 }
 
 /// Gộp các khoảng chồng hay sát nhau.
@@ -211,7 +209,7 @@ fn subtract(spans: Vec<Span>, holes: &[Span]) -> Vec<Span> {
 /// Thời điểm đầu tiên ≥ `at` nằm trên lưới [`START_STEP_MINUTES`].
 fn align_up(at: Timestamp) -> Timestamp {
     let step = START_STEP_MINUTES * 60;
-    let seconds = at.as_unix_seconds() + i64::from(at.to_jiff().subsec_nanosecond() > 0);
+    let seconds = at.as_unix_seconds() + i64::from(at.truncate_to(TimeUnit::Second) != at);
     let aligned = (seconds + step - 1).div_euclid(step) * step;
     Timestamp::from_unix_seconds(aligned).unwrap_or(at)
 }
@@ -248,11 +246,11 @@ pub(crate) fn openings(query: &Query<'_>) -> Vec<Opening> {
     for plan in query.performers {
         for span in plan.working(
             &query.zone,
-            query.from - SignedDuration::from_hours(24),
-            query.to + SignedDuration::from_hours(24),
+            query.from - Duration::from_hours(24),
+            query.to + Duration::from_hours(24),
         ) {
             let mut start = align_up(
-                (span.start + SignedDuration::from_mins(query.shape.buffer_before)).max(earliest),
+                (span.start + Duration::from_mins(query.shape.buffer_before)).max(earliest),
             );
             while start < query.to {
                 let occupied = query.shape.occupied_span(start);
@@ -262,7 +260,7 @@ pub(crate) fn openings(query: &Query<'_>) -> Vec<Opening> {
                 if let Some(opening) = check(query, plan, start) {
                     found.push(opening);
                 }
-                start = start + SignedDuration::from_mins(START_STEP_MINUTES);
+                start = start + Duration::from_mins(START_STEP_MINUTES);
             }
         }
     }
@@ -313,7 +311,7 @@ mod tests {
     }
 
     fn starts(found: &[Opening], zone: &TimeZone) -> Vec<String> {
-        found.iter().map(|o| o.starts_at.in_zone(zone).strftime("%H:%M").to_string()).collect()
+        found.iter().map(|o| o.starts_at.to_local(zone).time().to_hm()).collect()
     }
 
     fn query<'a>(
@@ -339,7 +337,7 @@ mod tests {
 
     #[test]
     fn gio_trong_tru_nghi_va_dem_thuan() {
-        let zone = &time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let zone = &TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let shape = Shape { duration: 60, buffer_before: 0, buffer_after: 15 };
         let mut plan = staff(monday_morning());
         // Nghỉ 10:00–10:30 (giờ VN = 03:00–03:30 UTC).
@@ -372,8 +370,8 @@ mod tests {
         let shape = Shape { duration: 60, buffer_before: 0, buffer_after: 0 };
         let plan = staff(monday_morning());
         let sessions = BTreeMap::new();
-        let hanoi = &time::zone("Asia/Ho_Chi_Minh").unwrap();
-        let tokyo = &time::zone("Asia/Tokyo").unwrap();
+        let hanoi = &TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
+        let tokyo = &TimeZone::get("Asia/Tokyo").unwrap();
         let in_hanoi = openings(&query(hanoi, shape, std::slice::from_ref(&plan), &[], &sessions));
         let in_tokyo = openings(&query(tokyo, shape, std::slice::from_ref(&plan), &[], &sessions));
         // Cùng 9:00 giờ địa phương.
@@ -387,7 +385,7 @@ mod tests {
     fn gio_mua_he_van_dung_gio_dia_phuong() {
         // New York đổi giờ ngày 2026-11-01 (02:00 EDT → 01:00 EST). Thứ Hai 2/11 9:00 = 14:00 UTC;
         // thứ Hai 26/10 9:00 = 13:00 UTC.
-        let zone = &time::zone("America/New_York").unwrap();
+        let zone = &TimeZone::get("America/New_York").unwrap();
         let shape = Shape { duration: 60, buffer_before: 0, buffer_after: 0 };
         let plan = staff(monday_morning());
         let sessions = BTreeMap::new();
@@ -399,7 +397,7 @@ mod tests {
         let firsts: Vec<_> = found
             .iter()
             .filter(|o| {
-                let local = o.starts_at.in_zone(zone);
+                let local = o.starts_at.to_local(zone).time();
                 local.hour() == 9 && local.minute() == 0
             })
             .map(|o| o.starts_at)

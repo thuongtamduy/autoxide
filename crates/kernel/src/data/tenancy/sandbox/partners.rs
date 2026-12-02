@@ -22,7 +22,6 @@ use jiff::SignedDuration;
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
-use axum::http::HeaderMap;
 use bytes::Bytes;
 use serde_json::json;
 
@@ -757,7 +756,7 @@ impl VoiceProvider for GuardedVoice {
     fn verify_webhook(
         &self,
         tenant: TenantId,
-        headers: &HeaderMap,
+        headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<Vec<VoiceNotification>, Error> {
         // Nhà cung cấp thật không biết cuộc gọi giả nên không gửi webhook cho sandbox; kiểm chữ ký thật.

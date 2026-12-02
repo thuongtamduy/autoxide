@@ -4,23 +4,20 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::AUTOMATIONS_READ;
 use crate::service::Automations;
 use crate::service::catalog::{Catalog, DryRun, TemplateInfo};
 
 /// Data for a dry run.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestRuleRequest {
     /// What the templates and conditions see as `event` (e.g. a sample payload of the trigger
@@ -33,10 +30,10 @@ pub(crate) struct TestRuleRequest {
 ///
 /// Requires `automations.read`. Events of modules in your plan, metrics for `metric` triggers,
 /// and the MCP tools you have the permission for (with their input schemas).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/catalog",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "get_automation_catalog",
     security(("bearer" = [])),
     responses(
@@ -59,10 +56,10 @@ pub(crate) async fn get_catalog(
 /// Requires `automations.read`. Modules declare templates; only those you could save now (their
 /// events, metrics and tools are available to you) are listed. Send a template's `rule` with a
 /// `name` to `POST /rules`. Ordered by `id` unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "list_automation_templates",
     security(("bearer" = [])),
     params(NaturalOrderPageQuery),
@@ -89,10 +86,10 @@ pub(crate) async fn list_templates(
 /// Requires `automations.read` covering the rule. Evaluates the conditions on the sample, fills
 /// the templates and checks the tools and the permissions of the rule's `run_as` — without
 /// calling any tool.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rules/{id}/test",
-    extensions(("x-permissions" = json!(["automations.read"]))),
+    permission = "automations.read",
     operation_id = "test_automation_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule.")),

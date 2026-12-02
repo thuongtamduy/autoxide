@@ -7,19 +7,14 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
+use autoxide_kernel::http::{
+    ClientInfo, Download, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::actions::Caller;
 use crate::booking::Booking;
@@ -27,18 +22,19 @@ use crate::entity::service;
 use crate::http_bookings::{BookingRecord, BookingsQuery};
 use crate::service::BookingsService;
 
-pub(crate) fn routes(service: Arc<BookingsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(my_bookings))
-        .routes(routes!(my_calendar))
-        .routes(routes!(booking_calendar))
-        .routes(routes!(send_phone_code))
-        .routes(routes!(guest_cancel))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<BookingsService>) -> Routes {
+    autoxide_kernel::routes![
+        my_bookings,
+        my_calendar,
+        booking_calendar,
+        send_phone_code,
+        guest_cancel
+    ]
+    .with_state(service)
 }
 
 /// A one-time code sent by SMS, to prove a guest owns the phone number.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BookingPhoneCode {
     /// The `challenge_id` from `POST /api/v1/bookings/public/phone-codes`.
@@ -49,7 +45,7 @@ pub(crate) struct BookingPhoneCode {
 }
 
 /// The phone number to send a code to.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SendBookingCodeRequest {
     /// E.g. `0912345678` or `+84912345678`.
@@ -58,7 +54,7 @@ pub(crate) struct SendBookingCodeRequest {
 }
 
 /// A code was sent.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingCodeSent {
     /// Send it back with the code.
     challenge_id: Uuid,
@@ -67,7 +63,7 @@ pub(crate) struct BookingCodeSent {
 }
 
 /// A guest cancels a booking.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuestCancelRequest {
     /// A fresh code sent to the phone number of the booking.
@@ -113,7 +109,7 @@ async fn ics(
     service: &BookingsService,
     tenant: &TenantContext,
     row: Booking,
-) -> Result<Response, Error> {
+) -> Result<Download, Error> {
     let title = tenant
         .db()
         .read()
@@ -123,20 +119,20 @@ async fn ics(
         .await?
         .map_or_else(|| "Booking".to_owned(), |found| found.name);
     let _ = service;
-    let mut response = calendar(&row, &title).into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/calendar; charset=utf-8"));
-    Ok(response)
+    Ok(Download::new(
+        calendar(&row, &title).into_bytes(),
+        "text/calendar; charset=utf-8",
+        format!("booking-{}.ics", row.id),
+    ))
 }
 
 /// List my bookings.
 ///
 /// Any signed-in customer: the bookings made with this account, newest first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/bookings",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_bookings",
     security(("bearer" = [])),
     params(BookingsQuery, PageQuery),
@@ -160,10 +156,10 @@ async fn my_bookings(
 /// Download one of my bookings as a calendar file.
 ///
 /// iCalendar (`.ics`) for adding the booking to a calendar app. Only the customer who made it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/bookings/{id}/calendar.ics",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_booking_calendar",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -178,7 +174,7 @@ async fn my_calendar(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<Download, Error> {
     let row = service.get_booking(&tenant, Caller::Principal(&principal), id).await?;
     if row.customer_user_id != Some(principal.user_id()) {
         return Err(crate::booking::booking_not_found(id));
@@ -190,10 +186,10 @@ async fn my_calendar(
 ///
 /// iCalendar (`.ics`). The shop (`bookings.manage`), the staff member of the booking
 /// (`bookings.staff`) or the customer.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bookings/{id}/calendar.ics",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_booking_calendar",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -208,7 +204,7 @@ async fn booking_calendar(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<Download, Error> {
     let row = service.get_booking(&tenant, Caller::Principal(&principal), id).await?;
     ics(&service, &tenant, row).await
 }
@@ -218,10 +214,10 @@ async fn booking_calendar(
 /// Guests book and cancel with a code sent to their phone number. A code works once, for 10
 /// minutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at
 /// most 20 (all numbers together).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/phone-codes",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "send_booking_phone_code",
     security((), ("bearer" = [])),
     request_body = SendBookingCodeRequest,
@@ -247,10 +243,10 @@ async fn send_phone_code(
 /// Guests cancel with a fresh code sent to the phone number of the booking. Same rules as for
 /// customers: until the start; within the free window the whole deposit is refunded, later the unit
 /// keeps its share.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/bookings/{id}/cancel",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "cancel_guest_booking",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the booking.")),
@@ -277,7 +273,7 @@ async fn guest_cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration;
 
     #[test]
     fn tep_lich_dung_chuan_va_thoat_ky_tu() {
@@ -293,7 +289,7 @@ mod tests {
             session_id: None,
             seats: 1,
             starts_at: at,
-            ends_at: at + SignedDuration::from_hours(1),
+            ends_at: at + Duration::from_hours(1),
             status: "confirmed".to_owned(),
             customer_user_id: None,
             customer_name: "A".to_owned(),

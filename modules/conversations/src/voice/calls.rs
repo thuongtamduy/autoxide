@@ -74,7 +74,7 @@ impl Job for ProcessVoiceEvent {
 
 pub(crate) struct ProcessEvents(pub std::sync::Arc<ConversationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ProcessEvents {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else {
@@ -455,7 +455,7 @@ impl ConversationsService {
         tenant: &TenantContext,
         provider_name: &str,
         token: &str,
-        headers: &axum::http::HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<usize, Error> {
         if body.len() > self.config.voice_webhook_max_bytes {

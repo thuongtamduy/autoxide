@@ -3,8 +3,7 @@
 //! định và phải xác nhận, số người mua không lộ, bản ghi lưu về rồi xoá ở nhà cung cấp, hết hạn, xoá
 //! tài khoản. Bộ giả không có HTTP client: cả luồng chạy không mở kết nối mạng.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_compliance::api::{AccountVerification, VerificationLevel};
@@ -17,10 +16,10 @@ use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::voice::{CallStatus, VoiceProvider};
 use autoxide_kernel::unstable::work::WorkSource;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{
     FAKE_RECORDING, FakeVoiceProvider, MemoryStorage, TestApp, TestAppBuilder, TestDatabase,
 };
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -32,7 +31,7 @@ const PHONE: &str = "+84901234567";
 /// Số đã xác thực: chỉ người mua `BUYER` có.
 struct Accounts;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AccountVerification for Accounts {
     async fn level(&self, _: TenantId, user: Uuid) -> Result<VerificationLevel, Error> {
         Ok(if user == Uuid::from_u128(BUYER) {
@@ -99,9 +98,9 @@ async fn voice_with(
 
 /// Khung gọi lại ngày mai 10:00–11:00 UTC.
 fn window() -> (String, String) {
-    let tomorrow = Timestamp::now().date_utc().succ().unwrap().start_of_day_utc()
-        + SignedDuration::from_hours(10);
-    (tomorrow.to_rfc3339(), (tomorrow + SignedDuration::from_hours(1)).to_rfc3339())
+    let tomorrow =
+        Timestamp::now().date_utc().succ().unwrap().start_of_day_utc() + Duration::from_hours(10);
+    (tomorrow.to_rfc3339(), (tomorrow + Duration::from_hours(1)).to_rfc3339())
 }
 
 async fn request(
@@ -123,7 +122,13 @@ async fn post_webhook(v: &Voice, signed: (Vec<(String, String)>, Vec<u8>)) -> St
     for (name, value) in headers {
         request = request.header(&name, &value);
     }
-    request.header("content-type", "application/json").bytes(body).send().await.unwrap().status()
+    request
+        .header("content-type", "application/json")
+        .bytes(body)
+        .send()
+        .await
+        .unwrap()
+        .status_code()
 }
 
 async fn call_back(app: &TestApp, who: &str, callback_id: &str, key: &str) -> (StatusCode, Value) {
@@ -134,7 +139,7 @@ async fn call_back(app: &TestApp, who: &str, callback_id: &str, key: &str) -> (S
         .send()
         .await
         .unwrap();
-    let status = response.status();
+    let status = response.status_code();
     (status, response.json())
 }
 
@@ -444,7 +449,7 @@ async fn so_chua_xac_thuc_khong_yeu_cau_goi_lai() {
         assert_eq!(body["code"], "conversations.phone_unverified");
         // Ngoài giờ nhận gọi lại hay quá số ngày: 422.
         let id = start(&v.h.app, "buyer", "Gọi mình").await;
-        let late = (Timestamp::now() + SignedDuration::from_hours(24 * 30)).to_rfc3339();
+        let late = (Timestamp::now() + Duration::from_hours(24 * 30)).to_rfc3339();
         let body = json!({"client_id": "x", "window_start": late, "window_end": late, "phone_source": "account"});
         let (status, body) = call(&v.h.app, "POST", &format!("/me/threads/{id}/callbacks"), "buyer", Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
@@ -517,7 +522,7 @@ async fn ban_ghi_het_han_thi_xoa() {
             .update::<call_entity::Model>()
             .set(
                 call_entity::Model::RECORDING_EXPIRES_AT,
-                Some(Timestamp::now() - SignedDuration::from_hours(24)),
+                Some(Timestamp::now() - Duration::from_hours(24)),
             )
             .filter(call_entity::Model::ID.eq(call_id))
             .exec()
@@ -539,7 +544,7 @@ async fn ban_ghi_o_nha_cung_cap_tat_thi_bao_loi_va_giu_dau_vet() {
         let v = voice(test, true, true).await;
         let (_, call_id) = recorded_call(&v).await;
         let tenant = v.h.app.default_tenant();
-        let past = Timestamp::now() - SignedDuration::from_hours(24);
+        let past = Timestamp::now() - Duration::from_hours(24);
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<call_entity::Model>()
@@ -589,7 +594,7 @@ async fn job_don_ban_ghi_mot_khach_loi_khong_chan_khach_khac() {
     TestDatabase::run(async |test| {
         let v = voice_with(test, true, true, |builder| builder.tenant("b")).await;
         let (_, call_id) = recorded_call(&v).await;
-        let past = Timestamp::now() - SignedDuration::from_hours(24);
+        let past = Timestamp::now() - Duration::from_hours(24);
         let tenants = [v.h.app.default_tenant(), v.h.app.tenant("b").await.unwrap()];
         let mut good = Vec::new();
         let mut bad = Vec::new();
@@ -722,7 +727,7 @@ async fn xoa_tai_khoan_khi_bo_noi_tat_van_an_danh_va_de_job_don() {
         with_storage(&v).fetch_recording(&tenant, call_id).await.unwrap();
         assert!(recordings(&v).await.is_empty());
         // Bộ nối còn tắt: job dọn báo lỗi để thử lại; bật lại: xoá ở nhà cung cấp, xoá dấu vết.
-        let later = Timestamp::now() + SignedDuration::from_mins(1);
+        let later = Timestamp::now() + Duration::from_mins(1);
         let error = off.purge_recordings(&tenant, later).await.unwrap_err();
         assert_eq!(error.code(), "conversations.voice_provider_unavailable");
         assert!(v.fake.has_recording(&provider_id));

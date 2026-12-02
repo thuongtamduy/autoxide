@@ -1,26 +1,21 @@
 //! Endpoint REST cấu hình đặt lịch, dưới `/api/v1/bookings`: dịch vụ, nhân viên / phòng / thiết
 //! bị, lịch tuần, ngoại lệ. Handler chỉ: lấy dữ liệu vào → gọi service → trả envelope.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{exception, resource, schedule};
 use crate::service::BookingsService;
@@ -29,20 +24,27 @@ use crate::setup::{
     WeeklyInput,
 };
 
-pub(crate) fn routes(service: Arc<BookingsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_services, create_service))
-        .routes(routes!(get_service, update_service))
-        .routes(routes!(list_resources, create_resource))
-        .routes(routes!(get_resource, update_resource))
-        .routes(routes!(get_schedule, replace_schedule))
-        .routes(routes!(list_exceptions, create_exception))
-        .routes(routes!(delete_exception))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<BookingsService>) -> Routes {
+    autoxide_kernel::routes![
+        list_services,
+        create_service,
+        get_service,
+        update_service,
+        list_resources,
+        create_resource,
+        get_resource,
+        update_resource,
+        get_schedule,
+        replace_schedule,
+        list_exceptions,
+        create_exception,
+        delete_exception,
+    ]
+    .with_state(service)
 }
 
 /// How much deposit a booking asks for, paid through the shop's payment partner.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BookingDeposit {
     /// `none`, `percent` (of the price) or `amount` (fixed, in the price's currency).
@@ -74,7 +76,7 @@ impl BookingDeposit {
 }
 
 /// A new bookable service.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBookingServiceRequest {
     /// The unit that offers it; you need `bookings.services.manage` there. Omitted: your only unit,
@@ -125,7 +127,7 @@ where
 }
 
 /// Changes to a service; omitted fields stay as they are.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateBookingServiceRequest {
     name: Option<String>,
@@ -145,7 +147,7 @@ pub(crate) struct UpdateBookingServiceRequest {
 }
 
 /// A bookable service.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingService {
     id: Uuid,
     org_id: Uuid,
@@ -193,7 +195,7 @@ impl BookingService {
 }
 
 /// A new staff member, room or equipment.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBookingResourceRequest {
     /// The unit it belongs to; you need `bookings.services.manage` there.
@@ -211,7 +213,7 @@ pub(crate) struct CreateBookingResourceRequest {
 }
 
 /// Changes to a resource.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateBookingResourceRequest {
     name: Option<String>,
@@ -224,7 +226,7 @@ pub(crate) struct UpdateBookingResourceRequest {
 }
 
 /// A staff member, room or equipment.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingResource {
     id: Uuid,
     org_id: Uuid,
@@ -252,7 +254,7 @@ impl From<resource::Model> for BookingResource {
 }
 
 /// A weekly working range, in the local time of the unit (setting `organizations.timezone`).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BookingWeeklyRange {
     /// 1 (Monday) to 7 (Sunday).
@@ -277,7 +279,7 @@ impl From<schedule::Model> for BookingWeeklyRange {
 }
 
 /// The whole weekly schedule of a resource.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReplaceBookingScheduleRequest {
     /// At most 70 ranges; ranges of the same day must not overlap. Empty: never available (staff).
@@ -285,14 +287,14 @@ pub(crate) struct ReplaceBookingScheduleRequest {
 }
 
 /// The weekly schedule of a resource.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingSchedule {
     resource_id: Uuid,
     ranges: Vec<BookingWeeklyRange>,
 }
 
 /// Time off or extra working hours of a resource.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBookingExceptionRequest {
     resource_id: Uuid,
@@ -308,7 +310,7 @@ pub(crate) struct CreateBookingExceptionRequest {
 }
 
 /// Time off or extra working hours.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BookingException {
     id: Uuid,
     resource_id: Uuid,
@@ -334,7 +336,7 @@ impl From<exception::Model> for BookingException {
 }
 
 /// Which exceptions to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ExceptionsQuery {
     /// The resource.
@@ -348,10 +350,10 @@ pub(crate) struct ExceptionsQuery {
 /// List bookable services.
 ///
 /// Requires `bookings.services.manage`. Every service in your units, active or not.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/services",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "list_booking_services",
     security(("bearer" = [])),
     params(PageQuery),
@@ -379,10 +381,10 @@ async fn list_services(
 /// Create a bookable service.
 ///
 /// Requires `bookings.services.manage` at the unit. Every problem with the input is reported at once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/services",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "create_booking_service",
     security(("bearer" = [])),
     request_body = CreateBookingServiceRequest,
@@ -424,10 +426,10 @@ async fn create_service(
 /// Get a bookable service.
 ///
 /// Requires `bookings.services.manage` at the service's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/services/{id}",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "get_booking_service",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the service.")),
@@ -452,10 +454,10 @@ async fn get_service(
 ///
 /// Requires `bookings.services.manage` at the service's unit. Bookings already made keep their
 /// time, price and deposit.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/services/{id}",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "update_booking_service",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the service.")),
@@ -496,10 +498,10 @@ async fn update_service(
 /// List staff, rooms and equipment.
 ///
 /// Requires `bookings.services.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/resources",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "list_booking_resources",
     security(("bearer" = [])),
     params(PageQuery),
@@ -525,10 +527,10 @@ async fn list_resources(
 /// Add a staff member, room or equipment.
 ///
 /// Requires `bookings.services.manage` at the unit.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/resources",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "create_booking_resource",
     security(("bearer" = [])),
     request_body = CreateBookingResourceRequest,
@@ -558,10 +560,10 @@ async fn create_resource(
 /// Get a staff member, room or equipment.
 ///
 /// Requires `bookings.services.manage` at its unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/resources/{id}",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "get_booking_resource",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the resource.")),
@@ -584,10 +586,10 @@ async fn get_resource(
 /// Change a staff member, room or equipment.
 ///
 /// Requires `bookings.services.manage` at its unit.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/resources/{id}",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "update_booking_resource",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the resource.")),
@@ -615,10 +617,10 @@ async fn update_resource(
 /// Get the weekly schedule of a resource.
 ///
 /// Requires `bookings.services.manage` at its unit. Times are local to the unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/resources/{id}/schedule",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "get_booking_schedule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the resource.")),
@@ -649,10 +651,10 @@ async fn get_schedule(
 /// Requires `bookings.services.manage` at its unit. Times are local to the unit (setting
 /// `organizations.timezone`), so a change of time zone keeps "9:00 to 17:00" at 9:00 local time.
 /// Bookings already made keep their time.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/resources/{id}/schedule",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "replace_booking_schedule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the resource.")),
@@ -694,10 +696,10 @@ async fn replace_schedule(
 ///
 /// Requires `bookings.services.manage` at its unit. Exceptions that touch the range, by start time
 /// (earliest first) unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exceptions",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "list_booking_exceptions",
     security(("bearer" = [])),
     params(ExceptionsQuery, NaturalOrderPageQuery),
@@ -720,7 +722,7 @@ async fn list_exceptions(
     principal.require(&crate::permissions::SERVICES_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     let from = query.from.unwrap_or_else(Timestamp::now);
-    let to = query.to.unwrap_or(from + SignedDuration::from_hours(24 * 90));
+    let to = query.to.unwrap_or(from + Duration::from_hours(24 * 90));
     let rows = service.exceptions(&tenant, &principal, query.resource_id, from, to, &page).await?;
     Ok(rows.map(Into::into))
 }
@@ -729,10 +731,10 @@ async fn list_exceptions(
 ///
 /// Requires `bookings.services.manage` at the resource's unit. Bookings already made in the time
 /// off stay; cancel or move them if needed.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exceptions",
-    extensions(("x-permissions" = json!(["bookings.services.manage"]))),
+    permission = "bookings.services.manage",
     operation_id = "create_booking_exception",
     security(("bearer" = [])),
     request_body = CreateBookingExceptionRequest,
@@ -766,10 +768,11 @@ async fn create_exception(
 /// Requires `bookings.services.manage` at the resource's unit.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/exceptions/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["bookings.services.manage"]))),
+    approval = "agent",
+    permission = "bookings.services.manage",
     operation_id = "delete_booking_exception",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the exception.")),
@@ -785,7 +788,7 @@ async fn delete_exception(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_exception(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

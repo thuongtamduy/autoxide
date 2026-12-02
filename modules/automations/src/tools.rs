@@ -6,14 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::rules::{CreateRuleRequest, RuleResponse};
 use crate::permissions::{AUTOMATIONS_MANAGE, AUTOMATIONS_READ};
@@ -21,7 +20,7 @@ use crate::service::Automations;
 use crate::service::rules::{RuleChanges, RuleFilter};
 
 /// A rule to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RuleId {
     /// Id of the rule.
@@ -29,7 +28,7 @@ pub(crate) struct RuleId {
 }
 
 /// A dry run of a rule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestRuleInput {
     /// Id of the rule.
@@ -40,7 +39,7 @@ pub(crate) struct TestRuleInput {
 }
 
 /// Changes to a rule; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateRuleInput {
     /// Id of the rule.

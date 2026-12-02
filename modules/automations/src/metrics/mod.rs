@@ -13,7 +13,7 @@
 
 pub(crate) mod record;
 
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{Date, DateTime, TimeOfDay, TimeUnit, TimeZone, Timestamp, Weekday};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -23,8 +23,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::report::{FactSource, Measure};
 use autoxide_kernel::unstable::summary::{MetricValue, SummaryMetric, SummaryMetrics};
-use jiff::civil::Weekday;
-use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use crate::definition::{MetricOperator, MetricTrigger};
@@ -117,7 +115,7 @@ pub(crate) fn alerts(trigger: &MetricTrigger, reading: &Reading) -> bool {
 
 /// Câu giải thích (tiếng Anh, dữ liệu cho mẫu thông báo): giá trị, mức so sánh, phần trăm.
 fn explanation(trigger: &MetricTrigger, reading: &Reading) -> String {
-    let weekday = weekday_name(reading.day.weekday());
+    let weekday = weekday_name(reading.day.day_of_week());
     match (trigger.operator.uses_baseline(), reading.baseline) {
         (true, Some(baseline)) if baseline > 0 => {
             let change =
@@ -150,7 +148,8 @@ fn weekday_name(day: Weekday) -> &'static str {
         Weekday::Thursday => "Thursday",
         Weekday::Friday => "Friday",
         Weekday::Saturday => "Saturday",
-        Weekday::Sunday => "Sunday",
+        // `Weekday` của kernel là `#[non_exhaustive]`: crate ngoài phải có nhánh còn lại (chỉ còn Chủ nhật).
+        _ => "Sunday",
     }
 }
 
@@ -158,8 +157,8 @@ fn weekday_name(day: Weekday) -> &'static str {
 // Nửa đêm địa phương không có (nhảy giờ đúng lúc 0 giờ) thì lấy nửa đêm UTC, như trước.
 fn day_range(day: Date, zone: &TimeZone) -> (Timestamp, Timestamp) {
     let start = |day: Date| {
-        let midnight = day.to_jiff().to_datetime(jiff::civil::Time::midnight());
-        autoxide_kernel::time::from_local(zone, midnight).unwrap_or_else(|| day.start_of_day_utc())
+        zone.to_timestamp(DateTime::new(day, TimeOfDay::MIDNIGHT))
+            .unwrap_or_else(|| day.start_of_day_utc())
     };
     (start(day), start(days_before(day, -1)))
 }
@@ -171,7 +170,7 @@ fn days_before(day: Date, days: i64) -> Date {
 
 /// Đầu giờ UTC chứa `at`.
 pub(crate) fn hour_of(at: Timestamp) -> Timestamp {
-    at.truncate(jiff::Unit::Hour)
+    at.truncate_to(TimeUnit::Hour)
 }
 
 impl Automations {
@@ -396,7 +395,7 @@ mod tests {
 
     #[test]
     fn ngay_dia_phuong_thanh_khoang_utc() {
-        let vietnam = &autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = &TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let (start, end) = day_range(Date::new(2026, 11, 16).unwrap_or_default(), vietnam);
         assert_eq!(start.to_rfc3339(), "2026-11-15T17:00:00+00:00");
         assert_eq!(end.to_rfc3339(), "2026-11-16T17:00:00+00:00");

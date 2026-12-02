@@ -6,8 +6,7 @@ mod bookings;
 mod guests;
 mod setup;
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -15,8 +14,8 @@ use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, TenantContext, root_of};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 /// Quyền của người quản trị trong test.
@@ -33,7 +32,7 @@ impl Orgs {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for Orgs {
     async fn unit(&self, _: &TenantContext, _: OrgId) -> Result<Option<Unit>, Error> {
         Ok(None)
@@ -98,7 +97,7 @@ pub(super) async fn call(
     who: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}"));
     if let Some(who) = who {
         request = request.token(who);
@@ -108,7 +107,7 @@ pub(super) async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Như [`call`] với người quản trị, và đòi đúng trạng thái `expected`.
@@ -131,8 +130,8 @@ pub(super) fn set_setting(shop: &Shop, key: &str, value: Value) {
 
 /// Thứ Hai đầu tiên sau ít nhất 7 ngày nữa (giờ trống chỉ chào giờ tương lai).
 pub(super) fn next_monday() -> Date {
-    let mut day = (Timestamp::now() + SignedDuration::from_hours(24 * 7)).date_utc();
-    while day.weekday() != jiff::civil::Weekday::Monday {
+    let mut day = (Timestamp::now() + Duration::from_hours(24 * 7)).date_utc();
+    while day.day_of_week() != autoxide_kernel::time::Weekday::Monday {
         day = day.succ().unwrap();
     }
     day
@@ -184,8 +183,8 @@ pub(super) async fn service(
 
 /// Giờ trống công khai của ngày `day` (theo UTC ± 1 ngày) — danh sách `local_start`.
 pub(super) async fn openings(app: &TestApp, service: &str, day: Date) -> (Value, Vec<String>) {
-    let from = utc(day, 0, 0) - SignedDuration::from_hours(24);
-    let to = utc(day, 0, 0) + SignedDuration::from_hours(24 * 2);
+    let from = utc(day, 0, 0) - Duration::from_hours(24);
+    let to = utc(day, 0, 0) + Duration::from_hours(24 * 2);
     let uri = format!(
         "/bookings/public/availability?service_id={service}&from={}&to={}",
         from.format("%Y-%m-%dT%H:%M:%SZ"),

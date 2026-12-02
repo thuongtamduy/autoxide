@@ -39,95 +39,62 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::OrgSetting;
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::event::Subscription;
+use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
+use autoxide_kernel::privacy::PersonalData;
 
 use crate::service::BookingsService;
 use crate::settings::Settings;
 
 /// Module `bookings`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    BookingsModule::default()
+    BookingsModule
 }
 
-#[derive(Default)]
-struct BookingsModule {
-    /// Có sau `start`.
-    service: Option<Arc<BookingsService>>,
-}
+struct BookingsModule;
 
 impl Module for BookingsModule {
-    fn name(&self) -> &'static str {
-        "bookings"
-    }
-
-    // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    fn description(&self) -> &'static str {
-        "Bookable services with staff, rooms and equipment, weekly schedules, public availability, \
-         bookings that never overlap, deposits through a licensed partner, cancellation policies \
-         and reminders."
-    }
-
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default()
-            .group(NavGroup::new("bookings", "Bookings", "calendar", 45))
-            .item(NavItem::new("bookings.calendar", "bookings", "Appointments", 10).permissions(&[
-                permissions::BOOKINGS_MANAGE,
-                permissions::BOOKINGS_READ,
-                permissions::BOOKINGS_STAFF,
-            ]))
-            .item(
-                NavItem::new("bookings.services", "bookings", "Services and staff", 20)
-                    .permissions(&[permissions::SERVICES_MANAGE]),
-            )
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
-        entity::records()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn org_settings(&self) -> Vec<OrgSetting> {
-        settings::all()
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![guests::CODE_SMS_TEMPLATE]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "bookings",
+            "Bookable services with staff, rooms and equipment, weekly schedules, public availability, \
+             bookings that never overlap, deposits through a licensed partner, cancellation policies \
+             and reminders.",
+        )
+        // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
+        .stability(Stability::Experimental)
+        .navigation(
+            Navigation::default()
+                .group(NavGroup::new("bookings", "Bookings", "calendar", 45))
+                .item(NavItem::new("bookings.calendar", "bookings", "Appointments", 10).permissions(
+                    &[permissions::BOOKINGS_MANAGE, permissions::BOOKINGS_READ, permissions::BOOKINGS_STAFF],
+                ))
+                .item(
+                    NavItem::new("bookings.services", "bookings", "Services and staff", 20)
+                        .permissions(&[permissions::SERVICES_MANAGE]),
+                ),
+        )
+        .migrations(migration::all)
+        .records(entity::records())
+        .permissions(permissions::all())
+        .events(events::all())
+        .org_settings(settings::all())
+        .tenant_settings([guests::CODE_SMS_TEMPLATE])
+        .schedules(jobs::schedules().into_iter().chain(reminders::schedules()))
+        .relocation(relocation::relocation())
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let service = Arc::new(BookingsService {
-            outbox: context.outbox()?,
+            outbox: context.kernel()?,
             settings: Settings {
                 orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             },
-            jobs: context.jobs(),
-            databases: context.tenancy(),
+            jobs: context.kernel()?,
+            databases: context.kernel()?,
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
@@ -140,10 +107,31 @@ impl Module for BookingsModule {
         if let Some(notifier) = &service.notifier {
             reminders::declare(notifier.as_ref())?;
         }
-        self.service = Some(service);
         // Lịch đặt bằng tài khoản: vào bản xuất dữ liệu cá nhân (rà soát bảo mật 2026-11).
-        context.personal_data(Arc::new(privacy::BookingPrivacy))?;
-        Ok(())
+        context.contribute::<dyn PersonalData>(Arc::new(privacy::BookingPrivacy))?;
+        // Cọc đã thu; `ledger` có thể không được cài (`optional`).
+        context.subscribe(Subscription::optional(
+            "ledger.payment_succeeded",
+            Arc::new(jobs::PaymentListener(service.clone())),
+        ))?;
+        // Tài khoản bị xoá: bỏ thông tin cá nhân khỏi lịch của người đó.
+        context.subscribe(Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            Arc::new(privacy::BookingPrivacy),
+        ))?;
+        for job in
+            jobs::registrations(&service).into_iter().chain(reminders::registrations(&service))
+        {
+            context.job(job)?;
+        }
+        context.tools(tools::all(&service))?;
+        context.routes(
+            http_setup::routes(service.clone())
+                .merge(http_bookings::routes(service.clone()))
+                .merge(http_customer::routes(service.clone()))
+                .merge(http_me::routes(service.clone()))
+                .merge(http_public::routes(service)),
+        )
     }
 
     // Chế độ "nghỉ" (bước 70 P9): module tắt vẫn xuất / xoá dữ liệu cá nhân trong lịch đặt.
@@ -153,54 +141,5 @@ impl Module for BookingsModule {
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::BookingPrivacy))?;
         context.on_user_deleted(Arc::new(privacy::BookingPrivacy))
-    }
-
-    fn jobs(&self) -> Vec<autoxide_kernel::job::JobRegistration> {
-        self.service.as_ref().map_or_else(Vec::new, |service| {
-            let mut all = jobs::registrations(service);
-            all.extend(reminders::registrations(service));
-            all
-        })
-    }
-
-    fn schedules(&self) -> Vec<autoxide_kernel::job::Schedule> {
-        let mut all = jobs::schedules();
-        all.extend(reminders::schedules());
-        all
-    }
-
-    fn subscriptions(&self) -> Vec<autoxide_kernel::event::Subscription> {
-        // Cọc đã thu; `ledger` có thể không được cài (`optional`).
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![
-                autoxide_kernel::event::Subscription::optional(
-                    "ledger.payment_succeeded",
-                    Arc::new(jobs::PaymentListener(service)),
-                ),
-                // Tài khoản bị xoá: bỏ thông tin cá nhân khỏi lịch của người đó.
-                autoxide_kernel::event::Subscription::new(
-                    autoxide_kernel::privacy::USER_DELETED,
-                    Arc::new(privacy::BookingPrivacy),
-                ),
-            ]
-        })
-    }
-
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, |service| {
-            http_setup::routes(service.clone())
-                .merge(http_bookings::routes(service.clone()))
-                .merge(http_customer::routes(service.clone()))
-                .merge(http_me::routes(service.clone()))
-                .merge(http_public::routes(service))
-        })
-    }
-
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        relocation::relocation()
     }
 }
