@@ -69,18 +69,18 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
     };
     if let Err(error) = crate::modules::check_at_start(&runtime.modules, &runtime.database).await {
         startup::release(prepared).await;
-        let _ = runtime.database.close().await;
+        let _ = runtime.close().await;
         return Err(error);
     }
     if let Err(error) = startup::after_start(&runtime, &startup, prepared).await {
-        let _ = runtime.database.close().await;
+        let _ = runtime.close().await;
         return Err(error);
     }
     let address = runtime.config.http.address;
     let api = match TcpListener::bind(address).await {
         Ok(listener) => listener,
         Err(error) => {
-            let _ = runtime.database.close().await;
+            let _ = runtime.close().await;
             return Err(format!("http: cannot listen on `{address}`: {error}"));
         }
     };
@@ -88,7 +88,7 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
         Some(address) if runtime.metrics.is_some() => match TcpListener::bind(address).await {
             Ok(listener) => Some(listener),
             Err(error) => {
-                let _ = runtime.database.close().await;
+                let _ = runtime.close().await;
                 return Err(format!(
                     "http: cannot listen on `{address}` (AUTOXIDE_HTTP_METRICS_ADDRESS): {error}"
                 ));
@@ -248,7 +248,15 @@ where
             tracing::error!(error = %error, "background work stopped abnormally");
         }
     }
-    // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module.
+    // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
+    // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
+    // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
+    // đóng khi bản sao cuối bị bỏ).
+    if matches!(outcome, Ok(Shutdown::Graceful))
+        && let Some(registry) = modules.tenancy()
+    {
+        registry.close_placements().await;
+    }
     drop(modules);
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
     outcome.map_err(|error| format!("http: {error}"))?;

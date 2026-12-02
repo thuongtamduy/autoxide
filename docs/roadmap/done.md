@@ -1038,6 +1038,13 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Kernel: phá vòng tham chiếu giữ `DatabaseRegistry` sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo
+      được); rồi đổi mọi lệnh CLI sang `runtime.close()` và kiểm `TestApp` không rò kết nối. Đo: kể cả chỉ có kernel, sổ
+      không được giải phóng; vòng thật nằm ở các sổ chung kernel trao cho module (`EntitlementsHandle` ↔ `plans`, khối,
+      gợi ý tìm, số liệu tóm tắt, loại đối tượng, tool tự động hoá, dữ liệu cá nhân, xác minh tài khoản) và ở
+      `catalog` ↔ `promotions` (`set_sale_price_source`). Sửa: ô trỏ tới trait module công bố giữ `Weak` (`Later`,
+      `WeakSlot`), `Drop` của `Modules` dọn các sổ chung; `SalePriceSource` đi qua `provide` + `later`. Test
+      `e2e::runtime_close` (cả hai database; Postgres đếm `pg_stat_activity`: trước sửa còn 5 kết nối tới placement)
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 

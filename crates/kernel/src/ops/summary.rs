@@ -89,6 +89,13 @@ pub struct SummaryMetrics {
 }
 
 impl SummaryMetrics {
+    /// Drops everything modules registered (the module registry does this when it is dropped): a module's service
+    /// both holds this registry and is held by it, so without this the two keep each other alive after the program
+    /// is dropped.
+    pub(crate) fn release(&self) {
+        self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     pub(crate) fn register(
         &self,
         module: &'static str,

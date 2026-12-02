@@ -31,7 +31,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
         let outcome = execute(&runtime.modules, name.as_deref(), &raw).await;
-        runtime.database.close().await.map_err(|error| format!("database: {error}"))?;
+        runtime.close().await?;
         Ok(outcome)
     });
     match outcome {
