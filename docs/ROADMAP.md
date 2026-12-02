@@ -224,7 +224,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       `Problem` và `Idempotency-Key` bắt buộc
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool
-- [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript
+- [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
+      `sdk-python`; wheel đính kèm bản phát hành)
+- [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
+      workflow `Release`, thêm bước `uv publish` sau bước dựng wheel (chủ dự án: tạo dự án và cấu hình trên PyPI)
 
 ### G5 — Mở rộng không cần Rust — **sau 1.0** (chủ dự án quyết)
 
@@ -393,8 +396,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       và cách sửa; hướng dẫn chuyển cho người viết module
 - [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
       hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
-      đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, SDK
-      Python, `Problem.type` URI, `Idempotency-Key` bắt buộc
+      đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, đăng
+      SDK Python lên PyPI, `Problem.type` URI, `Idempotency-Key` bắt buộc
 - [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
       một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
       thêm `.etag()`

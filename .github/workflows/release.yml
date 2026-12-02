@@ -416,13 +416,20 @@ jobs:
           cp ../../LICENSE-MIT ../../LICENSE-APACHE .
           npm pack
           mv autoxide-sdk-*.tgz ../../dist/
+      # Wheel của SDK Python đính kèm bản phát hành (`pip install <URL của file>`); chưa đăng lên PyPI.
+      - name: Build the Python SDK wheel
+        working-directory: sdk/python
+        run: |
+          pipx install uv==0.11.32
+          cp ../../LICENSE-MIT ../../LICENSE-APACHE .
+          uv build --wheel --out-dir ../../dist
       # Mọi file đính kèm: một `SHA256SUMS` ký bằng cosign (bundle Sigstore), và chứng thực nguồn gốc build (SLSA) cho
       # từng file, lưu ở GitHub: `gh attestation verify <file> --repo <owner>/autoxide`.
       - name: Checksums of the release files
         working-directory: dist
         run: |
           shopt -s nullglob
-          sha256sum -- *.tar.gz *.zip *.tgz sbom.spdx.json autoxide.cdx.json THIRD-PARTY-LICENSES.html > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip *.tgz *.whl sbom.spdx.json autoxide.cdx.json THIRD-PARTY-LICENSES.html > SHA256SUMS
           cat SHA256SUMS
       # Danh sách file cần chứng thực dựng ở đây, không bằng mẫu `dist/*.zip` trong `subject-path`: một nền tảng native hỏng
       # thì mẫu đó không khớp file nào và không biết `actions/attest` xử lý ra sao. Thiếu nền tảng thì ghi cảnh báo và thêm một
@@ -447,7 +454,7 @@ jobs:
           fi
           {
             echo "paths<<EOF"
-            printf '%s\n' dist/*.tar.gz dist/*.zip dist/*.tgz dist/sbom.spdx.json dist/autoxide.cdx.json dist/THIRD-PARTY-LICENSES.html
+            printf '%s\n' dist/*.tar.gz dist/*.zip dist/*.tgz dist/*.whl dist/sbom.spdx.json dist/autoxide.cdx.json dist/THIRD-PARTY-LICENSES.html
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -465,11 +472,13 @@ jobs:
           LATEST: ${{ needs.verify.outputs.latest }}
         run: |
           sdk="$(ls autoxide-sdk-*.tgz)"
+          wheel="$(ls autoxide_sdk-*.whl)"
           files=(
             "sbom.spdx.json#SBOM (SPDX JSON) of the Docker image"
             "autoxide.cdx.json#SBOM (CycloneDX JSON) of the Rust crates in the binary"
             "THIRD-PARTY-LICENSES.html#License texts of the third-party Rust crates in the binary"
             "$sdk#TypeScript SDK (npm install <URL of this file>)"
+            "$wheel#Python SDK (pip install <URL of this file>)"
             "SHA256SUMS#SHA-256 checksums of the release files"
             "SHA256SUMS.sigstore.json#Sigstore bundle: cosign signature of SHA256SUMS"
           )

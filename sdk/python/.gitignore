@@ -1,0 +1,6 @@
+__pycache__/
+.mypy_cache/
+dist/
+# Giấy phép chép vào lúc build (bước phát hành và CI), bản gốc ở gốc repo.
+LICENSE-MIT
+LICENSE-APACHE

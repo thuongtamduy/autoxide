@@ -4,7 +4,8 @@
 //! - `docs/openapi.json` ← `autoxide openapi`
 //! - `docs/mcp-tools.json` ← `autoxide mcp-manifest`
 //! - `.env.example` ← `autoxide config --env-example`
-//! - `sdk/typescript/src/schema.ts` ← `cargo xtask sdk` (đọc `docs/openapi.json` vừa sinh, nên đứng sau nó)
+//! - `sdk/typescript/src/schema.ts`, `sdk/python/src/autoxide_sdk/{schema,operations}.py` ← `cargo xtask sdk` (đọc
+//!   `docs/openapi.json` vừa sinh, nên đứng sau nó)
 //!
 //! `--check`: chỉ so ba file đầu (cần dựng binary `autoxide`, cùng bản dựng mà bước test sau đó dùng) và in ĐÚNG
 //! lệnh phải chạy khi lệch, không ghi gì. SDK đã có `cargo xtask sdk --check` riêng, rẻ hơn.
