@@ -561,6 +561,95 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.code(), "validation_failed");
     }
+
+    fn per_unit(stage: i32, unit: i64) -> ResolvedRate {
+        ResolvedRate {
+            id: Uuid::from_u128(u128::try_from(stage).unwrap() + 9_000),
+            tax_kind: "env".to_owned(),
+            basis: Basis::PerUnit,
+            rate_percent: Decimal::ZERO,
+            per_unit: Some(vnd(unit)),
+            stage,
+        }
+    }
+
+    fn fields(error: &Error) -> Vec<(String, String)> {
+        error.fields().iter().map(|field| (field.field.clone(), field.message.clone())).collect()
+    }
+
+    /// Thuế chia về dòng theo tỉ lệ số tiền của dòng, không chia đều.
+    #[test]
+    fn thue_nhom_chia_ve_dong_theo_so_tien() {
+        let vat = percent(2, "vat", 10);
+        let lines = vec![(line("a", 1_000), vec![vat.clone()]), (line("b", 3_000), vec![vat])];
+        let computed = compute(PriceMode::Exclusive, Currency::VND, &lines).unwrap();
+        let taxes: Vec<i64> =
+            computed.lines.iter().map(|line| line.taxes[0].amount.minor()).collect();
+        assert_eq!(taxes, [100, 300]);
+        // Mọi dòng bằng 0: chia đều (không lỗi).
+        let zero = percent(2, "vat", 10);
+        let lines = vec![(line("a", 0), vec![zero.clone()]), (line("b", 0), vec![zero])];
+        let computed = compute(PriceMode::Exclusive, Currency::VND, &lines).unwrap();
+        assert!(computed.lines.iter().all(|line| line.taxes[0].amount == vnd(0)));
+    }
+
+    /// Số lượng âm bị từ chối; 0 thì được.
+    #[test]
+    fn so_luong_am_bi_tu_choi() {
+        let chain = vec![percent(2, "vat", 10)];
+        let negative = line("a", 1_000).with_quantity(Decimal::new(-1, 0));
+        let error =
+            compute(PriceMode::Exclusive, Currency::VND, &[(negative, chain.clone())]).unwrap_err();
+        assert_eq!(
+            fields(&error),
+            [("lines[0].quantity".to_owned(), "must not be negative".to_owned())]
+        );
+        let zero = line("a", 1_000).with_quantity(Decimal::ZERO);
+        assert!(compute(PriceMode::Exclusive, Currency::VND, &[(zero, chain)]).is_ok());
+    }
+
+    /// Giá đã gồm thuế thấp hơn thuế theo đơn vị nằm trong nó: mọi dòng như vậy được báo cùng lúc (kiểm đầu vào),
+    /// không chỉ dòng đầu của nhóm; giá chưa gồm thuế thì không có ràng buộc này.
+    #[test]
+    fn gia_da_gom_thap_hon_thue_theo_don_vi_bao_moi_dong() {
+        let chain = vec![per_unit(1, 1_000)];
+        let lines = vec![
+            (line("a", 3_000).with_quantity(Decimal::new(5, 0)), chain.clone()),
+            (line("b", 2_000).with_quantity(Decimal::new(4, 0)), chain.clone()),
+        ];
+        let error = compute(PriceMode::Inclusive, Currency::VND, &lines).unwrap_err();
+        let message = "is lower than the per-unit taxes it includes".to_owned();
+        assert_eq!(
+            fields(&error),
+            [
+                ("lines[0].amount".to_owned(), message.clone()),
+                ("lines[1].amount".to_owned(), message)
+            ]
+        );
+        let computed = compute(PriceMode::Exclusive, Currency::VND, &lines).unwrap();
+        assert_eq!(computed.lines[0].taxes[0].amount, vnd(5_000));
+        assert_eq!(computed.lines[1].taxes[0].amount, vnd(4_000));
+        // Vừa đủ: giá đã gồm bằng đúng thuế theo đơn vị.
+        let exact = vec![(line("a", 5_000).with_quantity(Decimal::new(5, 0)), chain)];
+        let computed = compute(PriceMode::Inclusive, Currency::VND, &exact).unwrap();
+        assert_eq!(
+            (computed.lines[0].net, computed.lines[0].taxes[0].amount),
+            (vnd(0), vnd(5_000))
+        );
+    }
+
+    /// Thuế suất trên 100% (TTĐB): phần thiếu do làm tròn vẫn được dồn vào tầng đó. 100 / 3 = 33,33 → giá chưa
+    /// thuế 33, thuế 200% của 33 là 66, thiếu 1 đ → thuế 67.
+    #[test]
+    fn gia_da_gom_thue_suat_tren_100_phan_tram_nhan_phan_thieu() {
+        let excise = percent(1, "excise", 200);
+        let computed =
+            compute(PriceMode::Inclusive, Currency::VND, &[(line("a", 100), vec![excise])])
+                .unwrap();
+        assert_eq!(computed.lines[0].net, vnd(33));
+        assert_eq!(computed.lines[0].taxes[0].amount, vnd(67));
+        assert_eq!(computed.totals[0].amount, vnd(67));
+    }
 }
 
 /// Thử phá bộ tính thuế và các bất biến làm tròn.

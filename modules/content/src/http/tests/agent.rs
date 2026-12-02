@@ -78,7 +78,7 @@ async fn agent_goi_lenh_rui_ro_nhan_202_approval_required() {
         let own = decide("robot").await.unwrap();
         assert_eq!(
             (own.status_code(), own.json()["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("kernel.approval_forbidden"))
+            (StatusCode::FORBIDDEN, Some("kernel.approval_session_required"))
         );
         let pending = app
             .get("/api/v1/kernel/approvals?status=pending")

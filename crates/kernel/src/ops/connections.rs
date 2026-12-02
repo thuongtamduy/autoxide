@@ -240,7 +240,7 @@ async fn test(
 }
 
 /// Input of `kernel.test_connection`.
-#[derive(Debug, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestConnection {
     /// A setting of the connection, e.g. `mail.connection.smtp.url`.

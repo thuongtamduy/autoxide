@@ -376,8 +376,12 @@ async fn shape<C: ConnectionTrait>(connection: &C) -> Result<Shape, DbErr> {
     let backend = connection.get_database_backend();
     let sql = match backend {
         DbBackend::Sqlite => {
+            // Chỉ mục "chứa" (bảng ảo FTS5 `<bảng>_<cột>_text` của `search::text_index`) dựng từ bảng khác: bỏ đi không
+            // mất dữ liệu. Bảng phụ của mọi bảng ảo được tính qua bảng ảo của nó, không tính riêng.
             "SELECT m.name, p.name, p.dflt_value FROM sqlite_master m, pragma_table_info(m.name) p \
-             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'"
+             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT IN \
+             (SELECT name FROM pragma_table_list WHERE (type = 'virtual' AND name GLOB '*_text') \
+             OR type = 'shadow')"
         }
         _ => {
             "SELECT table_name::text, column_name::text, column_default::text FROM information_schema.columns \

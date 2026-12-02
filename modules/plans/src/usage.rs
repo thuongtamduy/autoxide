@@ -393,10 +393,9 @@ impl PlansService {
             };
             for (key, parts, counter) in &limits {
                 for _ in 0..RECONCILE_ATTEMPTS {
-                    // Qua đường ghi (transaction ngắn chỉ đọc), như `reconcile_one` đọc lại dưới khoá.
-                    let fresh = self.control.tenant(tenant).begin_write().await?;
-                    let before = marks(&fresh, tenant, key).await?;
-                    fresh.rollback().await?;
+                    // Bản commit mới nhất (`read_latest()`); `reconcile_one` đọc lại dưới khoá.
+                    let before =
+                        marks(&self.control.tenant(tenant).read_latest(), tenant, key).await?;
                     let mut targets = vec![((*key).to_owned(), counter.count(&context).await?)];
                     if *parts {
                         // Mỗi phần đang có bản ghi, cộng mọi phần đã có trong sổ (phần không còn bản
@@ -510,14 +509,15 @@ impl PlansService {
 
     /// Lượng đang dùng của hạn mức `key` ở kỳ `period`.
     async fn used(&self, tenant: TenantId, key: &str, period: &str) -> Result<i64, Error> {
-        // Qua đường ghi (transaction ngắn chỉ đọc): số vừa ghi, read replica có thể chưa thấy.
-        let transaction = self.control.tenant(tenant).begin_write().await?;
-        let found = transaction
+        // Bản commit mới nhất (`read_latest()`): số vừa ghi, read replica có thể chưa thấy.
+        let found = self
+            .control
+            .tenant(tenant)
+            .read_latest()
             .find::<usage::Model>()
             .filter(usage_filter(tenant_key(tenant), key, period))
             .one()
             .await?;
-        transaction.rollback().await?;
         Ok(found.map_or(0, |row| row.used))
     }
 

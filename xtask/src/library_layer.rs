@@ -95,7 +95,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 /// - `record-registered`: mọi `#[derive(Record)]` trong mã không phải test của module có mặt trong
 ///   `Module::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó.
 /// - `wrapped-paths`: module đã bỏ hết thư viện bọc (không còn dòng `wrapped-libraries`) chỉ được gọi `sea_orm` và
-///   `migration::prelude` trong `src/migration/` — cầu `ConnectionTrait` tạm thời của handle không thành lối đi vòng.
+///   `migration::prelude` trong `src/migration/` — SeaORM không thành lối đi vòng quanh handle của `db`.
 /// - `testing-feature`: chỉ `crates/testkit` bật feature `testing` của kernel.
 pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let libraries = libraries(&workspace.root)?;

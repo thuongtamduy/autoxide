@@ -11,6 +11,8 @@ pub mod migration;
 pub mod numbering;
 pub mod pagination;
 pub mod reference;
+// Công khai chỉ khi bật feature `testing` (xem `lib.rs`).
+#[cfg_attr(not(feature = "testing"), allow(unreachable_pub, dead_code))]
 pub mod rows;
 pub mod search;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

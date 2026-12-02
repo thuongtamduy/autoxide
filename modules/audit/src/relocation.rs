@@ -53,8 +53,8 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::tenancy::Relocation 
 
 struct AuditRelocation {
     keys: KeySlot,
-    // Khoá chuỗi của khách nhận, lấy ở `before_copy` (ngoài transaction chép).
-    prepared: Mutex<HashMap<TenantId, DataKey>>,
+    // Khoá chuỗi đang ký và mọi khoá chuỗi của khách nhận, lấy ở `before_copy` (ngoài transaction chép).
+    prepared: Mutex<HashMap<TenantId, (DataKey, chain::ChainKeys)>>,
     // Mọi khoá chuỗi của khách nguồn, lấy ở `before_copy`.
     sources: Mutex<HashMap<TenantId, chain::ChainKeys>>,
 }
@@ -143,7 +143,8 @@ impl RelocateTable for AuditRelocation {
         let tenant = context.target_tenant();
         let keys = self.keys.get()?.on(context.target());
         let key = chain::active_key(&keys, TenantKey::new(tenant)).await?;
-        self.prepared.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(tenant, key);
+        let target_keys = chain::keys_of(&keys, TenantKey::new(tenant)).await?;
+        lock(&self.prepared).insert(tenant, (key, target_keys));
         Ok(())
     }
 
@@ -152,16 +153,22 @@ impl RelocateTable for AuditRelocation {
         context: &RelocationContext,
         target: &AllTenantsTx,
     ) -> Result<u64, Error> {
-        let key = self
-            .prepared
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let (key, target_keys) = lock(&self.prepared)
             .get(&context.target_tenant())
             .cloned()
             .ok_or_else(|| Error::internal("the audit chain key of the target was not prepared"))?;
         let tenant = TenantKey::new(context.target_tenant());
         chain::seed_head(target, tenant, &key).await?;
         let locked = chain::lock_head(target, tenant).await?;
+        // Chuỗi của khách nhận phải nguyên vẹn trước khi nối thêm và ký lại đầu chuỗi (kẻo ký lại "rửa" chuỗi đã sửa).
+        if let chain::Verdict::Broken { sequence, reason, .. } =
+            chain::verify(target, tenant, &target_keys).await?
+        {
+            return Err(Error::internal(format!(
+                "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
+                 nothing is copied; run `autoxide doctor`"
+            )));
+        }
         let mut head = locked.clone();
         let mut written = 0;
         let known =
@@ -189,7 +196,8 @@ impl RelocateTable for AuditRelocation {
             target.insert(linked).exec().await?;
             written += 1;
         }
-        chain::advance(target, tenant, &key, &locked, head.sequence, &head.hash).await?;
+        chain::advance(target, tenant, &key, &target_keys, &locked, head.sequence, &head.hash)
+            .await?;
         Ok(written)
     }
 

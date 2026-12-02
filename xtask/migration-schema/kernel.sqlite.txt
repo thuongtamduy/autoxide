@@ -1011,3 +1011,23 @@
     column created_at timestamp_with_timezone_text NOT NULL
     column destroyed_at timestamp_with_timezone_text NULL
     UNIQUE index (auto) (tenant_id)
+
+## k0004_search_text_index
++ table kernel_search_docs_fold_key_text
+    column fold_key  NULL
++ table kernel_search_docs_fold_key_text_config
+    column k  NOT NULL
+    column v  NULL
+    UNIQUE index (auto) (k)
++ table kernel_search_docs_fold_key_text_data
+    column id integer NOT NULL
+    column block blob NULL
++ table kernel_search_docs_fold_key_text_docsize
+    column id integer NOT NULL
+    column sz blob NULL
+    column origin integer NULL
++ table kernel_search_docs_fold_key_text_idx
+    column segid  NOT NULL
+    column term  NOT NULL
+    column pgno  NULL
+    UNIQUE index (auto) (segid, term)

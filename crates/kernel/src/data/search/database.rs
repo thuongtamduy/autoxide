@@ -9,8 +9,9 @@
 //!
 //! Four-tier ranking (`fetch_page_tiers`): title with exact diacritics, content with exact diacritics, title
 //! without diacritics, content without diacritics; within each tier by ID. "Contains" is `LIKE` as in every
-//! search box: it behaves the same on SQLite and Postgres and scans the rows left after the tenant / kind /
-//! scope filters.
+//! search box, so both databases return the same rows; a trigram index on `fold_key`
+//! ([`text_index`](super::text_index): FTS5 on SQLite, `pg_trgm` on Postgres) narrows the rows the `LIKE`
+//! checks, for text of three characters or more.
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
@@ -20,6 +21,7 @@ use uuid::Uuid;
 
 use super::backend::{SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest};
 use super::index::Kinds;
+use super::text_index::{TextColumn, text_index};
 use crate::error::Error;
 use crate::migration::prelude::*;
 use crate::pagination::{Page, fetch_page_tiers};
@@ -87,6 +89,11 @@ pub(crate) mod filter {
         }
     }
 }
+
+/// The full-text column with a "contains" index ([`AddSearchTextIndex`]). Only the folded one: a match with
+/// exact diacritics is also a folded match, and `pg_trgm` splits words at letters with diacritics under a
+/// non-UTF-8-aware `LC_CTYPE`, which makes an index of `exact_key` nearly useless (measured: 58% of rows).
+const FOLD_TEXT: TextColumn = TextColumn { table: "kernel_search_docs", column: "fold_key" };
 
 /// Longest filter value (the column is indexed).
 const MAX_FILTER_VALUE: usize = 200;
@@ -269,18 +276,38 @@ impl SearchBackend for DatabaseSearch {
             }
         }
         let text = request.text.trim();
+        let read = tenant.database().read();
         let tiers: Vec<Condition> = if text.is_empty() {
             vec![Condition::all()]
         } else {
-            vec![
+            // Chỉ mục "chứa" của toàn văn không dấu thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định.
+            // Phạm vi của câu đếm: đúng khách và loại đang tìm.
+            let scope = Condition::all()
+                .add(doc::Column::TenantId.eq(tenant.id().as_uuid()))
+                .add(doc::Column::Kind.eq(kind.kind));
+            let indexed = text_index(read.get_database_backend())
+                .narrow(
+                    read,
+                    sea_orm::QueryTrait::query(&mut select),
+                    FOLD_TEXT,
+                    &crate::search::fold(text),
+                    scope,
+                )
+                .await?;
+            // Điều kiện index phục vụ (Postgres) đúng sẵn với mọi hạng: khớp có dấu thì khớp không dấu (bỏ dấu là đổi
+            // từng ký tự), tên nằm trong toàn văn.
+            let base = if indexed {
+                Condition::all().add(crate::search::contains(doc::Column::FoldKey, text))
+            } else {
                 Condition::all()
-                    .add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
-                Condition::all().add(crate::search::contains_exact(doc::Column::ExactKey, text)),
-                Condition::all().add(crate::search::contains(doc::Column::PrimaryFold, text)),
+            };
+            vec![
+                base.clone().add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
+                base.clone().add(crate::search::contains_exact(doc::Column::ExactKey, text)),
+                base.clone().add(crate::search::contains(doc::Column::PrimaryFold, text)),
                 Condition::all().add(crate::search::contains(doc::Column::FoldKey, text)),
             ]
         };
-        let read = tenant.database().read();
         let page =
             fetch_page_tiers(select, &tiers, doc::Column::Id, |row| row.id, &request.page, read)
                 .await?;
@@ -369,5 +396,25 @@ impl MigrationTrait for CreateSearchDocs {
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager.drop_table(Table::drop().table("kernel_search_filters").to_owned()).await?;
         manager.drop_table(Table::drop().table("kernel_search_docs").to_owned()).await
+    }
+}
+
+/// Migration adding the "contains" index of `fold_key` (tenant level, every data database).
+pub(crate) struct AddSearchTextIndex;
+
+impl MigrationName for AddSearchTextIndex {
+    fn name(&self) -> &str {
+        "k0004_search_text_index"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddSearchTextIndex {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        text_index(manager.get_database_backend()).create(manager, FOLD_TEXT).await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        text_index(manager.get_database_backend()).drop(manager, FOLD_TEXT).await
     }
 }

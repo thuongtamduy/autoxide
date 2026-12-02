@@ -314,7 +314,7 @@ pub(crate) fn tools(state: NavigationState) -> Vec<Tool> {
 }
 
 /// Where the caller works.
-#[derive(Debug, Default, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NavigationInput {
     /// The organization unit chosen; omitted: the whole tenant.
