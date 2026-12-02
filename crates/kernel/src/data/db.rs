@@ -159,9 +159,10 @@ pub(crate) use guard::{register_live_tenant_tables, register_tenant_tables};
 pub use handle::Connection;
 pub(crate) use handle::Via;
 pub use handle::{
-    AcceptedBy, Access, AllTenants, AllTenantsRead, AllTenantsSnapshot, AllTenantsTx, ControlPlane,
-    ControlPlaneOnly, EveryTenant, Executor, GlobalRead, GlobalTx, Handle, InTenant, Read,
-    Snapshot, TenantDb, TenantRead, TenantSnapshot, TenantTx, Tx,
+    AcceptedBy, Access, AllTenants, AllTenantsLatest, AllTenantsRead, AllTenantsSnapshot,
+    AllTenantsTx, ControlPlane, ControlPlaneOnly, EveryTenant, Executor, GlobalLatest, GlobalRead,
+    GlobalTx, Handle, InTenant, Latest, Read, Snapshot, TenantDb, TenantLatest, TenantRead,
+    TenantSnapshot, TenantTx, Tx,
 };
 #[cfg(feature = "testing")]
 #[doc(hidden)]
