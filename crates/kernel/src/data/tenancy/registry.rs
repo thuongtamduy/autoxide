@@ -589,6 +589,29 @@ impl DatabaseRegistry {
         lock(&self.0.pools).open.len()
     }
 
+    /// Closes every placement pool this registry opened (the control database is the caller's to close) and
+    /// waits for their connections to close. Call it when done with the registry, before closing the control
+    /// database: dropping the registry is not enough, since module services may keep it alive until the process
+    /// ends, and with it every connection to every placement. The registry stays usable: a later
+    /// [`placement_database`](Self::placement_database) opens a new pool.
+    pub async fn close_placements(&self) {
+        // Lấy pool ra khỏi sổ (và xoá bộ nhớ đệm khách đang giữ bản clone của chúng) TRƯỚC khi chờ đóng: không giữ
+        // `Mutex` thường qua `.await`.
+        let open: Vec<(PlacementId, Database)> = {
+            let mut pools = lock(&self.0.pools);
+            pools.open.drain().map(|(id, (_, database))| (id, database)).collect()
+        };
+        lock(&self.0.tenants).clear();
+        lock(&self.0.slugs).clear();
+        // `close` của sqlx đóng pool cho MỌI bản clone (service nào còn giữ bản clone thì lần dùng sau báo "pool đã
+        // đóng"), nên kết nối được trả cho server Postgres ngay, không đợi tiến trình kết thúc.
+        for (id, database) in open {
+            if let Err(error) = database.close().await {
+                tracing::warn!(placement_id = %id, error = %error, "cannot close a placement pool");
+            }
+        }
+    }
+
     fn touch(&self, id: PlacementId) -> Option<Database> {
         let mut pools = lock(&self.0.pools);
         pools.tick += 1;

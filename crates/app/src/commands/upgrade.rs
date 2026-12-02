@@ -37,6 +37,9 @@ use crate::startup::LOCK_WAIT;
 /// Mã thoát khi database chính đã nâng mà vài placement hỏng.
 pub const EXIT_PARTIAL: u8 = 3;
 
+/// Số kết nối ghi và đọc tối đa của mỗi pool lệnh mở (database chính và từng placement).
+const COMMAND_CONNECTIONS: u32 = 2;
+
 /// Số placement migrate cùng lúc khi không nêu `--parallel`.
 const DEFAULT_PARALLEL: u16 = 2;
 /// Tuổi tối đa của bản sao lưu định kỳ mà `--backup recent` nhận, khi không nêu `--backup-max-age-hours`.
@@ -268,6 +271,9 @@ pub(crate) async fn execute_with(
     reload: impl Fn() -> Result<Settings, String>,
     steps: &[ManualStep],
 ) -> Result<Report, String> {
+    // Mọi chương trình lệnh dựng (chính nó, bản sao lưu, `doctor`) dùng pool nhỏ.
+    let settings = command_pools(settings);
+    let reload = || reload().map(command_pools);
     let releases = MigrationReleases::embedded()?;
     let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
     let main_lock = MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
@@ -295,6 +301,10 @@ pub(crate) async fn execute_with(
         }
         Err(error) => Err(error.to_string()),
     };
+    // Pool của từng placement (mở khi lập kế hoạch và khi migrate) đóng trước khi `doctor` dựng chương trình riêng của
+    // nó: không thì mỗi bước giữ thêm kết nối tới mọi placement tới hết lệnh, và Postgres bận có thể hết chỗ
+    // (`too many clients` → "pool timed out" ở placement đang migrate).
+    registry.close_placements().await;
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
     if let Err(error) = main_lock.release().await {
         tracing::warn!(error = %error, "cannot release the migration lock");
@@ -314,6 +324,23 @@ pub(crate) async fn execute_with(
         };
     }
     Ok(report)
+}
+
+/// Pool cỡ lệnh thay cho cỡ máy chủ (`AUTOXIDE_DATABASE_*_CONNECTIONS`, mặc định 10 + 10): lệnh không phục vụ request,
+/// làm từng việc một (chỉ `--parallel` placement chạy cùng lúc, mỗi placement pool riêng, mỗi lần ghi lên database
+/// chính là một câu lệnh). Pool lớn không làm nhanh hơn mà còn phình ra khi máy bận: sqlx trả kết nối về pool bằng
+/// một task nền, câu lệnh kế tiếp chưa thấy kết nối rảnh thì mở kết nối mới. Lệnh dựng tới ba chương trình (chính
+/// nó, bản sao lưu, `doctor`), nên pool cỡ máy chủ làm một Postgres bận hết chỗ (`too many clients`).
+fn command_pools(mut settings: Settings) -> Settings {
+    for size in [
+        &mut settings.config.database.write_connections,
+        &mut settings.config.database.read_connections,
+        &mut settings.config.tenancy.write_connections,
+        &mut settings.config.tenancy.read_connections,
+    ] {
+        *size = (*size).min(COMMAND_CONNECTIONS);
+    }
+    settings
 }
 
 struct Context<'a> {
@@ -436,6 +463,9 @@ async fn locked(
         report.outcome = Outcome::UpToDate;
         return Ok(report);
     }
+    // Pool mở để đọc trạng thái từng placement không dùng tới trong lúc sao lưu (bản sao lưu dựng chương trình riêng,
+    // pool riêng): đóng trước, để lệnh không giữ hai bộ kết nối tới mọi placement cùng lúc. Lúc migrate mở lại.
+    context.registry.close_placements().await;
 
     if mode == Some(BackupMode::Now) {
         let directory =
@@ -616,7 +646,7 @@ async fn missing_manifests(
         Ok(lost)
     }
     .await;
-    let _ = runtime.database.close().await;
+    let _ = runtime.close().await;
     result
 }
 

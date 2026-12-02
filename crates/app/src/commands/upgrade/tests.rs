@@ -559,6 +559,8 @@ async fn nhieu_khach_song_song_luot_upgrade() {
             migrator.down(target, "kernel", 1).await.unwrap();
         }
         p1.close().await.unwrap();
+        // Như một tiến trình khác: pool placement mở để dựng dữ liệu không giữ kết nối trong lúc nâng cấp.
+        registry.close_placements().await;
 
         let backup = dir.join("backup");
         let arguments = Arguments {

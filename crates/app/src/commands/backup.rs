@@ -167,7 +167,7 @@ pub(crate) async fn run_backup_of(
         Ok(text)
     }
     .await;
-    let _ = runtime.database.close().await;
+    let _ = runtime.close().await;
     result
 }
 
@@ -282,7 +282,7 @@ async fn restore_checked(
         Ok::<_, String>((tables, files))
     }
     .await;
-    let _ = runtime.database.close().await;
+    let _ = runtime.close().await;
     restored
 }
 

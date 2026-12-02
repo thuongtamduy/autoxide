@@ -33,6 +33,19 @@ pub struct Runtime {
     pub metrics: Option<axum::Router>,
 }
 
+impl Runtime {
+    /// Đóng mọi kết nối của chương trình: pool của từng placement rồi database chính. Lệnh dựng nhiều chương trình
+    /// trong một tiến trình (`upgrade` dựng thêm một cho sao lưu, một cho `doctor`) phải gọi hàm này khi xong với mỗi
+    /// chương trình: chỉ bỏ biến `Runtime` thì KHÔNG đủ — service của các module giữ tham chiếu vòng tới nhau
+    /// (late binding, `Later`), nên sổ database cùng mọi kết nối tới placement sống tới hết tiến trình.
+    pub async fn close(self) -> Result<(), String> {
+        if let Some(registry) = self.modules.tenancy() {
+            registry.close_placements().await;
+        }
+        self.database.close().await.map_err(|error| format!("database: {error}"))
+    }
+}
+
 /// Có đòi database đã áp dụng đủ migration trước khi khởi động không.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Migrations {
