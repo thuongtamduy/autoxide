@@ -83,8 +83,9 @@ jobs:
       # mutant biến vòng lặp có điểm dừng thành vô hạn (vd `+=` thành `-=` trong `Split::repair` của tax) có thể ăn
       # hết RAM của runner trong thời gian chờ 20 giây — runner bị hệ điều hành giết ("received a shutdown
       # signal"), mất cả shard (issue #658). Có trần 8 GiB không gian địa chỉ (runner có 16 GiB RAM) thì cấp phát hỏng,
-      # test thất bại: mutant tính là bị bắt và shard chạy tiếp. Test thật cần ít hơn nhiều (`tax` đo được ~1,7 GiB
-      # không gian địa chỉ, ~250 MiB RAM).
+      # test thất bại: mutant tính là bị bắt và shard chạy tiếp. Test thật cần ít hơn nhiều — đo 02/12/2026 (`cargo test
+      # --lib` dưới cùng `prlimit`, máy 4 CPU; đỉnh không gian địa chỉ / RAM): `tax` 1,73 GiB / 405 MiB, `orders`
+      # 2,14 GiB / 468 MiB, `promotions` 2,68 GiB / 1,0 GiB, `ledger` 2,07 GiB / 352 MiB, `kernel` 1,02 GiB / 60 MiB.
       - name: Run cargo-mutants
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=8589934592 --
