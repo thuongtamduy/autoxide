@@ -162,8 +162,7 @@ hợp lệ (`$ref` tới `Order` không tồn tại), mô tả tool MCP lọt ti
 
 ## 15. Nền chung cho media và nội dung (core)
 
-Thứ `media` và `content` cùng cần, viết trung lập với nghiệp vụ để module nào cũng dùng được
-. Bước này và bước 16 làm trên `main` dưới tên "bước 15: thư viện media"; tách
+Thứ `media` và `content` cùng cần, viết trung lập với nghiệp vụ để module nào cũng dùng được. Bước này và bước 16 làm trên `main` dưới tên "bước 15: thư viện media"; tách
 lại thành 15 và 16 khi gộp nhánh đề bài của `content`.
 
 - [x] Danh sách lọc theo trường và sắp xếp theo trường khác thời gian tạo (tên, kích thước…)
@@ -202,8 +201,7 @@ Bổ sung:
 
 ## 17. Module `content` — nội dung (chủ dự án chọn ngày 12/11/2026)
 
-Chỉ nội dung và những gì liên quan đến nội dung; không thương mại điện tử. Làm sau `media`
-. Giao diện (trang quản trị, website) là repo riêng — bước này chỉ làm API.
+Chỉ nội dung và những gì liên quan đến nội dung; không thương mại điện tử. Làm sau `media`. Giao diện (trang quản trị, website) là repo riêng — bước này chỉ làm API.
 Đề bài đầy đủ: `docs/prompts/step-17-content.md`;
 khảo sát: `docs/research/content.md`.
 
@@ -437,8 +435,7 @@ Nhóm B — file của dự án mã nguồn mở:
 - [x] `SECURITY.md` (EN + VI): phiên bản còn được vá, cách báo lỗ hổng riêng tư (bật "Private
       vulnerability reporting" của GitHub — chủ dự án bấm), thời gian phản hồi dự kiến, những gì
       không tính là lỗ hổng; README trỏ tới nó
-- [x] `CONTRIBUTING.md` (EN + VI) cho người đóng góp là người: dựng môi trường, hai mức gate
-, luật quan trọng nhất tóm từ `CLAUDE.md` (hai database, ranh giới module, lỗi có
+- [x] `CONTRIBUTING.md` (EN + VI) cho người đóng góp là người: dựng môi trường, hai mức gate, luật quan trọng nhất tóm từ `CLAUDE.md` (hai database, ranh giới module, lỗi có
       `code`, test), cách viết commit và PR, license của phần đóng góp (MIT OR Apache-2.0, như
       repo); trỏ `CLAUDE.md` cho người dùng AI agent
 - [x] Quy tắc ứng xử (`CODE_OF_CONDUCT.md`, theo Contributor Covenant bản mới nhất) với địa chỉ
@@ -665,8 +662,7 @@ Thiết kế: trụ 2. Bắt đầu SAU bước 33.
 Thiết kế: trụ 3. Bắt đầu SAU bước 34; mục tính tiền chờ `PaymentGateway` của bước 36, mục cấp phát
 chờ KYC của bước 37 — làm hai mục đó sau cùng. Giá, kỳ thanh toán, hạn mức là dữ liệu, không phải code.
 
-- [x] Module khai tính năng (`Module::features`) và hạn mức (`Module::limits`), mặc định rỗng
-; gói = tập module + tính năng + hạn mức + giá theo kỳ; dùng thử, gói thêm, ghi đè
+- [x] Module khai tính năng (`Module::features`) và hạn mức (`Module::limits`), mặc định rỗng; gói = tập module + tính năng + hạn mức + giá theo kỳ; dùng thử, gói thêm, ghi đè
       riêng cho từng khách; API và tool MCP quản trị gói
 - [x] Kernel cưỡng chế theo khách: module chưa bật thì route, tool MCP, job, event của nó bị chặn
       (`module_not_enabled`); `has_feature`; hạn mức giữ chỗ / trả lại nguyên tử; số đo dùng ghi
@@ -925,7 +921,8 @@ cả SQLite và Postgres.
       - [x] `docs/COMPATIBILITY.md` (EN + VI): ba hạng của Rust API và cam kết của từng hạng; hạng module đã có từ bước 70
             (`Stability`, `docs/MODULES.md`)
       - [x] Feature `unstable` + đường `autoxide_kernel::unstable::…`, `bench_seed` sang testkit, semver-checks chạy feature
-            mặc định, luật `stable-signatures` (PR 6 của `docs/research/kernel-contract-1-0.md`) — #683
+            mặc định, luật `stable-signatures` (PR 6 của `docs/research/kernel-contract-1-0.md`) — #683; luật `stable-signatures`, `stable-signatures-unstable`,
+            `module-api-tier`; địa chỉ API của bộ nối nhà cung cấp chỉ `https` (http chỉ loopback, `provider::api_base_url`)
 - [x] `#[non_exhaustive]` cho enum và struct công khai sẽ còn lớn thêm (kernel, testkit, `api` của module); mọi `#[deprecated]`
       viết tiếng Anh, nêu cái thay thế
       - [x] Phần hợp đồng module: `Manifest` và `UnstableManifest` (không trường công khai, thêm trường không phá vỡ),
@@ -945,7 +942,10 @@ cả SQLite và Postgres.
       trong transaction sau khoá theo khách; `organizations` cắm kho giá trị vào
 - [x] Event: một module lỗi chặn các module nhận sau. `Dispatcher::deliver` (`crates/kernel/src/event/dispatcher.rs`) giao
       một event cho mọi bên đăng ký khớp tên theo thứ tự đăng ký và dừng ở bên đầu tiên trả lỗi (hay panic, hay cả lượt
-      quá `DELIVERY_TIMEOUT`); cả event bị đánh dấu lỗi và thử lại với backoff từ bên đầu tiên — bên đã nhận rồi nhận lại
+      quá `DELIVERY_TIMEOUT`); cả event bị đánh dấu lỗi và thử lại với backoff từ bên đầu tiên — bên đã nhận rồi nhận lại, bên sau chưa nhận gì. Sau `MAX_ATTEMPTS` lần event thành hỏng hẳn (bên sau không bao giờ nhận), riêng
+      `auth.user_deleted` thử lại mỗi giờ mãi mãi. Cân nhắc ghi trạng thái giao theo từng bên nhận (bảng con của
+      outbox hay cột theo module), để thử lại chỉ bên lỗi và bên khác không phải chờ. **Xong:** bảng
+      `kernel_event_deliveries` giữ lần giao của riêng bên lỗi, bên khác nhận ngay
 
 ### G2 — Không để thư viện níu chân
 
@@ -1070,7 +1070,7 @@ cả SQLite và Postgres.
       đang có hàng active sang dưới người bán chưa định danh thì hàng vẫn bán (cần chặn hay quét lại) — #620: event +
       `organizations.unit_moved` + job hằng ngày `catalog.seller_kyc_sweep`
 - [x] LG-3c: hồ sơ KYC thiếu mục NĐ 248 Điều 18 (ngày sinh, địa chỉ, người đại diện, nước cấp + hạn hộ chiếu ≥ 6 tháng);
-      livestream / affiliate chưa hỏi `KycGate` — #620: hồ sơ có mục Điều 18, cổng chặn bán từ 01/01/2027
+      livestream / affiliate chưa hỏi `KycGate` — #620: hồ sơ có mục Điều 18, cổng chặn bán từ 01/01/2027; livestream / affiliate vẫn chưa có module để hỏi
 - [x] Nhỏ LG-3: `catalog` `products.rs` có `Err(_) => vec![org]` nuốt lỗi đọc chuỗi nút (phải trả lỗi); doc
       `listing_denied` trong `errors.rs` lệch chỗ — #620
 - [x] `compliance` `kyc.rs`: thân quy tắc không parse được JSON đang coi là "không bắt buộc" (fail-open) — phải báo lỗi; hồ
@@ -1183,7 +1183,11 @@ cả SQLite và Postgres.
         `payment_actions[].error` (`code` ổn định + `message` theo ngôn ngữ người gọi)
 - [x] P10 — Trải nghiệm người viết module (dev và AI agent viết module không phải chép code của core):
   - [x] Bản giả dùng chung của trait module: `autoxide_ledger::api::testing::FakeLedger` (feature `testing`) thay sáu
-        bản chép tay ở test của các module thương mại; quy ước `api::testing` cho bản giả khác
+        bản chép tay ở test của các module thương mại; quy ước `api::testing` cho bản giả khác; theo cùng quy ước: `autoxide_notifications::api::testing::FakeNotifier` thay
+        bảy bản, `autoxide_compliance::api::testing::FakeConsentLedger` thay năm bản; `autoxide_testkit::FakeMailer` thay
+        bảy bản, `autoxide_address::api::testing::FakeAdministrativeUnits` thay năm bản; `autoxide_media::api::testing::FakeMedia`
+        thay bảy bản; `autoxide_catalog::api::testing::FakeCatalog`
+        thay năm bản
 - [x] P11 — Dùng được mọi thứ đã dựng: mọi endpoint trong `docs/openapi.json` và mọi tool trong `docs/mcp-tools.json`
       được test end-to-end gọi thành công ít nhất một lần (chạy trên cả hai database); mọi hướng dẫn trong
       `docs/guides/` làm theo được đúng như viết; chỗ hỏng tìm ra thì sửa tận gốc kèm test
@@ -1301,7 +1305,7 @@ cả SQLite và Postgres.
 - [x] Một hàm quyết định duy nhất, thu hồi tức thì (quyền không nằm trong token); test so khớp "lọc danh sách =
       kiểm từng bản ghi" sinh ngẫu nhiên trên cả hai database
 - [x] Deny thắng allow trên role; rào quyền tối đa cho khách con, kể cả admin của
-      khách con; API key chi tiết: hạn bắt buộc, dải IP, lần dùng cuối, xoay vòng
+      khách con; API key chi tiết: hạn bắt buộc, dải IP, lần dùng cuối, xoay vòng, quản trị duyệt key
 
 ### 52. Trải nghiệm quản trị nâng cao — làm trước 1.0
 
@@ -1395,8 +1399,7 @@ Nhóm B — hiệu năng ở quy mô thật (bài đo hiện có chạy trên da
 
 Đặc tả: `docs/steps/53-support.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
-Bắt đầu SAU bước 37; song song được với 41–49. Phiếu hỗ trợ; chat thời gian thực là bước 61
-. Khiếu nại có hạn luật định vẫn ở `compliance` (bước 37), tranh chấp ở `marketplace` (bước 46):
+Bắt đầu SAU bước 37; song song được với 41–49. Phiếu hỗ trợ; chat thời gian thực là bước 61. Khiếu nại có hạn luật định vẫn ở `compliance` (bước 37), tranh chấp ở `marketplace` (bước 46):
 `support` chuyển phiếu sang đó, không làm lại.
 
 - [x] Phiếu và tin nhắn: tạo từ website (có tài khoản; vãng lai qua OTP email / số điện thoại; từ token
@@ -1725,8 +1728,7 @@ Bắt đầu SAU bước 45. Người mua là tài khoản theo từng khách (b
       điểm chưa dùng là nghĩa vụ ghi trong sổ cái; cơ sở tính điểm thống nhất
       (còn: trả điểm khi hoàn phần đơn trả bằng điểm, đối trừ `buyer.prepayments` với phải thu của đơn)
 - [x] Thẻ quà tặng và số dư cửa hàng: chỉ dùng mua hàng của chính khách đó, không rút ra tiền, không chuyển
-      ra ngoài — **tắt mặc định**, chỉ bật sau khi đối chiếu NĐ 52/2024 về ví điện tử / thẻ trả trước
-; số dư là nghĩa vụ trong sổ cái (còn: bán thẻ qua `orders`,
+      ra ngoài — **tắt mặc định**, chỉ bật sau khi đối chiếu NĐ 52/2024 về ví điện tử / thẻ trả trước; số dư là nghĩa vụ trong sổ cái (còn: bán thẻ qua `orders`,
       hoàn đơn trả bằng thẻ về thẻ, người mua chọn nhận hoàn tiền dạng số dư, giới hạn theo cửa hàng)
 - [x] Danh sách yêu thích (gộp danh sách của trình duyệt vào tài khoản khi đăng nhập), sản phẩm vừa xem;
       nhắc giỏ hàng bỏ dở qua `notifications` — chỉ khi người mua đã đồng ý nhận tin quảng cáo (bước 37);

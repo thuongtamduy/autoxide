@@ -477,8 +477,7 @@ Nhận:
 `PRODUCT_PATH_PREFIX` (`/products`); giới hạn nhập 50 000 dòng / 20 MiB là hằng số, không phải biến,
 `MAX_DIGITAL_FILE_BYTES` (500 MiB), `DOWNLOAD_LINK_SECONDS` (300), `DEFAULT_DOWNLOAD_LIMIT` (5),
 `DEFAULT_GRANT_DAYS` (30). Ngôn ngữ và tiền tệ của cửa hàng lấy từ cài đặt kế thừa (bước 34), không
-từ biến môi trường. Cài đặt kế thừa theo nút của bước này: `price_change_requires_second_person`
-. Sinh lại `.env.example`.
+từ biến môi trường. Cài đặt kế thừa theo nút của bước này: `price_change_requires_second_person`. Sinh lại `.env.example`.
 
 ### Tính năng và hạn mức (bước 35)
 

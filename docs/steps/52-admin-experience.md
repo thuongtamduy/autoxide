@@ -55,8 +55,7 @@ SAU bước 51. Mục AI cần module `ai` (bước 18) và P7 của bước 51 
 - `POST /api/v1/ai/filters/parse {resource, text}` → `params` đã kiểm theo schema bộ lọc (P7 bước 51) và
   phần không hiểu. Không bao giờ tự chạy lệnh ghi.
 - Trợ lý: `POST /api/v1/ai/assistant/messages {page, text}` (A-c12) chạy tool MCP với **đúng quyền của người
-  gọi**, chỉ tool `read_only` khi khách chưa bật ghi; lệnh ghi chỉ ra bản nháp hay `dry_run` chờ người duyệt
-; lệnh rủi ro đi qua yêu cầu duyệt của P12 bước 51. Trả lời kèm danh sách tool đã gọi để người dùng
+  gọi**, chỉ tool `read_only` khi khách chưa bật ghi; lệnh ghi chỉ ra bản nháp hay `dry_run` chờ người duyệt; lệnh rủi ro đi qua yêu cầu duyệt của P12 bước 51. Trả lời kèm danh sách tool đã gọi để người dùng
   kiểm.
 
 ### 4. Thông báo và ghim

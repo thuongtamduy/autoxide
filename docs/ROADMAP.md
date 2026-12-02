@@ -31,8 +31,7 @@ chạy thật":
 4. Quản trị nâng cao 52.
 5. Bản 1.0: bước 70 P6 rồi P4.
 
-Không dựng module mới trước bản 1.0: các bước 46, 48, 49, 56, 59, 62, 63, 64, 65 tạm dừng. Sau 1.0, bước 65 mở đầu tiên
-. Ba mục cuối của 67 (thử
+Không dựng module mới trước bản 1.0: các bước 46, 48, 49, 56, 59, 62, 63, 64, 65 tạm dừng. Sau 1.0, bước 65 mở đầu tiên. Ba mục cuối của 67 (thử
 A/B, AI tạo ảnh, khối mã tự viết) cũng để sau 1.0. Mục còn mở mà chờ bước tạm
 dừng hay mốc thời gian (P17 của 51, banner người bán của 55, gỡ menu cũ của 68, cache quyền của 54) không chặn 1.0.
 Bảng dưới là thứ tự gốc, giữ để tra phụ thuộc.
@@ -101,8 +100,6 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G1 — Phạm vi và hợp đồng 1.0
 
-; luật `stable-signatures`, `stable-signatures-unstable`,
-            `module-api-tier`; địa chỉ API của bộ nối nhà cung cấp chỉ `https` (http chỉ loopback, `provider::api_base_url`)
       - [x] Hạng module lúc 1.0: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger`,
             `invoices` sang thử nghiệm; `plans` báo `plans.invoicing_unavailable` (409) khi thiếu `invoices`/`ledger`;
             `serve`/`doctor` không tắt im lặng module còn dữ liệu — #681
@@ -130,18 +127,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             xuất trace; kernel bỏ bốn thư viện
       - [ ] Phần còn bị chính kernel gọi (`backup`, `transfer`, route của kernel `builtin`/`module_catalog`/`user_flags`,
             `Migrator`): trước hết cho `Modules` nhận module nội bộ từ ngoài, rồi chuyển
-, bên sau chưa nhận gì. Sau `MAX_ATTEMPTS` lần event thành hỏng hẳn (bên sau không bao giờ nhận), riêng
-      `auth.user_deleted` thử lại mỗi giờ mãi mãi. Cân nhắc ghi trạng thái giao theo từng bên nhận (bảng con của
-      outbox hay cột theo module), để thử lại chỉ bên lỗi và bên khác không phải chờ. **Xong:** bảng
-      `kernel_event_deliveries` giữ lần giao của riêng bên lỗi, bên khác nhận ngay
 
 ### G2 — Không để thư viện níu chân
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm)
       - [ ] Chặn 1.0: gỡ cầu tạm `ConnectionTrait` trên handle của `db` (các hàm kernel nhận handle thay connection) và
-            `TenantContext::database()` thô; baseline `raw-database` của `xtask/library-baseline.txt` về rỗng
-. Đã có (#615 và PR kế): hàm kernel tự dựng câu nhận `db::Executor` thay
+            `TenantContext::database()` thô; baseline `raw-database` của `xtask/library-baseline.txt` về rỗng. Đã có (#615 và PR kế): hàm kernel tự dựng câu nhận `db::Executor` thay
             `ConnectionTrait` — `Outbox::record`, `SyncLog`, kiểm quyền, `OneTimeTokens`, `JobQueue::enqueue*`,
             `job::runs::{track, progress, set_result}`, `OrgTree::*`, `DirectUploads::*`, `SearchIndex::enqueue`,
             `Distribution::publish`, `custom_fields::write_index`, `numbering::{next, current}`, `antispam` (`Checked::claim`,
@@ -167,8 +159,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `McpClientError::status` (kiểu `http`) gắn `#[deprecated]` khi không test nào trong repo còn gọi, gỡ bản minor
             sau; `status_code()` là hàm ở lại sau 1.0 (không đổi kiểu trả về của `status()`)
       - [ ] Chặn 1.0: quyết `http::Validate` còn gắn với `validator` hay không (impl chung cho kiểu của `validator`, derive
-            của kernel sinh mã của `validator_derive`); bỏ thì kernel tự kiểm năm luật, lỗi giữ nguyên mã
-. Đã quyết: bỏ. Đã làm: derive của kernel
+            của kernel sinh mã của `validator_derive`); bỏ thì kernel tự kiểm năm luật, lỗi giữ nguyên mã. Đã quyết: bỏ. Đã làm: derive của kernel
             cài thẳng `http::Validate`, gọi hàm kiểm của kernel (`http::check`), lỗi trùng từng trường với derive của
             `validator` (test so). Còn: gỡ impl chung `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors>
             for Error` khi module cuối bỏ `validator` (theo cụm)
@@ -177,8 +168,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
 - [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
-      - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
-, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
+      - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
             stream), `Headers` làm extractor, `version::none_match`, `response::Saved<T>` (201 khi tạo, 200 khi đã
@@ -210,8 +200,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
   - [x] (c) sao lưu nằm BÊN TRONG `autoxide upgrade` (tự gọi backup trước migrate, từ chối khi không có `--no-backup`)
         — lệnh `autoxide upgrade`: bảng tương thích, `--confirm`, sao lưu, migrate chính rồi placement, `doctor`, báo cáo
         JSON, đường lui
-  - [ ] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`
-; `doctor` báo có bản mới (d); compose và Kubernetes dùng `upgrade` làm một bước (e)
+  - [ ] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`; `doctor` báo có bản mới (d); compose và Kubernetes dùng `upgrade` làm một bước (e)
   - [x] Kiểu lỗi riêng cho "database mới hơn binary" (hiện chung với lỗi migration), để `upgrade` và `doctor` báo đúng
         cách sửa (chạy binary mới hơn hay `rollback`) — `migration::DatabaseNewer`, mã `kernel.database_newer`
 - [ ] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
@@ -327,7 +316,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `withholding_certificate`, dữ liệu tờ khai khấu trừ thay
 - [ ] LG-1b: khi có văn bản gốc NĐ 248/2026 — thêm mục kiểm mới (tiêu chí xếp hạng, quy tắc điểm thưởng, báo cáo
       định kỳ), xác nhận cơ quan tiếp nhận / online.gov.vn và hạn chuyển tiếp
-; livestream / affiliate vẫn chưa có module để hỏi
 
 ### G13 — Phát hành 1.0 (chủ dự án duyệt ngày 26/11/2026)
 
@@ -556,13 +544,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] Rustdoc tiếng Anh cho phần công khai của kernel, testkit, `autoxide` và `api` của module (docs.rs); gate
         `doc-language` giữ phần viết mới là tiếng Anh
   - [ ] Chạy thử năm bộ nối của P7 bằng tài khoản thử thật; đối chiếu các điểm "(?)" của MoMo với trang tài liệu gốc
-; theo cùng quy ước: `autoxide_notifications::api::testing::FakeNotifier` thay
-        bảy bản, `autoxide_compliance::api::testing::FakeConsentLedger` thay năm bản; `autoxide_testkit::FakeMailer` thay
-        bảy bản, `autoxide_address::api::testing::FakeAdministrativeUnits` thay năm bản; `autoxide_media::api::testing::FakeMedia`
-        thay bảy bản; `autoxide_catalog::api::testing::FakeCatalog`
-        thay năm bản
-  - [x] Hàm gộp migration bảng phụ trợ của kernel (outbox, job) cho module mới: `helper_tables`
-, dùng trong `examples/external-module/` và hướng dẫn
+  - [x] Hàm gộp migration bảng phụ trợ của kernel (outbox, job) cho module mới: `helper_tables`, dùng trong `examples/external-module/` và hướng dẫn
         `docs/guides/writing-a-module.md` + `.vi.md`; `notes` giữ danh sách cũ (đổi là đổi tên migration đã áp dụng)
   - [x] Bản mẫu khởi tạo repo module ngoài bằng một lệnh: `cargo xtask new-module --external` sinh workspace riêng chạy
         được ngay (module, migration, route có OpenAPI, test `TestApp::builder` trên cả hai database, `check.sh`, CI
@@ -607,8 +589,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] Các chỗ bất nhất còn lại của luật cấp quyền (chưa đổi hành vi):
         (iii) cùng một luật ánh xạ: tạo vượt quyền trả 422, xoá vượt quyền trả 403; (iv) hạ quyền người khác bằng cách
         thu hẹp permission của role họ giữ không qua luật "gỡ được" như gỡ role (sửa role chỉ chặn thêm / nới / bỏ cấm)
-        — (iv) xong: sửa role mà bỏ, thu hẹp hay cấm thêm permission phải có permission đó đủ rộng
-; (iii) xong: cấp vượt quyền ở cả bốn đường (membership, lời mời, luật nhóm SCIM,
+        — (iv) xong: sửa role mà bỏ, thu hẹp hay cấm thêm permission phải có permission đó đủ rộng; (iii) xong: cấp vượt quyền ở cả bốn đường (membership, lời mời, luật nhóm SCIM,
         role mặc định OIDC) trả 403 `auth.role_beyond_you` như gỡ
   - [x] `automations`: `run_as_limit` chỉ giới hạn theo TÊN permission (`Principal::only` giữ phạm vi hiện tại của chủ
         luật) — chụp cả phạm vi lúc tạo. Xong: `Principal::bounded_by`
@@ -738,7 +719,6 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 
 - [ ] Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
       đáng kể
-, quản trị duyệt key
 - [ ] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi
 - [ ] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
       trên gán role — đã có: xác nhận lại cho việc nhạy cảm

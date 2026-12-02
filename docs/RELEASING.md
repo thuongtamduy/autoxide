@@ -52,8 +52,7 @@ phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtas
   không chạm thì job bỏ qua.
 - Crate chia ra 4 máy (`semver 1/4` … `4/4`, `cargo xtask semver --shard k/4`); job **"Rust API compatibility
   (cargo-semver-checks)"** gộp kết quả thành một mục và là tên check ổn định. Mỗi máy dựng mọi crate của nó trong
-  một target dir chung (`target/semver-checks`) thay vì mỗi crate một thư mục riêng như công cụ tự làm
-. Đủ 28 crate: khoảng 23 phút thời gian chờ thực, phần chậm nhất 22 phút (đo ở
+  một target dir chung (`target/semver-checks`) thay vì mỗi crate một thư mục riêng như công cụ tự làm. Đủ 28 crate: khoảng 23 phút thời gian chờ thực, phần chậm nhất 22 phút (đo ở
   #506); giới hạn mỗi phần 45 phút.
 
 Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần sửa workflow:
@@ -124,8 +123,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    của gate kiểm mấy chỗ này; bản phát hành mới
    nhất ở dòng "Trạng thái" của `docs/ROADMAP.md`.
 3. Chạy `cargo xtask migration-releases record X.Y.Z` (sau khi đổi `version`): ghi các migration lần đầu có ở bản này
-   vào `crates/app/migration-releases.json` — `autoxide rollback --to X.Y.Z` của các bản sau dựa vào đó
-. Commit file cùng PR phát hành.
+   vào `crates/app/migration-releases.json` — `autoxide rollback --to X.Y.Z` của các bản sau dựa vào đó. Commit file cùng PR phát hành.
 4. Chạy `cargo xtask changelog`: gộp mọi mảnh trong `changelog.d/` vào `## [Unreleased]` (mỗi mảnh vào
    cuối mục của nó) và xoá các mảnh. Rồi trong `CHANGELOG.md`: đổi `## [Unreleased]` thành `## [X.Y.Z] - YYYY-MM-DD`, thêm một
    mục `## [Unreleased]` trống ở trên, cập nhật hai dòng liên kết ở cuối file. Workflow kiểm

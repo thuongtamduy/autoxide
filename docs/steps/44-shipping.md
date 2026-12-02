@@ -467,8 +467,7 @@ hãng bằng `FakeCarrier`.
 - Sổ địa chỉ là dữ liệu cá nhân: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và NĐ 356/2025 (từ 01/01/2026)
   — mục đích giao hàng, xuất và xoá theo yêu cầu, không dùng cho quảng cáo.
 - Chứng từ đối soát COD là chứng từ kế toán: lưu theo Luật Kế toán 88/2015 (bước 36).
-- COD không về tài khoản của nhà vận hành sàn — về đối tác thu hộ có giấy phép hoặc thẳng người bán
-; vì vậy `shipping.cod_settled` mang `seller_org_id` và tài khoản nhận.
+- COD không về tài khoản của nhà vận hành sàn — về đối tác thu hộ có giấy phép hoặc thẳng người bán; vì vậy `shipping.cod_settled` mang `seller_org_id` và tài khoản nhận.
 - GTGT trên phí giao: Luật Thuế GTGT 48/2024/QH15 — **cần đối chiếu văn bản gốc**.
 - Ngày nghỉ lễ: theo thông báo chính thức — dữ liệu khách nhập hay gói dùng chung, không viết cứng.
 
