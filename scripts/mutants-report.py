@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Gộp kết quả mutation testing của các shard và so với ngưỡng (71-G9).
 
-    scripts/mutants-report.py <thư mục chứa các mutants-<nhóm>-<k> đã tải về> [docs/quality/mutation.json]
+    scripts/mutants-report.py <thư mục chứa các mutants-<nhóm>-<k> đã tải về> [docs/quality/mutation.json] [--only <nhóm>]
 
 Mỗi thư mục con là một artifact `mutants.out` của một shard (có `outcomes.json`). Chỉ dùng thư viện chuẩn.
 Ghi báo cáo Markdown ra stdout (và vào $GITHUB_STEP_SUMMARY nếu có). Thoát mã 1 khi: một nhóm thiếu shard
 (job bị huỷ / quá giờ, kết quả dở dang — không được tính là đạt), hoặc số mutant sống vượt ngưỡng `baseline`. Ngưỡng `null`
 (chưa đo) không làm đỏ, nhưng in số đo để điền vào file cấu hình.
+
+`--only <nhóm>` (lần chạy tay một nhóm, input `unit` của workflow): chỉ phán nhóm đó; nhóm khác không chạy nên
+không bị báo THIẾU SHARD (hiện "không chạy"). Tên nhóm không có trong cấu hình thì thoát mã 2.
+Test: scripts/test-mutants-report.py.
 """
 import json
 import os
@@ -14,10 +18,22 @@ import sys
 from pathlib import Path
 
 
-def main() -> int:
-    results_dir = Path(sys.argv[1])
-    config_path = Path(sys.argv[2] if len(sys.argv) > 2 else "docs/quality/mutation.json")
+def main(argv: list[str]) -> int:
+    args = list(argv)
+    only = None
+    if "--only" in args:
+        at = args.index("--only")
+        if at + 1 >= len(args):
+            print("--only needs a unit name", file=sys.stderr)
+            return 2
+        only = args[at + 1] or None
+        del args[at:at + 2]
+    results_dir = Path(args[0])
+    config_path = Path(args[1] if len(args) > 1 else "docs/quality/mutation.json")
     config = json.loads(config_path.read_text())
+    if only is not None and only not in {unit["name"] for unit in config["units"]}:
+        print(f"unit `{only}` is not in {config_path}", file=sys.stderr)
+        return 2
     totals = {}
     for unit in config["units"]:
         totals[unit["name"]] = {
@@ -72,6 +88,12 @@ def main() -> int:
         missed = len(data["missed"])
         measured[name] = missed
         limit = config["baseline"].get(name)
+        if only is not None and name != only:
+            # Lần chạy tay một nhóm: nhóm khác không chạy, không phán.
+            del measured[name]
+            shown = "—" if limit is None else str(limit)
+            lines.append(f"| {name} | — | — | — | — | {shown} | không chạy |")
+            continue
         if len(data["shards"]) < unit["shards"]:
             verdict = f"THIẾU SHARD ({len(data['shards'])}/{unit['shards']} đủ kết quả)"
             if data["incomplete"]:
@@ -107,4 +129,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
