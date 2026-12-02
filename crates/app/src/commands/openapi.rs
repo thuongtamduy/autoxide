@@ -34,7 +34,7 @@ pub async fn render(settings: Settings) -> Result<String, String> {
     // `x-sunset`) nằm trong một `HashMap` của utoipa, thứ tự đổi giữa các lần sinh.
     let document = serde_json::to_value(&runtime.api.openapi)
         .and_then(|document| serde_json::to_string_pretty(&document));
-    runtime.database.close().await.map_err(|error| format!("database: {error}"))?;
+    runtime.close().await?;
 
     if !problems.is_empty() {
         return Err(format!(

@@ -83,7 +83,7 @@ async fn execute(settings: Settings, action: Action) -> Result<String, String> {
     .await;
     let outcome: Result<String, String> = outcome;
     // Đóng kết nối cả khi lệnh hỏng; lỗi của lệnh quan trọng hơn lỗi lúc đóng.
-    let closed = runtime.database.close().await.map_err(|error| format!("database: {error}"));
+    let closed = runtime.close().await;
     let report = outcome?;
     closed?;
     Ok(report)
