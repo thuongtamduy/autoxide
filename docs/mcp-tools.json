@@ -89,6 +89,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the communes, wards and special zones of a province, in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -263,6 +264,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the provinces of a country (Vietnam), in the order of the official list. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -432,6 +434,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name).",
       "input_schema": {
@@ -608,6 +611,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Check an address (the commune must belong to the province) and fill in the names of its units.",
       "input_schema": {
@@ -658,6 +662,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Tell whether the server's AI features are on (text generation, image reading, embeddings), which provider and models they use, and today's token use against the daily limit.",
       "input_schema": {
@@ -754,6 +759,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Sessions reaching each step of a declared funnel on a website over a range of days; steps are counted on their own.",
       "input_schema": {
@@ -887,6 +893,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Visitors, page views, bounce rate, top sources and daily counts of a website over a range of days (from the daily totals).",
       "input_schema": {
@@ -1070,6 +1077,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The most viewed objects (`<kind>:<id>`, e.g. products) of a website over a range of days, most first; `kind` keeps one kind; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -1239,6 +1247,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The most viewed pages of a website over a range of days, most first; the same pages as `GET /api/v1/analytics/pages`; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -1408,6 +1417,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get one audit log entry.",
       "input_schema": {
@@ -1533,6 +1543,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List audit log entries — who changed what, when, before and after — newest first; filter by user, record, action or module. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -1757,6 +1768,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Count the people of every organization unit: `direct` (memberships on the unit) and `total` (on the unit or a unit above it).",
       "input_schema": {
@@ -1894,6 +1906,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Count the people holding each role (at any unit, each person once).",
       "input_schema": {
@@ -2025,6 +2038,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": true
       },
+      "background": null,
       "deprecation": null,
       "description": "Create an API key that acts as you, limited to the listed permissions. Needs your current password and a password session: an API key cannot create keys. The result carries the key, shown only once.",
       "input_schema": {
@@ -2275,6 +2289,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Invite someone by email to work at an organization unit with given roles; the mail goes out shortly and the link can be used once. You can only invite with roles whose permissions you have as widely (`auth.role_beyond_you`).",
       "input_schema": {
@@ -2421,6 +2436,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again. A default role must be one you could give yourself (`auth.role_beyond_you`).",
       "input_schema": {
@@ -2665,6 +2681,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a role that grants the listed permissions (see `list_permissions`).",
       "input_schema": {
@@ -2857,6 +2874,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Remove a sign-in provider from this tenant, with every account link to it.",
       "input_schema": {
@@ -2912,6 +2930,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (`auth.role_beyond_you`). The built-in `admin` role cannot be deleted.",
       "input_schema": {
@@ -2967,6 +2986,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get one role.",
       "input_schema": {
@@ -3104,6 +3124,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the roles of a user (`id` is the user's id), by name; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -3316,6 +3337,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -3534,6 +3556,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the invitations at units in your scope, newest first; filter by status.",
       "input_schema": {
@@ -3726,6 +3749,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List who works in which organization unit with which role; filter by unit, role or user, and with `inherited` also count memberships on the units above.",
       "input_schema": {
@@ -3908,6 +3932,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the outside sign-ins (Google, Microsoft, GitHub…) linked to your own account.",
       "input_schema": {
@@ -4073,6 +4098,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the sign-in providers (Google, Microsoft, GitHub, OpenID Connect) of this tenant, with disabled ones; client secrets are never shown.",
       "input_schema": {
@@ -4297,6 +4323,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List every permission that roles can grant, with what each allows, by name; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -4437,6 +4464,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List roles with the permissions they grant; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -4642,6 +4670,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List user accounts, newest first; `search` finds users by email or name. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -4857,6 +4886,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (`auth.permission_beyond_you`), nor turn off `requires_mfa` of a role you could not give (`auth.role_beyond_you`). The built-in `admin` role only changes `requires_mfa`.",
       "input_schema": {
@@ -5050,6 +5080,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Revoke one of your API keys; it stops working at once. Called with an API key, only that same key can be revoked; an OAuth token revokes none.",
       "input_schema": {
@@ -5103,6 +5134,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Revoke an invitation: its link stops working.",
       "input_schema": {
@@ -5219,6 +5251,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": true
       },
+      "background": null,
       "deprecation": null,
       "description": "Replace one of your API keys with a new one that has the same name, permissions, unit, allowed addresses and kind. The old key keeps working for `overlap_hours` (24 by default) so programs can switch. Needs your current password and a password session. The result carries the new key, shown only once.",
       "input_schema": {
@@ -5425,6 +5458,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Replace every organization unit a user works in and the roles there. You can only give or take away roles whose permissions you have as widely, in units you work in, and only take away a role whose banned permissions you all have; otherwise the call is refused with `auth.role_beyond_you` (its `errors` name a role you tried to give).",
       "input_schema": {
@@ -5496,6 +5530,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Replace every role of a user with `role_ids`. You can only give or take away roles whose permissions you have yourself, as widely, and only take away a role whose banned permissions you all have (`auth.role_beyond_you`). The last administrator cannot lose the `admin` role.",
       "input_schema": {
@@ -5645,6 +5680,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (`auth.role_beyond_you`).",
       "input_schema": {
@@ -5880,6 +5916,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Rename, disable or enable a user account. Disabling signs the user out everywhere; the last active administrator cannot be disabled.",
       "input_schema": {
@@ -6034,6 +6071,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.",
       "input_schema": {
@@ -6195,6 +6233,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a \"when … then …\" automation rule. `trigger`: `{\"type\": \"event\", \"event\": \"<module>.<event>\"}`, `{\"type\": \"schedule\", \"every\": \"day\", \"hour\": 9}`, `{\"type\": \"manual\"}` or `{\"type\": \"metric\", …}`; `conditions`: a tree of `all` / `any` / `not` over `{\"field\": \"event.total\", \"op\": \"gt\", \"value\": 5000000}`; `actions`: `[{\"tool\": \"<module>.<tool>\", \"arguments\": {…}}]`, values may use `{{ event.… }}`; see `GET /api/v1/automations/catalog` for the triggers and tools. Rules you create as an agent wait until a person enables them; try a rule with `automations.test_rule`.",
       "input_schema": {
@@ -6379,6 +6418,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get an automation rule in your scope: trigger, conditions, actions and status.",
       "input_schema": {
@@ -6524,6 +6564,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the automation rules in your scope, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -6739,6 +6780,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Dry-run an automation rule on a sample: whether the conditions hold, the arguments after filling the templates, and what would fail (unknown tool, missing permission of the person the rule runs as, wrong arguments). Calls no tool.",
       "input_schema": {
@@ -6884,6 +6926,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change an automation rule in your scope. Changing the trigger, conditions or actions checks the whole rule again with your permissions; changed by an agent, the rule waits until a person enables it again.",
       "input_schema": {
@@ -7067,6 +7110,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Find free start times of a service between `from` and `to` (at most 31 days), with the price, deposit and cancellation terms to tell the customer before booking.",
       "input_schema": {
@@ -7263,6 +7307,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Cancel a booking for the shop: the place is freed and any deposit paid is refunded in full through the payment partner.",
       "input_schema": {
@@ -7502,6 +7547,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Book a free time for a customer (phone call, walk-in). Confirmed at once, no deposit. Fails with `bookings.slot_taken` if the time was just taken.",
       "input_schema": {
@@ -7834,6 +7880,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the bookings of your units, newest first; filter by status, staff member and start time.",
       "input_schema": {
@@ -8165,6 +8212,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move a booking to another free time (and optionally another staff member). If the new time was just taken, the booking keeps its old time.",
       "input_schema": {
@@ -8411,6 +8459,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add up to 500 prices to a price list. Rows are only added, never changed; a future `valid_from` schedules a price and `valid_to` makes it temporary.",
       "input_schema": {
@@ -8503,6 +8552,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a product as a draft with its first variant (SKU unique in the tenant).",
       "input_schema": {
@@ -9250,6 +9300,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Delete a product that was never on sale, with all its variants. It cannot be restored; archive products that were on sale instead.",
       "input_schema": {
@@ -9305,6 +9356,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a product with its texts, options, variants, categories and images.",
       "input_schema": {
@@ -9809,6 +9861,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Status of an import you started, with the counts and the errors by row.",
       "input_schema": {
@@ -9951,6 +10004,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the categories of the tenant, by depth then display order (parents before children); follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -10134,6 +10188,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the product collections in your scope (manual or by rule), newest first, each with its `version`.",
       "input_schema": {
@@ -10391,6 +10446,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the products in your scope, newest first; filter by status, kind, unit, category, readiness or words; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -10629,6 +10685,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Resolve the price of a variant at a store (optionally for a customer group, at a time) and show which price lists applied, in selection order.",
       "input_schema": {
@@ -10694,6 +10751,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Draft a product collection, or change one (with `id` and `version`): texts and SEO by language, a rule (categories, attributes, price range, new, on promotion) or chosen products in order, and the sort. A tool never turns a collection on: a person sets it `active`.",
       "input_schema": {
@@ -10971,6 +11029,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Put a product on sale (`active`), stop it (`inactive`), archive it, or reopen an archived product as a `draft`. On a marketplace, goods of a seller go on sale only once the seller has verified its identity (`compliance.kyc_required`, `catalog.seller_verification_unavailable`).",
       "input_schema": {
@@ -11485,6 +11544,10 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": {
+        "cancel_tool": null,
+        "status_tool": "catalog.import_status"
+      },
       "deprecation": null,
       "description": "Import products from a CSV file in the background: a known SKU updates that variant and its text, a new SKU creates a draft product. Nothing is put on sale. Follow with `import_status`.",
       "input_schema": {
@@ -11634,6 +11697,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask AI for a draft short description, description and SEO texts of a product. The draft changes nothing until a person applies it (`POST /api/v1/catalog/suggestions/{id}/apply`).",
       "input_schema": {
@@ -11740,6 +11804,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change the tax category, warranty, tracking or default language of a product.",
       "input_schema": {
@@ -12275,6 +12340,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a variant (give `product_id` and `create`) or change one (give `id` and `update`).",
       "input_schema": {
@@ -12796,6 +12862,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Answer a shown question (a top-level comment) as yourself, like a signed-in user on the website: the answer carries your badges on the target (e.g. `seller`), follows the same moderation and may wait for approval. Needs a display name (`PUT /api/v1/comments/profile`) and, on some kinds, a verified account.",
       "input_schema": {
@@ -13042,6 +13109,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a comment in any status with its moderation details and its `version`, needed to approve, reject or mark it as spam.",
       "input_schema": {
@@ -13296,6 +13364,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Approve (`published`), reject (`rejected`), mark as spam (`spam`) or hold again (`pending`) a comment. Approving shows it and mails people following the comment it answers. Pass the `version` you read.",
       "input_schema": {
@@ -13560,6 +13629,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List comments for moderation, newest first: by default those waiting for approval (`pending`), with their text, author, email, hold reason and report count. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
@@ -13890,6 +13960,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Open or close the comments of a target (`open` / `closed`); closed targets take no new comments, existing ones stay shown.",
       "input_schema": {
@@ -14026,6 +14097,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List shown questions (top-level comments, e.g. on a product) that have no shown answer yet, newest first, with their text, author and badges. Answer one with `comments.answer`. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
@@ -14349,6 +14421,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Your account verification level for posting content (Vietnam, Decree 147/2024): `none`, `phone` (mobile number confirmed by SMS code) or `identity` (identity verified), with the verified number masked. Codes are sent and confirmed only through REST (`POST /api/v1/compliance/me/phone-verifications`).",
       "input_schema": {
@@ -14423,6 +14496,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add an internal note to the log of a case (what was checked, who was contacted).",
       "input_schema": {
@@ -14516,6 +14590,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add a line (what was found, what was done) to the log of a personal data breach.",
       "input_schema": {
@@ -14589,6 +14664,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the legal documents of the tenant (terms of use, privacy policy…) with their current version number, by kind; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -14808,6 +14884,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a report or complaint with its log (notes, answers of the reported party, restrictions, decision).",
       "input_schema": {
@@ -15090,6 +15167,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "A draft notification of a personal data breach to the authority (`authority`) or to the people affected (`subjects`). A draft only: a person completes, reviews and sends it.",
       "input_schema": {
@@ -15171,6 +15249,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List personal data breaches with their 72-hour reporting deadline (`overdue` for those late).",
       "input_schema": {
@@ -15416,6 +15495,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the identity verification profiles of the tenant (results only, never document images or full numbers).",
       "input_schema": {
@@ -15695,6 +15775,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the legal (owner) profiles of the tenant and its units: what Vietnamese law requires a commerce website to show about its owner.",
       "input_schema": {
@@ -15953,6 +16034,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List reports of infringements (intellectual property, counterfeit, prohibited goods) and consumer complaints, with their deadlines (`overdue` for those late).",
       "input_schema": {
@@ -16321,6 +16403,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Record a personal data breach. The report to the authority is due 72 hours after detection; reminders go to the `incident.alert_emails` policy.",
       "input_schema": {
@@ -16522,6 +16605,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The legal documents you must accept (again) before going on, by kind; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -16714,6 +16798,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The register of processing activities: purposes, legal bases, kinds of data, recipients, retention and where the data is kept.",
       "input_schema": {
@@ -16988,6 +17073,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Publish a new version (or a translation) of a legal document. A published version never changes. Draft texts with AI only as suggestions for a person to review.",
       "input_schema": {
@@ -17109,6 +17195,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the tenant's purposes for processing personal data with their legal basis (Vietnam, Personal Data Protection Law 91/2025/QH15), by key; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -17332,6 +17419,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Record a request of a data subject received through another channel; the due date comes from the legal rule `privacy.subject_requests`. Fulfilling it (export / erase) is done through REST by a person.",
       "input_schema": {
@@ -17494,6 +17582,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Hide the target of an open case while it is handled (the owning module hides it, e.g. a page answers 451). Deciding the case needs a person through REST.",
       "input_schema": {
@@ -17781,6 +17870,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "How long each kind of personal data is kept, compared with the limits of the legal rule `privacy.retention_limits` (`ok`, `exceeds_limit`, `forever_not_allowed`), by module and name; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -17963,6 +18053,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Record what happened with a website's file at the Ministry of Industry and Trade (submitted, notified, registered…). `notified` / `registered` need the logo code the ministry gave.",
       "input_schema": {
@@ -18155,6 +18246,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the requests of data subjects received by email, post, phone or from an authority, with their deadlines to answer (`due_at`) and to carry out (`fulfil_due_at`); `overdue` for those late.",
       "input_schema": {
@@ -18367,6 +18459,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the advertising and analytics tracking tags of the websites in your scope (GA4, GTM, Google Ads, Meta, TikTok, Zalo); they load only after visitor consent.",
       "input_schema": {
@@ -18525,6 +18618,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Unlock sign-in codes for a phone number locked after too many wrong codes in a row, so its owner can sign in with a code again; a number that is not locked is left as it is. Write numbers outside Vietnam as + and the country code. Check who asks first; the audit log records who unlocked it.",
       "input_schema": {
@@ -18579,6 +18673,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Your identity verification (KYC) status: `none`, `pending`, `in_review`, `info_requested`, `verified`, `rejected`, `expired` or `revoked`.",
       "input_schema": {
@@ -18642,6 +18737,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "What a website still lacks before it is notified to / registered with the Ministry of Industry and Trade; each item is `met`, `missing`, `unknown` or `manual`, with what to do.",
       "input_schema": {
@@ -18805,6 +18901,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The draft dossier of a website for the Ministry of Industry and Trade, filled from the tenant's data (declaration; for a marketplace a draft project plan and regulations). A person reviews it with a legal professional and submits it on online.gov.vn.",
       "input_schema": {
@@ -19032,6 +19129,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the websites of the tenant with their kind (`sales` → notify the Ministry of Industry and Trade, `platform` → register) and status.",
       "input_schema": {
@@ -19259,6 +19357,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the AI to build a page's block layout from a description. Runs in the background and ends as a draft marked `ai_assisted`, never published; follow it with `get_page_layout` or REST `GET /entries/{id}/ai/thread`. Counts toward the plan's monthly AI page builds.",
       "input_schema": {
@@ -19405,6 +19504,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Draft a campaign from a promotion: a landing page (`page`), a text banner (`banner`, needs `banner_placement`) and a newsletter campaign (`newsletter`, needs `newsletter_list_id`). Everything is a draft in its own module — nothing is published or sent; a person reviews each one. Runs in the background: read the outcome with `get_campaign_drafts`. Counts once toward the plan's monthly AI page builds.",
       "input_schema": {
@@ -19641,6 +19741,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a post or page as a draft (not visible to readers until published). The slug is made from the title unless given.",
       "input_schema": {
@@ -20123,6 +20224,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Make a draft page from a mandatory page template, filled with the unit's legal profile and the given variables. It stays a draft until a person reviews and publishes it.",
       "input_schema": {
@@ -20564,6 +20666,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the AI to change a page's block layout in words (\"make the hero red\"); `selection` limits it to some blocks. Runs in the background; the result is a new draft and the turn keeps the revision before it to undo.",
       "input_schema": {
@@ -20710,6 +20813,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a post or page: its draft (title, slug, summary, body, images, SEO fields, status) and its `version`, needed to change it.",
       "input_schema": {
@@ -21129,6 +21233,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a campaign draft request: its status and, once finished, the draft made for each channel (`kind` and `id`) or why that channel failed (`error_code`).",
       "input_schema": {
@@ -21319,6 +21424,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the draft body of a page (its block layout) with the `version` to pass to `update_page_layout`.",
       "input_schema": {
@@ -21388,6 +21494,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get an AI translation request: `status` (queued, running, succeeded, failed), the translation's draft (`result_entry_id`) or why it failed (`error_code`).",
       "input_schema": {
@@ -21516,6 +21623,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the mandatory page templates for a commerce website in Vietnam (owner information, privacy, returns, shipping, payment, inspection, complaints, terms, general conditions; marketplace regulations, seller agreement, seller information), with the variables each needs, by key. Every text needs review by a legal professional. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -21683,6 +21791,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List posts and pages, drafts included, newest first. Filter by kind, language, status, parent page, text, category/tag or author. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
@@ -22201,6 +22310,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List banners of display placements (home hero, top strip…) within your reach, newest first, each with its `version`. Filter by placement key, unit, status or language.",
       "input_schema": {
@@ -22558,6 +22668,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the block types this tenant can use in page layouts, with when to use each and its props JSON Schema. Only these blocks are accepted.",
       "input_schema": {
@@ -22629,6 +22740,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the saved revisions of an entry, newest first (without their fields).",
       "input_schema": {
@@ -22790,6 +22902,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the scheduled theme variants (seasons, holidays, hours) of a website.",
       "input_schema": {
@@ -22971,6 +23084,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the tenant's custom content types (team, projects, branches…).",
       "input_schema": {
@@ -23156,6 +23270,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Set the order of the banners of a placement at once (first listed shown first).",
       "input_schema": {
@@ -23228,6 +23343,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Publish the current draft of a post or page: readers see it at its address. Pass the `version` you read. With `content.publish_own`, only entries you created.",
       "input_schema": {
@@ -23653,6 +23769,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask a person to review and publish the draft of a post or page you wrote (emits `content.review_requested`). Use it when you may write but not publish. Pass the `version` you read.",
       "input_schema": {
@@ -24078,6 +24195,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Look up a public address in a language, as the website does: the published entry there, a redirect, or `gone`. Drafts are never returned.",
       "input_schema": {
@@ -24725,6 +24843,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Copy a revision back into the draft of its entry (the published version does not change until published again). Pass the entry's `version`.",
       "input_schema": {
@@ -25156,6 +25275,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Draft a banner, or change one (with `id` and `version`). Pictures must be public and fit the placement's ratio and size; links point to an address or to an object such as `catalog.product`. A tool never turns a banner on: a person sets it `active`.",
       "input_schema": {
@@ -25572,6 +25692,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a theme variant as a draft, or replace one (pass `id` and `version`). It is never switched on by this tool: a person activates it.",
       "input_schema": {
@@ -25719,6 +25840,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a custom content type, or change one (pass `key` and `version`). Its own fields are custom fields of target `content.type.<key>`.",
       "input_schema": {
@@ -25869,6 +25991,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Search the posts and pages of one language (drafts included) by meaning and by words, best first, each with how it matched and the best passage. Good for finding related or duplicate content before writing.",
       "input_schema": {
@@ -26026,6 +26149,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Check the SEO of the draft of a post or page without AI: missing or too long title and description for search engines, images without alt text, skipped heading levels, duplicate titles, missing translations. Changes nothing.",
       "input_schema": {
@@ -26122,6 +26246,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the last health check of a website: missing SEO descriptions or image alt texts, duplicate titles, broken links, hidden embedded records, finished countdowns and missing addresses asked for often, each with how to fix it. Checked every day; `null` before the first check.",
       "input_schema": {
@@ -26237,6 +26362,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the server's AI model to suggest a title and description for search engines, a summary and up to 5 existing categories or tags for a draft. Saves nothing: apply what you accept with `update`. Uses AI tokens.",
       "input_schema": {
@@ -26316,6 +26442,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the server's AI to translate a post or page into another configured language. Returns a request at once; a background job writes the translation's draft (never published, marked ai_generated) without overwriting changes made meanwhile. Check it with `get_translation_request`. Uses AI tokens.",
       "input_schema": {
@@ -26449,6 +26576,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Take a published post or page down; it goes back to draft and its address answers 404. Pass the `version` you read.",
       "input_schema": {
@@ -26874,6 +27002,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change the draft of a post or page; omitted fields stay as they are. A published entry keeps showing its published version until published again. Pass the `version` you read.",
       "input_schema": {
@@ -27374,6 +27503,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change the draft block layout of a page: send the whole `layout`, or JSON Patch `operations` (at most 200, all or nothing). The result is checked like a person's edit and stays a draft until published. Pass the `version` you read.",
       "input_schema": {
@@ -27470,6 +27600,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a customer conversation in your scope with its latest 50 messages (oldest first).",
       "input_schema": {
@@ -27706,6 +27837,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List call-back requests in your scope (phone numbers masked); calling back needs a person at the phone, so there is no tool for it.",
       "input_schema": {
@@ -27887,6 +28019,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the calls of a conversation in your scope, newest first (no phone numbers, no recordings). Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -28089,6 +28222,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List customer conversations in your scope, latest activity first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -28317,6 +28451,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Send a message to the customer of a conversation in your scope; the same `client_id` never sends twice.",
       "input_schema": {
@@ -28441,6 +28576,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the AI for a draft answer to a conversation; it is stored for an agent to edit and send, never sent by itself.",
       "input_schema": {
@@ -28495,6 +28631,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get one customer profile: totals, tier, custom fields. Phone and email are masked.",
       "input_schema": {
@@ -28679,6 +28816,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List customer groups (manual or rule-based) in your scope.",
       "input_schema": {
@@ -28907,6 +29045,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Count the customers a group matches now (rule groups: matching the rule; manual groups: members).",
       "input_schema": {
@@ -28963,6 +29102,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Show the full phone number and email of a customer. Every call is written to the audit log; give a reason.",
       "input_schema": {
@@ -29030,6 +29170,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Find customers in your scope by name, phone number or email, or list a group's or tier's customers. Phone and email are masked.",
       "input_schema": {
@@ -29296,6 +29437,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a customer group (no `id`) or change one. A rule group's members follow its rule shortly after; check with `preview_group` first.",
       "input_schema": {
@@ -29505,6 +29647,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Complete an upload started with `files.create_upload` after sending the file: the server checks its size and SHA-256 and creates the file (a mismatching file is removed). Calling it again returns the same file.",
       "input_schema": {
@@ -29596,6 +29739,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Start uploading a large file straight to storage (S3): give its name, type, exact size and SHA-256 (hex); you get a signed link. Send the file there yourself with the given method and headers, then call `files.confirm_upload`. On disk storage this answers `files.direct_upload_unavailable`: use `files.upload_file` instead.",
       "input_schema": {
@@ -29702,6 +29846,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Delete a file and its content; it cannot be restored. Same access as `get_file`.",
       "input_schema": {
@@ -29758,6 +29903,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the details of a file (name, type, size, SHA-256). Your own files need `files.upload`; anyone's need `files.manage`.",
       "input_schema": {
@@ -29849,6 +29995,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -30009,6 +30156,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. Same access as `get_file`.",
       "input_schema": {
@@ -30122,6 +30270,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Upload a small file, its content base64-encoded (the size and type limits of the server apply). Upload large files with `POST /api/v1/files`.",
       "input_schema": {
@@ -30223,6 +30372,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a form (open unless `status` is `closed`); websites show it from `GET /api/v1/forms/public/{key}`. Every problem is reported at once. Setting `notify_emails` also needs the permission `forms.read` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
       "input_schema": {
@@ -30684,6 +30834,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a form: its fields (keys, types, labels, options), status, settings, and its `etag`, needed to change it.",
       "input_schema": {
@@ -31057,6 +31208,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a submission: answers with labels, sender email, status, and its `version`, needed to change its status.",
       "input_schema": {
@@ -31346,6 +31498,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List forms, newest first, with their fields and settings. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -31767,6 +31920,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the submissions of a form, newest first, with their answers and the labels of the form version they were sent with. Spam is left out unless `status` is `spam`. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
@@ -32126,6 +32280,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Mark a submission `read`, `archived`, `spam`, or `new` (not spam after all: the notification mail is then sent as for a new submission). Pass the `version` you read.",
       "input_schema": {
@@ -32425,6 +32580,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change a form: only the given fields change. Close it with `status: closed` (there is no delete tool: deleting a form also deletes its submissions). Pass the `etag` you read. Changing `notify_emails` also needs the permission `forms.read` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
       "input_schema": {
@@ -32887,6 +33043,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Adjust stock in one warehouse; every line needs a reason code from the list `inventory.adjustment`. Sending the same `reference` and content again changes nothing.",
       "input_schema": {
@@ -33164,6 +33321,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Receive goods into a warehouse, against a purchase order or directly from a supplier; each line updates the average cost. The same `reference` and content again changes nothing.",
       "input_schema": {
@@ -33430,6 +33588,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a stock transfer between two warehouses as a draft (one line per variant); ship it with the REST endpoint `POST /api/v1/inventory/transfers/{id}/ship`.",
       "input_schema": {
@@ -33648,6 +33807,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List stock levels (variant × warehouse) in your scope with on hand, available, reserved and average cost; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -33866,6 +34026,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List stock levels whose available stock is at or below their reorder point.",
       "input_schema": {
@@ -34084,6 +34245,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the append-only stock movement ledger in your scope, newest first.",
       "input_schema": {
@@ -34355,6 +34517,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Receive goods of a stock transfer in transit, all (no lines) or part.",
       "input_schema": {
@@ -34550,6 +34713,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Release a stuck stock reservation by its id: units not shipped yet go back to the available stock. Releasing again changes nothing.",
       "input_schema": {
@@ -34693,6 +34857,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Write a draft document; taxes are computed from the tax categories. A draft has no number until it is issued.",
       "input_schema": {
@@ -35202,6 +35367,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask for an accounting export of a period (general journal or documents, CSV or XLSX) for the accountant's software; a background job makes the file.",
       "input_schema": {
@@ -35306,6 +35472,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "An accounting document with its lines, status, number and e-invoice codes.",
       "input_schema": {
@@ -35724,6 +35891,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List accounting documents (invoices, receipts, notes) in your scope with their lines.",
       "input_schema": {
@@ -36235,6 +36403,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The status of an accounting export; once `ready`, download it from `GET /api/v1/invoices/exports/{id}/download`.",
       "input_schema": {
@@ -36314,6 +36483,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Issue a draft: gives it the next number of its series (no gaps), books the sale and sends the e-invoice. Issuing again returns the same number.",
       "input_schema": {
@@ -36732,6 +36902,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Print a document as HTML with its print template (the unit's, the tenant's or the built-in one) in `en` or `vi`. For a PDF use `GET /api/v1/invoices/documents/{id}/render?format=pdf`.",
       "input_schema": {
@@ -36791,6 +36962,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add a domain (e.g. `shop.example`) to the current tenant. Returns it `pending` with the DNS TXT record to set; then call `kernel.verify_domain`. Adding a domain the tenant already has returns it unchanged.",
       "input_schema": {
@@ -36932,12 +37104,158 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a few seconds and its partial file is deleted. Cancelling again returns it unchanged.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "export_id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant; your own tenant when left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "export_id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.cancel_tenant_export",
+      "output_schema": {
+        "$defs": {
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An export of all the data of a tenant.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "The file is deleted after this time.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "description": "`manual`, or `subscription_canceled` when the subscription was canceled.",
+                "type": "string"
+              },
+              "requested_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the file in bytes, once ready.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`\n(deleted after the retention days).",
+                "example": "ready",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows exported per table.",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "tenant_id",
+              "status",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.data.export"
+      ],
+      "stability": "official",
+      "title": "Cancel tenant export"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a sandbox of your tenant: a test copy with its configuration and no personal data, where partners are simulated and mail and webhooks do not leave. Enter it with the header `Autoxide-Tenant: <id>` once it is active.",
       "input_schema": {
@@ -37080,6 +37398,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Tell which tenant (customer) this request is for, and whether the installation runs one tenant or many.",
       "input_schema": {
@@ -37171,6 +37490,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Approve or reject a command an AI agent asked to run. Only a person holding one of the command's permissions decides; an agent cannot.",
       "input_schema": {
@@ -37304,6 +37624,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Remove a setting of the current tenant; the module then works as when it was never set (a partner connection stops working until it is set again).",
       "input_schema": {
@@ -37360,6 +37681,10 @@
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
+      },
+      "background": {
+        "cancel_tool": "kernel.cancel_tenant_export",
+        "status_tool": "kernel.get_tenant_export"
       },
       "deprecation": null,
       "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then download it over REST.",
@@ -37445,7 +37770,7 @@
                 ]
               },
               "status": {
-                "description": "`pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted\nafter the retention days).",
+                "description": "`pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`\n(deleted after the retention days).",
                 "example": "ready",
                 "type": "string"
               },
@@ -37497,6 +37822,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Extend a sandbox of your tenant: it is then deleted `AUTOXIDE_TENANCY_SANDBOX_DAYS` days from now.",
       "input_schema": {
@@ -37600,6 +37926,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a placement migration run: its `status` (`pending`, `running`, `done`, `failed`), the migrations applied per placement and the error.",
       "input_schema": {
@@ -37745,6 +38072,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Describe one installed module, like an item of `kernel.list_modules`, plus whether each of its migrations is applied to the database.",
       "input_schema": {
@@ -38297,6 +38625,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get one tenant of the platform by id or slug (platform staff only).",
       "input_schema": {
@@ -38558,6 +38887,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a data export of a tenant: its `status` (`pending`, `running`, `ready`, `failed`, `expired`), rows per table and size.",
       "input_schema": {
@@ -38650,7 +38980,7 @@
                 ]
               },
               "status": {
-                "description": "`pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted\nafter the retention days).",
+                "description": "`pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`\n(deleted after the retention days).",
                 "example": "ready",
                 "type": "string"
               },
@@ -38702,6 +39032,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a move of a tenant to another placement (platform staff only): its `state` (`copying`, `copied`, `switched`, `done`, `aborted`), rows copied per table and the `error` that stopped the last run, if any.",
       "input_schema": {
@@ -38846,6 +39177,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
       "input_schema": {
@@ -39042,6 +39374,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the webhook addresses of the current tenant: one per webhook an installed partner connection receives (bank transactions, payment results, delivery updates…), to paste into the partner's settings page.",
       "input_schema": {
@@ -39184,6 +39517,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the custom fields this tenant added to record types you may read (key, type, labels, options, whether lists filter on it with `cf.<key>=`). Write their values in a record's `custom_fields`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
       "input_schema": {
@@ -39427,6 +39761,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the current tenant's own domains, newest first, with their status (`pending`, `verified`, `failed`) and the DNS TXT record that verifies each.",
       "input_schema": {
@@ -39642,6 +39977,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the modules installed in this server, in start order, with the permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migrations each declares. Use it to learn what this server can do.",
       "input_schema": {
@@ -40262,6 +40598,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the kinds of records that can be promoted from a sandbox to your tenant.",
       "input_schema": {
@@ -40395,6 +40732,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Inside a sandbox: list what it kept instead of sending out — simulated partner calls (payments, e-invoices, identity checks), SMS, Zalo and push messages, mail to people who cannot enter the sandbox and webhooks to URLs not allowed. Newest first.",
       "input_schema": {
@@ -40565,6 +40903,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the sandboxes (test copies) of your tenant, newest first.",
       "input_schema": {
@@ -40737,6 +41076,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the settings of the current tenant: every setting the installed modules take per tenant, whether it is set, and its value unless it is secret. `group: \"connection\"` lists only the connections to partner services (mail server, AI provider…).",
       "input_schema": {
@@ -40928,6 +41268,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the tenants of the platform, newest first (platform staff only).",
       "input_schema": {
@@ -41258,6 +41599,10 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": {
+        "cancel_tool": null,
+        "status_tool": "kernel.get_migration_run"
+      },
       "deprecation": null,
       "description": "Migrate the tenant databases (placements), or with `dry_run` only list the pending migrations. A run goes on in the background; follow it with `kernel.get_migration_run` until `done` or `failed`. Platform staff only.",
       "input_schema": {
@@ -41438,6 +41783,10 @@
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
+      },
+      "background": {
+        "cancel_tool": null,
+        "status_tool": "kernel.get_tenant_move"
       },
       "deprecation": null,
       "description": "Move a tenant's data to another placement (database) (platform staff only). Dry run by default: returns what blocks the move and the rows that would be copied, changing nothing. With `dry_run: false` the tenant is unavailable (503) while a background job copies its data, switches it and deletes the old copy (unless `keep_source`); follow it with `kernel.get_tenant_move`. Calling again with the same `to` resumes a move that stopped.",
@@ -41705,6 +42054,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the screens of the admin interface you may use in this tenant, grouped as in the side bar: `locked` screens need a feature the plan lacks. Use it to tell a person where to go; pass `device: \"mobile\"` for the phone layout.",
       "input_schema": {
@@ -41883,6 +42233,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "See the job and event backlogs, the dead-letter queue, the database connections and the newest backup of every database (platform staff only). Use it to find out why mail, webhooks or reports are late.",
       "input_schema": {
@@ -42060,6 +42411,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Promote records tried in a sandbox to your tenant as drafts (nothing is published or enabled; what is live is never overwritten). Call it in the real tenant. Each record gets `created_draft`, `updated_draft`, `unchanged` or `conflict`.",
       "input_schema": {
@@ -42186,6 +42538,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, exact `path` (e.g. `mcp:content.publish_entry`), `status` or `status_class` (e.g. `5xx`).",
       "input_schema": {
@@ -42441,6 +42794,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Set a setting of the current tenant that is not secret, e.g. a plain field of its account at a partner (`<module>.connection.<kind>.<field>`). Secret settings (API keys, passwords) are refused with `kernel.setting_secret_rest_only`: a person sets them with `PUT /api/v1/kernel/settings/{name}`, so the value never passes through an agent.",
       "input_schema": {
@@ -42561,6 +42915,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Test the partner connection a setting belongs to (e.g. `mail.connection.smtp.url` tests the mail server) with the current tenant's settings, and record the result. Answers `ok` and, when it failed, why. Gives up after 15 seconds.",
       "input_schema": {
@@ -42632,6 +42987,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Attach one of the current tenant's domains to a node of its organization tree (`org_id`, e.g. a store with its own site), or to the tenant as a whole (`org_id: null`). Status and verification are not affected.",
       "input_schema": {
@@ -42788,6 +43144,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Look up the DNS TXT record of one of the current tenant's domains now and return its new status: `verified`, or still `pending` with the reason in `check_error`.",
       "input_schema": {
@@ -42935,6 +43292,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The balance of a ledger account, now or at the end of a day.",
       "input_schema": {
@@ -43046,6 +43404,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Pay a seller (in the partner collect mode) from its available balance through the payout partner. Never more than the balance; a refused payout puts the money back. The same reference and content again returns the payout already made.",
       "input_schema": {
@@ -43209,6 +43568,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a VietQR bank transfer payment into the unit's own bank account: returns the QR payload and the transfer code the buyer keeps in the description. Matched automatically when the bank reports the transfer.",
       "input_schema": {
@@ -43447,6 +43807,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List ledger entries in your scope with their lines, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -43769,6 +44130,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Differences between the book and the payment partners that wait for a person (amount mismatches, unknown or missing transactions, late payments).",
       "input_schema": {
@@ -43916,6 +44278,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The exchange rate in force on a day for a currency pair (1 base = rate quote): the latest rate on or before that day, a rate entered by hand first.",
       "input_schema": {
@@ -44021,6 +44384,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The money-flow mode in force for a unit (self collect, partner collect, split at the gateway), its partners, hold days and where cash on delivery goes.",
       "input_schema": {
@@ -44143,6 +44507,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Seller money held until the return window ends, with what is still held; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -44378,6 +44743,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "A payment collected through a payment partner, with its status and refunded amount.",
       "input_schema": {
@@ -44584,6 +44950,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Payouts of seller balances through the payout partner, with their status; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -44802,6 +45169,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Post a manual double entry (debits equal credits). Entries are never changed: correct one by reversing it. The same reference and content again returns the entry already posted.",
       "input_schema": {
@@ -45080,6 +45448,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Record an exchange rate by hand for the whole tenant, used from its day until a later rate of the pair. Recorded rates are never changed.",
       "input_schema": {
@@ -45190,6 +45559,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Release held seller money now: what is still held moves to the seller's available balance. Releasing again changes nothing.",
       "input_schema": {
@@ -45336,6 +45706,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Resolve a difference: `match` records the money the partner collected for a payment when it is exactly the amount due, `accept_received` records the amount collected even when it differs, `ignore` closes it, `refunded_outside` notes it was refunded outside Autoxide.",
       "input_schema": {
@@ -45434,6 +45805,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Settle a refund whose result is unknown (a `refund_unknown` item: the partner may have taken it but its answer was lost). Check it at the partner first: `partner_refunded` records it as done, `partner_not_refunded` releases the reserved amount and opens a `refund_failed` item.",
       "input_schema": {
@@ -45523,6 +45895,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Inside a sandbox only (and when the server allows it): play the payment partner for a pending sandbox payment, reporting it `succeeded` or `failed`. Goes through the same path as a partner notification (entry posted, the order told); no money moves.",
       "input_schema": {
@@ -45742,6 +46115,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The trial balance of a book for a range of days: opening balance, debits, credits and closing balance per account.",
       "input_schema": {
@@ -45971,6 +46345,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Complete an upload started with `media.create_upload` after sending the file: the server checks its real type, size and SHA-256 and creates the item (a failing file is removed). Calling it again returns the same item.",
       "input_schema": {
@@ -46318,6 +46693,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Start uploading a large media item straight to storage (S3): give its name, real type, exact size and SHA-256 (hex), and optionally folder, tags and unit; you get a signed link. Send the file there yourself with the given method and headers, then call `media.confirm_upload`. On disk storage this answers `media.direct_upload_unavailable`: use `media.upload` instead.",
       "input_schema": {
@@ -46447,6 +46823,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a media item: name, type, size, image width and height, texts, visibility, and the `url` of its content.",
       "input_schema": {
@@ -46742,6 +47119,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List media items (images, video, audio, documents), newest first. Filter by folder, type, visibility, trash, name or missing alt text; sort by `created_at` (newest first), `name` or `size` (A→Z / smallest first); `order` reverses. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
@@ -47161,6 +47539,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List media tags by name, each with the number of items carrying it.",
       "input_schema": {
@@ -47309,6 +47688,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Set (or, with `alt: null`, remove) the text alternative of a media item in one language, e.g. `vi` on a bilingual site; the item's own `alt` stays the default for other languages. Pass the `updated_at` you read; the change is refused if someone changed the item since.",
       "input_schema": {
@@ -47622,6 +48002,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the server's AI model to suggest alt text for an image (JPEG, PNG, GIF, WebP) in a language, optionally with context such as the post title. Saves nothing: store what you accept with `update`. Uses AI tokens.",
       "input_schema": {
@@ -47699,6 +48080,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move a media item to the trash. Its public link stops working; it can be restored until the server deletes it for good (30 days by default).",
       "input_schema": {
@@ -47994,6 +48376,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change the details of a media item: name, alt text, title, caption, decorative flag, folder or visibility. Pass the `updated_at` you read; the change is refused if someone changed the item since.",
       "input_schema": {
@@ -48362,6 +48745,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add a small file (at most 1 MiB) to the media library, sent as base64. The server checks the content really is of its type and reads image sizes. Upload larger files with `POST /api/v1/media`. The answer lists items that already had the same content in `duplicates`.",
       "input_schema": {
@@ -48746,6 +49130,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a website menu: a key (e.g. `main`, `footer`), a language and an item tree. Each item is an object: `label` (up to 200 characters; may be empty with `ref` to show the object's title); at most one of `url` (`https://`, `http://`, `mailto:` or a path starting with one `/`) and `ref` (`{\"kind\": \"content.term\", \"id\": \"...\"}`, an object of any module), with neither the item is a heading; `auto_children` (true to also list the object's sub-items) with `auto_children_limit` (1 to 50, default 12); `icon`; `highlight` (`accent`, `brand`, `sale`, `muted`); `badge` (`{\"text\", \"tone\": sale|brand|new|neutral, \"from\"?, \"until\"?}`); `feature` (an object to feature, same shape as `ref`); `children` (same shape; 4 levels and 200 items at most).",
       "input_schema": {
@@ -49049,6 +49434,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Delete a website menu and all its items. It cannot be restored.",
       "input_schema": {
@@ -49104,6 +49490,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a website menu with its items as saved, and its `version` for `replace_menu_items`.",
       "input_schema": {
@@ -49386,6 +49773,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the website menus (every key and language), newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -49552,6 +49940,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Replace the whole item tree of a website menu. Send the `version` from `get_menu`; if the menu changed since, nothing is saved (`precondition_failed`): read it again. Each item is an object: `label` (up to 200 characters; may be empty with `ref` to show the object's title); at most one of `url` (`https://`, `http://`, `mailto:` or a path starting with one `/`) and `ref` (`{\"kind\": \"content.term\", \"id\": \"...\"}`, an object of any module), with neither the item is a heading; `auto_children` (true to also list the object's sub-items) with `auto_children_limit` (1 to 50, default 12); `icon`; `highlight` (`accent`, `brand`, `sale`, `muted`); `badge` (`{\"text\", \"tone\": sale|brand|new|neutral, \"from\"?, \"until\"?}`); `feature` (an object to feature, same shape as `ref`); `children` (same shape; 4 levels and 200 items at most).",
       "input_schema": {
@@ -49847,6 +50236,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Write a draft campaign for a list. Nothing is sent: a person (or an agent with `newsletter.send`) sends or schedules it after review. Returns the campaign with its `version`.",
       "input_schema": {
@@ -50149,6 +50539,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Find subscribers by part of their email address, list or subscription status, newest first, with their subscriptions. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
@@ -50439,6 +50830,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a campaign: content, status and progress (`progress.total`, `pending`, `sent`, `failed`, `skipped`), and the `version` needed to send or schedule it.",
       "input_schema": {
@@ -50696,6 +51088,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the newsletter lists, newest first, with how many people are unconfirmed, confirmed and unsubscribed. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -50930,6 +51323,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Schedule a draft or scheduled campaign to start sending at `at`. Pass the `version` you read.",
       "input_schema": {
@@ -51198,6 +51592,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Send a draft or scheduled campaign now to every confirmed subscriber of its list. Mails go out in batches; follow the progress with `get_campaign`. Pass the `version` you read.",
       "input_schema": {
@@ -51460,6 +51855,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Show the variables a notification template of a kind may use (`{{ path }}`), which are required, and sample data.",
       "input_schema": {
@@ -51546,6 +51942,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the notification kinds declared by modules: key, category (`security`, `transactional`, `marketing`) and channels, by key. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -51717,6 +52114,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the send log of notifications (one row per channel), newest first, with status and skip reason. Shows addresses of recipients.",
       "input_schema": {
@@ -51942,6 +52340,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List your mobile devices registered for push notifications (platform, app, last use); tokens are never shown. Newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -52089,6 +52488,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List your in-app notifications, newest first.",
       "input_schema": {
@@ -52242,6 +52642,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Mark one of your in-app notifications as read, or all of them when `id` is omitted.",
       "input_schema": {
@@ -52296,6 +52697,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Render a notification template (the draft by default, or the published or an older version) with the sample data of the kind or your `data`. Nothing is sent.",
       "input_schema": {
@@ -52395,6 +52797,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). Advertising needs `notifications.send_marketing` and is only sent to people who consented. Always pass a `dedupe_key`: retrying with it sends nothing new.",
       "input_schema": {
@@ -52553,6 +52956,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Save the draft of a notification template (template engine syntax: `{{ name }}`, `{% if %}`, `{% for %}`). Checked against the variables of the kind; every problem is reported at once. A draft is not used until a person publishes it over REST.",
       "input_schema": {
@@ -52676,6 +53080,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move a return forward: `approve` or `reject` (with a reason code of `orders.return_rejected`) the request, `receive` the items, `refund` the computed amount, or `close` it. Returns the return with its photos (`media_ids`). An AI agent cannot `refund` when money is due back (`orders.agent_cannot_refund_return`): a person does that step.",
       "input_schema": {
@@ -53007,6 +53412,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Read an order with its lines, totals and payment status.",
       "input_schema": {
@@ -53428,6 +53834,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List orders of shops in your scope, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -53932,6 +54339,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List return requests of shops in your scope, newest first, with lines, photos (`media_ids`) and the refund once computed; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -54293,6 +54701,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Find warranties of shops in your scope by `serial` or buyer `phone` (either matches): product, order line, start, end and `active` / `expired`. Newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -54477,6 +54886,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Refund part or all of an order: through the payment partner when the payment came through it, otherwise recorded as paid back by the shop (cash). Never more than was paid; the same `reference` returns the same refund.",
       "input_schema": {
@@ -54625,6 +55035,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Ask the shipping module for a shipment of an order's items (accepting the order first when it is confirmed); cash-on-delivery orders carry the amount to collect.",
       "input_schema": {
@@ -54673,6 +55084,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, delivered or failed, or cancel it (a paid order is refunded through the payment partner). An AI agent cannot cancel an order that still holds money (`orders.agent_cannot_refund`): refund it first with `orders.refund_order`.",
       "input_schema": {
@@ -55106,6 +55518,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move a warranty claim on: `received` → `inspecting` / `rejected`; `inspecting` → `repairing` / `replacing` / `rejected`; `repairing` / `replacing` → `ready`; `ready` → `returned`. Optionally record what was done in `resolution`.",
       "input_schema": {
@@ -55223,6 +55636,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add units of the tenant (any branch) to a unit group; units already in it are skipped.",
       "input_schema": {
@@ -55295,6 +55709,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Approve, suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.",
       "input_schema": {
@@ -55422,6 +55837,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a unit group for reports. A group grants no access to its units.",
       "input_schema": {
@@ -55518,6 +55934,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create an organization unit under a parent you can write to. It is active when you can also manage units there, otherwise pending until approved.",
       "input_schema": {
@@ -55652,6 +56069,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the settings in force at an organization unit (time zone, currency, language…) and where each value comes from: the unit, a unit above, or the default. By key; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -55800,6 +56218,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get one organization unit in your scope.",
       "input_schema": {
@@ -55915,6 +56334,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the unit groups of the tenant (free sets of units such as \"stores in the north\", used to filter and group reports). `member_count` counts only units in your scope.",
       "input_schema": {
@@ -56080,6 +56500,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the organization units in your scope (head office, regions, stores…), newest first; filter by parent, type, status or name; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -56291,6 +56712,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move an organization unit, with everything below it, under another parent.",
       "input_schema": {
@@ -56412,6 +56834,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Remove one unit from a unit group (nothing happens when it is not in the group).",
       "input_schema": {
@@ -56472,6 +56895,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Set a setting of an organization unit (units below follow unless they set their own), or clear it with `value` null so the unit inherits again.",
       "input_schema": {
@@ -56551,6 +56975,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Rename an organization unit or change its internal code.",
       "input_schema": {
@@ -56680,6 +57105,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: put a tenant on a plan (with the trial the first time), optionally replacing its add-ons.",
       "input_schema": {
@@ -56912,6 +57338,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends.",
       "input_schema": {
@@ -57132,6 +57559,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: create a plan from the modules, features and limits the installed modules declare (see `kernel.get_module`).",
       "input_schema": {
@@ -57506,6 +57934,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "What your tenant may use now: modules, features, limits with their use, and whether the data is read-only. Check it before offering an action the plan may not include.",
       "input_schema": {
@@ -57618,6 +58047,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: get one plan.",
       "input_schema": {
@@ -57901,6 +58331,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: how far a tenant provisioning went — its steps, and the error when it failed.",
       "input_schema": {
@@ -58084,6 +58515,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: get a tenant's subscription and add-ons.",
       "input_schema": {
@@ -58284,6 +58716,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: list every plan (drafts and retired ones too) with modules, features, limits and prices, newest first; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -58634,6 +59067,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: list tenant sign-ups (people who signed up a new tenant by themselves), newest first, optionally by `status`; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -58901,6 +59335,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: a tenant's use of every limit (metered limits: this month), by limit key; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -59057,6 +59492,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data when asked, and an email invitation of its administrator with the role `admin`. Runs in the background; follow it with `get_provisioning`.",
       "input_schema": {
@@ -59300,6 +59736,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: stop selling a plan; tenants on it keep it.",
       "input_schema": {
@@ -59583,6 +60020,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: for one tenant, turn a module or feature on or off, or replace a limit, with a reason and an optional end.",
       "input_schema": {
@@ -59729,6 +60167,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Platform staff: replace the whole content of a plan; tenants on it get the change within the cache time.",
       "input_schema": {
@@ -60106,6 +60545,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Turn a draft promotion on after the legal checks (discount limit and days in force, notices to authorities, price floors). Failed checks come back as errors.",
       "input_schema": {
@@ -61027,6 +61467,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Create a promotion as a draft (rule, window with a required end, limits, title and terms). Turn it on with `activate_promotion`.",
       "input_schema": {
@@ -61947,6 +62388,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "End a promotion now; usage already held for orders stays valid.",
       "input_schema": {
@@ -62868,6 +63310,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Compute the promotions of a cart without holding anything: discounts per line with reasons, gifts, codes and vouchers that do not apply, and the fingerprint. The unit of the cart must be in your scope.",
       "input_schema": {
@@ -63330,6 +63773,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get the data of a promotion notice, one entry per authority (e.g. `province:79`): whether a notice is required under the rules in force, the last day to submit, the legal basis and what was recorded. People submit the notice; this only prepares it. Needs `promotions.compliance` too.",
       "input_schema": {
@@ -63540,6 +63984,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add one chosen code or a batch of random codes to a promotion: `redeem` coupons for `code` promotions, `claim` codes for `voucher` promotions.",
       "input_schema": {
@@ -63684,6 +64129,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a promotion with its rule, texts, targets, flash-sale prices and counters.",
       "input_schema": {
@@ -64605,6 +65051,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Put a voucher of a `voucher` promotion into a user's wallet, with a reason. The same `reference` again returns the voucher already given.",
       "input_schema": {
@@ -64750,6 +65197,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the promotions in your scope, newest first; filter by status, kind, unit or words in the title; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -64980,6 +65428,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the vouchers in a user's wallet, soonest to expire first (for support staff); only vouchers of promotions in units you can read.",
       "input_schema": {
@@ -65141,6 +65590,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Try a promotion on sample carts: each cart computed with it (even as a draft) and without it, and what it adds to the discount. Nothing is written or held.",
       "input_schema": {
@@ -65639,6 +66089,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List report facts (newest first) with the same visibility as `reporting.summary`; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -65895,6 +66346,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the kinds of report figures modules declare (kind, unit, dimensions), by name. Follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -66043,6 +66495,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Sum a report figure over a period, per day, week, month, tenant or unit, for your tenant and the tenants below it (as far as your scope reaches). Money is summed per currency; ask `currency` to also get a converted total.",
       "input_schema": {
@@ -66299,6 +66752,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Book a pending shipment with the carrier of its method; it gets a tracking number.",
       "input_schema": {
@@ -66728,6 +67182,7 @@
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Cancel a shipment (also at the carrier); refused once the carrier picked it up.",
       "input_schema": {
@@ -67157,6 +67612,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a shipment with its parcels, items and tracking history.",
       "input_schema": {
@@ -67586,6 +68042,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the differences between carrier cash-on-delivery statements and shipments.",
       "input_schema": {
@@ -67798,6 +68255,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the shipments in your scope, newest first; filter by order, status, unit or tracking number; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -68181,6 +68639,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Quote the shipping options of a cart from a store to a destination, cheapest first; methods that cannot ship it are listed in `unavailable` with a reason.",
       "input_schema": {
@@ -68591,6 +69050,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Set the status of a shipment by hand (own delivery staff, store pickup); only moves allowed by the status table.",
       "input_schema": {
@@ -69043,6 +69503,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Add an internal note (staff only) to a support ticket; mentioned colleagues are notified.",
       "input_schema": {
@@ -69200,6 +69661,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Get a support ticket with its messages, internal notes and linked records.",
       "input_schema": {
@@ -69614,6 +70076,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Link a support ticket to a record of another module (an order, a product…).",
       "input_schema": {
@@ -69660,6 +70123,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List the support tickets in your scope, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
@@ -70028,6 +70492,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Try the automatic answer on a question without sending anything: tells whether it would send an approved answer (and its exact text), leave it to staff, or hand over.",
       "input_schema": {
@@ -70120,6 +70585,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Answer the customer on a support ticket (they are notified; the ticket waits for them).",
       "input_schema": {
@@ -70277,6 +70743,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Draft an answer for a support ticket with AI. Nothing is sent: review the draft, then send it with `reply_ticket`.",
       "input_schema": {
@@ -70350,6 +70817,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Change status, priority, category or assignee of a support ticket.",
       "input_schema": {
@@ -70667,6 +71135,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Compute the taxes of a document (per line and per rate) without saving anything. Taxes are rounded once per rate on the whole document, then shared between lines.",
       "input_schema": {
@@ -70944,6 +71413,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "The tax rates in force on a day for a jurisdiction, with their legal basis; by category, stage and start date, the same order and pages as `GET /api/v1/tax/rates`; follow `pagination.next_cursor`.",
       "input_schema": {
@@ -71112,6 +71582,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "List webhook deliveries of every endpoint, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
       "input_schema": {
@@ -71301,6 +71772,7 @@
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
+      "background": null,
       "deprecation": null,
       "description": "Send a webhook delivery that succeeded or failed again, with the same body and `webhook-id`. Refused while it is still being sent.",
       "input_schema": {

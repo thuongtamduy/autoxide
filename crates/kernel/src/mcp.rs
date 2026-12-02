@@ -37,10 +37,12 @@
 //! .read_only();
 //! ```
 
+mod background;
 mod output;
 mod prompts;
 mod resources;
 
+pub use background::{Background, TaskStatus};
 pub use prompts::{Prompt, PromptArgument, PromptArguments, PromptMessage};
 pub use resources::{McpResource, RESOURCE_SCHEME, SCHEMA_MIME, schema_document};
 
@@ -209,6 +211,8 @@ pub struct Tool {
     /// Risky command: when an agent calls it, it is rejected and pointed to REST to ask for approval (step
     /// 51 P12).
     approval_for_agent: bool,
+    /// The tool starts work in the background, followed as an MCP task.
+    background: Option<Background>,
 }
 
 impl std::fmt::Debug for Tool {
@@ -248,7 +252,21 @@ impl Tool {
             experimental: false,
             any_signed_in: false,
             approval_for_agent: false,
+            background: None,
         }
+    }
+
+    /// The tool starts work in the background (an export, a move, an import) and returns its first state:
+    /// a client that takes MCP tasks gets a task it follows with `tasks/get` and may stop with `tasks/cancel`
+    /// (see [`Background`]). The status and cancel tools must be tools of the same module.
+    pub fn runs_in_background(mut self, background: Background) -> Self {
+        self.background = Some(background);
+        self
+    }
+
+    /// Xem [`runs_in_background`](Self::runs_in_background).
+    pub fn background(&self) -> Option<&Background> {
+        self.background.as_ref()
     }
 
     /// Risky command (step 51 P12): the corresponding REST declares `x-approval: "agent"`. When an agent

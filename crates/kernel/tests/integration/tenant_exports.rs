@@ -166,3 +166,69 @@ async fn nhan_su_nen_tang_khong_tao_sandbox_cua_khach_chua_vao() {
     .await
     .unwrap();
 }
+
+/// Huỷ lượt xuất (bước 71 G4): lượt đang chờ không bao giờ chạy, khách thấy ai huỷ; lượt đã xong thì không huỷ
+/// được. Qua MCP, client khai extension tasks nhận task và huỷ bằng `tasks/cancel` — cùng service với REST.
+#[tokio::test]
+async fn huy_luot_xuat_qua_rest_va_task_mcp() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let worker = app.modules().worker(4).unwrap();
+
+        let (status, export) = call(&app, Method::POST, &base, "owner", None).await;
+        assert_eq!(status, StatusCode::CREATED, "{export}");
+        let id = export["data"]["id"].as_str().unwrap().to_owned();
+        let cancel = format!("{base}/{id}/cancel");
+        // Người của khách khác: như không có khách đó.
+        let (status, _) = call(&app, Method::POST, &cancel, "stranger", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, cancelled) = call(&app, Method::POST, &cancel, "owner", None).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        assert_eq!(cancelled["data"]["status"], "cancelled");
+        // Job chạy sau đó không làm gì; huỷ lại trả đúng lượt đã huỷ.
+        while worker.run_once().await.unwrap() > 0 {}
+        let (_, after) = call(&app, Method::GET, &format!("{base}/{id}"), "owner", None).await;
+        assert_eq!(after["data"]["status"], "cancelled");
+        assert_eq!(after["data"]["size"], Value::Null);
+        let (status, _) = call(&app, Method::POST, &cancel, "owner", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            actors(&acme, "kernel.tenant_export_cancelled").await,
+            [Some(Uuid::from_u128(2))]
+        );
+
+        // Qua MCP: task, rồi huỷ bằng `tasks/cancel`.
+        let mcp = app.mcp("owner").await.unwrap().with_client_capabilities(
+            serde_json::json!({"extensions": {"io.modelcontextprotocol/tasks": {}}}),
+        );
+        let task = mcp
+            .request("tools/call", serde_json::json!({"name": "kernel.export_tenant"}))
+            .await
+            .unwrap();
+        assert_eq!(task["resultType"], "task", "{task}");
+        let task_id = task["taskId"].as_str().unwrap().to_owned();
+        let polled =
+            mcp.request("tasks/get", serde_json::json!({"taskId": task_id})).await.unwrap();
+        assert_eq!(polled["status"], "working");
+        mcp.request("tasks/cancel", serde_json::json!({"taskId": task_id})).await.unwrap();
+        let polled =
+            mcp.request("tasks/get", serde_json::json!({"taskId": task_id})).await.unwrap();
+        assert_eq!(polled["status"], "cancelled", "{polled}");
+
+        // Lượt đã xong: không huỷ được.
+        let (_, ready) = call(&app, Method::POST, &base, "owner", None).await;
+        while worker.run_once().await.unwrap() > 0 {}
+        let ready = ready["data"]["id"].as_str().unwrap();
+        let (status, body) =
+            call(&app, Method::POST, &format!("{base}/{ready}/cancel"), "owner", None).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::CONFLICT, Some("kernel.export_not_cancellable")),
+            "{body}"
+        );
+    })
+    .await
+    .unwrap();
+}

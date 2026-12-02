@@ -13934,8 +13934,8 @@ export type Data_TenantExport = {
     /** Size of the file in bytes, once ready. */
     size?: number | null;
     /**
-     * `pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted
-     * after the retention days).
+     * `pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`
+     * (deleted after the retention days).
      */
     status: string;
     /** Rows exported per table. */
@@ -27026,8 +27026,8 @@ export type Page_TenantExport = {
     /** Size of the file in bytes, once ready. */
     size?: number | null;
     /**
-     * `pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted
-     * after the retention days).
+     * `pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`
+     * (deleted after the retention days).
      */
     status: string;
     /** Rows exported per table. */
@@ -33264,8 +33264,8 @@ export type TenantExport = {
   /** Size of the file in bytes, once ready. */
   size?: number | null;
   /**
-   * `pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted
-   * after the retention days).
+   * `pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`
+   * (deleted after the retention days).
    */
   status: string;
   /** Rows exported per table. */
@@ -46483,6 +46483,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/tenants/{id}/exports/{export_id}/cancel": {
+    /** Cancel a data export of a tenant. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; export_id: string }; };
+      responses: {
+        200: Data_TenantExport;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };

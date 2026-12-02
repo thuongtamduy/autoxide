@@ -77,6 +77,20 @@ impl Modules {
                     });
                 }
                 problems.extend(tool.problems(name));
+                // Tool trạng thái / huỷ của việc nền phải là tool của chính module (task gọi chúng thay người gọi).
+                if let Some(background) = tool.background() {
+                    for follow in
+                        std::iter::once(background.status_tool()).chain(background.cancel_tool())
+                    {
+                        if !short.iter().any(|known| known == follow) {
+                            problems.push(format!(
+                                "tool `{}` runs in the background with tool `{follow}`, which module \
+                                 `{name}` does not declare",
+                                tool.name()
+                            ));
+                        }
+                    }
+                }
                 for permission in tool.permission().into_iter().chain(tool.alternative()) {
                     if !self.permissions.contains(permission.name()) {
                         problems.push(format!(

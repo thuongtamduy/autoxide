@@ -57,6 +57,7 @@ pub(crate) fn routes(exports: Arc<TenantExports>) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(request_export, list_exports))
         .routes(routes!(get_export))
+        .routes(routes!(cancel_export))
         .routes(routes!(download_export))
         .routes(routes!(export_link))
         .routes(routes!(download_by_link))
@@ -150,6 +151,36 @@ async fn get_export(
 ) -> Result<Data<TenantExport>, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
     Ok(Data { data: exports.get(tenant, export_id).await? })
+}
+
+/// Cancel a data export of a tenant.
+///
+/// Same permissions as `POST /tenants/{id}/exports`. Only a `pending` or `running` export: a queued one
+/// never starts, a running one stops within a few seconds and its partial file is deleted. Recorded in
+/// the tenant's audit events (`kernel.tenant_export_cancelled`). Cancelling again returns the cancelled
+/// export.
+#[utoipa::path(
+    post,
+    path = "/tenants/{id}/exports/{export_id}/cancel",
+    extensions(("x-permissions" = json!(["kernel.data.export", "kernel.tenants.operate"]))),
+    operation_id = "cancel_tenant_export",
+    security(("bearer" = [])),
+    params(("id" = String, Path, description = "Id or slug of the tenant."), ("export_id" = Uuid, Path, description = "Id of the export.")),
+    responses(
+        (status = 200, description = "The export, `cancelled`.", body = Data<TenantExport>),
+        (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
+        (status = 409, description = "The export already ended (`ready`, `failed`, `expired`); code `kernel.export_not_cancellable`.", body = Problem),
+    )
+)]
+async fn cancel_export(
+    State(exports): State<Arc<TenantExports>>,
+    principal: Principal,
+    Path((id, export_id)): Path<(String, Uuid)>,
+) -> Result<Data<TenantExport>, Error> {
+    let tenant = allowed(&exports, &principal, &id).await?;
+    Ok(Data { data: exports.cancel(Actor::from(&principal), tenant, export_id).await? })
 }
 
 /// Download a data export of a tenant.
@@ -265,7 +296,7 @@ pub(crate) struct ExportRef {
 
 pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
-    let (start, get) = (exports.clone(), exports);
+    let (start, get, cancel) = (exports.clone(), exports.clone(), exports);
     let own = |principal: &Principal, tenant: Option<String>| {
         tenant.unwrap_or_else(|| principal.tenant_id().to_string())
     };
@@ -284,7 +315,19 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
                 }
             },
         )
-        .requires(DATA_EXPORT),
+        .requires(DATA_EXPORT)
+        .runs_in_background(
+            crate::mcp::Background::new("get_tenant_export", "status", |export| {
+                Some(serde_json::json!({
+                    "tenant": export.get("tenant_id")?,
+                    "export_id": export.get("id")?,
+                }))
+            })
+            .working(&["pending", "running"])
+            .completed(&["ready"])
+            .cancelled(&["cancelled"])
+            .cancel_with("cancel_tenant_export"),
+        ),
         Tool::new(
             "get_tenant_export",
             "Get a data export of a tenant: its `status` (`pending`, `running`, `ready`, `failed`, \
@@ -300,5 +343,20 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
         )
         .requires(DATA_EXPORT)
         .read_only(),
+        Tool::new(
+            "cancel_tenant_export",
+            "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a \
+             few seconds and its partial file is deleted. Cancelling again returns it unchanged.",
+            move |_tenant: TenantContext, principal: Principal, input: ExportRef| {
+                let exports = cancel.clone();
+                async move {
+                    let id = own(&principal, input.tenant);
+                    let tenant = allowed(&exports, &principal, &id).await?;
+                    exports.cancel(Actor::from(&principal), tenant, input.export_id).await
+                }
+            },
+        )
+        .requires(DATA_EXPORT)
+        .idempotent(),
     ]
 }

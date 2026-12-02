@@ -204,7 +204,18 @@ pub(crate) fn tools(moves: Arc<TenantMoves>) -> Vec<Tool> {
         )
         .requires(TENANTS_MOVE)
         .destructive()
-        .requires_approval_for_agent(),
+        .requires_approval_for_agent()
+        // Chạy thử trả kế hoạch (không có `id`): không có việc nền, trả kết quả như cũ.
+        .runs_in_background(
+            crate::mcp::Background::new("get_tenant_move", "state", |moving| {
+                Some(serde_json::json!({
+                    "tenant": moving.get("tenant_id")?,
+                    "move_id": moving.get("id")?,
+                }))
+            })
+            .working(&["copying", "copied", "switched"])
+            .completed(&["done"]),
+        ),
         Tool::new(
             "get_tenant_move",
             "Get a move of a tenant to another placement (platform staff only): its `state` \

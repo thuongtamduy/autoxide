@@ -13649,6 +13649,25 @@ class Operations:
             self._call('post', '/api/v1/kernel/approvals/{id}/approve', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_cancel_tenant_export(
+        self,
+        id: str,
+        export_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> TenantExport:
+        """`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel`: Cancel a data export of a tenant.
+
+        Same permissions as `POST /tenants/{id}/exports`. Only a `pending` or `running` export: a queued one
+        never starts, a running one stops within a few seconds and its partial file is deleted. Recorded in
+        the tenant's audit events (`kernel.tenant_export_cancelled`). Cancelling again returns the cancelled
+        export.
+        """
+        return cast(
+            'TenantExport',
+            self._call('post', '/api/v1/kernel/tenants/{id}/exports/{export_id}/cancel', path_params={'id': id, 'export_id': export_id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def kernel_check_tenant_domain_allowed(
         self,
         *,

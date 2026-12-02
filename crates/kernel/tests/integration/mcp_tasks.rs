@@ -1,0 +1,229 @@
+//! Task MCP (extension `io.modelcontextprotocol/tasks`, đặc tả 2026-07-28): tool chạy nền trả task cho client
+//! khai extension; `tasks/get` đọc lại bằng tool trạng thái, `tasks/cancel` gọi tool huỷ — đều như người gọi, qua
+//! cùng chốt permission với `tools/call`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::database::Database;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http;
+use autoxide_kernel::mcp::{Background, NoInput, Tool};
+use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_testkit::TestDatabase;
+use autoxide_testkit::mcp::McpClient;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use utoipa::ToSchema;
+use uuid::Uuid;
+use validator::Validate;
+
+const RUN: Permission = Permission::new("work.run", "Run background work.");
+
+type Board = Arc<Mutex<HashMap<Uuid, String>>>;
+
+/// A background work.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+struct Work {
+    /// Id of the work.
+    id: Uuid,
+    /// `running`, `done`, `broken` or `cancelled`.
+    status: String,
+}
+
+/// A work to act on.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct WorkId {
+    /// Id of the work.
+    id: Uuid,
+}
+
+struct Works(Board);
+
+impl Module for Works {
+    fn name(&self) -> &'static str {
+        "work"
+    }
+
+    fn permissions(&self) -> Vec<Permission> {
+        vec![RUN]
+    }
+
+    fn tools(&self) -> Vec<Tool> {
+        let (start, get, cancel) = (self.0.clone(), self.0.clone(), self.0.clone());
+        vec![
+            Tool::new(
+                "start",
+                "Start a work.",
+                move |_: TenantContext, _: Principal, _: NoInput| {
+                    let board = start.clone();
+                    async move {
+                        let id = Uuid::now_v7();
+                        board.lock().unwrap().insert(id, "running".to_owned());
+                        Ok::<_, Error>(Work { id, status: "running".to_owned() })
+                    }
+                },
+            )
+            .requires(RUN)
+            .runs_in_background(
+                Background::new("get", "status", |work| Some(json!({"id": work.get("id")?})))
+                    .working(&["running"])
+                    .completed(&["done"])
+                    .cancelled(&["cancelled"])
+                    .cancel_with("cancel"),
+            ),
+            Tool::new(
+                "get",
+                "Get a work.",
+                move |_: TenantContext, _: Principal, input: WorkId| {
+                    let board = get.clone();
+                    async move {
+                        let status =
+                            board.lock().unwrap().get(&input.id).cloned().ok_or_else(|| {
+                                Error::not_found("work.not_found", "No such work.")
+                            })?;
+                        Ok::<_, Error>(Work { id: input.id, status })
+                    }
+                },
+            )
+            .requires(RUN)
+            .read_only(),
+            Tool::new(
+                "cancel",
+                "Cancel a work.",
+                move |_: TenantContext, _: Principal, input: WorkId| {
+                    let board = cancel.clone();
+                    async move {
+                        board.lock().unwrap().insert(input.id, "cancelled".to_owned());
+                        Ok::<_, Error>(Work { id: input.id, status: "cancelled".to_owned() })
+                    }
+                },
+            )
+            .requires(RUN)
+            .idempotent(),
+        ]
+    }
+}
+
+/// `Bearer runner` có `work.run`; `Bearer other` không có permission nào.
+struct FakeAuthenticator;
+
+#[async_trait::async_trait]
+impl Authenticator for FakeAuthenticator {
+    async fn authenticate(
+        &self,
+        authorization: Option<&str>,
+        _: &autoxide_kernel::tenancy::TenantHint,
+    ) -> Result<Principal, Error> {
+        match authorization {
+            Some("Bearer runner") => Ok(Principal::new(Uuid::nil(), ["work.run".to_owned()])),
+            Some("Bearer other") => Ok(Principal::new(Uuid::max(), [])),
+            _ => Err(Error::unauthenticated("invalid_token", "The token is not valid.")),
+        }
+    }
+}
+
+async fn router(test: &TestDatabase, board: Board) -> axum::Router {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = HttpConfig::read(&mut reader);
+    let database = DatabaseConfig::read(&mut reader);
+    let (config, database) = reader
+        .finish(config.and_then(|config| database.map(|database| (config, database))))
+        .unwrap()
+        .0;
+    let database = Database::connect(&database).await.unwrap();
+    let modules = Modules::new(vec![Box::new(Works(board))]).unwrap();
+    let extras = http::Extras::default()
+        .authenticator(Some(Arc::new(FakeAuthenticator)))
+        .tools(modules.tools().unwrap())
+        .tenancy(DatabaseRegistry::single(database));
+    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router
+}
+
+fn with_tasks(client: McpClient) -> McpClient {
+    client.with_client_capabilities(json!({"extensions": {"io.modelcontextprotocol/tasks": {}}}))
+}
+
+async fn start(client: &McpClient) -> Value {
+    client.request("tools/call", json!({"name": "work.start"})).await.unwrap()
+}
+
+async fn get(client: &McpClient, id: &str) -> Result<Value, autoxide_testkit::mcp::McpClientError> {
+    client.request("tasks/get", json!({"taskId": id})).await
+}
+
+#[tokio::test]
+async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
+    TestDatabase::run(async |test| {
+        let board = Board::default();
+        let router = router(test, board.clone()).await;
+        let plain = McpClient::new(router.clone(), "/mcp", Some("runner"));
+        let runner = with_tasks(McpClient::new(router.clone(), "/mcp", Some("runner")));
+
+        // Máy chủ khai extension; client không khai thì nhận kết quả như cũ.
+        let discovered = plain.discover().await.unwrap();
+        assert!(
+            discovered["capabilities"]["extensions"]["io.modelcontextprotocol/tasks"].is_object()
+        );
+        let result = start(&plain).await;
+        assert_eq!(result["structuredContent"]["data"]["status"], "running");
+        assert!(result.get("resultType").is_none(), "{result}");
+
+        // Client khai extension: nhận task.
+        let task = start(&runner).await;
+        assert_eq!(task["resultType"], "task", "{task}");
+        assert_eq!(task["status"], "working");
+        assert_eq!(task["pollIntervalMs"], 2000);
+        let id = task["taskId"].as_str().unwrap().to_owned();
+        let polled = get(&runner, &id).await.unwrap();
+        assert_eq!(polled["status"], "working");
+        assert_eq!(polled["createdAt"], task["createdAt"]);
+
+        // Việc xong: `result` là kết quả `tools/call` (envelope như REST).
+        for status in board.lock().unwrap().values_mut() {
+            *status = "done".to_owned();
+        }
+        let done = get(&runner, &id).await.unwrap();
+        assert_eq!(done["status"], "completed", "{done}");
+        assert_eq!(done["result"]["structuredContent"]["data"]["status"], "done");
+        assert_eq!(done["result"]["isError"], false);
+
+        // Huỷ: ack rỗng, rồi `cancelled`.
+        let second = start(&runner).await;
+        let second = second["taskId"].as_str().unwrap().to_owned();
+        let cancelled = runner.request("tasks/cancel", json!({"taskId": second})).await.unwrap();
+        assert_eq!(cancelled, json!({}));
+        assert_eq!(get(&runner, &second).await.unwrap()["status"], "cancelled");
+
+        // Việc hỏng: `failed` với lỗi JSON-RPC.
+        for status in board.lock().unwrap().values_mut() {
+            *status = "broken".to_owned();
+        }
+        let failed = get(&runner, &id).await.unwrap();
+        assert_eq!(failed["status"], "failed");
+        assert_eq!(failed["error"]["code"], -32603);
+
+        // Người không có permission, hay id giả: như task không tồn tại.
+        let other = with_tasks(McpClient::new(router.clone(), "/mcp", Some("other")));
+        let refused = get(&other, &id).await.unwrap_err();
+        assert_eq!(refused.error.unwrap()["code"], -32602);
+        let forged = get(&runner, "bm90LWEtdGFzaw").await.unwrap_err();
+        assert_eq!(forged.error.unwrap()["code"], -32602);
+        let update = runner.request("tasks/update", json!({"taskId": id})).await.unwrap_err();
+        assert_eq!(update.error.unwrap()["code"], -32602);
+
+        // Bản cũ không có extension này.
+        let legacy = McpClient::legacy(router, "/mcp", Some("runner"), "2025-11-25").await.unwrap();
+        let missing = legacy.request("tasks/get", json!({"taskId": id})).await.unwrap_err();
+        assert_eq!(missing.error.unwrap()["code"], -32601);
+    })
+    .await
+    .unwrap();
+}

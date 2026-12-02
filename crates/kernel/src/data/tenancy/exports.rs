@@ -82,6 +82,23 @@ impl Event for ExportRequested<'_> {
     const NAME: &'static str = "kernel.tenant_export_requested";
 }
 
+pub(crate) const TENANT_EXPORT_CANCELLED: EventInfo = EventInfo::new(
+    "kernel.tenant_export_cancelled",
+    "A data export of the tenant was cancelled before it was ready (`export_id`).",
+);
+
+#[derive(Debug, Serialize)]
+struct ExportCancelled {
+    export_id: Uuid,
+}
+
+impl Event for ExportCancelled {
+    const NAME: &'static str = "kernel.tenant_export_cancelled";
+}
+
+/// How often a running export checks whether it was cancelled.
+const CANCEL_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
 #[derive(Debug, Serialize)]
 struct ExportAccessed {
     export_id: Uuid,
@@ -191,8 +208,8 @@ impl MigrationTrait for CreateTenantExports {
 pub struct TenantExport {
     pub id: Uuid,
     pub tenant_id: Uuid,
-    /// `pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted
-    /// after the retention days).
+    /// `pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`
+    /// (deleted after the retention days).
     #[schema(example = "ready")]
     pub status: String,
     /// `manual`, or `subscription_canceled` when the subscription was canceled.
@@ -351,6 +368,77 @@ impl TenantExports {
         self.outbox.record(context.database().write(), &context, actor, subject, event).await
     }
 
+    /// Cancels export `id` of tenant `tenant` while it is `pending` or `running`: a queued export never
+    /// starts, a running one stops within a few seconds and its partial file is deleted. An export already
+    /// cancelled is returned as it is; a finished one gives 409 `kernel.export_not_cancellable`.
+    pub async fn cancel(
+        &self,
+        actor: Actor,
+        tenant: TenantId,
+        id: Uuid,
+    ) -> Result<TenantExport, Error> {
+        let row = self.find(tenant, id).await?;
+        if row.status == "cancelled" {
+            return Ok(row.into());
+        }
+        // Đổi trạng thái có điều kiện: job vừa xong (`ready`) giữa lúc đọc và lúc ghi thì không đè lên.
+        let changed = Entity::update_many()
+            .col_expr(Column::Status, Expr::value("cancelled"))
+            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .filter(Column::Id.eq(id))
+            .filter(Column::TenantId.eq(tenant.as_uuid()))
+            .filter(Column::Status.is_in(["pending", "running"]))
+            .exec(self.control().write())
+            .await?;
+        if changed.rows_affected == 0 {
+            let row = self.find(tenant, id).await?;
+            if row.status == "cancelled" {
+                return Ok(row.into());
+            }
+            return Err(export_not_cancellable(&row.status));
+        }
+        tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export cancelled");
+        self.record(tenant, actor, id, &ExportCancelled { export_id: id }).await?;
+        self.get(tenant, id).await
+    }
+
+    /// Whether export `id` was cancelled (read errors count as "not cancelled": the next check retries).
+    async fn was_cancelled(&self, id: Uuid) -> bool {
+        matches!(
+            Entity::find_by_id(id).one(self.control().write()).await,
+            Ok(Some(row)) if row.status == "cancelled"
+        )
+    }
+
+    /// Ends running export `id` with `edit`, unless it was cancelled meanwhile (`false`).
+    async fn finish_running(
+        &self,
+        id: Uuid,
+        edit: impl FnOnce(sea_orm::UpdateMany<Entity>) -> sea_orm::UpdateMany<Entity>,
+    ) -> Result<bool, Error> {
+        let changed = edit(Entity::update_many())
+            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .filter(Column::Id.eq(id))
+            .filter(Column::Status.eq("running"))
+            .exec(self.control().write())
+            .await?;
+        Ok(changed.rows_affected > 0)
+    }
+
+    /// Deletes the (partial) file of a cancelled export; a failure is only logged.
+    async fn discard_file(&self, tenant: TenantId, id: Uuid) {
+        let deleted = match self.registry.tenant(tenant).await {
+            Ok(context) => match self.store(&context) {
+                Ok(store) => store.delete(&key(id)).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
+        if let Err(error) = deleted {
+            tracing::warn!(export_id = %id, error = %error, "file of a cancelled export not deleted");
+        }
+    }
+
     /// Export `id` of tenant `tenant`.
     pub async fn get(&self, tenant: TenantId, id: Uuid) -> Result<TenantExport, Error> {
         Ok(self.find(tenant, id).await?.into())
@@ -403,30 +491,67 @@ impl TenantExports {
             return Ok(());
         }
         let tenant = TenantId::from_uuid(row.tenant_id);
-        self.set(id, |active| active.status = Set("running".to_owned())).await?;
-        match self.write_file(tenant, id).await {
+        let started = Entity::update_many()
+            .col_expr(Column::Status, Expr::value("running"))
+            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .filter(Column::Id.eq(id))
+            .filter(Column::Status.is_in(["pending", "running"]))
+            .exec(self.control().write())
+            .await?;
+        if started.rows_affected == 0 {
+            // Bị huỷ giữa lúc đọc và lúc bắt đầu.
+            return Ok(());
+        }
+        // `select!`: ghi file và vòng kiểm "đã bị huỷ chưa" chạy song song; huỷ thì bỏ (drop) việc ghi.
+        let cancelled = async {
+            loop {
+                tokio::time::sleep(CANCEL_POLL).await;
+                if self.was_cancelled(id).await {
+                    return;
+                }
+            }
+        };
+        let written = tokio::select! {
+            written = self.write_file(tenant, id) => Some(written),
+            () = cancelled => None,
+        };
+        let Some(written) = written else {
+            self.discard_file(tenant, id).await;
+            tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export stopped: cancelled");
+            return Ok(());
+        };
+        match written {
             Ok((tables, size)) => {
                 let expires = now() + self.retention;
                 let tables = serde_json::to_string(&tables).map_err(Error::internal)?;
-                self.set(id, |active| {
-                    active.status = Set("ready".to_owned());
-                    active.tables = Set(tables);
-                    active.size = Set(Some(size));
-                    active.expires_at = Set(Some(expires));
-                    active.error = Set(None);
-                })
-                .await?;
+                let ready = self
+                    .finish_running(id, |update| {
+                        update
+                            .col_expr(Column::Status, Expr::value("ready"))
+                            .col_expr(Column::Tables, Expr::value(tables))
+                            .col_expr(Column::Size, Expr::value(Some(size)))
+                            .col_expr(Column::ExpiresAt, Expr::value(Some(expires)))
+                            .col_expr(Column::Error, Expr::value(Option::<String>::None))
+                    })
+                    .await?;
+                if !ready {
+                    self.discard_file(tenant, id).await;
+                    return Ok(());
+                }
                 tracing::info!(tenant_id = %tenant, export_id = %id, size, "tenant export ready");
                 Ok(())
             }
             Err(error) => {
                 let message: String = error.to_string().chars().take(2000).collect();
-                self.set(id, |active| {
-                    active.status = Set("failed".to_owned());
-                    active.error = Set(Some(message));
-                })
-                .await?;
-                Err(error)
+                let failed = self
+                    .finish_running(id, |update| {
+                        update
+                            .col_expr(Column::Status, Expr::value("failed"))
+                            .col_expr(Column::Error, Expr::value(Some(message)))
+                    })
+                    .await?;
+                // Đã bị huỷ: không phải lỗi, không chạy lại.
+                if failed { Err(error) } else { Ok(()) }
             }
         }
     }
@@ -627,6 +752,14 @@ fn key(id: Uuid) -> String {
 pub(crate) fn export_not_found(id: Uuid) -> Error {
     Error::not_found("kernel.export_not_found", "There is no data export `{id}` of this tenant.")
         .with_param("id", id)
+}
+
+fn export_not_cancellable(status: &str) -> Error {
+    Error::conflict(
+        "kernel.export_not_cancellable",
+        "The data export is `{status}`: only a `pending` or `running` export can be cancelled.",
+    )
+    .with_param("status", status.to_owned())
 }
 
 fn export_not_ready(status: &str) -> Error {

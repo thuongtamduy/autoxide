@@ -219,9 +219,14 @@ pub(super) fn server_info() -> Value {
     json!({"name": "autoxide", "version": env!("CARGO_PKG_VERSION")})
 }
 
-/// The capabilities the server declares: tools, resources, prompts (no change notifications are sent).
-pub(super) fn capabilities() -> Value {
-    json!({"prompts": {}, "resources": {}, "tools": {}})
+/// The capabilities the server declares: tools, resources, prompts (no change notifications are sent); the
+/// new version (`modern`) also the tasks extension.
+pub(super) fn capabilities(modern: bool) -> Value {
+    let mut capabilities = json!({"prompts": {}, "resources": {}, "tools": {}});
+    if modern {
+        capabilities["extensions"] = json!({super::tasks::EXTENSION: {}});
+    }
+    capabilities
 }
 
 /// Decodes `=?base64?…?=` in the `Mcp-Name` / `Mcp-Param-*` headers (spec: "Value Encoding"); plain values

@@ -34,6 +34,8 @@ pub(super) struct Caller {
     /// The request belongs to the new generation (`2026-07-28`): there is no `ping`, and results carry
     /// `resultType`.
     pub(super) modern: bool,
+    /// The client declared the tasks extension (`extensions` of its capabilities in `_meta`, new version only).
+    pub(super) tasks: bool,
     /// The request called a tool that returns a secret: the response carries `Cache-Control: no-store`.
     // `AtomicBool` thay vì `Cell<bool>`: tham chiếu tới nó sống qua `await`, nên phải dùng chung được giữa
     // các thread (`Sync`) — future của handler axum phải `Send`.
@@ -107,6 +109,14 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
     };
     let accept_language =
         parts.headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok());
+    let client = protocol::meta(&params)
+        .and_then(|meta| meta.get(protocol::META_CLIENT_CAPABILITIES))
+        .filter(|_| modern);
+    let tasks = client
+        .and_then(|client| {
+            client.pointer(&format!("/extensions/{}", super::tasks::EXTENSION.replace('/', "~1")))
+        })
+        .is_some();
     let caller = Caller {
         tenant,
         principal,
@@ -116,6 +126,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
             128,
         ),
         modern,
+        tasks,
         secret: AtomicBool::new(false),
         scope_challenge: std::sync::Mutex::new(None),
     };
@@ -283,7 +294,8 @@ fn era(headers: &HeaderMap, method: &str, params: &Map<String, Value>) -> Result
 /// The result of the new version: `resultType`, server information in `_meta`, and cache hints for lists /
 /// resource content (results depend on the caller's permissions: `private`, not kept long: `0`).
 fn decorate(method: &str, result: &mut Map<String, Value>) {
-    result.insert("resultType".to_owned(), Value::from("complete"));
+    // Task (`task`) hay yêu cầu nhập thêm (`input_required`) đã tự ghi `resultType`.
+    result.entry("resultType").or_insert_with(|| Value::from("complete"));
     let meta = result.entry("_meta").or_insert_with(|| Value::Object(Map::new()));
     if let Value::Object(meta) = meta {
         meta.insert(protocol::META_SERVER_INFO.to_owned(), protocol::server_info());

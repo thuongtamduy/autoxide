@@ -44,6 +44,7 @@ api-approval DELETE /api/v1/promotions/public/promotions/{id}/reminders # bỏ n
 api-approval DELETE /api/v1/shipping/me/addresses/{id} # sổ địa chỉ của mình
 
 # Trạng thái quy trình, không mất dữ liệu (làm lại được) hay là hướng an toàn.
+api-approval POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel # dừng một lượt xuất dữ liệu, không mất dữ liệu; xin xuất lại được
 api-approval DELETE /api/v1/content/entries/{id}/edit-lock # nhả khoá sửa
 api-approval DELETE /api/v1/content/entries/{id}/request-review # rút yêu cầu duyệt bài
 api-approval POST /api/v1/content/entries/{id}/move # dời trang sang cha khác, dời lại được

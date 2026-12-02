@@ -28232,8 +28232,8 @@ class TenantExport(TypedDict):
     #: Size of the file in bytes, once ready.
     size: NotRequired[int | None]
 
-    #: `pending`, `running`, `ready` (download it), `failed` (see `error`) or `expired` (deleted
-    #: after the retention days).
+    #: `pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`
+    #: (deleted after the retention days).
     status: str
 
     #: Rows exported per table.

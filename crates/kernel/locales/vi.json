@@ -225,6 +225,7 @@
   "kernel.custom_field_type_locked": "Trường `{key}` có thể đã có giá trị: hãy tạo trường mới thay vì đổi kiểu.",
   "kernel.export_link_invalid": "Link tải này sai, đã bị thay bằng link mới hoặc đã hết hạn. Hãy xin link mới.",
   "kernel.export_needs_tenant_access": "Xuất dữ liệu của khách hàng khác cần quyền vào khách đó: xin lần cấp quyền vào hỗ trợ còn hiệu lực, rồi gọi kèm header `Autoxide-Tenant: {tenant}`.",
+  "kernel.export_not_cancellable": "Lượt xuất dữ liệu đang `{status}`: chỉ huỷ được lượt đang `pending` hay `running`.",
   "kernel.export_not_found": "Khách hàng này không có lượt xuất dữ liệu `{id}`.",
   "kernel.export_not_ready": "Lượt xuất dữ liệu đang `{status}`: chỉ tải được lượt đã `ready`.",
   "kernel.export_storage_unavailable": "Xuất dữ liệu cần nơi lưu file; chưa cài module `files`.",

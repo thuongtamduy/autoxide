@@ -21,6 +21,7 @@
 
 mod paging;
 mod protocol;
+mod tasks;
 mod transport;
 
 use std::sync::Arc;
@@ -353,7 +354,7 @@ impl McpServer {
                 "protocolVersion": protocol::negotiate_initialize(
                     params.get("protocolVersion").and_then(Value::as_str).unwrap_or_default()
                 ),
-                "capabilities": protocol::capabilities(),
+                "capabilities": protocol::capabilities(false),
                 "serverInfo": protocol::server_info(),
                 "instructions": INSTRUCTIONS,
             }))),
@@ -361,7 +362,7 @@ impl McpServer {
             "ping" if !caller.modern => Ok(Map::new()),
             "server/discover" => Ok(object(json!({
                 "supportedVersions": protocol::SUPPORTED_VERSIONS,
-                "capabilities": protocol::capabilities(),
+                "capabilities": protocol::capabilities(true),
                 "instructions": INSTRUCTIONS,
                 // Như nhau với mọi người gọi: cache chung được, nhưng không giữ (bản cài có thể đổi).
                 "ttlMs": 0,
@@ -376,6 +377,12 @@ impl McpServer {
             "resources/templates/list" => Ok(object(json!({"resourceTemplates": []}))),
             "prompts/list" => listed("prompts", "name", self.list_prompts(caller).await, &params),
             "prompts/get" => self.get_prompt(&params, caller).await,
+            // Extension tasks chỉ có ở bản mới (bản 2025-11-25 có tasks riêng, hình dạng khác).
+            "tasks/get" if caller.modern => self.get_task(&params, caller).await,
+            "tasks/cancel" if caller.modern => self.cancel_task(&params, caller).await,
+            "tasks/update" if caller.modern => Err(RpcError::invalid_params(
+                "This server's tasks never ask for input: there is nothing to update.",
+            )),
             other => Err(RpcError::method_not_found(other)),
         }
     }
@@ -429,6 +436,26 @@ impl McpServer {
             Some(Value::Object(arguments)) => Value::Object(arguments.clone()),
             Some(_) => return Err(RpcError::invalid_params("`arguments` must be an object")),
         };
+        let outcome = self.invoke(tool, arguments, caller).await;
+        let mut result = match outcome {
+            Ok(value) => match self.started_task(tool, &value, caller) {
+                Some(task) => task,
+                None => protocol::tool_result(envelope(value)),
+            },
+            Err(error) => {
+                self.note_scope_challenge(caller, &error);
+                protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
+            }
+        };
+        if let Some(deprecation) = tool.deprecation() {
+            warn_deprecated(&mut result, tool.name(), deprecation);
+        }
+        Ok(result)
+    }
+
+    /// Runs a tool the caller may use, as `tools/call` does: the tenant's rate limit, the plan and quota checks
+    /// of [`call_tool`], the request log. `tasks/get` and `tasks/cancel` go through here too.
+    async fn invoke(&self, tool: &Tool, arguments: Value, caller: &Caller) -> Result<Value, Error> {
         metrics::counter!("mcp_tool_calls_total").increment(1);
         // Đếm cho hạn mức `kernel.api_requests` và giới hạn theo khách, như lớp REST: người gọi đã xác thực,
         // không tính nhân sự nền tảng hay quyền hỗ trợ.
@@ -458,17 +485,7 @@ impl McpServer {
                 caller.request_id.clone(),
             );
         }
-        let mut result = match outcome {
-            Ok(value) => protocol::tool_result(envelope(value)),
-            Err(error) => {
-                self.note_scope_challenge(caller, &error);
-                protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
-            }
-        };
-        if let Some(deprecation) = tool.deprecation() {
-            warn_deprecated(&mut result, tool.name(), deprecation);
-        }
-        Ok(result)
+        outcome
     }
 
     async fn list_resources(&self, caller: &Caller) -> Vec<Value> {

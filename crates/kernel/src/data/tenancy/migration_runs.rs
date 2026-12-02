@@ -696,7 +696,15 @@ pub(crate) fn tools(runs: Arc<MigrationRuns>) -> Vec<crate::mcp::Tool> {
                 }
             },
         )
-        .requires(crate::builtin::TENANTS_OPERATE),
+        .requires(crate::builtin::TENANTS_OPERATE)
+        // Chạy thử trả danh sách migration (không có `id`): không có việc nền.
+        .runs_in_background(
+            crate::mcp::Background::new("get_migration_run", "status", |run| {
+                Some(serde_json::json!({"id": run.get("id")?}))
+            })
+            .working(&["pending", "running"])
+            .completed(&["done"]),
+        ),
         Tool::new(
             "get_migration_run",
             "Get a placement migration run: its `status` (`pending`, `running`, `done`, `failed`), \
