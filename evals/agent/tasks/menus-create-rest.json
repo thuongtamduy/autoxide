@@ -1,0 +1,38 @@
+{
+  "id": "menus-create-rest",
+  "surface": "rest",
+  "instruction": "Create the main website menu (key `main`) with the links \"Home\" to / and \"Shop\" to /shop, in that order.",
+  "permissions": ["menus.read", "menus.manage"],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/menus?limit=200",
+        "save": "menu",
+        "select": { "from": "/data", "where": { "key": "main" } }
+      },
+      {
+        "request": "GET /api/v1/menus/{{menu/id}}",
+        "assert": [
+          { "at": "/data/items", "length": 2 },
+          { "at": "/data/items/0/label", "equals": "Home" },
+          { "at": "/data/items/1/label", "equals": "Shop" },
+          { "at": "/data/items/1/url", "equals": "/shop" }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "describe": "POST /api/v1/menus" },
+    {
+      "rest": "POST /api/v1/menus",
+      "body": {
+        "key": "main",
+        "items": [
+          { "label": "Home", "url": "/" },
+          { "label": "Shop", "url": "/shop" }
+        ]
+      }
+    },
+    { "finish": "Created the `main` menu." }
+  ]
+}

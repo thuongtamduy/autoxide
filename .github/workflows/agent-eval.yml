@@ -1,0 +1,66 @@
+# Eval bằng agent thật (lộ trình 71-G4): mỗi đêm giao các việc mẫu ở `evals/agent/tasks/` cho một mô hình thật qua MCP
+# và REST, đo tỉ lệ xong và chi phí, xuất `agent-eval.json` (định dạng `docs/quality/agent-eval.schema.json`) làm
+# artifact. Chế độ mô hình giả của cùng bộ khung chạy trong CI thường (test `e2e::agent_eval`, cả hai database).
+# Chỉ chạy khi có secret `AGENT_EVAL_AI_API_KEY` (chủ dự án thêm ở Settings → Secrets and variables → Actions); biến
+# repo tuỳ chọn: `AGENT_EVAL_AI_PROVIDER` (mặc định `anthropic`), `AGENT_EVAL_AI_MODEL`, `AGENT_EVAL_AI_BASE_URL`,
+# `AGENT_EVAL_USD_PER_MTOK_INPUT` / `AGENT_EVAL_USD_PER_MTOK_OUTPUT` (giá để tính chi phí). Xem docs/quality/README.md.
+name: Agent eval
+
+on:
+  schedule:
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: Only these task ids, comma-separated (empty = all)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # `secrets` không dùng được trực tiếp trong `if:` của bước: đổi thành biến môi trường trước.
+      HAS_KEY: ${{ secrets.AGENT_EVAL_AI_API_KEY != '' }}
+    steps:
+      - name: Skip without the secret
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::secret AGENT_EVAL_AI_API_KEY is not set; the agent eval is skipped"
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.HAS_KEY == 'true'
+        run: rustup toolchain install
+      - if: env.HAS_KEY == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Run the sample tasks with a real model
+        if: env.HAS_KEY == 'true'
+        run: cargo test -p autoxide --lib --locked -- --ignored --exact e2e::agent_eval::mo_hinh_that
+        env:
+          AUTOXIDE_AI_PROVIDER: ${{ vars.AGENT_EVAL_AI_PROVIDER || 'anthropic' }}
+          AUTOXIDE_AI_API_KEY: ${{ secrets.AGENT_EVAL_AI_API_KEY }}
+          AUTOXIDE_AI_MODEL: ${{ vars.AGENT_EVAL_AI_MODEL }}
+          AUTOXIDE_AI_BASE_URL: ${{ vars.AGENT_EVAL_AI_BASE_URL }}
+          AGENT_EVAL_USD_PER_MTOK_INPUT: ${{ vars.AGENT_EVAL_USD_PER_MTOK_INPUT }}
+          AGENT_EVAL_USD_PER_MTOK_OUTPUT: ${{ vars.AGENT_EVAL_USD_PER_MTOK_OUTPUT }}
+          AGENT_EVAL_TASKS: ${{ inputs.tasks }}
+          AGENT_EVAL_OUTPUT: ${{ github.workspace }}/agent-eval.json
+      - if: ${{ always() && env.HAS_KEY == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-eval
+          path: agent-eval.json
+          if-no-files-found: warn
+      # Ngưỡng của bản 1.0 (docs/RELEASING.md, "Agent thật xong việc mẫu"): trên 90%. Dưới ngưỡng thì job đỏ.
+      - name: Compare with the 90% threshold
+        if: env.HAS_KEY == 'true'
+        run: |
+          { echo '```json'; jq . agent-eval.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.passed / .tasks > 0.9' agent-eval.json

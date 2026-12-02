@@ -1,0 +1,43 @@
+{
+  "id": "forms-signup-fix-error-rest",
+  "surface": "rest",
+  "instruction": "Create a form named \"Newsletter signup\" with the key `newsletter-signup` and a single required field for the visitor's email address.",
+  "permissions": ["forms.read", "forms.manage"],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/forms",
+        "save": "form",
+        "select": { "from": "/data", "where": { "key": "newsletter-signup" } }
+      },
+      {
+        "request": "GET /api/v1/forms/{{form/id}}",
+        "assert": [
+          { "at": "/data/name", "equals": "Newsletter signup" },
+          { "at": "/data/fields", "length": 1 },
+          { "at": "/data/fields/0/type", "equals": "email" },
+          { "at": "/data/fields/0/required", "equals": true }
+        ]
+      }
+    ]
+  },
+  "script": [
+    {
+      "rest": "POST /api/v1/forms", "expect": { "status": 422, "body": { "code": "validation_failed" } },
+      "body": {
+        "key": "newsletter-signup",
+        "name": "Newsletter signup",
+        "fields": [{ "key": "Email", "type": "email", "label": { "en": "Email" }, "required": true }]
+      }
+    },
+    {
+      "rest": "POST /api/v1/forms", "expect": { "status": 201 },
+      "body": {
+        "key": "newsletter-signup",
+        "name": "Newsletter signup",
+        "fields": [{ "key": "email", "type": "email", "label": { "en": "Email" }, "required": true }]
+      }
+    },
+    { "finish": "Created the newsletter signup form." }
+  ]
+}

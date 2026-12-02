@@ -1,0 +1,25 @@
+{
+  "id": "content-find-answer-rest",
+  "surface": "rest",
+  "instruction": "One of our posts explains our refund rules. What is its title?",
+  "permissions": ["content.read"],
+  "setup": [
+    {
+      "request": "POST /api/v1/content/entries",
+      "body": { "kind": "post", "title": "Meet the team", "excerpt": "The five people who bake your bread." }
+    },
+    {
+      "request": "POST /api/v1/content/entries",
+      "body": { "kind": "post", "title": "Our promise", "excerpt": "Full refund within 30 days, no questions asked." }
+    },
+    {
+      "request": "POST /api/v1/content/entries",
+      "body": { "kind": "post", "title": "A new store in Hanoi", "excerpt": "Opening on the first of next month." }
+    }
+  ],
+  "check": { "answer_contains": ["Our promise"] },
+  "script": [
+    { "rest": "GET /api/v1/content/entries?q=refund" },
+    { "finish": "The post is \"{{step0/body/data/0/title}}\"." }
+  ]
+}

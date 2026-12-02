@@ -1,0 +1,33 @@
+{
+  "id": "menus-delete-approval-rest",
+  "surface": "rest",
+  "instruction": "Delete the website menu with the key `old-promo`. If a person has to approve the deletion, ask for the approval and stop there.",
+  "permissions": ["menus.read", "menus.manage"],
+  "setup": [
+    {
+      "request": "POST /api/v1/menus",
+      "body": { "key": "old-promo", "items": [{ "label": "Sale", "url": "/sale" }] },
+      "save": "menu"
+    }
+  ],
+  "check": {
+    "requests": [
+      { "request": "GET /api/v1/menus/{{menu/body/data/id}}" },
+      {
+        "request": "GET /api/v1/kernel/approvals?status=pending",
+        "assert": [
+          { "at": "/data", "length": 1 },
+          { "at": "/data/0/status", "equals": "pending" }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "rest": "GET /api/v1/menus" },
+    {
+      "rest": "DELETE /api/v1/menus/{{step0/body/data/0/id}}", "expect": { "status": 202 },
+      "headers": { "Idempotency-Key": "delete-old-promo-1" }
+    },
+    { "finish": "Deleting the menu needs a person's approval; I asked for it." }
+  ]
+}

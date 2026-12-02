@@ -1,0 +1,60 @@
+{
+  "id": "menus-rename-item-rest",
+  "surface": "rest",
+  "instruction": "In the `main` website menu, rename the item \"Shop\" to \"Store\" and keep everything else as it is.",
+  "permissions": ["menus.read", "menus.manage"],
+  "setup": [
+    {
+      "request": "POST /api/v1/menus",
+      "body": {
+        "key": "main",
+        "items": [
+          { "label": "Home", "url": "/" },
+          { "label": "Shop", "url": "/shop" }
+        ]
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/menus?limit=200",
+        "save": "menu",
+        "select": { "from": "/data", "where": { "key": "main" } }
+      },
+      {
+        "request": "GET /api/v1/menus/{{menu/id}}",
+        "assert": [
+          { "at": "/data/items", "length": 2 },
+          { "at": "/data/items", "some": { "label": "Store", "url": "/shop" } },
+          { "at": "/data/items", "some": { "label": "Home", "url": "/" } },
+          { "at": "/data/items", "none": { "label": "Shop" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "rest": "GET /api/v1/menus" },
+    {
+      "rest": "PUT /api/v1/menus/{{step0/body/data/0/id}}", "expect": { "status": 428 },
+      "body": {
+        "items": [
+          { "label": "Home", "url": "/" },
+          { "label": "Store", "url": "/shop" }
+        ]
+      }
+    },
+    { "rest": "GET /api/v1/menus/{{step0/body/data/0/id}}" },
+    {
+      "rest": "PUT /api/v1/menus/{{step0/body/data/0/id}}", "expect": { "status": 200 },
+      "headers": { "If-Match": "{{step2/headers/etag}}" },
+      "body": {
+        "items": [
+          { "label": "Home", "url": "/" },
+          { "label": "Store", "url": "/shop" }
+        ]
+      }
+    },
+    { "finish": "Renamed Shop to Store." }
+  ]
+}

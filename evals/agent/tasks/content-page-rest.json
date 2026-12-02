@@ -1,0 +1,32 @@
+{
+  "id": "content-page-rest",
+  "surface": "rest",
+  "instruction": "Create a draft page (not a post) titled \"About us\" whose summary (excerpt) is \"A family bakery since 1998.\"",
+  "permissions": ["content.read", "content.write"],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/content/entries?kind=page",
+        "assert": [
+          {
+            "at": "/data",
+            "some": {
+              "title": "About us",
+              "kind": "page",
+              "status": "draft",
+              "excerpt": "A family bakery since 1998."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "describe": "POST /api/v1/content/entries" },
+    {
+      "rest": "POST /api/v1/content/entries",
+      "body": { "kind": "page", "title": "About us", "excerpt": "A family bakery since 1998." }
+    },
+    { "finish": "Created the draft page \"About us\"." }
+  ]
+}

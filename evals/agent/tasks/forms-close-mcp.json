@@ -1,0 +1,44 @@
+{
+  "id": "forms-close-mcp",
+  "surface": "mcp",
+  "instruction": "Close the `survey` form so it stops taking new submissions. Leave the other forms open.",
+  "permissions": ["forms.read", "forms.manage"],
+  "setup": [
+    {
+      "request": "POST /api/v1/forms",
+      "body": {
+        "key": "survey",
+        "name": "Survey",
+        "fields": [{ "key": "rating", "type": "number", "label": { "en": "Rating" } }]
+      }
+    },
+    {
+      "request": "POST /api/v1/forms",
+      "body": {
+        "key": "feedback",
+        "name": "Feedback",
+        "fields": [{ "key": "comment", "type": "textarea", "label": { "en": "Comment" } }]
+      }
+    }
+  ],
+  "check": {
+    "requests": [
+      {
+        "request": "GET /api/v1/forms",
+        "assert": [
+          { "at": "/data", "some": { "key": "survey", "status": "closed" } },
+          { "at": "/data", "some": { "key": "feedback", "status": "open" } }
+        ]
+      }
+    ]
+  },
+  "script": [
+    { "mcp": "forms.list", "arguments": {} },
+    { "mcp": "forms.get", "arguments": { "id": "{{step0/result/data/1/id}}" } },
+    {
+      "mcp": "forms.update",
+      "arguments": { "id": "{{step0/result/data/1/id}}", "etag": "{{step1/result/data/etag}}", "status": "closed" }
+    },
+    { "finish": "The survey form is closed." }
+  ]
+}
