@@ -276,10 +276,11 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [x] Gỡ đường tương thích cũ: menu cũ của `content` và lệnh nhập sang `menus`; `POST /auth/register`; alias tên cấu
       hình cũ và cơ chế `Setting::renamed_from`; `verify_webhook` của thanh toán; `RelocateTable::copy`/`clean`; bảng câu
       thay thế `notifications_templates` (kiểm độc lập phần bảo mật / tiền / cách ly khách: đạt)
-- [ ] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
+- [x] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
+- [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
