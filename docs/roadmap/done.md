@@ -1134,8 +1134,23 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
-### G16 — Việc theo sau lô 4 (29/11/2026)
+### G16 — Việc theo sau lô 4: hiệu năng (đo 02/12/2026, số ở `docs/BENCHMARKS.md`)
 
+- [x] jemalloc (`tikv-jemallocator`, feature `background_threads`, chỉ ở binary; không có cho Windows MSVC): `auth/me`
+      64 kết nối SQLite 2 175 → 4 519 req/s, Postgres 1 983 → 3 698. Ping kết nối chỉ khi rảnh ≥ 30 giây: list 50
+      dòng Postgres +23%. Gộp lớp `from_fn` / bớt span: **không làm** — cả chồng lớp chung + span ~0,1 ms CPU mỗi request,
+      chênh trong nhiễu
+- [x] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần → lớp idempotency xác thực qua đúng đường của extractor
+      `Principal` (bộ xác thực có giới hạn API key) rồi cất kết quả; hết giờ xác thực trả 503. Kiểm độc lập: không lỗi
+      chặn; sửa kèm hai lỗi cũ (403 `tenant_mismatch` bị lưu rồi phát lại; nhân sự nền tảng ở hai khách chung phạm vi khoá)
+- [x] `kernel/find` trên Postgres tụt ở 50 kết nối → tối đa 2 nguồn cùng lúc, hạn chung, gói và quyền kiểm một lần:
+      find 2 577 → 3 121 req/s, `auth/me` chạy cùng lúc 500 → 780 req/s (p95 38,7 → 23,8 ms). Kiểm độc lập phần quyền
+- [x] SQLite: nhật ký request lấy mẫu `AUTOXIDE_REQUEST_LOG_READS` (`auto` mặc định: SQLite chỉ ghi lệnh ghi, lỗi, tool
+      MCP; Postgres giữ đủ): `auth/me` SQLite 4 298 → 4 798 req/s, tạo file 1 242 → 1 373
+- [x] Heap lúc rảnh: massif thấy ~75 MiB là tài liệu OpenAPI dạng cấu trúc `serve` giữ tới lúc tắt máy → bỏ sau khi
+      dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
+- [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
+      `docs/CAPACITY.md` EN+VI theo số đo thật
 - [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
       `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
       dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,
@@ -1169,6 +1184,12 @@ cả SQLite và Postgres.
       `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
       nguyên văn, `TimeZone::fixed`) trước các module cần chúng — cả hai đã gộp:
       K2 trong #711, K1 (`db/grouped.rs`) qua nhánh `g2-kernel-k1-grouped`; `TimeZone::fixed` có ở `values/time/civil.rs`
+- [x] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
+      bận (chạy riêng xanh) — gốc: hết chỗ Postgres
+      (pool cỡ máy chủ ở `backup` / `restore` và chính test, ~30 kết nối một lượt) → "pool timed out"; lệnh dùng pool
+      cỡ lệnh (`commands::command_pools`). 12 bản song song × 2 vòng: trước 10/24 xanh, sau 24/24
+- [x] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký) — trường `sandbox` trong
+      thân; thân lưu trước bản này được thêm trường trước khi ký; tài liệu sandbox EN + VI
 
 ### 70. Core cho cộng đồng: chạy phần mình cần, mở rộng không fork, cam kết ổn định
 

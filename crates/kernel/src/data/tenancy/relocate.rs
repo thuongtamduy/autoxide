@@ -382,6 +382,12 @@ impl Relocation {
 pub trait RelocateTable: Send + Sync {
     /// Number of rows that will go, conflicts, warnings; changes nothing.
     async fn plan(&self, context: &RelocationContext) -> Result<TableReport, Error>;
+    /// Runs right before the copy transaction at the target opens: fetch here what
+    /// [`copy_into`](Self::copy_into) needs from outside that transaction (keys, other writes of its own); inside
+    /// it, only `target` may touch the target database. Default: nothing.
+    async fn before_copy(&self, _context: &RelocationContext) -> Result<(), Error> {
+        Ok(())
+    }
     /// Writes the table's part to the target through `target` (a transaction at the target database across
     /// every tenant: rows are written with the receiving tenant's ID); returns the number of rows written.
     async fn copy_into(

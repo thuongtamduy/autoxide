@@ -40,6 +40,9 @@ pub(crate) fn kernel_relocation() -> Relocation {
         ])
         // Cài đặt (có secret của đối tác): ở lại khách nguồn — khách mới tự kết nối đối tác của mình.
         .stay(&["kernel_tenant_settings", "kernel_record_notes", "kernel_record_tags"])
+        // Khoá của khách nguồn bọc theo id khách nguồn: ở lại cả khi tách lẫn khi gộp (chuỗi audit của nguồn vẫn kiểm
+        // được); khách đích dùng khoá của chính nó.
+        .ephemeral(&["kernel_tenant_keys", "kernel_data_keys"])
         .sealed("kernel_tenant_settings", "value", crate::tenancy::settings::PURPOSE, "name")
         .ephemeral(&[
             "kernel_user_flags",

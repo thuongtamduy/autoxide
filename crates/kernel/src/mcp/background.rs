@@ -21,6 +21,8 @@ pub struct Background {
     cancelled: &'static [&'static str],
     expired: &'static [&'static str],
     cancel_tool: Option<&'static str>,
+    ttl: Option<std::time::Duration>,
+    gave_up: Option<&'static str>,
 }
 
 /// Where a background work is.
@@ -57,6 +59,8 @@ impl Background {
             cancelled: &[],
             expired: &[],
             cancel_tool: None,
+            ttl: None,
+            gave_up: None,
         }
     }
 
@@ -97,6 +101,28 @@ impl Background {
         self
     }
 
+    /// How long the work's result is kept (e.g. an export file's retention): the task's `ttlMs`. The result
+    /// may be gone after that long; without it `ttlMs` is `null` (kept until the work itself is deleted).
+    #[must_use]
+    pub const fn kept_for(mut self, ttl: std::time::Duration) -> Self {
+        self.ttl = Some(ttl);
+        self
+    }
+
+    /// Boolean field of the status tool's result that, when `true`, means the work stopped for good although
+    /// its state is still a working one (e.g. its job ran out of retries): the task fails instead of staying
+    /// `working`.
+    #[must_use]
+    pub const fn failed_when(mut self, field: &'static str) -> Self {
+        self.gave_up = Some(field);
+        self
+    }
+
+    /// How long the work's result is kept, if declared.
+    pub fn ttl(&self) -> Option<std::time::Duration> {
+        self.ttl
+    }
+
     /// Short name of the status tool.
     pub fn status_tool(&self) -> &'static str {
         self.status_tool
@@ -117,8 +143,11 @@ impl Background {
     /// is missing.
     pub fn status(&self, data: &Value) -> Option<TaskStatus> {
         let state = data.get(self.field)?.as_str()?;
+        let gave_up = self
+            .gave_up
+            .is_some_and(|field| data.get(field).and_then(Value::as_bool).unwrap_or(false));
         Some(if self.working.contains(&state) {
-            TaskStatus::Working
+            if gave_up { TaskStatus::Failed } else { TaskStatus::Working }
         } else if self.completed.contains(&state) {
             TaskStatus::Completed
         } else if self.cancelled.contains(&state) {
@@ -182,6 +211,23 @@ mod tests {
         assert_eq!(background.arguments(&json!({"id": 7})), Some(json!({"id": 7})));
         assert_eq!(background.arguments(&json!({})), None);
         assert!(background.is_expired(&json!({"status": "expired"})));
+    }
+
+    #[test]
+    fn viec_bo_cuoc_thanh_task_that_bai() {
+        let moving = Background::new("get", "state", |_| None)
+            .working(&["copying"])
+            .completed(&["done"])
+            .failed_when("gave_up");
+        let status = |data| moving.status(&data);
+        assert_eq!(
+            status(json!({"state": "copying", "gave_up": false})),
+            Some(TaskStatus::Working)
+        );
+        assert_eq!(status(json!({"state": "copying"})), Some(TaskStatus::Working));
+        assert_eq!(status(json!({"state": "copying", "gave_up": true})), Some(TaskStatus::Failed));
+        // Đã xong thì cờ không đổi kết quả.
+        assert_eq!(status(json!({"state": "done", "gave_up": true})), Some(TaskStatus::Completed));
     }
 
     #[test]

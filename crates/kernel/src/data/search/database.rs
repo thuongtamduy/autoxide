@@ -404,7 +404,7 @@ pub(crate) struct AddSearchTextIndex;
 
 impl MigrationName for AddSearchTextIndex {
     fn name(&self) -> &str {
-        "m0046_search_text_index"
+        "k0004_search_text_index"
     }
 }
 
