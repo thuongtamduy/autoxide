@@ -51060,6 +51060,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: ProvisioningRequest;
       responses: {
+        200: Data_ProvisioningResponse;
         201: Data_ProvisioningResponse;
         401: Problem;
         403: Problem;

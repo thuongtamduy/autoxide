@@ -329,7 +329,11 @@ fn plan_tools(service: &Arc<PlansService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PLANS_MANAGE),
+        .requires(PLANS_MANAGE)
+        // Thay toàn bộ: module / tính năng / hạn mức cũ của gói bị xoá (event không giữ bản cũ), mọi khách trên gói
+        // đổi theo — không chỉ thêm, nên `destructive`; agent chờ người duyệt (luật trong docs/DECISIONS.md).
+        .destructive()
+        .requires_approval_for_agent(),
         Tool::new(
             "retire_plan",
             "Platform staff: stop selling a plan; tenants on it keep it.",
@@ -460,7 +464,8 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
             "provision_tenant",
             "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data \
              when asked, and an email invitation of its administrator with the role `admin`. Runs \
-             in the background; follow it with `get_provisioning`.",
+             in the background; follow it with `get_provisioning`. Sending the same request again returns the \
+             provisioning already made for that slug.",
             move |_: TenantContext, principal: Principal, input: ProvisionInput| {
                 let service = provision.clone();
                 async move {
@@ -478,7 +483,7 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
                     request.sample_data = input.sample_data;
                     request.trial = input.trial.unwrap_or(true);
                     let row =
-                        service.start_provisioning(Actor::from(&principal), request, true).await?;
+                        service.start_provisioning(Actor::from(&principal), request, true).await?.into_inner();
                     Ok::<_, Error>(ProvisioningResponse::from(row))
                 }
             },

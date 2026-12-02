@@ -250283,6 +250283,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ProvisioningResponse"
+                }
+              }
+            },
+            "description": "The same request again (a retry after a lost answer): the provisioning already made for this slug, as it is now."
+          },
           "201": {
             "content": {
               "application/json": {
@@ -250339,7 +250349,7 @@
                 }
               }
             },
-            "description": "The plan is not sold (`plans.plan_not_active`) or requires identity checks (`plans.kyc_required`)."
+            "description": "The plan is not sold (`plans.plan_not_active`), requires identity checks (`plans.kyc_required`), or the slug is used by another tenant or another provisioning (`tenant_slug_taken`)."
           },
           "422": {
             "content": {

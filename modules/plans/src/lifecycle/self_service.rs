@@ -30,9 +30,6 @@ impl PlansService {
         };
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
-        if !["trialing", "active"].contains(&sub.status.as_str()) {
-            return Err(invalid_transition(&sub.status));
-        }
         let old_price = price_of(&transaction, sub.price_id).await?;
         let before = subscription_json(&sub);
         let upgrade = monthly(new_price.as_ref()) >= monthly(old_price.as_ref());
@@ -69,9 +66,14 @@ impl PlansService {
                 current == wanted
             }
         };
+        // Trước cả kiểm trạng thái: lệnh đã thành công rồi thuê bao sang `past_due` (kỳ tỉ lệ đến hạn) thì gọi lại vẫn
+        // trả bản hiện có, không 409.
         if target_reached && email_kept && addons_kept {
             transaction.rollback().await?;
             return Ok(());
+        }
+        if !["trialing", "active"].contains(&sub.status.as_str()) {
+            return Err(invalid_transition(&sub.status));
         }
         let mut row = transaction.update::<subscription::Model>();
         if upgrade {

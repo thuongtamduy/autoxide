@@ -166,12 +166,20 @@ async fn cap_phat_tao_khach_gan_goi_du_lieu_mau_va_moi_quan_tri() {
         let sent = setup.invitations.sent.lock().unwrap().clone();
         assert_eq!(sent, [(tenant, "owner@acme.example".to_owned(), vec!["admin".to_owned()])]);
 
-        // Danh sách theo trạng thái; slug đã dùng thì không cấp phát lần nữa.
+        // Danh sách theo trạng thái; gọi lại cùng yêu cầu (mất phản hồi) trả lượt đã có (có id), không cấp phát lần
+        // nữa; slug đã dùng với nội dung khác thì 409.
         let done = ok(app, Method::GET, "/plans/provisionings?status=done", "ops", None).await;
         assert_eq!(done["data"].as_array().unwrap().len(), 1);
-        let (status, taken) =
+        let (status, replayed) =
             call(app, Method::POST, "/plans/provisionings", "ops", Some(request("acme", &pro)))
                 .await;
+        assert_eq!(status, StatusCode::OK, "{replayed}");
+        assert_eq!(replayed["data"]["id"], id);
+        assert_eq!(replayed["data"]["status"], "done");
+        let mut other = request("acme", &pro);
+        other["name"] = serde_json::json!("Other");
+        let (status, taken) =
+            call(app, Method::POST, "/plans/provisionings", "ops", Some(other)).await;
         assert_eq!(
             (status, taken["code"].as_str()),
             (StatusCode::CONFLICT, Some("tenant_slug_taken"))
@@ -296,10 +304,10 @@ async fn cap_phat_chay_hai_lan_cung_luc_mot_khach() {
             1,
             "{statuses:?}"
         );
+        // Cùng yêu cầu: các lệnh còn lại nhận lượt đã có (200), không bao giờ cấp phát lần hai.
         assert!(
-            statuses
-                .iter()
-                .all(|status| [StatusCode::CREATED, StatusCode::CONFLICT].contains(status))
+            statuses.iter().all(|status| [StatusCode::CREATED, StatusCode::OK].contains(status)),
+            "{statuses:?}"
         );
         drain(&setup.app).await;
         assert_eq!(setup.invitations.sent.lock().unwrap().len(), 1);
