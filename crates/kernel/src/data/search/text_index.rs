@@ -86,6 +86,10 @@ fn long_enough(key: &str) -> bool {
 /// index reads and sorts every match.
 const DRIVE_LIMIT: u64 = 1000;
 
+/// Most index matches in the whole database (all tenants) a SQLite search reads before choosing: over it the
+/// usual plan is kept, so the cost of choosing stays bounded whatever other tenants hold.
+const INDEX_SCAN_LIMIT: u64 = 10_000;
+
 /// The same for Postgres, lower: a trigram index is lossy (a phrase of common syllables gives tens of thousands
 /// of candidates to recheck for a few hundred real matches), an FTS5 phrase is not.
 const TRIGRAM_DRIVE_LIMIT: u64 = 200;
@@ -174,8 +178,13 @@ impl TextIndex for Fts5 {
         let Some(matches) = fts_matches(target, key) else {
             return Ok(false);
         };
-        // Đếm (tới trần) dòng khớp của chính khách gọi: bảng FTS5 chung mọi khách, nên nối lại bảng nguồn và lọc
-        // khách / loại — để khách khác không quyết thay (và không đoán được qua thời gian trả lời).
+        // Bảng FTS5 chung mọi khách. Trước hết đếm dòng khớp cả database tới trần (rẻ: chỉ đọc chỉ mục) — quá trần
+        // thì đi đường thường, để chi phí câu đếm sau không lớn theo dữ liệu của khách khác.
+        if !few(connection, matches.clone(), INDEX_SCAN_LIMIT).await? {
+            return Ok(false);
+        }
+        // Rồi đếm (tới trần) dòng khớp của chính khách gọi: nối lại bảng nguồn, lọc khách / loại — để khách khác
+        // không quyết thay.
         let table = target.table;
         let own = Query::select()
             .expr(Expr::val(1))
