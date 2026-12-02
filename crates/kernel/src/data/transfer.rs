@@ -162,17 +162,20 @@ pub(crate) async fn module_tables<C: ConnectionTrait>(
         // `rowid` của `sqlite_master` tăng theo thứ tự tạo. Không bao giờ chép bảng phụ của bảng ảo (bảng ảo tự ghi
         // chúng). Bỏ chỉ mục "chứa" (bảng ảo FTS5 `<bảng>_<cột>_text` của `search::text_index`): dựng lại từ bảng
         // nguồn bằng trigger khi chép dòng. Bảng ảo khác (có thể giữ dữ liệu) vẫn được chép.
-        DatabaseBackend::Sqlite => {
+        // Bỏ đúng tên trong danh sách `TEXT_INDEXES` của kernel, không theo mẫu tên.
+        DatabaseBackend::Sqlite => format!(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
              AND name NOT IN (SELECT name FROM pragma_table_list WHERE \
-             (type = 'virtual' AND name GLOB '*_text') OR type = 'shadow') \
-             ORDER BY rowid"
-        }
+             (type = 'virtual' AND name IN ({})) OR type = 'shadow') \
+             ORDER BY rowid",
+            crate::search::text_index_tables_sql()
+        ),
         // `oid` của `pg_class` tăng theo thứ tự tạo.
         DatabaseBackend::Postgres => {
             "SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n \
              ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema() \
              ORDER BY c.oid"
+                .to_owned()
         }
         other => return Err(TransferError(format!("unsupported database {other:?}"))),
     };
@@ -693,6 +696,33 @@ async fn identity(database: &Database) -> Result<String, TransferError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Bảng của module có tên kết thúc `_text` vẫn được chép, kể cả bảng ảo (SQLite): chỉ bỏ đúng chỉ mục "chứa"
+    // của kernel, không bỏ theo mẫu tên.
+    #[tokio::test]
+    async fn bang_module_ten_ket_thuc_text_van_duoc_chep() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::DatabaseConfig::read(&mut reader);
+            let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+            let backend = database.write().get_database_backend();
+            let notes = match backend {
+                DatabaseBackend::Sqlite => "CREATE VIRTUAL TABLE tmod_notes_text USING fts5(body)",
+                _ => "CREATE TABLE tmod_notes_text (body TEXT)",
+            };
+            for sql in ["CREATE TABLE tmod_plain (id INTEGER)", notes] {
+                database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+            }
+            let tables = module_tables(database.write(), &["tmod"]).await.unwrap();
+            assert!(tables.contains(&"tmod_plain".to_owned()), "{tables:?}");
+            assert!(tables.contains(&"tmod_notes_text".to_owned()), "{tables:?}");
+            // Bảng phụ của bảng ảo (`tmod_notes_text_data`, …) tự có khi bảng ảo được dựng: không chép riêng.
+            assert!(tables.iter().all(|name| !name.starts_with("tmod_notes_text_")), "{tables:?}");
+        })
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn nhan_kieu_cot_cua_hai_database() {
