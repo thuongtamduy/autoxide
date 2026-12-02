@@ -390,6 +390,8 @@ pub struct Joined<S, T> {
 pub enum SubOrigin {
     Handle(Option<Uuid>),
     Refused(&'static str),
+    /// A tenant record on a non-control-plane table, from a handle of `ControlPlane::tenant`.
+    OutsideControlPlane(&'static str),
 }
 
 pub(crate) type Subs = Vec<SubOrigin>;
@@ -402,6 +404,7 @@ pub(crate) fn foreign_sub(subs: &[SubOrigin], tenant: Option<Uuid>) -> Option<Er
             "a subquery built from another handle (another tenant, or all tenants) is used in this query",
         )),
         SubOrigin::Refused(table) => Some(global_refused(table)),
+        SubOrigin::OutsideControlPlane(table) => Some(outside_control_plane(table)),
     })
 }
 
@@ -410,6 +413,31 @@ pub(crate) fn foreign_sub(subs: &[SubOrigin], tenant: Option<Uuid>) -> Option<Er
 /// tenant table read without the tenant filter — is refused on every handle, whatever the lint saw.
 pub(crate) fn global_check<R: Record>() -> Option<&'static str> {
     (!R::Scope::TENANT && !super::check::is_control_plane(R::TABLE)).then_some(R::TABLE)
+}
+
+/// The checks of a record `R` on a handle of `access`, before anything is sent: [`global_check`], and on a handle of
+/// `ControlPlane::tenant` a tenant record must be on a control-plane table.
+pub(crate) fn scope_error<R: Record>(access: &impl super::handle::Access) -> Option<Error> {
+    if let Some(table) = global_check::<R>() {
+        return Some(global_refused(table));
+    }
+    outside_control_plane_check::<R>(access).map(outside_control_plane)
+}
+
+/// The table of tenant record `R` when a handle of `ControlPlane::tenant` must refuse it (not a control-plane table).
+pub(crate) fn outside_control_plane_check<R: Record>(
+    access: &impl super::handle::Access,
+) -> Option<&'static str> {
+    (R::Scope::TENANT && access.control_plane_rows() && !super::check::is_control_plane(R::TABLE))
+        .then_some(R::TABLE)
+}
+
+pub(crate) fn outside_control_plane(table: &str) -> Error {
+    Error::internal(format!(
+        "record of `{table}` is a tenant table, not a control-plane table any module declares \
+         (`control_plane_tables`): `ControlPlane::tenant` only reaches control-plane tables; the tenant's own tables \
+         are in the tenant's database (`tenant.db()`)"
+    ))
 }
 
 pub(crate) fn global_refused(table: &str) -> Error {

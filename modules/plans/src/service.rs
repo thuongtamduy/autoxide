@@ -41,7 +41,7 @@ pub(crate) fn now() -> Timestamp {
 }
 
 /// Giá trị cột `tenant_id` của khách `tenant` (bảng `plans_*` có `tenant_id`). Handle `all_tenants` không tự lọc khách:
-/// mọi câu trên các bảng đó lọc `tenant_id` bằng giá trị này.
+/// câu của một khách trên handle đó lọc `tenant_id` bằng giá trị này (trên `ControlPlane::tenant` thì thừa, vô hại).
 pub(crate) fn key(tenant: TenantId) -> TenantKey {
     TenantKey::new(tenant)
 }
@@ -232,7 +232,9 @@ impl Cache {
 
 impl PlansService {
     /// Handle đọc / ghi bảng `plans_*` có `tenant_id` (và bảng global cùng transaction) trên database điều khiển, mọi
-    /// khách — không tự lọc khách: câu nào chỉ về một khách tự lọc `tenant_id = key(tenant)`. `reason`: vì sao (số đo
+    /// khách — không tự lọc khách: câu nào chỉ về một khách tự lọc `tenant_id = key(tenant)`. Dùng cho quét nhiều khách
+    /// và cho transaction ghi event (outbox dưới khách nền tảng — chốt lúc chạy chặn trên `ControlPlane::tenant`); việc
+    /// khác của một khách đi qua `self.control.tenant(..)`. `reason`: vì sao (số đo
     /// `kernel_all_tenant_queries{module="plans"}`).
     pub(crate) fn every(&self, reason: &'static str) -> AllTenants<'_> {
         self.control.all_tenants(reason)

@@ -22,11 +22,17 @@ pub trait Access: sealed::Sealed + Send + Sync {
     /// The tenant every tenant record is filtered by; `None` for the control plane and for "all tenants".
     #[doc(hidden)]
     fn tenant(&self) -> Option<Uuid>;
+    /// Tenant records only on the control-plane tables modules declare (`ControlPlane::tenant`).
+    #[doc(hidden)]
+    fn control_plane_rows(&self) -> bool {
+        false
+    }
 }
 
-/// Access of one tenant (`tenant.db()`).
+/// Access of one tenant (`tenant.db()`, or `ControlPlane::tenant` on the control-plane tables).
 #[derive(Debug, Clone, Copy)]
-pub struct InTenant(pub(crate) Uuid);
+// Trường thứ hai: handle của `ControlPlane::tenant` — chỉ nhận record cấp khách của bảng control-plane.
+pub struct InTenant(pub(crate) Uuid, pub(crate) bool);
 
 /// Access of the control plane: global records only (`context.control_plane()`).
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +49,9 @@ impl sealed::Sealed for EveryTenant {}
 impl Access for InTenant {
     fn tenant(&self) -> Option<Uuid> {
         Some(self.0)
+    }
+    fn control_plane_rows(&self) -> bool {
+        self.1
     }
 }
 
@@ -295,28 +304,37 @@ impl Connection<'_> {
 pub struct TenantDb<'a> {
     database: &'a Database,
     tenant: Uuid,
+    // Handle của `ControlPlane::tenant`: chỉ bảng control-plane (bảng của khách ở database của khách, không ở đây).
+    control_plane: bool,
 }
 
 impl<'a> TenantDb<'a> {
     pub(crate) fn new(tenant: &'a TenantContext) -> Self {
-        TenantDb { database: tenant.database(), tenant: tenant.id().as_uuid() }
+        TenantDb {
+            database: tenant.database(),
+            tenant: tenant.id().as_uuid(),
+            control_plane: false,
+        }
     }
 
     /// Reads (read connection).
     pub fn read(&self) -> TenantRead<'a> {
-        Read { connection: self.database.read(), access: InTenant(self.tenant) }
+        Read { connection: self.database.read(), access: InTenant(self.tenant, self.control_plane) }
     }
 
     /// Opens a write transaction (`BEGIN IMMEDIATE` on SQLite).
     pub async fn begin_write(&self) -> Result<TenantTx, Error> {
-        Ok(Tx { transaction: self.database.begin_write().await?, access: InTenant(self.tenant) })
+        Ok(Tx {
+            transaction: self.database.begin_write().await?,
+            access: InTenant(self.tenant, self.control_plane),
+        })
     }
 
     /// Opens a [`Snapshot`] of this tenant (read connection).
     pub async fn begin_snapshot(&self) -> Result<TenantSnapshot, Error> {
         Ok(Snapshot {
             transaction: self.database.begin_snapshot().await?,
-            access: InTenant(self.tenant),
+            access: InTenant(self.tenant, self.control_plane),
         })
     }
 
@@ -383,14 +401,16 @@ impl ControlPlane {
         AllTenants::counted(&self.database, self.module, reason)
     }
 
-    /// Handles of one tenant on the control-plane database: the rows of `tenant` in the control-plane tables of this
-    /// module that carry a `tenant_id` (a subscription, a usage counter, a billing period). They work exactly like
-    /// `tenant.db()` — every tenant record read, updated or deleted is filtered by `tenant`, an insert of a row of
-    /// another tenant is refused before anything is sent, the runtime tenant guard checks every statement — but on
-    /// this database, wherever the tenant's own data is placed. Global records run as usual. Not a sweep: not counted
-    /// in `kernel_all_tenant_queries`. A query over several tenants uses [`all_tenants`](Self::all_tenants).
+    /// Handles of one tenant on the control-plane database: the rows of `tenant` in the control-plane tables that
+    /// carry a `tenant_id` (a subscription, a usage counter, a billing period). They work exactly like `tenant.db()`
+    /// — every tenant record read, updated or deleted is filtered by `tenant`, an insert of a row of another tenant
+    /// is refused before anything is sent, the runtime tenant guard checks every statement — but on this database,
+    /// wherever the tenant's own data is placed. A tenant record whose table is not a declared control-plane table
+    /// (`control_plane_tables`) is refused before anything is sent: the tenant's own tables live in the tenant's
+    /// database (`tenant.db()`). Global records run as usual. Not a sweep: not counted in
+    /// `kernel_all_tenant_queries`. A query over several tenants uses [`all_tenants`](Self::all_tenants).
     pub fn tenant(&self, tenant: crate::tenancy::TenantId) -> TenantDb<'_> {
-        TenantDb { database: &self.database, tenant: tenant.as_uuid() }
+        TenantDb { database: &self.database, tenant: tenant.as_uuid(), control_plane: true }
     }
 
     /// Like [`all_tenants`](Self::all_tenants), on another database of the installation: a placement's own

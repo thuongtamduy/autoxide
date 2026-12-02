@@ -34,7 +34,7 @@ pub(crate) mod entity {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Bảng `plans_billing_profile` (mặt điều khiển, có `tenant_id`: đọc / ghi qua `PlansService::every`).
+    /// Bảng `plans_billing_profile` (mặt điều khiển, có `tenant_id`: đọc qua `ControlPlane::tenant`, ghi cùng event qua `PlansService::every`).
     #[derive(Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "plans_billing_profile", scope = tenant)]
     pub struct Model {

@@ -9,7 +9,7 @@ use super::grouped::Grouped;
 use super::handle::{AcceptedBy, Access, Handle, Tx, tenant_of_handle};
 use super::record::{
     Col, Cond, On, Record, Scope as _, Selection, SubOrigin, Subs, count, foreign_sub,
-    global_check, global_refused, qualified, table, tenant_filter,
+    global_check, outside_control_plane_check, qualified, scope_error, table, tenant_filter,
 };
 use super::value::{DbValue, FromRow, Row, SortKey, TieKey, UuidKey};
 use crate::error::Error;
@@ -34,7 +34,7 @@ pub trait Queries: Handle + Sized {
         if let Some(tenant) = tenant_of_handle::<Self, R>(self) {
             statement.and_where(tenant_filter::<R>(tenant));
         }
-        let error = global_check::<R>().map(global_refused);
+        let error = scope_error::<R>(self.access());
         Find {
             handle: self,
             statement,
@@ -59,10 +59,11 @@ pub trait Queries: Handle + Sized {
             statement.and_where(tenant_filter::<S>(tenant));
         }
         // Subquery trên bảng của khách mang khách của handle; trên bảng control-plane thì không gắn khách.
-        let subs = match global_check::<S>() {
-            Some(table) => vec![SubOrigin::Refused(table)],
-            None if S::Scope::TENANT => vec![SubOrigin::Handle(self.access().tenant())],
-            None => Vec::new(),
+        let subs = match (global_check::<S>(), outside_control_plane_check::<S>(self.access())) {
+            (Some(table), _) => vec![SubOrigin::Refused(table)],
+            (None, Some(table)) => vec![SubOrigin::OutsideControlPlane(table)],
+            (None, None) if S::Scope::TENANT => vec![SubOrigin::Handle(self.access().tenant())],
+            (None, None) => Vec::new(),
         };
         Sub { statement, subs, _marker: PhantomData }
     }
@@ -138,7 +139,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             condition = condition.add(same_tenant);
         }
         if self.error.is_none() {
-            self.error = global_check::<S>().map(global_refused);
+            self.error = scope_error::<S>(self.handle.access());
         }
         self.statement.inner_join(table::<S>(), condition);
         self.joined.push(S::TABLE);
@@ -170,7 +171,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             condition = condition.add(same_tenant);
         }
         if self.error.is_none() {
-            self.error = global_check::<S>().map(global_refused);
+            self.error = scope_error::<S>(self.handle.access());
         }
         self.statement.left_join(table::<S>(), condition);
         self.left_joined.push(S::TABLE);

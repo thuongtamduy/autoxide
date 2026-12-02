@@ -1,7 +1,9 @@
 //! Bản ghi (lớp `db` của kernel) của các bảng `plans_*` — mọi bảng ở mặt điều khiển (`control_plane_tables`). Bảng
 //! không có `tenant_id` là record `scope = global` (handle `ControlPlane`); bảng có `tenant_id` là record
-//! `scope = tenant`, đọc / ghi qua handle `all_tenants` của mặt điều khiển — handle đó không tự lọc khách, nên mọi câu
-//! trên các bảng này tự lọc `tenant_id` (`service::key`).
+//! `scope = tenant`: việc của một khách qua `ControlPlane::tenant` (tự lọc khách); transaction có ghi event hay quét
+//! nhiều khách qua `all_tenants` (không tự lọc khách — câu của một khách lọc `tenant_id = service::key(..)`). Câu trên
+//! handle của một khách vẫn có thể lọc thêm `tenant_id` bằng `key`: thừa nhưng cố ý, để hàm dùng chung chạy đúng trên
+//! cả hai loại handle.
 
 /// Mọi bản ghi của module, khai cho kernel kiểm với schema thật lúc khởi động.
 pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
