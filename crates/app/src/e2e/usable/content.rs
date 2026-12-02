@@ -24,7 +24,7 @@ async fn write(
     let answer = request.send().await.unwrap();
     let json: serde_json::Value =
         serde_json::from_slice(answer.body()).unwrap_or(serde_json::Value::Null);
-    assert_eq!(answer.status().as_u16(), expected, "{method} {path}: {json}");
+    assert_eq!(answer.status_code().as_u16(), expected, "{method} {path}: {json}");
     json
 }
 
@@ -179,8 +179,8 @@ async fn loai_noi_dung_giao_dien_vi_tri_banner_va_trang_mau() {
         let second = call_tool(&app, ADMIN, "content.save_banner", strip).await;
         // Thứ tự banner theo phiên bản của vị trí (ETag lúc đọc).
         let read = app.get("/api/v1/content/placements/home_hero").token(ADMIN).send().await.unwrap();
-        assert_eq!(read.status(), 200, "{}", read.text());
-        let version = read.headers()["etag"].to_str().unwrap().to_owned();
+        assert_eq!(read.status_code(), 200, "{}", read.text());
+        let version = read.header("etag").to_owned();
         let order = json!({"key": "home_hero", "version": version, "banner_ids": [second["id"], banner]});
         call_tool(&app, ADMIN, "content.order_placement", order).await;
 

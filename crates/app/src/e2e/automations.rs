@@ -31,7 +31,7 @@ async fn app(test: &TestDatabase) -> (TestApp, String, String) {
         .send()
         .await
         .unwrap();
-    assert_eq!(login.status(), 200, "{}", login.text());
+    assert_eq!(login.status_code(), 200, "{}", login.text());
     let token = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
     (app, token, admin.id.to_string())
 }
@@ -54,7 +54,7 @@ async fn luat_goi_tool_that_voi_quyen_nguoi_tao_va_audit_thay_lan_chay() {
         let (app, token, admin_id) = app(test).await;
         // Danh mục có tool thật của module khác, không có tool của chính `automations`.
         let catalog = app.get("/api/v1/automations/catalog").token(&token).send().await.unwrap();
-        assert_eq!(catalog.status(), 200, "{}", catalog.text());
+        assert_eq!(catalog.status_code(), 200, "{}", catalog.text());
         let tools: Vec<String> = catalog.json()["data"]["tools"]
             .as_array()
             .unwrap()
@@ -70,7 +70,7 @@ async fn luat_goi_tool_that_voi_quyen_nguoi_tao_va_audit_thay_lan_chay() {
             "actions": [{"tool": "auth.update_user", "arguments": {"id": "{{ event.user_id }}", "name": "{{ event.name }}"}}]
         });
         let created = app.post("/api/v1/automations/rules").token(&token).json(rule).send().await.unwrap();
-        assert_eq!(created.status(), 201, "{}", created.text());
+        assert_eq!(created.status_code(), 201, "{}", created.text());
         let rule_id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let input = json!({"input": {"user_id": admin_id, "name": "Renamed by a rule"}});
         let run = app
@@ -80,7 +80,7 @@ async fn luat_goi_tool_that_voi_quyen_nguoi_tao_va_audit_thay_lan_chay() {
             .send()
             .await
             .unwrap();
-        assert_eq!(run.status(), 202, "{}", run.text());
+        assert_eq!(run.status_code(), 202, "{}", run.text());
         let run_id = run.json()["data"]["id"].as_str().unwrap().to_owned();
         settle(&app).await;
         let read = app.get(&format!("/api/v1/automations/runs/{run_id}")).token(&token).send().await.unwrap();
@@ -89,7 +89,7 @@ async fn luat_goi_tool_that_voi_quyen_nguoi_tao_va_audit_thay_lan_chay() {
         assert_eq!(body["data"]["steps"][0]["result"]["name"], "Renamed by a rule", "{body}");
         // Audit: thay đổi do lần chạy gây ra mang đường vào `automation` và ID lần chạy.
         let entries = app.get("/api/v1/audit?limit=200").token(&token).send().await.unwrap();
-        assert_eq!(entries.status(), 200, "{}", entries.text());
+        assert_eq!(entries.status_code(), 200, "{}", entries.text());
         let text = entries.text();
         assert!(text.contains("\"automation\""), "{text}");
         assert!(text.contains(&run_id), "{text}");

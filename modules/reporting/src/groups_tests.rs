@@ -109,7 +109,7 @@ async fn summary(fixture: &Fixture, token: &str, extra: &str) -> (u16, Value) {
         .send()
         .await
         .unwrap();
-    (response.status().as_u16(), response.json())
+    (response.status_code().as_u16(), response.json())
 }
 
 #[tokio::test]

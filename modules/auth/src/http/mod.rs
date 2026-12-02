@@ -310,11 +310,9 @@ pub(crate) mod test_support {
             serde_json::from_slice(answer.body()).unwrap()
         };
         let headers = answer
-            .headers()
-            .iter()
-            .map(|(name, value)| {
-                (name.as_str().to_owned(), value.to_str().unwrap_or("").to_owned())
-            })
+            .header_pairs()
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
         (answer.status_code(), Headers(headers), json)
     }

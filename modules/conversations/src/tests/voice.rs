@@ -321,7 +321,7 @@ async fn webhook_sai_chu_ky_401_khong_luu_va_sai_thu_tu_khong_lui() {
         for (name, value) in headers {
             wrong = wrong.header(&name, &value);
         }
-        assert_eq!(wrong.bytes(body).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(wrong.bytes(body).send().await.unwrap().status_code(), StatusCode::NOT_FOUND);
         // Tới sai thứ tự: đang nghe máy, rồi "đổ chuông" tới muộn — không lùi.
         post_webhook(&v, v.fake.emit(call_id, CallStatus::InProgress, None, false)).await;
         run_jobs(&v.h.app).await;
@@ -490,7 +490,7 @@ async fn ban_ghi_luu_vao_storage_va_xoa_o_nha_cung_cap() {
                 .send()
                 .await
                 .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status_code(), StatusCode::OK);
         assert_eq!(response.body(), FAKE_RECORDING);
         // Nhánh khác không nghe được.
         let (status, _) =

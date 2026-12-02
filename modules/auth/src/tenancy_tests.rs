@@ -209,12 +209,12 @@ async fn khong_ro_ri_giua_khach() {
         let body = json!({"email": email, "name": marker, "password": PASSWORD});
         let created =
             app.post("/api/v1/auth/users").token("admin-a").json(body).send().await.unwrap();
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let user_id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let body =
             json!({"name": marker, "description": marker, "permissions": ["auth.users.read"]});
         let role = app.post("/api/v1/auth/roles").token("admin-a").json(body).send().await.unwrap();
-        assert_eq!(role.status(), StatusCode::CREATED, "{}", role.json());
+        assert_eq!(role.status_code(), StatusCode::CREATED, "{}", role.json());
         let role_id = role.json()["data"]["id"].as_str().unwrap().to_owned();
         let owner = Principal::new(user_id.parse().unwrap(), ["auth.users.read".to_owned()])
             .in_tenant(a.id());
@@ -235,16 +235,16 @@ async fn khong_ro_ri_giua_khach() {
             let body =
                 json!({"email": "shared@example.com", "name": "Shared", "password": password});
             let made = app.post("/api/v1/auth/users").token(who).json(body).send().await.unwrap();
-            assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+            assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
         }
         let body = json!({"email": "shared@example.com", "name": "Again"});
         let again =
             app.post("/api/v1/auth/users").token("admin-a").json(body).send().await.unwrap();
-        assert_eq!(again.status(), StatusCode::CONFLICT, "{}", again.json());
+        assert_eq!(again.status_code(), StatusCode::CONFLICT, "{}", again.json());
         let login = async |tenant: &str, password: &str| {
             let body = json!({"email": "shared@example.com", "password": password});
             let request = app.post("/api/v1/auth/login").header("autoxide-tenant", tenant);
-            request.json(body).send().await.unwrap().status()
+            request.json(body).send().await.unwrap().status_code()
         };
         assert_eq!(login("a", PASSWORD).await, StatusCode::OK);
         assert_eq!(login("b", PASSWORD).await, StatusCode::UNAUTHORIZED);
@@ -252,7 +252,7 @@ async fn khong_ro_ri_giua_khach() {
 
         // Người của khách B không thấy gì của khách A.
         let missing = app.get(&format!("/api/v1/auth/users/{user_id}")).token("admin-b");
-        assert_eq!(missing.send().await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.send().await.unwrap().status_code(), StatusCode::NOT_FOUND);
         let seeded = [("id", user_id), ("id", role_id), ("id", key)];
         let violations =
             autoxide_testkit::leak_check(&app, "admin-b", marker, &seeded).await.unwrap();
@@ -286,7 +286,7 @@ async fn sign_in(app: &TestApp, slug: &str, email: &str, password: &str) -> serd
     let body = json!({"email": email, "password": password});
     let request = app.post("/api/v1/auth/login").header("autoxide-tenant", slug);
     let response = request.json(body).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
     response.json()["data"].clone()
 }
 
@@ -333,7 +333,7 @@ async fn email_trung_o_hai_khach_dang_nhap_dung_khach() {
             // Refresh trên tên miền chính, không header: ở lại khách của token.
             let refresh = json!({"refresh_token": tokens["refresh_token"]});
             let renewed = app.post("/api/v1/auth/refresh").json(refresh).send().await.unwrap();
-            assert_eq!(renewed.status(), StatusCode::OK, "{}", renewed.json());
+            assert_eq!(renewed.status_code(), StatusCode::OK, "{}", renewed.json());
             let renewed = renewed.json()["data"].clone();
             let (status, body) = me(&app, renewed["access_token"].as_str().unwrap(), None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
@@ -343,18 +343,18 @@ async fn email_trung_o_hai_khach_dang_nhap_dung_khach() {
             let request =
                 app.post("/api/v1/auth/refresh").header("authorization", "Bearer stale.jwt.x");
             let renewed = request.json(stale).send().await.unwrap();
-            assert_eq!(renewed.status(), StatusCode::OK, "{}", renewed.json());
+            assert_eq!(renewed.status_code(), StatusCode::OK, "{}", renewed.json());
             let renewed = renewed.json()["data"].clone();
             // Refresh token của khách này kèm header khách kia: như token sai.
             let crossed = json!({"refresh_token": renewed["refresh_token"]});
             let request = app.post("/api/v1/auth/refresh").header("autoxide-tenant", other);
             let crossed = request.json(crossed).send().await.unwrap();
-            assert_eq!(crossed.status(), StatusCode::UNAUTHORIZED, "{}", crossed.json());
+            assert_eq!(crossed.status_code(), StatusCode::UNAUTHORIZED, "{}", crossed.json());
             assert_eq!(crossed.json()["code"], "auth.invalid_refresh_token");
             // Đăng xuất không header.
             let out = json!({"refresh_token": renewed["refresh_token"]});
             let out = app.post("/api/v1/auth/logout").json(out).send().await.unwrap();
-            assert_eq!(out.status(), StatusCode::NO_CONTENT);
+            assert_eq!(out.status_code(), StatusCode::NO_CONTENT);
             let again = json!({"refresh_token": renewed["refresh_token"]});
             let again = app.post("/api/v1/auth/refresh").json(again).send().await.unwrap();
             assert_eq!(again.json()["code"], "auth.invalid_refresh_token");
@@ -368,7 +368,7 @@ async fn email_trung_o_hai_khach_dang_nhap_dung_khach() {
         let forged = refresh.replacen(&prefix, &format!("t{}.", a.id().as_uuid().simple()), 1);
         let forged = json!({"refresh_token": forged});
         let forged = app.post("/api/v1/auth/refresh").json(forged).send().await.unwrap();
-        assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(forged.status_code(), StatusCode::UNAUTHORIZED);
 
         // Access token của `a` đổi `tid` sang `b`, giữ chữ ký: 401, không lộ gì.
         let tokens = sign_in(&app, "a", email, PASSWORD).await;
@@ -505,13 +505,13 @@ async fn token_trong_mail_mang_khach() {
         };
         let forged = token.replacen(&prefix, &format!("t{}.", a.id().as_uuid().simple()), 1);
         let rejected = confirm(&forged, None).await;
-        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(rejected.status_code(), StatusCode::BAD_REQUEST);
         assert_eq!(rejected.json()["code"], "auth.invalid_reset_token");
         let crossed = confirm(&token, Some("a")).await;
-        assert_eq!(crossed.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(crossed.status_code(), StatusCode::BAD_REQUEST);
         assert_eq!(crossed.json()["code"], "auth.invalid_reset_token");
         let done = confirm(&token, None).await;
-        assert_eq!(done.status(), StatusCode::NO_CONTENT, "{}", done.json());
+        assert_eq!(done.status_code(), StatusCode::NO_CONTENT, "{}", done.json());
         sign_in(&app, "b", "bob@example.com", new_password).await;
 
         // Xác minh email.
@@ -525,7 +525,7 @@ async fn token_trong_mail_mang_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(rejected.status_code(), StatusCode::BAD_REQUEST);
         assert_eq!(rejected.json()["code"], "auth.invalid_verification_token");
         let verified = app
             .post("/api/v1/auth/email-verification/confirm")
@@ -533,7 +533,7 @@ async fn token_trong_mail_mang_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(verified.status(), StatusCode::OK, "{}", verified.json());
+        assert_eq!(verified.status_code(), StatusCode::OK, "{}", verified.json());
         assert_eq!(verified.json()["data"]["id"], json!(bob.id));
         assert!(verified.json()["data"]["email_verified_at"].is_string());
     })

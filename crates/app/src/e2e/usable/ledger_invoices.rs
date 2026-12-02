@@ -68,7 +68,7 @@ async fn so_but_toan_dao_thu_qua_cong_hoan_tien_va_doi_soat() {
             request = request.header(name, value);
         }
         let answer = request.send().await.unwrap();
-        assert!(answer.status().is_success(), "{}", answer.text());
+        assert!(answer.status_code().is_success(), "{}", answer.text());
         drain(&app).await;
         call_tool(&app, ADMIN, "ledger.payment", json!({"payment_id": payment})).await;
         let refund = json!({"amount": vnd(50_000), "reason": "Thiếu hàng", "reference": "refund-2"});

@@ -7,7 +7,6 @@ use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::storage::StorageLocation;
 use autoxide_kernel::tenancy::PlacementId;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::body::Body;
 
 use crate::commands::backup::run_backup;
 use crate::commands::backup_placements::restore_placement;
@@ -80,11 +79,11 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
                 .post("/api/v1/files?name=hello.txt")
                 .token(token)
                 .header("content-type", "text/plain")
-                .body(Body::from(text))
+                .bytes(text)
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), 201, "{}", answer.json());
+            assert_eq!(answer.status_code(), 201, "{}", answer.json());
             answer.json()["data"]["id"].as_str().unwrap().to_owned()
         };
         let file_a = upload("token-a", "the data of tenant a").await;
@@ -96,7 +95,7 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
                 .send()
                 .await
                 .unwrap();
-            (answer.status().as_u16(), answer.body().to_vec())
+            (answer.status_code().as_u16(), answer.body().to_vec())
         };
 
         // 2. `autoxide backup --all`: database chính, rồi database và kho file riêng của placement `a`.

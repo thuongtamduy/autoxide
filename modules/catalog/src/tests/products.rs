@@ -502,7 +502,7 @@ async fn ngon_ngu_theo_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(set.status(), StatusCode::OK, "{}", set.text());
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.text());
         let product = |locale: &str, sku: &str| {
             json!({
                 "kind": "physical", "tax_category": "vat.standard", "locale": locale,

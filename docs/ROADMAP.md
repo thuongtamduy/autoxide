@@ -143,15 +143,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
-      - [ ] Testkit bọc kiểu `http` (`StatusCode`, `Method`, `Request`) để test của module bỏ `axum` ở
-            `[dev-dependencies]`; baseline `wrapped-libraries-dev` về rỗng. Đã có: `autoxide_testkit::http`
-            (`StatusCode`, `Method`, `Client` cho bench), `status_code()`; `notes`, `esms`, `einvoice_sepay` bỏ `axum`
-            khỏi `[dev-dependencies]`; `examples/external-module` dùng `autoxide_testkit::http`; `idempotency` (cụm 1:
-            handler giả viết bằng `#[endpoint]`, lỗi của kernel và `http::NoStore`). Còn:
-            `http::Client::new(axum::Router)` và `TestApp::router()` lộ `axum` — đổi khi `autoxide_kernel::http::build`
-            thôi trả `axum::Router`; `TestResponse::status()` / `headers()` / `body(Body)` và trường
-            `McpClientError::status` (kiểu `http`) gắn `#[deprecated]` khi không test nào trong repo còn gọi, gỡ bản minor
-            sau; `status_code()` là hàm ở lại sau 1.0 (không đổi kiểu trả về của `status()`)
+      - [ ] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
+            `autoxide_kernel::http::build` thôi trả `axum::Router` (phần `TestResponse` / `TestRequest` /
+            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`)
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)

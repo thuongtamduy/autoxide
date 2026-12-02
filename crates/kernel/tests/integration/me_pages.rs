@@ -17,7 +17,7 @@ async fn walk(app: &TestApp, uri: &str, who: &str, field: &str) -> Vec<String> {
     let mut next = uri.to_owned();
     loop {
         let answer = app.get(&next).token(who).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{next}: {}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{next}: {}", answer.text());
         let page = answer.json();
         let limit = page["pagination"]["limit"].as_u64().unwrap();
         let rows = page["data"].as_array().unwrap();
@@ -48,7 +48,7 @@ async fn danh_sach_cua_toi_phan_trang() {
         for key in ["hint.c", "hint.a", "whats_new", "hint.b", "hint_x"] {
             let set = app.request(Method::PUT, &format!("/api/v1/me/flags/{key}")).token("ada");
             assert_eq!(
-                set.json(json!({"value": "1"})).send().await.unwrap().status(),
+                set.json(json!({"value": "1"})).send().await.unwrap().status_code(),
                 StatusCode::OK
             );
         }
@@ -66,7 +66,7 @@ async fn danh_sach_cua_toi_phan_trang() {
         );
         let both =
             app.get("/api/v1/me/flags?prefix=Bad&limit=0").token("ada").send().await.unwrap();
-        assert_eq!(both.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(both.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let mut fields: Vec<String> = both.json()["errors"]
             .as_array()
             .unwrap()
@@ -82,7 +82,7 @@ async fn danh_sach_cua_toi_phan_trang() {
             let target = format!("content.entry:0190a4c2-0000-7000-8000-00000000000{n}");
             let body = json!({"kind": "record", "target": target, "label": format!("Pin {n}")});
             let made = app.post("/api/v1/me/pins").token("ada").json(body).send().await.unwrap();
-            assert_eq!(made.status(), StatusCode::CREATED, "{}", made.text());
+            assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.text());
             pinned.push(made.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         assert_eq!(walk(&app, "/api/v1/me/pins?limit=2", "ada", "id").await, pinned);

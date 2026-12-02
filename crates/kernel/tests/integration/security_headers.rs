@@ -49,7 +49,7 @@ fn assert_secured(response: &TestResponse, what: &str) {
     assert_eq!(response.header(header::REFERRER_POLICY), "no-referrer", "{what}");
     assert_eq!(response.header(header::X_FRAME_OPTIONS), "DENY", "{what}");
     assert_eq!(response.header(header::CONTENT_SECURITY_POLICY), API_CSP, "{what}");
-    assert!(!response.headers().contains_key(header::STRICT_TRANSPORT_SECURITY), "{what}");
+    assert!(!response.has_header(header::STRICT_TRANSPORT_SECURITY), "{what}");
 }
 
 #[tokio::test]
@@ -58,10 +58,10 @@ async fn moi_response_co_header_bao_mat() {
         let app = app(test, &[("AUTOXIDE_HTTP_CORS_ORIGINS", "https://app.example.com")]).await;
 
         let ok = app.get("/api/v1/kernel/client-config").send().await.unwrap();
-        assert_eq!(ok.status().as_u16(), 200);
+        assert_eq!(ok.status_code().as_u16(), 200);
         assert_secured(&ok, "200 JSON");
         let missing = app.get("/api/v1/nothing-here").send().await.unwrap();
-        assert_eq!(missing.status().as_u16(), 404);
+        assert_eq!(missing.status_code().as_u16(), 404);
         assert_secured(&missing, "404 của router");
         let preflight = app
             .request(Method::OPTIONS, "/api/v1/kernel/client-config")
@@ -70,13 +70,13 @@ async fn moi_response_co_header_bao_mat() {
             .send()
             .await
             .unwrap();
-        assert!(preflight.status().is_success(), "{}", preflight.status());
+        assert!(preflight.status_code().is_success(), "{}", preflight.status_code());
         assert_secured(&preflight, "preflight CORS");
         let live = app.get("/health/live").send().await.unwrap();
-        assert_eq!(live.status().as_u16(), 200);
+        assert_eq!(live.status_code().as_u16(), 200);
         assert_secured(&live, "/health/live");
         let mcp = app.post("/mcp").send().await.unwrap();
-        assert_eq!(mcp.status().as_u16(), 401);
+        assert_eq!(mcp.status_code().as_u16(), 401);
         assert_secured(&mcp, "/mcp không đăng nhập");
     })
     .await
@@ -101,7 +101,7 @@ async fn trang_tai_lieu_co_csp_rieng() {
     TestDatabase::run(async |test| {
         let app = app(test, &[("AUTOXIDE_HTTP_API_DOCS", "true")]).await;
         let docs = app.get("/api/docs").send().await.unwrap();
-        assert_eq!(docs.status().as_u16(), 200);
+        assert_eq!(docs.status_code().as_u16(), 200);
         assert_eq!(docs.header(header::CONTENT_SECURITY_POLICY), DOCS_CSP);
         // L-9: `script-src` chỉ cho đúng file Scalar mà trang nạp (URL đủ đường dẫn), không cho cả CDN.
         let page = String::from_utf8(docs.body().to_vec()).unwrap();
@@ -158,11 +158,11 @@ async fn hsts_bat_mac_dinh_o_production() {
 
         let off = app(test, &[https, ("AUTOXIDE_HTTP_HSTS_SECONDS", "0")]).await;
         let live = off.get("/health/live").send().await.unwrap();
-        assert!(!live.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
+        assert!(!live.has_header(header::STRICT_TRANSPORT_SECURITY));
 
         let development = app(test, &[("AUTOXIDE_HTTP_PUBLIC_URL", "http://localhost:8080")]).await;
         let live = development.get("/health/live").send().await.unwrap();
-        assert!(!live.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
+        assert!(!live.has_header(header::STRICT_TRANSPORT_SECURITY));
     })
     .await
     .unwrap();
@@ -179,7 +179,7 @@ async fn tat_header_bang_cau_hinh() {
             header::X_FRAME_OPTIONS,
             header::CONTENT_SECURITY_POLICY,
         ] {
-            assert!(!live.headers().contains_key(&name), "{name}");
+            assert!(!live.has_header(&name), "{name}");
         }
     })
     .await

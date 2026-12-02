@@ -12,8 +12,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_ledger::api::{AccountKey, Ledger};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestAppBuilder, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -74,7 +74,7 @@ pub(super) async fn setup_with(
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
     Setup { app, provider, seller, market }
 }
 
@@ -84,14 +84,14 @@ pub(super) async fn call(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/invoices{uri}")).token("clerk");
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 fn year() -> i32 {
@@ -283,7 +283,7 @@ async fn bi_tu_choi_gui_lai_cung_so_roi_duoc_chap_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert_eq!(answer.header("content-type"), "application/xml");
         assert_eq!(answer.header("cache-control"), "no-store");
         let disposition = answer.header("content-disposition");
@@ -669,7 +669,7 @@ async fn ngay_lap_theo_gio_viet_nam() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
         let before = Timestamp::now().date_in(&vietnam);
         let body = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": before.year()});
@@ -703,7 +703,7 @@ async fn nhap_tinh_lai_thue_theo_ngay_lap() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
         let year = Timestamp::now().date_in(&vietnam).year();
         let body = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": year});
@@ -814,7 +814,7 @@ async fn nhap_dieu_chinh_sua_cung_luc_voi_lap_giu_thue_suat_goc() {
         let profile = json!({"jurisdiction": "VN", "regime": "vat_credit"});
         let answer =
             app.request(Method::PUT, &format!("/api/v1/tax/profiles/{root}")).token("clerk").json(profile).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
         let today = Timestamp::now().date_in(&vietnam);
         // Ngày của gốc ở phía kia mốc hết giảm GTGT so với hôm nay.
@@ -898,7 +898,7 @@ async fn hoa_don_dien_tu_da_gui_khong_huy_duoc_o_viet_nam() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
         let year = Timestamp::now().date_in(&vietnam).year();
         let body = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": year, "einvoice_provider": "fake"});
@@ -954,7 +954,7 @@ async fn dieu_chinh_theo_thue_suat_cua_hoa_don_goc() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
         let today = Timestamp::now().date_in(&vietnam);
         // Ngày của hoá đơn gốc ở phía kia mốc hết giảm thuế so với hôm nay: thuế suất của nó khác hôm nay.
@@ -1079,7 +1079,7 @@ async fn huy_lai_sau_khi_dao_but_toan_hong_van_dao_dung_mot_lan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         series(&app, "vat_invoice", "1C26TAA", None).await;
         let tenant = app.default_tenant();
         let first = draft(&app, "C-1", 100_000).await;

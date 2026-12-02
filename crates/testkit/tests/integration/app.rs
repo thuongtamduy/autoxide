@@ -97,16 +97,16 @@ async fn dung_app_goi_rest_voi_token_da_khai() {
             .unwrap();
 
         let answer = app.get("/api/v1/greet").token("ada").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(answer.json()["data"], "hello ada");
 
         let answer = app.get("/api/v1/greet").token("stranger").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED);
         assert_eq!(answer.json()["code"], "auth.invalid_token");
 
         // Lớp HTTP của kernel có mặt như ở binary.
         let health = app.get("/health/ready").send().await.unwrap();
-        assert_eq!(health.status(), StatusCode::OK);
+        assert_eq!(health.status_code(), StatusCode::OK);
         assert!(!answer.header("x-request-id").is_empty());
     })
     .await
@@ -166,7 +166,7 @@ async fn principal_dung_san_vd_api_key() {
         let ada = app.get("/api/v1/whoami").token("ada").send().await.unwrap();
         assert_eq!(ada.json()["data"], serde_json::json!([Uuid::from_u128(1), null]));
         let agent = app.get("/api/v1/whoami").token("agent").send().await.unwrap();
-        assert_eq!(agent.status(), StatusCode::OK, "{}", agent.text());
+        assert_eq!(agent.status_code(), StatusCode::OK, "{}", agent.text());
         assert_eq!(
             agent.json()["data"],
             serde_json::json!([Uuid::from_u128(2), Uuid::from_u128(3)])
@@ -181,10 +181,9 @@ async fn principal_dung_san_vd_api_key() {
 async fn gui_than_theo_tung_doan() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(WhoAmI).build().await.unwrap();
-        let parts = ["hello ", "world"].map(|part| Ok::<_, std::io::Error>(part.to_owned()));
-        let stream = axum::body::Body::from_stream(futures_util::stream::iter(parts));
-        let answer = app.post("/api/v1/whoami/bytes").body(stream).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        let parts = ["hello ", "world"].map(|part| part.as_bytes().to_vec());
+        let answer = app.post("/api/v1/whoami/bytes").chunks(parts).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(answer.json()["data"], 11);
     })
     .await

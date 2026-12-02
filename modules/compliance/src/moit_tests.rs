@@ -201,7 +201,7 @@ async fn danh_sach_kiem_bao_thieu_trang_va_ma_so_thue() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let stale = app
             .patch(&format!("/api/v1/compliance/legal-profiles/{profile_id}"))
             .token("admin")
@@ -210,7 +210,7 @@ async fn danh_sach_kiem_bao_thieu_trang_va_ma_so_thue() {
             .send()
             .await
             .unwrap();
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
         let (status, _) = call(
             &app,
             "PUT",
@@ -316,7 +316,7 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
         // Chưa có logo: công khai 404.
         let answer =
             app.get("/api/v1/compliance/public/badge").host("shop.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
         for snippet in [
             "<script>alert(1)</script>",
             "<a href=\"https://online.gov.vn/x\"><img src=\"https://online.gov.vn/a.png\" onerror=\"alert(1)\"></a>",
@@ -367,7 +367,7 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
 
         let answer =
             app.get("/api/v1/compliance/public/badge").host("shop.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let badge = answer.json();
         assert_eq!(badge["data"]["color"], "blue");
         assert_eq!(badge["data"]["link_url"], "http://online.gov.vn/Home/WebDetails/12345");
@@ -381,12 +381,12 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert!(answer.json()["data"]["alt"].as_str().unwrap().contains("Notified"));
         let answer =
             app.get("/api/v1/compliance/public/badge").host("other.example").send().await.unwrap();
         // Không gắn tên miền: website đã xong thủ tục của cả khách.
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
 
         // Thu hồi: logo mất.
         let (status, _) =
@@ -394,7 +394,7 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
         assert_eq!(status, StatusCode::OK);
         let answer =
             app.get("/api/v1/compliance/public/badge").host("shop.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();
@@ -473,7 +473,7 @@ async fn dossier_dien_tu_ho_so_that() {
 
         // Thông tin chủ sở hữu công khai cho chân trang.
         let answer = app.get("/api/v1/compliance/public/owner").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(answer.json()["data"]["legal_name"], "Cong ty TNHH Vi Du");
         // Khối chân trang pháp lý (bước 67) trả cùng dữ liệu; website chưa thông báo: không logo.
         let tenant = app.default_tenant();
@@ -565,7 +565,7 @@ async fn ho_so_cua_nguoi_ban_chi_trong_pham_vi_nut() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
     })
     .await
     .unwrap();

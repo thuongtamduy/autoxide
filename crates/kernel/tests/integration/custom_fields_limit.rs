@@ -11,8 +11,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
@@ -119,10 +119,10 @@ async fn han_muc_truong_tu_dinh_nghia_theo_goi() {
                 .unwrap()
         };
         let first = define("color").await;
-        assert_eq!(first.status(), StatusCode::CREATED, "{}", first.json());
+        assert_eq!(first.status_code(), StatusCode::CREATED, "{}", first.json());
         let second = define("size").await;
         assert_eq!(
-            (second.status(), second.json()["code"].as_str()),
+            (second.status_code(), second.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("plans.limit_reached"))
         );
         let id = first.json()["data"]["id"].as_str().unwrap().to_owned();
@@ -133,8 +133,8 @@ async fn han_muc_truong_tu_dinh_nghia_theo_goi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
-        assert_eq!(define("size").await.status(), StatusCode::CREATED, "xoá trả suất");
+        assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
+        assert_eq!(define("size").await.status_code(), StatusCode::CREATED, "xoá trả suất");
     })
     .await
     .unwrap();
@@ -165,7 +165,7 @@ async fn danh_sach_truong_phan_trang_chi_loai_doc_duoc() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+            assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
         }
         let walk = async |token: &str, order: &str| -> Vec<String> {
             let mut keys = Vec::new();
@@ -196,7 +196,7 @@ async fn danh_sach_truong_phan_trang_chi_loai_doc_duoc() {
         // Quyền đọc loại bản ghi kiểm trước tham số trang: 403 chứ không phải 422.
         let refused =
             app.get("/api/v1/kernel/custom-fields?target=vault.box&limit=0").token("reader").send().await.unwrap();
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();
@@ -297,7 +297,7 @@ async fn danh_sach_truong_vuot_lo_va_ngan_sach_quet() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             answer.json()
         };
         let keys = |page: &serde_json::Value| -> Vec<String> {

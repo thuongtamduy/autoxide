@@ -547,7 +547,7 @@ mod tests {
                 .send()
                 .await
                 .unwrap();
-            assert!(answer.status().is_success(), "{answer:?}");
+            assert!(answer.status_code().is_success(), "{answer:?}");
 
             let body = json!({"name": "report", "permissions": ["auth.users.read"], "current_password": PASSWORD});
             let (status, _, made) = call(&app, "POST", "/api-keys", Some(&staff), Some(body.clone())).await;

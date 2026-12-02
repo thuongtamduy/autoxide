@@ -93,7 +93,7 @@ async fn viec_nhay_cam_doi_xac_thuc_lai() {
             .send()
             .await
             .unwrap();
-        assert!(answer.status().is_success(), "{answer:?}");
+        assert!(answer.status_code().is_success(), "{answer:?}");
         let (status, _, _) = call(&app, "DELETE", REVOKE, Some(&stale), None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     })

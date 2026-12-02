@@ -24,7 +24,7 @@ async fn as_user(
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    assert!(answer.status().is_success(), "{uri}: {} {}", answer.status(), answer.text());
+    assert!(answer.status_code().is_success(), "{uri}: {} {}", answer.status_code(), answer.text());
     answer.json()
 }
 

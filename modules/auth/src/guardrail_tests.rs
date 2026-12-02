@@ -35,7 +35,7 @@ async fn admin_of(
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 

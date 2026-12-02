@@ -70,7 +70,7 @@ async fn unit(app: &TestApp, parent: Uuid, name: &str) -> Uuid {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), 201, "{}", answer.text());
+    assert_eq!(answer.status_code(), 201, "{}", answer.text());
     answer.json()["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
@@ -198,7 +198,7 @@ async fn split_and_merge_with_every_module() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 201, "{}", answer.text());
+        assert_eq!(answer.status_code(), 201, "{}", answer.text());
         let root = a.id().as_uuid();
         let north = unit(&app, root, "North").await;
         let shop = unit(&app, north, "North shop").await;
@@ -294,7 +294,7 @@ async fn reporting_rehomed_after_split_under_the_same_root() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 201, "{}", answer.text());
+        assert_eq!(answer.status_code(), 201, "{}", answer.text());
         let root = a.id().as_uuid();
         let north = unit(&app, root, "North").await;
         let ledger = app.api::<dyn Ledger>().unwrap();
@@ -374,7 +374,7 @@ async fn reporting_rehomed_between_two_roots_on_the_same_database() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 201, "{}", answer.text());
+        assert_eq!(answer.status_code(), 201, "{}", answer.text());
         let (root_a, child) = (a.id().as_uuid(), c.id().as_uuid());
         let north = unit_in(&app, "c", child, "North").await;
         let ledger = app.api::<dyn Ledger>().unwrap();
@@ -440,7 +440,7 @@ async fn unit_in(app: &TestApp, slug: &str, parent: Uuid, name: &str) -> Uuid {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), 201, "{}", answer.text());
+    assert_eq!(answer.status_code(), 201, "{}", answer.text());
     answer.json()["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
@@ -476,7 +476,7 @@ async fn split_into_the_control_database() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 201, "{}", answer.text());
+        assert_eq!(answer.status_code(), 201, "{}", answer.text());
         let child = c.id().as_uuid();
         let north = unit_in(&app, "c", child, "North").await;
         let shop = unit_in(&app, "c", north, "North shop").await;

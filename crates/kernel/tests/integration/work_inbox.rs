@@ -120,7 +120,7 @@ async fn hop_viec_gom_sap_va_bo_nguon_cham() {
             .unwrap();
 
         let answer = app.get("/api/v1/kernel/work").token("reviewer").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         let body = answer.json();
         let keys: Vec<&str> = body["data"]["items"]
             .as_array()
@@ -145,7 +145,7 @@ async fn hop_viec_gom_sap_va_bo_nguon_cham() {
         let none = app.get("/api/v1/kernel/work").token("nobody").send().await.unwrap().json();
         assert_eq!(none["data"]["items"], serde_json::json!([]), "không có permission của nguồn");
         let bad = app.get("/api/v1/kernel/work?limit=0").token("reviewer").send().await.unwrap();
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
