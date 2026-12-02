@@ -33,14 +33,16 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Không chạy gate trên máy điều phối khi gộp (chủ dự án): phiên con đã chạy test cả hai database trước khi push, CI
   của PR là chỗ kiểm — đỏ thì sửa trên `develop`. Chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách,
   migration: **kiểm độc lập** (agent khác đọc diff) xong mới gộp. Gộp theo lô: các nhánh đã kiểm xong vào một PR.
-- Gộp `develop` → `main`: một PR, bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
+- Gộp `develop` → `main` **theo lô lớn** (chủ dự án): gom nhiều việc trên `develop`; PR mở sẵn cũng được (CI chạy
+  theo mỗi push, không ai chờ) nhưng **chỉ bật auto-merge khi chốt lô** — khi chủ dự án bảo, hay khi các phiên con của
+  đợt đã xong hết. Chốt lô: bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
 
   ```bash
   gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge
   ```
 
   `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh. Đỏ thì sửa trên `develop`, push lại; push mới có thể tắt
-  auto-merge — đọc `auto_merge` của PR, `null` thì bật lại. Gom 1–2 lần mỗi ngày.
+  auto-merge — đọc `auto_merge` của PR, `null` thì bật lại.
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.
   Thay đổi chạm migration, dạng dữ liệu hay phụ thuộc thì gắn `full-ci`.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
