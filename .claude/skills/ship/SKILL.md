@@ -30,6 +30,11 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - **Phiên điều phối** (chỉ phiên này push `develop`): kiểm báo cáo, gộp nhánh con, `cargo xtask regen`,
   `cargo xtask check`, `cargo xtask sdk --check`, push `develop`, rồi xoá nhánh con đã gộp. Proxy của máy cloud chặn xoá
   nhánh thì liệt kê để chủ dự án chạy `git push origin --delete <nhánh…>`.
+- Kiểm trên máy trước khi push `develop` tuỳ độ rủi ro (chủ dự án):
+  - Chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: kiểm độc lập (agent khác đọc diff) rồi
+    các lệnh ở trên và `./gate.sh --quick` trên bản đã gộp, xanh mới push.
+  - Còn lại (tài liệu, SDK, công cụ, CI, test): gộp, chạy nhanh lệnh chạm phần đổi (vd `cargo xtask sdk --check`), push
+    luôn; CI của PR là chỗ kiểm, đỏ thì sửa trên `develop`.
 - Gộp `develop` → `main`: một PR, bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
 
   ```bash
