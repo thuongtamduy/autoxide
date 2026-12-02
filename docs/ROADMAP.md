@@ -312,6 +312,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] eKYC ở sandbox không tự xong: `start` trả `Pending` mã `sandbox:…`, nhưng `compliance` chỉ hỏi `fetch` khi có callback
       ký bởi nhà cung cấp thật — lượt thử ở sandbox đứng `pending` mãi. Cần đường hoàn tất lượt giả (vd `compliance` xếp
       job hỏi `fetch` ngay khi phiên là `Pending`), quyết theo khách như `fetch`
+- [ ] `PartnerGuard::sandbox` coi `tenant_not_found` là khách thật: job của một sandbox đã bị xoá hẳn khỏi sổ khách có thể
+      gọi đối tác thật (không sinh kết quả giả cho ai; có từ trước, kiểm độc lập eKYC nêu). Cân nhắc từ chối thay vì rơi
+      sang đối tác thật khi khách không có trong sổ ở chế độ nhiều khách
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
