@@ -7,17 +7,17 @@ use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use std::sync::atomic::Ordering;
 
-use autoxide_kernel::tenancy::{OrgId, ScopeExt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::tenancy::OrgId;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use futures_util::future::join_all;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Call, PaymentSucceeded, Shop, drain, emit, run_job, shop};
-use crate::entity::{checkout, order};
+use crate::entity::checkout::Model as Checkout;
+use crate::entity::order::Model as Order;
 
 /// Giỏ của `call` ở cửa hàng A với `quantity` biến thể `variant`, đã có nơi giao; trả (id giỏ,
 /// `cart_token` nếu vãng lai, `quote_token`).
@@ -72,12 +72,8 @@ pub(crate) async fn checkout(
 }
 
 async fn orders_count(shop: &Shop) -> u64 {
-    use sea_orm::PaginatorTrait;
-    order::Entity::find()
-        .scoped(&shop.default_tenant())
-        .count(shop.database().read())
-        .await
-        .unwrap()
+    let count = shop.default_tenant().db().read().find::<Order>().count().await.unwrap();
+    u64::try_from(count).unwrap()
 }
 
 #[tokio::test]
@@ -266,10 +262,13 @@ async fn promotion_hold_failure_releases_stock_hold_and_numbers_have_no_gaps() {
         assert_eq!(failed, 3, "{outcomes:?}");
         // Chỗ giữ tồn của lượt hỏng đã trả: chỉ 7 cái bị giữ.
         assert_eq!(shop.inventory.available(shop.tree.a, shirt), 93);
-        let numbers: Vec<String> = order::Entity::find()
-            .scoped(&shop.default_tenant())
-            .order_by_asc(order::Column::Number)
-            .all(shop.database().read())
+        let numbers: Vec<String> = shop
+            .default_tenant()
+            .db()
+            .read()
+            .find::<Order>()
+            .order_asc(Order::NUMBER)
+            .all()
             .await
             .unwrap()
             .into_iter()
@@ -361,12 +360,15 @@ async fn online_payment_confirms_once_and_unpaid_order_expires() {
         let (_, placed) = checkout(&buyer2, Some("pay-2"), body(&cart, &quote, "bank_transfer")).await;
         let late: Uuid = placed["data"]["orders"][0]["id"].as_str().unwrap().parse().unwrap();
         assert_eq!(placed["data"]["payment_actions"][0]["kind"], "qr");
-        order::Entity::update_many()
-            .col_expr(order::Column::PaymentDueAt, Expr::value(Timestamp::now() - Span::from_mins(1)))
-            .filter(order::Column::Id.eq(late))
-            .exec(shop.database().write())
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::PAYMENT_DUE_AT, Some(Timestamp::now() - Span::from_mins(1)))
+            .filter(Order::ID.eq(late))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         run_job(&shop, crate::jobs::EXPIRE_UNPAID).await;
         let (_, cancelled) = buyer2.send("GET", &format!("/me/orders/{late}"), None).await;
         assert_eq!(cancelled["data"]["status"], "cancelled");
@@ -398,29 +400,26 @@ async fn crash_after_reserve_is_recovered_by_job() {
         let request =
             ReserveRequest::new(id, shop.tree.a, Timestamp::now() + Span::from_hours(1), lines);
         shop.inventory.reserve(&tenant, &request).await.unwrap();
-        let stuck = checkout::ActiveModel {
-            id: sea_orm::Set(id),
-            tenant_id: sea_orm::Set(tenant.id().as_uuid()),
-            owner_key: sea_orm::Set("user:x".to_owned()),
-            reference: sea_orm::Set("crash".to_owned()),
-            fingerprint: sea_orm::Set("f".to_owned()),
-            cart_id: sea_orm::Set(Uuid::now_v7()),
-            state: sea_orm::Set("reserving".to_owned()),
-            failure_code: sea_orm::Set(None),
-            holds: sea_orm::Set("{}".to_owned()),
-            created_at: sea_orm::Set(Timestamp::now() - Span::from_hours(1)),
-            updated_at: sea_orm::Set(Timestamp::now() - Span::from_hours(1)),
+        let stuck = Checkout {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            owner_key: "user:x".to_owned(),
+            reference: "crash".to_owned(),
+            fingerprint: "f".to_owned(),
+            cart_id: Uuid::now_v7(),
+            state: "reserving".to_owned(),
+            failure_code: None,
+            holds: "{}".to_owned(),
+            created_at: Timestamp::now() - Span::from_hours(1),
+            updated_at: Timestamp::now() - Span::from_hours(1),
         };
-        sea_orm::ActiveModelTrait::insert(stuck, shop.database().write()).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(stuck).exec().await.unwrap();
+        transaction.commit().await.unwrap();
         assert_eq!(shop.inventory.available(shop.tree.a, shirt), 3);
         run_job(&shop, crate::jobs::RECOVER_CHECKOUTS).await;
         assert_eq!(shop.inventory.available(shop.tree.a, shirt), 5);
-        let row = checkout::Entity::find()
-            .scoped(&tenant)
-            .one(shop.database().read())
-            .await
-            .unwrap()
-            .unwrap();
+        let row = tenant.db().read().find::<Checkout>().one().await.unwrap().unwrap();
         assert_eq!(row.state, "failed");
     })
     .await

@@ -7,19 +7,18 @@
 //! mới và làm nhánh đúng. Chuyển tới đúng trạng thái đang có là thành công, không làm gì (event giao
 //! lại, nhận lại thanh toán).
 
+use autoxide_kernel::db::{InTenant, Queries as _, TenantKey, TenantTx, Update};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, hold_reference};
-use crate::entity::{line, order, status_history};
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as Order;
+use crate::entity::status_history::Model as StatusHistory;
 use crate::errors;
 use crate::events::{
     Change, OrderCancelled, OrderCompleted, OrderConfirmed, OrderDelivered, OrderPlaced,
@@ -101,32 +100,35 @@ pub(crate) enum Applied {
     /// Đã chuyển.
     Changed,
     /// Đơn đã ở trạng thái đích: không làm gì.
-    Already(Box<order::Model>),
+    Already(Box<Order>),
 }
 
-/// Đọc và khoá dòng đơn `id` của khách `tenant` tới hết `transaction` (transaction GHI).
-pub(crate) async fn lock(
-    transaction: &impl ConnectionTrait,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<order::Model, Error> {
-    rows::lock_one(
-        transaction,
-        order::Entity::find_by_id(id).filter(order::Column::TenantId.eq(tenant.id().as_uuid())),
-    )
-    .await?
-    .ok_or_else(errors::order_not_found)
+/// Câu `UPDATE` của một dòng đơn, cho `edit` của [`apply`] thêm cột.
+pub(crate) type OrderUpdate<'t> = Update<'t, InTenant, Order>;
+
+/// Đọc và khoá dòng đơn `id` tới hết `transaction` (transaction GHI của khách: handle lọc theo khách).
+pub(crate) async fn lock(transaction: &TenantTx, id: Uuid) -> Result<Order, Error> {
+    transaction
+        .find::<Order>()
+        .for_update()
+        .filter(Order::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(errors::order_not_found)
 }
 
-/// Chuyển đơn `current` (đã khoá bằng [`lock`]) theo `transition`; `edit` đổi thêm cột khác của
-/// đơn trong cùng lần ghi (tiền đã thu, lý do huỷ…).
+/// Chuyển đơn `current` (đã khoá bằng [`lock`]) theo `transition`; `edit` thêm vào câu `UPDATE` các cột
+/// khác của đơn đổi trong cùng lần ghi (tiền đã thu, lý do huỷ…). Câu chỉ ghi các cột được đặt (như
+/// ActiveModel cũ), và `edit` không được đặt lại cột mà hàm này đã đặt (`status`, `version`, `updated_at`,
+/// mốc thời gian của trạng thái).
 pub(crate) async fn apply(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
-    current: order::Model,
+    current: Order,
     transition: &Transition,
-    edit: impl FnOnce(&mut order::ActiveModel),
+    // `for<'t>`: closure nhận câu `UPDATE` mượn transaction với mọi lifetime (xem `carts::edit_cart`).
+    edit: impl for<'t> FnOnce(OrderUpdate<'t>) -> OrderUpdate<'t>,
 ) -> Result<Applied, Error> {
     let from = OrderStatus::parse(&current.status)
         .ok_or_else(|| Error::internal(format!("unknown order status `{}`", current.status)))?;
@@ -137,14 +139,19 @@ pub(crate) async fn apply(
         return Err(errors::invalid_transition(from, transition.to));
     }
     let now = crate::service::now();
-    let mut row: order::ActiveModel = current.clone().into();
     // Chỗ DUY NHẤT gán cột `status` của đơn.
-    row.status = Set(transition.to.as_str().to_owned());
-    row.version = Set(current.version + 1);
-    row.updated_at = Set(now);
-    stamp(&mut row, transition.to, now);
-    edit(&mut row);
-    let updated = row.update(transaction).await?;
+    let update = transaction
+        .update::<Order>()
+        .set(Order::STATUS, transition.to.as_str().to_owned())
+        .set(Order::VERSION, current.version + 1)
+        .set(Order::UPDATED_AT, now);
+    let updated = edit(stamp(update, transition.to, now))
+        .filter(Order::ID.eq(current.id))
+        .returning()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(errors::order_not_found)?;
     record_history(transaction, tenant, updated.id, Some(from), transition, now).await?;
     emit(transaction, tenant, outbox, &updated, Some(from), transition).await?;
     Ok(Applied::Changed)
@@ -154,16 +161,17 @@ pub(crate) async fn apply(
 /// ghi lịch sử và event `orders.order_placed` (+ `orders.order_confirmed` khi tạo thẳng ở
 /// `confirmed`). Dòng đơn (`orders_lines`) phải chèn TRƯỚC để event mang đủ dòng.
 pub(crate) async fn create(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
-    mut row: order::ActiveModel,
+    mut row: Order,
     transition: &Transition,
-) -> Result<order::Model, Error> {
+) -> Result<Order, Error> {
     let now = crate::service::now();
-    row.status = Set(transition.to.as_str().to_owned());
-    stamp(&mut row, transition.to, now);
-    let created = row.insert(transaction).await?;
+    row.status = transition.to.as_str().to_owned();
+    stamp_new(&mut row, transition.to, now);
+    transaction.insert(row.clone()).exec().await?;
+    let created = row;
     record_history(transaction, tenant, created.id, None, transition, now).await?;
     let after = payload(transaction, &created).await?;
     let subject = Some(format!("orders.order:{}", created.id));
@@ -185,62 +193,73 @@ pub(crate) async fn create(
     Ok(created)
 }
 
-/// Ghi mốc thời gian theo trạng thái đích.
-fn stamp(row: &mut order::ActiveModel, to: OrderStatus, now: Timestamp) {
+/// Ghi mốc thời gian theo trạng thái đích (câu `UPDATE` của [`apply`]).
+fn stamp(update: OrderUpdate<'_>, to: OrderStatus, now: Timestamp) -> OrderUpdate<'_> {
     match to {
-        Confirmed => row.confirmed_at = Set(Some(now)),
+        Confirmed => update.set(Order::CONFIRMED_AT, Some(now)),
+        // Hàng đã tới tay người mua (kho ghi `sale` theo `orders.order_delivered`, UT-1).
+        Delivered => update
+            .set(Order::DELIVERED_AT, Some(now))
+            .set(Order::FULFILLMENT_STATUS, "fulfilled".to_owned()),
+        Completed => update.set(Order::COMPLETED_AT, Some(now)),
+        Cancelled => update.set(Order::CANCELLED_AT, Some(now)),
+        PendingPayment | Preparing | Shipping | DeliveryFailed => update,
+    }
+}
+
+/// Cùng mốc thời gian như [`stamp`], trên dòng đơn mới của [`create`].
+fn stamp_new(row: &mut Order, to: OrderStatus, now: Timestamp) {
+    match to {
+        Confirmed => row.confirmed_at = Some(now),
         Delivered => {
-            row.delivered_at = Set(Some(now));
-            // Hàng đã tới tay người mua (kho ghi `sale` theo `orders.order_delivered`, UT-1).
-            row.fulfillment_status = Set("fulfilled".to_owned());
+            row.delivered_at = Some(now);
+            row.fulfillment_status = "fulfilled".to_owned();
         }
-        Completed => row.completed_at = Set(Some(now)),
-        Cancelled => row.cancelled_at = Set(Some(now)),
+        Completed => row.completed_at = Some(now),
+        Cancelled => row.cancelled_at = Some(now),
         PendingPayment | Preparing | Shipping | DeliveryFailed => {}
     }
 }
 
 /// Dòng lịch sử của một lần chuyển (`from` = `None`: đơn mới).
 pub(crate) async fn record_history(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     order_id: Uuid,
     from: Option<OrderStatus>,
     transition: &Transition,
     at: Timestamp,
 ) -> Result<(), Error> {
-    status_history::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        order_id: Set(order_id),
-        from_status: Set(from.map(|status| status.as_str().to_owned())),
-        to_status: Set(transition.to.as_str().to_owned()),
-        cause: Set(transition.cause.as_str().to_owned()),
-        actor_id: Set(transition.actor.user_id),
-        reason: Set(transition.reason.clone()),
-        at: Set(at),
-    }
-    .insert(transaction)
-    .await?;
+    transaction
+        .insert(StatusHistory {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            order_id,
+            from_status: from.map(|status| status.as_str().to_owned()),
+            to_status: transition.to.as_str().to_owned(),
+            cause: transition.cause.as_str().to_owned(),
+            actor_id: transition.actor.user_id,
+            reason: transition.reason.clone(),
+            at,
+        })
+        .exec()
+        .await?;
     Ok(())
 }
 
 /// Thân event của đơn: định danh, trạng thái, tiền, dòng (biến thể, số lượng, kho).
-pub(crate) async fn payload(
-    transaction: &impl ConnectionTrait,
-    order: &order::Model,
-) -> Result<Value, Error> {
-    let lines = line::Entity::find()
-        .filter(line::Column::TenantId.eq(order.tenant_id))
-        .filter(line::Column::OrderId.eq(order.id))
-        .order_by_asc(line::Column::Id)
-        .all(transaction)
+pub(crate) async fn payload(transaction: &TenantTx, order: &Order) -> Result<Value, Error> {
+    let lines = transaction
+        .find::<Line>()
+        .filter(Line::ORDER_ID.eq(order.id))
+        .order_asc(Line::ID)
+        .all()
         .await?;
     // Tiền người mua trả cho hàng hoá (sau giảm, gồm thuế, không phí giao) — cơ sở tính tổng chi và
     // điểm của `customers`.
     let goods: i64 = lines.iter().map(|line| line.total_minor).sum();
     // … không gồm phần trả bằng điểm / thẻ quà tặng (bước 47).
-    let tendered = crate::tenders::tendered_minor(transaction, order.tenant_id, order.id).await?;
+    let tendered = crate::tenders::tendered_minor(transaction, order.id).await?;
     let goods_paid = (goods - tendered).max(0);
     let lines: Vec<Value> = lines
         .iter()
@@ -255,7 +274,7 @@ pub(crate) async fn payload(
     let money = |minor: i64| json!({"amount": minor.to_string(), "currency": order.currency});
     Ok(json!({
         "order_id": order.id,
-        "tenant_id": order.tenant_id,
+        "tenant_id": order.tenant_id.as_uuid(),
         "org_id": order.org_id,
         "channel": order.channel,
         "number": order.number,
@@ -278,10 +297,10 @@ pub(crate) async fn payload(
 
 /// Event của một lần chuyển: `orders.order_status_changed` luôn, cộng event riêng của trạng thái đích.
 pub(crate) async fn emit(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
-    order: &order::Model,
+    order: &Order,
     from: Option<OrderStatus>,
     transition: &Transition,
 ) -> Result<(), Error> {
@@ -306,9 +325,8 @@ pub(crate) async fn emit(
             // Phần mỗi dòng chưa đi theo lần giao lẻ nào (kho xuất đúng phần này, kèm serial đã ghi).
             let mut change = change;
             if let Some(after) = change.after.as_mut() {
-                after["delivered_lines"] = json!(
-                    crate::fulfillments::undelivered_lines(transaction, tenant, order.id).await?
-                );
+                after["delivered_lines"] =
+                    json!(crate::fulfillments::undelivered_lines(transaction, order.id).await?);
             }
             outbox.record(transaction, tenant, actor, subject, &OrderDelivered(change)).await
         }
@@ -340,29 +358,168 @@ mod tests {
         assert!(!allowed(PendingPayment, Shipping));
     }
 
-    /// Có khối `order::ActiveModel { … }` nào gán `status: Set(` không.
-    fn literal_sets_status(text: &str) -> bool {
-        text.match_indices("order::ActiveModel {").any(|(start, found)| {
-            let body = &text[start + found.len()..];
-            let mut depth = 1;
-            let end = body
-                .char_indices()
-                .find(|(_, c)| {
-                    match c {
-                        '{' => depth += 1,
-                        '}' => depth -= 1,
-                        _ => {}
-                    }
-                    depth == 0
-                })
-                .map_or(body.len(), |(index, _)| index);
-            body[..end].lines().any(|line| line.trim_start().starts_with("status: Set("))
+    /// Tên mà file dùng cho record `entity::order::Model`: đường dẫn `order::Model`, và mọi tên đặt trong
+    /// `use …entity::order::…` (`Model as Order`, `Model as OrderRow`, hay `Model` trần). `text` đã bỏ khoảng trắng.
+    fn order_names(text: &str) -> Vec<String> {
+        let mut names = vec!["order::Model".to_owned()];
+        for (start, found) in text.match_indices("entity::order::") {
+            let rest = &text[start + found.len()..];
+            let statement = &rest[..rest.find(';').unwrap_or(rest.len())];
+            let items = statement.trim_start_matches('{').trim_end_matches('}');
+            for item in items.split(',') {
+                match item.strip_prefix("Modelas") {
+                    Some(alias) => names.push(alias.to_owned()),
+                    None if item == "Model" => names.push("Model".to_owned()),
+                    None => {}
+                }
+            }
+        }
+        names
+    }
+
+    /// Có câu ghi cột `status` của đơn (UPDATE / upsert) qua một trong các tên `names` không.
+    fn writes_status(text: &str, names: &[String]) -> bool {
+        names.iter().any(|name| {
+            [
+                format!("set({name}::STATUS"),
+                format!("set_expr({name}::STATUS"),
+                format!("{name}::STATUS.updated()"),
+                format!("{name}::STATUS.set_to("),
+            ]
+            .iter()
+            .any(|write| text.contains(write.as_str()))
         })
+    }
+
+    /// Phần sau `{` mở tới `}` khớp với nó (không gồm hai dấu).
+    fn braced(body: &str) -> &str {
+        let mut depth = 1;
+        let end = body
+            .char_indices()
+            .find(|(_, c)| {
+                match c {
+                    '{' | '(' | '[' => depth += 1,
+                    '}' | ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map_or(body.len(), |(index, _)| index);
+        &body[..end]
+    }
+
+    /// Các trường cấp ngoài cùng của một khối `{ … }` (tách ở dấu phẩy không nằm trong ngoặc).
+    fn fields(body: &str) -> Vec<&str> {
+        let (mut fields, mut depth, mut from) = (Vec::new(), 0, 0);
+        for (index, c) in body.char_indices() {
+            match c {
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' => depth -= 1,
+                ',' if depth == 0 => {
+                    fields.push(&body[from..index]);
+                    from = index + 1;
+                }
+                _ => {}
+            }
+        }
+        fields.push(&body[from..]);
+        fields
+    }
+
+    /// Có khối dựng dòng đơn mới (`Order { … }` dưới một trong các tên `names`) nào đặt `status` khác chỗ trống
+    /// mà [`create`] ghi đè không (kể cả viết tắt `status,`). `text` đã bỏ khoảng trắng.
+    fn literal_sets_status(text: &str, names: &[String]) -> bool {
+        names.iter().any(|name| {
+            let open = format!("{name}{{");
+            text.match_indices(open.as_str()).any(|(start, found)| {
+                // Đúng tên này, không phải đuôi của tên khác (`SubOrder {`).
+                let alone = text[..start]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+                alone
+                    && fields(braced(&text[start + found.len()..])).iter().any(|field| {
+                        (*field == "status" || field.starts_with("status:"))
+                            && *field != UNPLACED_STATUS
+                    })
+            })
+        })
+    }
+
+    /// Trường `status` của dòng đơn mới dựng ở chỗ khác (đã bỏ khoảng trắng): để trống, [`create`] ghi trạng
+    /// thái đầu.
+    const UNPLACED_STATUS: &str = "status:String::new()";
+
+    /// Nguồn bỏ comment `//` và mọi khoảng trắng: một câu viết xuống dòng (`.set(\n Order::STATUS`), hay một
+    /// trường đứng sau dòng comment, vẫn bị bắt. Comment là `//` ở đầu dòng hay sau khoảng trắng (không cắt
+    /// `https://` trong chuỗi).
+    fn compact(text: &str) -> String {
+        text.lines()
+            .map(|line| {
+                let start =
+                    if line.trim_start().starts_with("//") { Some(0) } else { line.find(" //") };
+                start.map_or(line, |start| &line[..start])
+            })
+            .flat_map(str::chars)
+            .filter(|c| !c.is_whitespace())
+            .collect()
+    }
+
+    /// Một file nguồn có ghi `status` của đơn ngoài `lifecycle.rs` không. `in_tests`: file trong `tests/` — dòng
+    /// đơn dựng trong bộ nhớ cho unit test (ở đó, hay sau `#[cfg(test)]`) không ghi database, nên chỉ xét câu
+    /// UPDATE / upsert; dòng đơn dựng ở mã chạy thật thì xét cả literal.
+    fn assigns_status(text: &str, in_tests: bool) -> bool {
+        let text = compact(text);
+        let names = order_names(&text);
+        let code =
+            if in_tests { "" } else { text.split("#[cfg(test)]").next().unwrap_or_default() };
+        writes_status(&text, &names) || literal_sets_status(code, &names)
+    }
+
+    #[test]
+    fn bai_kiem_trang_thai_bat_moi_cach_viet() {
+        let cases = [
+            ("use crate::entity::order::Model as Order;\nx.set(Order::STATUS, s)", true),
+            ("use crate::entity::order::Model as Order;\nx.set(\n    Order::STATUS,\n s)", true),
+            ("use crate::entity::order::Model as OrderRow;\nx.set_expr(OrderRow::STATUS, e)", true),
+            ("use crate::entity::order::{self, Model as O};\nO::STATUS.updated()", true),
+            ("x.set(order::Model::STATUS, s)", true),
+            ("use crate::entity::order::Model as OrderRow;\nOrderRow { id, status: s, x }", true),
+            ("use crate::entity::order::Model as Order;\nOrder {\n id,\n status,\n}", true),
+            (
+                "use crate::entity::order::Model as Order;\nOrder {\n id: 1,\n // x\n status: s,\n}",
+                true,
+            ),
+            (
+                "use crate::entity::order::Model as Order;\nOrder { url: \"https://a\", status: s }",
+                true,
+            ),
+            (
+                "use crate::entity::order::Model as Order;\nOrder { status: String::new(), x: f(a, b) }",
+                false,
+            ),
+            ("use crate::entity::order::Model as OrderRow;\nOrderRow::STATUS.is_in(v)", false),
+            ("use crate::entity::review::Model as Review;\nx.set(Review::STATUS, s)", false),
+            ("use crate::entity::order::Model as Order;\nSubOrder { status: s }", false),
+            ("use crate::entity::order::Model as Order;\n#[cfg(test)]\nOrder { status: s }", false),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(assigns_status(text, false), expected, "{text}");
+        }
+        // Trong `tests/`: chỉ câu ghi, không xét literal.
+        assert!(!assigns_status(
+            "use crate::entity::order::Model as Order;\nOrder { status: s }",
+            true
+        ));
+        assert!(assigns_status(
+            "use crate::entity::order::Model as Order;\nx.set(Order::STATUS, s)",
+            true
+        ));
     }
 
     #[test]
     fn status_is_only_changed_by_lifecycle() {
-        // Đọc mã nguồn của crate: chỉ file này gán cột `status` của đơn (`row.status = Set(`).
+        // Đọc mã nguồn của crate: chỉ file này gán cột `status` của đơn (`.set(Order::STATUS, …)`).
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
         let mut stack = vec![root];
@@ -375,11 +532,8 @@ mod tests {
                     && !path.ends_with("lifecycle.rs")
                 {
                     let text = std::fs::read_to_string(&path).unwrap();
-                    // Đổi cột `status` của `orders_orders` bằng câu UPDATE, hay dựng dòng đơn
-                    // với `status`.
-                    let assigns = text.contains("col_expr(order::Column::Status")
-                        || literal_sets_status(&text);
-                    if assigns {
+                    let in_tests = path.components().any(|part| part.as_os_str() == "tests");
+                    if assigns_status(&text, in_tests) {
                         offenders.push(path.display().to_string());
                     }
                 }

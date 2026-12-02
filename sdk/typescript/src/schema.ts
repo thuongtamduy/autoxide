@@ -5297,6 +5297,12 @@ export type CreateEntryRequest = EntryFieldsInput & {
 
 /** What to export. The body may be omitted. */
 export type CreateExportRequest = {
+  /**
+   * Only these submissions: 1 to 200 submission ids (e.g. the rows picked in a list); ids of
+   * another form's submissions are left out. Picked submissions are exported whatever their
+   * status, `spam` too, unless `status` is also given. Omitted: every submission of the form.
+   */
+  ids?: string[] | null;
   status?: SubmissionStatus | null;
 };
 
@@ -44033,21 +44039,6 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { status?: "new" | "read" | "archived" | "spam"; q?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_SubmissionResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/forms/{id}/submissions/export": {
-    /** Export the submissions of a form as CSV. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { format?: string; status?: "new" | "read" | "archived" | "spam"; ids?: string }; };
-      responses: {
-        200: string;
         401: Problem;
         403: Problem;
         404: Problem;

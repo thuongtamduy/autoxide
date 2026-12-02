@@ -1,6 +1,7 @@
 //! W3C Trace Context (`traceparent`, `tracestate`) in and out: the HTTP layer reads the caller's context so a
 //! request's span joins the caller's trace ([`remote_context`]); calls to other services carry the current span's
-//! context so their spans join ours ([`propagate`], [`inject`]).
+//! context so their spans join ours ([`propagate`], [`inject`]). Jobs and events carry the context of the request
+//! that created them to the run that handles them (see [`trace_context_migration`]).
 //!
 //! Sending spans to an OpenTelemetry collector is the binary's job (`autoxide-host`): it
 //! installs the propagator this file reads through. Until then the result is always an empty context.
@@ -9,6 +10,13 @@ use axum::http::HeaderMap;
 use opentelemetry::Context;
 use opentelemetry::propagation::{Extractor, Injector};
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+
+mod stored;
+
+pub use stored::trace_context_migration;
+pub(crate) use stored::{
+    COLUMN as TRACEPARENT, carries_trace, current_traceparent, follow, register_live_trace_tables,
+};
 
 /// The caller's trace context, read from the request's header (`traceparent`). When trace export is off or the
 /// request does not carry that header, the result is an empty context.

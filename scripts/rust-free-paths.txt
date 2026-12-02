@@ -13,6 +13,8 @@
 
 # SDK TypeScript: kiểm bằng job `sdk` (tsc) và `cargo xtask sdk --check` (lint); không crate nào đọc.
 sdk/typescript/*
+# SDK Python: kiểm bằng job `sdk-python` (mypy, unittest, build) và `cargo xtask sdk --check` (lint); không crate nào đọc.
+sdk/python/*
 
 # File mảnh changelog và quyết định: `cargo xtask check` (lint) kiểm; không crate nào đọc.
 changelog.d/*

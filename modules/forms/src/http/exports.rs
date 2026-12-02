@@ -25,10 +25,46 @@ use crate::submissions::inbox::SubmissionStatus;
 #[derive(Debug, Default, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateExportRequest {
-    /// `new`, `read`, `archived` or `spam`; omitted: every status but `spam` (like
-    /// `GET /{id}/submissions/export`).
+    /// `new`, `read`, `archived` or `spam`; omitted: every status but `spam`.
     #[schema(value_type = Option<SubmissionStatus>)]
     pub status: Option<String>,
+    /// Only these submissions: 1 to 200 submission ids (e.g. the rows picked in a list); ids of
+    /// another form's submissions are left out. Picked submissions are exported whatever their
+    /// status, `spam` too, unless `status` is also given. Omitted: every submission of the form.
+    #[schema(value_type = Option<Vec<Uuid>>)]
+    pub ids: Option<Vec<String>>,
+}
+
+/// Tối đa số bài chọn trong một lần xuất theo `ids`.
+const MAX_PICKED: usize = 200;
+
+/// `ids` của bản xuất: mã bài gửi, bỏ trùng; sai dạng, rỗng hay quá nhiều thì thêm lỗi.
+fn picked_ids(raw: Option<&[String]>, problems: &mut Vec<FieldError>) -> Vec<Uuid> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for part in raw {
+        match part.trim().parse::<Uuid>() {
+            Ok(id) if !ids.contains(&id) => ids.push(id),
+            Ok(_) => {}
+            Err(_) => {
+                problems.push(FieldError::new("ids", "invalid", "must be submission ids"));
+                return Vec::new();
+            }
+        }
+    }
+    if ids.is_empty() || ids.len() > MAX_PICKED {
+        problems.push(
+            FieldError::new(
+                "ids",
+                "length",
+                "must hold 1 to {max} ids; leave it out to export every submission",
+            )
+            .with_param("max", MAX_PICKED),
+        );
+    }
+    ids
 }
 
 /// A CSV export made in the background.
@@ -77,10 +113,14 @@ impl From<ExportView> for ExportResponse {
 
 /// Export the submissions of a form as CSV, in the background.
 ///
-/// Requires `forms.export`. For forms with many submissions: the file is written by a
-/// background job, then `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer)
-/// gives a download link. Same content as `GET /{id}/submissions/export`, byte for byte. One
-/// export per form at a time. The file holds personal data and is deleted after
+/// Requires `forms.export`. The file is written by a background job, then
+/// `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.
+/// One row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,
+/// `locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields
+/// first, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,
+/// every cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a
+/// leading `'` so spreadsheets do not run them as formulas. Export picked submissions with
+/// `ids`. One export per form at a time. The file holds personal data and is deleted after
 /// `AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by
 /// email or the form is deleted.
 #[endpoint(
@@ -96,7 +136,7 @@ impl From<ExportView> for ExportResponse {
         (status = 403, description = "Missing permission `forms.export`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No form has this id; code `forms.not_found`.", body = Problem),
         (status = 409, description = "The form already has an export that is not finished; code `forms.export_in_progress` (its id is in the message; follow it with `GET /api/v1/forms/exports/{export_id}`).", body = Problem),
-        (status = 422, description = "`status` is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "`status` or `ids` is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(crate) async fn create_export(
@@ -119,10 +159,11 @@ pub(crate) async fn create_export(
     };
     let mut problems = Vec::new();
     let status = choice(input.status.as_deref(), "status", STATUSES, &mut problems);
+    let ids = picked_ids(input.ids.as_deref(), &mut problems);
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
-    let view = service.request_export(&tenant, &principal, id, status).await?;
+    let view = service.request_export(&tenant, &principal, id, status, &ids).await?;
     Ok(Created::new(format!("/forms/exports/{}", view.row.id), view.into()))
 }
 

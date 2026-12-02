@@ -586,7 +586,7 @@ async fn ho_so_kyc_kem_ten_chu_the_co_thieu_giay_to_va_ghi_chu_duyet() {
 
 #[tokio::test]
 async fn hai_callback_cung_luot_chi_phat_mot_event() {
-    use sea_orm::{ConnectionTrait, Statement};
+    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, verifier) = app(test).await;
         let (_, reference) = start(&app, "alice").await;
@@ -598,12 +598,9 @@ async fn hai_callback_cung_luot_chi_phat_mot_event() {
         assert_eq!((first, second), (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT));
         // Mỗi callback một job; worker chạy hai job cùng lúc.
         run_jobs(&app).await;
-        let read = app.database().read();
         let sql = "SELECT name FROM compliance_events WHERE name = 'compliance.kyc_verified'";
-        let rows = read
-            .query_all_raw(Statement::from_string(read.get_database_backend(), sql))
-            .await
-            .unwrap();
+        let rows: Vec<(String,)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
         assert_eq!(rows.len(), 1);
     })
     .await

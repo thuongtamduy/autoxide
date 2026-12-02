@@ -5,8 +5,6 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -58,15 +56,16 @@ async fn yeu_cau_qua_han_theo_han_tra_loi_va_han_thuc_hien() {
         // Yêu cầu ghi trước khi có hạn thực hiện (`fulfil_due_at` trống): đang xử lý mà qua hạn trả lời vẫn là quá
         // hạn, như trước m0025 (kiểm độc lập #620).
         let id: Uuid = answered.parse().unwrap();
-        crate::entity::subject_request::Entity::update_many()
-            .col_expr(
-                crate::entity::subject_request::Column::FulfilDueAt,
-                Expr::value(Option::<Timestamp>::None),
-            )
-            .filter(crate::entity::subject_request::Column::Id.eq(id))
-            .exec(app.database().write())
+        type Request = crate::entity::subject_request::Model;
+        let transaction = app.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Request>()
+            .set(Request::FULFIL_DUE_AT, None)
+            .filter(Request::ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let (_, old_row) =
             call(&app, "GET", &format!("/subject-requests/{answered}"), "admin", None).await;
         assert_eq!(old_row["data"]["overdue"], true, "{old_row}");

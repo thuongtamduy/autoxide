@@ -849,6 +849,8 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `/metrics` tắt mặc định, vì không có xác thực; `AUTOXIDE_HTTP_METRICS_ADDRESS` đưa nó sang port riêng.
 - Nhãn số đo không dùng `tenant`, `tenant_id`, `org_id`, `user_id` (gate `metric-labels`); route dùng mẫu route.
 - Trace OTLP chỉ qua `http://`; cần TLS thì chạy collector cạnh máy chủ. Vì TLS kéo `aws-lc-rs` xung đột `ring`.
+- Metrics và log qua OTLP gửi tới cùng collector của trace, mặc định tắt (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`; tên `AUTOXIDE_` vì biến chuẩn `OTEL_*_EXPORTER` mặc định là bật); Prometheus `/metrics` giữ nguyên. Metrics qua cầu nối tự viết `metrics` → OpenTelemetry (`crates/host/src/metrics/otlp.rs`, không thêm crate); log qua `opentelemetry-appender-tracing` (cầu nối chính thức), bỏ log của chính bộ gửi để không lặp vô hạn.
+- Job và event lưu `traceparent` của span lúc xếp / ghi (cột `traceparent` từ `telemetry::trace_context_migration`, module nêu rõ bảng job / event của mình — không đoán theo tên, vì `analytics_events` là bảng nghiệp vụ); lần chạy / lượt giao là span con. Kernel biết bảng nào có cột bằng cách đọc schema thật ở `Modules::check_records` (như sổ bảng cấp khách); bảng chưa có cột, hay xuất trace tắt, thì không ghi, không đọc — không lỗi.
 - Nhật ký request theo khách (`kernel_request_log`): chỉ request đã xác thực, đường dẫn mẫu, không thân / header xác thực / query; ghi bất đồng bộ qua hàng đợi bộ nhớ có giới hạn; hạn `AUTOXIDE_REQUEST_LOG_DAYS` (14, `0` tắt). Đọc qua `GET /kernel/devtools/requests` (`kernel.devtools.read`).
 
 ### Giám sát
@@ -954,6 +956,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Chỗ cũ vi phạm `tenant-scope` / `mcp-principal` ghi ở `xtask/security-baseline.txt` theo số chỗ mỗi file, chỉ giảm.
 - `toolchain`: `rust-toolchain.toml` gốc, của `examples/external-module` và `ARG RUST_VERSION` của Dockerfile phải khớp; nâng toolchain sửa mọi chỗ trong một lượt.
 - SDK TypeScript: `cargo xtask sdk` (bộ sinh Rust) sinh `sdk/typescript/src/schema.ts`, `client.ts` viết tay không phụ thuộc; gate không cần Node; cam kết TypeScript ≥ 5.0, phát triển trên 7, CI kiểm thêm 5.0.4.
+- SDK Python: cùng lệnh `cargo xtask sdk` sinh `sdk/python/src/autoxide_sdk/schema.py` (mỗi schema một `TypedDict`, object lồng tách thành `TypedDict` có tên, `allOf` làm phẳng vì `TypedDict` con không được đổi kiểu trường của cha, `Page_X` thành `Page[X]` chung) và `operations.py` (mỗi operation một method tên `operationId`, tham số path theo vị trí, còn lại theo tên, trả kiểu đã bỏ vỏ `{"data": …}`); `client.py` viết tay, chỉ thư viện chuẩn (`urllib`, `json`, `threading`), đồng bộ — client bất đồng bộ cần thư viện ngoài (`httpx`/`aiohttp`), chưa đáng. Cam kết Python ≥ 3.11: 3.10 hết hỗ trợ từ 10/2026, và 3.11 có `NotRequired` cùng `TypedDict` generic trong `typing` (không cần `typing_extensions`). Kiểm: mypy `--strict` (ghim ở gate.sh và CI, không thành dependency), `unittest` trên 3.11 và 3.14, `uv build`; build backend `uv_build` chỉ dùng lúc dựng. Chưa đăng PyPI (việc còn lại ở lộ trình); wheel đính kèm bản phát hành GitHub.
 - Hướng dẫn `docs/guides/` (+ `.vi.md`, khối code giống hệt): ví dụ `curl` dạng hẹp chạy như test, ví dụ TypeScript kiểm bằng `tsc`, bảng tool của `mcp.md` so với code.
 - Tìm code bằng `grep` / `rg` theo tên; không dùng CodeGraph.
 

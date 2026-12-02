@@ -18,22 +18,24 @@
 use std::sync::Arc;
 
 use autoxide_invoices::api::{Buyer, Document, NewDocument, NewDocumentLine, RenderFormat};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use rust_decimal::Decimal;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};
 use crate::checkout::Contact;
-use crate::entity::{invoice_link, line, order, return_request};
+use crate::entity::invoice_link::{self, Model as InvoiceLink};
+use crate::entity::line::{self, Model as Line};
+use crate::entity::order::{self, Model as Order};
+use crate::entity::return_request::Model as ReturnRequest;
 use crate::errors;
 use crate::events::{Change, InvoiceLinked};
 use crate::policy::{INVOICE_KIND, INVOICE_TIMING};
@@ -249,20 +251,19 @@ pub(crate) fn settled_lines(row: &order::Model, lines: &[line::Model]) -> Settle
 }
 
 /// [`settled_lines`] của đơn `id`, đọc từ database.
-async fn settled_amounts(
-    read: &impl ConnectionTrait,
-    tenant: &TenantContext,
+async fn settled_amounts<H: Handle<Access = InTenant>>(
+    read: &H,
     id: Uuid,
 ) -> Result<Settled, Error> {
-    let Some(row) = order::Entity::find_by_id(id).scoped(tenant).one(read).await? else {
+    let Some(row) = read.find::<Order>().filter(Order::ID.eq(id)).one().await? else {
         return Ok(Settled::default());
     };
     // Cùng phép lọc với lúc lập hoá đơn: chỉ dòng cấp trên.
-    let lines = line::Entity::find()
-        .filter(line::Column::OrderId.eq(id))
-        .filter(line::Column::ParentLineId.is_null())
-        .scoped(tenant)
-        .all(read)
+    let lines = read
+        .find::<Line>()
+        .filter(Line::ORDER_ID.eq(id))
+        .filter(Line::PARENT_LINE_ID.is_null())
+        .all()
         .await?;
     Ok(settled_lines(&row, &lines))
 }
@@ -392,12 +393,16 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         reference: &str,
-    ) -> Result<Option<invoice_link::Model>, Error> {
-        Ok(invoice_link::Entity::find()
-            .filter(invoice_link::Column::Reference.eq(reference))
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?)
+    ) -> Result<Option<InvoiceLink>, Error> {
+        // Đọc trên kết nối ghi (thấy ngay dòng vừa ghi): transaction ngắn chỉ đọc rồi bỏ.
+        let transaction = tenant.db().begin_write().await?;
+        let link = transaction
+            .find::<InvoiceLink>()
+            .filter(InvoiceLink::REFERENCE.eq(reference.to_owned()))
+            .one()
+            .await?;
+        transaction.rollback().await?;
+        Ok(link)
     }
 
     /// Lập và phát hành hoá đơn của đơn `id` (gọi lại: trả hoá đơn đã có). `invoices` chưa cài →
@@ -416,12 +421,14 @@ impl OrdersService {
         }
         let row = self.order(tenant, id).await?;
         let currency = Currency::parse(&row.currency)?;
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(id))
-            .filter(line::Column::ParentLineId.is_null())
-            .scoped(tenant)
-            .order_by_asc(line::Column::Id)
-            .all(tenant.database().read())
+        let lines = tenant
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(Line::ORDER_ID.eq(id))
+            .filter(Line::PARENT_LINE_ID.is_null())
+            .order_asc(Line::ID)
+            .all()
             .await?;
         let mut document_lines: Vec<NewDocumentLine> = lines
             .iter()
@@ -542,28 +549,27 @@ impl OrdersService {
         reference: &str,
     ) -> Result<(), Error> {
         let at = now();
-        let row = invoice_link::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(order_id),
-            return_id: Set(return_id),
-            kind: Set(kind.to_owned()),
-            document_id: Set(document.id),
-            status: Set("draft".to_owned()),
-            reference: Set(reference.to_owned()),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let row = InvoiceLink {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            order_id,
+            return_id,
+            kind: kind.to_owned(),
+            document_id: document.id,
+            status: "draft".to_owned(),
+            reference: reference.to_owned(),
+            created_at: at,
+            updated_at: at,
         };
-        // Lập lại (xin lại sau khi phát hành chưa được): dòng của tham chiếu đã có thì thôi. Nêu cột của
-        // khoá unique — `on_conflict_do_nothing()` chỉ bỏ qua trùng khoá chính (ID mới, không bao giờ trùng).
-        invoice_link::Entity::insert(row)
-            .on_conflict_do_nothing_on([
-                invoice_link::Column::TenantId,
-                invoice_link::Column::Reference,
-            ])
-            .exec_without_returning(tenant.database().write())
+        // Lập lại (xin lại sau khi phát hành chưa được): dòng của tham chiếu đã có thì thôi. Đích là cột của
+        // khoá unique (khoá chính là ID mới, không bao giờ trùng). Transaction ghi ngắn (trước đây tự commit).
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([InvoiceLink::TENANT_ID.key(), InvoiceLink::REFERENCE.key()])
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Chứng từ đã phát hành: đổi trạng thái liên kết và ghi `orders.invoice_linked` (một lần —
@@ -571,56 +577,54 @@ impl OrdersService {
     async fn link_issued(
         &self,
         tenant: &TenantContext,
-        row: &order::Model,
+        row: &Order,
         reference: &str,
         issued: &Document,
-    ) -> Result<Option<invoice_link::Model>, Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
+    ) -> Result<Option<InvoiceLink>, Error> {
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let status = issued.status.clone();
         let reference = reference.to_owned();
         let (order_id, org_id, channel) = (row.id, row.org_id, row.channel.clone());
         let number = issued.number;
         let document_id = issued.id;
-        database
-            .write_with_retry(move || {
-                let (status, reference, channel) =
-                    (status.clone(), reference.clone(), channel.clone());
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let changed = invoice_link::Entity::update_many()
-                        .col_expr(invoice_link::Column::Status, Expr::value(status.clone()))
-                        .col_expr(invoice_link::Column::UpdatedAt, Expr::value(now()))
-                        .filter(invoice_link::Column::Reference.eq(reference.as_str()))
-                        .filter(invoice_link::Column::Status.eq("draft"))
-                        .scoped(tenant)
-                        .exec(&transaction)
+        db.write_with_retry(move || {
+            let (status, reference, channel) = (status.clone(), reference.clone(), channel.clone());
+            async move {
+                let transaction = db.begin_write().await?;
+                let changed = transaction
+                    .update::<InvoiceLink>()
+                    .set(InvoiceLink::STATUS, status.clone())
+                    .set(InvoiceLink::UPDATED_AT, now())
+                    .filter(InvoiceLink::REFERENCE.eq(reference.clone()))
+                    .filter(InvoiceLink::STATUS.eq("draft".to_owned()))
+                    .exec()
+                    .await?;
+                if changed > 0 {
+                    let event = InvoiceLinked(Change::after(json!({
+                        "order_id": order_id, "tenant_id": tenant.id(), "org_id": org_id,
+                        "channel": channel, "document_id": document_id,
+                        "invoice_number": number, "status": status, "reference": reference,
+                    })));
+                    outbox
+                        .record(
+                            &transaction,
+                            tenant,
+                            Actor::system(),
+                            Some(format!("orders.order:{order_id}")),
+                            &event,
+                        )
                         .await?;
-                    if changed.rows_affected > 0 {
-                        let event = InvoiceLinked(Change::after(json!({
-                            "order_id": order_id, "tenant_id": tenant.id(), "org_id": org_id,
-                            "channel": channel, "document_id": document_id,
-                            "invoice_number": number, "status": status, "reference": reference,
-                        })));
-                        outbox
-                            .record(
-                                &transaction,
-                                tenant,
-                                Actor::system(),
-                                Some(format!("orders.order:{order_id}")),
-                                &event,
-                            )
-                            .await?;
-                    }
-                    let link = invoice_link::Entity::find()
-                        .filter(invoice_link::Column::Reference.eq(reference.as_str()))
-                        .scoped(tenant)
-                        .one(&transaction)
-                        .await?;
-                    transaction.commit().await?;
-                    Ok(link)
                 }
-            })
-            .await
+                let link = transaction
+                    .find::<InvoiceLink>()
+                    .filter(InvoiceLink::REFERENCE.eq(reference.clone()))
+                    .one()
+                    .await?;
+                transaction.commit().await?;
+                Ok(link)
+            }
+        })
+        .await
     }
 
     /// Hoá đơn điều chỉnh giảm cho lần trả `return_id` của đơn `id`, khi đơn đã có hoá đơn.
@@ -631,12 +635,14 @@ impl OrdersService {
         return_id: Uuid,
     ) -> Result<(), Error> {
         let Some(invoices) = self.invoices.clone() else { return Ok(()) };
-        let original = invoice_link::Entity::find()
-            .filter(invoice_link::Column::OrderId.eq(id))
-            .filter(invoice_link::Column::ReturnId.is_null())
-            .filter(invoice_link::Column::Status.ne("draft"))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let original = db
+            .read()
+            .find::<InvoiceLink>()
+            .filter(InvoiceLink::ORDER_ID.eq(id))
+            .filter(InvoiceLink::RETURN_ID.is_null())
+            .filter(InvoiceLink::STATUS.ne("draft".to_owned()))
+            .one()
             .await?;
         let Some(original) = original else { return Ok(()) };
         let reference = format!("orders:{id}:return:{return_id}:invoice");
@@ -647,18 +653,16 @@ impl OrdersService {
         }
         let row = self.order(tenant, id).await?;
         let currency = Currency::parse(&row.currency)?;
-        let request = return_request::Entity::find_by_id(return_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let request = db
+            .read()
+            .find::<ReturnRequest>()
+            .filter(ReturnRequest::ID.eq(return_id))
+            .one()
             .await?
             .ok_or_else(errors::return_not_found)?;
         let returned: Vec<ReturnedLine> =
             serde_json::from_str(&request.lines).map_err(Error::internal)?;
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
+        let lines = db.read().find::<Line>().filter(Line::ORDER_ID.eq(id)).all().await?;
         let document_lines: Vec<NewDocumentLine> = returned
             .iter()
             .filter(|item| item.quantity > 0)
@@ -695,11 +699,11 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &autoxide_kernel::access::Principal,
         id: Uuid,
-    ) -> Result<order::Model, Error> {
+    ) -> Result<Order, Error> {
         principal.require(&crate::permissions::MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), &crate::permissions::MANAGE, target).await?;
+        principal.require_at(&tenant.db().read(), &crate::permissions::MANAGE, target).await?;
         Ok(row)
     }
 
@@ -709,9 +713,9 @@ impl OrdersService {
     pub(crate) async fn request_invoice(
         &self,
         tenant: &TenantContext,
-        row: order::Model,
+        row: Order,
         request: InvoiceRequest,
-    ) -> Result<Option<invoice_link::Model>, Error> {
+    ) -> Result<Option<InvoiceLink>, Error> {
         if self.invoices.is_none() {
             return Err(errors::invoices_unavailable());
         }
@@ -736,12 +740,14 @@ impl OrdersService {
             return Err(errors::invoice_already_issued());
         }
         let raw = serde_json::to_string(&request).map_err(Error::internal)?;
-        order::Entity::update_many()
-            .col_expr(order::Column::InvoiceRequest, Expr::value(raw))
-            .filter(order::Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Order>()
+            .set(Order::INVOICE_REQUEST, Some(raw))
+            .filter(Order::ID.eq(row.id))
+            .exec()
             .await?;
+        transaction.commit().await?;
         let status = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
         let timing = self.invoice_timing(tenant, &row).await?;
         let reached = match timing.as_str() {
@@ -759,20 +765,21 @@ impl OrdersService {
         tenant: &TenantContext,
         id: Uuid,
         page: &PageRequest,
-    ) -> Result<(Page<(invoice_link::Model, Option<Document>)>, Settled), Error> {
-        let read = tenant.database().read();
+    ) -> Result<(Page<(InvoiceLink, Option<Document>)>, Settled), Error> {
+        let read = tenant.db().read();
         // Theo thứ tự tạo (id UUIDv7 sinh cùng lúc `created_at`), keyset trong database (index
         // `orders_invoice_links_order_page_idx`).
-        let select = invoice_link::Entity::find()
-            .filter(invoice_link::Column::OrderId.eq(id))
-            .filter(invoice_link::Column::Status.ne("draft"))
-            .scoped(tenant);
-        let links = fetch_page(select, invoice_link::Column::Id, |row| row.id, page, read).await?;
+        let links = read
+            .find::<InvoiceLink>()
+            .filter(InvoiceLink::ORDER_ID.eq(id))
+            .filter(InvoiceLink::STATUS.ne("draft".to_owned()))
+            .page(InvoiceLink::ID, page)
+            .await?;
         let mut found = Vec::with_capacity(links.data.len());
         for link in links.data {
             found.push(self.with_document(tenant, link).await?);
         }
-        let settled = settled_amounts(read, tenant, id).await?;
+        let settled = settled_amounts(&read, id).await?;
         Ok((Page { data: found, pagination: links.pagination }, settled))
     }
 
@@ -782,18 +789,19 @@ impl OrdersService {
         tenant: &TenantContext,
         id: Uuid,
         link_id: Uuid,
-    ) -> Result<Option<(invoice_link::Model, Option<Document>, Settled)>, Error> {
-        let read = tenant.database().read();
-        let found = invoice_link::Entity::find_by_id(link_id)
-            .filter(invoice_link::Column::OrderId.eq(id))
-            .filter(invoice_link::Column::Status.ne("draft"))
-            .scoped(tenant)
-            .one(read)
+    ) -> Result<Option<(InvoiceLink, Option<Document>, Settled)>, Error> {
+        let read = tenant.db().read();
+        let found = read
+            .find::<InvoiceLink>()
+            .filter(InvoiceLink::ID.eq(link_id))
+            .filter(InvoiceLink::ORDER_ID.eq(id))
+            .filter(InvoiceLink::STATUS.ne("draft".to_owned()))
+            .one()
             .await?;
         match found {
             Some(link) => {
                 let (link, document) = self.with_document(tenant, link).await?;
-                Ok(Some((link, document, settled_amounts(read, tenant, id).await?)))
+                Ok(Some((link, document, settled_amounts(&read, id).await?)))
             }
             None => Ok(None),
         }
@@ -803,8 +811,8 @@ impl OrdersService {
     async fn with_document(
         &self,
         tenant: &TenantContext,
-        link: invoice_link::Model,
-    ) -> Result<(invoice_link::Model, Option<Document>), Error> {
+        link: InvoiceLink,
+    ) -> Result<(InvoiceLink, Option<Document>), Error> {
         let document = match &self.invoices {
             Some(invoices) => invoices.document(tenant, link.document_id).await?,
             None => None,
@@ -821,12 +829,14 @@ impl OrdersService {
         locale: &str,
     ) -> Result<autoxide_invoices::api::Rendered, Error> {
         let Some(invoices) = &self.invoices else { return Err(errors::invoices_unavailable()) };
-        let linked = invoice_link::Entity::find()
-            .filter(invoice_link::Column::OrderId.eq(id))
-            .filter(invoice_link::Column::DocumentId.eq(document_id))
-            .filter(invoice_link::Column::Status.ne("draft"))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let linked = tenant
+            .db()
+            .read()
+            .find::<InvoiceLink>()
+            .filter(InvoiceLink::ORDER_ID.eq(id))
+            .filter(InvoiceLink::DOCUMENT_ID.eq(document_id))
+            .filter(InvoiceLink::STATUS.ne("draft".to_owned()))
+            .one()
             .await?;
         if linked.is_none() {
             return Err(errors::document_not_found());

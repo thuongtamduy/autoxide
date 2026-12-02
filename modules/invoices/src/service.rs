@@ -5,18 +5,18 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{
+    AcceptedBy, Col, Cond, Handle, InTenant, Queries as _, Record, TenantDb, TenantKey,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_ledger::api::Ledger;
 use autoxide_tax::api::TaxEngine;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
 use crate::api::{Buyer, Document, DocumentLine, KINDS};
 use crate::entity::{document, line, mandate, series};
@@ -165,19 +165,20 @@ fn describe_line(row: &line::Model, currency: &str) -> Result<DocumentLine, Erro
 }
 
 /// Mô tả chứng từ `row` kèm dòng và ký hiệu.
-pub(crate) async fn describe<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn describe<H: Handle<Access = InTenant>>(
+    connection: &H,
     row: document::Model,
 ) -> Result<Document, Error> {
-    let lines = line::Entity::find()
-        .scoped(tenant)
-        .filter(line::Column::DocumentId.eq(row.id))
-        .order_by_asc(line::Column::LineNo)
-        .all(connection)
+    let lines = connection
+        .find::<line::Model>()
+        .filter(line::Model::DOCUMENT_ID.eq(row.id))
+        .order_asc(line::Model::LINE_NO)
+        .all()
         .await?;
     let found = match row.series_id {
-        Some(id) => series::Entity::find_by_id(id).scoped(tenant).one(connection).await?,
+        Some(id) => {
+            connection.find::<series::Model>().filter(series::Model::ID.eq(id)).one().await?
+        }
         None => None,
     };
     let lines = lines
@@ -228,6 +229,54 @@ pub(crate) async fn describe<C: ConnectionTrait>(
     })
 }
 
+/// Bản ghi khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read replica
+/// có thể chưa thấy (như đọc qua kết nối ghi trước đây). Không khoá dòng. Không gọi khi đang giữ transaction ghi khác.
+pub(crate) async fn fresh<R: Record>(
+    tenant: &TenantContext,
+    condition: Cond<R>,
+) -> Result<Option<R>, Error>
+where
+    R::Scope: AcceptedBy<InTenant>,
+{
+    let transaction = tenant.db().begin_write().await?;
+    let found = transaction.find::<R>().filter(condition).one().await?;
+    transaction.rollback().await?;
+    Ok(found)
+}
+
+/// [`describe`] qua đường ghi (chứng từ vừa ghi; read replica có thể chưa thấy dòng của nó), như [`fresh`].
+pub(crate) async fn describe_fresh(
+    tenant: &TenantContext,
+    row: document::Model,
+) -> Result<Document, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let described = describe(&transaction, row).await?;
+    transaction.rollback().await?;
+    Ok(described)
+}
+
+/// Chạy `work` (mở transaction ghi của mình rồi commit) như `reference::submit_once` của kernel, trên handle `db` của
+/// khách: chạy lại khi database báo xung đột tạm (như `write_with_retry`), và chạy lại MỘT lần khi bên kia vừa ghi cùng
+/// `reference` (vi phạm unique, Postgres) để lần này thấy bản ghi của bên kia. `work` phải chịu được chạy lại.
+pub(crate) async fn submit_once<T, F, Work>(
+    db: &TenantDb<'_>,
+    mut work: F,
+) -> Result<autoxide_kernel::reference::Submitted<T>, Error>
+where
+    F: FnMut() -> Work,
+    Work: std::future::Future<Output = Result<autoxide_kernel::reference::Submitted<T>, Error>>,
+{
+    let mut raced = false;
+    loop {
+        match db.write_with_retry(&mut work).await {
+            Err(error) if !raced && autoxide_kernel::db::is_unique_violation(&error) => {
+                raced = true;
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
 /// Một ký hiệu cần tạo.
 #[derive(Debug, Clone)]
 pub(crate) struct SeriesInput {
@@ -269,7 +318,7 @@ impl InvoicesService {
         principal.require(permission)?;
         principal
             .require_at(
-                tenant.database().read(),
+                &tenant.db().read(),
                 permission,
                 OrgTarget::new(OrgId::from_uuid(org), None),
             )
@@ -316,36 +365,33 @@ impl InvoicesService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &SERIES_MANAGE, OrgTarget::new(input.org, None))
             .await?;
         let at = now();
-        let inserted = series::Entity::insert(series::ActiveModel {
-            id: Set(uuid::Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(input.org.as_uuid()),
-            kind: Set(input.kind.clone()),
-            symbol: Set(symbol.clone()),
-            year: Set(input.year),
-            einvoice_provider: Set(input.einvoice_provider),
-            status: Set("active".to_owned()),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                series::Column::TenantId,
-                series::Column::OrgId,
-                series::Column::Kind,
-                series::Column::Symbol,
-                series::Column::Year,
+        let inserted = transaction
+            .insert(series::Model {
+                id: uuid::Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: input.org.as_uuid(),
+                kind: input.kind.clone(),
+                symbol: symbol.clone(),
+                year: input.year,
+                einvoice_provider: input.einvoice_provider,
+                status: "active".to_owned(),
+                created_at: at,
+                updated_at: at,
+            })
+            .on_conflict_do_nothing([
+                series::Model::TENANT_ID.key(),
+                series::Model::ORG_ID.key(),
+                series::Model::KIND.key(),
+                series::Model::SYMBOL.key(),
+                series::Model::YEAR.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+            .exec()
+            .await?;
         if inserted == 0 {
             return Err(Error::conflict(
                 "invoices.series_exists",
@@ -353,13 +399,13 @@ impl InvoicesService {
             )
             .with_param("symbol", symbol));
         }
-        let saved = series::Entity::find()
-            .scoped(tenant)
-            .filter(series::Column::OrgId.eq(input.org.as_uuid()))
-            .filter(series::Column::Kind.eq(input.kind))
-            .filter(series::Column::Symbol.eq(symbol))
-            .filter(series::Column::Year.eq(input.year))
-            .one(&transaction)
+        let saved = transaction
+            .find::<series::Model>()
+            .filter(series::Model::ORG_ID.eq(input.org.as_uuid()))
+            .filter(series::Model::KIND.eq(input.kind))
+            .filter(series::Model::SYMBOL.eq(symbol))
+            .filter(series::Model::YEAR.eq(input.year))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a series vanished"))?;
         transaction.commit().await?;
@@ -372,9 +418,18 @@ impl InvoicesService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<series::Model>, Error> {
-        let condition = principal.scope_condition(&READ, series::Column::OrgId, None)?;
-        let select = series::Entity::find().scoped(tenant).filter(condition);
-        fetch_page(select, series::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let condition = principal.scope(
+            &READ,
+            series::Model::ORG_ID,
+            None::<Col<series::Model, uuid::Uuid>>,
+        )?;
+        tenant
+            .db()
+            .read()
+            .find::<series::Model>()
+            .filter(condition)
+            .page(series::Model::ID, page)
+            .await
     }
 
     /// Đổi trạng thái ký hiệu (`active` / `inactive`).
@@ -393,14 +448,16 @@ impl InvoicesService {
                 "must be `active` or `inactive`",
             )]));
         }
-        let read = tenant.database().read();
-        let found = series::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let found = tenant
+            .db()
+            .read()
+            .find::<series::Model>()
+            .filter(series::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(series_not_found)?;
         Self::require_at(tenant, principal, &SERIES_MANAGE, found.org_id, series_not_found).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -408,10 +465,17 @@ impl InvoicesService {
                 OrgTarget::new(OrgId::from_uuid(found.org_id), None),
             )
             .await?;
-        let mut row: series::ActiveModel = found.into();
-        row.status = Set(status);
-        row.updated_at = Set(now());
-        let saved = series::Entity::update(row).exec(&transaction).await?;
+        // Chỉ ghi hai cột đổi (như `ActiveModel` cũ chỉ `Set` hai cột này).
+        let saved = transaction
+            .update::<series::Model>()
+            .set(series::Model::STATUS, status)
+            .set(series::Model::UPDATED_AT, now())
+            .filter(series::Model::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(series_not_found)?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -451,27 +515,26 @@ impl InvoicesService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Ghi uỷ nhiệm là việc của bên uỷ nhiệm (người bán).
         principal
             .require_write_at(&transaction, &MANDATES_MANAGE, OrgTarget::new(input.principal, None))
             .await?;
-        let saved = mandate::Entity::insert(mandate::ActiveModel {
-            id: Set(uuid::Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            principal_org_id: Set(input.principal.as_uuid()),
-            agent_org_id: Set(input.agent.as_uuid()),
-            kinds: Set(serde_json::to_string(&input.kinds).map_err(Error::internal)?),
-            valid_from: Set(input.valid_from),
-            valid_to: Set(input.valid_to),
-            document_file_id: Set(input.document_file_id),
-            status: Set("active".to_owned()),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now()),
-            revoked_at: Set(None),
-        })
-        .exec_with_returning(&transaction)
-        .await?;
+        let saved = mandate::Model {
+            id: uuid::Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            principal_org_id: input.principal.as_uuid(),
+            agent_org_id: input.agent.as_uuid(),
+            kinds: serde_json::to_string(&input.kinds).map_err(Error::internal)?,
+            valid_from: input.valid_from,
+            valid_to: input.valid_to,
+            document_file_id: input.document_file_id,
+            status: "active".to_owned(),
+            created_by: Some(principal.user_id()),
+            created_at: now(),
+            revoked_at: None,
+        };
+        transaction.insert(saved.clone()).exec().await?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -482,9 +545,18 @@ impl InvoicesService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<mandate::Model>, Error> {
-        let condition = principal.scope_condition(&READ, mandate::Column::PrincipalOrgId, None)?;
-        let select = mandate::Entity::find().scoped(tenant).filter(condition);
-        fetch_page(select, mandate::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let condition = principal.scope(
+            &READ,
+            mandate::Model::PRINCIPAL_ORG_ID,
+            None::<Col<mandate::Model, uuid::Uuid>>,
+        )?;
+        tenant
+            .db()
+            .read()
+            .find::<mandate::Model>()
+            .filter(condition)
+            .page(mandate::Model::ID, page)
+            .await
     }
 
     pub(crate) async fn revoke_mandate(
@@ -494,10 +566,12 @@ impl InvoicesService {
         id: uuid::Uuid,
     ) -> Result<mandate::Model, Error> {
         principal.require(&MANDATES_MANAGE)?;
-        let read = tenant.database().read();
-        let found = mandate::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let found = tenant
+            .db()
+            .read()
+            .find::<mandate::Model>()
+            .filter(mandate::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(mandate_not_found)?;
         Self::require_at(
@@ -508,37 +582,46 @@ impl InvoicesService {
             mandate_not_found,
         )
         .await?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = rows::lock_one(&transaction, mandate::Entity::find_by_id(id).scoped(tenant))
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<mandate::Model>()
+            .for_update()
+            .filter(mandate::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(mandate_not_found)?;
         if row.status == "revoked" {
             return Ok(row);
         }
-        let mut active: mandate::ActiveModel = row.into();
-        active.status = Set("revoked".to_owned());
-        active.revoked_at = Set(Some(now()));
-        let saved = mandate::Entity::update(active).exec(&transaction).await?;
+        let saved = transaction
+            .update::<mandate::Model>()
+            .set(mandate::Model::STATUS, "revoked".to_owned())
+            .set(mandate::Model::REVOKED_AT, Some(now()))
+            .filter(mandate::Model::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(mandate_not_found)?;
         transaction.commit().await?;
         Ok(saved)
     }
 
     /// Có uỷ nhiệm còn hiệu lực cho `agent` lập `kind` thay `principal` vào ngày `on` không.
-    pub(crate) async fn has_mandate<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn has_mandate<H: Handle<Access = InTenant>>(
+        connection: &H,
         principal: uuid::Uuid,
         agent: uuid::Uuid,
         kind: &str,
         on: Date,
     ) -> Result<bool, Error> {
-        let found = mandate::Entity::find()
-            .scoped(tenant)
-            .filter(mandate::Column::PrincipalOrgId.eq(principal))
-            .filter(mandate::Column::AgentOrgId.eq(agent))
-            .filter(mandate::Column::Status.eq("active"))
-            .filter(mandate::Column::ValidFrom.lte(on))
-            .all(connection)
+        let found = connection
+            .find::<mandate::Model>()
+            .filter(mandate::Model::PRINCIPAL_ORG_ID.eq(principal))
+            .filter(mandate::Model::AGENT_ORG_ID.eq(agent))
+            .filter(mandate::Model::STATUS.eq("active".to_owned()))
+            .filter(mandate::Model::VALID_FROM.lte(on))
+            .all()
             .await?;
         Ok(found.iter().any(|row| {
             row.valid_to.is_none_or(|to| on <= to)

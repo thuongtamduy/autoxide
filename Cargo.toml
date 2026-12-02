@@ -253,15 +253,19 @@ metrics = "0.24"
 # của Autoxide phục vụ.
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
 
-# Tracing phân tán, xuất theo OTLP qua HTTP. Chỉ bật phần trace; TLS dùng rustls.
-opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+# Trace, metrics và log xuất theo OTLP qua HTTP (metrics và log chỉ khi bật cấu hình); TLS dùng rustls.
+opentelemetry = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }
 opentelemetry-otlp = { version = "0.33", default-features = false, features = [
   "http-proto",
+  "logs",
+  "metrics",
   "reqwest-blocking-client",
   "trace",
 ] }
 tracing-opentelemetry = { version = "0.34", default-features = false }
+# Cầu nối chính thức: mỗi sự kiện `tracing` thành một bản ghi log OTLP, kèm trace id của span đang chạy.
+opentelemetry-appender-tracing = { version = "0.33", default-features = false }
 
 # Markdown giới hạn của bình luận: chỉ bộ phân tích (pull parser); HTML do `comments` tự
 # dựng theo danh sách thẻ cho phép, nên tắt feature `html` và `getopts` (công cụ dòng lệnh).

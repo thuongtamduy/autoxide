@@ -119,7 +119,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    của từng crate nội bộ ở `[workspace.dependencies]` (một lệnh: `sed -i 's/version = "=A.B.C"/version = "=X.Y.Z"/'
    Cargo.toml`; quên thì luật `publish-ready` của `cargo xtask check` đỏ); chạy `cargo check` để cập nhật `Cargo.lock`. Đổi
    theo: `"version"` trong `docs/openapi.json`, `"version"` trong `sdk/typescript/package.json` và
-   `sdk/typescript/package-lock.json`, image mặc định trong `compose.quickstart.yml` — `cargo xtask sdk --check`
+   `sdk/typescript/package-lock.json`, `version` trong `sdk/python/pyproject.toml`, image mặc định trong `compose.quickstart.yml` — `cargo xtask sdk --check`
    của gate kiểm mấy chỗ này; bản phát hành mới
    nhất ở dòng "Trạng thái" của `docs/ROADMAP.md`.
 3. Chạy `cargo xtask migration-releases record X.Y.Z` (sau khi đổi `version`): ghi các migration lần đầu có ở bản này
@@ -244,7 +244,7 @@ kiểm tiêu chí; phản hồi không phải lỗi (đề xuất tính năng) g
 
 **Phát hành một bản thử** — đúng các bước 1–9 ở trên, với phiên bản `X.0.0-rc.N`:
 
-- `version` của workspace, ghim `=X.0.0-rc.N` của crate nội bộ, `docs/openapi.json`, `sdk/typescript/package.json`
+- `version` của workspace, ghim `=X.0.0-rc.N` của crate nội bộ, `docs/openapi.json`, `sdk/typescript/package.json`, `sdk/python/pyproject.toml`
   (+ lock), image của `compose.quickstart.yml`: đều `X.0.0-rc.N`.
 - `CHANGELOG.md`: gộp mảnh như mọi lần, mục mang tên `## [X.0.0-rc.N] - YYYY-MM-DD`.
 - Workflow tự nhận ra bản thử (có `-`): trang Release là **pre-release**, ghi chú mở đầu bằng dòng cảnh báo "Release

@@ -2,7 +2,7 @@
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Query};
+use sea_orm::sea_query::{Alias, Query, SimpleExpr};
 use std::sync::Arc;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -59,39 +59,48 @@ impl Outbox {
         }
         let payload = serde_json::to_string(event).map_err(Error::internal)?;
         let now = Timestamp::now();
+        let mut columns = vec![
+            Alias::new("tenant_id"),
+            Alias::new("id"),
+            Alias::new("name"),
+            Alias::new("actor_user_id"),
+            Alias::new("actor_api_key_id"),
+            Alias::new("actor_kind"),
+            Alias::new("actor_access"),
+            Alias::new("actor_access_id"),
+            Alias::new("subject"),
+            Alias::new("payload"),
+            Alias::new("occurred_at"),
+            Alias::new("attempts"),
+            Alias::new("next_attempt_at"),
+        ];
+        let mut values: Vec<SimpleExpr> = vec![
+            tenant.id().as_uuid().into(),
+            Uuid::now_v7().into(),
+            E::NAME.into(),
+            actor.user_id.into(),
+            actor.api_key_id.into(),
+            actor.kind().into(),
+            actor.access.as_str().into(),
+            actor.access.id().into(),
+            subject.into(),
+            payload.into(),
+            now.into(),
+            0i32.into(),
+            now.into(),
+        ];
+        // Trace của request ghi event: lần giao nối span vào đó. Bảng chưa có cột: bỏ qua.
+        if crate::telemetry::carries_trace(&self.table)
+            && let Some(traceparent) = crate::telemetry::current_traceparent()
+        {
+            columns.push(Alias::new(crate::telemetry::TRACEPARENT));
+            values.push(traceparent.into());
+        }
         let mut insert = Query::insert();
         insert
             .into_table(Alias::new(&*self.table))
-            .columns([
-                Alias::new("tenant_id"),
-                Alias::new("id"),
-                Alias::new("name"),
-                Alias::new("actor_user_id"),
-                Alias::new("actor_api_key_id"),
-                Alias::new("actor_kind"),
-                Alias::new("actor_access"),
-                Alias::new("actor_access_id"),
-                Alias::new("subject"),
-                Alias::new("payload"),
-                Alias::new("occurred_at"),
-                Alias::new("attempts"),
-                Alias::new("next_attempt_at"),
-            ])
-            .values([
-                tenant.id().as_uuid().into(),
-                Uuid::now_v7().into(),
-                E::NAME.into(),
-                actor.user_id.into(),
-                actor.api_key_id.into(),
-                actor.kind().into(),
-                actor.access.as_str().into(),
-                actor.access.id().into(),
-                subject.into(),
-                payload.into(),
-                now.into(),
-                0i32.into(),
-                now.into(),
-            ])
+            .columns(columns)
+            .values(values)
             .map_err(|error| Error::internal(format!("event insert: {error}")))?;
         connection.execute(&insert).await?;
         // Đánh thức sớm; nếu bộ phát thức dậy trước khi transaction commit, nó sẽ thấy

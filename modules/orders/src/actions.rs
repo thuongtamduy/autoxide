@@ -5,18 +5,19 @@
 //! đổi `status` đi qua `lifecycle::apply`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::{completion_hold, order, payment};
+use crate::entity::completion_hold::Model as CompletionHold;
+use crate::entity::line::Model as Line;
+use crate::entity::order::{self, Model as Order};
+use crate::entity::payment::{self, Model as Payment};
 use crate::errors;
 use crate::jobs::BATCH;
 use crate::lifecycle::{Applied, Cause, Transition};
@@ -48,7 +49,7 @@ impl OrdersService {
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), &MANAGE, target).await?;
+        principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         if !STAFF_TARGETS.contains(&to) {
             let from = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
             return Err(errors::invalid_transition(from, to));
@@ -107,10 +108,12 @@ impl OrdersService {
         let policy = self.policy(tenant, OrgId::from_uuid(row.org_id)).await?;
         // Hàng đặt trước dời muộn hơn ngày đã hứa: huỷ miễn phí, không theo chính sách —
         // cả đơn khi chưa giao gì, không thì phần đặt trước chưa có hàng.
-        let delayed: Vec<Uuid> = crate::entity::line::Entity::find()
-            .filter(crate::entity::line::Column::OrderId.eq(row.id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let delayed: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(Line::ORDER_ID.eq(row.id))
+            .all()
             .await?
             .into_iter()
             .filter(crate::preorders::delayed)
@@ -160,32 +163,32 @@ impl OrdersService {
     }
 
     /// Một lô đơn `delivered` quá hạn đổi trả của nút, không có hoãn → `completed`.
-    pub(crate) async fn complete_delivered(&self, database: &Database) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid, Uuid, Option<Timestamp>)> = order::Entity::find()
-            .select_only()
-            .column(order::Column::TenantId)
-            .column(order::Column::Id)
-            .column(order::Column::OrgId)
-            .column(order::Column::DeliveredAt)
-            .filter(order::Column::Status.eq(OrderStatus::Delivered.as_str()))
-            .order_by_asc(order::Column::DeliveredAt)
+    pub(crate) async fn complete_delivered(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
+        // tenant-scope: job hoàn tất đơn đã giao của mọi khách; mỗi đơn xử lý qua khách của nó.
+        let due: Vec<(TenantKey, Uuid, Uuid, Option<Timestamp>)> = database
+            .read()
+            .find::<Order>()
+            .filter(Order::STATUS.eq(OrderStatus::Delivered.as_str().to_owned()))
+            .select((Order::TENANT_ID, Order::ID, Order::ORG_ID, Order::DELIVERED_AT))
+            .order_asc(Order::DELIVERED_AT)
             .limit(BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut completed = 0;
         for (tenant_id, id, org, delivered_at) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
             let policy = self.policy(&tenant, OrgId::from_uuid(org)).await?;
             let ends =
                 delivered_at.map(|at| at + Duration::from_hours(24 * policy.return_window_days));
             if ends.is_none_or(|ends| ends > crate::service::now()) {
                 continue;
             }
-            let held = completion_hold::Entity::find()
-                .filter(completion_hold::Column::OrderId.eq(id))
-                .scoped(&tenant)
-                .one(tenant.database().read())
+            let held = tenant
+                .db()
+                .read()
+                .find::<CompletionHold>()
+                .filter(CompletionHold::ORDER_ID.eq(id))
+                .one()
                 .await?
                 .is_some();
             if held {
@@ -206,23 +209,21 @@ impl OrdersService {
 
     /// Một lô đơn `confirmed` quá `orders.acceptance_hours` của nút mà cửa hàng chưa nhận →
     /// huỷ (`seller_not_accepted`), hoàn tiền tự động.
-    pub(crate) async fn expire_unaccepted(&self, database: &Database) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid, Uuid, Option<Timestamp>)> = order::Entity::find()
-            .select_only()
-            .column(order::Column::TenantId)
-            .column(order::Column::Id)
-            .column(order::Column::OrgId)
-            .column(order::Column::ConfirmedAt)
-            .filter(order::Column::Status.eq(OrderStatus::Confirmed.as_str()))
-            .filter(order::Column::Channel.eq("web"))
-            .order_by_asc(order::Column::ConfirmedAt)
+    pub(crate) async fn expire_unaccepted(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
+        // tenant-scope: job huỷ đơn cửa hàng không nhận kịp của mọi khách; mỗi đơn xử lý qua khách của nó.
+        let due: Vec<(TenantKey, Uuid, Uuid, Option<Timestamp>)> = database
+            .read()
+            .find::<Order>()
+            .filter(Order::STATUS.eq(OrderStatus::Confirmed.as_str().to_owned()))
+            .filter(Order::CHANNEL.eq("web".to_owned()))
+            .select((Order::TENANT_ID, Order::ID, Order::ORG_ID, Order::CONFIRMED_AT))
+            .order_asc(Order::CONFIRMED_AT)
             .limit(BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut cancelled = 0;
         for (tenant_id, id, org, confirmed_at) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
             let policy = self.policy(&tenant, OrgId::from_uuid(org)).await?;
             if policy.acceptance_hours == 0 {
                 continue;
@@ -259,7 +260,7 @@ impl OrdersService {
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), &MANAGE, target).await?;
+        principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         self.reopen_payments(tenant, &row, None).await
     }
 
@@ -273,7 +274,7 @@ impl OrdersService {
         return_url: Option<String>,
     ) -> Result<Vec<payment::Model>, Error> {
         let id = row.id;
-        let plan = self.advance_plan(tenant.database().read(), tenant, id).await?;
+        let plan = self.advance_plan(&tenant.db().read(), id).await?;
         if plan.is_some_and(|plan| plan.status == crate::advance::BALANCE_REQUESTED) {
             return Ok(vec![self.reopen_balance(tenant, id, return_url).await?]);
         }
@@ -299,14 +300,18 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<Vec<payment::Model>, Error> {
-        // Kết nối ghi: đọc ngay sau khi lượt thu vừa được tạo / thay (không trễ theo bản sao đọc).
-        Ok(payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(id))
-            .filter(payment::Column::Status.eq(payments::PENDING))
-            .scoped(tenant)
-            .all(tenant.database().write())
-            .await?)
+    ) -> Result<Vec<Payment>, Error> {
+        // Kết nối ghi: đọc ngay sau khi lượt thu vừa được tạo / thay (không trễ theo bản sao đọc). Đọc
+        // trong một transaction ghi ngắn rồi bỏ.
+        let transaction = tenant.db().begin_write().await?;
+        let pending = transaction
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(id))
+            .filter(Payment::STATUS.eq(payments::PENDING.to_owned()))
+            .all()
+            .await?;
+        transaction.rollback().await?;
+        Ok(pending)
     }
 }
 
@@ -320,25 +325,22 @@ impl crate::api::OrderHolds for OrdersService {
         reference: &str,
     ) -> Result<(), Error> {
         self.order(tenant, id).await?;
-        let row = completion_hold::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(id),
-            reference: Set(reference.to_owned()),
-            created_at: Set(crate::service::now()),
-        };
-        completion_hold::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([
-                    completion_hold::Column::TenantId,
-                    completion_hold::Column::OrderId,
-                    completion_hold::Column::Reference,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(CompletionHold {
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: id,
+                reference: reference.to_owned(),
+                created_at: crate::service::now(),
+            })
+            .on_conflict_do_nothing([
+                CompletionHold::TENANT_ID.key(),
+                CompletionHold::ORDER_ID.key(),
+                CompletionHold::REFERENCE.key(),
+            ])
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     async fn release_completion(
@@ -347,12 +349,13 @@ impl crate::api::OrderHolds for OrdersService {
         id: Uuid,
         reference: &str,
     ) -> Result<(), Error> {
-        completion_hold::Entity::delete_many()
-            .filter(completion_hold::Column::OrderId.eq(id))
-            .filter(completion_hold::Column::Reference.eq(reference))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<CompletionHold>()
+            .filter(CompletionHold::ORDER_ID.eq(id))
+            .filter(CompletionHold::REFERENCE.eq(reference.to_owned()))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 }

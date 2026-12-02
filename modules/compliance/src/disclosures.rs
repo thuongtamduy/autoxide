@@ -12,12 +12,11 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -120,9 +119,14 @@ impl ComplianceService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let read = tenant.database().read();
         if let Some(case_id) = input.case_id
-            && case::Entity::find_by_id(case_id).scoped(tenant).one(read).await?.is_none()
+            && !tenant
+                .db()
+                .read()
+                .find::<case::Model>()
+                .filter(case::Model::ID.eq(case_id))
+                .exists()
+                .await?
         {
             return Err(crate::cases::case_not_found());
         }
@@ -133,7 +137,7 @@ impl ComplianceService {
         fields.dedup();
         let row = disclosure::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             case_id: input.case_id,
             authority: input.authority.trim().to_owned(),
             request_reference: input.request_reference.trim().to_owned(),
@@ -144,12 +148,20 @@ impl ComplianceService {
             disclosed_by: principal.user_id(),
             disclosed_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = disclosure::ActiveModel::from(row).insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        // Đọc lại dòng vừa chèn (như `insert()` của SeaORM trước đây): thời gian do người gọi gửi có thể mịn hơn
+        // micro giây, database trả đúng giá trị đã lưu.
+        let saved = transaction
+            .find::<disclosure::Model>()
+            .filter(disclosure::Model::ID.eq(row.id))
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("a disclosure vanished"))?;
         if let Some(case_id) = saved.case_id {
-            case_entry::ActiveModel::from(case_entry::Model {
+            let line = case_entry::Model {
                 id: Uuid::now_v7(),
-                tenant_id: tenant.id().as_uuid(),
+                tenant_id: TenantKey::new(tenant.id()),
                 case_id,
                 kind: "disclosure".to_owned(),
                 author_kind: "staff".to_owned(),
@@ -162,9 +174,8 @@ impl ComplianceService {
                 ),
                 files: "[]".to_owned(),
                 created_at: at,
-            })
-            .insert(&transaction)
-            .await?;
+            };
+            transaction.insert(line).exec().await?;
         }
         let event = events::DisclosureRecorded(json!({
             "disclosure_id": saved.id, "case_id": saved.case_id, "subject": saved.subject,
@@ -193,7 +204,6 @@ impl ComplianceService {
         fields: &[String],
     ) -> Result<BTreeMap<String, Value>, Error> {
         let db_read = tenant.db().read();
-        let read = tenant.database().read();
         let kyc = db_read
             .find::<kyc_profile::Model>()
             .filter(kyc_profile::Model::SUBJECT_KIND.eq(kind.to_owned()))
@@ -204,10 +214,10 @@ impl ComplianceService {
         known
             .insert("verified_name", json!(kyc.as_ref().and_then(|row| row.verified_name.clone())));
         if kind == "org" {
-            let profile = legal_profile::Entity::find()
-                .scoped(tenant)
-                .filter(legal_profile::Column::OrgId.eq(id))
-                .one(read)
+            let profile = db_read
+                .find::<legal_profile::Model>()
+                .filter(legal_profile::Model::ORG_ID.eq(id))
+                .one()
                 .await?;
             if let Some(row) = profile {
                 known.insert("legal_name", json!(row.legal_name));
@@ -257,12 +267,12 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<disclosure::Model>, Error> {
         principal.require(&DISCLOSURES_MANAGE)?;
-        let mut select = disclosure::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<disclosure::Model>();
         if let Some(case_id) = case_id {
-            select = select.filter(disclosure::Column::CaseId.eq(case_id));
+            select = select.filter(disclosure::Model::CASE_ID.eq(Some(case_id)));
         }
-        fetch_page(select, disclosure::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        select.page(disclosure::Model::ID, page).await
     }
 }
 

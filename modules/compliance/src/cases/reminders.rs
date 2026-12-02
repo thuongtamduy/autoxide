@@ -6,43 +6,42 @@ use autoxide_kernel::time::Timestamp;
 impl ComplianceService {
     /// Nhắc mọi vụ còn mở đã quá hạn xác nhận hay hạn quyết định trong `database` (lịch hằng giờ):
     /// mỗi mốc một lần (`UPDATE … WHERE overdue_notified = <cũ>` đổi đúng một dòng). Trả số lần nhắc.
-    pub(crate) async fn remind_cases(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
+    pub(crate) async fn remind_cases(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         let at = Timestamp::now();
-        let due: Vec<(Uuid, Uuid)> = case::Entity::find()
-            .select_only()
-            .column(case::Column::TenantId)
-            .column(case::Column::Id)
-            .filter(case::Column::Status.is_in(OPEN))
-            .filter(case::Column::SpamReason.is_null())
+        // tenant-scope: việc nền quét mọi khách của database; mỗi vụ sau đó xử lý qua `TenantContext` của đúng khách.
+        // Nhóm OR là một điều kiện riêng, nối với các điều kiện khác bằng `filter` (AND).
+        let due: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<case::Model>()
+            .filter(case::Model::STATUS.is_in(open_statuses()))
+            .filter(case::Model::SPAM_REASON.is_null())
             .filter(
-                Condition::any()
-                    .add(
-                        Condition::all()
-                            .add(case::Column::OverdueNotified.eq(""))
-                            .add(case::Column::AcknowledgedAt.is_null())
-                            .add(case::Column::AckDueAt.lt(at)),
+                Cond::any()
+                    .with(
+                        Cond::all()
+                            .with(case::Model::OVERDUE_NOTIFIED.eq(String::new()))
+                            .with(case::Model::ACKNOWLEDGED_AT.is_null())
+                            .with(case::Model::ACK_DUE_AT.lt(at)),
                     )
-                    .add(
-                        Condition::all()
-                            .add(case::Column::OverdueNotified.ne("decide"))
-                            .add(case::Column::DecideBy.lt(at)),
+                    .with(
+                        Cond::all()
+                            .with(case::Model::OVERDUE_NOTIFIED.ne("decide".to_owned()))
+                            .with(case::Model::DECIDE_BY.lt(at)),
                     ),
             )
-            .order_by_asc(case::Column::Id)
+            .order_asc(case::Model::ID)
+            .select((case::Model::TENANT_ID, case::Model::ID))
             .limit(500)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut sent = 0;
         for (tenant_id, id) in due {
-            let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id)).await else {
+            let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await else {
                 continue;
             };
+            let db = tenant.db();
             let Some(row) =
-                case::Entity::find_by_id(id).scoped(&tenant).one(tenant.database().read()).await?
+                db.read().find::<case::Model>().filter(case::Model::ID.eq(id)).one().await?
             else {
                 continue;
             };
@@ -54,15 +53,14 @@ impl ComplianceService {
             if row.overdue_notified == step {
                 continue;
             }
-            let transaction = tenant.database().begin_write().await?;
-            let claimed = case::Entity::update_many()
-                .col_expr(case::Column::OverdueNotified, Expr::value(step))
-                .filter(case::Column::Id.eq(id))
-                .filter(case::Column::OverdueNotified.eq(row.overdue_notified.as_str()))
-                .scoped(&tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+            let transaction = db.begin_write().await?;
+            let claimed = transaction
+                .update::<case::Model>()
+                .set(case::Model::OVERDUE_NOTIFIED, step.to_owned())
+                .filter(case::Model::ID.eq(id))
+                .filter(case::Model::OVERDUE_NOTIFIED.eq(row.overdue_notified.clone()))
+                .exec()
+                .await?;
             if claimed != 1 {
                 continue;
             }

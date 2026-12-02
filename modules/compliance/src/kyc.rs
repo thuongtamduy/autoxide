@@ -898,7 +898,7 @@ impl ComplianceService {
         principal.require(&KYC_SUBMIT)?;
         principal
             .require_at(
-                tenant.database().read(),
+                &tenant.db().read(),
                 &KYC_SUBMIT,
                 autoxide_kernel::access::OrgTarget::new(org, None),
             )
@@ -932,7 +932,7 @@ impl ComplianceService {
                     .map_err(|_| kyc_not_found())?;
                 principal
                     .require_at(
-                        tenant.database().read(),
+                        &tenant.db().read(),
                         &KYC_SUBMIT,
                         autoxide_kernel::access::OrgTarget::new(org, None),
                     )

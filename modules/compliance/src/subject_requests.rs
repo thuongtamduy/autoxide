@@ -9,14 +9,14 @@
 //!   `auth.user_deleted` tới mọi module).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -130,24 +130,22 @@ fn deadlines(
 /// qua hạn thực hiện. Đã nhận xử lý (`in_progress`) thì hạn trả lời đã đạt. Yêu cầu ghi trước khi có hạn thực hiện
 /// (m0025, `fulfil_due_at` trống) hay loại quy tắc không đặt hạn: so với hạn trả lời như trước — không mất cảnh báo
 /// (kiểm độc lập #620).
-pub(crate) fn overdue_condition(at: Timestamp) -> sea_orm::Condition {
-    use sea_orm::Condition;
-    Condition::any()
-        .add(
-            Condition::all()
-                .add(subject_request::Column::Status.eq("received"))
-                .add(subject_request::Column::DueAt.lt(at)),
+// Một điều kiện trọn vẹn (nhóm OR có ngoặc riêng): người gọi nối nó với điều kiện khác bằng `filter` (AND), không
+// bằng `with`.
+pub(crate) fn overdue_condition(at: Timestamp) -> Cond<subject_request::Model> {
+    type Request = subject_request::Model;
+    Cond::any()
+        .with(
+            Cond::all()
+                .with(Request::STATUS.eq("received".to_owned()))
+                .with(Request::DUE_AT.lt(at)),
         )
-        .add(
-            Condition::all()
-                .add(subject_request::Column::Status.is_in(["received", "in_progress"]))
-                .add(
-                    Condition::any().add(subject_request::Column::FulfilDueAt.lt(at)).add(
-                        Condition::all()
-                            .add(subject_request::Column::FulfilDueAt.is_null())
-                            .add(subject_request::Column::DueAt.lt(at)),
-                    ),
-                ),
+        .with(
+            Cond::all()
+                .with(Request::STATUS.is_in(["received".to_owned(), "in_progress".to_owned()]))
+                .with(Cond::any().with(Request::FULFIL_DUE_AT.lt(Some(at))).with(
+                    Cond::all().with(Request::FULFIL_DUE_AT.is_null()).with(Request::DUE_AT.lt(at)),
+                )),
         )
 }
 
@@ -235,7 +233,7 @@ impl ComplianceService {
             self.request_deadlines(tenant, &input.kind, received_at).await?;
         let row = subject_request::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             kind: input.kind,
             channel: input.channel,
             subject_kind: subject_kind.to_owned(),
@@ -252,8 +250,16 @@ impl ComplianceService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = subject_request::ActiveModel::from(row).insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        // Đọc lại dòng vừa chèn (như `insert()` của SeaORM trước đây): thời gian do người gọi gửi có thể mịn hơn
+        // micro giây, database trả đúng giá trị đã lưu.
+        let saved = transaction
+            .find::<subject_request::Model>()
+            .filter(subject_request::Model::ID.eq(row.id))
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("a subject request vanished"))?;
         let event = events::SubjectRequestReceived(json!({
             "request_id": saved.id, "kind": saved.kind, "channel": saved.channel, "due_at": saved.due_at,
             "fulfil_due_at": saved.fulfil_due_at,
@@ -278,9 +284,12 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<subject_request::Model, Error> {
         principal.require(&PRIVACY_MANAGE)?;
-        subject_request::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<subject_request::Model>()
+            .filter(subject_request::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(subject_request_not_found)
     }
@@ -294,21 +303,15 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<subject_request::Model>, Error> {
         principal.require(&PRIVACY_MANAGE)?;
-        let mut select = subject_request::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<subject_request::Model>();
         if let Some(status) = status {
-            select = select.filter(subject_request::Column::Status.eq(status));
+            select = select.filter(subject_request::Model::STATUS.eq(status.to_owned()));
         }
         if overdue {
             select = select.filter(overdue_condition(Timestamp::now()));
         }
-        fetch_page(
-            select,
-            subject_request::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page(subject_request::Model::ID, page).await
     }
 
     /// Ghi trạng thái mới (đúng phiên bản đã đọc), kèm event.
@@ -319,15 +322,9 @@ impl ComplianceService {
         before: &subject_request::Model,
         row: subject_request::Model,
     ) -> Result<subject_request::Model, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let result = subject_request::Entity::update_many()
-            .set(subject_request::ActiveModel::from(row.clone()).reset_all())
-            .filter(subject_request::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(subject_request::Column::Id.eq(row.id))
-            .filter(subject_request::Column::UpdatedAt.eq(before.updated_at))
-            .exec(&transaction)
-            .await?;
-        if result.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        let guard = subject_request::Model::UPDATED_AT.eq(before.updated_at);
+        if subject_request::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         let event = events::SubjectRequestUpdated(json!({
@@ -427,11 +424,13 @@ impl ComplianceService {
             }
             ("access", contact) => {
                 let (kind, key, _, _) = crate::consents::subject_columns(contact);
-                let rows = consent::Entity::find()
-                    .scoped(tenant)
-                    .filter(consent::Column::SubjectKind.eq(kind))
-                    .filter(consent::Column::SubjectKey.eq(key))
-                    .all(tenant.database().read())
+                let rows = tenant
+                    .db()
+                    .read()
+                    .find::<consent::Model>()
+                    .filter(consent::Model::SUBJECT_KIND.eq(kind.to_owned()))
+                    .filter(consent::Model::SUBJECT_KEY.eq(key))
+                    .all()
                     .await?;
                 let consents: Vec<Value> = rows
                     .iter()

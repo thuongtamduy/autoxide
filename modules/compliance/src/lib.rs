@@ -151,6 +151,7 @@ impl Module for ComplianceModule {
         let service = Arc::new(ComplianceService {
             // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu của trường cho trình biên dịch biết lấy handle nào.
             databases: context.kernel()?,
+            control: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
             verifier: context.require::<dyn autoxide_kernel::identity::IdentityVerifier>().ok(),

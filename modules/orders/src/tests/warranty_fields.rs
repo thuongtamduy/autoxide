@@ -3,19 +3,18 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::access::Scope;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::checkout::{body, checkout, ready_cart};
 use super::lifecycle::{etag, transition};
 use super::{Call, Shop, drain, run_job, shop_with};
-use crate::entity::warranty;
+use crate::entity::warranty::Model as Warranty;
 
 async fn world(test: &TestDatabase) -> Shop {
     shop_with(test, |builder, tree| {
@@ -217,22 +216,32 @@ async fn bao_hanh_theo_serial_va_theo_dong_phieu_bao_hanh() {
         deliver(&shop, none).await;
         // Giao lại (event giao ít nhất một lần): `orders.order_delivered` chạy lại không lỗi, không mở thêm.
         {
-            use sea_orm::ConnectionTrait as _;
-            let write = shop.database().write();
-            let backend = write.get_database_backend();
-            let sql = "UPDATE orders_events SET delivered_at = NULL WHERE name = 'orders.order_delivered'";
-            write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
+            let every = autoxide_testkit::all_tenants(shop.database());
+            let transaction = every.begin_write().await.unwrap();
+            transaction
+                .sql("UPDATE orders_events SET delivered_at = NULL WHERE name = :name")
+                .bind("name", "orders.order_delivered".to_owned())
+                .execute()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
             drain(&shop).await;
-            let sql = "SELECT COUNT(*) AS n FROM orders_events WHERE delivered_at IS NULL";
-            let row = write.query_one_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap().unwrap();
-            let pending: i64 = row.try_get("", "n").unwrap();
-            assert_eq!(pending, 0, "every redelivered event is handled");
+            let pending: Vec<(i64,)> = every
+                .read()
+                .sql("SELECT COUNT(*) AS n FROM orders_events WHERE delivered_at IS NULL")
+                .all()
+                .await
+                .unwrap();
+            assert_eq!(pending[0].0, 0, "every redelivered event is handled");
             // Bên nhận trả lỗi thì event vẫn được đánh dấu đã chia, lỗi nằm ở bảng giao của kernel:
             // kiểm cả ở đó.
-            let sql = "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE delivered_at IS NULL";
-            let row = write.query_one_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap().unwrap();
-            let failed: i64 = row.try_get("", "n").unwrap();
-            assert_eq!(failed, 0, "no subscriber failed on a redelivered event");
+            let failed: Vec<(i64,)> = every
+                .read()
+                .sql("SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE delivered_at IS NULL")
+                .all()
+                .await
+                .unwrap();
+            assert_eq!(failed[0].0, 0, "no subscriber failed on a redelivered event");
         }
         let tech = Call::as_user(&shop, "tech_a");
         let (status, found) = tech.send("GET", "/warranties?serial=SN-002", None).await;
@@ -292,12 +301,15 @@ async fn bao_hanh_theo_serial_va_theo_dong_phieu_bao_hanh() {
         assert_eq!(status, StatusCode::FORBIDDEN);
 
         // Hết hạn: job đánh dấu, tiếp nhận bị từ chối.
-        warranty::Entity::update_many()
-            .col_expr(warranty::Column::EndsAt, Expr::value(Timestamp::now() - Span::from_hours(24)))
-            .filter(warranty::Column::Id.eq(warranty_id.parse::<Uuid>().unwrap()))
-            .exec(shop.database().write())
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Warranty>()
+            .set(Warranty::ENDS_AT, Timestamp::now() - Span::from_hours(24))
+            .filter(Warranty::ID.eq(warranty_id.parse::<Uuid>().unwrap()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         run_job(&shop, crate::jobs::EXPIRE_WARRANTIES).await;
         let (_, found) = tech.send("GET", "/warranties?serial=SN-002", None).await;
         assert_eq!(found["data"][0]["status"], "expired");
@@ -317,16 +329,14 @@ async fn bao_hanh_theo_serial_va_theo_dong_phieu_bao_hanh() {
 
 /// `after` của event `name` mới nhất.
 async fn last_event(shop: &Shop, name: &str) -> Value {
-    use sea_orm::ConnectionTrait as _;
-    let read = shop.database().read();
-    let backend = read.get_database_backend();
-    let sql = "SELECT payload FROM orders_events WHERE name = $1 ORDER BY id DESC";
-    let row = read
-        .query_one_raw(autoxide_kernel::database::statement(backend, sql, [name.into()]))
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+        .read()
+        .sql("SELECT payload FROM orders_events WHERE name = :name ORDER BY id DESC")
+        .bind("name", name.to_owned())
+        .all()
         .await
-        .unwrap()
         .unwrap();
-    let payload: Value = serde_json::from_str(&row.try_get_by_index::<String>(0).unwrap()).unwrap();
+    let payload: Value = serde_json::from_str(&rows[0].0).unwrap();
     payload["after"].clone()
 }
 

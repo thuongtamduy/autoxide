@@ -12,7 +12,7 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_ledger::api::{AccountKey, Ledger};
-use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestDatabase, tool};
+use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestAppBuilder, TestDatabase, tool};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -35,20 +35,29 @@ const PERMISSIONS: [&str; 10] = [
 pub(super) struct Setup {
     pub(super) app: TestApp,
     provider: Arc<FakeEInvoiceProvider>,
-    seller: OrgId,
+    pub(super) seller: OrgId,
     market: OrgId,
 }
 
 pub(super) async fn setup(test: &TestDatabase) -> Setup {
+    setup_with(test, |builder, _| builder).await
+}
+
+/// Như [`setup`]; `extra` thêm người dùng vào chương trình trước khi dựng (nhận nút `seller`, nút con của gốc).
+pub(super) async fn setup_with(
+    test: &TestDatabase,
+    extra: impl FnOnce(TestAppBuilder<'_>, OrgId) -> TestAppBuilder<'_>,
+) -> Setup {
     let provider = Arc::new(FakeEInvoiceProvider::new());
+    let (seller, market) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
     let mut builder = TestApp::builder(test)
         .user("clerk", 1, &PERMISSIONS)
         .contribute::<dyn EInvoiceProvider>(provider.clone());
+    builder = extra(builder, seller);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
     let app = builder.build().await.unwrap();
-    let (seller, market) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
     let write = app.database().begin_write().await.unwrap();
     // Module `organizations` có thể đã tạo nút gốc.
     let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;

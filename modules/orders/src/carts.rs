@@ -5,25 +5,22 @@
 
 use autoxide_address::api::AddressInput;
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{InTenant, Queries as _, TenantKey, TenantTx, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_promotions::api::{Eligibility, GiftSelection};
 use autoxide_shipping::api::Address;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Set,
-};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::{Attribution, BuyerProfile};
-use crate::entity::{cart, cart_line};
+use crate::entity::cart::Model as Cart;
+use crate::entity::cart_line::Model as CartLine;
 use crate::errors;
 use crate::pricing::{self, PriceInput, Quote};
 use crate::service::OrdersService;
@@ -74,7 +71,7 @@ pub(crate) struct ShipTo {
 /// Giỏ đã đọc, kèm dòng và báo giá tính lại.
 #[derive(Debug, Clone)]
 pub(crate) struct CartView {
-    pub cart: cart::Model,
+    pub cart: Cart,
     pub codes: Vec<String>,
     pub voucher_ids: Vec<Uuid>,
     pub ship_to: Option<ShipTo>,
@@ -119,7 +116,7 @@ impl OrdersService {
     ) -> Result<Submitted<NewCart>, Error> {
         let org = org.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
         // Endpoint công khai: nút bán phải là nút của khách (PT-8).
-        OrgTree::ensure_exists(tenant.database().read(), tenant.id(), org).await?;
+        OrgTree::ensure_exists(&tenant.db().read(), tenant.id(), org).await?;
         let currency = Currency::parse(currency.unwrap_or("VND"))?;
         let locale = locale.unwrap_or("vi").to_owned();
         let buyer = principal.map(Principal::user_id);
@@ -131,42 +128,39 @@ impl OrdersService {
         }
         let now = crate::service::now();
         let token = if buyer.is_none() { Some(random_token(32)?) } else { None };
-        let row = cart::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            buyer_user_id: Set(buyer),
-            token_hash: Set(token.as_deref().map(sha256)),
-            currency: Set(currency.code().to_owned()),
-            locale: Set(locale),
-            codes: Set("[]".to_owned()),
-            voucher_ids: Set("[]".to_owned()),
-            gift_selections: Set("[]".to_owned()),
-            ship_to: Set(None),
-            shipping_option: Set(None),
-            payment_method: Set(None),
-            attribution: Set(None),
-            status: Set(ACTIVE.to_owned()),
-            merged_into: Set(None),
-            active_buyer_key: Set(buyer.map(|buyer| buyer_key(org.as_uuid(), buyer))),
-            abandoned_notified_at: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
-            expires_at: Set(now + Duration::from_hours(24 * self.config.cart_ttl_days)),
+        let row = Cart {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            buyer_user_id: buyer,
+            token_hash: token.as_deref().map(sha256),
+            currency: currency.code().to_owned(),
+            locale,
+            codes: "[]".to_owned(),
+            voucher_ids: "[]".to_owned(),
+            gift_selections: "[]".to_owned(),
+            ship_to: None,
+            shipping_option: None,
+            payment_method: None,
+            attribution: None,
+            status: ACTIVE.to_owned(),
+            merged_into: None,
+            active_buyer_key: buyer.map(|buyer| buyer_key(org.as_uuid(), buyer)),
+            abandoned_notified_at: None,
+            created_at: now,
+            updated_at: now,
+            expires_at: now + Duration::from_hours(24 * self.config.cart_ttl_days),
         };
-        let inserted = match row.insert(tenant.database().write()).await {
-            Ok(inserted) => inserted,
+        let inserted = match insert_cart(tenant, &row).await {
+            Ok(()) => row,
             // Hai request cùng lúc của cùng người mua: bên sau thấy giỏ của bên trước.
             Err(error) if buyer.is_some() => {
-                let Some(buyer) = buyer else { return Err(error.into()) };
-                let existing = self
-                    .active_cart_of(tenant, org, buyer)
-                    .await?
-                    .ok_or_else(|| Error::from(error))?;
+                let Some(buyer) = buyer else { return Err(error) };
+                let existing = self.active_cart_of(tenant, org, buyer).await?.ok_or(error)?;
                 let view = self.view(tenant, existing, &Owner::Buyer(buyer)).await?;
                 return Ok(Submitted::Replayed(NewCart { view, token: None }));
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         let owner = match (&token, buyer) {
             (Some(token), _) => Owner::Guest(token.clone()),
@@ -182,12 +176,14 @@ impl OrdersService {
         tenant: &TenantContext,
         org: OrgId,
         buyer: Uuid,
-    ) -> Result<Option<cart::Model>, Error> {
-        Ok(cart::Entity::find()
-            .filter(cart::Column::ActiveBuyerKey.eq(buyer_key(org.as_uuid(), buyer)))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?)
+    ) -> Result<Option<Cart>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Cart>()
+            .filter(Cart::ACTIVE_BUYER_KEY.eq(Some(buyer_key(org.as_uuid(), buyer))))
+            .one()
+            .await
     }
 
     /// Giỏ `id` của `owner`. Không có, của khách khác hay hết hạn → 404; sai token → 401.
@@ -196,10 +192,13 @@ impl OrdersService {
         tenant: &TenantContext,
         id: Uuid,
         owner: &Owner,
-    ) -> Result<cart::Model, Error> {
-        let row = cart::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+    ) -> Result<Cart, Error> {
+        let row = tenant
+            .db()
+            .read()
+            .find::<Cart>()
+            .filter(Cart::ID.eq(id))
+            .one()
             .await?
             .filter(|row| row.expires_at > crate::service::now())
             .ok_or_else(errors::cart_not_found)?;
@@ -224,7 +223,7 @@ impl OrdersService {
         tenant: &TenantContext,
         id: Uuid,
         owner: &Owner,
-    ) -> Result<cart::Model, Error> {
+    ) -> Result<Cart, Error> {
         let row = self.owned_cart(tenant, id, owner).await?;
         if row.status == MERGED || row.status == CONVERTED {
             return Err(errors::cart_closed());
@@ -236,15 +235,17 @@ impl OrdersService {
     pub(crate) async fn view(
         &self,
         tenant: &TenantContext,
-        row: cart::Model,
+        row: Cart,
         owner: &Owner,
     ) -> Result<CartView, Error> {
-        let lines = cart_line::Entity::find()
-            .filter(cart_line::Column::CartId.eq(row.id))
-            .scoped(tenant)
-            .order_by_asc(cart_line::Column::AddedAt)
-            .order_by_asc(cart_line::Column::VariantId)
-            .all(tenant.database().read())
+        let lines = tenant
+            .db()
+            .read()
+            .find::<CartLine>()
+            .filter(CartLine::CART_ID.eq(row.id))
+            .order_asc(CartLine::ADDED_AT)
+            .order_asc(CartLine::VARIANT_ID)
+            .all()
             .await?;
         let input = self.price_input(tenant, &row, owner, &lines).await?;
         let quote =
@@ -272,7 +273,7 @@ impl OrdersService {
     async fn payment_methods(
         &self,
         tenant: &TenantContext,
-        row: &cart::Model,
+        row: &Cart,
         quote: &Quote,
     ) -> Result<Vec<String>, Error> {
         let mut methods = Vec::new();
@@ -315,9 +316,9 @@ impl OrdersService {
     pub(crate) async fn price_input(
         &self,
         tenant: &TenantContext,
-        row: &cart::Model,
+        row: &Cart,
         owner: &Owner,
-        lines: &[cart_line::Model],
+        lines: &[CartLine],
     ) -> Result<PriceInput, Error> {
         let buyer = owner.buyer();
         let profile = match (buyer, self.extensions.buyer_groups()) {
@@ -389,58 +390,59 @@ impl OrdersService {
         }
         let max_lines = self.config.cart_max_lines;
         let ttl_days = self.config.cart_ttl_days;
-        let database = tenant.database();
-        let (tenant_id, cart_id) = (tenant.id().as_uuid(), row.id);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let existing = cart_line::Entity::find_by_id((tenant_id, cart_id, variant))
-                    .one(&transaction)
-                    .await?;
-                let now = crate::service::now();
-                match (existing, quantity) {
-                    (Some(line), 0) => {
-                        cart_line::Entity::delete_by_id((
-                            line.tenant_id,
-                            line.cart_id,
-                            line.variant_id,
-                        ))
-                        .exec(&transaction)
+        let db = tenant.db();
+        let (tenant_id, cart_id) = (TenantKey::new(tenant.id()), row.id);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let existing = line_of(&transaction, cart_id, variant).await?;
+            let now = crate::service::now();
+            match (existing, quantity) {
+                (Some(_), 0) => {
+                    transaction
+                        .delete::<CartLine>()
+                        .filter(CartLine::CART_ID.eq(cart_id))
+                        .filter(CartLine::VARIANT_ID.eq(variant))
+                        .exec()
                         .await?;
-                    }
-                    (Some(line), _) => {
-                        let mut line: cart_line::ActiveModel = line.into();
-                        line.quantity = Set(quantity);
-                        line.updated_at = Set(now);
-                        line.update(&transaction).await?;
-                    }
-                    (None, 0) => {}
-                    (None, _) => {
-                        let count = cart_line::Entity::find()
-                            .filter(cart_line::Column::TenantId.eq(tenant_id))
-                            .filter(cart_line::Column::CartId.eq(cart_id))
-                            .count(&transaction)
-                            .await?;
-                        if count >= max_lines as u64 {
-                            return Err(errors::cart_too_many_lines(max_lines));
-                        }
-                        cart_line::ActiveModel {
-                            tenant_id: Set(tenant_id),
-                            cart_id: Set(cart_id),
-                            variant_id: Set(variant),
-                            quantity: Set(quantity),
-                            added_at: Set(now),
-                            updated_at: Set(now),
-                        }
-                        .insert(&transaction)
-                        .await?;
-                    }
                 }
-                touch(&transaction, tenant_id, cart_id, ttl_days).await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await?;
+                (Some(_), _) => {
+                    transaction
+                        .update::<CartLine>()
+                        .set(CartLine::QUANTITY, quantity)
+                        .set(CartLine::UPDATED_AT, now)
+                        .filter(CartLine::CART_ID.eq(cart_id))
+                        .filter(CartLine::VARIANT_ID.eq(variant))
+                        .exec()
+                        .await?;
+                }
+                (None, 0) => {}
+                (None, _) => {
+                    let count = transaction
+                        .find::<CartLine>()
+                        .filter(CartLine::CART_ID.eq(cart_id))
+                        .count()
+                        .await?;
+                    if count >= max_lines as i64 {
+                        return Err(errors::cart_too_many_lines(max_lines));
+                    }
+                    transaction
+                        .insert(CartLine {
+                            tenant_id,
+                            cart_id,
+                            variant_id: variant,
+                            quantity,
+                            added_at: now,
+                            updated_at: now,
+                        })
+                        .exec()
+                        .await?;
+                }
+            }
+            touch(&transaction, cart_id, ttl_days).await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await?;
         self.reload(tenant, id, owner).await
     }
 
@@ -448,7 +450,7 @@ impl OrdersService {
     async fn check_sellable(
         &self,
         tenant: &TenantContext,
-        row: &cart::Model,
+        row: &Cart,
         owner: &Owner,
         variant: Uuid,
         quantity: i64,
@@ -481,25 +483,30 @@ impl OrdersService {
         self.view(tenant, row, owner).await
     }
 
-    /// Ghi một thay đổi lựa chọn của giỏ (`edit` sửa dòng giỏ), rồi trả giỏ tính lại.
+    /// Ghi một thay đổi lựa chọn của giỏ (`edit` thêm vào câu `UPDATE` đúng các cột nó đổi), rồi trả giỏ
+    /// tính lại. Chỉ các cột `edit` đặt và các cột thời gian / trạng thái dưới đây được ghi: hai lần sửa khác
+    /// cột cùng lúc không ghi đè nhau.
     async fn edit_cart(
         &self,
         tenant: &TenantContext,
         id: Uuid,
         owner: &Owner,
-        edit: impl FnOnce(&mut cart::ActiveModel),
+        // `for<'t>`: closure nhận câu `UPDATE` mượn transaction với mọi lifetime `'t` (transaction mở bên
+        // trong hàm này, bên gọi không biết lifetime của nó).
+        edit: impl for<'t> FnOnce(Update<'t, InTenant, Cart>) -> Update<'t, InTenant, Cart>,
     ) -> Result<CartView, Error> {
         let row = self.editable_cart(tenant, id, owner).await?;
-        let mut active: cart::ActiveModel = row.into();
-        edit(&mut active);
         let now = crate::service::now();
-        active.updated_at = Set(now);
-        active.expires_at = Set(now + Duration::from_hours(24 * self.config.cart_ttl_days));
-        active.abandoned_notified_at = Set(None);
-        if active.status.as_ref() == ABANDONED {
-            active.status = Set(ACTIVE.to_owned());
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = edit(transaction.update::<Cart>())
+            .set(Cart::UPDATED_AT, now)
+            .set(Cart::EXPIRES_AT, now + Duration::from_hours(24 * self.config.cart_ttl_days))
+            .set(Cart::ABANDONED_NOTIFIED_AT, None);
+        if row.status == ABANDONED {
+            update = update.set(Cart::STATUS, ACTIVE.to_owned());
         }
-        active.update(tenant.database().write()).await?;
+        update.filter(Cart::ID.eq(row.id)).exec().await?;
+        transaction.commit().await?;
         self.reload(tenant, id, owner).await
     }
 
@@ -529,7 +536,7 @@ impl OrdersService {
             return Err(Error::validation(problems));
         }
         let raw = to_json(&clean)?;
-        self.edit_cart(tenant, id, owner, |row| row.codes = Set(raw)).await
+        self.edit_cart(tenant, id, owner, |update| update.set(Cart::CODES, raw)).await
     }
 
     /// Thay danh sách voucher trong ví dùng cho giỏ (chỉ người đăng nhập). Voucher không
@@ -548,7 +555,7 @@ impl OrdersService {
         clean.sort();
         clean.dedup();
         let raw = to_json(&clean)?;
-        self.edit_cart(tenant, id, owner, |row| row.voucher_ids = Set(raw)).await
+        self.edit_cart(tenant, id, owner, |update| update.set(Cart::VOUCHER_IDS, raw)).await
     }
 
     /// Đặt nơi giao và cách giao. `address_id` chỉ cho người đăng nhập (sổ địa chỉ của `shipping`);
@@ -613,9 +620,8 @@ impl OrdersService {
         }
         let ship_to = ship_to.map(|ship_to| to_json(&ship_to)).transpose()?;
         let option = delivery.shipping_option;
-        self.edit_cart(tenant, id, owner, |row| {
-            row.ship_to = Set(ship_to);
-            row.shipping_option = Set(option);
+        self.edit_cart(tenant, id, owner, |update| {
+            update.set(Cart::SHIP_TO, ship_to).set(Cart::SHIPPING_OPTION, option)
         })
         .await
     }
@@ -628,7 +634,7 @@ impl OrdersService {
         owner: &Owner,
         method: Option<String>,
     ) -> Result<CartView, Error> {
-        self.edit_cart(tenant, id, owner, |row| row.payment_method = Set(method)).await
+        self.edit_cart(tenant, id, owner, |update| update.set(Cart::PAYMENT_METHOD, method)).await
     }
 
     /// Ghi nguồn giới thiệu (tiếp thị liên kết, livestream — bước 49).
@@ -640,7 +646,7 @@ impl OrdersService {
         attribution: Attribution,
     ) -> Result<CartView, Error> {
         let raw = to_json(&attribution)?;
-        self.edit_cart(tenant, id, owner, |row| row.attribution = Set(Some(raw))).await
+        self.edit_cart(tenant, id, owner, |update| update.set(Cart::ATTRIBUTION, Some(raw))).await
     }
 
     /// Mã / voucher dùng được và chưa đủ điều kiện cho giỏ.
@@ -652,11 +658,8 @@ impl OrdersService {
     ) -> Result<Option<Eligibility>, Error> {
         let Some(promotions) = &self.sources.promotions else { return Ok(None) };
         let view = self.reload(tenant, id, owner).await?;
-        let lines = cart_line::Entity::find()
-            .filter(cart_line::Column::CartId.eq(id))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
+        let lines =
+            tenant.db().read().find::<CartLine>().filter(CartLine::CART_ID.eq(id)).all().await?;
         let input = self.price_input(tenant, &view.cart, owner, &lines).await?;
         let cart = pricing::promotion_cart_of(&input, &view.quote);
         Ok(Some(promotions.eligible(tenant, &cart).await?))
@@ -695,94 +698,95 @@ impl OrdersService {
         }
         let max = self.config.line_max_quantity;
         let max_lines = self.config.cart_max_lines;
-        let database = tenant.database();
-        let tenant_id = tenant.id().as_uuid();
+        let db = tenant.db();
+        let tenant_id = TenantKey::new(tenant.id());
         let (source_id, target_id) = (source.id, target.id);
         let source_codes: Vec<String> = json_list(&source.codes);
         let target_codes: Vec<String> = json_list(&target.codes);
         let (source_codes, target_codes) = (&source_codes, &target_codes);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                // Khoá dòng giỏ nguồn: hai lệnh gộp cùng lúc, bên sau thấy `merged`.
-                let Some(current) = autoxide_kernel::rows::lock_one(
-                    &transaction,
-                    cart::Entity::find_by_id(source_id)
-                        .filter(cart::Column::TenantId.eq(tenant_id)),
-                )
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            // Khoá dòng giỏ nguồn: hai lệnh gộp cùng lúc, bên sau thấy `merged`.
+            let Some(current) = transaction
+                .find::<Cart>()
+                .for_update()
+                .filter(Cart::ID.eq(source_id))
+                .one()
                 .await?
-                else {
-                    return Err(errors::cart_not_found());
-                };
-                if current.status == MERGED {
-                    return Ok(());
-                }
-                let lines = cart_line::Entity::find()
-                    .filter(cart_line::Column::TenantId.eq(tenant_id))
-                    .filter(cart_line::Column::CartId.eq(source_id))
-                    .all(&transaction)
-                    .await?;
-                let mut count = cart_line::Entity::find()
-                    .filter(cart_line::Column::TenantId.eq(tenant_id))
-                    .filter(cart_line::Column::CartId.eq(target_id))
-                    .count(&transaction)
-                    .await?;
-                let now = crate::service::now();
-                for line in lines {
-                    let existing =
-                        cart_line::Entity::find_by_id((tenant_id, target_id, line.variant_id))
-                            .one(&transaction)
+            else {
+                return Err(errors::cart_not_found());
+            };
+            if current.status == MERGED {
+                return Ok(());
+            }
+            let lines = transaction
+                .find::<CartLine>()
+                .filter(CartLine::CART_ID.eq(source_id))
+                .all()
+                .await?;
+            let mut count = transaction
+                .find::<CartLine>()
+                .filter(CartLine::CART_ID.eq(target_id))
+                .count()
+                .await?;
+            let now = crate::service::now();
+            for line in lines {
+                let existing = line_of(&transaction, target_id, line.variant_id).await?;
+                match existing {
+                    Some(found) => {
+                        let quantity = found.quantity.saturating_add(line.quantity).min(max);
+                        transaction
+                            .update::<CartLine>()
+                            .set(CartLine::QUANTITY, quantity)
+                            .set(CartLine::UPDATED_AT, now)
+                            .filter(CartLine::CART_ID.eq(target_id))
+                            .filter(CartLine::VARIANT_ID.eq(line.variant_id))
+                            .exec()
                             .await?;
-                    match existing {
-                        Some(found) => {
-                            let quantity = found.quantity.saturating_add(line.quantity).min(max);
-                            let mut found: cart_line::ActiveModel = found.into();
-                            found.quantity = Set(quantity);
-                            found.updated_at = Set(now);
-                            found.update(&transaction).await?;
-                        }
-                        // Giỏ đích đã đầy: bỏ dòng thừa (người mua thấy giỏ sau khi gộp).
-                        None if count >= max_lines as u64 => {}
-                        None => {
-                            count += 1;
-                            cart_line::ActiveModel {
-                                tenant_id: Set(tenant_id),
-                                cart_id: Set(target_id),
-                                variant_id: Set(line.variant_id),
-                                quantity: Set(line.quantity.min(max)),
-                                added_at: Set(now),
-                                updated_at: Set(now),
-                            }
-                            .insert(&transaction)
+                    }
+                    // Giỏ đích đã đầy: bỏ dòng thừa (người mua thấy giỏ sau khi gộp).
+                    None if count >= max_lines as i64 => {}
+                    None => {
+                        count += 1;
+                        transaction
+                            .insert(CartLine {
+                                tenant_id,
+                                cart_id: target_id,
+                                variant_id: line.variant_id,
+                                quantity: line.quantity.min(max),
+                                added_at: now,
+                                updated_at: now,
+                            })
+                            .exec()
                             .await?;
-                        }
                     }
                 }
-                let mut codes = target_codes.clone();
-                for code in source_codes {
-                    if !codes.contains(code) {
-                        codes.push(code.clone());
-                    }
+            }
+            let mut codes = target_codes.clone();
+            for code in source_codes {
+                if !codes.contains(code) {
+                    codes.push(code.clone());
                 }
-                cart::Entity::update_many()
-                    .col_expr(cart::Column::Codes, Expr::value(to_json(&codes)?))
-                    .col_expr(cart::Column::UpdatedAt, Expr::value(now))
-                    .filter(cart::Column::TenantId.eq(tenant_id))
-                    .filter(cart::Column::Id.eq(target_id))
-                    .exec(&transaction)
-                    .await?;
-                cart::Entity::update_many()
-                    .col_expr(cart::Column::Status, Expr::value(MERGED))
-                    .col_expr(cart::Column::MergedInto, Expr::value(target_id))
-                    .col_expr(cart::Column::UpdatedAt, Expr::value(now))
-                    .filter(cart::Column::TenantId.eq(tenant_id))
-                    .filter(cart::Column::Id.eq(source_id))
-                    .exec(&transaction)
-                    .await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await?;
+            }
+            transaction
+                .update::<Cart>()
+                .set(Cart::CODES, to_json(&codes)?)
+                .set(Cart::UPDATED_AT, now)
+                .filter(Cart::ID.eq(target_id))
+                .exec()
+                .await?;
+            transaction
+                .update::<Cart>()
+                .set(Cart::STATUS, MERGED.to_owned())
+                .set(Cart::MERGED_INTO, Some(target_id))
+                .set(Cart::UPDATED_AT, now)
+                .filter(Cart::ID.eq(source_id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await?;
         self.reload(tenant, target_id, &Owner::Buyer(buyer)).await
     }
 }
@@ -808,21 +812,37 @@ pub(crate) fn unchecked_address(input: AddressInput) -> Result<Address, Error> {
 }
 
 /// Đổi `updated_at` / `expires_at` của giỏ khi dòng đổi.
-async fn touch(
-    connection: &impl ConnectionTrait,
-    tenant_id: Uuid,
-    cart_id: Uuid,
-    ttl_days: i64,
-) -> Result<(), Error> {
+async fn touch(transaction: &TenantTx, cart_id: Uuid, ttl_days: i64) -> Result<(), Error> {
     let now: Timestamp = crate::service::now();
-    cart::Entity::update_many()
-        .col_expr(cart::Column::Status, Expr::value(ACTIVE))
-        .col_expr(cart::Column::UpdatedAt, Expr::value(now))
-        .col_expr(cart::Column::ExpiresAt, Expr::value(now + Duration::from_hours(24 * ttl_days)))
-        .col_expr(cart::Column::AbandonedNotifiedAt, Expr::value(Option::<Timestamp>::None))
-        .filter(cart::Column::TenantId.eq(tenant_id))
-        .filter(cart::Column::Id.eq(cart_id))
-        .exec(connection)
+    transaction
+        .update::<Cart>()
+        .set(Cart::STATUS, ACTIVE.to_owned())
+        .set(Cart::UPDATED_AT, now)
+        .set(Cart::EXPIRES_AT, now + Duration::from_hours(24 * ttl_days))
+        .set(Cart::ABANDONED_NOTIFIED_AT, None)
+        .filter(Cart::ID.eq(cart_id))
+        .exec()
         .await?;
     Ok(())
+}
+
+/// Dòng của biến thể `variant` trong giỏ `cart_id` (khoá chính `(tenant_id, cart_id, variant_id)`).
+async fn line_of(
+    transaction: &TenantTx,
+    cart_id: Uuid,
+    variant: Uuid,
+) -> Result<Option<CartLine>, Error> {
+    transaction
+        .find::<CartLine>()
+        .filter(CartLine::CART_ID.eq(cart_id))
+        .filter(CartLine::VARIANT_ID.eq(variant))
+        .one()
+        .await
+}
+
+/// Ghi giỏ mới trong một transaction ghi ngắn (trước đây một câu tự commit).
+async fn insert_cart(tenant: &TenantContext, row: &Cart) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    transaction.insert(row.clone()).exec().await?;
+    transaction.commit().await
 }

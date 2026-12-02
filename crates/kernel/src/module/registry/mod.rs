@@ -243,12 +243,10 @@ impl Modules {
             ));
             declared_settings.extend(declared);
         }
-        // Một khoá chỉ ở một phạm vi của hệ cài đặt: tên cấu hình cấp khách (cả tên
-        // cũ) không trùng khoá cài đặt theo cây.
-        let tenant_names: Vec<&'static str> = declared_settings
-            .iter()
-            .flat_map(|setting| std::iter::once(setting.name()).chain(setting.former_name()))
-            .collect();
+        // Một khoá chỉ ở một phạm vi của hệ cài đặt: tên cấu hình cấp khách không trùng khoá
+        // cài đặt theo cây.
+        let tenant_names: Vec<&'static str> =
+            declared_settings.iter().map(|setting| setting.name()).collect();
         settings.fill(declared_settings);
         let mut seen = tenant_names;
         let mut declared_org_settings = Vec::new();
@@ -405,6 +403,8 @@ impl Modules {
     pub async fn check_records(&self, database: &Database) -> Result<(), ModuleError> {
         // Sổ bảng cấp khách của chốt chặn lúc chạy, từ schema thật.
         crate::db::register_live_tenant_tables(database).await.map_err(ModuleError)?;
+        // Sổ bảng job / event đã có cột `traceparent`: chỉ những bảng đó mang trace từ request sang lần chạy.
+        crate::telemetry::register_live_trace_tables(database).await.map_err(ModuleError)?;
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
         for module in &self.dormant {

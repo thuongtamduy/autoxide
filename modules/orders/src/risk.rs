@@ -22,21 +22,20 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Cond, Queries as _, TenantKey, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};
-use crate::entity::{cod_block, cod_rule, delivery_outcome};
+use crate::entity::cod_block::Model as CodBlock;
+use crate::entity::cod_rule::Model as CodRule;
+use crate::entity::delivery_outcome::Model as Outcome;
 use crate::errors;
 use crate::events::{Change, CodBlockChanged};
 use crate::guests::DEFAULT_COUNTRY;
@@ -118,36 +117,29 @@ impl OrdersService {
     ) -> Result<(), Error> {
         let row = self.order(tenant, id).await?;
         let Some(key) = row.buyer_key else { return Ok(()) };
+        // Đọc và ghi trong một transaction ghi ngắn (trước đây hai câu tự commit riêng).
+        let transaction = tenant.db().begin_write().await?;
         // Đơn đã giao thành công không bị kết quả cũ hơn ghi đè (event tới sai thứ tự).
-        let existing = delivery_outcome::Entity::find()
-            .filter(delivery_outcome::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?;
+        let existing = transaction.find::<Outcome>().filter(Outcome::ORDER_ID.eq(id)).one().await?;
         if existing.is_some_and(|found| found.outcome == DELIVERED && outcome == FAILED) {
+            transaction.rollback().await?;
             return Ok(());
         }
-        delivery_outcome::Entity::insert(delivery_outcome::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(id),
-            buyer_key: Set(key),
-            outcome: Set(outcome.to_owned()),
-            recorded_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                delivery_outcome::Column::TenantId,
-                delivery_outcome::Column::OrderId,
-            ])
-            .update_columns([
-                delivery_outcome::Column::Outcome,
-                delivery_outcome::Column::RecordedAt,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(tenant.database().write())
-        .await?;
-        Ok(())
+        transaction
+            .insert(Outcome {
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: id,
+                buyer_key: key,
+                outcome: outcome.to_owned(),
+                recorded_at: now(),
+            })
+            .on_conflict_update(
+                [Outcome::TENANT_ID.key(), Outcome::ORDER_ID.key()],
+                [Outcome::OUTCOME.updated(), Outcome::RECORDED_AT.updated()],
+            )
+            .exec()
+            .await?;
+        transaction.commit().await
     }
 
     /// Thống kê giao hàng của khoá liên hệ `key` (một câu, có index).
@@ -156,16 +148,15 @@ impl OrdersService {
         tenant: &TenantContext,
         key: &str,
     ) -> Result<BuyerStats, Error> {
-        use sea_orm::QuerySelect;
-        let rows: Vec<(String, i64)> = delivery_outcome::Entity::find()
-            .select_only()
-            .column(delivery_outcome::Column::Outcome)
-            .column_as(delivery_outcome::Column::OrderId.count(), "orders")
-            .filter(delivery_outcome::Column::BuyerKey.eq(key))
-            .scoped(tenant)
-            .group_by(delivery_outcome::Column::Outcome)
-            .into_tuple()
-            .all(tenant.database().read())
+        // `order_id` là khoá chính (không NULL): `COUNT(*)` bằng `COUNT(order_id)` cũ.
+        let rows: Vec<(String, i64)> = tenant
+            .db()
+            .read()
+            .find::<Outcome>()
+            .filter(Outcome::BUYER_KEY.eq(key.to_owned()))
+            .select((Outcome::OUTCOME, count::<Outcome>()))
+            .group_by(Outcome::OUTCOME)
+            .all()
             .await?;
         let mut stats = BuyerStats::default();
         for (outcome, count) in rows {
@@ -183,15 +174,17 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         key: &str,
-    ) -> Result<Option<cod_block::Model>, Error> {
-        Ok(cod_block::Entity::find()
-            .filter(cod_block::Column::BuyerKey.eq(key))
-            .filter(cod_block::Column::ExpiresAt.gt(now()))
-            .filter(cod_block::Column::LiftedAt.is_null())
-            .scoped(tenant)
-            .order_by_desc(cod_block::Column::ExpiresAt)
-            .one(tenant.database().read())
-            .await?)
+    ) -> Result<Option<CodBlock>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<CodBlock>()
+            .filter(CodBlock::BUYER_KEY.eq(key.to_owned()))
+            .filter(CodBlock::EXPIRES_AT.gt(now()))
+            .filter(CodBlock::LIFTED_AT.is_null())
+            .order_desc(CodBlock::EXPIRES_AT)
+            .one()
+            .await
     }
 
     /// Lúc đặt hàng COD: người mua bị chặn hay rơi vào quy tắc của nút bán (hay của cả khách) đang
@@ -209,16 +202,18 @@ impl OrdersService {
         }
         let at = now();
         let root = autoxide_kernel::tenancy::root_of(tenant.id());
-        let rules = cod_rule::Entity::find()
-            .filter(cod_rule::Column::OrgId.is_in([org.as_uuid(), root.as_uuid()]))
-            .filter(cod_rule::Column::EffectiveFrom.lte(at))
+        let rules = tenant
+            .db()
+            .read()
+            .find::<CodRule>()
+            .filter(CodRule::ORG_ID.is_in([org.as_uuid(), root.as_uuid()]))
+            .filter(CodRule::EFFECTIVE_FROM.lte(at))
             .filter(
-                Condition::any()
-                    .add(cod_rule::Column::EffectiveTo.is_null())
-                    .add(cod_rule::Column::EffectiveTo.gt(at)),
+                Cond::any()
+                    .with(CodRule::EFFECTIVE_TO.is_null())
+                    .with(CodRule::EFFECTIVE_TO.gt(Some(at))),
             )
-            .scoped(tenant)
-            .all(tenant.database().read())
+            .all()
             .await?;
         if rules.is_empty() {
             return Ok(());
@@ -259,7 +254,7 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         phone: &str,
-    ) -> Result<(BuyerStats, Option<cod_block::Model>), Error> {
+    ) -> Result<(BuyerStats, Option<CodBlock>), Error> {
         Self::require_risk(principal)?;
         let key = self.key_of_phone(tenant, phone).await?;
         let stats = self.buyer_stats(tenant, &key).await?;
@@ -272,12 +267,11 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<cod_rule::Model>, Error> {
+    ) -> Result<Page<CodRule>, Error> {
         Self::require_risk(principal)?;
-        let scope = principal.scope_condition(&RISK_MANAGE, cod_rule::Column::OrgId, None)?;
+        let scope = principal.scope(&RISK_MANAGE, CodRule::ORG_ID, None::<Col<CodRule, Uuid>>)?;
         // Theo thứ tự tạo (id UUIDv7), keyset trong database (index `orders_cod_rules_page_idx`).
-        let select = cod_rule::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, cod_rule::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant.db().read().find::<CodRule>().filter(scope).page(CodRule::ID, page).await
     }
 
     /// `POST /risk/cod-rules`: thêm quy tắc (không sửa quy tắc cũ — kết thúc nó rồi thêm mới).
@@ -286,10 +280,10 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         rule: NewRule,
-    ) -> Result<cod_rule::Model, Error> {
+    ) -> Result<CodRule, Error> {
         Self::require_risk(principal)?;
         let target = autoxide_kernel::access::OrgTarget::new(rule.org_id, None);
-        principal.require_at(tenant.database().read(), &RISK_MANAGE, target).await?;
+        principal.require_at(&tenant.db().read(), &RISK_MANAGE, target).await?;
         let mut problems = Vec::new();
         if !(1..=1000).contains(&rule.min_orders) {
             problems.push(FieldError::new("min_orders", "range", "must be 1 to 1000"));
@@ -311,21 +305,24 @@ impl OrdersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let row = cod_rule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(rule.org_id.as_uuid()),
-            min_orders: Set(rule.min_orders),
-            max_fail_ratio_bp: Set(rule.max_fail_ratio_bp),
-            max_order_value_minor: Set(rule.max_order_value.map(Money::minor)),
-            currency: Set(rule.max_order_value.map(|value| value.currency().code().to_owned())),
-            action: Set("require_prepayment".to_owned()),
-            effective_from: Set(from),
-            effective_to: Set(rule.effective_to),
-            created_by: Set(principal.user_id()),
-            created_at: Set(now()),
+        let row = CodRule {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: rule.org_id.as_uuid(),
+            min_orders: rule.min_orders,
+            max_fail_ratio_bp: rule.max_fail_ratio_bp,
+            max_order_value_minor: rule.max_order_value.map(Money::minor),
+            currency: rule.max_order_value.map(|value| value.currency().code().to_owned()),
+            action: "require_prepayment".to_owned(),
+            effective_from: from,
+            effective_to: rule.effective_to,
+            created_by: principal.user_id(),
+            created_at: now(),
         };
-        Ok(row.insert(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     /// `DELETE /risk/cod-rules/{id}`: kết thúc quy tắc từ bây giờ (giữ lịch sử, không xoá).
@@ -334,22 +331,32 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<cod_rule::Model, Error> {
+    ) -> Result<CodRule, Error> {
         Self::require_risk(principal)?;
-        let found = cod_rule::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let found = db
+            .read()
+            .find::<CodRule>()
+            .filter(CodRule::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::cod_rule_not_found)?;
         let target = autoxide_kernel::access::OrgTarget::new(OrgId::from_uuid(found.org_id), None);
-        principal.require_at(tenant.database().read(), &RISK_MANAGE, target).await?;
+        principal.require_at(&db.read(), &RISK_MANAGE, target).await?;
         let at = now();
         if found.effective_to.is_some_and(|to| to <= at) {
             return Ok(found);
         }
-        let mut edit: cod_rule::ActiveModel = found.into();
-        edit.effective_to = Set(Some(at));
-        Ok(edit.update(tenant.database().write()).await?)
+        // Chỉ ghi `effective_to` (như ActiveModel cũ chỉ `Set` cột đó).
+        let transaction = db.begin_write().await?;
+        let saved = transaction
+            .update::<CodRule>()
+            .set(CodRule::EFFECTIVE_TO, Some(at))
+            .filter(CodRule::ID.eq(id))
+            .returning()
+            .await?;
+        transaction.commit().await?;
+        saved.into_iter().next().ok_or_else(errors::cod_rule_not_found)
     }
 
     /// `GET /risk/cod-blocks`: lần chặn còn hiệu lực, hết hạn sớm trước.
@@ -358,24 +365,18 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<cod_block::Model>, Error> {
+    ) -> Result<Page<CodBlock>, Error> {
         Self::require_risk(principal)?;
         // Hết hạn sớm nhất trước: keyset theo (`expires_at`, id) trong database (index
         // `orders_cod_blocks_page_idx`).
-        let select = cod_block::Entity::find()
-            .filter(cod_block::Column::ExpiresAt.gt(now()))
-            .filter(cod_block::Column::LiftedAt.is_null())
-            .scoped(tenant);
-        fetch_page_by(
-            select,
-            cod_block::Column::ExpiresAt,
-            |row| SortValue::Time(row.expires_at),
-            cod_block::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<CodBlock>()
+            .filter(CodBlock::EXPIRES_AT.gt(now()))
+            .filter(CodBlock::LIFTED_AT.is_null())
+            .page_by(CodBlock::EXPIRES_AT, |row| row.expires_at, CodBlock::ID, page)
+            .await
     }
 
     /// `POST /risk/cod-blocks`: chặn COD của một số điện thoại, có lý do và hạn (tối đa 365 ngày).
@@ -387,7 +388,7 @@ impl OrdersService {
         reason: &str,
         note: Option<String>,
         expires_at: Timestamp,
-    ) -> Result<cod_block::Model, Error> {
+    ) -> Result<CodBlock, Error> {
         Self::require_risk(principal)?;
         let mut problems = Vec::new();
         let key = match PhoneNumber::parse(phone, DEFAULT_COUNTRY) {
@@ -422,22 +423,22 @@ impl OrdersService {
             return Err(Error::validation(problems));
         };
         let actor = Actor::user(principal.user_id());
-        let row = cod_block::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            buyer_key: Set(key),
-            reason_code: Set(reason.to_owned()),
-            note: Set(note),
-            expires_at: Set(expires_at),
-            created_by: Set(principal.user_id()),
-            created_at: Set(at),
-            lifted_by: Set(None),
-            lifted_at: Set(None),
+        let saved = CodBlock {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            buyer_key: key,
+            reason_code: reason.to_owned(),
+            note,
+            expires_at,
+            created_by: principal.user_id(),
+            created_at: at,
+            lifted_by: None,
+            lifted_at: None,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = row.insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(saved.clone()).exec().await?;
         let event = CodBlockChanged(Change::after(json!({
-            "block_id": saved.id, "tenant_id": saved.tenant_id, "action": "blocked",
+            "block_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(), "action": "blocked",
             "reason_code": saved.reason_code, "expires_at": saved.expires_at,
         })));
         self.outbox
@@ -459,27 +460,30 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<cod_block::Model, Error> {
+    ) -> Result<CodBlock, Error> {
         Self::require_risk(principal)?;
-        let found = cod_block::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let found = db
+            .read()
+            .find::<CodBlock>()
+            .filter(CodBlock::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::cod_block_not_found)?;
         if found.lifted_at.is_some() {
             return Ok(found);
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = db.begin_write().await?;
         let at = now();
-        let lifted = cod_block::Entity::update_many()
-            .col_expr(cod_block::Column::LiftedAt, Expr::value(at))
-            .col_expr(cod_block::Column::LiftedBy, Expr::value(principal.user_id()))
-            .filter(cod_block::Column::Id.eq(id))
-            .filter(cod_block::Column::LiftedAt.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        let lifted = transaction
+            .update::<CodBlock>()
+            .set(CodBlock::LIFTED_AT, Some(at))
+            .set(CodBlock::LIFTED_BY, Some(principal.user_id()))
+            .filter(CodBlock::ID.eq(id))
+            .filter(CodBlock::LIFTED_AT.is_null())
+            .exec()
             .await?;
-        if lifted.rows_affected > 0 {
+        if lifted > 0 {
             let event = CodBlockChanged(Change::after(json!({
                 "block_id": id, "tenant_id": tenant.id(), "action": "lifted",
             })));
@@ -493,7 +497,7 @@ impl OrdersService {
                 )
                 .await?;
         }
-        let saved = cod_block::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?;
+        let saved = transaction.find::<CodBlock>().filter(CodBlock::ID.eq(id)).one().await?;
         transaction.commit().await?;
         saved.ok_or_else(errors::cod_block_not_found)
     }

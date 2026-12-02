@@ -1,4 +1,4 @@
-//! Endpoint hộp thư: bài gửi của một form, một bài, xuất CSV, xuất / xoá theo email.
+//! Endpoint hộp thư: bài gửi của một form, một bài, xuất / xoá theo email (xuất CSV: `exports.rs`).
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -6,8 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    Download, JsonSchema, NoContent, NoStore, Params, Path, Query, Schema, State, ValidJson,
-    Validate, endpoint,
+    JsonSchema, NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Data, Problem};
@@ -211,64 +210,6 @@ pub(crate) async fn list_submissions(
         .map(SubmissionResponse::from))
 }
 
-/// What to export.
-#[derive(Debug, Default, Deserialize, Params)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct ExportQuery {
-    /// `csv` (the only format, and the default).
-    #[param(example = "csv")]
-    pub format: Option<String>,
-    /// `new`, `read`, `archived` or `spam`; omitted: every status but `spam`.
-    #[param(value_type = Option<SubmissionStatus>, inline)]
-    pub status: Option<String>,
-    /// Only these submissions: up to 200 ids, separated by commas (e.g. the rows picked in a
-    /// list). Picked submissions are exported whatever their status, `spam` too, unless `status`
-    /// is also given.
-    pub ids: Option<String>,
-}
-
-/// Export the submissions of a form as CSV.
-///
-/// Requires `forms.export`. One row per submission, oldest first; columns `id`,
-/// `created_at`, `status`, `form_version`, `locale`, `email`, `page_url`, `referrer`, then
-/// one column per field key (current fields first, then fields only older versions had).
-/// UTF-8 with a byte order mark, CRLF line ends, every cell quoted. Cells starting with `=`,
-/// `+`, `-`, `@`, tab or carriage return get a leading `'` so spreadsheets do not run them as
-/// formulas.
-#[endpoint(
-    get,
-    path = "/{id}/submissions/export",
-    permission = "forms.export",
-    operation_id = "export_form_submissions",
-    params(("id" = Uuid, Path, description = "Id of the form."), ExportQuery),
-    responses(
-        (status = 200, description = "The CSV file.", body = String, content_type = "text/csv", headers(("Content-Disposition" = String, description = "`attachment` with the file name `<key>-submissions.csv`."))),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.export`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No form has this id; code `forms.not_found`.", body = Problem),
-        (status = 422, description = "A parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-pub(crate) async fn export_submissions(
-    State(service): State<Arc<FormsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path(id): Path<Uuid>,
-    Query(query): Query<ExportQuery>,
-) -> Result<NoStore<Download>, Error> {
-    let mut problems = Vec::new();
-    if query.format.as_deref().is_some_and(|format| format.trim() != "csv") {
-        problems.push(FieldError::new("format", "invalid", "must be `csv`"));
-    }
-    let status = choice(query.status.as_deref(), "status", STATUSES, &mut problems);
-    let ids = picked_ids(query.ids.as_deref(), &mut problems);
-    if !problems.is_empty() {
-        return Err(Error::validation(problems));
-    }
-    let (name, text) = service.export_csv(&tenant, &principal, id, status, &ids).await?;
-    Ok(NoStore(Download::new(text.into_bytes(), "text/csv; charset=utf-8", name)))
-}
-
 /// Get a submission.
 ///
 /// Requires `forms.read`.
@@ -456,35 +397,4 @@ pub(crate) async fn delete_email_data(
     principal.require(&crate::permissions::FORMS_EXPORT)?;
     let deleted = service.erase_email(&tenant, &principal, query.email()?).await?;
     Ok(Data { data: ErasedResponse { deleted } })
-}
-
-/// Tối đa số bài chọn trong một lần xuất theo `ids`.
-const MAX_PICKED: usize = 200;
-
-/// `ids` của bản xuất: UUID cách nhau bằng dấu phẩy, bỏ trùng; sai dạng hay quá nhiều thì thêm lỗi.
-fn picked_ids(raw: Option<&str>, problems: &mut Vec<FieldError>) -> Vec<Uuid> {
-    let Some(raw) = raw.map(str::trim).filter(|raw| !raw.is_empty()) else {
-        return Vec::new();
-    };
-    let mut ids = Vec::new();
-    for part in raw.split(',').map(str::trim).filter(|part| !part.is_empty()) {
-        match part.parse::<Uuid>() {
-            Ok(id) if !ids.contains(&id) => ids.push(id),
-            Ok(_) => {}
-            Err(_) => {
-                problems.push(FieldError::new(
-                    "ids",
-                    "invalid",
-                    "must be submission ids separated by commas",
-                ));
-                return Vec::new();
-            }
-        }
-    }
-    if ids.len() > MAX_PICKED {
-        problems.push(
-            FieldError::new("ids", "too_many", "at most {max} ids").with_param("max", MAX_PICKED),
-        );
-    }
-    ids
 }

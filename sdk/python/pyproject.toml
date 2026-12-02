@@ -1,0 +1,39 @@
+# The Python SDK of Autoxide: generated types (`schema.py`, `operations.py`) and a hand-written client
+# (`client.py`), standard library only. Built with `uv build` or `python -m build`; not published to PyPI yet.
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "autoxide-sdk"
+version = "0.21.0"
+description = "Typed Python client for the Autoxide HTTP API, generated from its OpenAPI contract."
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["autoxide", "api", "client", "sdk", "openapi"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/thuongtamduy/autoxide"
+Documentation = "https://github.com/thuongtamduy/autoxide/tree/main/sdk/python"
+Source = "https://github.com/thuongtamduy/autoxide/tree/main/sdk/python"
+Changelog = "https://github.com/thuongtamduy/autoxide/blob/main/CHANGELOG.md"
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = "src"
+files = ["src", "examples", "tests"]

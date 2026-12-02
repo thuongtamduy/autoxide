@@ -572,6 +572,8 @@ never share foreign keys. These rules are checked automatically by the gate.
   pagination, errors, connecting an AI agent over MCP
 - [`sdk/typescript/`](sdk/typescript/README.md) — a typed TypeScript client generated from
   `docs/openapi.json` (building a web app with it: [`docs/guides/web-app.md`](docs/guides/web-app.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — the contract of every MCP tool
+- [`sdk/python/`](sdk/python/README.md) — a typed Python client (standard library only) generated from
+  `docs/openapi.json`: one method per operation
 - [`docs/DEPLOY.md`](docs/DEPLOY.md) — installing and deploying: Docker Compose with
   PostgreSQL or one binary with SQLite, reverse proxy, updates, backups
 - [`docs/MEDIA.md`](docs/MEDIA.md) — using the media library: upload, folders, public

@@ -187,11 +187,12 @@ nhánh `_ =>` khi `match` enum); thêm biến thể hay trường cho chúng kh�
 (`Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `Manifest` không có trường công khai) và một số kiểu
 vận hành; phần còn lại của hạng ổn định được gắn, kèm phép kiểm trong `cargo xtask check`, trước 1.0.
 
-### SDK TypeScript
+### SDK TypeScript và Python
 
-SDK (`sdk/typescript`) sinh từ `docs/openapi.json` và mang cùng số phiên bản. Nó theo luật của REST:
-bản minor thêm method và trường tuỳ chọn; method hay kiểu chỉ biến mất ở bản major. Endpoint
-deprecated vẫn ở trong SDK tới ngày sunset.
+Các SDK (`sdk/typescript`, `sdk/python`) sinh từ `docs/openapi.json` và mang cùng số phiên bản. Chúng theo
+luật của REST: bản minor thêm method và trường tuỳ chọn; method hay kiểu chỉ biến mất ở bản major. Endpoint
+deprecated vẫn ở trong SDK tới ngày sunset. Trong SDK Python, tên của kiểu sinh cho object lồng (vd
+`OrderShipTo`) không ổn định: dùng kiểu mang tên trong `docs/openapi.json`, hoặc không ghi kiểu.
 
 ## Phần không cam kết
 

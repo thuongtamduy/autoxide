@@ -3,14 +3,14 @@
 //! nhận hàng và ghi chú đã khai. Xoá tài khoản không xoá đơn: đơn là chứng từ kế toán phải giữ; tên và
 //! số trong hồ sơ khách do `customers` xoá.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::order;
+use crate::entity::order::Model as Order;
 
 /// Phần dữ liệu cá nhân của `orders`.
 pub(crate) struct OrderPrivacy;
@@ -23,11 +23,13 @@ fn json_of(raw: &str) -> Value {
 #[autoxide_kernel::async_trait]
 impl PersonalData for OrderPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let rows = order::Entity::find()
-            .filter(order::Column::BuyerUserId.eq(user_id))
-            .scoped(tenant)
-            .order_by_asc(order::Column::Id)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::BUYER_USER_ID.eq(Some(user_id)))
+            .order_asc(Order::ID)
+            .all()
             .await?;
         let orders: Vec<Value> = rows
             .iter()

@@ -7,21 +7,21 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_support::api::{
     FactIntent, FactSource, NewTicket, Requester, SupportFacts, SupportIntake, TicketRef,
 };
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeSmsSender, TestDatabase};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::checkout::{body, checkout, ready_cart};
 use super::{Call, Shop, shop_with};
-use crate::entity::{lookup_code, lookup_token};
+use crate::entity::lookup_code::Model as LookupCode;
+use crate::entity::lookup_token::Model as LookupToken;
+use autoxide_kernel::db::Queries as _;
 
 const PHONE: &str = "+84901234567";
 
@@ -212,15 +212,16 @@ async fn gui_lai_otp_phai_cho_va_tra_qua_nhieu_bi_chan() {
         assert!(again["detail"].as_str().unwrap().contains("seconds"), "{again}");
 
         // Qua thời gian chờ: gửi lại được.
-        lookup_code::Entity::update_many()
-            .col_expr(
-                lookup_code::Column::CreatedAt,
-                Expr::value(Timestamp::now() - Span::from_mins(2)),
-            )
-            .filter(lookup_code::Column::OrderId.eq(uuid::Uuid::parse_str(&order).unwrap()))
-            .exec(guests.shop.database().write())
+        let transaction =
+            autoxide_testkit::all_tenants(guests.shop.database()).begin_write().await.unwrap();
+        transaction
+            .update::<LookupCode>()
+            .set(LookupCode::CREATED_AT, Timestamp::now() - Span::from_mins(2))
+            .filter(LookupCode::ORDER_ID.eq(uuid::Uuid::parse_str(&order).unwrap()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let (status, _) =
             public(&guests.shop, "POST", "/public/orders/lookup", None, None, Some(body.clone()))
                 .await;
@@ -275,14 +276,15 @@ async fn token_xem_don_che_du_lieu_va_het_han() {
         assert_eq!(missing["code"], "orders.lookup_token_invalid");
 
         // Quá hạn (mặc định 30 phút) thì token hết dùng được.
-        lookup_token::Entity::update_many()
-            .col_expr(
-                lookup_token::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - Span::from_mins(1)),
-            )
-            .exec(guests.shop.database().write())
+        let transaction =
+            autoxide_testkit::all_tenants(guests.shop.database()).begin_write().await.unwrap();
+        transaction
+            .update::<LookupToken>()
+            .set(LookupToken::EXPIRES_AT, Timestamp::now() - Span::from_mins(1))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let (status, _) = public(&guests.shop, "GET", &uri, Some(&token), None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     })
@@ -349,14 +351,15 @@ async fn huy_don_vang_lai_cung_chinh_sach_va_goi_lai_cung_khoa() {
 
 /// Tra lần nữa (bỏ chờ gửi lại của mã trước).
 async fn access_token_again(guests: &Guests, number: &str) -> String {
-    lookup_code::Entity::update_many()
-        .col_expr(
-            lookup_code::Column::CreatedAt,
-            Expr::value(Timestamp::now() - Span::from_mins(5)),
-        )
-        .exec(guests.shop.database().write())
+    let transaction =
+        autoxide_testkit::all_tenants(guests.shop.database()).begin_write().await.unwrap();
+    transaction
+        .update::<LookupCode>()
+        .set(LookupCode::CREATED_AT, Timestamp::now() - Span::from_mins(5))
+        .exec()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
     access_token(guests, number).await
 }
 
@@ -416,13 +419,18 @@ async fn doi_dia_chi_can_otp_lan_hai() {
 
         let boss = Call::as_user(&guests.shop, "boss");
         let (_, staff_view) = boss.send("GET", &format!("/{order}"), None).await;
-        let stored =
-            crate::entity::order::Entity::find_by_id(uuid::Uuid::parse_str(&order).unwrap())
-                .scoped(&guests.shop.default_tenant())
-                .one(guests.shop.database().read())
-                .await
-                .unwrap()
-                .unwrap();
+        use crate::entity::order::Model as Order;
+        let stored = guests
+            .shop
+            .default_tenant()
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::ID.eq(uuid::Uuid::parse_str(&order).unwrap()))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
         assert!(stored.ship_to.unwrap().contains("99 Hàng Bài"), "{staff_view}");
     })
     .await
@@ -609,8 +617,11 @@ async fn doan_ma_tra_don_dong_thoi_van_bi_chan_sau_nam_lan() {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         }
         // Mỗi lần được so mã là một lần thử đã đếm: không lần nào quá 5.
-        let row = lookup_code::Entity::find_by_id(uuid::Uuid::parse_str(id).unwrap())
-            .one(guests.shop.database().read())
+        let row = autoxide_testkit::all_tenants(guests.shop.database())
+            .read()
+            .find::<LookupCode>()
+            .filter(LookupCode::ID.eq(uuid::Uuid::parse_str(id).unwrap()))
+            .one()
             .await
             .unwrap()
             .unwrap();
@@ -667,26 +678,28 @@ async fn khach_tu_sua_mau_sms_ma_tra_don() {
 
 /// Thêm `count` chứng từ (đã phát hành) vào đơn `order` thẳng trong bảng; trả id của chứng từ theo thứ tự thêm.
 async fn add_documents(shop: &Shop, order: Uuid, count: usize) -> Vec<Value> {
-    use sea_orm::{ActiveModelTrait, Set};
     let tenant = shop.default_tenant();
     let mut ids = Vec::new();
     for n in 0..count {
         let document = Uuid::now_v7();
-        crate::entity::invoice_link::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(order),
-            return_id: Set(None),
-            kind: Set("sales".to_owned()),
-            document_id: Set(document),
-            status: Set("issued".to_owned()),
-            reference: Set(format!("orders:{order}:page{n}")),
-            created_at: Set(Timestamp::now()),
-            updated_at: Set(Timestamp::now()),
-        }
-        .insert(tenant.database().write())
-        .await
-        .unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .insert(crate::entity::invoice_link::Model {
+                id: Uuid::now_v7(),
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                order_id: order,
+                return_id: None,
+                kind: "sales".to_owned(),
+                document_id: document,
+                status: "issued".to_owned(),
+                reference: format!("orders:{order}:page{n}"),
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
+            })
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
         ids.push(json!(document.to_string()));
     }
     ids

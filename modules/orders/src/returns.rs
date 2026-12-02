@@ -16,22 +16,22 @@
 use std::collections::HashMap;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Col, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::numbering;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_promotions::api::Evaluation;
-use sea_orm::sea_query::{Expr, ExprTrait};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseTransaction, EntityTrait, QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::{completion_hold, line, order, return_request};
+use crate::entity::completion_hold::Model as CompletionHold;
+use crate::entity::line::{self, Model as Line};
+use crate::entity::order::{self, Model as Order};
+use crate::entity::return_request::{self, Model as ReturnRequest};
 use crate::errors;
 use crate::events::{
     Change, ReturnPickupRequested, ReturnReceived, ReturnRequested, ReturnStatusChanged,
@@ -151,28 +151,15 @@ fn hold_reference(id: Uuid) -> String {
     format!("return:{id}")
 }
 
-async fn order_lines(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    order_id: Uuid,
-) -> Result<Vec<line::Model>, Error> {
-    Ok(line::Entity::find()
-        .filter(line::Column::OrderId.eq(order_id))
-        .scoped(tenant)
-        .all(transaction)
-        .await?)
+async fn order_lines(transaction: &TenantTx, order_id: Uuid) -> Result<Vec<Line>, Error> {
+    transaction.find::<Line>().filter(Line::ORDER_ID.eq(order_id)).all().await
 }
 
 async fn order_returns(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
+    transaction: &TenantTx,
     order_id: Uuid,
-) -> Result<Vec<return_request::Model>, Error> {
-    Ok(return_request::Entity::find()
-        .filter(return_request::Column::OrderId.eq(order_id))
-        .scoped(tenant)
-        .all(transaction)
-        .await?)
+) -> Result<Vec<ReturnRequest>, Error> {
+    transaction.find::<ReturnRequest>().filter(ReturnRequest::ORDER_ID.eq(order_id)).all().await
 }
 
 /// Số đơn vị của mỗi dòng đơn đang nằm trong yêu cầu còn mở.
@@ -285,7 +272,7 @@ impl OrdersService {
         buyer: Uuid,
         order_id: Uuid,
         input: ReturnInput,
-    ) -> Result<return_request::Model, Error> {
+    ) -> Result<ReturnRequest, Error> {
         let row = self.order(tenant, order_id).await?;
         if row.buyer_user_id != Some(buyer) {
             return Err(errors::order_not_found());
@@ -294,84 +281,82 @@ impl OrdersService {
         let (deadline_at, now) = (checked.deadline_at, crate::service::now());
         // Năm của số phiếu trả theo ngày của người bán (#575 N4), trước transaction ghi.
         let year = self.local_year(tenant, OrgId::from_uuid(row.org_id), now).await?;
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let (input, policy_days) = (&input, checked.window_days);
         let problems = &checked.problems;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = crate::lifecycle::lock(&transaction, tenant, order_id).await?;
-                if current.status != OrderStatus::Delivered.as_str() {
-                    let status =
-                        OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
-                    return Err(errors::return_not_allowed(status));
-                }
-                let lines = order_lines(&transaction, tenant, order_id).await?;
-                let open = open_quantities(&order_returns(&transaction, tenant, order_id).await?)?;
-                let evaluation = evaluation_of(&current);
-                let plan = plan_lines(&lines, &open, &input.lines, evaluation.as_ref())?;
-                let mut problems = problems.clone();
-                problems.extend(plan.problems);
-                if !problems.is_empty() {
-                    return Err(Error::validation(problems));
-                }
-                let return_lines = plan.lines;
-                let id = Uuid::now_v7();
-                let sequence =
-                    numbering::next(&transaction, tenant.id(), &format!("orders.return:{year}"))
-                        .await?;
-                let saved = return_request::ActiveModel {
-                    id: Set(id),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    order_id: Set(order_id),
-                    org_id: Set(current.org_id),
-                    buyer_user_id: Set(current.buyer_user_id),
-                    number: Set(format!("R{year}-{sequence:06}")),
-                    status: Set(REQUESTED.to_owned()),
-                    reason_code: Set(input.reason_code.clone()),
-                    buyer_note: Set(input.note.clone()),
-                    resolution: Set(input.resolution.clone()),
-                    return_method: Set(input.return_method.clone()),
-                    media_ids: Set(json!(input.media_ids).to_string()),
-                    lines: Set(serde_json::to_string(&return_lines).map_err(Error::internal)?),
-                    refund_minor: Set(None),
-                    breakdown: Set(None),
-                    currency: Set(current.currency.clone()),
-                    reject_reason: Set(None),
-                    warehouse_org_id: Set(None),
-                    requested_at: Set(now),
-                    deadline_at: Set(deadline_at),
-                    decided_by: Set(None),
-                    decided_at: Set(None),
-                    received_at: Set(None),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                }
-                .insert(&transaction)
-                .await?;
-                completion_hold::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    order_id: Set(order_id),
-                    reference: Set(hold_reference(id)),
-                    created_at: Set(now),
-                }
-                .insert(&transaction)
-                .await?;
-                let event = ReturnRequested(Change::after(json!({
-                    "return_id": id, "order_id": order_id, "tenant_id": current.tenant_id,
-                    "org_id": current.org_id, "channel": current.channel,
-                    "number": saved.number, "order_number": current.number,
-                    "reason_code": saved.reason_code, "resolution": saved.resolution,
-                    "return_method": saved.return_method, "photo_count": input.media_ids.len(),
-                    "window_days": policy_days, "lines": return_lines,
-                })));
-                outbox
-                    .record(&transaction, tenant, Actor::user(buyer), subject(order_id), &event)
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let current = crate::lifecycle::lock(&transaction, order_id).await?;
+            if current.status != OrderStatus::Delivered.as_str() {
+                let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
+                return Err(errors::return_not_allowed(status));
+            }
+            let lines = order_lines(&transaction, order_id).await?;
+            let open = open_quantities(&order_returns(&transaction, order_id).await?)?;
+            let evaluation = evaluation_of(&current);
+            let plan = plan_lines(&lines, &open, &input.lines, evaluation.as_ref())?;
+            let mut problems = problems.clone();
+            problems.extend(plan.problems);
+            if !problems.is_empty() {
+                return Err(Error::validation(problems));
+            }
+            let return_lines = plan.lines;
+            let id = Uuid::now_v7();
+            let sequence =
+                numbering::next(&transaction, tenant.id(), &format!("orders.return:{year}"))
                     .await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+            let saved = ReturnRequest {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id,
+                org_id: current.org_id,
+                buyer_user_id: current.buyer_user_id,
+                number: format!("R{year}-{sequence:06}"),
+                status: REQUESTED.to_owned(),
+                reason_code: input.reason_code.clone(),
+                buyer_note: input.note.clone(),
+                resolution: input.resolution.clone(),
+                return_method: input.return_method.clone(),
+                media_ids: json!(input.media_ids).to_string(),
+                lines: serde_json::to_string(&return_lines).map_err(Error::internal)?,
+                refund_minor: None,
+                breakdown: None,
+                currency: current.currency.clone(),
+                reject_reason: None,
+                warehouse_org_id: None,
+                requested_at: now,
+                deadline_at,
+                decided_by: None,
+                decided_at: None,
+                received_at: None,
+                created_at: now,
+                updated_at: now,
+            };
+            transaction.insert(saved.clone()).exec().await?;
+            transaction
+                .insert(CompletionHold {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    order_id,
+                    reference: hold_reference(id),
+                    created_at: now,
+                })
+                .exec()
+                .await?;
+            let event = ReturnRequested(Change::after(json!({
+                "return_id": id, "order_id": order_id, "tenant_id": current.tenant_id.as_uuid(),
+                "org_id": current.org_id, "channel": current.channel,
+                "number": saved.number, "order_number": current.number,
+                "reason_code": saved.reason_code, "resolution": saved.resolution,
+                "return_method": saved.return_method, "photo_count": input.media_ids.len(),
+                "window_days": policy_days, "lines": return_lines,
+            })));
+            outbox
+                .record(&transaction, tenant, Actor::user(buyer), subject(order_id), &event)
+                .await?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     /// Yêu cầu trả `id` của người mua `buyer`.
@@ -380,11 +365,14 @@ impl OrdersService {
         tenant: &TenantContext,
         buyer: Uuid,
         id: Uuid,
-    ) -> Result<return_request::Model, Error> {
-        return_request::Entity::find_by_id(id)
-            .filter(return_request::Column::BuyerUserId.eq(buyer))
-            .scoped(tenant)
-            .one(tenant.database().read())
+    ) -> Result<ReturnRequest, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<ReturnRequest>()
+            .filter(ReturnRequest::ID.eq(id))
+            .filter(ReturnRequest::BUYER_USER_ID.eq(Some(buyer)))
+            .one()
             .await?
             .ok_or_else(errors::return_not_found)
     }
@@ -397,15 +385,18 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
         permission: &Permission,
-    ) -> Result<return_request::Model, Error> {
+    ) -> Result<ReturnRequest, Error> {
         principal.require(permission)?;
-        let row = return_request::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let row = db
+            .read()
+            .find::<ReturnRequest>()
+            .filter(ReturnRequest::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::return_not_found)?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), permission, target).await?;
+        principal.require_at(&db.read(), permission, target).await?;
         Ok(row)
     }
 
@@ -416,21 +407,22 @@ impl OrdersService {
         principal: &Principal,
         filter: &ReturnFilter,
         page: &PageRequest,
-    ) -> Result<Page<return_request::Model>, Error> {
-        let scope = principal.scope_condition(&READ, return_request::Column::OrgId, None)?;
-        let mut condition = Condition::all().add(scope);
+    ) -> Result<Page<ReturnRequest>, Error> {
+        let scope =
+            principal.scope(&READ, ReturnRequest::ORG_ID, None::<Col<ReturnRequest, Uuid>>)?;
+        let read = tenant.db().read();
+        // Phạm vi quyền VÀ từng bộ lọc (mỗi điều kiện một `filter`).
+        let mut select = read.find::<ReturnRequest>().filter(scope);
         if let Some(status) = &filter.status {
-            condition = condition.add(return_request::Column::Status.eq(status.as_str()));
+            select = select.filter(ReturnRequest::STATUS.eq(status.clone()));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(return_request::Column::OrgId.eq(org));
+            select = select.filter(ReturnRequest::ORG_ID.eq(org));
         }
         if let Some(order) = filter.order_id {
-            condition = condition.add(return_request::Column::OrderId.eq(order));
+            select = select.filter(ReturnRequest::ORDER_ID.eq(order));
         }
-        let select = return_request::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, return_request::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        select.page(ReturnRequest::ID, page).await
     }
 
     /// Nhân viên làm `action` với yêu cầu trả `id`.
@@ -440,7 +432,7 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
         action: ReturnAction,
-    ) -> Result<return_request::Model, Error> {
+    ) -> Result<ReturnRequest, Error> {
         let row = self.staff_return(tenant, principal, id, &RETURNS_MANAGE).await?;
         if row.status == action.target() {
             // Gửi lại cùng bước (agent retry): kết quả hiện có.
@@ -498,14 +490,14 @@ impl OrdersService {
         }
         let actor = Actor::from(principal);
         let decided_by = Some(principal.user_id());
-        let (database, outbox, action) = (tenant.database(), &self.outbox, &action);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = crate::lifecycle::lock(&transaction, tenant, row.order_id).await?;
-                let stored = return_request::Entity::find_by_id(id)
-                    .scoped(tenant)
-                    .one(&transaction)
+        let (db, outbox, action) = (tenant.db(), &self.outbox, &action);
+        db.write_with_retry(move || async move {
+                let transaction = db.begin_write().await?;
+                let current = crate::lifecycle::lock(&transaction, row.order_id).await?;
+                let stored = transaction
+                    .find::<ReturnRequest>()
+                    .filter(ReturnRequest::ID.eq(id))
+                    .one()
                     .await?
                     .ok_or_else(errors::return_not_found)?;
                 let to = action.target();
@@ -517,16 +509,19 @@ impl OrdersService {
                 }
                 let now = crate::service::now();
                 let before = stored.status.clone();
-                let mut updated: return_request::ActiveModel = stored.clone().into();
-                updated.status = Set(to.to_owned());
-                updated.updated_at = Set(now);
+                // Chỉ ghi các cột của bước này (như ActiveModel cũ chỉ `Set` chúng).
+                let mut updated = transaction
+                    .update::<ReturnRequest>()
+                    .set(ReturnRequest::STATUS, to.to_owned())
+                    .set(ReturnRequest::UPDATED_AT, now);
                 match action {
                     ReturnAction::Approve => {
-                        updated.decided_by = Set(decided_by);
-                        updated.decided_at = Set(Some(now));
+                        updated = updated
+                            .set(ReturnRequest::DECIDED_BY, decided_by)
+                            .set(ReturnRequest::DECIDED_AT, Some(now));
                         if stored.return_method == "pickup" {
                             // Hãng tới lấy hàng: `shipping` nghe event, tạo vận đơn chiều về.
-                            let lines = order_lines(&transaction, tenant, current.id).await?;
+                            let lines = order_lines(&transaction, current.id).await?;
                             let wanted: Vec<Uuid> =
                                 lines_of(&stored)?.iter().map(|line| line.line_id).collect();
                             let warehouse =
@@ -537,10 +532,10 @@ impl OrdersService {
                                 &lines,
                                 OrgId::from_uuid(warehouse),
                             )?;
-                            updated.warehouse_org_id = Set(Some(warehouse));
+                            updated = updated.set(ReturnRequest::WAREHOUSE_ORG_ID, Some(warehouse));
                             let event = ReturnPickupRequested(Change::after(json!({
                                 "return_id": id, "order_id": current.id,
-                                "tenant_id": current.tenant_id, "org_id": current.org_id,
+                                "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
                                 "channel": current.channel, "shipment": shipment,
                             })));
                             outbox
@@ -549,28 +544,36 @@ impl OrdersService {
                         }
                     }
                     ReturnAction::Reject { reason } => {
-                        updated.decided_by = Set(decided_by);
-                        updated.decided_at = Set(Some(now));
-                        updated.reject_reason = Set(Some(reason.clone()));
+                        updated = updated
+                            .set(ReturnRequest::DECIDED_BY, decided_by)
+                            .set(ReturnRequest::DECIDED_AT, Some(now))
+                            .set(ReturnRequest::REJECT_REASON, Some(reason.clone()));
                     }
                     ReturnAction::Receive { lines, warehouse_org_id } => {
                         let received = self
-                            .receive(&transaction, tenant, &current, &stored, lines, *warehouse_org_id)
+                            .receive(&transaction, &current, &stored, lines, *warehouse_org_id)
                             .await?;
-                        updated.lines = Set(serde_json::to_string(&received.lines).map_err(Error::internal)?);
-                        updated.refund_minor = Set(Some(received.breakdown.total));
-                        updated.breakdown =
-                            Set(Some(serde_json::to_string(&received.breakdown).map_err(Error::internal)?));
-                        updated.warehouse_org_id = Set(Some(received.warehouse_org_id));
-                        updated.received_at = Set(Some(now));
+                        updated = updated
+                            .set(
+                                ReturnRequest::LINES,
+                                serde_json::to_string(&received.lines).map_err(Error::internal)?,
+                            )
+                            .set(ReturnRequest::REFUND_MINOR, Some(received.breakdown.total))
+                            .set(
+                                ReturnRequest::BREAKDOWN,
+                                Some(serde_json::to_string(&received.breakdown).map_err(Error::internal)?),
+                            )
+                            .set(ReturnRequest::WAREHOUSE_ORG_ID, Some(received.warehouse_org_id))
+                            .set(ReturnRequest::RECEIVED_AT, Some(now));
                         if stored.decided_at.is_none() {
-                            updated.decided_by = Set(decided_by);
-                            updated.decided_at = Set(Some(now));
+                            updated = updated
+                                .set(ReturnRequest::DECIDED_BY, decided_by)
+                                .set(ReturnRequest::DECIDED_AT, Some(now));
                         }
                         if received.restocked.iter().any(|line| line["quantity"].as_i64() > Some(0)) {
                             let event = ReturnReceived(Change::after(json!({
                                 "return_id": id, "order_id": current.id,
-                                "tenant_id": current.tenant_id, "org_id": current.org_id,
+                                "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
                                 "channel": current.channel,
                                 "warehouse_org_id": received.warehouse_org_id,
                                 "lines": received.restocked,
@@ -580,19 +583,25 @@ impl OrdersService {
                     }
                     ReturnAction::Refund | ReturnAction::Close => {}
                 }
-                let saved = updated.update(&transaction).await?;
+                let saved = updated
+                    .filter(ReturnRequest::ID.eq(stored.id))
+                    .returning()
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(errors::return_not_found)?;
                 if matches!(to, REJECTED | REFUNDED | CLOSED) {
-                    completion_hold::Entity::delete_many()
-                        .filter(completion_hold::Column::OrderId.eq(current.id))
-                        .filter(completion_hold::Column::Reference.eq(hold_reference(id)))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                    transaction
+                        .delete::<CompletionHold>()
+                        .filter(CompletionHold::ORDER_ID.eq(current.id))
+                        .filter(CompletionHold::REFERENCE.eq(hold_reference(id)))
+                        .exec()
                         .await?;
                 }
                 let event = ReturnStatusChanged(Change {
                     before: Some(json!({ "status": before })),
                     after: Some(json!({
-                        "return_id": id, "order_id": current.id, "tenant_id": current.tenant_id,
+                        "return_id": id, "order_id": current.id, "tenant_id": current.tenant_id.as_uuid(),
                         "org_id": current.org_id, "channel": current.channel,
                         "number": saved.number, "status": to,
                         "reject_reason": saved.reject_reason,
@@ -610,10 +619,9 @@ impl OrdersService {
     /// tiền hoàn, dựng dòng nhập lại kho cho `inventory`.
     async fn receive(
         &self,
-        transaction: &DatabaseTransaction,
-        tenant: &TenantContext,
-        current: &order::Model,
-        stored: &return_request::Model,
+        transaction: &TenantTx,
+        current: &Order,
+        stored: &ReturnRequest,
         received: &[Received],
         warehouse: Option<Uuid>,
     ) -> Result<ReceivedReturn, Error> {
@@ -648,9 +656,9 @@ impl OrdersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let order_lines = order_lines(transaction, tenant, current.id).await?;
+        let order_lines = order_lines(transaction, current.id).await?;
         let mut earlier = Earlier::default();
-        for other in order_returns(transaction, tenant, current.id).await? {
+        for other in order_returns(transaction, current.id).await? {
             if other.id != stored.id
                 && let Some(breakdown) = breakdown_of(&other)
             {
@@ -684,21 +692,19 @@ impl OrdersService {
                 continue;
             }
             // Cộng có chặn trên: không bao giờ trả quá số đã mua, kể cả khi hai lần nhận chạy cùng lúc.
-            let changed = line::Entity::update_many()
-                .col_expr(
-                    line::Column::ReturnedQuantity,
-                    Expr::col(line::Column::ReturnedQuantity).add(quantity),
+            let changed = transaction
+                .update::<Line>()
+                .set_expr(
+                    Line::RETURNED_QUANTITY,
+                    Line::RETURNED_QUANTITY.expr() + Expr::value(quantity),
                 )
-                .filter(line::Column::Id.eq(line.line_id))
+                .filter(Line::ID.eq(line.line_id))
                 .filter(
-                    Expr::col(line::Column::ReturnedQuantity)
-                        .add(quantity)
-                        .lte(Expr::col(line::Column::Quantity)),
+                    (Line::RETURNED_QUANTITY.expr() + Expr::value(quantity)).lte(Line::QUANTITY),
                 )
-                .scoped(tenant)
-                .exec(transaction)
+                .exec()
                 .await?;
-            if changed.rows_affected == 0 {
+            if changed == 0 {
                 return Err(Error::validation(vec![FieldError::new(
                     "lines",
                     "range",

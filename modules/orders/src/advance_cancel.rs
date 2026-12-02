@@ -4,21 +4,20 @@
 //! `overdue_action`). Người bán huỷ / ngừng bán / dời ngày quá giới hạn luôn hoàn đủ — các đường đó
 //! không gọi phần giữ lại.
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::advance::{self, BALANCE_OVERDUE, BALANCE_REQUESTED, Terms};
 use crate::api::FundsFlow;
-use crate::entity::{advance_plan, line};
+use crate::entity::advance_plan::Model as AdvancePlan;
+use crate::entity::line::{self, Model as Line};
 use crate::events::{Change, PreorderBalanceOverdue};
 use crate::preorders::LineCancel;
 use crate::service::{OrdersService, now};
@@ -43,14 +42,14 @@ impl OrdersService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<i64, Error> {
-        let read = tenant.database().read();
-        let Some(plan) = self.advance_plan(read, tenant, id).await? else { return Ok(0) };
+        let read = tenant.db().read();
+        let Some(plan) = self.advance_plan(&read, id).await? else { return Ok(0) };
         let terms: Terms = serde_json::from_str(&plan.terms).map_err(Error::internal)?;
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(id))
-            .filter(line::Column::SaleMode.eq("preorder"))
-            .scoped(tenant)
-            .all(read)
+        let lines = read
+            .find::<Line>()
+            .filter(Line::ORDER_ID.eq(id))
+            .filter(Line::SALE_MODE.eq("preorder".to_owned()))
+            .all()
             .await?;
         Ok(retention_of(&terms, &lines, now()))
     }
@@ -95,20 +94,23 @@ impl OrdersService {
     /// Job `orders.expire_preorder_balances`: kế hoạch `balance_requested` quá hạn trong `database`
     /// (mọi khách) → `balance_overdue`, event `orders.preorder_balance_overdue`, rồi huỷ hàng đặt
     /// trước theo `overdue_action` đã chụp. Trả số đơn đã xử lý.
-    pub(crate) async fn expire_preorder_balances(&self, database: &Database) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid)> = advance_plan::Entity::find()
-            .select_only()
-            .column(advance_plan::Column::TenantId)
-            .column(advance_plan::Column::OrderId)
-            .filter(advance_plan::Column::Status.eq(BALANCE_REQUESTED))
-            .filter(advance_plan::Column::BalanceDueAt.lt(now()))
+    pub(crate) async fn expire_preorder_balances(
+        &self,
+        database: &AllTenants<'_>,
+    ) -> Result<u64, Error> {
+        // tenant-scope: job quá hạn phần còn lại của mọi khách; mỗi đơn xử lý qua khách của nó.
+        let due: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<AdvancePlan>()
+            .filter(AdvancePlan::STATUS.eq(BALANCE_REQUESTED.to_owned()))
+            .filter(AdvancePlan::BALANCE_DUE_AT.lt(Some(now())))
+            .select((AdvancePlan::TENANT_ID, AdvancePlan::ORDER_ID))
             .limit(crate::jobs::BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut handled = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
             match self.balance_overdue(&tenant, id).await {
                 Ok(()) => handled += 1,
                 Err(error) => {
@@ -120,25 +122,25 @@ impl OrdersService {
     }
 
     async fn balance_overdue(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let at = now();
-        let moved = database
+        let moved = db
             .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = crate::lifecycle::lock(&transaction, tenant, id).await?;
-                let changed = advance_plan::Entity::update_many()
-                    .col_expr(advance_plan::Column::Status, Expr::value(BALANCE_OVERDUE))
-                    .col_expr(advance_plan::Column::UpdatedAt, Expr::value(at))
-                    .filter(advance_plan::Column::OrderId.eq(id))
-                    .filter(advance_plan::Column::Status.eq(BALANCE_REQUESTED))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                let transaction = db.begin_write().await?;
+                let current = crate::lifecycle::lock(&transaction, id).await?;
+                let changed = transaction
+                    .update::<AdvancePlan>()
+                    .set(AdvancePlan::STATUS, BALANCE_OVERDUE.to_owned())
+                    .set(AdvancePlan::UPDATED_AT, at)
+                    .filter(AdvancePlan::ORDER_ID.eq(id))
+                    .filter(AdvancePlan::STATUS.eq(BALANCE_REQUESTED.to_owned()))
+                    .exec()
                     .await?;
-                if changed.rows_affected == 0 {
+                if changed == 0 {
                     return Ok(false);
                 }
                 let event = PreorderBalanceOverdue(Change::after(json!({
-                    "order_id": id, "tenant_id": current.tenant_id, "org_id": current.org_id,
+                    "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
                     "buyer_user_id": current.buyer_user_id,
                 })));
                 outbox
@@ -155,16 +157,17 @@ impl OrdersService {
             })
             .await?;
         // Gọi lại sau khi đã chuyển `balance_overdue` (lần trước hỏng giữa chừng) vẫn huỷ tiếp.
-        let plan = self.advance_plan(database.read(), tenant, id).await?;
+        let plan = self.advance_plan(&db.read(), id).await?;
         let Some(plan) = plan.filter(|plan| moved || plan.status == BALANCE_OVERDUE) else {
             return Ok(());
         };
         let terms: Terms = serde_json::from_str(&plan.terms).map_err(Error::internal)?;
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(id))
-            .filter(line::Column::SaleMode.eq("preorder"))
-            .scoped(tenant)
-            .all(database.read())
+        let lines = db
+            .read()
+            .find::<Line>()
+            .filter(Line::ORDER_ID.eq(id))
+            .filter(Line::SALE_MODE.eq("preorder".to_owned()))
+            .all()
             .await?;
         let keep = if terms.overdue_action == "cancel_full_refund" {
             0
@@ -180,13 +183,14 @@ impl OrdersService {
             LineCancel { allocated_too: true, keep },
         )
         .await?;
-        advance_plan::Entity::update_many()
-            .col_expr(advance_plan::Column::Status, Expr::value(advance::CANCELLED))
-            .col_expr(advance_plan::Column::UpdatedAt, Expr::value(now()))
-            .filter(advance_plan::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .exec(database.write())
+        let transaction = db.begin_write().await?;
+        transaction
+            .update::<AdvancePlan>()
+            .set(AdvancePlan::STATUS, advance::CANCELLED.to_owned())
+            .set(AdvancePlan::UPDATED_AT, now())
+            .filter(AdvancePlan::ORDER_ID.eq(id))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 }

@@ -111,19 +111,19 @@ curl -X POST http://localhost:8080/api/v1/forms \
   `q` tìm trong câu trả lời, không phân biệt hoa thường và dấu.
 - `PATCH /api/v1/forms/submissions/{id}` `{"status": "read" | "archived" | "spam" | "new"}` kèm
   `If-Match`. Chuyển bài ra khỏi `spam` thì người phụ trách nhận mail như bài mới.
-- `GET /api/v1/forms/{id}/submissions/export?format=csv` — CSV cho bảng tính. Ô bắt đầu bằng `=`,
-  `+`, `-`, `@`, tab hay CR được thêm `'` ở đầu để không bao giờ chạy như công thức.
+### Xuất CSV
 
-### Xuất lớn
+Bài gửi được xuất ra CSV cho bảng tính, chạy nền, nên không giữ request mở lâu dù form có bao nhiêu
+bài. Ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hay CR được thêm `'` ở đầu để không bao giờ chạy như
+công thức.
 
-Form có nhiều bài thì xuất chạy nền, không giữ một request mở lâu:
-
-1. `POST /api/v1/forms/{id}/submissions/exports` (thân không bắt buộc: `{"status": "new"}`, như
-   `status` của bản xuất ở trên) trả `201` ngay, địa chỉ của bản xuất ở `Location`. Mỗi form chỉ
-   một bản xuất đang chạy; yêu cầu lại trong lúc đó thì trả `409` `forms.export_in_progress`.
+1. `POST /api/v1/forms/{id}/submissions/exports` trả `201` ngay, địa chỉ của bản xuất ở `Location`.
+   Thân không bắt buộc: `{"status": "new"}` xuất một trạng thái (bỏ trống: mọi trạng thái trừ
+   `spam`); `{"ids": ["…", "…"]}` chỉ xuất các bài đã chọn (1 tới 200, vd các dòng tích chọn trong
+   danh sách), mọi trạng thái trừ khi có thêm `status`. Mỗi form chỉ một bản xuất đang chạy; yêu
+   cầu lại trong lúc đó thì trả `409` `forms.export_in_progress`.
 2. `GET /api/v1/forms/exports/{export_id}` cho `state`: `pending`, `running`, rồi `ready` (hoặc
-   `failed`: yêu cầu bản mới). Khi `ready`, `download_url` là link tới file — cùng nội dung với
-   bản xuất ở trên, từng byte.
+   `failed`: yêu cầu bản mới). Khi `ready`, `download_url` là link tới file.
 3. Link không cần đăng nhập nên mở được trong trình duyệt; nó dùng được trong
    `AUTOXIDE_FORMS_EXPORT_LINK_MINUTES` (mặc định 60) phút. Đừng chia sẻ nó. Đọc lại bản xuất để có
    link mới. Link là URL tuyệt đối khi đã đặt `AUTOXIDE_HTTP_PUBLIC_URL`.

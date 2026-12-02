@@ -68,3 +68,25 @@
     UNIQUE index (auto) (id)
     UNIQUE index ai_usage_day_purpose_unique (tenant_id, day, purpose)
     index ai_usage_day_sweep_idx (day)
+
+## k0001_trace_context
+~ table ai_jobs
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column kind varchar(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by varchar(64) NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column unique_key varchar(200) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index ai_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index ai_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)

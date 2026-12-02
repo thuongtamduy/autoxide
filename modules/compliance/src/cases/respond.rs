@@ -12,21 +12,19 @@ impl ComplianceService {
         principal: &Principal,
         row: &case::Model,
     ) -> Result<bool, Error> {
-        let read = tenant.database().read();
-        let listed = case_respondent::Entity::find_by_id((
-            tenant.id().as_uuid(),
-            row.id,
-            principal.user_id(),
-        ))
-        .one(read)
-        .await?
-        .is_some();
+        let read = tenant.db().read();
+        let listed = read
+            .find::<case_respondent::Model>()
+            .filter(case_respondent::Model::CASE_ID.eq(row.id))
+            .filter(case_respondent::Model::USER_ID.eq(principal.user_id()))
+            .exists()
+            .await?;
         if listed {
             return Ok(true);
         }
         match row.respondent_org_id {
             Some(org) if principal.has(&CASES_RESPOND) => Ok(principal
-                .require_at(read, &CASES_RESPOND, OrgTarget::new(OrgId::from_uuid(org), None))
+                .require_at(&read, &CASES_RESPOND, OrgTarget::new(OrgId::from_uuid(org), None))
                 .await
                 .is_ok()),
             _ => Ok(false),
@@ -40,27 +38,27 @@ impl ComplianceService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<CaseDetail>, Error> {
-        let mut listed = Query::select();
-        listed
-            .column(case_respondent::Column::CaseId)
-            .from(case_respondent::Entity)
-            .and_where(case_respondent::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(case_respondent::Column::UserId.eq(principal.user_id()));
-        let mut any = Condition::any().add(case::Column::Id.in_subquery(listed.to_owned()));
+        let read = tenant.db().read();
+        // Câu con trên `compliance_case_respondents` của cùng khách (handle lọc khách cho câu con).
+        let listed = read
+            .sub(case_respondent::Model::CASE_ID)
+            .filter(case_respondent::Model::USER_ID.eq(principal.user_id()));
+        let mut any = Cond::any().with(case::Model::ID.in_sub(listed));
+        let no_owner = None::<Col<case::Model, Uuid>>;
         if principal.has(&CASES_RESPOND)
             && let Ok(scope) =
-                principal.scope_condition(&CASES_RESPOND, case::Column::RespondentOrgId, None)
+                principal.scope(&CASES_RESPOND, case::Model::RESPONDENT_ORG_ID, no_owner)
         {
             any = any
-                .add(Condition::all().add(case::Column::RespondentOrgId.is_not_null()).add(scope));
+                .with(Cond::all().with(case::Model::RESPONDENT_ORG_ID.is_not_null()).with(scope));
         }
-        let select = case::Entity::find()
-            .scoped(tenant)
-            .filter(case::Column::SpamReason.is_null())
-            .filter(any);
-        let page =
-            fetch_page(select, case::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        // Hai `filter` nối bằng AND: không phải vụ bị giữ VÀ (danh sách bên bị phản ánh HOẶC phạm vi nút).
+        let page = read
+            .find::<case::Model>()
+            .filter(case::Model::SPAM_REASON.is_null())
+            .filter(any)
+            .page(case::Model::ID, page)
+            .await?;
         let Page { data: rows, pagination } = page;
         let mut data = Vec::with_capacity(rows.len());
         for row in rows {

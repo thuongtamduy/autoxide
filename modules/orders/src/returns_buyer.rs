@@ -6,18 +6,20 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_shipping::api::{
     Address, Direction, QuoteItem, QuoteRequest, ShipmentItem, ShipmentRequest,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::carts::ShipTo;
+use crate::entity::line::Model as Line;
+use crate::entity::return_request::Model as ReturnRequest;
 use crate::entity::{line, order, return_request};
 use crate::errors;
 use crate::payments::Method;
@@ -342,17 +344,10 @@ impl OrdersService {
             return Err(errors::order_not_found());
         }
         let checked = self.check_return(tenant, buyer, &row, input).await?;
-        let read = tenant.database().read();
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .all(read)
-            .await?;
-        let others = return_request::Entity::find()
-            .filter(return_request::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .all(read)
-            .await?;
+        let read = tenant.db().read();
+        let lines = read.find::<Line>().filter(Line::ORDER_ID.eq(order_id)).all().await?;
+        let others =
+            read.find::<ReturnRequest>().filter(ReturnRequest::ORDER_ID.eq(order_id)).all().await?;
         let open = returns::open_quantities(&others)?;
         let evaluation = returns::evaluation_of(&row);
         let plan = returns::plan_lines(&lines, &open, &input.lines, evaluation.as_ref())?;

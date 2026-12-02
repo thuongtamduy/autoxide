@@ -208,7 +208,8 @@ code is 0 done, 1 refused or failed, 2 invalid configuration, 3 partial.
 
 Enable `AUTOXIDE_HTTP_METRICS=true` and give `/metrics` its own port (`AUTOXIDE_HTTP_METRICS_ADDRESS`); never expose it to the
 internet. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, traces are exported too, carrying `tenant_id` (metrics have no tenant
-label by design; look a tenant up in logs and traces).
+label by design; look a tenant up in logs and traces). If your collector is the one place you watch, add
+`AUTOXIDE_OTEL_METRICS=true` and `AUTOXIDE_OTEL_LOGS=true` to send the same metrics and the logs there as well.
 
 | Watch (metric)                                            | Healthy                          | Alert (file `autoxide-alerts.yml`)                | Then                         |
 | --------------------------------------------------------- | -------------------------------- | ------------------------------------------------- | ---------------------------- |

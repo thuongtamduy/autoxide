@@ -6,16 +6,19 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_shipping::api::{Direction, ShipmentEvent, ShipmentStatus, events as names};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::{order, payment};
+use crate::entity::fulfillment::Model as Fulfillment;
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as Order;
+use crate::entity::payment::Model as Payment;
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments::{self, Method};
 use crate::service::OrdersService;
@@ -88,40 +91,36 @@ impl OrdersService {
         request_key: &str,
         to: OrderStatus,
     ) -> Result<(), Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let mut current = match lifecycle::lock(&transaction, tenant, order_id).await {
-                    Ok(current) => current,
-                    // Vận đơn không thuộc đơn nào của `orders` (tạo tay ở `shipping`).
-                    Err(error) if error.code() == "orders.order_not_found" => return Ok(()),
-                    Err(error) => return Err(error),
-                };
-                let complete =
-                    self.note_fulfillment(&transaction, tenant, order_id, request_key, to).await?;
-                let to = if to == OrderStatus::Delivered && !complete {
-                    OrderStatus::Shipping
-                } else {
-                    to
-                };
-                for step in path(&current.status, to) {
-                    let transition = Transition::new(step, Cause::Shipping, Actor::system());
-                    lifecycle::apply(
-                        &transaction,
-                        tenant,
-                        outbox,
-                        current.clone(),
-                        &transition,
-                        |_| {},
-                    )
-                    .await?;
-                    current = lifecycle::lock(&transaction, tenant, order_id).await?;
-                }
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let mut current = match lifecycle::lock(&transaction, order_id).await {
+                Ok(current) => current,
+                // Vận đơn không thuộc đơn nào của `orders` (tạo tay ở `shipping`).
+                Err(error) if error.code() == "orders.order_not_found" => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            let complete =
+                self.note_fulfillment(&transaction, tenant, order_id, request_key, to).await?;
+            let to =
+                if to == OrderStatus::Delivered && !complete { OrderStatus::Shipping } else { to };
+            for step in path(&current.status, to) {
+                let transition = Transition::new(step, Cause::Shipping, Actor::system());
+                lifecycle::apply(
+                    &transaction,
+                    tenant,
+                    outbox,
+                    current.clone(),
+                    &transition,
+                    |update| update,
+                )
+                .await?;
+                current = lifecycle::lock(&transaction, order_id).await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     /// Hãng đã thu tiền COD của đơn: ghi đã thu (một lần).
@@ -132,72 +131,80 @@ impl OrdersService {
         request_key: &str,
         amount: Money,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = match lifecycle::lock(&transaction, tenant, order_id).await {
-                    Ok(current) => current,
-                    Err(error) if error.code() == "orders.order_not_found" => return Ok(()),
-                    Err(error) => return Err(error),
-                };
-                let Some(row) = payment::Entity::find()
-                    .filter(payment::Column::OrderId.eq(order_id))
-                    .filter(payment::Column::Status.eq(payments::PENDING))
-                    .scoped(tenant)
-                    .all(&transaction)
-                    .await?
-                    .into_iter()
-                    .find(|row| Method::parse(&row.method) == Method::Cod)
-                else {
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let current = match lifecycle::lock(&transaction, order_id).await {
+                Ok(current) => current,
+                Err(error) if error.code() == "orders.order_not_found" => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            let Some(row) = transaction
+                .find::<Payment>()
+                .filter(Payment::ORDER_ID.eq(order_id))
+                .filter(Payment::STATUS.eq(payments::PENDING.to_owned()))
+                .all()
+                .await?
+                .into_iter()
+                .find(|row| Method::parse(&row.method) == Method::Cod)
+            else {
+                return Ok(());
+            };
+            // Giao nhiều lần: mỗi lần hãng thu một phần, ghi vào lần giao của nó (event tới lại
+            // không cộng hai lần); đủ số phải thu thì khoản COD xong.
+            let delivery = transaction
+                .find::<Fulfillment>()
+                .filter(Fulfillment::ORDER_ID.eq(order_id))
+                .filter(Fulfillment::REQUEST_KEY.eq(request_key.to_owned()))
+                .one()
+                .await?;
+            // Vận đơn không ứng với lần giao nào (đơn giao một lần, không chia): tiền COD hãng
+            // thu là cho cả đơn — khoản COD xong ngay lần đầu, nên event tới lại không còn khoản
+            // `pending` nào để cộng thêm.
+            let whole_order = delivery.is_none();
+            if let Some(delivery) = delivery {
+                if delivery.cod_collected_minor.is_some() {
                     return Ok(());
-                };
-                // Giao nhiều lần: mỗi lần hãng thu một phần, ghi vào lần giao của nó (event tới lại
-                // không cộng hai lần); đủ số phải thu thì khoản COD xong.
-                let delivery = crate::entity::fulfillment::Entity::find()
-                    .filter(crate::entity::fulfillment::Column::OrderId.eq(order_id))
-                    .filter(crate::entity::fulfillment::Column::RequestKey.eq(request_key))
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?;
-                // Vận đơn không ứng với lần giao nào (đơn giao một lần, không chia): tiền COD hãng
-                // thu là cho cả đơn — khoản COD xong ngay lần đầu, nên event tới lại không còn khoản
-                // `pending` nào để cộng thêm.
-                let whole_order = delivery.is_none();
-                if let Some(delivery) = delivery {
-                    if delivery.cod_collected_minor.is_some() {
-                        return Ok(());
-                    }
-                    let mut noted: crate::entity::fulfillment::ActiveModel = delivery.into();
-                    noted.cod_collected_minor = Set(Some(amount.minor()));
-                    noted.update(&transaction).await?;
                 }
-                let lines = crate::entity::line::Entity::find()
-                    .filter(crate::entity::line::Column::OrderId.eq(order_id))
-                    .scoped(tenant)
-                    .all(&transaction)
+                transaction
+                    .update::<Fulfillment>()
+                    .set(Fulfillment::COD_COLLECTED_MINOR, Some(amount.minor()))
+                    .filter(Fulfillment::ID.eq(delivery.id))
+                    .exec()
                     .await?;
-                let due = current.total_minor - crate::fulfillments::cancelled_value(&lines)?;
-                let paid_minor = current.paid_minor + amount.minor();
-                let fully = paid_minor >= due;
-                let now = crate::service::now();
-                if fully || whole_order {
-                    let mut paid: payment::ActiveModel = row.into();
-                    paid.status = Set(payments::SUCCEEDED.to_owned());
-                    paid.succeeded_at = Set(Some(now));
-                    paid.updated_at = Set(now);
-                    paid.update(&transaction).await?;
-                }
-                let mut updated: order::ActiveModel = current.clone().into();
-                updated.paid_minor = Set(paid_minor);
-                updated.payment_status =
-                    Set(if fully { payments::PAID } else { payments::PARTIALLY_PAID }.to_owned());
-                updated.updated_at = Set(now);
-                updated.update(&transaction).await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+            }
+            let lines =
+                transaction.find::<Line>().filter(Line::ORDER_ID.eq(order_id)).all().await?;
+            let due = current.total_minor - crate::fulfillments::cancelled_value(&lines)?;
+            let paid_minor = current.paid_minor + amount.minor();
+            let fully = paid_minor >= due;
+            let now = crate::service::now();
+            if fully || whole_order {
+                transaction
+                    .update::<Payment>()
+                    .set(Payment::STATUS, payments::SUCCEEDED.to_owned())
+                    .set(Payment::SUCCEEDED_AT, Some(now))
+                    .set(Payment::UPDATED_AT, now)
+                    .filter(Payment::ID.eq(row.id))
+                    .exec()
+                    .await?;
+            }
+            // Dòng đơn đã khoá (`lock`): cộng trên giá trị vừa đọc như trước.
+            transaction
+                .update::<Order>()
+                .set(Order::PAID_MINOR, paid_minor)
+                .set(
+                    Order::PAYMENT_STATUS,
+                    if fully { payments::PAID } else { payments::PARTIALLY_PAID }.to_owned(),
+                )
+                .set(Order::UPDATED_AT, now)
+                .filter(Order::ID.eq(current.id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 }
 

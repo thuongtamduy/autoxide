@@ -8,10 +8,6 @@
 //!   `<module>.connection.<kind>.<field>` (e.g. `mail.connection.smtp.url`), and a secret field is declared
 //!   with `.secret()`. `GET /api/v1/kernel/settings?group=connection` is the source of the "Partner
 //!   connections" screen.
-//! - Renaming a setting: declare the old name with [`TenantSetting::formerly`]. A value the tenant set under
-//!   the old name is still read (a secret is opened with the exact name it was encrypted with), the API still
-//!   accepts the old name; the next set writes under the new name and removes the old-name row. No data
-//!   upgrade needed.
 //! - Modules read through the [`TenantSettings`] trait (`context.require::<dyn TenantSettings>()`). When a
 //!   tenant has not set a value, the module uses the shared configuration (environment variables) as before.
 //! - Stored in the table `kernel_tenant_settings` (tenant level, in the tenant's database); a secret is
@@ -149,7 +145,6 @@ pub struct TenantSetting {
     secret: bool,
     check: Option<SettingCheck>,
     group: Option<&'static str>,
-    former_name: Option<&'static str>,
     /// Placeholders a link setting must contain ([`TenantSetting::link`]).
     placeholders: &'static [&'static str],
 }
@@ -173,7 +168,6 @@ impl TenantSetting {
             secret: false,
             check: None,
             group: None,
-            former_name: None,
             placeholders: &[],
         }
     }
@@ -223,13 +217,6 @@ impl TenantSetting {
         self
     }
 
-    /// This setting used to be named `name`: a value the tenant set under the old name is still read, the API
-    /// still accepts the old name; the next set writes under the new name.
-    pub const fn formerly(mut self, name: &'static str) -> Self {
-        self.former_name = Some(name);
-        self
-    }
-
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -239,21 +226,9 @@ impl TenantSetting {
         self.group
     }
 
-    /// The setting's former name, if it was renamed.
-    pub fn former_name(&self) -> Option<&'static str> {
-        self.former_name
-    }
-
-    /// `name` is the name (current or former) of this setting.
-    fn answers_to(&self, name: &str) -> bool {
-        self.name == name || self.former_name == Some(name)
-    }
-
-    /// The stored row of this setting in `rows`: the current-name row first, otherwise the former-name row.
+    /// The stored row of this setting in `rows`, if the tenant has set it.
     fn row_in<'a>(&self, rows: &'a [entity::Model]) -> Option<&'a entity::Model> {
-        rows.iter()
-            .find(|row| row.name == self.name)
-            .or_else(|| rows.iter().find(|row| Some(row.name.as_str()) == self.former_name))
+        rows.iter().find(|row| row.name == self.name)
     }
 
     pub fn description(&self) -> &'static str {
@@ -431,8 +406,8 @@ pub(crate) struct SettingsService {
     generations: Mutex<HashMap<TenantId, u64>>,
 }
 
-/// Purpose (AAD) when encrypting a secret value. The row name is also in the AAD: a secret set under the old
-/// name of a setting can only be opened with that old name, so always open with `row.name`.
+/// Purpose (AAD) when encrypting a secret value. The row name is also in the AAD, so a secret value cannot be
+/// moved to another setting's row and opened there.
 pub(crate) const PURPOSE: &str = "kernel.tenant_setting";
 
 /// State of `setting` at a tenant, from the stored row `row` (if the tenant has set it).
@@ -578,8 +553,7 @@ impl SettingsService {
         Ok(states)
     }
 
-    /// Sets setting `name` of tenant `tenant` (overwriting if present). If `name` is the former name of a
-    /// setting, sets that setting itself, under the current name.
+    /// Sets setting `name` of tenant `tenant` (overwriting if present).
     pub(crate) async fn put(
         &self,
         tenant: &TenantContext,
@@ -655,14 +629,6 @@ impl SettingsService {
             )
             .exec_without_returning(&transaction)
             .await?;
-        if let Some(former) = setting.former_name {
-            // Giá trị đặt dưới tên cũ đã được thay: bỏ dòng cũ để không còn hai dòng cho một cấu hình.
-            Entity::delete_many()
-                .filter(Column::Name.eq(former))
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?;
-        }
         let event = SettingChanged { name: name.to_owned(), set: true };
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
@@ -678,9 +644,7 @@ impl SettingsService {
         })
     }
 
-    /// Removes setting `name` of tenant `tenant` (back to the shared configuration), including a value set
-    /// under a former name. Changes nothing if it is absent. Like [`put`](Self::put) but rejects secret
-    /// settings (MCP tool): a secret is set through REST only.
+    /// Like [`put`](Self::put) but rejects secret settings (MCP tool): a secret is set through REST only.
     pub(crate) async fn put_plain(
         &self,
         tenant: &TenantContext,
@@ -699,6 +663,8 @@ impl SettingsService {
         self.put(tenant, principal, name, value).await
     }
 
+    /// Removes setting `name` of tenant `tenant` (back to the shared configuration). Changes nothing if it is
+    /// absent.
     pub(crate) async fn delete(
         &self,
         tenant: &TenantContext,
@@ -711,7 +677,7 @@ impl SettingsService {
         let transaction = tenant.database().begin_write().await?;
         self.check_tenant_change(&transaction, tenant, &setting, None).await?;
         let deleted = Entity::delete_many()
-            .filter(Column::Name.is_in(std::iter::once(name).chain(setting.former_name)))
+            .filter(Column::Name.eq(name))
             .scoped(tenant)
             .exec(&transaction)
             .await?;
@@ -750,7 +716,6 @@ impl TenantSettings for SettingsService {
         setting: &TenantSetting,
     ) -> Result<Option<SettingValue>, Error> {
         let rows = self.stored(tenant).await?;
-        // Dòng tên hiện tại, không có thì dòng tên cũ (khách đặt trước khi cấu hình đổi tên).
         let Some(row) = setting.row_in(&rows) else {
             return Ok(None);
         };

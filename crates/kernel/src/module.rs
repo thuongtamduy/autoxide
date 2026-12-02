@@ -127,8 +127,8 @@ pub trait Module: Send + Sync {
     /// Configuration the module accepts per tenant: named `<module>.<key>`, read with
     /// `context.require::<dyn TenantSettings>()` (`autoxide_kernel::tenancy`). A tenant that has not set
     /// one falls back to the shared configuration. Connections to partners (SMTP server, payment
-    /// gateway...) declare `.group(CONNECTION_GROUP)` and are named `<module>.connection.<kind>.<field>`;
-    /// when renaming a setting, declare the old name with `.formerly(…)`. Empty by default.
+    /// gateway...) declare `.group(CONNECTION_GROUP)` and are named `<module>.connection.<kind>.<field>`.
+    /// Empty by default.
     ///
     /// Old way: use [`Manifest::tenant_settings`](Manifest::tenant_settings) instead.
     fn tenant_settings(&self) -> Vec<crate::tenancy::TenantSetting> {

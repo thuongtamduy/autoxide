@@ -1,15 +1,13 @@
 //! Bảng `orders_review_stats`: thống kê sao của đánh giá đang công khai theo sản phẩm.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_review_stats")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_review_stats", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: TenantKey,
     pub product_id: Uuid,
     pub review_count: i64,
     pub rating_sum: i64,
@@ -20,12 +18,4 @@ pub struct Model {
     pub count_5: i64,
     pub media_count: i64,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }
