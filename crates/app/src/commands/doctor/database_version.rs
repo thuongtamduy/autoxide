@@ -124,6 +124,7 @@ mod tests {
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
         assert!(finding.message.contains("PostgreSQL 16.4"), "{}", finding.message);
         assert_eq!(judge_postgres(180_001, day(2026, 11, 28)).status, Status::Ok);
+        assert_eq!(judge_postgres(190_000, day(2026, 11, 28)).status, Status::Ok);
     }
 
     #[test]
@@ -131,7 +132,7 @@ mod tests {
         let old = judge_postgres(150_008, day(2026, 11, 28));
         assert_eq!(old.status, Status::Warning);
         assert!(old.message.contains("older than"), "{}", old.message);
-        let new = judge_postgres(190_000, day(2026, 11, 28));
+        let new = judge_postgres(200_000, day(2026, 11, 28));
         assert_eq!(new.status, Status::Warning);
         assert!(new.message.contains("newer than"), "{}", new.message);
         let ended = judge_postgres(160_010, day(2028, 11, 9));
