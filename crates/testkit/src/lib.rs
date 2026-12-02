@@ -67,7 +67,7 @@ mod tenancy;
 #[cfg(feature = "unstable")]
 mod voice;
 
-pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, tool};
+pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
 #[cfg(feature = "unstable")]

@@ -5,17 +5,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Data, Problem, Saved};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::Response;
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::{
     BlockResponse, EscalatedResponse, MessageResponse, ReadResponse, ReportResponse, ThreadDetail,
@@ -28,7 +25,7 @@ use crate::service::{ConversationsService, Viewer};
 use crate::threads::ThreadFilter;
 
 /// Filters of the conversation list; all optional and combined with AND.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ThreadQuery {
     /// `open` or `closed`.
@@ -84,10 +81,10 @@ impl ThreadQuery {
 /// Requires `conversations.read`; its scope decides which units' conversations you see (`unit`,
 /// `subtree`, `tenant`; `own`: conversations assigned to you). Latest activity first unless
 /// `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/threads",
-    extensions(("x-permissions" = json!(["conversations.read"]))),
+    permission = "conversations.read",
     operation_id = "list_conversations",
     security(("bearer" = [])),
     params(ThreadQuery, PageQuery),
@@ -115,10 +112,10 @@ pub(crate) async fn list_threads(
 ///
 /// Requires `conversations.read` at the unit of the conversation. Includes how far each person has
 /// read; messages come from `GET /threads/{id}/messages`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/threads/{id}",
-    extensions(("x-permissions" = json!(["conversations.read"]))),
+    permission = "conversations.read",
     operation_id = "get_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -149,10 +146,10 @@ pub(crate) async fn get_thread(
 /// List the messages of a customer conversation in your scope.
 ///
 /// Requires `conversations.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/threads/{id}/messages",
-    extensions(("x-permissions" = json!(["conversations.read"]))),
+    permission = "conversations.read",
     operation_id = "list_conversation_messages",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation."), PageQuery),
@@ -182,10 +179,10 @@ pub(crate) async fn list_messages(
 /// Requires `conversations.reply` at the unit of the conversation. Sending again with the same
 /// `client_id` returns the first message (200) instead of adding another. The customer gets the
 /// message in real time, or a notice when they do not read it within a few minutes.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/messages",
-    extensions(("x-permissions" = json!(["conversations.reply"]))),
+    permission = "conversations.reply",
     operation_id = "reply_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -207,7 +204,7 @@ pub(crate) async fn reply(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<MessageRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<MessageResponse>, Error> {
     principal.require(&REPLY)?;
     let new = NewMessage::from(input);
     let (message, created) = service.send(&tenant, Viewer::Staff(&principal), id, new).await?;
@@ -219,10 +216,10 @@ pub(crate) async fn reply(
 /// Requires `conversations.read`. Moves your read cursor up to `message_id` (default: the newest
 /// message; it never moves back) and clears the unread count of staff when you reach the newest
 /// message. The customer sees how far staff have read.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/read",
-    extensions(("x-permissions" = json!(["conversations.read"]))),
+    permission = "conversations.read",
     operation_id = "read_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -252,10 +249,10 @@ pub(crate) async fn read(
 ///
 /// Requires `conversations.read`. Sends the event `conversations.typing` on the event stream; more
 /// than one call per 3 seconds is ignored. Nothing is stored.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/typing",
-    extensions(("x-permissions" = json!(["conversations.read"]))),
+    permission = "conversations.read",
     operation_id = "type_in_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -272,20 +269,20 @@ pub(crate) async fn typing(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&READ)?;
     service.typing(&tenant, Viewer::Staff(&principal), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Recall a message you sent.
 ///
 /// Requires `conversations.reply`. Only your own message, within 2 minutes of sending it: its text
 /// and images are removed, its place stays marked as recalled. Recalling again changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/messages/{message_id}/recall",
-    extensions(("x-permissions" = json!(["conversations.reply"]))),
+    permission = "conversations.reply",
     operation_id = "recall_conversation_message",
     security(("bearer" = [])),
     params(
@@ -312,7 +309,7 @@ pub(crate) async fn recall(
 }
 
 /// Who answers a conversation.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = AssignConversationRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssignRequest {
@@ -325,10 +322,10 @@ pub(crate) struct AssignRequest {
 /// Taking it yourself (or letting go of your own) requires `conversations.reply`; assigning a
 /// colleague requires `conversations.manage` — the colleague needs `conversations.reply` at the
 /// unit of the conversation.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/assign",
-    extensions(("x-permissions" = json!(["conversations.reply", "conversations.manage"]))),
+    permission = ["conversations.reply", "conversations.manage"],
     operation_id = "assign_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -357,10 +354,10 @@ pub(crate) async fn assign(
 ///
 /// Requires `conversations.reply`. A closed conversation takes no more messages; when the customer
 /// writes again, a new conversation starts. Closing again changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/close",
-    extensions(("x-permissions" = json!(["conversations.reply"]))),
+    permission = "conversations.reply",
     operation_id = "close_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -387,10 +384,10 @@ pub(crate) async fn close(
 /// Requires `conversations.reply`. Opens a support ticket for the customer with the latest
 /// messages and a link back to the conversation (module `support`). Calling again returns the same
 /// ticket.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/escalate",
-    extensions(("x-permissions" = json!(["conversations.reply"]))),
+    permission = "conversations.reply",
     operation_id = "escalate_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -424,10 +421,10 @@ pub(crate) async fn escalate(
 ///
 /// Requires `conversations.reply`. The draft is stored on the conversation (`draft_reply`) for you
 /// to edit and send; nothing is sent to the customer.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/suggest-reply",
-    extensions(("x-permissions" = json!(["conversations.reply"]))),
+    permission = "conversations.reply",
     operation_id = "suggest_conversation_reply",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -451,7 +448,7 @@ pub(crate) async fn suggest_reply(
 }
 
 /// Why a customer is blocked.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = BlockConversationCustomerRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BlockRequest {
@@ -464,10 +461,10 @@ pub(crate) struct BlockRequest {
 ///
 /// Requires `conversations.manage`. The customer can no longer write to the unit of this
 /// conversation (`conversations.blocked`). Blocking again changes nothing.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/threads/{id}/block",
-    extensions(("x-permissions" = json!(["conversations.manage"]))),
+    permission = "conversations.manage",
     operation_id = "block_conversation_customer",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -495,10 +492,10 @@ pub(crate) async fn block(
 /// Lift the block of the customer of a conversation.
 ///
 /// Requires `conversations.manage`. Lifting again changes nothing.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/threads/{id}/block",
-    extensions(("x-permissions" = json!(["conversations.manage"]))),
+    permission = "conversations.manage",
     operation_id = "unblock_conversation_customer",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -524,10 +521,10 @@ pub(crate) async fn unblock(
 ///
 /// Requires `conversations.read`. Colleagues with `conversations.manage` review reports at
 /// `GET /reports`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/threads/{id}/reports",
-    extensions(("x-permissions" = json!(["conversations.read"]))),
+    permission = "conversations.read",
     operation_id = "report_conversation",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the conversation.")),
@@ -554,7 +551,7 @@ pub(crate) async fn report(
 }
 
 /// Filter of the report list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ReportQuery {
     /// `open` or `resolved`.
@@ -564,10 +561,10 @@ pub(crate) struct ReportQuery {
 /// List reports of abuse in your scope.
 ///
 /// Requires `conversations.manage`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reports",
-    extensions(("x-permissions" = json!(["conversations.manage"]))),
+    permission = "conversations.manage",
     operation_id = "list_conversation_reports",
     security(("bearer" = [])),
     params(ReportQuery, PageQuery),
@@ -594,10 +591,10 @@ pub(crate) async fn list_reports(
 /// Mark a report as reviewed.
 ///
 /// Requires `conversations.manage` at the unit of the report. Calling again changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/reports/{id}/resolve",
-    extensions(("x-permissions" = json!(["conversations.manage"]))),
+    permission = "conversations.manage",
     operation_id = "resolve_conversation_report",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the report.")),

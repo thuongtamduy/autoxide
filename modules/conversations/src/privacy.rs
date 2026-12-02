@@ -8,8 +8,7 @@
 //! - hạn lưu: job `conversations.purge` mỗi ngày xoá cuộc trò chuyện có tin cuối quá
 //!   `AUTOXIDE_CONVERSATIONS_RETENTION_DAYS` ngày, cùng tin, con trỏ đọc và báo vi phạm của nó.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::database::Database;
@@ -32,14 +31,14 @@ pub(crate) const PURGE: &str = "conversations.purge";
 /// Số cuộc trò chuyện xoá mỗi lượt (giữ transaction ngắn).
 const PURGE_BATCH: u64 = 200;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for ConversationsService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ConversationsService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {
@@ -60,14 +59,14 @@ pub(crate) struct DormantPrivacy {
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for DormantPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {
@@ -198,7 +197,7 @@ impl ConversationsService {
         database: &Database,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        let before = now - SignedDuration::from_hours(24 * (i64::from(self.config.retention_days)));
+        let before = now - Duration::from_hours(24 * (i64::from(self.config.retention_days)));
         let mut total = 0;
         loop {
             // tenant-scope: job hạn lưu, tìm cuộc trò chuyện quá hạn của mọi khách.
@@ -255,7 +254,7 @@ impl ConversationsService {
             }
         }
         Throttle::new(MODULE, 1, std::time::Duration::from_secs(60))?
-            .purge(database, now - SignedDuration::from_hours(1))
+            .purge(database, now - Duration::from_hours(1))
             .await?;
         if total > 0 {
             tracing::info!(threads = total, "expired conversations deleted");
@@ -266,7 +265,7 @@ impl ConversationsService {
 
 pub(crate) struct Purge(pub Arc<ConversationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Purge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let all = job.all_tenants("conversations past their retention");

@@ -338,11 +338,12 @@ pub trait VoiceProvider: Send + Sync {
     ) -> Result<ProviderCall, Error>;
 
     /// Verifies the signature over the **raw body** (constant-time comparison) and the replay window, and
-    /// only then reads the content. A wrong signature yields [`signature_invalid`].
+    /// only then reads the content. A wrong signature yields [`signature_invalid`]. The headers are the kernel's
+    /// [`Headers`](crate::http::Headers), so a connector needs no HTTP library type.
     fn verify_webhook(
         &self,
         tenant: TenantId,
-        headers: &axum::http::HeaderMap,
+        headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<Vec<VoiceNotification>, Error>;
 
