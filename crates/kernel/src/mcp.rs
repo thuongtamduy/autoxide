@@ -479,6 +479,13 @@ impl Tool {
         principal: Principal,
         arguments: Value,
     ) -> Result<Value, Error> {
+        self.check_approval(&principal)?;
+        self.handler.call(tenant, principal, arguments).await
+    }
+
+    /// Refuses an agent calling a tool that needs a person's approval (see
+    /// [`requires_approval_for_agent`](Self::requires_approval_for_agent)).
+    pub(crate) fn check_approval(&self, principal: &Principal) -> Result<(), Error> {
         if self.approval_for_agent && principal.actor_kind() == crate::access::ActorKind::Agent {
             return Err(Error::forbidden(
                 "approval_required",
@@ -487,7 +494,7 @@ impl Tool {
             )
             .with_param("tool", self.name.clone()));
         }
-        self.handler.call(tenant, principal, arguments).await
+        Ok(())
     }
 
     /// Renames to the full name `<module>.<name>`.

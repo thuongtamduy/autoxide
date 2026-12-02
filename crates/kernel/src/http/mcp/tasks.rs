@@ -34,6 +34,13 @@ const POLL_INTERVAL_MS: u64 = 2000;
 // "chưa thấy", không phải "không có".
 const VISIBLE_AFTER_SECONDS: i64 = 60;
 
+/// How far in the future a task's creation time may be (clocks of two servers differ a little).
+const CLOCK_SKEW_SECONDS: i64 = 5;
+
+/// Refusals that pass with time or an operator's action (the tenant turned read-only or suspended, the module
+/// left the plan): the task still exists, it cannot be read just now.
+const PASSING_REFUSALS: [&str; 3] = ["tenant_read_only", "tenant_suspended", "module_not_enabled"];
+
 /// What a task id carries.
 #[derive(Debug, Serialize, Deserialize)]
 struct Handle {
@@ -178,9 +185,14 @@ impl McpServer {
         match self.invoke(status_tool, handle.arguments.clone(), caller).await {
             Ok(value) => Ok((started, Ok(value))),
             Err(error) => {
-                let young = jiff::Timestamp::now().as_second().saturating_sub(
-                    handle.created_at.parse::<jiff::Timestamp>().map_or(0, |at| at.as_second()),
-                ) < VISIBLE_AFTER_SECONDS;
+                // `created_at` nằm trong id không ký: giờ ở tương lai (quá độ lệch đồng hồ) hay không đọc được thì
+                // không được hưởng cửa sổ "chưa thấy" — id giả không báo `working` mãi.
+                let age =
+                    handle.created_at.parse::<jiff::Timestamp>().ok().map(|at| {
+                        jiff::Timestamp::now().as_second().saturating_sub(at.as_second())
+                    });
+                let young = age
+                    .is_some_and(|age| (-CLOCK_SKEW_SECONDS..VISIBLE_AFTER_SECONDS).contains(&age));
                 match error.kind() {
                     ErrorKind::NotFound if young => {
                         Ok((started, Err("the work is starting".to_owned())))
@@ -193,10 +205,13 @@ impl McpServer {
                         self.note_scope_challenge(caller, &error);
                         Err(self.protocol_error(status_tool.name(), &error, caller.language))
                     }
+                    ErrorKind::Forbidden if PASSING_REFUSALS.contains(&error.code()) => {
+                        Ok((started, Err(self.translations.message(&error, caller.language))))
+                    }
                     ErrorKind::NotFound | ErrorKind::Forbidden | ErrorKind::Unauthenticated => {
                         Err(unknown_task())
                     }
-                    // Lỗi tạm thời (giới hạn tốc độ, hạn mức, khách chỉ đọc…): task vẫn còn, báo lý do.
+                    // Lỗi tạm thời (giới hạn tốc độ, hạn mức, bảo trì…): task vẫn còn, báo lý do.
                     _ => Ok((started, Err(self.translations.message(&error, caller.language)))),
                 }
             }

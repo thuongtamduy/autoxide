@@ -214,9 +214,8 @@ pub(crate) fn tools(moves: Arc<TenantMoves>) -> Vec<Tool> {
                 }))
             })
             .working(&["copying", "copied", "switched"])
-            .completed(&["done"])
-            // Lượt dừng vì lỗi vẫn ở `copying` (gọi lại thì chạy tiếp): task kết thúc thay vì chờ mãi.
-            .stops_with_error("error"),
+            // Bước lỗi ghi `error` rồi job tự thử lại: task vẫn `working`, lỗi nằm trong câu báo.
+            .completed(&["done"]),
         ),
         Tool::new(
             "get_tenant_move",

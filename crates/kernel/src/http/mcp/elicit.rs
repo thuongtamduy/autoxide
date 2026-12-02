@@ -22,14 +22,15 @@ pub(super) enum Next {
     Run,
     /// Answer with this `InputRequiredResult`.
     Ask(Map<String, Value>),
-    /// The user declined or dismissed the form: the tool does not run.
-    Declined(Error),
+    /// The tool does not run: the user declined or dismissed the form, or the call would be refused anyway
+    /// (checked before asking, so nobody fills a form for nothing).
+    Refused(Error),
 }
 
 impl McpServer {
     /// Puts the user's answer (`inputResponses`) into `arguments`; when asked fields are still missing and the
     /// client can show a form, the `InputRequiredResult` asking for them.
-    pub(super) fn ask_for_missing(
+    pub(super) async fn ask_for_missing(
         &self,
         tool: &Tool,
         arguments: &mut Value,
@@ -66,7 +67,7 @@ impl McpServer {
                     }
                 }
                 "decline" | "cancel" => {
-                    return Ok(Next::Declined(
+                    return Ok(Next::Refused(
                         Error::bad_request(
                             "input_declined",
                             "The user did not give the input `{tool}` asked for, so it did not run.",
@@ -80,6 +81,13 @@ impl McpServer {
         let missing = elicitation.missing(arguments);
         if missing.is_empty() {
             return Ok(Next::Run);
+        }
+        // Lời gọi đằng nào cũng bị từ chối (permission, step-up, gói, khách chỉ đọc, cần người duyệt): báo ngay,
+        // không bắt người dùng điền form vô ích.
+        if let Err(error) =
+            super::precheck(&self.entitlements, tool, &caller.tenant, &caller.principal).await
+        {
+            return Ok(Next::Refused(error));
         }
         // Chỉ hỏi những trường còn thiếu.
         let mut schema = elicitation.schema().clone();

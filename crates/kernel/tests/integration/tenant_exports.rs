@@ -26,6 +26,12 @@ async fn app(test: &TestDatabase) -> TestApp {
         .user("ops", 1, &["kernel.tenants.operate"])
         .user("staff", 4, &["kernel.tenants.manage", "kernel.sandboxes.manage"])
         .user_in("acme", "owner", 2, &["kernel.data.export"])
+        // Quản trị của khách: có mọi permission, kể cả tên `kernel.tenants.operate`, nhưng không phải nhân sự nền tảng.
+        .principal_in(
+            "acme",
+            "admin",
+            autoxide_kernel::access::Principal::with_all_permissions(Uuid::from_u128(5)),
+        )
         .tenant("beta")
         .domain("beta", "shop-beta.test")
         .user_in("beta", "stranger", 3, &["kernel.data.export"])
@@ -247,11 +253,14 @@ async fn huy_luot_xuat_dung_nguoi_dong_thoi_va_task_gia() {
         let (_, export) = call(&app, Method::POST, &base, "ops", Some("acme")).await;
         let id = export["data"]["id"].as_str().unwrap().to_owned();
         let cancel = format!("{base}/{id}/cancel");
-        let (status, body) = call(&app, Method::POST, &cancel, "owner", None).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("kernel.export_not_yours"))
-        );
+        for who in ["owner", "admin"] {
+            let (status, body) = call(&app, Method::POST, &cancel, who, None).await;
+            assert_eq!(
+                (status, body["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("kernel.export_not_yours")),
+                "{who}"
+            );
+        }
 
         // Worker trước dừng giữa chừng: lượt nằm ở `running`.
         let running = Query::update()

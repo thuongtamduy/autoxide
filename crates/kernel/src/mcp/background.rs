@@ -20,7 +20,6 @@ pub struct Background {
     completed: &'static [&'static str],
     cancelled: &'static [&'static str],
     expired: &'static [&'static str],
-    error_field: Option<&'static str>,
     cancel_tool: Option<&'static str>,
 }
 
@@ -57,7 +56,6 @@ impl Background {
             completed: &[],
             cancelled: &[],
             expired: &[],
-            error_field: None,
             cancel_tool: None,
         }
     }
@@ -67,14 +65,6 @@ impl Background {
     #[must_use]
     pub const fn expired(mut self, states: &'static [&'static str]) -> Self {
         self.expired = states;
-        self
-    }
-
-    /// A field that, when set (not `null`) while the work is in a working state, means it stopped with that
-    /// error (e.g. a move waiting to be resumed): the task ends as failed instead of working forever.
-    #[must_use]
-    pub const fn stops_with_error(mut self, field: &'static str) -> Self {
-        self.error_field = Some(field);
         self
     }
 
@@ -127,10 +117,7 @@ impl Background {
     /// is missing.
     pub fn status(&self, data: &Value) -> Option<TaskStatus> {
         let state = data.get(self.field)?.as_str()?;
-        let stopped = self
-            .error_field
-            .is_some_and(|field| data.get(field).is_some_and(|error| !error.is_null()));
-        Some(if self.working.contains(&state) && !stopped {
+        Some(if self.working.contains(&state) {
             TaskStatus::Working
         } else if self.completed.contains(&state) {
             TaskStatus::Completed
@@ -153,15 +140,20 @@ impl Background {
         data.get(self.field).and_then(Value::as_str).unwrap_or("unknown")
     }
 
-    /// A sentence for the client: the state, and `progress.done` / `progress.total` when the result has them.
+    /// A sentence for the client: the state, `progress.done` / `progress.total` when the result has them, and
+    /// its `error` while it is set (e.g. a step that failed and will be retried).
     pub fn message(&self, data: &Value) -> String {
         let state = data.get(self.field).and_then(Value::as_str).unwrap_or("unknown");
         let done = data.pointer("/progress/done").and_then(Value::as_u64);
         let total = data.pointer("/progress/total").and_then(Value::as_u64);
-        match (done, total) {
+        let mut message = match (done, total) {
             (Some(done), Some(total)) => format!("{state}: {done} of {total}"),
             _ => state.to_owned(),
+        };
+        if let Some(error) = data.get("error").and_then(Value::as_str) {
+            message.push_str(&format!(" (last error: {error})"));
         }
+        message
     }
 }
 
@@ -193,19 +185,11 @@ mod tests {
     }
 
     #[test]
-    fn dung_vi_loi_khi_con_trang_thai_dang_chay() {
-        let moving = Background::new("get", "state", |_| None)
-            .working(&["copying"])
-            .completed(&["done"])
-            .stops_with_error("error");
-        assert_eq!(
-            moving.status(&json!({"state": "copying", "error": null})),
-            Some(TaskStatus::Working)
-        );
-        assert_eq!(
-            moving.status(&json!({"state": "copying", "error": "x"})),
-            Some(TaskStatus::Failed)
-        );
+    fn loi_cua_buoc_dang_thu_lai_nam_trong_cau_bao() {
+        let moving = Background::new("get", "state", |_| None).working(&["copying"]);
+        let failing = json!({"state": "copying", "error": "timeout"});
+        assert_eq!(moving.status(&failing), Some(TaskStatus::Working));
+        assert_eq!(moving.message(&failing), "copying (last error: timeout)");
     }
 
     #[test]

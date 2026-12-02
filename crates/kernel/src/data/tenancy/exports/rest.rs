@@ -20,11 +20,7 @@ async fn allowed(
     principal: &Principal,
     id: &str,
 ) -> Result<TenantId, Error> {
-    let operate = principal.has(&crate::builtin::TENANTS_OPERATE);
-    // Ở khách nền tảng, chưa vào khách nào.
-    let platform_staff = operate && super::super::require_platform(principal).is_ok();
-    // Nhân sự nền tảng đang ở trong khách khác (đường vào đã do bộ xác thực quyết ở request.rs).
-    let entered_staff = operate && principal.operator_from() == Some(super::super::DEFAULT_TENANT);
+    let (platform_staff, entered_staff) = staff(principal);
     // Không có permission nào thì báo 403 trước khi tra khách, như mọi endpoint khác.
     if !platform_staff && !entered_staff {
         principal.require(&DATA_EXPORT)?;
@@ -42,6 +38,23 @@ async fn allowed(
     }
     // Khách khác: như không có (không lộ khách nào tồn tại).
     Err(errors::tenant_not_found(id))
+}
+
+/// Whether the caller is platform staff with `kernel.tenants.operate`: in the platform tenant, and having
+/// entered another tenant. Not "has the permission": a tenant's own administrator holds every permission.
+fn staff(principal: &Principal) -> (bool, bool) {
+    let operate = principal.has(&crate::builtin::TENANTS_OPERATE);
+    // Ở khách nền tảng, chưa vào khách nào.
+    let platform_staff = operate && super::super::require_platform(principal).is_ok();
+    // Nhân sự nền tảng đang ở trong khách khác (đường vào đã do bộ xác thực quyết ở request.rs).
+    let entered_staff = operate && principal.operator_from() == Some(super::super::DEFAULT_TENANT);
+    (platform_staff, entered_staff)
+}
+
+/// Platform staff, in either way (see [`staff`]).
+fn is_staff(principal: &Principal) -> bool {
+    let (platform_staff, entered_staff) = staff(principal);
+    platform_staff || entered_staff
 }
 
 fn export_needs_tenant_access(tenant: TenantId) -> Error {
@@ -181,7 +194,7 @@ async fn cancel_export(
     Path((id, export_id)): Path<(String, Uuid)>,
 ) -> Result<Data<TenantExport>, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
-    let operator = principal.has(&crate::builtin::TENANTS_OPERATE);
+    let operator = is_staff(&principal);
     Ok(Data { data: exports.cancel(Actor::from(&principal), operator, tenant, export_id).await? })
 }
 
@@ -356,7 +369,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
                 async move {
                     let id = own(&principal, input.tenant);
                     let tenant = allowed(&exports, &principal, &id).await?;
-                    let operator = principal.has(&crate::builtin::TENANTS_OPERATE);
+                    let operator = is_staff(&principal);
                     exports.cancel(Actor::from(&principal), operator, tenant, input.export_id).await
                 }
             },

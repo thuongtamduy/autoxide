@@ -35,6 +35,10 @@ const KEPT: [&str; 9] = [
     "default",
 ];
 const FORMATS: [&str; 4] = ["email", "uri", "date", "date-time"];
+// Từ trong tên trường (tách theo `_`) cho thấy đó là bí mật hay dữ liệu thanh toán. So cả từ, không so chuỗi con:
+// `shipping` chứa `pin`, `discard` chứa `card`.
+const SENSITIVE: [&str; 8] =
+    ["password", "passcode", "secret", "token", "apikey", "card", "cvv", "pin"];
 
 impl Elicitation {
     /// The form for `fields` of the input schema `input`, introduced by the English sentence `message`.
@@ -60,6 +64,19 @@ impl Elicitation {
         }
         if fields.is_empty() {
             problem = Some("asks for no field".to_owned());
+        }
+        // Đặc tả cấm hỏi dữ liệu nhạy cảm (mật khẩu, key, token, thanh toán) bằng form: chặn ngay lúc khởi động.
+        for field in fields {
+            let lower = field.to_ascii_lowercase().replace("api_key", "apikey");
+            let format =
+                input.pointer(&format!("/properties/{field}/format")).and_then(Value::as_str);
+            let secret = lower.split('_').any(|word| SENSITIVE.contains(&word));
+            if secret || format == Some("password") {
+                problem = Some(format!(
+                    "asks for `{field}`, which looks like a secret: a form must never ask for a \
+                     password, key, token or payment detail"
+                ));
+            }
         }
         let schema = json!({"type": "object", "properties": properties, "required": fields});
         Elicitation { fields, message, schema, problem }
@@ -120,6 +137,10 @@ fn form_field(schema: &Value) -> Option<Value> {
         if key == "format" && !value.as_str().is_some_and(|format| FORMATS.contains(&format)) {
             continue;
         }
+        if key == "enum" && field.get("type").and_then(Value::as_str) != Some("string") {
+            // Đặc tả chỉ cho lựa chọn trên chuỗi.
+            return None;
+        }
         if key == "enum" {
             // `Option<Enum>` có `null` trong danh sách: form không chọn được "không có".
             let choices: Vec<Value> =
@@ -163,6 +184,20 @@ mod tests {
         assert_eq!(properties["id"], json!({"type": "string"}));
         assert_eq!(properties["kind"], json!({"type": "string", "enum": ["a", "b"]}));
         assert_eq!(asked.schema()["required"], json!(["title", "email", "id", "kind"]));
+    }
+
+    #[test]
+    fn khong_hoi_bi_mat_hay_lua_chon_khong_phai_chuoi() {
+        let input = json!({"type": "object", "properties": {
+            "new_password": {"type": "string"},
+            "code": {"type": "string", "format": "password"},
+            "level": {"type": "integer", "enum": [1, 2]},
+            "shipping_note": {"type": "string"}
+        }});
+        assert!(Elicitation::new(&["shipping_note"], "x", &input).problem().is_none());
+        for field in [&["new_password"][..], &["code"], &["level"]] {
+            assert!(Elicitation::new(field, "x", &input).problem().is_some(), "{field:?}");
+        }
     }
 
     #[test]

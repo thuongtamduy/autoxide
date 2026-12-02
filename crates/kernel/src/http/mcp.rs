@@ -432,10 +432,11 @@ impl McpServer {
             Some(Value::Object(arguments)) => Value::Object(arguments.clone()),
             Some(_) => return Err(RpcError::invalid_params("`arguments` must be an object")),
         };
-        match self.ask_for_missing(tool, &mut arguments, &params, caller)? {
+        match self.ask_for_missing(tool, &mut arguments, &params, caller).await? {
             elicit::Next::Run => {}
             elicit::Next::Ask(result) => return Ok(result),
-            elicit::Next::Declined(error) => {
+            elicit::Next::Refused(error) => {
+                self.note_scope_challenge(caller, &error);
                 return Ok(protocol::tool_error(&self.failure_body(
                     tool.name(),
                     &error,
@@ -659,8 +660,7 @@ pub(crate) async fn call_tool(
     arguments: Value,
     budget: Option<crate::tenancy::SignedInTenant>,
 ) -> Result<Value, Error> {
-    // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
-    tool.authorize(&principal)?;
+    precheck(entitlements, tool, &tenant, &principal).await?;
     let module = tool.name().split('.').next().unwrap_or_default();
     // Hết lượng request của kỳ: như REST, module nền vẫn chạy.
     if entitlements.is_enforced()
@@ -672,6 +672,27 @@ pub(crate) async fn call_tool(
             wait,
         ));
     }
+    if let Some(budget) = budget {
+        entitlements.count_request(budget);
+    }
+    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
+    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
+    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
+}
+
+/// The checks a call must pass before anything runs — and before the user is asked for missing input: the
+/// permission and its re-confirmation (step-up), a person's approval for an agent, the tenant's plan, the
+/// tenant's read-only state. Same refusals as REST.
+pub(crate) async fn precheck(
+    entitlements: &crate::entitlement::EntitlementsHandle,
+    tool: &Tool,
+    tenant: &TenantContext,
+    principal: &Principal,
+) -> Result<(), Error> {
+    // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
+    tool.authorize(principal)?;
+    tool.check_approval(principal)?;
+    let module = tool.name().split('.').next().unwrap_or_default();
     // Gói của khách không có module của tool: cùng lỗi như REST.
     let (enabled, plan_read_only) = tool_allowed(entitlements, tool, tenant.id()).await?;
     if !enabled {
@@ -683,12 +704,7 @@ pub(crate) async fn call_tool(
     if (tenant.read_only() || plan_read_only) && !tool.is_read_only() {
         return Err(crate::tenancy::errors::tenant_read_only());
     }
-    if let Some(budget) = budget {
-        entitlements.count_request(budget);
-    }
-    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
-    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
-    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
+    Ok(())
 }
 
 /// Whether the tool's module (`<module>.<name>`) may be used by tenant `tenant`, and whether the tenant is
