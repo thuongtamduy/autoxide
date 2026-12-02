@@ -144,10 +144,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
             `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
             `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
+      - [x] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
             kernel luôn bật (testkit là thành viên) — code của binary gọi API chỉ công khai khi `testing` (vd
             `TenantContext::database()`) qua gate, chỉ vỡ khi dựng `-p autoxide`. Thêm bước `cargo check -p autoxide`
-            (hay clippy) không bật `testing` vào gate
+            (hay clippy) không bật `testing` vào gate — xong: `gate.sh` chạy thêm `cargo clippy -p autoxide`
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
