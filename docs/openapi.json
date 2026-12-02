@@ -207477,7 +207477,7 @@
         ]
       },
       "put": {
-        "description": "Requires `kernel.settings.manage` held at the tenant's root unit (a role of a branch, or an\nAPI key bound to a branch, is refused: settings apply to the whole tenant). Creates or replaces\nthe value; sending it again is safe. A secret value is stored encrypted and the answer does\nnot contain it. The former name of a renamed setting is still accepted; the answer carries the\ncurrent name.",
+        "description": "Requires `kernel.settings.manage` held at the tenant's root unit (a role of a branch, or an\nAPI key bound to a branch, is refused: settings apply to the whole tenant). Creates or replaces\nthe value; sending it again is safe. A secret value is stored encrypted and the answer does\nnot contain it.",
         "operationId": "kernel_set_tenant_setting",
         "parameters": [
           {

@@ -16,11 +16,11 @@ impl Catalog {
         self.0.get().map_or(&[], Vec::as_slice)
     }
 
-    /// The setting named `name`, current or former ([`TenantSetting::formerly`]).
+    /// The setting named `name`.
     pub(super) fn find(&self, name: &str) -> Result<TenantSetting, Error> {
         self.all()
             .iter()
-            .find(|setting| setting.answers_to(name))
+            .find(|setting| setting.name == name)
             .copied()
             .ok_or_else(|| super::super::errors::tenant_setting_unknown(name))
     }
@@ -35,7 +35,7 @@ fn well_named(module: &str, name: &str) -> bool {
             .is_some_and(|key| key.split('.').all(crate::module::is_identifier))
 }
 
-/// Checks the declarations of module `module`: name `<module>.<key>`, no duplicates (former names included);
+/// Checks the declarations of module `module`: name `<module>.<key>`, no duplicates;
 /// settings of the `connection` group, and only they, have the name `<module>.connection.<kind>.<field>`.
 pub(crate) fn declaration_problems(
     module: &str,
@@ -81,21 +81,10 @@ pub(crate) fn declaration_problems(
                 setting.name
             ));
         }
-        if let Some(former) = setting.former_name
-            && !well_named(module, former)
-        {
-            problems.push(format!(
-                "tenant setting `{}` has the former name `{former}`, which is not a name of \
-                 module `{module}`",
-                setting.name
-            ));
+        if seen.contains(&setting.name) {
+            problems.push(format!("tenant setting `{}` is declared twice", setting.name));
         }
-        for name in std::iter::once(setting.name).chain(setting.former_name) {
-            if seen.contains(&name) {
-                problems.push(format!("tenant setting `{name}` is declared twice"));
-            }
-            seen.push(name);
-        }
+        seen.push(setting.name);
     }
     problems
 }

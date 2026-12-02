@@ -64,8 +64,7 @@ async fn list_settings(
 /// Requires `kernel.settings.manage` held at the tenant's root unit (a role of a branch, or an
 /// API key bound to a branch, is refused: settings apply to the whole tenant). Creates or replaces
 /// the value; sending it again is safe. A secret value is stored encrypted and the answer does
-/// not contain it. The former name of a renamed setting is still accepted; the answer carries the
-/// current name.
+/// not contain it.
 #[utoipa::path(
     put,
     path = "/settings/{name}",

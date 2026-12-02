@@ -1,7 +1,7 @@
 //! Cấu hình theo khách (bước 33 A7): đặt / đọc / bỏ qua REST, secret lưu mã hoá và không bao giờ
 //! trả ra (API, event), khách khác không thấy, cấu hình không ai khai bị từ chối; nhóm `connection`
-//! (lọc `?group=`, quy ước tên) và tên cũ của cấu hình đã đổi tên (đối chiếu thiết kế đợt 2). Chạy
-//! trên cả SQLite và Postgres.
+//! (lọc `?group=`, quy ước tên) và cấu hình đã đổi tên chỉ đọc theo tên mới (đối chiếu thiết kế
+//! đợt 2). Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -43,16 +43,15 @@ impl Module for Demo {
     }
 }
 
-// Module `demo` ở bản sau: hai cấu hình trên thành kết nối đối tác, đổi tên theo quy ước.
+// Module `demo` ở bản sau: hai cấu hình trên thành kết nối đối tác, đổi tên theo quy ước. Trước 1.0
+// không giữ tên cũ: giá trị đặt dưới tên cũ không còn được đọc.
 const PARTNER_KEY: TenantSetting =
     TenantSetting::new("demo.connection.partner.key", "Key of the demo partner.")
         .secret()
-        .group(CONNECTION_GROUP)
-        .formerly("demo.api_key");
+        .group(CONNECTION_GROUP);
 const PARTNER_ACCOUNT: TenantSetting =
     TenantSetting::new("demo.connection.partner.account", "Account at the demo partner.")
-        .group(CONNECTION_GROUP)
-        .formerly("demo.greeting");
+        .group(CONNECTION_GROUP);
 const COLOR: TenantSetting = TenantSetting::new("demo.color", "Colour of the site.");
 
 struct Renamed;
@@ -275,9 +274,6 @@ fn khai_cau_hinh_sai_bi_tu_choi() {
                 TenantSetting::new("wrong.connection.sms", "Too short.").group(CONNECTION_GROUP),
                 TenantSetting::new("wrong.plain", "Not named so.").group(CONNECTION_GROUP),
                 TenantSetting::new("wrong.connection.sms.key", "No group."),
-                // Tên cũ: phải của module, không trùng tên nào khác.
-                TenantSetting::new("wrong.next", "Old name of another.").formerly("other.old"),
-                TenantSetting::new("wrong.newer", "Old name in use.").formerly("wrong.shade"),
                 // Hợp lệ: nhiều đoạn, đúng quy ước.
                 TenantSetting::new("wrong.connection.pay.vnpay.key", "Fine.")
                     .secret()
@@ -297,8 +293,6 @@ fn khai_cau_hinh_sai_bi_tu_choi() {
         "`wrong.connection.sms` is in group `connection`, so it must be named",
         "`wrong.plain` is in group `connection`, so it must be named",
         "`wrong.connection.sms.key` is named like a partner connection",
-        "has the former name `other.old`",
-        "`wrong.shade` is declared twice",
     ] {
         assert!(error.contains(part), "{part}: {error}");
     }
@@ -312,10 +306,10 @@ async fn names(database: &Database) -> Vec<String> {
 }
 
 /// Đối chiếu thiết kế đợt 2: cấu hình kết nối đối tác đổi tên theo quy ước
-/// `<module>.connection.<loại>.<trường>`; giá trị khách đã đặt dưới tên cũ (kể cả secret, vốn mã
-/// hoá kèm tên cũ) vẫn dùng được, API vẫn nhận tên cũ, lần đặt kế tiếp ghi dưới tên mới.
+/// `<module>.connection.<loại>.<trường>`. Trước 1.0 không giữ tên cũ: giá trị khách đặt dưới tên cũ
+/// không còn được đọc, API từ chối tên cũ (`tenant_setting_unknown`); đặt / bỏ theo tên mới.
 #[tokio::test]
-async fn doi_ten_cau_hinh_gia_tri_cu_van_dung_duoc() {
+async fn doi_ten_cau_hinh_chi_doc_ten_moi() {
     TestDatabase::run(async |test| {
         // Bản cũ: khách đặt hai cấu hình dưới tên cũ.
         let (database, _, old) = start(test).await;
@@ -328,14 +322,12 @@ async fn doi_ten_cau_hinh_gia_tri_cu_van_dung_duoc() {
         }
         assert_eq!(names(&database).await, ["demo.api_key", "demo.greeting"]);
 
-        // Bản mới trên cùng database: tên mới, khai tên cũ.
+        // Bản mới trên cùng database: chỉ tên mới; dòng tên cũ không được đọc.
         let (database, modules, app) = start_with(test, Box::new(Renamed)).await;
         let settings = modules.api::<dyn TenantSettings>().unwrap();
         let ours = TenantContext::default_on(database.clone());
-        let value = settings.get(&ours, &PARTNER_KEY).await.unwrap().unwrap();
-        assert_eq!(value.as_str(), secret, "a secret sealed under the former name still opens");
-        let account = settings.get(&ours, &PARTNER_ACCOUNT).await.unwrap().unwrap();
-        assert_eq!(account.as_str(), "Xin chào");
+        assert!(settings.get(&ours, &PARTNER_KEY).await.unwrap().is_none());
+        assert!(settings.get(&ours, &PARTNER_ACCOUNT).await.unwrap().is_none());
         let (status, list) =
             call(&app, Method::GET, "/api/v1/kernel/settings?group=connection", "admin", None)
                 .await;
@@ -351,8 +343,8 @@ async fn doi_ten_cau_hinh_gia_tri_cu_van_dung_duoc() {
         assert_eq!(
             listed,
             [
-                ("demo.connection.partner.account", true, &json!("Xin chào"), &connection),
-                ("demo.connection.partner.key", true, &Value::Null, &connection),
+                ("demo.connection.partner.account", false, &Value::Null, &connection),
+                ("demo.connection.partner.key", false, &Value::Null, &connection),
             ]
         );
         // Không lọc: mọi cấu hình, cấu hình không nhóm có `group: null`; nhóm lạ: rỗng.
@@ -379,8 +371,20 @@ async fn doi_ten_cau_hinh_gia_tri_cu_van_dung_duoc() {
             call(&app, Method::GET, "/api/v1/kernel/settings?group=nothing", "admin", None).await;
         assert_eq!((status, &none["data"]), (StatusCode::OK, &json!([])));
 
-        // Đặt qua TÊN CŨ: vẫn nhận, ghi dưới tên mới, dòng tên cũ bị bỏ; event mang tên mới.
-        let path = "/api/v1/kernel/settings/demo.api_key";
+        // Tên cũ bị từ chối (đặt lẫn bỏ), không chạm dòng nào.
+        let old_path = "/api/v1/kernel/settings/demo.api_key";
+        let (status, body) =
+            call(&app, Method::PUT, old_path, "admin", Some(json!({"value": "second-value"})))
+                .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["code"], "tenant_setting_unknown", "{body}");
+        let (status, body) = call(&app, Method::DELETE, old_path, "admin", None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["code"], "tenant_setting_unknown", "{body}");
+        assert_eq!(names(&database).await, ["demo.api_key", "demo.greeting"]);
+
+        // Đặt theo tên mới: ghi dưới tên mới; event mang tên mới.
+        let path = "/api/v1/kernel/settings/demo.connection.partner.key";
         let (status, body) =
             call(&app, Method::PUT, path, "admin", Some(json!({"value": "second-value"}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -388,30 +392,25 @@ async fn doi_ten_cau_hinh_gia_tri_cu_van_dung_duoc() {
             (&body["data"]["name"], &body["data"]["group"], &body["data"]["value"]),
             (&json!("demo.connection.partner.key"), &connection, &Value::Null)
         );
-        assert_eq!(names(&database).await, ["demo.connection.partner.key", "demo.greeting"]);
+        assert_eq!(
+            names(&database).await,
+            ["demo.api_key", "demo.connection.partner.key", "demo.greeting"]
+        );
         let value = settings.get(&ours, &PARTNER_KEY).await.unwrap().unwrap();
         assert_eq!(value.as_str(), "second-value");
         let events = texts(&database, "SELECT payload FROM kernel_events ORDER BY id").await;
         assert!(events.last().unwrap().contains("demo.connection.partner.key"), "{events:?}");
 
-        // Bỏ qua tên mới: bỏ luôn giá trị còn nằm dưới tên cũ.
-        let path = "/api/v1/kernel/settings/demo.connection.partner.account";
+        // Bỏ theo tên mới: chỉ dòng tên mới.
         let (status, _) = call(&app, Method::DELETE, path, "admin", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        assert!(settings.get(&ours, &PARTNER_ACCOUNT).await.unwrap().is_none());
-        assert_eq!(names(&database).await, ["demo.connection.partner.key"]);
-        // Bỏ qua tên cũ cũng được.
-        let (status, _) =
-            call(&app, Method::DELETE, "/api/v1/kernel/settings/demo.api_key", "admin", None).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        assert!(names(&database).await.is_empty());
         assert!(settings.get(&ours, &PARTNER_KEY).await.unwrap().is_none());
+        assert_eq!(names(&database).await, ["demo.api_key", "demo.greeting"]);
 
-        // Bản giả của testkit theo cùng luật: tên hiện tại trước, không có thì tên cũ.
+        // Bản giả của testkit theo cùng luật: chỉ đọc theo tên hiện tại.
         let fake = autoxide_testkit::FakeTenantSettings::default();
         fake.set(ours.id(), "demo.api_key", "old-name");
-        let value = fake.get(&ours, &PARTNER_KEY).await.unwrap().unwrap();
-        assert_eq!(value.as_str(), "old-name");
+        assert!(fake.get(&ours, &PARTNER_KEY).await.unwrap().is_none());
         fake.set(ours.id(), "demo.connection.partner.key", "new-name");
         let value = fake.get(&ours, &PARTNER_KEY).await.unwrap().unwrap();
         assert_eq!(value.as_str(), "new-name");
