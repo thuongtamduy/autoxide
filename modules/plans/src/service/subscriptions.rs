@@ -9,21 +9,25 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<SubscriptionRow>, Error> {
-        let read = self.control().read();
-        let Some(subscription) = subscription::Entity::find()
-            .filter(subscription::Column::TenantId.eq(tenant.as_uuid()))
-            .one(read)
+        let read = self.control.tenant(tenant).read();
+        let Some(subscription) = read
+            .find::<subscription::Model>()
+            .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+            .one()
             .await?
         else {
             return Ok(None);
         };
-        let addons = addon::Entity::find()
-            .filter(addon::Column::TenantId.eq(tenant.as_uuid()))
-            .order_by_asc(addon::Column::PlanId)
-            .all(read)
+        let addons = read
+            .find::<addon::Model>()
+            .filter(addon::Model::TENANT_ID.eq(key(tenant)))
+            .order_asc(addon::Model::PLAN_ID)
+            .all()
             .await?;
-        let plan = plan::Entity::find_by_id(subscription.plan_id)
-            .one(read)
+        let plan = read
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(subscription.plan_id))
+            .one()
             .await?
             .map(|row| (row.code, row.name));
         Ok(Some(SubscriptionRow { subscription, addons, plan }))
@@ -34,18 +38,20 @@ impl PlansService {
         filter: &SubscriptionFilter,
         page: &PageRequest,
     ) -> Result<Page<SubscriptionRow>, Error> {
-        let mut select = subscription::Entity::find();
+        // Nhà vận hành: thuê bao của mọi khách.
+        let read = self.every("list subscriptions of every tenant").read();
+        let mut select = read.find::<subscription::Model>();
         if let Some(status) = &filter.status {
-            select = select.filter(subscription::Column::Status.eq(status.clone()));
+            select = select.filter(subscription::Model::STATUS.eq(status.clone()));
         }
         if let Some(plan_id) = filter.plan_id {
-            select = select.filter(subscription::Column::PlanId.eq(plan_id));
+            select = select.filter(subscription::Model::PLAN_ID.eq(plan_id));
         }
         if let Some(tenant_id) = filter.tenant_id {
-            select = select.filter(subscription::Column::TenantId.eq(tenant_id));
+            select = select
+                .filter(subscription::Model::TENANT_ID.eq(key(TenantId::from_uuid(tenant_id))));
         }
-        let read = self.control().read();
-        let page = fetch_page(select, subscription::Column::Id, |row| row.id, page, read).await?;
+        let page = select.page(subscription::Model::ID, page).await?;
         let names = self.plan_names(page.data.iter().map(|row| row.plan_id)).await?;
         Ok(page.map(|subscription| {
             let plan = names.get(&subscription.plan_id).cloned();
@@ -61,9 +67,12 @@ impl PlansService {
         if tenants.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = subscription::Entity::find()
-            .filter(subscription::Column::TenantId.is_in(tenants.iter().map(|id| id.as_uuid())))
-            .all(self.control().read())
+        let rows = self
+            .every("read the subscriptions of several tenants")
+            .read()
+            .find::<subscription::Model>()
+            .filter(subscription::Model::TENANT_ID.is_in(tenants.iter().map(|id| key(*id))))
+            .all()
             .await?;
         let names = self.plan_names(rows.iter().map(|row| row.plan_id)).await?;
         Ok(rows
@@ -84,9 +93,12 @@ impl PlansService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        Ok(plan::Entity::find()
-            .filter(plan::Column::Id.is_in(ids))
-            .all(self.control().read())
+        Ok(self
+            .control
+            .read()
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.is_in(ids))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, (row.code, row.name)))
@@ -107,9 +119,11 @@ impl PlansService {
         // Khách phải tồn tại (lỗi 404 của kernel khi không có).
         self.databases.tenant(tenant).await?;
         let at = now();
-        let transaction = self.control().begin_write().await?;
-        let chosen = plan::Entity::find_by_id(input.plan_id)
-            .one(&transaction)
+        let transaction = self.every("assign a plan to a tenant").begin_write().await?;
+        let chosen = transaction
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(input.plan_id))
+            .one()
             .await?
             .ok_or_else(|| plan_not_found(input.plan_id))?;
         if chosen.kind != "base" {
@@ -120,8 +134,10 @@ impl PlansService {
         }
         let chosen_price = match input.price_id {
             Some(price_id) => {
-                let found = price::Entity::find_by_id(price_id)
-                    .one(&transaction)
+                let found = transaction
+                    .find::<price::Model>()
+                    .filter(price::Model::ID.eq(price_id))
+                    .one()
                     .await?
                     .filter(|row| row.plan_id == chosen.id && row.active && row.kind == "recurring")
                     .ok_or_else(|| price_not_found(price_id))?;
@@ -131,8 +147,10 @@ impl PlansService {
         };
         if let Some(addons) = &input.addons {
             for (plan_id, quantity) in addons {
-                let extra = plan::Entity::find_by_id(*plan_id)
-                    .one(&transaction)
+                let extra = transaction
+                    .find::<plan::Model>()
+                    .filter(plan::Model::ID.eq(*plan_id))
+                    .one()
                     .await?
                     .ok_or_else(|| plan_not_found(*plan_id))?;
                 if extra.kind != "addon" {
@@ -146,12 +164,12 @@ impl PlansService {
                 }
             }
         }
-        let current = rows::lock_one(
-            &transaction,
-            subscription::Entity::find()
-                .filter(subscription::Column::TenantId.eq(tenant.as_uuid())),
-        )
-        .await?;
+        let current = transaction
+            .find::<subscription::Model>()
+            .for_update()
+            .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+            .one()
+            .await?;
         let period_end = period_end(at, chosen_price.as_ref())?;
         let subject = format!("plans.subscription:{tenant}");
         let row = match current {
@@ -159,29 +177,28 @@ impl PlansService {
                 let trial = input.trial && chosen.trial_days > 0;
                 let trial_ends =
                     trial.then(|| at + Duration::from_hours(24 * (i64::from(chosen.trial_days))));
-                let row = subscription::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.as_uuid()),
-                    plan_id: Set(chosen.id),
-                    price_id: Set(chosen_price.as_ref().map(|row| row.id)),
-                    status: Set(if trial { "trialing" } else { "active" }.to_owned()),
-                    current_period_start: Set(at),
-                    current_period_end: Set(trial_ends.unwrap_or(period_end)),
-                    trial_ends_at: Set(trial_ends),
-                    grace_ends_at: Set(None),
-                    suspended_at: Set(None),
-                    canceled_at: Set(None),
-                    delete_after: Set(None),
-                    cancel_at_period_end: Set(false),
-                    scheduled_plan_id: Set(None),
-                    scheduled_price_id: Set(None),
-                    trial_used: Set(trial),
-                    billing_email: Set(None),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                }
-                .insert(&transaction)
-                .await?;
+                let row = subscription::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: key(tenant),
+                    plan_id: chosen.id,
+                    price_id: chosen_price.as_ref().map(|row| row.id),
+                    status: if trial { "trialing" } else { "active" }.to_owned(),
+                    current_period_start: at,
+                    current_period_end: trial_ends.unwrap_or(period_end),
+                    trial_ends_at: trial_ends,
+                    grace_ends_at: None,
+                    suspended_at: None,
+                    canceled_at: None,
+                    delete_after: None,
+                    cancel_at_period_end: false,
+                    scheduled_plan_id: None,
+                    scheduled_price_id: None,
+                    trial_used: trial,
+                    billing_email: None,
+                    created_at: at,
+                    updated_at: at,
+                };
+                transaction.insert(row.clone()).exec().await?;
                 let event = events::SubscriptionCreated(json!({
                     "tenant_id": tenant,
                     "subscription": subscription_json(&row),
@@ -195,22 +212,30 @@ impl PlansService {
             Some(current) => {
                 let before = subscription_json(&current);
                 let from_status = current.status.clone();
-                let mut row: subscription::ActiveModel = current.into();
-                row.plan_id = Set(chosen.id);
-                row.price_id = Set(chosen_price.as_ref().map(|row| row.id));
-                row.scheduled_plan_id = Set(None);
-                row.scheduled_price_id = Set(None);
+                let mut update = transaction
+                    .update::<subscription::Model>()
+                    .set(subscription::Model::PLAN_ID, chosen.id)
+                    .set(subscription::Model::PRICE_ID, chosen_price.as_ref().map(|row| row.id))
+                    .set(subscription::Model::SCHEDULED_PLAN_ID, None)
+                    .set(subscription::Model::SCHEDULED_PRICE_ID, None);
                 // Đã huỷ mà gán lại: đăng ký lại, kỳ mới bắt đầu từ bây giờ.
                 if from_status == "canceled" {
-                    row.status = Set("active".to_owned());
-                    row.current_period_start = Set(at);
-                    row.current_period_end = Set(period_end);
-                    row.canceled_at = Set(None);
-                    row.delete_after = Set(None);
-                    row.cancel_at_period_end = Set(false);
+                    update = update
+                        .set(subscription::Model::STATUS, "active".to_owned())
+                        .set(subscription::Model::CURRENT_PERIOD_START, at)
+                        .set(subscription::Model::CURRENT_PERIOD_END, period_end)
+                        .set(subscription::Model::CANCELED_AT, None)
+                        .set(subscription::Model::DELETE_AFTER, None)
+                        .set(subscription::Model::CANCEL_AT_PERIOD_END, false);
                 }
-                row.updated_at = Set(at);
-                let row = row.update(&transaction).await?;
+                let row = saved_subscription(
+                    update
+                        .set(subscription::Model::UPDATED_AT, at)
+                        .filter(subscription::Model::ID.eq(current.id))
+                        .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+                        .returning()
+                        .await?,
+                )?;
                 let event = events::SubscriptionPlanChanged(json!({
                     "tenant_id": tenant,
                     "before": before,
@@ -227,19 +252,21 @@ impl PlansService {
             }
         };
         if let Some(addons) = input.addons {
-            addon::Entity::delete_many()
-                .filter(addon::Column::TenantId.eq(tenant.as_uuid()))
-                .exec(&transaction)
+            transaction
+                .delete::<addon::Model>()
+                .filter(addon::Model::TENANT_ID.eq(key(tenant)))
+                .exec()
                 .await?;
             for (plan_id, quantity) in addons {
-                addon::ActiveModel {
-                    tenant_id: Set(tenant.as_uuid()),
-                    plan_id: Set(plan_id),
-                    quantity: Set(quantity),
-                    created_at: Set(at),
-                }
-                .insert(&transaction)
-                .await?;
+                transaction
+                    .insert(addon::Model {
+                        tenant_id: key(tenant),
+                        plan_id,
+                        quantity,
+                        created_at: at,
+                    })
+                    .exec()
+                    .await?;
             }
         }
         let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
@@ -265,6 +292,13 @@ pub(crate) fn period_end(
     start
         .checked_add_months(months.max(1))
         .ok_or_else(|| Error::internal("subscription period end is out of range"))
+}
+
+/// Dòng duy nhất một câu `UPDATE … RETURNING` trên thuê bao đang khoá trả về; không có → không tìm thấy.
+pub(crate) fn saved_subscription(
+    rows: Vec<subscription::Model>,
+) -> Result<subscription::Model, Error> {
+    rows.into_iter().next().ok_or_else(subscription_not_found)
 }
 
 pub(crate) fn subscription_json(row: &subscription::Model) -> Value {

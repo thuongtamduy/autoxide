@@ -240,7 +240,7 @@ impl<R: Record> Col<R, Uuid> {
     ) -> Cond<R> {
         let statement = scope_kernel_sub(statement, tenant);
         let mut condition = Cond::wrap(self.sq().in_subquery(statement));
-        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()))];
+        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()), false)];
         condition
     }
 }
@@ -388,20 +388,29 @@ pub struct Joined<S, T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SubOrigin {
-    Handle(Option<Uuid>),
+    /// The tenant of the handle (`None`: control plane, all tenants) and whether it is a `ControlPlane::tenant`
+    /// handle (control-plane tables only): a subquery is only used in a query of the same kind of handle.
+    Handle(Option<Uuid>, bool),
     Refused(&'static str),
+    /// A tenant record on a non-control-plane table, from a handle of `ControlPlane::tenant`.
+    OutsideControlPlane(&'static str),
 }
 
 pub(crate) type Subs = Vec<SubOrigin>;
 
 /// The error when a condition carries a subquery of another handle, or a refused one.
-pub(crate) fn foreign_sub(subs: &[SubOrigin], tenant: Option<Uuid>) -> Option<Error> {
+pub(crate) fn foreign_sub(
+    subs: &[SubOrigin],
+    access: &impl super::handle::Access,
+) -> Option<Error> {
+    let (tenant, control) = (access.tenant(), access.control_plane_rows());
     subs.iter().find_map(|sub| match sub {
-        SubOrigin::Handle(origin) if *origin == tenant => None,
-        SubOrigin::Handle(_) => Some(Error::internal(
+        SubOrigin::Handle(origin, kind) if *origin == tenant && *kind == control => None,
+        SubOrigin::Handle(..) => Some(Error::internal(
             "a subquery built from another handle (another tenant, or all tenants) is used in this query",
         )),
         SubOrigin::Refused(table) => Some(global_refused(table)),
+        SubOrigin::OutsideControlPlane(table) => Some(outside_control_plane(table)),
     })
 }
 
@@ -410,6 +419,31 @@ pub(crate) fn foreign_sub(subs: &[SubOrigin], tenant: Option<Uuid>) -> Option<Er
 /// tenant table read without the tenant filter — is refused on every handle, whatever the lint saw.
 pub(crate) fn global_check<R: Record>() -> Option<&'static str> {
     (!R::Scope::TENANT && !super::check::is_control_plane(R::TABLE)).then_some(R::TABLE)
+}
+
+/// The checks of a record `R` on a handle of `access`, before anything is sent: [`global_check`], and on a handle of
+/// `ControlPlane::tenant` a tenant record must be on a control-plane table.
+pub(crate) fn scope_error<R: Record>(access: &impl super::handle::Access) -> Option<Error> {
+    if let Some(table) = global_check::<R>() {
+        return Some(global_refused(table));
+    }
+    outside_control_plane_check::<R>(access).map(outside_control_plane)
+}
+
+/// The table of tenant record `R` when a handle of `ControlPlane::tenant` must refuse it (not a control-plane table).
+pub(crate) fn outside_control_plane_check<R: Record>(
+    access: &impl super::handle::Access,
+) -> Option<&'static str> {
+    (R::Scope::TENANT && access.control_plane_rows() && !super::check::is_control_plane(R::TABLE))
+        .then_some(R::TABLE)
+}
+
+pub(crate) fn outside_control_plane(table: &str) -> Error {
+    Error::internal(format!(
+        "record of `{table}` is a tenant table, not a control-plane table any module declares \
+         (`control_plane_tables`): `ControlPlane::tenant` only reaches control-plane tables; the tenant's own tables \
+         are in the tenant's database (`tenant.db()`)"
+    ))
 }
 
 pub(crate) fn global_refused(table: &str) -> Error {

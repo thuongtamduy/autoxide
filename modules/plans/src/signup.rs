@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use autoxide_compliance::api::Subject;
 use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::{Cond, ControlPlaneOnly, GlobalTx, Queries as _, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::http::ClientInfo;
@@ -30,14 +31,10 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -49,14 +46,15 @@ use crate::provisioning::{self, is_slug};
 use crate::service::{PlansService, now};
 
 pub(crate) mod entity {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_signup")]
+    /// Bảng `plans_signup`: hàng đợi đăng ký của mặt điều khiển (không thuộc khách nào — `scope = global`).
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_signup", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub email: String,
         pub admin_name: Option<String>,
@@ -73,15 +71,22 @@ pub(crate) mod entity {
         pub terms: Option<String>,
         pub kyc_profile_id: Option<Uuid>,
         pub provisioning_id: Option<Uuid>,
-        pub tenant_id: Option<Uuid>,
+        /// Khách đã tạo cho đăng ký (khi xong).
+        pub created_tenant_id: Option<Uuid>,
         pub reason: Option<String>,
         pub confirmed_at: Option<Timestamp>,
         pub expires_at: Timestamp,
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
+}
 
-    impl ActiveModelBehavior for ActiveModel {}
+/// Câu `UPDATE` một đăng ký đang dựng.
+type SignupUpdate<'t> = Update<'t, ControlPlaneOnly, entity::Model>;
+
+/// Trạng thái còn chờ, làm điều kiện của câu `UPDATE`.
+fn waiting() -> Cond<entity::Model> {
+    entity::Model::STATUS.is_in(WAITING.map(str::to_owned))
 }
 
 /// Job gửi link xác nhận (tạo hay giữ dòng đăng ký).
@@ -214,9 +219,7 @@ impl EventHandler for KycListener {
         else {
             return Ok(());
         };
-        let Some(row) =
-            entity::Entity::find_by_id(id).one(self.0.databases.control().write()).await?
-        else {
+        let Some(row) = self.0.fresh_signup(entity::Model::ID.eq(id)).await? else {
             return Ok(());
         };
         // Đã đi tiếp / đã kết thúc (event đến lại): không làm gì.
@@ -313,10 +316,11 @@ impl PlansService {
                 "must be `true`: the terms of use and privacy policy must be accepted",
             ));
         }
-        let read = self.databases.control().read();
-        let plan = plan::Entity::find()
-            .filter(plan::Column::Code.eq(input.plan_code.trim()))
-            .one(read)
+        let read = self.control.read();
+        let plan = read
+            .find::<plan::Model>()
+            .filter(plan::Model::CODE.eq(input.plan_code.trim().to_owned()))
+            .one()
             .await?
             .filter(|plan| plan.status == "active" && plan.kind == "base" && plan.self_signup);
         match &plan {
@@ -334,7 +338,11 @@ impl PlansService {
             }
             Some(plan) => {
                 if let Some(price_id) = input.price_id {
-                    let found = price::Entity::find_by_id(price_id).one(read).await?;
+                    let found = read
+                        .find::<price::Model>()
+                        .filter(price::Model::ID.eq(price_id))
+                        .one()
+                        .await?;
                     if !found.is_some_and(|row| {
                         row.plan_id == plan.id && row.active && row.kind == "recurring"
                     }) {
@@ -396,8 +404,9 @@ impl PlansService {
             locale,
         };
         // Pha hai: cùng một việc cho mọi địa chỉ. Nonce đã có (gửi lại cùng token form) →
-        // rollback, không xếp job thứ hai.
-        let transaction = tenant.database().begin_write().await?;
+        // rollback, không xếp job thứ hai. Job của mặt điều khiển (không thuộc khách nào): transaction trên database
+        // điều khiển — cũng là database của khách nền tảng, khách duy nhất mở đăng ký (`require_signup`).
+        let transaction = self.control.begin_write().await?;
         self.jobs.enqueue_database(&transaction, &job, EnqueueOptions::default()).await?;
         if let Claim::Replay { .. } = checked.claim(&transaction, tenant, MODULE, None).await? {
             transaction.rollback().await?;
@@ -414,11 +423,12 @@ impl PlansService {
             Err(error) if error.code() == "tenant_not_found" => {}
             Err(error) => return Err(error),
         }
-        let found = provisioning::entity::Entity::find()
-            .filter(provisioning::entity::Column::Slug.eq(slug))
-            .one(self.databases.control().read())
-            .await?;
-        Ok(found.is_some())
+        self.control
+            .read()
+            .find::<provisioning::entity::Model>()
+            .filter(provisioning::entity::Model::SLUG.eq(slug.to_owned()))
+            .exists()
+            .await
     }
 
     /// Job [`SIGNUP_JOB`]: tạo dòng đăng ký (hay giữ dòng cùng email + slug còn chờ xác nhận), phát
@@ -426,61 +436,69 @@ impl PlansService {
     /// dùng, mail mới đi.
     async fn apply_signup(&self, job: &SignupJob) -> Result<(), Error> {
         let mailer = self.mailer.clone().ok_or_else(signup_disabled)?;
-        let Some(plan) =
-            plan::Entity::find_by_id(job.plan_id).one(self.databases.control().read()).await?
+        let Some(plan) = self
+            .control
+            .read()
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(job.plan_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
         let token = random_token(32)?;
         let at = now();
         let expires_at = at + time::Duration::from_hours(CONFIRM_HOURS);
-        let transaction = self.databases.control().begin_write().await?;
-        let existing = entity::Entity::find()
-            .filter(entity::Column::Email.eq(job.email.as_str()))
-            .filter(entity::Column::Status.eq("pending_email"))
-            .filter(entity::Column::Slug.eq(job.slug.as_str()))
-            .filter(entity::Column::ExpiresAt.gt(at))
-            .one(&transaction)
+        let transaction = self.control.begin_write().await?;
+        let existing = transaction
+            .find::<entity::Model>()
+            .filter(entity::Model::EMAIL.eq(job.email.clone()))
+            .filter(entity::Model::STATUS.eq("pending_email".to_owned()))
+            .filter(entity::Model::SLUG.eq(job.slug.clone()))
+            .filter(entity::Model::EXPIRES_AT.gt(at))
+            .one()
             .await?;
         let row = match existing {
-            Some(row) => {
-                let mut active = row.into_active_model();
-                active.token_hash = Set(sha256(&token));
-                active.tenant_name = Set(job.tenant_name.clone());
-                active.admin_name = Set(job.admin_name.clone());
-                active.plan_id = Set(job.plan_id);
-                active.price_id = Set(job.price_id);
-                active.party_type = Set(job.party_type.clone());
-                active.locale = Set(job.locale.clone());
-                active.expires_at = Set(expires_at);
-                active.updated_at = Set(at);
-                active.update(&transaction).await?
-            }
+            Some(row) => saved_signup(
+                transaction
+                    .update::<entity::Model>()
+                    .set(entity::Model::TOKEN_HASH, sha256(&token))
+                    .set(entity::Model::TENANT_NAME, job.tenant_name.clone())
+                    .set(entity::Model::ADMIN_NAME, job.admin_name.clone())
+                    .set(entity::Model::PLAN_ID, job.plan_id)
+                    .set(entity::Model::PRICE_ID, job.price_id)
+                    .set(entity::Model::PARTY_TYPE, job.party_type.clone())
+                    .set(entity::Model::LOCALE, job.locale.clone())
+                    .set(entity::Model::EXPIRES_AT, expires_at)
+                    .set(entity::Model::UPDATED_AT, at)
+                    .filter(entity::Model::ID.eq(row.id))
+                    .returning()
+                    .await?,
+            )?,
             None => {
-                let row = entity::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    email: Set(job.email.clone()),
-                    admin_name: Set(job.admin_name.clone()),
-                    tenant_name: Set(job.tenant_name.clone()),
-                    slug: Set(job.slug.clone()),
-                    plan_id: Set(job.plan_id),
-                    price_id: Set(job.price_id),
-                    party_type: Set(job.party_type.clone()),
-                    locale: Set(job.locale.clone()),
-                    status: Set("pending_email".to_owned()),
-                    token_hash: Set(sha256(&token)),
-                    terms: Set(None),
-                    kyc_profile_id: Set(None),
-                    provisioning_id: Set(None),
-                    tenant_id: Set(None),
-                    reason: Set(None),
-                    confirmed_at: Set(None),
-                    expires_at: Set(expires_at),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                }
-                .insert(&transaction)
-                .await?;
+                let row = entity::Model {
+                    id: Uuid::now_v7(),
+                    email: job.email.clone(),
+                    admin_name: job.admin_name.clone(),
+                    tenant_name: job.tenant_name.clone(),
+                    slug: job.slug.clone(),
+                    plan_id: job.plan_id,
+                    price_id: job.price_id,
+                    party_type: job.party_type.clone(),
+                    locale: job.locale.clone(),
+                    status: "pending_email".to_owned(),
+                    token_hash: sha256(&token),
+                    terms: None,
+                    kyc_profile_id: None,
+                    provisioning_id: None,
+                    created_tenant_id: None,
+                    reason: None,
+                    confirmed_at: None,
+                    expires_at,
+                    created_at: at,
+                    updated_at: at,
+                };
+                transaction.insert(row.clone()).exec().await?;
                 let event =
                     events::SignupCreated(json!({"signup_id": row.id, "plan_id": row.plan_id}));
                 self.record(&transaction, Actor::public(), subject(row.id), &event).await?;
@@ -525,10 +543,7 @@ impl PlansService {
 
     /// Đăng ký có token `token` (đúng bản băm), hay `None`.
     async fn signup_by_token(&self, token: &str) -> Result<Option<entity::Model>, Error> {
-        Ok(entity::Entity::find()
-            .filter(entity::Column::TokenHash.eq(sha256(token.trim())))
-            .one(self.databases.control().write())
-            .await?)
+        self.fresh_signup(entity::Model::TOKEN_HASH.eq(sha256(token.trim()))).await
     }
 
     /// Xác nhận email bằng token trong mail; gọi lại vô hại. Ghi chấp nhận điều khoản; gói cần định
@@ -548,8 +563,12 @@ impl PlansService {
             "expired" => Err(token_invalid("expired")),
             "pending_email" => {
                 let terms = self.accept_terms(&row.email).await?;
-                let plan = plan::Entity::find_by_id(row.plan_id)
-                    .one(self.databases.control().read())
+                let plan = self
+                    .control
+                    .read()
+                    .find::<plan::Model>()
+                    .filter(plan::Model::ID.eq(row.plan_id))
+                    .one()
                     .await?;
                 if self.slug_taken(&row.slug).await? {
                     let row = self.reject_signup(row, "tenant_slug_taken").await?;
@@ -557,20 +576,21 @@ impl PlansService {
                 }
                 if plan.is_some_and(|plan| plan.requires_kyc) {
                     // Chờ định danh: chuyển trạng thái trước (chỉ một request thắng), rồi mở lượt.
-                    let moved = entity::Entity::update_many()
-                        .col_expr(entity::Column::Status, Expr::value("awaiting_kyc"))
-                        .col_expr(entity::Column::ConfirmedAt, Expr::value(Some(at)))
-                        .col_expr(entity::Column::Terms, Expr::value(terms))
-                        .col_expr(
-                            entity::Column::ExpiresAt,
-                            Expr::value(at + time::Duration::from_hours(24 * KYC_DAYS)),
-                        )
-                        .col_expr(entity::Column::UpdatedAt, Expr::value(at))
-                        .filter(entity::Column::Id.eq(row.id))
-                        .filter(entity::Column::Status.eq("pending_email"))
-                        .exec(self.databases.control().write())
-                        .await?
-                        .rows_affected;
+                    // Transaction ghi ngắn (trước đây câu autocommit); điều kiện trạng thái trong câu `UPDATE`.
+                    let moved = self
+                        .write_signup(row.id, |update| {
+                            update
+                                .set(entity::Model::STATUS, "awaiting_kyc".to_owned())
+                                .set(entity::Model::CONFIRMED_AT, Some(at))
+                                .set(entity::Model::TERMS, terms)
+                                .set(
+                                    entity::Model::EXPIRES_AT,
+                                    at + time::Duration::from_hours(24 * KYC_DAYS),
+                                )
+                                .set(entity::Model::UPDATED_AT, at)
+                                .filter(entity::Model::STATUS.eq("pending_email".to_owned()))
+                        })
+                        .await?;
                     let row = self.signup(row.id).await?;
                     if moved == 0 && row.status != "awaiting_kyc" {
                         return Ok((row, None));
@@ -628,10 +648,18 @@ impl PlansService {
         let return_url =
             self.signup.return_url.as_ref().map(|url| url.replace("{id}", &row.id.to_string()));
         let session = gate.start(DEFAULT_TENANT, subject, party, return_url).await?;
-        let mut active = row.into_active_model();
-        active.kyc_profile_id = Set(Some(session.profile_id));
-        active.updated_at = Set(now());
-        let row = active.update(self.databases.control().write()).await?;
+        // Gọi nhà cung cấp ở trên, ngoài transaction; ghi trong transaction ghi ngắn (trước đây autocommit).
+        let transaction = self.control.begin_write().await?;
+        let row = saved_signup(
+            transaction
+                .update::<entity::Model>()
+                .set(entity::Model::KYC_PROFILE_ID, Some(session.profile_id))
+                .set(entity::Model::UPDATED_AT, now())
+                .filter(entity::Model::ID.eq(row.id))
+                .returning()
+                .await?,
+        )?;
+        transaction.commit().await?;
         let started = StartedKyc {
             kind: session.kind,
             url: session.url,
@@ -684,16 +712,16 @@ impl PlansService {
         reason: &str,
     ) -> Result<entity::Model, Error> {
         let at = now();
-        let transaction = self.databases.control().begin_write().await?;
-        let moved = entity::Entity::update_many()
-            .col_expr(entity::Column::Status, Expr::value("rejected"))
-            .col_expr(entity::Column::Reason, Expr::value(Some(reason.to_owned())))
-            .col_expr(entity::Column::UpdatedAt, Expr::value(at))
-            .filter(entity::Column::Id.eq(row.id))
-            .filter(entity::Column::Status.is_in(WAITING))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = self.control.begin_write().await?;
+        let moved = transaction
+            .update::<entity::Model>()
+            .set(entity::Model::STATUS, "rejected".to_owned())
+            .set(entity::Model::REASON, Some(reason.to_owned()))
+            .set(entity::Model::UPDATED_AT, at)
+            .filter(entity::Model::ID.eq(row.id))
+            .filter(waiting())
+            .exec()
+            .await?;
         if moved == 1 {
             let event = events::SignupRejected(
                 json!({"signup_id": row.id, "plan_id": row.plan_id, "reason": reason}),
@@ -709,35 +737,64 @@ impl PlansService {
         &self,
         provisioning: &provisioning::entity::Model,
     ) -> Result<(), Error> {
-        let transaction = self.databases.control().begin_write().await?;
-        let found = entity::Entity::find()
-            .filter(entity::Column::ProvisioningId.eq(provisioning.id))
-            .filter(entity::Column::Status.eq("provisioning"))
-            .one(&transaction)
+        let transaction = self.control.begin_write().await?;
+        let found = transaction
+            .find::<entity::Model>()
+            .filter(entity::Model::PROVISIONING_ID.eq(Some(provisioning.id)))
+            .filter(entity::Model::STATUS.eq("provisioning".to_owned()))
+            .one()
             .await?;
         let Some(row) = found else {
             transaction.rollback().await?;
             return Ok(());
         };
-        let mut active = row.into_active_model();
-        active.status = Set("completed".to_owned());
-        active.tenant_id = Set(provisioning.tenant_id);
-        active.updated_at = Set(now());
-        let row = active.update(&transaction).await?;
+        let row = saved_signup(
+            transaction
+                .update::<entity::Model>()
+                .set(entity::Model::STATUS, "completed".to_owned())
+                .set(entity::Model::CREATED_TENANT_ID, provisioning.created_tenant_id)
+                .set(entity::Model::UPDATED_AT, now())
+                .filter(entity::Model::ID.eq(row.id))
+                .returning()
+                .await?,
+        )?;
         let event = events::SignupCompleted(
-            json!({"signup_id": row.id, "plan_id": row.plan_id, "tenant_id": row.tenant_id}),
+            json!({"signup_id": row.id, "plan_id": row.plan_id, "tenant_id": row.created_tenant_id}),
         );
         self.record(&transaction, Actor::system(), subject(row.id), &event).await?;
         transaction.commit().await?;
-        tracing::info!(signup_id = %row.id, tenant_id = ?row.tenant_id, "tenant sign-up completed");
+        tracing::info!(signup_id = %row.id, tenant_id = ?row.created_tenant_id, "tenant sign-up completed");
         Ok(())
     }
 
     pub(crate) async fn signup(&self, id: Uuid) -> Result<entity::Model, Error> {
-        entity::Entity::find_by_id(id)
-            .one(self.databases.control().write())
-            .await?
-            .ok_or_else(signup_not_found)
+        self.fresh_signup(entity::Model::ID.eq(id)).await?.ok_or_else(signup_not_found)
+    }
+
+    /// Đăng ký khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read
+    /// replica có thể chưa thấy (như đọc qua kết nối ghi trước đây).
+    async fn fresh_signup(
+        &self,
+        condition: Cond<entity::Model>,
+    ) -> Result<Option<entity::Model>, Error> {
+        let transaction = self.control.begin_write().await?;
+        let found = transaction.find::<entity::Model>().filter(condition).one().await?;
+        transaction.rollback().await?;
+        Ok(found)
+    }
+
+    /// Ghi đăng ký `id` theo `edit` (cột và điều kiện thêm) trong transaction ghi ngắn; số dòng đã đổi.
+    async fn write_signup<F>(&self, id: Uuid, edit: F) -> Result<u64, Error>
+    where
+        F: for<'t> FnOnce(SignupUpdate<'t>) -> SignupUpdate<'t>,
+    {
+        let transaction = self.control.begin_write().await?;
+        let moved = edit(transaction.update::<entity::Model>())
+            .filter(entity::Model::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(moved)
     }
 
     /// Trạng thái cho người giữ token trong mail.
@@ -748,8 +805,12 @@ impl PlansService {
         token: &str,
     ) -> Result<entity::Model, Error> {
         self.require_signup(tenant)?;
-        let row = entity::Entity::find_by_id(id)
-            .one(self.databases.control().read())
+        let row = self
+            .control
+            .read()
+            .find::<entity::Model>()
+            .filter(entity::Model::ID.eq(id))
+            .one()
             .await?
             .filter(|row| row.token_hash == sha256(token.trim()))
             .ok_or_else(signup_not_found)?;
@@ -762,33 +823,37 @@ impl PlansService {
         status: Option<String>,
         page: &PageRequest,
     ) -> Result<Page<entity::Model>, Error> {
-        let mut select = entity::Entity::find();
+        let read = self.control.read();
+        let mut select = read.find::<entity::Model>();
         if let Some(status) = status {
-            select = select.filter(entity::Column::Status.eq(status));
+            select = select.filter(entity::Model::STATUS.eq(status));
         }
-        fetch_page(select, entity::Column::Id, |row| row.id, page, self.databases.control().read())
-            .await
+        select.page(entity::Model::ID, page).await
     }
 
     /// Lịch [`EXPIRE_SIGNUPS`]: đăng ký chờ quá hạn → `expired`; dòng đã kết thúc quá `KEEP_DAYS`
     /// ngày bị xoá; dọn bộ đếm và nonce của chống spam. Trả số đăng ký vừa hết hạn.
     pub(crate) async fn expire_signups(&self, at: Timestamp) -> Result<u64, Error> {
-        let control = self.databases.control();
-        let expired = entity::Entity::update_many()
-            .col_expr(entity::Column::Status, Expr::value("expired"))
-            .col_expr(entity::Column::UpdatedAt, Expr::value(at))
-            .filter(entity::Column::Status.is_in(WAITING))
-            .filter(entity::Column::ExpiresAt.lte(at))
-            .exec(control.write())
-            .await?
-            .rows_affected;
-        let before = at - time::Duration::from_hours(24 * KEEP_DAYS);
-        entity::Entity::delete_many()
-            .filter(entity::Column::Status.is_in(["expired", "rejected"]))
-            .filter(entity::Column::UpdatedAt.lt(before))
-            .exec(control.write())
+        // Ba câu dọn trong một transaction ghi ngắn (trước đây từng câu autocommit).
+        let transaction = self.control.begin_write().await?;
+        let expired = transaction
+            .update::<entity::Model>()
+            .set(entity::Model::STATUS, "expired".to_owned())
+            .set(entity::Model::UPDATED_AT, at)
+            .filter(waiting())
+            .filter(entity::Model::EXPIRES_AT.lte(at))
+            .exec()
             .await?;
-        self.guard.purge_nonces(control.write(), MODULE).await?;
+        let before = at - time::Duration::from_hours(24 * KEEP_DAYS);
+        transaction
+            .delete::<entity::Model>()
+            .filter(entity::Model::STATUS.is_in(["expired", "rejected"].map(str::to_owned)))
+            .filter(entity::Model::UPDATED_AT.lt(before))
+            .exec()
+            .await?;
+        self.guard.purge_nonces(&transaction, MODULE).await?;
+        transaction.commit().await?;
+        let control = self.databases.control();
         Throttle::new(MODULE, 1, HOUR)?
             .purge(control, at - time::Duration::from_hours(24 * 2))
             .await?;
@@ -808,23 +873,28 @@ pub(crate) struct SignupLink {
 
 /// Trong transaction ghi lượt cấp phát `provisioning_id`: chuyển đăng ký đang chờ sang
 /// `provisioning`. `false` khi đăng ký không còn chờ (request khác đã làm).
-pub(crate) async fn claim_for_provisioning<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn claim_for_provisioning(
+    transaction: &GlobalTx,
     link: &SignupLink,
     provisioning_id: Uuid,
 ) -> Result<bool, Error> {
-    let moved = entity::Entity::update_many()
-        .col_expr(entity::Column::Status, Expr::value("provisioning"))
-        .col_expr(entity::Column::ProvisioningId, Expr::value(Some(provisioning_id)))
-        .col_expr(entity::Column::Terms, Expr::value(link.terms.clone()))
-        .col_expr(entity::Column::ConfirmedAt, Expr::value(link.confirmed_at))
-        .col_expr(entity::Column::UpdatedAt, Expr::value(now()))
-        .filter(entity::Column::Id.eq(link.id))
-        .filter(entity::Column::Status.is_in(WAITING))
-        .exec(connection)
-        .await?
-        .rows_affected;
+    let moved = transaction
+        .update::<entity::Model>()
+        .set(entity::Model::STATUS, "provisioning".to_owned())
+        .set(entity::Model::PROVISIONING_ID, Some(provisioning_id))
+        .set(entity::Model::TERMS, link.terms.clone())
+        .set(entity::Model::CONFIRMED_AT, link.confirmed_at)
+        .set(entity::Model::UPDATED_AT, now())
+        .filter(entity::Model::ID.eq(link.id))
+        .filter(waiting())
+        .exec()
+        .await?;
     Ok(moved == 1)
+}
+
+/// Dòng duy nhất một câu `UPDATE … RETURNING` trên đăng ký `id` trả về; không có → không tìm thấy.
+fn saved_signup(rows: Vec<entity::Model>) -> Result<entity::Model, Error> {
+    rows.into_iter().next().ok_or_else(signup_not_found)
 }
 
 fn subject(id: Uuid) -> String {

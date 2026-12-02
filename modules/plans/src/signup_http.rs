@@ -94,7 +94,7 @@ impl SignupResponse {
             party_type: row.party_type,
             locale: row.locale,
             reason: row.reason,
-            tenant_id: row.tenant_id,
+            tenant_id: row.created_tenant_id,
             provisioning_id: row.provisioning_id,
             kyc: kyc.map(|kyc| SignupKyc {
                 kind: kyc.kind,

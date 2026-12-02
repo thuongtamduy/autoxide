@@ -18,16 +18,15 @@ use std::sync::Arc;
 
 use autoxide_invoices::api::{Buyer, NewDocument, NewDocumentLine};
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Executor, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_ledger::api::NewPayment;
 
 use crate::lifecycle::PeriodClaim;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait, EntityTrait};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -93,7 +92,7 @@ impl PlansService {
     /// Xếp job xử lý hoá đơn của kỳ vừa huỷ (trong transaction huỷ kỳ): job `plans.invoice_period` thấy kỳ
     /// `void` có hoá đơn thì huỷ / điều chỉnh giảm nó; lỗi giữa chừng thì job thử lại. Khoá `void-invoice:<kỳ>`: một
     /// job.
-    pub(crate) async fn enqueue_void_invoice<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_void_invoice<C: Executor>(
         &self,
         connection: &C,
         period_id: Uuid,
@@ -113,7 +112,7 @@ impl PlansService {
     }
 
     /// Xếp job lập hoá đơn cho kỳ `period_id` (trong transaction mở kỳ).
-    pub(crate) async fn enqueue_invoice<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_invoice<C: Executor>(
         &self,
         connection: &C,
         period_id: Uuid,
@@ -134,10 +133,16 @@ impl PlansService {
     /// Lập và phát hành hoá đơn cho kỳ `period_id` (job). Chạy lại vô hại: `reference` của chứng từ
     /// là `plans:{period_id}`, phát hành lại trả cùng số.
     pub(crate) async fn invoice_period(&self, period_id: Uuid) -> Result<(), Error> {
-        let control = self.databases.control();
-        let Some(period) =
-            billing_period::Entity::find_by_id(period_id).one(control.write()).await?
-        else {
+        let every = self.every("invoice a billing period");
+        // Qua đường ghi (transaction ngắn chỉ đọc): kỳ vừa mở hay vừa huỷ.
+        let fresh = every.begin_write().await?;
+        let period = fresh
+            .find::<billing_period::Model>()
+            .filter(billing_period::Model::ID.eq(period_id))
+            .one()
+            .await?;
+        fresh.rollback().await?;
+        let Some(period) = period else {
             return Ok(());
         };
         let to_cancel = period.status == "void" && period.invoice_id.is_some();
@@ -157,9 +162,15 @@ impl PlansService {
         if period.invoice_id.is_some() || period.status == "void" || period.amount_minor <= 0 {
             return Ok(());
         }
-        let found = plan::Entity::find_by_id(period.plan_id).one(control.read()).await?;
+        let found = self
+            .control
+            .read()
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(period.plan_id))
+            .one()
+            .await?;
         let name = found.as_ref().map_or("Subscription", |found| found.name.as_str());
-        let tenant = TenantId::from_uuid(period.tenant_id);
+        let tenant = TenantId::from_uuid(period.tenant_id.as_uuid());
         let buyer = match self.billing_profile(tenant).await? {
             Some(profile) => {
                 let mut buyer = match &profile.tax_code {
@@ -233,17 +244,27 @@ impl PlansService {
         // lúc đó, và `void_period` đã đọc `invoice_id` trống nên không huỷ hoá đơn nào. Khoá kỳ
         // (cùng khoá với `void_period`) rồi gắn hoá đơn; kỳ đã huỷ thì huỷ luôn hoá đơn vừa
         // phát hành — kỳ huỷ không bao giờ còn hoá đơn GTGT hiệu lực (cả hai DB).
-        let transaction = control.begin_write().await?;
-        let Some(current) =
-            rows::lock_one(&transaction, billing_period::Entity::find_by_id(period_id)).await?
+        let transaction = every.begin_write().await?;
+        let Some(current) = transaction
+            .find::<billing_period::Model>()
+            .for_update()
+            .filter(billing_period::Model::ID.eq(period_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
-        let mut row: billing_period::ActiveModel = current.into();
-        row.invoice_id = Set(Some(issued.id));
-        row.invoice_number = Set(number);
-        row.updated_at = Set(now());
-        let attached = row.update(&transaction).await?;
+        let attached = transaction
+            .update::<billing_period::Model>()
+            .set(billing_period::Model::INVOICE_ID, Some(issued.id))
+            .set(billing_period::Model::INVOICE_NUMBER, number)
+            .set(billing_period::Model::UPDATED_AT, now())
+            .filter(billing_period::Model::ID.eq(current.id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| crate::lifecycle::billing_period_not_found(period_id))?;
         transaction.commit().await?;
         if attached.status == "void" {
             self.cancel_invoice(&attached).await?;

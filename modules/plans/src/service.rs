@@ -10,19 +10,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{
+    Access, AllTenants, ControlPlane, Executor, Handle, Queries as _, TenantKey, Tx, count,
+    is_unique_violation,
+};
 use autoxide_kernel::entitlement::{EntitlementsHandle, TenantAccess, TenantEntitlements};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{
-    MAX_LIMIT, NaturalOrderPageQuery, Page, PageRequest, SortValue, fetch_page, fetch_page_by,
-};
-use autoxide_kernel::rows;
+use autoxide_kernel::pagination::{MAX_LIMIT, NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantId};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-    SqlErr,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -41,6 +38,12 @@ pub(crate) use subscriptions::*;
 /// Giờ hiện tại, cắt ở micro giây (độ chính xác của cột thời gian trên cả hai database).
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
+}
+
+/// Giá trị cột `tenant_id` của khách `tenant` (bảng `plans_*` có `tenant_id`). Handle `all_tenants` không tự lọc khách:
+/// câu của một khách trên handle đó lọc `tenant_id` bằng giá trị này (trên `ControlPlane::tenant` thì thừa, vô hại).
+pub(crate) fn key(tenant: TenantId) -> TenantKey {
+    TenantKey::new(tenant)
 }
 
 /// Dữ liệu để tạo hay thay một gói.
@@ -138,6 +141,8 @@ pub(crate) struct SubscriptionFilter {
 
 pub(crate) struct PlansService {
     pub databases: DatabaseRegistry,
+    /// Handle của mặt điều khiển (bảng `plans_*`).
+    pub control: ControlPlane,
     pub outbox: Outbox,
     pub entitlements: EntitlementsHandle,
     pub cache: Cache,
@@ -226,12 +231,17 @@ impl Cache {
 }
 
 impl PlansService {
-    fn control(&self) -> &autoxide_kernel::database::Database {
-        self.databases.control()
+    /// Handle đọc / ghi bảng `plans_*` có `tenant_id` (và bảng global cùng transaction) trên database điều khiển, mọi
+    /// khách — không tự lọc khách: câu nào chỉ về một khách tự lọc `tenant_id = key(tenant)`. Dùng cho quét nhiều khách
+    /// và cho transaction ghi event (outbox dưới khách nền tảng — chốt lúc chạy chặn trên `ControlPlane::tenant`); việc
+    /// khác của một khách đi qua `self.control.tenant(..)`. `reason`: vì sao (số đo
+    /// `kernel_all_tenant_queries{module="plans"}`).
+    pub(crate) fn every(&self, reason: &'static str) -> AllTenants<'_> {
+        self.control.all_tenants(reason)
     }
 
     /// Ghi `event` dưới khách nền tảng, trong `connection` (transaction của thay đổi).
-    pub(crate) async fn record<C: ConnectionTrait, E: Event>(
+    pub(crate) async fn record<C: Executor, E: Event>(
         &self,
         connection: &C,
         actor: Actor,
@@ -246,9 +256,7 @@ impl PlansService {
 
     /// Mọi gói (cả nháp và đã ngừng bán), mới trước.
     pub(crate) async fn list_plans(&self, page: &PageRequest) -> Result<Page<PlanRow>, Error> {
-        let read = self.control().read();
-        let page =
-            fetch_page(plan::Entity::find(), plan::Column::Id, |row| row.id, page, read).await?;
+        let page = self.control.read().find::<plan::Model>().page(plan::Model::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
         let mut details = self.details(&ids, false).await?;
         let counts = self.subscriber_counts(&ids).await?;
@@ -262,18 +270,13 @@ impl PlansService {
     /// Gói `base` / `addon` đang bán, kèm giá đang dùng — cho trang đăng ký (công khai). Theo mã
     /// (thứ tự tự nhiên; mã duy nhất), keyset trong database (index `plans_plan_catalog_idx`).
     pub(crate) async fn catalog(&self, page: &PageRequest) -> Result<Page<PlanRow>, Error> {
-        let read = self.control().read();
-        let select = plan::Entity::find().filter(plan::Column::Status.eq("active"));
-        let page = fetch_page_by(
-            select,
-            plan::Column::Code,
-            |row| SortValue::Text(row.code.clone()),
-            plan::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await?;
+        let page = self
+            .control
+            .read()
+            .find::<plan::Model>()
+            .filter(plan::Model::STATUS.eq("active".to_owned()))
+            .page_by(plan::Model::CODE, |row| row.code.clone(), plan::Model::ID, page)
+            .await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
         let mut details = self.details(&ids, true).await?;
         Ok(page.map(|plan| {
@@ -301,8 +304,12 @@ impl PlansService {
     }
 
     pub(crate) async fn get_plan(&self, id: Uuid) -> Result<PlanRow, Error> {
-        let plan = plan::Entity::find_by_id(id)
-            .one(self.control().read())
+        let plan = self
+            .control
+            .read()
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| plan_not_found(id))?;
         let (grants, prices) = self.details(&[id], false).await?.remove(&id).unwrap_or_default();
@@ -313,38 +320,32 @@ impl PlansService {
     /// Số khách đang dùng mỗi gói `ids`: thuê bao chưa huỷ có gói chính là nó, cộng thuê bao chưa
     /// huỷ giữ nó làm gói thêm. Hai câu `GROUP BY`, không phụ thuộc số gói.
     async fn subscriber_counts(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, Error> {
-        use sea_orm::{QuerySelect, QueryTrait};
         let mut counts: HashMap<Uuid, i64> = HashMap::new();
         if ids.is_empty() {
             return Ok(counts);
         }
-        let read = self.control().read();
-        let live = ["trialing", "active", "past_due", "suspended"];
-        let base: Vec<(Uuid, i64)> = subscription::Entity::find()
-            .select_only()
-            .column(subscription::Column::PlanId)
-            .column_as(subscription::Column::Id.count(), "subscribers")
-            .filter(subscription::Column::PlanId.is_in(ids.iter().copied()))
-            .filter(subscription::Column::Status.is_in(live))
-            .group_by(subscription::Column::PlanId)
-            .into_tuple()
-            .all(read)
+        // Đếm trên mọi khách (số khách dùng mỗi gói).
+        let read = self.every("count the subscribers of plans").read();
+        let live = ["trialing", "active", "past_due", "suspended"].map(str::to_owned);
+        let base: Vec<(Uuid, i64)> = read
+            .find::<subscription::Model>()
+            .filter(subscription::Model::PLAN_ID.is_in(ids.iter().copied()))
+            .filter(subscription::Model::STATUS.is_in(live.clone()))
+            .select((subscription::Model::PLAN_ID, count()))
+            .group_by(subscription::Model::PLAN_ID)
+            .all()
             .await?;
         // Gói thêm: chỉ của khách còn thuê bao chưa huỷ.
-        let live_tenants = subscription::Entity::find()
-            .select_only()
-            .column(subscription::Column::TenantId)
-            .filter(subscription::Column::Status.is_in(live))
-            .into_query();
-        let addons: Vec<(Uuid, i64)> = addon::Entity::find()
-            .select_only()
-            .column(addon::Column::PlanId)
-            .column_as(addon::Column::TenantId.count(), "subscribers")
-            .filter(addon::Column::PlanId.is_in(ids.iter().copied()))
-            .filter(addon::Column::TenantId.in_subquery(live_tenants))
-            .group_by(addon::Column::PlanId)
-            .into_tuple()
-            .all(read)
+        let live_tenants = read
+            .sub(subscription::Model::TENANT_ID)
+            .filter(subscription::Model::STATUS.is_in(live));
+        let addons: Vec<(Uuid, i64)> = read
+            .find::<addon::Model>()
+            .filter(addon::Model::PLAN_ID.is_in(ids.iter().copied()))
+            .filter(addon::Model::TENANT_ID.in_sub(live_tenants))
+            .select((addon::Model::PLAN_ID, count()))
+            .group_by(addon::Model::PLAN_ID)
+            .all()
             .await?;
         for (id, count) in base.into_iter().chain(addons) {
             *counts.entry(id).or_default() += count;
@@ -362,17 +363,17 @@ impl PlansService {
         if ids.is_empty() {
             return Ok(found);
         }
-        let read = self.control().read();
+        let read = self.control.read();
         let grants = self.grants(ids).await?;
         for (id, grants) in grants {
             found.entry(id).or_default().0 = grants;
         }
         let mut prices =
-            price::Entity::find().filter(price::Column::PlanId.is_in(ids.iter().copied()));
+            read.find::<price::Model>().filter(price::Model::PLAN_ID.is_in(ids.iter().copied()));
         if active_prices_only {
-            prices = prices.filter(price::Column::Active.eq(true));
+            prices = prices.filter(price::Model::ACTIVE.eq(true));
         }
-        for row in prices.order_by_asc(price::Column::Id).all(read).await? {
+        for row in prices.order_asc(price::Model::ID).all().await? {
             found.entry(row.plan_id).or_default().1.push(row);
         }
         Ok(found)
@@ -380,22 +381,25 @@ impl PlansService {
 
     /// Phần quyền dùng của các gói `ids`.
     async fn grants(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Grants>, Error> {
-        let read = self.control().read();
+        let read = self.control.read();
         let mut found: HashMap<Uuid, Grants> =
             ids.iter().map(|id| (*id, Grants::default())).collect();
-        let modules = plan_module::Entity::find()
-            .filter(plan_module::Column::PlanId.is_in(ids.iter().copied()));
-        for row in modules.all(read).await? {
+        let modules = read
+            .find::<plan_module::Model>()
+            .filter(plan_module::Model::PLAN_ID.is_in(ids.iter().copied()));
+        for row in modules.all().await? {
             found.entry(row.plan_id).or_default().modules.insert(row.module);
         }
-        let features = plan_feature::Entity::find()
-            .filter(plan_feature::Column::PlanId.is_in(ids.iter().copied()));
-        for row in features.all(read).await? {
+        let features = read
+            .find::<plan_feature::Model>()
+            .filter(plan_feature::Model::PLAN_ID.is_in(ids.iter().copied()));
+        for row in features.all().await? {
             found.entry(row.plan_id).or_default().features.insert(row.feature);
         }
-        let limits = plan_limit::Entity::find()
-            .filter(plan_limit::Column::PlanId.is_in(ids.iter().copied()));
-        for row in limits.all(read).await? {
+        let limits = read
+            .find::<plan_limit::Model>()
+            .filter(plan_limit::Model::PLAN_ID.is_in(ids.iter().copied()));
+        for row in limits.all().await? {
             found.entry(row.plan_id).or_default().limits.insert(row.limit_key, row.max_value);
         }
         Ok(found)
@@ -409,17 +413,15 @@ impl PlansService {
         let input = self.check_plan(input)?;
         let id = Uuid::now_v7();
         let at = now();
-        let transaction = self.control().begin_write().await?;
+        let transaction = self.control.begin_write().await?;
         if input.is_default {
-            self.clear_default(&transaction).await?;
+            clear_default(&transaction).await?;
         }
-        let row = plan::ActiveModel {
-            id: Set(id),
-            created_at: Set(at),
-            updated_at: Set(at),
-            ..active_plan(&input)
-        };
-        row.insert(&transaction).await.map_err(|error| code_taken(error, &input.code))?;
+        transaction
+            .insert(plan_row(id, &input, at, at))
+            .exec()
+            .await
+            .map_err(|error| code_taken(error, &input.code))?;
         write_grants(&transaction, id, &input).await?;
         let after = plan_json(id, &input);
         self.record(
@@ -444,53 +446,63 @@ impl PlansService {
         expected: Option<Timestamp>,
     ) -> Result<PlanRow, Error> {
         let input = self.check_plan(input)?;
-        let transaction = self.control().begin_write().await?;
-        let current = rows::lock_one(&transaction, plan::Entity::find_by_id(id))
-            .await?
-            .ok_or_else(|| plan_not_found(id))?;
+        // Đọc thuê bao của mọi khách (`in_use`) trong cùng transaction.
+        let transaction = self.every("check whether a plan is in use").begin_write().await?;
+        let current = lock_plan(&transaction, id).await?;
         if expected.is_some_and(|expected| expected != current.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
         if current.status == "retired" && input.status != "retired" {
             return Err(plan_not_active(&current.code));
         }
-        if current.kind != input.kind && self.in_use(&transaction, id).await? {
+        if current.kind != input.kind && in_use(&transaction, id).await? {
             return Err(plan_in_use());
         }
         if input.is_default {
-            self.clear_default(&transaction).await?;
+            clear_default(&transaction).await?;
         }
         let before =
             json!({ "code": current.code, "name": current.name, "status": current.status });
-        let row = plan::ActiveModel {
-            id: Set(id),
-            created_at: Set(current.created_at),
-            updated_at: Set(now()),
-            ..active_plan(&input)
-        };
-        row.update(&transaction).await.map_err(|error| code_taken(error, &input.code))?;
-        for table in [0, 1, 2] {
-            match table {
-                0 => {
-                    plan_module::Entity::delete_many()
-                        .filter(plan_module::Column::PlanId.eq(id))
-                        .exec(&transaction)
-                        .await?
-                }
-                1 => {
-                    plan_feature::Entity::delete_many()
-                        .filter(plan_feature::Column::PlanId.eq(id))
-                        .exec(&transaction)
-                        .await?
-                }
-                _ => {
-                    plan_limit::Entity::delete_many()
-                        .filter(plan_limit::Column::PlanId.eq(id))
-                        .exec(&transaction)
-                        .await?
-                }
-            };
-        }
+        // Mọi cột của gói (như `ActiveModel` cũ đặt đủ cột), trừ `id`.
+        let row = plan_row(id, &input, current.created_at, now());
+        transaction
+            .update::<plan::Model>()
+            .set(plan::Model::CODE, row.code)
+            .set(plan::Model::NAME, row.name)
+            .set(plan::Model::DESCRIPTION, row.description)
+            .set(plan::Model::KIND, row.kind)
+            .set(plan::Model::STATUS, row.status)
+            .set(plan::Model::IS_DEFAULT, row.is_default)
+            .set(plan::Model::TRIAL_DAYS, row.trial_days)
+            .set(plan::Model::GRACE_DAYS, row.grace_days)
+            .set(plan::Model::SUSPEND_DAYS, row.suspend_days)
+            .set(plan::Model::RETENTION_DAYS, row.retention_days)
+            .set(plan::Model::RENEWAL_LEAD_DAYS, row.renewal_lead_days)
+            .set(plan::Model::PLACEMENT, row.placement)
+            .set(plan::Model::REQUIRES_KYC, row.requires_kyc)
+            .set(plan::Model::SAMPLE_DATA, row.sample_data)
+            .set(plan::Model::SELF_SIGNUP, row.self_signup)
+            .set(plan::Model::CREATED_AT, row.created_at)
+            .set(plan::Model::UPDATED_AT, row.updated_at)
+            .filter(plan::Model::ID.eq(id))
+            .exec()
+            .await
+            .map_err(|error| code_taken(error, &input.code))?;
+        transaction
+            .delete::<plan_module::Model>()
+            .filter(plan_module::Model::PLAN_ID.eq(id))
+            .exec()
+            .await?;
+        transaction
+            .delete::<plan_feature::Model>()
+            .filter(plan_feature::Model::PLAN_ID.eq(id))
+            .exec()
+            .await?;
+        transaction
+            .delete::<plan_limit::Model>()
+            .filter(plan_limit::Model::PLAN_ID.eq(id))
+            .exec()
+            .await?;
         write_grants(&transaction, id, &input).await?;
         let event =
             events::PlanUpdated(json!({ "before": before, "after": plan_json(id, &input) }));
@@ -502,16 +514,17 @@ impl PlansService {
 
     /// Ngừng bán gói `id`: khách đang dùng vẫn giữ; không gán được cho khách mới.
     pub(crate) async fn retire_plan(&self, actor: Actor, id: Uuid) -> Result<PlanRow, Error> {
-        let transaction = self.control().begin_write().await?;
-        let current = rows::lock_one(&transaction, plan::Entity::find_by_id(id))
-            .await?
-            .ok_or_else(|| plan_not_found(id))?;
+        let transaction = self.control.begin_write().await?;
+        let current = lock_plan(&transaction, id).await?;
         if current.status != "retired" {
-            let mut row: plan::ActiveModel = current.clone().into();
-            row.status = Set("retired".to_owned());
-            row.is_default = Set(false);
-            row.updated_at = Set(now());
-            row.update(&transaction).await?;
+            transaction
+                .update::<plan::Model>()
+                .set(plan::Model::STATUS, "retired".to_owned())
+                .set(plan::Model::IS_DEFAULT, false)
+                .set(plan::Model::UPDATED_AT, now())
+                .filter(plan::Model::ID.eq(id))
+                .exec()
+                .await?;
             let event = events::PlanRetired(json!({ "plan": { "id": id, "code": current.code } }));
             self.record(&transaction, actor, format!("plans.plan:{id}"), &event).await?;
         }
@@ -573,27 +586,26 @@ impl PlansService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = self.control().begin_write().await?;
-        let current = rows::lock_one(&transaction, plan::Entity::find_by_id(plan_id))
-            .await?
-            .ok_or_else(|| plan_not_found(plan_id))?;
+        let transaction = self.control.begin_write().await?;
+        let current = lock_plan(&transaction, plan_id).await?;
         let id = Uuid::now_v7();
-        price::ActiveModel {
-            id: Set(id),
-            plan_id: Set(plan_id),
-            kind: Set(input.kind),
-            interval: Set(input.interval),
-            interval_count: Set(input.interval_count),
-            amount_minor: Set(input.amount.minor()),
-            amount_currency: Set(input.amount.currency().code().to_owned()),
-            limit_key: Set(input.limit_key),
-            included: Set(input.included),
-            tax_category: Set(input.tax_category),
-            active: Set(true),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
+        transaction
+            .insert(price::Model {
+                id,
+                plan_id,
+                kind: input.kind,
+                interval: input.interval,
+                interval_count: input.interval_count,
+                amount_minor: input.amount.minor(),
+                amount_currency: input.amount.currency().code().to_owned(),
+                limit_key: input.limit_key,
+                included: input.included,
+                tax_category: input.tax_category,
+                active: true,
+                created_at: now(),
+            })
+            .exec()
+            .await?;
         touch(&transaction, &current).await?;
         let event = events::PlanUpdated(json!({ "plan_id": plan_id, "price_added": id }));
         self.record(&transaction, actor, format!("plans.plan:{plan_id}"), &event).await?;
@@ -603,17 +615,24 @@ impl PlansService {
 
     /// Tắt giá `id`: không bán theo giá này nữa; thuê bao đang dùng giữ tới khi đổi gói.
     pub(crate) async fn deactivate_price(&self, actor: Actor, id: Uuid) -> Result<PlanRow, Error> {
-        let transaction = self.control().begin_write().await?;
-        let row = price::Entity::find_by_id(id)
-            .one(&transaction)
+        let transaction = self.control.begin_write().await?;
+        let row = transaction
+            .find::<price::Model>()
+            .filter(price::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| price_not_found(id))?;
         if row.active {
             let plan_id = row.plan_id;
-            let mut active: price::ActiveModel = row.into();
-            active.active = Set(false);
-            active.update(&transaction).await?;
-            if let Some(current) = plan::Entity::find_by_id(plan_id).one(&transaction).await? {
+            transaction
+                .update::<price::Model>()
+                .set(price::Model::ACTIVE, false)
+                .filter(price::Model::ID.eq(id))
+                .exec()
+                .await?;
+            if let Some(current) =
+                transaction.find::<plan::Model>().filter(plan::Model::ID.eq(plan_id)).one().await?
+            {
                 touch(&transaction, &current).await?;
             }
             let event = events::PlanUpdated(json!({ "plan_id": plan_id, "price_deactivated": id }));
@@ -624,35 +643,6 @@ impl PlansService {
         let plan_id = row.plan_id;
         transaction.commit().await?;
         self.get_plan(plan_id).await
-    }
-
-    /// Có khách nào đang dùng gói `id` (gói chính hay gói thêm) không.
-    async fn in_use<C: ConnectionTrait>(&self, connection: &C, id: Uuid) -> Result<bool, Error> {
-        let main = subscription::Entity::find()
-            .filter(subscription::Column::PlanId.eq(id))
-            .filter(subscription::Column::Status.ne("deleted"))
-            .one(connection)
-            .await?;
-        let extra =
-            addon::Entity::find().filter(addon::Column::PlanId.eq(id)).one(connection).await?;
-        Ok(main.is_some() || extra.is_some())
-    }
-
-    /// Bỏ cờ mặc định của mọi gói, sau khi khoá dòng cố định của `plans_settings`: hai request đặt
-    /// gói mặc định cùng lúc nối đuôi nhau, cuối cùng chỉ một gói mang cờ.
-    async fn clear_default<C: ConnectionTrait>(&self, transaction: &C) -> Result<(), Error> {
-        rows::lock_one(transaction, settings::Entity::find_by_id(1)).await?;
-        plan::Entity::update_many()
-            .col_expr(plan::Column::IsDefault, sea_orm::sea_query::Expr::value(false))
-            .filter(plan::Column::IsDefault.eq(true))
-            .exec(transaction)
-            .await?;
-        settings::Entity::update_many()
-            .col_expr(settings::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
-            .filter(settings::Column::Id.eq(1))
-            .exec(transaction)
-            .await?;
-        Ok(())
     }
 
     /// Kiểm và chuẩn hoá đầu vào của gói; gom mọi lỗi để báo một lần.
@@ -778,59 +768,119 @@ impl PlansService {
     // ---- Quyền dùng -----------------------------------------------------------------------
 }
 
-fn active_plan(input: &PlanInput) -> plan::ActiveModel {
-    plan::ActiveModel {
-        code: Set(input.code.clone()),
-        name: Set(input.name.clone()),
-        description: Set(input.description.clone()),
-        kind: Set(input.kind.clone()),
-        status: Set(input.status.clone()),
-        is_default: Set(input.is_default),
-        trial_days: Set(input.trial_days),
-        grace_days: Set(input.grace_days),
-        suspend_days: Set(input.suspend_days),
-        retention_days: Set(input.retention_days),
-        renewal_lead_days: Set(input.renewal_lead_days),
-        placement: Set(input.placement.clone()),
-        requires_kyc: Set(input.requires_kyc),
-        sample_data: Set(input.sample_data),
-        self_signup: Set(input.self_signup),
-        ..Default::default()
+fn plan_row(
+    id: Uuid,
+    input: &PlanInput,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+) -> plan::Model {
+    plan::Model {
+        id,
+        code: input.code.clone(),
+        name: input.name.clone(),
+        description: input.description.clone(),
+        kind: input.kind.clone(),
+        status: input.status.clone(),
+        is_default: input.is_default,
+        trial_days: input.trial_days,
+        grace_days: input.grace_days,
+        suspend_days: input.suspend_days,
+        retention_days: input.retention_days,
+        renewal_lead_days: input.renewal_lead_days,
+        placement: input.placement.clone(),
+        requires_kyc: input.requires_kyc,
+        sample_data: input.sample_data,
+        self_signup: input.self_signup,
+        created_at,
+        updated_at,
     }
 }
 
-async fn write_grants<C: ConnectionTrait>(
-    connection: &C,
+/// Đọc và khoá gói `id` tới hết `transaction` (`SELECT … FOR UPDATE` trên Postgres).
+async fn lock_plan<A: Access>(transaction: &Tx<A>, id: Uuid) -> Result<plan::Model, Error> {
+    transaction
+        .find::<plan::Model>()
+        .for_update()
+        .filter(plan::Model::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(|| plan_not_found(id))
+}
+
+/// Có khách nào đang dùng gói `id` (gói chính hay gói thêm) không — trên mọi khách.
+async fn in_use<H: Handle<Access = autoxide_kernel::db::EveryTenant>>(
+    connection: &H,
+    id: Uuid,
+) -> Result<bool, Error> {
+    let main = connection
+        .find::<subscription::Model>()
+        .filter(subscription::Model::PLAN_ID.eq(id))
+        .filter(subscription::Model::STATUS.ne("deleted".to_owned()))
+        .exists()
+        .await?;
+    let extra =
+        connection.find::<addon::Model>().filter(addon::Model::PLAN_ID.eq(id)).exists().await?;
+    Ok(main || extra)
+}
+
+/// Bỏ cờ mặc định của mọi gói, sau khi khoá dòng cố định của `plans_settings`: hai request đặt
+/// gói mặc định cùng lúc nối đuôi nhau, cuối cùng chỉ một gói mang cờ.
+async fn clear_default<A: Access>(transaction: &Tx<A>) -> Result<(), Error> {
+    transaction
+        .find::<settings::Model>()
+        .for_update()
+        .filter(settings::Model::ID.eq(Some(1)))
+        .one()
+        .await?;
+    transaction
+        .update::<plan::Model>()
+        .set(plan::Model::IS_DEFAULT, false)
+        .filter(plan::Model::IS_DEFAULT.eq(true))
+        .exec()
+        .await?;
+    transaction
+        .update::<settings::Model>()
+        .set(settings::Model::UPDATED_AT, Some(now()))
+        .filter(settings::Model::ID.eq(Some(1)))
+        .exec()
+        .await?;
+    Ok(())
+}
+
+async fn write_grants<A: Access>(
+    transaction: &Tx<A>,
     id: Uuid,
     input: &PlanInput,
 ) -> Result<(), Error> {
     for module in &input.modules {
-        plan_module::ActiveModel { plan_id: Set(id), module: Set(module.clone()) }
-            .insert(connection)
+        transaction
+            .insert(plan_module::Model { plan_id: id, module: module.clone() })
+            .exec()
             .await?;
     }
     for feature in &input.features {
-        plan_feature::ActiveModel { plan_id: Set(id), feature: Set(feature.clone()) }
-            .insert(connection)
+        transaction
+            .insert(plan_feature::Model { plan_id: id, feature: feature.clone() })
+            .exec()
             .await?;
     }
     for (key, value) in &input.limits {
-        plan_limit::ActiveModel {
-            plan_id: Set(id),
-            limit_key: Set(key.clone()),
-            max_value: Set(*value),
-        }
-        .insert(connection)
-        .await?;
+        transaction
+            .insert(plan_limit::Model { plan_id: id, limit_key: key.clone(), max_value: *value })
+            .exec()
+            .await?;
     }
     Ok(())
 }
 
 /// Đổi `updated_at` của gói (giá đổi là gói đổi: `ETag` mới).
-async fn touch<C: ConnectionTrait>(connection: &C, current: &plan::Model) -> Result<(), Error> {
-    let mut row: plan::ActiveModel = current.clone().into();
-    row.updated_at = Set(now());
-    row.update(connection).await?;
+async fn touch<A: Access>(transaction: &Tx<A>, current: &plan::Model) -> Result<(), Error> {
+    transaction
+        .update::<plan::Model>()
+        .set(plan::Model::UPDATED_AT, now())
+        .filter(plan::Model::ID.eq(current.id))
+        .exec()
+        .await?;
     Ok(())
 }
 

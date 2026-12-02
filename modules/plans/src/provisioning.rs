@@ -18,15 +18,15 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{ControlPlaneOnly, Queries as _, Update, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{NewTenant, TenantId};
 use axum::extract::{Path, Query, State};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
@@ -42,17 +42,18 @@ use crate::permissions::{PROVISION, SUBSCRIPTIONS_READ};
 use crate::service::{AssignInput, PlansService, now, plan_not_found, price_not_found};
 
 pub(crate) mod entity {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_provisioning")]
+    /// Bảng `plans_provisioning`: hàng đợi cấp phát của mặt điều khiển (không thuộc khách nào — `scope = global`).
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_provisioning", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         /// Khách đã tạo (sau bước `tenant_created`).
-        pub tenant_id: Option<Uuid>,
+        pub created_tenant_id: Option<Uuid>,
         pub slug: String,
         pub tenant_name: String,
         pub parent_tenant_id: Option<Uuid>,
@@ -77,9 +78,10 @@ pub(crate) mod entity {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
+
+/// Câu `UPDATE` một lượt cấp phát đang dựng (`update_provisioning` thêm cột theo từng bước).
+type ProvisioningUpdate<'t> = Update<'t, ControlPlaneOnly, entity::Model>;
 
 pub(crate) const PROVISION_JOB: &str = "plans.provision";
 
@@ -203,9 +205,11 @@ impl PlansService {
                 "must be 1 to 200 characters long",
             ));
         }
-        let read = self.databases.control().read();
-        let plan = plan::Entity::find_by_id(request.plan_id)
-            .one(read)
+        let read = self.control.read();
+        let plan = read
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(request.plan_id))
+            .one()
             .await?
             .ok_or_else(|| plan_not_found(request.plan_id))?;
         if plan.status != "active" || plan.kind != "base" {
@@ -215,7 +219,8 @@ impl PlansService {
             return Err(kyc_required(&plan.code));
         }
         if let Some(price_id) = request.price_id {
-            let found = price::Entity::find_by_id(price_id).one(read).await?;
+            let found =
+                read.find::<price::Model>().filter(price::Model::ID.eq(price_id)).one().await?;
             if !found
                 .is_some_and(|row| row.plan_id == plan.id && row.active && row.kind == "recurring")
             {
@@ -260,36 +265,34 @@ impl PlansService {
             Err(error) => return Err(error),
         }
         let at = now();
-        let row = entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(None),
-            slug: Set(slug),
-            tenant_name: Set(name),
-            parent_tenant_id: Set(request.parent_id),
-            plan_id: Set(plan.id),
-            price_id: Set(request.price_id),
-            placement: Set(placement),
-            admin_email: Set(email),
-            admin_name: Set(admin_name),
-            sample_data: Set(request.sample_data.unwrap_or(plan.sample_data)),
-            trial: Set(request.trial),
-            step: Set("created".to_owned()),
-            status: Set("pending".to_owned()),
-            error_code: Set(None),
-            error: Set(None),
-            steps: Set(json!([{"step": "created", "at": at}]).to_string()),
-            requested_by: Set(actor.user_id),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let row = entity::Model {
+            id: Uuid::now_v7(),
+            created_tenant_id: None,
+            slug,
+            tenant_name: name,
+            parent_tenant_id: request.parent_id,
+            plan_id: plan.id,
+            price_id: request.price_id,
+            placement,
+            admin_email: email,
+            admin_name,
+            sample_data: request.sample_data.unwrap_or(plan.sample_data),
+            trial: request.trial,
+            step: "created".to_owned(),
+            status: "pending".to_owned(),
+            error_code: None,
+            error: None,
+            steps: json!([{"step": "created", "at": at}]).to_string(),
+            requested_by: actor.user_id,
+            created_at: at,
+            updated_at: at,
         };
-        let transaction = self.databases.control().begin_write().await?;
-        let row = row.insert(&transaction).await.map_err(|error| {
-            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) {
-                taken()
-            } else {
-                Error::from(error)
-            }
-        })?;
+        let transaction = self.control.begin_write().await?;
+        transaction
+            .insert(row.clone())
+            .exec()
+            .await
+            .map_err(|error| if is_unique_violation(&error) { taken() } else { error })?;
         if let Some(link) = &signup
             && !crate::signup::claim_for_provisioning(&transaction, link, row.id).await?
         {
@@ -320,13 +323,19 @@ impl PlansService {
         if row.status != "failed" {
             return Err(not_retryable(&row.status));
         }
-        let transaction = self.databases.control().begin_write().await?;
-        let mut active = row.into_active_model();
-        active.status = Set("pending".to_owned());
-        active.error_code = Set(None);
-        active.error = Set(None);
-        active.updated_at = Set(now());
-        let row = active.update(&transaction).await?;
+        let transaction = self.control.begin_write().await?;
+        let row = transaction
+            .update::<entity::Model>()
+            .set(entity::Model::STATUS, "pending".to_owned())
+            .set(entity::Model::ERROR_CODE, None)
+            .set(entity::Model::ERROR, None)
+            .set(entity::Model::UPDATED_AT, now())
+            .filter(entity::Model::ID.eq(row.id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| provisioning_not_found(id))?;
         self.jobs
             .enqueue_database(
                 &transaction,
@@ -339,8 +348,11 @@ impl PlansService {
     }
 
     pub(crate) async fn provisioning(&self, id: Uuid) -> Result<entity::Model, Error> {
-        entity::Entity::find_by_id(id)
-            .one(self.databases.control().read())
+        self.control
+            .read()
+            .find::<entity::Model>()
+            .filter(entity::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| provisioning_not_found(id))
     }
@@ -350,12 +362,12 @@ impl PlansService {
         status: Option<String>,
         page: &PageRequest,
     ) -> Result<Page<entity::Model>, Error> {
-        let mut select = entity::Entity::find();
+        let read = self.control.read();
+        let mut select = read.find::<entity::Model>();
         if let Some(status) = status {
-            select = select.filter(entity::Column::Status.eq(status));
+            select = select.filter(entity::Model::STATUS.eq(status));
         }
-        fetch_page(select, entity::Column::Id, |row| row.id, page, self.databases.control().read())
-            .await
+        select.page(entity::Model::ID, page).await
     }
 
     pub(crate) fn tenant_admin(&self) -> Result<Arc<autoxide_kernel::tenancy::TenantAdmin>, Error> {
@@ -371,7 +383,9 @@ impl PlansService {
             return Ok(row);
         }
         row = self
-            .update_provisioning(row, |active| active.status = Set("running".to_owned()))
+            .update_provisioning(row, |active| {
+                active.set(entity::Model::STATUS, "running".to_owned())
+            })
             .await?;
         while row.step != "done" {
             let step = next_step(&row.step);
@@ -384,10 +398,15 @@ impl PlansService {
                     steps.push(json!({"step": step, "at": at}));
                     row = self
                         .update_provisioning(row, |active| {
-                            active.step = Set(step.to_owned());
-                            active.steps = Set(serde_json::Value::from(steps).to_string());
-                            if let Some(tenant_id) = tenant_id {
-                                active.tenant_id = Set(Some(tenant_id));
+                            let active = active.set(entity::Model::STEP, step.to_owned()).set(
+                                entity::Model::STEPS,
+                                serde_json::Value::from(steps).to_string(),
+                            );
+                            match tenant_id {
+                                Some(tenant_id) => {
+                                    active.set(entity::Model::CREATED_TENANT_ID, Some(tenant_id))
+                                }
+                                None => active,
                             }
                         })
                         .await?;
@@ -397,39 +416,52 @@ impl PlansService {
                     let failed = step_failed(step, &error);
                     let message: String = error.message().chars().take(2000).collect();
                     self.update_provisioning(row, |active| {
-                        active.status = Set("failed".to_owned());
-                        active.error_code = Set(Some(error.code().to_owned()));
-                        active.error = Set(Some(message));
+                        active
+                            .set(entity::Model::STATUS, "failed".to_owned())
+                            .set(entity::Model::ERROR_CODE, Some(error.code().to_owned()))
+                            .set(entity::Model::ERROR, Some(message))
                     })
                     .await?;
                     return Err(failed);
                 }
             }
         }
-        let row =
-            self.update_provisioning(row, |active| active.status = Set("done".to_owned())).await?;
-        tracing::info!(provisioning_id = %id, tenant_id = ?row.tenant_id, "tenant provisioned");
+        let row = self
+            .update_provisioning(row, |active| active.set(entity::Model::STATUS, "done".to_owned()))
+            .await?;
+        tracing::info!(provisioning_id = %id, tenant_id = ?row.created_tenant_id, "tenant provisioned");
         // Lượt của một khách tự đăng ký: đăng ký xong.
         self.complete_signup(&row).await?;
         Ok(row)
     }
 
-    async fn update_provisioning(
+    /// Ghi các cột `edit` đặt cùng `updated_at` của lượt `row`, trong transaction ghi ngắn (trước đây autocommit).
+    async fn update_provisioning<F>(
         &self,
         row: entity::Model,
-        edit: impl FnOnce(&mut entity::ActiveModel),
-    ) -> Result<entity::Model, Error> {
-        let mut active = row.into_active_model();
-        edit(&mut active);
-        active.updated_at = Set(now());
-        Ok(active.update(self.databases.control().write()).await?)
+        edit: F,
+    ) -> Result<entity::Model, Error>
+    where
+        F: for<'t> FnOnce(ProvisioningUpdate<'t>) -> ProvisioningUpdate<'t>,
+    {
+        let transaction = self.control.begin_write().await?;
+        let saved = edit(transaction.update::<entity::Model>())
+            .set(entity::Model::UPDATED_AT, now())
+            .filter(entity::Model::ID.eq(row.id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| provisioning_not_found(row.id))?;
+        transaction.commit().await?;
+        Ok(saved)
     }
 
     /// Làm bước `step` của lượt `row`; trả ID khách khi bước tạo ra khách.
     async fn provision_step(&self, row: &entity::Model, step: &str) -> Result<Option<Uuid>, Error> {
         let tenants = self.tenant_admin()?;
         let tenant = || {
-            row.tenant_id
+            row.created_tenant_id
                 .map(TenantId::from_uuid)
                 .ok_or_else(|| Error::internal("the provisioning has no tenant yet"))
         };
@@ -456,9 +488,13 @@ impl PlansService {
             }
             "subscribed" => {
                 let tenant = tenant()?;
-                let current = subscription::Entity::find()
-                    .filter(subscription::Column::TenantId.eq(tenant.as_uuid()))
-                    .one(self.databases.control().read())
+                let current = self
+                    .control
+                    .tenant(tenant)
+                    .read()
+                    .find::<subscription::Model>()
+                    .filter(subscription::Model::TENANT_ID.eq(crate::service::key(tenant)))
+                    .one()
                     .await?;
                 // Đã gán đúng gói (lần chạy trước) thì thôi.
                 if current.is_none_or(|sub| sub.plan_id != row.plan_id) {
@@ -522,7 +558,7 @@ impl crate::api::Provisioning for Provisioner {
 }
 
 fn status_of(row: &entity::Model) -> ProvisioningStatus {
-    ProvisioningStatus::new(row.id, row.tenant_id, row.step.clone(), row.status.clone())
+    ProvisioningStatus::new(row.id, row.created_tenant_id, row.step.clone(), row.status.clone())
 }
 
 // ---- REST ----------------------------------------------------------------------------------------
@@ -579,7 +615,7 @@ impl From<entity::Model> for ProvisioningResponse {
     fn from(row: entity::Model) -> Self {
         ProvisioningResponse {
             id: row.id,
-            tenant_id: row.tenant_id,
+            tenant_id: row.created_tenant_id,
             slug: row.slug,
             tenant_name: row.tenant_name,
             parent_tenant_id: row.parent_tenant_id,

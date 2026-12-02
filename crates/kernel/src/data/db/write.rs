@@ -8,8 +8,8 @@ use sea_orm::{DbErr, SqlErr};
 
 use super::handle::{AcceptedBy, Access, Handle, Tx, tenant_of_handle};
 use super::record::{
-    Assignment, Col, ColName, Cond, Expr, Record, Updated, foreign_sub, global_check,
-    global_refused, table, tenant_filter,
+    Assignment, Col, ColName, Cond, Expr, Record, Updated, foreign_sub, scope_error, table,
+    tenant_filter,
 };
 use super::value::{Integer, Settable};
 use crate::error::Error;
@@ -89,7 +89,7 @@ impl<A: Access> Tx<A> {
         let per_statement = rows_per_statement(R::COLUMNS.len());
         let mut chunks: Vec<Chunk> = Vec::new();
         let mut current = Chunk { statement: template.clone(), rows: 0 };
-        let mut error = global_check::<R>().map(global_refused);
+        let mut error = scope_error::<R>(&self.access);
         for row in rows {
             if let (Some(tenant), Some(owner)) = (tenant, row.tenant_of())
                 && owner != tenant
@@ -131,7 +131,7 @@ impl<A: Access> Tx<A> {
         if let Some(tenant) = tenant_of_handle::<Self, R>(self) {
             statement.and_where(tenant_filter::<R>(tenant));
         }
-        let error = global_check::<R>().map(global_refused);
+        let error = scope_error::<R>(&self.access);
         Update { tx: self, statement, has_set: false, error, _marker: PhantomData }
     }
 
@@ -145,7 +145,7 @@ impl<A: Access> Tx<A> {
         if let Some(tenant) = tenant_of_handle::<Self, R>(self) {
             statement.and_where(tenant_filter::<R>(tenant));
         }
-        let error = global_check::<R>().map(global_refused);
+        let error = scope_error::<R>(&self.access);
         Delete { tx: self, statement, error, _marker: PhantomData }
     }
 }
@@ -252,7 +252,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         for assignment in set {
             if self.error.is_none() {
-                self.error = foreign_sub(&assignment.subs, self.tx.access().tenant());
+                self.error = foreign_sub(&assignment.subs, self.tx.access());
             }
             conflict.value(Alias::new(assignment.name), assignment.inner);
         }
@@ -385,7 +385,7 @@ impl<A: Access, R: Record> Update<'_, A, R> {
     #[must_use]
     pub fn set_expr<T: Settable>(mut self, column: Col<R, T>, expr: Expr<R, T>) -> Self {
         if self.error.is_none() {
-            self.error = foreign_sub(&expr.subs, self.tx.access().tenant());
+            self.error = foreign_sub(&expr.subs, self.tx.access());
         }
         self.statement.value(Alias::new(column.name()), expr.inner);
         self.has_set = true;
@@ -426,7 +426,7 @@ impl<A: Access, R: Record> Update<'_, A, R> {
     #[must_use]
     pub fn filter(mut self, condition: Cond<R>) -> Self {
         if self.error.is_none() {
-            self.error = foreign_sub(&condition.subs, self.tx.access().tenant());
+            self.error = foreign_sub(&condition.subs, self.tx.access());
         }
         self.statement.cond_where(condition.inner);
         self
@@ -475,7 +475,7 @@ impl<A: Access, R: Record> Delete<'_, A, R> {
     #[must_use]
     pub fn filter(mut self, condition: Cond<R>) -> Self {
         if self.error.is_none() {
-            self.error = foreign_sub(&condition.subs, self.tx.access().tenant());
+            self.error = foreign_sub(&condition.subs, self.tx.access());
         }
         self.statement.cond_where(condition.inner);
         self

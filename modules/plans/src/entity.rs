@@ -1,14 +1,45 @@
-//! Entity của các bảng `plans_*` (mặt điều khiển).
+//! Bản ghi (lớp `db` của kernel) của các bảng `plans_*` — mọi bảng ở mặt điều khiển (`control_plane_tables`). Bảng
+//! không có `tenant_id` là record `scope = global` (handle `ControlPlane`); bảng có `tenant_id` là record
+//! `scope = tenant`: việc của một khách qua `ControlPlane::tenant` (tự lọc khách); transaction có ghi event hay quét
+//! nhiều khách qua `all_tenants` (không tự lọc khách — câu của một khách lọc `tenant_id = service::key(..)`). Câu trên
+//! handle của một khách vẫn có thể lọc thêm `tenant_id` bằng `key`: thừa nhưng cố ý, để hàm dùng chung chạy đúng trên
+//! cả hai loại handle.
+
+/// Mọi bản ghi của module, khai cho kernel kiểm với schema thật lúc khởi động.
+pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    use autoxide_kernel::db::RecordInfo;
+    vec![
+        RecordInfo::of::<plan::Model>(),
+        RecordInfo::of::<plan_module::Model>(),
+        RecordInfo::of::<plan_feature::Model>(),
+        RecordInfo::of::<plan_limit::Model>(),
+        RecordInfo::of::<price::Model>(),
+        RecordInfo::of::<subscription::Model>(),
+        RecordInfo::of::<addon::Model>(),
+        RecordInfo::of::<grant::Model>(),
+        RecordInfo::of::<settings::Model>(),
+        RecordInfo::of::<usage::Model>(),
+        RecordInfo::of::<reservation::Model>(),
+        RecordInfo::of::<usage_record::Model>(),
+        RecordInfo::of::<billing_period::Model>(),
+        RecordInfo::of::<crate::billing_profile::entity::Model>(),
+        RecordInfo::of::<crate::store::entity::product::Model>(),
+        RecordInfo::of::<crate::store::entity::purchase::Model>(),
+        RecordInfo::of::<crate::store::entity::notification::Model>(),
+        RecordInfo::of::<crate::signup::entity::Model>(),
+        RecordInfo::of::<crate::provisioning::entity::Model>(),
+    ]
+}
 
 pub(crate) mod plan {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_plan")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_plan", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub code: String,
         pub name: String,
@@ -32,69 +63,55 @@ pub(crate) mod plan {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod plan_module {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::Record;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_plan_module")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_plan_module", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
         pub plan_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub module: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod plan_feature {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::Record;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_plan_feature")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_plan_feature", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
         pub plan_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub feature: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod plan_limit {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::Record;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_plan_limit")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_plan_limit", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
         pub plan_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub limit_key: String,
         /// `None` = không giới hạn.
         pub max_value: Option<i64>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod price {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_price")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_price", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub plan_id: Uuid,
         /// `recurring` hay `metered`.
@@ -110,21 +127,19 @@ pub(crate) mod price {
         pub active: bool,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod subscription {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_subscription")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_subscription", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub plan_id: Uuid,
         pub price_id: Option<Uuid>,
         /// `trialing`, `active`, `past_due`, `suspended`, `canceled`, `deleted`.
@@ -144,41 +159,35 @@ pub(crate) mod subscription {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod addon {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_subscription_addon")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_subscription_addon", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub plan_id: Uuid,
         pub quantity: i32,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod grant {
     //! Bảng `plans_override`: ghi đè riêng một khách (`override` là từ khoá của Rust).
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_override")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_override", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `module`, `feature` hay `limit`.
         pub kind: String,
         pub key: String,
@@ -189,58 +198,48 @@ pub(crate) mod grant {
         pub created_by: Option<Uuid>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod settings {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_settings")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_settings", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: i32,
+        /// Một dòng duy nhất, `id = 1` (khoá để nối đuôi các lượt đặt gói mặc định). Cột NOT NULL kiểu số nguyên;
+        /// trường là `Option` vì derive `Record` coi trường `id` không `Option` là UUID (khoá phân trang).
+        pub id: Option<i32>,
         pub updated_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod usage {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_usage")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_usage", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub limit_key: String,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub period_start: String,
         pub used: i64,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod reservation {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_reservation")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_reservation", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub limit_key: String,
         pub reference: String,
         pub amount: i64,
@@ -250,42 +249,38 @@ pub(crate) mod reservation {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod usage_record {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_usage_record")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_usage_record", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub limit_key: String,
         pub period_start: String,
         pub quantity: i64,
         pub reference: String,
         pub recorded_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod billing_period {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_billing_period")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_billing_period", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub subscription_id: Uuid,
         pub kind: String,
         pub plan_id: Uuid,
@@ -307,6 +302,4 @@ pub(crate) mod billing_period {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }

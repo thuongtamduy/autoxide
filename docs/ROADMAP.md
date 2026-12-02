@@ -168,6 +168,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
 - [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
+      - [ ] Kernel: đọc trên kết nối ghi mà không mở transaction (bản vừa commit, không qua read replica). Nay
+            `invoices`, `plans`, `ledger` đọc kiểu đó bằng transaction ghi ngắn rồi huỷ — trên SQLite là
+            `BEGIN IMMEDIATE`, giữ khoá ghi cả database cho một câu chỉ đọc (job đối soát hạn mức của `plans` làm việc
+            này mỗi khoá, mỗi khách): đúng kết quả nhưng tăng tranh khoá (kiểm độc lập G2 plans)
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
@@ -187,11 +191,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G3 — Nâng cấp một nút
 
-- [ ] Tìm nguyên nhân gốc lỗi thỉnh thoảng của `commands::upgrade::tests::nhieu_khach_song_song_luot_upgrade` (CI ngày
-      02/12/2026, Postgres 16, máy bận): `--parallel 4`, placement `p1` báo `Connection pool timed out` sau 10 s chờ, lượt
-      kết thúc `Partial`. Xem pool của placement khi migrate song song (khoá migration giữ kết nối nào, pool mở bao nhiêu),
-      tái hiện bằng chạy lặp dưới tải; sửa code, không nới thời gian chờ của test
-- [ ] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
+- [x] Lỗi thỉnh thoảng của `commands::upgrade::tests::nhieu_khach_song_song_luot_upgrade` (`p1`: `Connection pool timed
+      out`, lượt `Partial`): không phải khoá hay pool tự chặn mà Postgres hết chỗ (`too many clients`, sqlx thử lại tới
+      hết 10 s). `upgrade` dựng tới ba chương trình (chính nó, sao lưu, `doctor`), pool placement của chúng không bao
+      giờ đóng (vòng `Later` giữ sổ database sống) và pool cỡ máy chủ phình khi máy bận; đỉnh 35 → 17 kết nối:
+      `DatabaseRegistry::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
+- [x] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;
       compose và Kubernetes dùng lệnh này làm một bước duy nhất
@@ -200,11 +205,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
   - [x] (c) sao lưu nằm BÊN TRONG `autoxide upgrade` (tự gọi backup trước migrate, từ chối khi không có `--no-backup`)
         — lệnh `autoxide upgrade`: bảng tương thích, `--confirm`, sao lưu, migrate chính rồi placement, `doctor`, báo cáo
         JSON, đường lui
-  - [ ] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`; `doctor` báo có bản mới (d); compose và Kubernetes dùng `upgrade` làm một bước (e)
+  - [x] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`
+        (#687); `doctor` báo có bản mới (d, #687); compose và Kubernetes dùng `upgrade` làm một bước (e, #689)
   - [x] Kiểu lỗi riêng cho "database mới hơn binary" (hiện chung với lỗi migration), để `upgrade` và `doctor` báo đúng
         cách sửa (chạy binary mới hơn hay `rollback`) — `migration::DatabaseNewer`, mã `kernel.database_newer`
-- [ ] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
-      bản mới chạy song song sau migration mở rộng, lùi về bản trước
+- [x] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
+      bản mới chạy song song sau migration mở rộng, lùi về bản trước — xong qua #689 (`cargo xtask upgrade-test --from
+      previous|oldest`, job `upgrade` của `ci.yml`)
 - [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
@@ -297,6 +304,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
 - [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
+- [ ] Kernel: phá vòng tham chiếu (`Arc` qua các ô late-binding `Later` giữa service module) giữ `DatabaseRegistry`
+      sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo được); rồi đổi mọi lệnh CLI sang `runtime.close()`
+      và kiểm `TestApp` không rò kết nối
 - [ ] Kernel: handle "đọc trên kết nối ghi" không mở transaction ghi. Hiện `automations`, `webhooks`, `catalog`,
       `invoices` đọc bản mới nhất bằng `begin_write()` rồi rollback; trên SQLite đó là `BEGIN IMMEDIATE`, giữ quyền ghi
       chỉ để đọc, nằm ngoài `write_with_retry` — dưới tải ghi cao dễ quá thời gian chờ (kiểm độc lập G2 nêu). Đo trước
@@ -414,10 +424,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
 
-- [ ] G3 còn lại: `upgrade` chạy theo kiểu lượt `upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng nơi đặt dữ liệu /
-      `--backup=recent`, kiểm tương thích từng nơi đặt dữ liệu; `doctor` báo có bản mới; compose/Kubernetes dùng `upgrade`;
-      ma trận test nâng cấp trong CI (từ 0.14, nhiều khách, bản cũ và mới chạy song song); báo cáo semver nêu đúng item
-      và cách sửa; hướng dẫn chuyển cho người viết module
+- [ ] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
+      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689)
 - [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
       hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
       đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, đăng
