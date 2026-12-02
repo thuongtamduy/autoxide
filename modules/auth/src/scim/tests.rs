@@ -34,7 +34,7 @@ pub(crate) async fn scim_token(app: &TestApp, admin: &str, tenant: Option<&str>)
         request = request.header("autoxide-tenant", slug);
     }
     let response = request.json(json!({"name": "Entra ID"})).send().await.unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::CREATED, "{}", response.json());
     let body = response.json();
     assert_eq!(body["data"]["scim_base_path"], BASE);
     body["data"]["token_secret"].as_str().unwrap().to_owned()
@@ -130,7 +130,7 @@ async fn tao_doc_va_kham_pha_theo_rfc() {
 
         // Khám phá: không cần token.
         let config = app.get(&format!("{BASE}/ServiceProviderConfig")).send().await.unwrap();
-        assert_eq!(config.status(), StatusCode::OK);
+        assert_eq!(config.status_code(), StatusCode::OK);
         assert_eq!(config.json()["patch"]["supported"], true);
         assert_eq!(config.json()["bulk"]["supported"], false);
         let types = app.get(&format!("{BASE}/ResourceTypes")).send().await.unwrap().json();

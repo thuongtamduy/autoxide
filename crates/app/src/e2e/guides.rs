@@ -306,7 +306,7 @@ async fn run_guide(test: &TestDatabase, path: &Path) -> Result<usize, String> {
             request = request.unchecked();
         }
         let answer = request.send().await.map_err(|error| format!("{here}: {error}"))?;
-        let status = answer.status().as_u16();
+        let status = answer.status_code().as_u16();
         let ok = match expected {
             Some(code) => status == code,
             None => (200..300).contains(&status),

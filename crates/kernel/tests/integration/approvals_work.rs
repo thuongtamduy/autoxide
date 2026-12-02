@@ -5,8 +5,8 @@
 
 use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use jiff::SignedDuration;
 use serde_json::json;
 use uuid::Uuid;
@@ -97,7 +97,7 @@ async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
             .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
             .await
             .unwrap();
-        assert_eq!(refused.structured_content.unwrap()["code"], "kernel.approval_forbidden");
+        assert_eq!(refused.structured_content.unwrap()["code"], "kernel.approval_session_required");
         agent.cancel().await.unwrap();
 
         let person = app.mcp("boss").await.unwrap();
@@ -124,7 +124,7 @@ async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
                 .send()
                 .await
                 .unwrap()
-                .status(),
+                .status_code(),
             StatusCode::OK
         );
     })
@@ -252,7 +252,7 @@ async fn yeu_cau_duyet_phan_trang_chi_cai_duoc_xem() {
             .send()
             .await
             .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let fields: Vec<String> = wrong.json()["errors"]
             .as_array()
             .unwrap()
@@ -328,11 +328,11 @@ async fn lenh_khong_permission_do_chinh_chu_duyet() {
             }
         };
         let other = decide("other", first.clone()).await;
-        assert_ne!(other.status(), StatusCode::OK, "người khác không duyệt thay chính chủ");
+        assert_ne!(other.status_code(), StatusCode::OK, "người khác không duyệt thay chính chủ");
         let robot = decide("robot", first.clone()).await;
-        assert_ne!(robot.status(), StatusCode::OK, "agent không tự duyệt");
+        assert_ne!(robot.status_code(), StatusCode::OK, "agent không tự duyệt");
         let owner = decide("owner", first.clone()).await;
-        assert_eq!(owner.status(), StatusCode::OK);
+        assert_eq!(owner.status_code(), StatusCode::OK);
         assert_eq!(owner.json()["data"]["status"], "approved");
     })
     .await
@@ -355,12 +355,12 @@ async fn agent_xoa_tag_phai_cho_duyet() {
             .unwrap();
         let path = format!("/api/v1/kernel/tags/{}", Uuid::now_v7());
         let agent = app.delete(&path).token("robot").send().await.unwrap();
-        assert_eq!(agent.status(), StatusCode::ACCEPTED);
+        assert_eq!(agent.status_code(), StatusCode::ACCEPTED);
         let body = agent.json();
         assert_eq!(body["data"]["status"], "pending", "{body}");
         assert_eq!(body["data"]["permissions"], json!(["kernel.tags.manage"]));
         let person = app.delete(&path).token("owner").send().await.unwrap();
-        assert_ne!(person.status(), StatusCode::ACCEPTED);
+        assert_ne!(person.status_code(), StatusCode::ACCEPTED);
     })
     .await
     .unwrap();
@@ -385,7 +385,7 @@ async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
             .unwrap();
         let path = format!("/api/v1/kernel/tags/{}", Uuid::now_v7());
         let asked = app.delete(&path).token("robot").send().await.unwrap();
-        assert_eq!(asked.status(), StatusCode::ACCEPTED);
+        assert_eq!(asked.status_code(), StatusCode::ACCEPTED);
         let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();
         let approved = app
             .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
@@ -393,7 +393,7 @@ async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
             .send()
             .await
             .unwrap();
-        assert_eq!(approved.status(), StatusCode::OK);
+        assert_eq!(approved.status_code(), StatusCode::OK);
         let stolen = app
             .delete(&path)
             .token("other_key")
@@ -401,14 +401,14 @@ async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
             .send()
             .await
             .unwrap();
-        assert_eq!(stolen.status(), StatusCode::CONFLICT);
+        assert_eq!(stolen.status_code(), StatusCode::CONFLICT);
         assert_eq!(stolen.json()["code"], "kernel.approval_invalid");
         let own =
             app.delete(&path).token("robot").header("Autoxide-Approval", &id).send().await.unwrap();
         assert!(
-            ![StatusCode::ACCEPTED, StatusCode::CONFLICT].contains(&own.status()),
+            ![StatusCode::ACCEPTED, StatusCode::CONFLICT].contains(&own.status_code()),
             "{}",
-            own.status()
+            own.status_code()
         );
     })
     .await

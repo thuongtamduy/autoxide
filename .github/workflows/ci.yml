@@ -403,7 +403,8 @@ jobs:
           if [ "$MODE" = release ]; then
             args=()
           else
-            args=(--base "$BASE_SHA" --changed "$BASE_SHA")
+            # Pull request: mỗi dòng kèm cách sửa và link của luật, cho người sửa PR.
+            args=(--base "$BASE_SHA" --changed "$BASE_SHA" --hints)
           fi
           # Từ 1.0 lệnh thoát 1 khi có phá vỡ: vẫn tải kết quả lên rồi mới báo đỏ (job gộp đọc nó).
           status=0
@@ -505,6 +506,8 @@ jobs:
                 echo "Copy this section into the release's section of \`CHANGELOG.md\`:"
               else
                 echo "Before 1.0 this is a warning. From 1.0 a breaking change needs a new major version (docs/COMPATIBILITY.md)."
+                echo "Each line names the changed item, where it was, and how to keep it compatible (**Fix:**);"
+                echo "docs/guides/upgrading-modules.md explains the usual fixes."
               fi
               echo
               echo "### Breaking (Rust)"

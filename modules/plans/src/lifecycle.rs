@@ -287,16 +287,15 @@ impl PlansService {
         if changed {
             self.cache.forget(tenant);
         }
-        // Vừa thành `canceled`: tự xin một lượt xuất dữ liệu cho khách tải về (A-b9). Qua đường ghi (transaction ngắn
-        // chỉ đọc): trạng thái vừa ghi.
-        let fresh = every.begin_write().await?;
-        let status = fresh
+        // Vừa thành `canceled`: tự xin một lượt xuất dữ liệu cho khách tải về (A-b9). Đọc bản commit mới
+        // nhất (`read_latest()`): trạng thái vừa ghi.
+        let status = every
+            .read_latest()
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
             .one()
             .await?
             .map(|row| row.status);
-        fresh.rollback().await?;
         if changed && status.as_deref() == Some("canceled") {
             self.offer_export(tenant).await;
         }
@@ -736,7 +735,8 @@ impl PlansService {
     /// - Kỳ trả tay (không có lượt thu `ledger`) mà mã không khớp → mục đối soát, không tự hoàn (N2): có thể chính là
     ///   khoản người vận hành đã ghi tay.
     ///
-    /// Đọc qua đường ghi: gọi ngay sau khi `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
+    /// Đọc bản commit mới nhất (`read_latest()`): gọi ngay sau khi `mark_paid` thấy kỳ không còn mở, read replica có
+    /// thể chưa thấy.
     pub(crate) async fn claim_closed_period(
         &self,
         id: Uuid,
@@ -744,13 +744,13 @@ impl PlansService {
         reference: &str,
         received: Option<Money>,
     ) -> Result<PeriodClaim, Error> {
-        let fresh = self.every("read a billing period").begin_write().await?;
-        let period = fresh
+        let period = self
+            .every("read a billing period")
+            .read_latest()
             .find::<billing_period::Model>()
             .filter(billing_period::Model::ID.eq(id))
             .one()
             .await?;
-        fresh.rollback().await?;
         let Some(period) = period else {
             return Ok(PeriodClaim::Unclaimed("period_not_found"));
         };

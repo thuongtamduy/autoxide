@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 /// Loại đích chỉ tài khoản đã xác thực; loại kia mở cho mọi tài khoản.
@@ -48,7 +48,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn comment(app: &TestApp, who: &str, kind: &str, body: &str) -> (StatusCode, Value) {

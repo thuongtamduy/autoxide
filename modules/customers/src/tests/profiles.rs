@@ -235,7 +235,7 @@ async fn update_checks_values_once_and_if_match() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(answer.status_code(), StatusCode::PRECONDITION_FAILED);
         let (status, updated) = call(
             &shop,
             "PUT",

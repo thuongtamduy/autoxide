@@ -258,7 +258,7 @@ impl TenantAdmin {
 }
 
 /// Delete a tenant for good.
-#[derive(Debug, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EraseRequest {
     /// The tenant's slug again, to confirm.

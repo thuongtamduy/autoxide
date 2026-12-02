@@ -44,7 +44,7 @@ async fn log_request_mang_tenant_id() {
         let guard = tracing::subscriber::set_default(subscriber);
         let response = app.get("/api/v1/kernel/public/texts").send().await.unwrap();
         drop(guard);
-        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        assert_eq!(response.status_code(), axum::http::StatusCode::OK);
         let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
         let line: serde_json::Value = text
             .lines()

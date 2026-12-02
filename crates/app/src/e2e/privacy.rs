@@ -12,8 +12,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn settle(app: &TestApp) {

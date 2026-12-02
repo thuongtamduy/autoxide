@@ -34,7 +34,7 @@ async fn sua_nhap_theo_etag() {
         let id = new_draft(&app, "E-1").await;
         let path = format!("/api/v1/invoices/documents/{id}");
         let read = app.get(&path).token("clerk").send().await.unwrap();
-        assert_eq!(read.status(), StatusCode::OK, "{}", read.text());
+        assert_eq!(read.status_code(), StatusCode::OK, "{}", read.text());
         let first = read.header("etag").to_owned();
         assert!(first.starts_with('"'), "{first}");
 
@@ -46,7 +46,7 @@ async fn sua_nhap_theo_etag() {
             .send()
             .await
             .unwrap();
-        assert_eq!(changed.status(), StatusCode::OK, "{}", changed.text());
+        assert_eq!(changed.status_code(), StatusCode::OK, "{}", changed.text());
         let second = changed.header("etag").to_owned();
         assert_ne!(first, second);
 
@@ -59,7 +59,7 @@ async fn sua_nhap_theo_etag() {
             .send()
             .await
             .unwrap();
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED, "{}", stale.text());
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED, "{}", stale.text());
         assert_eq!(stale.json()["code"], "precondition_failed");
         let (_, now) = call(&app, "GET", &format!("/documents/{id}"), None).await;
         assert_eq!(now["data"]["lines"][0]["unit_price"]["amount"], "100000", "{now}");
@@ -74,7 +74,7 @@ async fn sua_nhap_theo_etag() {
             .send()
             .await
             .unwrap();
-        assert_eq!(fresh.status(), StatusCode::OK, "{}", fresh.text());
+        assert_eq!(fresh.status_code(), StatusCode::OK, "{}", fresh.text());
         assert_eq!(fresh.json()["data"]["lines"][0]["unit_price"]["amount"], "300000");
     })
     .await

@@ -215,7 +215,7 @@ pub(super) async fn send(app: &TestApp, probe: &Probe, token: Option<&str>) -> (
         request = request.header("content-type", media).bytes(bytes.clone());
     }
     let answer = request.send().await.unwrap();
-    (answer.status().as_u16(), answer.json())
+    (answer.status_code().as_u16(), answer.json())
 }
 
 /// Access token của một tài khoản mới, không quản trị, không role nào.

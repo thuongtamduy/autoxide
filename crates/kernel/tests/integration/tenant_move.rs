@@ -262,7 +262,7 @@ async fn dry_run_khong_doi_gi_roi_doi_that_qua_rest_va_doi_ve() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 200);
+        assert_eq!(answer.status_code(), 200);
         let plan = answer.json()["data"].clone();
         assert_eq!(plan["ready"], json!(true), "{plan}");
         assert_eq!(plan["from"], json!("main"));
@@ -302,14 +302,14 @@ async fn dry_run_khong_doi_gi_roi_doi_that_qua_rest_va_doi_ve() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 201);
+        assert_eq!(answer.status_code(), 201);
         let location = answer.header("location").to_owned();
         let started = answer.json()["data"].clone();
         assert_eq!(started["state"], json!("copying"));
         let status_path = location.trim_start_matches("/api/v1").to_owned();
         assert!(status_path.ends_with(started["id"].as_str().unwrap()), "{location}");
         let busy = world.app.get("/api/v1/kernel/tenant").token("token-a").send().await.unwrap();
-        assert_eq!(busy.status(), 503);
+        assert_eq!(busy.status_code(), 503);
         assert_eq!(busy.json()["code"], json!("tenant_maintenance"));
         assert!(!busy.header("retry-after").is_empty());
         // Đổi khách đang dời: từ chối.
@@ -322,7 +322,7 @@ async fn dry_run_khong_doi_gi_roi_doi_that_qua_rest_va_doi_ve() {
             .send()
             .await
             .unwrap();
-        assert_eq!(patch.status(), 409);
+        assert_eq!(patch.status_code(), 409);
         assert_eq!(patch.json()["code"], json!("tenant_moving"));
 
         // Worker chạy job dời (và trả job của khách đang dời về hàng đợi).
@@ -348,7 +348,7 @@ async fn dry_run_khong_doi_gi_roi_doi_that_qua_rest_va_doi_ve() {
         assert_eq!(rows(&main, "shop_items", b.id()).await, 2);
         assert_eq!(rows(&spare, "shop_items", b.id()).await, 0);
         let ok = world.app.get("/api/v1/kernel/tenant").token("token-a").send().await.unwrap();
-        assert_eq!(ok.status(), 200);
+        assert_eq!(ok.status_code(), 200);
         assert_eq!(ok.json()["data"]["status"], json!("active"));
 
         // Job đã được trả về (không tính lần chạy, hẹn sau 30 giây): cho tới giờ ngay rồi chạy —
@@ -429,7 +429,7 @@ async fn giu_ban_cu_huy_chay_tiep_va_tu_choi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(suspend.status(), 200);
+        assert_eq!(suspend.status_code(), 200);
         assert_eq!(start("b", "spare").await, "tenant_move_not_active");
         let resume = world
             .app
@@ -439,7 +439,7 @@ async fn giu_ban_cu_huy_chay_tiep_va_tu_choi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(resume.status(), 200);
+        assert_eq!(resume.status_code(), 200);
         // Placement chưa migrate, và placement cùng database với `main`: dry-run nêu mọi lý do.
         let placements = world.app.modules().placements(world.app.registry()).unwrap();
         let empty = test.extra_database().await.unwrap();
@@ -531,7 +531,7 @@ async fn chi_nhan_su_nen_tang_doi_duoc_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(refused.status(), 403);
+        assert_eq!(refused.status_code(), 403);
         let missing = world
             .app
             .post("/api/v1/kernel/tenants/a/move")
@@ -540,7 +540,7 @@ async fn chi_nhan_su_nen_tang_doi_duoc_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(missing.status(), 404);
+        assert_eq!(missing.status_code(), 404);
         assert_eq!(missing.json()["code"], json!("tenant_placement_not_found"));
         let platform = world
             .app
@@ -550,7 +550,7 @@ async fn chi_nhan_su_nen_tang_doi_duoc_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(platform.status(), 409);
+        assert_eq!(platform.status_code(), 409);
         assert_eq!(platform.json()["code"], json!("tenant_move_platform"));
     })
     .await
@@ -572,7 +572,7 @@ async fn job_doi_khach_het_luot_thu_danh_dau_bo_cuoc() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), 201);
+        assert_eq!(answer.status_code(), 201);
         let started = answer.json()["data"].clone();
         assert_eq!(started["gave_up"], json!(false), "{started}");
         let id: Uuid = started["id"].as_str().unwrap().parse().unwrap();

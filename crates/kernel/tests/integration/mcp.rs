@@ -10,6 +10,7 @@ use autoxide_kernel::access::{Authenticator, Permission, Principal};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::http::{self, MCP_PATH};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::{Module, Modules};
@@ -23,7 +24,6 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
 
@@ -592,7 +592,7 @@ async fn ban_moi_discover_va_loi_theo_dac_ta() {
         let ping = modern.request("ping", json!({})).await.unwrap_err();
         assert_eq!(
             (ping.status, ping.error.unwrap()["code"].clone()),
-            (StatusCode::NOT_FOUND, json!(-32601))
+            (autoxide_testkit::http::StatusCode::NOT_FOUND, json!(-32601))
         );
         let headers = |method: &'static str| {
             let mut headers = JSON_HEADERS.to_vec();

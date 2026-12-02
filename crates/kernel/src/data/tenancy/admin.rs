@@ -15,6 +15,7 @@ use crate::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,6 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{
     CurrentTenant, DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, PlacementId, PlacementKind,

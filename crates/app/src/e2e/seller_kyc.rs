@@ -8,8 +8,8 @@ use std::time::Duration;
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -72,14 +72,14 @@ async fn business_model(app: &TestApp, value: &str) {
 }
 
 async fn call(app: &TestApp, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}")).token("boss");
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Tạo sản phẩm (dịch vụ: không cần tồn kho) ở nút `org`; trả ID.
@@ -119,7 +119,7 @@ async fn verify_seller(app: &TestApp, verifier: &FakeIdentityVerifier, org: OrgI
         request = request.header(name, value);
     }
     let answer = request.header("content-type", "application/json").send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    assert_eq!(answer.status_code(), StatusCode::NO_CONTENT);
     app.modules().worker(8).unwrap().blocked_delay(Duration::ZERO).run_once().await.unwrap();
     let (_, read) = call(app, "GET", &format!("/compliance/kyc/profiles/{profile}"), None).await;
     assert_eq!(read["data"]["status"], "verified", "{read}");

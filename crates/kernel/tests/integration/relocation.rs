@@ -503,7 +503,7 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
         let allowed = from_shared().await;
-        assert_eq!(allowed.status(), axum::http::StatusCode::OK, "{}", allowed.json());
+        assert_eq!(allowed.status_code(), axum::http::StatusCode::OK, "{}", allowed.json());
         assert_eq!(allowed.header("access-control-allow-origin"), "https://shared.test");
         assert_eq!(dump(&main, a.id()).await, before);
         let select = Query::select()
@@ -666,10 +666,10 @@ async fn split_resume_after_failure_in_each_state() {
             // Trong lúc khoá: chỉ khách `a` trả 503, khách `b` vẫn chạy.
             if step.state == "frozen" {
                 let a = app.get("/api/v1/kernel/tenant").token("token-a").send().await.unwrap();
-                assert_eq!(a.status(), 503);
+                assert_eq!(a.status_code(), 503);
                 assert_eq!(a.json()["code"], json!("tenant_maintenance"));
                 let b = app.get("/api/v1/kernel/tenant").token("token-b").send().await.unwrap();
-                assert_eq!(b.status(), 200, "{}", b.text());
+                assert_eq!(b.status_code(), 200, "{}", b.text());
             }
             // Bước chép chạy lại hai lần: lần sau xoá bản của lần trước rồi chép lại.
             if step.state == "copied" && attempt < 4 {
@@ -708,7 +708,7 @@ async fn relocation_api_chi_nhan_su_nen_tang_mac_dinh_dry_run_khach_chi_gui_yeu_
         // Người của khách (không phải nhân sự nền tảng): bị từ chối.
         let refused =
             app.post("/api/v1/kernel/relocations").token("token-a").json(body.clone()).send().await.unwrap();
-        assert_eq!(refused.status(), 403);
+        assert_eq!(refused.status_code(), 403);
         // Khách chỉ gửi yêu cầu: không đổi gì, vào hộp việc của nhân sự nền tảng.
         let ask = json!({"kind": "split", "org_id": seeded.north.as_uuid(), "slug": "a-north", "name": "A North", "reason": "contract"});
         let asked = app
@@ -719,7 +719,7 @@ async fn relocation_api_chi_nhan_su_nen_tang_mac_dinh_dry_run_khach_chi_gui_yeu_
             .send()
             .await
             .unwrap();
-        assert_eq!(asked.status(), 201, "{}", asked.text());
+        assert_eq!(asked.status_code(), 201, "{}", asked.text());
         let request = asked.json()["data"].clone();
         assert_eq!(request["state"], json!("requested"));
         let request_id = request["id"].as_str().unwrap().to_owned();
@@ -730,16 +730,16 @@ async fn relocation_api_chi_nhan_su_nen_tang_mac_dinh_dry_run_khach_chi_gui_yeu_
             .send()
             .await
             .unwrap();
-        assert_eq!(other.status(), 404);
+        assert_eq!(other.status_code(), 404);
         // Trần của nguồn do testkit đặt rộng (`AUTOXIDE_SOURCE_TIMEOUT_MS`): đọc một lần là đủ.
         let work = app.get("/api/v1/kernel/work").token("platform").send().await.unwrap();
-        assert_eq!(work.status(), 200, "{}", work.text());
+        assert_eq!(work.status_code(), 200, "{}", work.text());
         assert!(work.text().contains(&request_id), "{}", work.text());
 
         // Nhân sự nền tảng: dry-run mặc định, không đổi gì.
         let planned =
             app.post("/api/v1/kernel/relocations").token("platform").json(body.clone()).send().await.unwrap();
-        assert_eq!(planned.status(), 200, "{}", planned.text());
+        assert_eq!(planned.status_code(), 200, "{}", planned.text());
         assert_eq!(planned.json()["data"]["ready"], json!(true));
         assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
         // Chạy thật theo yêu cầu: job nền làm.
@@ -747,7 +747,7 @@ async fn relocation_api_chi_nhan_su_nen_tang_mac_dinh_dry_run_khach_chi_gui_yeu_
         run["dry_run"] = json!(false);
         run["request_id"] = json!(request_id);
         let started = app.post("/api/v1/kernel/relocations").token("platform").json(run).send().await.unwrap();
-        assert_eq!(started.status(), 201, "{}", started.text());
+        assert_eq!(started.status_code(), 201, "{}", started.text());
         let location = started.header("location").to_owned();
         assert!(location.ends_with(&request_id), "{location}");
         app.modules().worker(4).unwrap().run_once().await.unwrap();

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use autoxide_address::api::AdministrativeUnits;
 use autoxide_kernel::tenancy::{OrgTree, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -73,13 +73,13 @@ async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/shipping{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -198,7 +198,7 @@ async fn deliver(app: &TestApp, path: &str, body: &Value) -> (StatusCode, Value)
         .send()
         .await
         .unwrap();
-    (answer.status(), if answer.body().is_empty() { Value::Null } else { answer.json() })
+    (answer.status_code(), if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
 async fn status_of(app: &TestApp, who: &str, id: &str) -> Value {
@@ -346,7 +346,7 @@ async fn bao_gia_dat_in_huy_dung_tai_lieu() {
             .send()
             .await
             .unwrap();
-        assert_eq!(label.status(), StatusCode::OK);
+        assert_eq!(label.status_code(), StatusCode::OK);
         assert_eq!(label.header("content-type"), "text/html; charset=utf-8");
         assert_eq!(label.text(), "<html>LADFYR</html>");
         let seen = server.take_requests();

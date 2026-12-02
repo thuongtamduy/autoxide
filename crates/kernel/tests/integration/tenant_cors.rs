@@ -11,6 +11,7 @@ use autoxide_kernel::module::Module;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, link_token, resolve_link_token};
+use autoxide_testkit::http::StatusCode as TestStatus;
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
 use axum::Extension;
 use axum::http::{Method, StatusCode, header};
@@ -118,8 +119,8 @@ async fn preflight(app: &TestApp, origin: &str) -> TestResponse {
 
 /// Mọi giá trị `Vary` (lớp CORS và lớp khách mỗi lớp thêm một dòng), viết thường.
 fn vary(response: &TestResponse) -> String {
-    let values = response.headers().get_all(header::VARY).iter();
-    values.map(|value| value.to_str().unwrap().to_ascii_lowercase()).collect::<Vec<_>>().join(", ")
+    let values = response.header_all(header::VARY);
+    values.iter().map(|value| value.to_ascii_lowercase()).collect::<Vec<_>>().join(", ")
 }
 
 fn allow_origin(response: &TestResponse) -> &str {
@@ -134,12 +135,12 @@ async fn ten_mien_da_xac_minh_duoc_cors_va_gan_voi_dung_khach() {
         // Preflight: origin là tên miền verified của khách → cho phép, đúng origin đó (không `*`).
         let response = preflight(&app, "https://shop-a.test").await;
         assert_eq!(allow_origin(&response), "https://shop-a.test");
-        assert!(vary(&response).contains("origin"), "{:?}", response.headers());
+        assert!(vary(&response).contains("origin"), "{:?}", response);
         assert!(response.header(header::ACCESS_CONTROL_ALLOW_CREDENTIALS).is_empty());
         assert!(
             response.header(header::ACCESS_CONTROL_ALLOW_HEADERS).contains("authorization"),
             "{:?}",
-            response.headers()
+            response
         );
 
         // Request thật đúng khách (token, header, Host): 200 kèm header CORS.
@@ -149,7 +150,7 @@ async fn ten_mien_da_xac_minh_duoc_cors_va_gan_voi_dung_khach() {
             app.get("/api/v1/probe").host("shop-a.test"),
         ] {
             let answer = request.header("origin", "https://shop-a.test").send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             assert_eq!(answer.json()["data"]["tenant"], "a");
             assert_eq!(allow_origin(&answer), "https://shop-a.test");
             assert!(vary(&answer).contains("origin"));
@@ -164,8 +165,8 @@ async fn ten_mien_da_xac_minh_duoc_cors_va_gan_voi_dung_khach() {
         ] {
             let answer = request.header("origin", "https://shop-a.test").send().await.unwrap();
             assert_eq!(
-                (answer.status(), answer.json()["code"].as_str()),
-                (StatusCode::FORBIDDEN, Some("tenant_origin_mismatch")),
+                (answer.status_code(), answer.json()["code"].as_str()),
+                (TestStatus::FORBIDDEN, Some("tenant_origin_mismatch")),
                 "{}",
                 answer.json()
             );
@@ -212,7 +213,7 @@ async fn origin_gan_dung_khong_duoc_chap_nhan() {
             "https://api.platform.test",
         ] {
             let response = preflight(&app, origin).await;
-            assert!(allow_origin(&response).is_empty(), "{origin}: {:?}", response.headers());
+            assert!(allow_origin(&response).is_empty(), "{origin}: {:?}", response);
             let answer = app
                 .get("/api/v1/probe")
                 .host(API)
@@ -223,7 +224,7 @@ async fn origin_gan_dung_khong_duoc_chap_nhan() {
                 .unwrap();
             // Không được phép thì không có header CORS (trình duyệt chặn đọc); máy gọi máy vẫn chạy.
             assert!(allow_origin(&answer).is_empty(), "{origin}");
-            assert_eq!(answer.status(), StatusCode::OK, "{origin}");
+            assert_eq!(answer.status_code(), StatusCode::OK, "{origin}");
         }
     })
     .await
@@ -255,7 +256,7 @@ async fn pending_failed_va_thu_hoi_khong_con_cors() {
             .send()
             .await
             .unwrap();
-        assert_eq!(added.status(), StatusCode::CREATED, "{}", added.json());
+        assert_eq!(added.status_code(), StatusCode::CREATED, "{}", added.json());
         assert!(allow_origin(&preflight(&app, "https://pending-a.test").await).is_empty());
 
         // Máy khác đổi sang `failed`: máy này còn cho tới khi cache hết hạn (TTL
@@ -294,7 +295,7 @@ async fn pending_failed_va_thu_hoi_khong_con_cors() {
             .send()
             .await
             .unwrap();
-        assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+        assert_eq!(gone.status_code(), StatusCode::NO_CONTENT);
         assert!(allow_origin(&preflight(&app, "https://shop-a.test").await).is_empty());
         let answer = app
             .get("/api/v1/probe")
@@ -328,7 +329,7 @@ async fn danh_sach_chung_giu_hanh_vi_cu() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::OK);
+            assert_eq!(answer.status_code(), StatusCode::OK);
             assert_eq!(allow_origin(&answer), "https://admin.platform.test");
         }
         // Tên miền của khách vẫn chạy song song với danh sách chung.
@@ -356,7 +357,7 @@ async fn dau_sao_giu_hanh_vi_cu() {
             .send()
             .await
             .unwrap();
-        assert_eq!((answer.status(), allow_origin(&answer)), (StatusCode::OK, "*"));
+        assert_eq!((answer.status_code(), allow_origin(&answer)), (TestStatus::OK, "*"));
     })
     .await
     .unwrap();
@@ -401,7 +402,7 @@ async fn tai_khoan_nen_tang_tu_origin_cua_khach() {
             }
         };
         let answer = call(Some("a")).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         assert_eq!(answer.json()["data"]["tenant"], "a");
         for tenant in [None, Some("b")] {
             let answer = call(tenant).send().await.unwrap();
@@ -409,7 +410,7 @@ async fn tai_khoan_nen_tang_tu_origin_cua_khach() {
         }
         // Từ giao diện nền tảng (không có Origin, hay origin trong danh sách chung) thì như cũ.
         let answer = app.get("/api/v1/probe").host(API).token("ops").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
     })
     .await
     .unwrap();
@@ -458,16 +459,16 @@ async fn mcp_dung_cung_nguon_origin() {
         let app = app(test, &[]).await;
         // Origin của khách, token của khách đó: được.
         let answer = mcp(&app, "https://shop-a.test", "user-a").await;
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert!(answer.json()["result"]["tools"].is_array(), "{}", answer.text());
         // Origin lạ: chống DNS rebinding như trước.
         let answer = mcp(&app, "https://evil.test", "user-a").await;
-        assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
         // Origin của khách `a`, token của khách `b`: từ chối.
         let answer = mcp(&app, "https://shop-a.test", "user-b").await;
         assert_eq!(
-            (answer.status(), answer.json()["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("tenant_origin_mismatch")),
+            (answer.status_code(), answer.json()["code"].as_str()),
+            (TestStatus::FORBIDDEN, Some("tenant_origin_mismatch")),
             "{}",
             answer.text()
         );
@@ -501,8 +502,8 @@ async fn token_cua_khach_khac_tu_origin_cua_khach() {
         let answer =
             redeem(link_token(&b, "raw"), Some("https://shop-a.test")).send().await.unwrap();
         assert_eq!(
-            (answer.status(), answer.json()["code"].as_str()),
-            (StatusCode::NOT_FOUND, Some("probe.token_invalid")),
+            (answer.status_code(), answer.json()["code"].as_str()),
+            (TestStatus::NOT_FOUND, Some("probe.token_invalid")),
             "{}",
             answer.json()
         );
@@ -566,7 +567,7 @@ async fn token_cua_khach_khac_van_duoc_khi_khong_den_tu_trang_cua_khach() {
             app.get(&uri).host(API).token("user-a").header("origin", "https://evil.test"),
         ] {
             let answer = request.send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             assert_eq!(answer.json()["data"]["tenant"], "b");
         }
         // Từ trang của `a` (kể cả khi đăng nhập ở `a`): như token sai.

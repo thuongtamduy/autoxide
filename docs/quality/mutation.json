@@ -1,5 +1,5 @@
 {
-  "note": "Phạm vi và ngưỡng của mutation testing hằng tuần (.github/workflows/mutants.yml, scripts/mutants-report.py). `units`: mỗi mục là một nhóm file của một crate, chia `shards` phần cho các job chạy song song. `baseline`: số mutant sống (missed) TỐI ĐA cho phép của từng nhóm; null = chưa đo, lần chạy đầu in ra số để điền. Chỉ được hạ số này xuống, không nâng lên (tệ đi thì job đỏ). Số đầu đo ở lần chạy tay đầu tiên (run 45883433205, commit e4f5e6d, 26/11/2026): các nhóm đủ shard dùng số mutant sống đo được. `tax` vẫn null: shard 1/2 mất (runner dừng giữa chừng, không có artifact), mới có kết quả của shard 0; đặt số khi một lần chạy có đủ hai shard. Shard 1/2 mất hai lần vì một mutant của `Split::repair` (vòng lặp vô hạn cấp phát bộ nhớ) ăn hết RAM của runner; từ issue #658 tiến trình test chạy dưới trần bộ nhớ (`prlimit` trong workflow) nên mutant đó bị tính là bắt được.",
+  "note": "Phạm vi và ngưỡng của mutation testing hằng tuần (.github/workflows/mutants.yml, scripts/mutants-report.py). `units`: mỗi mục là một nhóm file của một crate, chia `shards` phần cho các job chạy song song. `baseline`: số mutant sống (missed) TỐI ĐA cho phép của từng nhóm; null = chưa đo, lần chạy đầu in ra số để điền. Chỉ được hạ số này xuống, không nâng lên (tệ đi thì job đỏ). Số đầu đo ở lần chạy tay đầu tiên (run 45883433205, commit e4f5e6d, 26/11/2026): các nhóm đủ shard dùng số mutant sống đo được. `tax` vẫn null: shard 1/2 mất (runner dừng giữa chừng, không có artifact), mới có kết quả của shard 0; đặt số khi một lần chạy có đủ hai shard. Shard 1/2 mất hai lần vì một mutant của `Split::repair` (vòng lặp vô hạn cấp phát bộ nhớ) ăn hết RAM của runner; từ issue #658 tiến trình test chạy dưới trần bộ nhớ (`prlimit` trong workflow) nên mutant đó bị tính là bắt được. `tax` hạ 72 → 14 ngày 02/12/2026 (chạy tay đủ 544 mutant trên máy 4 CPU, cùng lệnh với workflow): 14 còn sống là tương đương hay chỉ đổi lựa chọn hợp lệ — `TablesCache::get` (`<`/`<=` với TTL), `settle` (`take > 0` / `>= 0`), dấu của `rate / 100` khi tìm tầng dương, `by_weights` (trọng số 0 có phần lẻ 0), `requeue` / `augment` (đổi dòng nhận nhưng vẫn là cách chia hợp lệ), nhánh hai máy chủ cùng nhập gói của `import_bundled`, và `buyer_kind` của `POST /tax/quote` (service chưa dùng — đã báo phiên điều phối).",
   "units": [
     {
       "name": "kernel-values",
@@ -61,7 +61,7 @@
   "baseline": {
     "kernel-values": 78,
     "kernel-access": 114,
-    "tax": 72,
+    "tax": 14,
     "ledger-posting": 60,
     "promotions-engine": 97,
     "orders-lifecycle": 20

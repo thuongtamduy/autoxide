@@ -27,7 +27,7 @@ async fn world(test: &TestDatabase) -> Shop {
 async fn define(shop: &Shop, field: Value) {
     let answer =
         shop.post("/api/v1/kernel/custom-fields").token("boss").json(field).send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+    assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
 }
 
 fn error_fields(problem: &Value) -> Vec<String> {

@@ -176,8 +176,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   **`code` là i18n key**: câu tiếng Anh ở chỗ tạo lỗi là mặc định, bản tiếng Việt ở `locales/vi.json` của crate (khai qua
   `Module::translations`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.
 - Response chỉ có `Data<T>`, `Page<T>`, lỗi `Problem` (RFC 9457). **Mọi danh sách là `Page<T>`** (chủ dự án; gate
-  `api-unpaged-list`, `xtask/api-shape-allow.txt` chỉ giảm). Chia trang keyset (`limit` / `cursor` / `order`): `fetch_page` +
-  `PageQuery`; `fetch_page_by` + `NaturalOrderPageQuery` cho thứ tự tự nhiên; có `sort` thì `SortChoicePageQuery`. Cột sắp
+  `api-unpaged-list`, `xtask/api-shape-allow.txt` chỉ giảm). Chia trang keyset (`limit` / `cursor` / `order`): `Find::page` +
+  `PageQuery`; `Find::page_by` + `NaturalOrderPageQuery` cho thứ tự tự nhiên; có `sort` thì `SortChoicePageQuery`. Cột sắp
   NOT NULL, có index khớp (lọc + sắp + id); không `OFFSET`. `page_of` chỉ cho danh sách không nằm trong database. Tool MCP
   danh sách dùng cùng tham số và trả `pagination`.
 - `///` trên kiểu `ToSchema` / `IntoParams` và trên handler vào OpenAPI: viết **tiếng Anh**, cho người gọi API. Doc

@@ -356,7 +356,7 @@ pub(super) async fn delete_custom_field(
 }
 
 /// Which custom fields to list.
-#[derive(Debug, Default, Deserialize, validator::Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListFieldsInput {
     /// Only the fields of this record type, e.g. `content.entry`.

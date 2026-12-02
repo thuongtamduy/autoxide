@@ -226,7 +226,7 @@ async fn loc_theo_truong_tu_dinh_nghia_bang_ban_seaorm_va_cach_ly_khach() {
                     .send()
                     .await
                     .unwrap();
-                assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+                assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
             }
         }
         let fields = CustomFields::default();

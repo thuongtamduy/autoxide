@@ -206,7 +206,7 @@ Với bảng cấp khách hàng:
   Cùng một tiêu đề hay email có thể có ở hai khách. Hai ngoại lệ: khoá chỉ gồm UUID (khoá chính
   `id`, duy nhất toàn cục), và index quét cả database (hết hạn, hàng đợi, giữ lại theo thời hạn)
   — không bắt đầu bằng `tenant_id` và tên kết thúc bằng `_sweep_idx`.
-- Danh sách của một khách sắp theo `id` (`fetch_page` trên `.scoped(&tenant)`, không có bộ lọc chọn lọc
+- Danh sách của một khách sắp theo `id` (`Find::page` trên `tenant.db()`, không có bộ lọc chọn lọc
   khác) cần index `(tenant_id, id)`; thêm bằng
   `autoxide_kernel::tenancy::migration::list_index("m00NN_…", vec!["<bảng>"])`.
 - Các helper `outbox_migration`, `jobs_migration` và các bảng khác của kernel đã theo sẵn luật này.
@@ -214,28 +214,32 @@ Với bảng cấp khách hàng:
 Testkit và `cargo xtask check` chặn bảng hay entity thiếu `tenant_id` mà không khai là loại khác,
 và index sai luật trên.
 
-**Lọc mọi truy vấn.** Entity cài `TenantScoped` (một dòng nêu cột), service nhận `TenantContext`
-của khách — handler nhận nó như một extractor cạnh `Principal`; event mang nó ở `event.tenant`;
-job ở `JobContext::tenant`:
+**Lọc mọi truy vấn.** Bản ghi khai bằng `#[derive(Record)]` và `#[record(table = "…", scope = tenant)]`,
+trường `tenant_id` có kiểu `TenantKey`; service nhận `TenantContext` của khách — handler nhận nó như một
+extractor cạnh `Principal`; event mang nó ở `event.tenant`; job ở `JobContext::tenant`. Mọi truy vấn đi
+qua handle của khách, `tenant.db()`, tự lọc mọi bản ghi cấp khách theo khách đó:
 
 ```rust
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
+#[derive(Record, Clone, Debug)]
+#[record(table = "notes_note", scope = tenant)]
+pub(crate) struct Note {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub title: String,
 }
 
-// Trong service: database lấy từ khách, mọi truy vấn thêm `.scoped(tenant)`.
-let note = Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
-let transaction = tenant.database().begin_write().await?;
-ActiveModel { id: Set(Uuid::now_v7()), tenant_id: Set(tenant.id().as_uuid()), /* … */ }
-    .insert(&transaction)
+// Trong service: đọc qua `read()`, ghi trong một transaction `begin_write()` ngắn.
+let note = tenant.db().read().find::<Note>().filter(Note::ID.eq(id)).one().await?;
+let transaction = tenant.db().begin_write().await?;
+transaction
+    .insert(Note { id: Uuid::now_v7(), tenant_id: TenantKey::new(tenant.id()), title })
+    .exec()
     .await?;
+transaction.commit().await?;
 ```
 
-`.scoped` dùng được cho `find`, `find_also_related`, `update_many`, `delete_many` và cho
-`Entity::update(model).validate()?` / `Entity::delete(model).validate()?`. Insert không có bộ lọc:
-tự đặt `tenant_id`. Hàm của trait trong `api` đọc hay đổi dữ liệu cũng nhận `&TenantContext`. Đưa
+Insert dòng của khách khác bị từ chối; module không tự viết `tenant_id` trong bộ lọc. Hàm của trait trong `api` đọc hay đổi dữ liệu cũng nhận `&TenantContext`. Đưa
 job vào hàng đợi bằng `JobQueue::enqueue(…, tenant, …)` trong transaction của thay đổi; việc dọn
 dẹp quét mọi khách dùng `enqueue_database` và một index `_sweep_idx`.
 
@@ -290,11 +294,11 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 - **Permission.** Khai permission bằng `.scoped()`:
   `Permission::new("notes.read", "…").scoped()`. Chỉ permission theo nút mới cấp được hẹp hơn toàn
   khách; permission không theo nút (cài đặt, danh mục) luôn có hiệu lực toàn khách.
-- **Danh sách.** Giới hạn truy vấn theo phạm vi của người gọi, cạnh `.scoped(&tenant)`:
+- **Danh sách.** Giới hạn truy vấn theo phạm vi của người gọi:
 
   ```rust
-  let scope = principal.scope_condition(&NOTES_READ, Column::OrgId, Some(Column::OwnerId))?;
-  let select = Entity::find().filter(scope).scoped(tenant);
+  let scope = principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?;
+  tenant.db().read().find::<Note>().filter(scope).page(Note::ID, page).await
   ```
 
   Truyền `None` cho cột người sở hữu khi bản ghi không có người sở hữu; `own` khi đó hiểu như `unit`.
@@ -438,7 +442,7 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   nào service kiểm thì chỉ kiểm ở service (không gắn `#[validate]`), và service gom mọi
   lỗi của đầu vào vào một `Error::validation(…)`: người gọi thấy hết lỗi trong một lần.
 - Trả `Data<T>`, `Created::new("/<tên>/<id>", …)` (201 kèm header `Location`) cho bản ghi
-  mới, `Page<T>` (danh sách, qua `fetch_page` với `limit`/`cursor`/`order`)
+  mới, `Page<T>` (danh sách, qua `Find::page` với `limit`/`cursor`/`order`)
   hoặc một `Error` (gửi đi dạng RFC 9457 Problem Details).
 - Bản ghi sửa được thì có `updated_at`. `GET` và lệnh sửa của nó trả
   `Tagged { version: row.updated_at, data }` (thêm `ETag`); handler sửa nhận
@@ -451,7 +455,7 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   `security((), ("bearer" = []))`.
 - Muốn bắt buộc `If-Match` khi sửa thì gọi `if_match.required()?` thay cho
   `expected()?` (thiếu header: 428).
-- Danh sách sắp theo thứ khác thời gian tạo dùng `fetch_page_by` (keyset pagination trên
+- Danh sách sắp theo thứ khác thời gian tạo dùng `Find::page_by` (keyset pagination trên
   `(cột, id)`, có index trên cả hai); tìm theo chữ dùng `autoxide_kernel::search` trên một
   cột viết thường. `GET` trả `ETag` thì tự trả `304` khi `If-None-Match` khớp, không phải
   viết thêm gì.
@@ -644,15 +648,15 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   không có mặc định ngầm. Lưu số thập phân dạng chữ bằng `decimal::to_column` / `from_column`;
   trong JSON dùng `DecimalString` (chuỗi như `"0.08"`; đầu vào sai là `decimal.invalid`).
 - **Đổi số dư bằng một câu cập nhật có điều kiện**, không bao giờ "đọc, kiểm, ghi":
-  `rows::adjust::<Entity, _>(&transaction, Column::BalanceMinor, Column::Id.eq(id), -amount,
-  Bounds::NON_NEGATIVE)` trả `0` khi không đủ số dư (hay dòng không còn) và không bao giờ để
+  `transaction.update::<Wallet>().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE)
+  .filter(Wallet::ID.eq(id)).exec()` trả `0` khi không đủ số dư (hay dòng không còn) và không bao giờ để
   cột tràn số. Các request đồng thời xếp hàng ở dòng đó; số dư không bao giờ xuống dưới mức
   sàn.
 - **Khi buộc phải đọc trước khi ghi** (kiểm trạng thái, chuyển giữa hai dòng), khoá dòng
-  trước bằng `rows::lock_one` / `rows::lock` trong `Database::begin_write()`. Khoá nhiều dòng
-  **theo cùng một thứ tự** — `rows::lock(…, Column::Id)` khoá theo id — để hai transaction
+  trước bằng `find::<R>().for_update()` trong `tenant.db().begin_write()`. Khoá nhiều dòng
+  **theo cùng một thứ tự** — câu khoá sắp theo id — để hai transaction
   không chờ nhau thành vòng (deadlock).
-- **Chạy lại khi xung đột**: bọc cả thao tác ghi trong `Database::write_with_retry(move ||
+- **Chạy lại khi xung đột**: bọc cả thao tác ghi trong `tenant.db().write_with_retry(move ||
   async move { … })`. Nó chạy lại closure khi PostgreSQL báo deadlock hay serialization
   failure, hoặc SQLite bận lâu; lỗi khác trả ngay. Closure tự mở transaction và phải chịu được
   chạy lại: không gửi mail, không gọi mạng, không đổi gì ngoài database bên trong nó.
@@ -969,11 +973,11 @@ Luật core tự giữ:
       agent cần hướng dẫn hay mẫu lời nhắc
 - [ ] Mã lỗi có tiền tố và có bản dịch
 - [ ] Dữ liệu về người dùng được xuất (`PersonalData`) và xoá khi nhận `USER_DELETED`
-- [ ] Tiền dùng `Money`; số dư đổi bằng `rows::adjust`, khoá dòng theo thứ tự id, lệnh có
+- [ ] Tiền dùng `Money`; số dư đổi bằng `Update::adjust`, khoá dòng theo thứ tự id, lệnh có
       hậu quả lâu dài chống trùng bằng `reference`
-- [ ] Bảng cấp khách hàng có `tenant_id` đứng đầu mọi khoá và index; mọi truy vấn `.scoped`;
+- [ ] Bảng cấp khách hàng có `tenant_id` đứng đầu mọi khoá và index; mọi truy vấn qua `tenant.db()`;
       `seed_tenant` chạy lại được; có bài rò rỉ (`leak_check`)
-- [ ] Dữ liệu theo nút: `org_id`, permission `.scoped()`, danh sách bằng `scope_condition`, ghi bằng
+- [ ] Dữ liệu theo nút: `org_id`, permission `.scoped()`, danh sách bằng `principal.scope`, ghi bằng
       `require_write_at` trong transaction; có bài rò rỉ giữa hai nhánh (`branch_leak_check`)
 - [ ] Khai tính năng và hạn mức; hạn mức giữ chỗ trước khi ghi, xác nhận hay trả lại sau
 - [ ] Test trên cả hai database, kể cả ghi đồng thời

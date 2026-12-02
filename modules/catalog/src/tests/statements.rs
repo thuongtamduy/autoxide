@@ -12,7 +12,7 @@ async fn count(app: &TestApp, uri: &str) -> usize {
     let (answer, statements) =
         app.statements(app.get(&format!("/api/v1/catalog{uri}")).send()).await;
     let answer = answer.unwrap();
-    assert_eq!(answer.status(), StatusCode::OK, "{uri}: {}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{uri}: {}", answer.text());
     // Bộ đếm chỉ thấy câu của chính request (testkit): 0 câu nghĩa là việc chạy ở task khác, phép đo mù.
     assert!(!statements.is_empty(), "{uri}: no statement counted");
     statements.len()
@@ -152,7 +152,7 @@ async fn ten_nguoi_ban_tra_mot_lan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(answer.json()["data"].as_array().unwrap().len(), 4);
         assert_eq!(orgs.one.load(std::sync::atomic::Ordering::Relaxed), 0);
         assert_eq!(orgs.many.load(std::sync::atomic::Ordering::Relaxed), 1);

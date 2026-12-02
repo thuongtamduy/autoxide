@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
@@ -16,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 /// Something private.
 #[derive(Deserialize, Validate, ToSchema)]
@@ -60,7 +60,7 @@ async fn logged(app: &TestApp, query: &str, count: usize) -> Vec<Value> {
             .send()
             .await
             .unwrap();
-        assert_eq!(page.status(), StatusCode::OK, "{}", page.json());
+        assert_eq!(page.status_code(), StatusCode::OK, "{}", page.json());
         let rows = page.json()["data"].as_array().unwrap().clone();
         if rows.len() >= count {
             return rows;
@@ -91,14 +91,14 @@ async fn request_log_khong_luu_than_va_token() {
             .send()
             .await
             .unwrap();
-        assert_eq!(put.status(), StatusCode::OK, "{}", put.json());
+        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         let denied = app
             .get("/api/v1/kernel/devtools/requests")
             .token("robot-token-xyz")
             .send()
             .await
             .unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
 
         let rows = logged(&app, "actor_kind=agent", 2).await;
         let text = serde_json::to_string(&rows).unwrap();
@@ -188,7 +188,7 @@ async fn loc_nhat_ky_theo_actor_kind_va_key() {
             .send()
             .await
             .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
@@ -208,7 +208,7 @@ async fn loc_nhat_ky_theo_nhom_ma_trang_thai() {
         app.get("/api/v1/me/flags").token("nobody").send().await.unwrap();
         let denied =
             app.get("/api/v1/kernel/devtools/requests").token("nobody").send().await.unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
 
         let client_errors = logged(&app, "status_class=4xx", 1).await;
         assert!(
@@ -224,7 +224,7 @@ async fn loc_nhat_ky_theo_nhom_ma_trang_thai() {
             .send()
             .await
             .unwrap();
-        assert_eq!(none.status(), StatusCode::OK);
+        assert_eq!(none.status_code(), StatusCode::OK);
         assert!(
             none.json()["data"]
                 .as_array()
@@ -239,7 +239,7 @@ async fn loc_nhat_ky_theo_nhom_ma_trang_thai() {
             .send()
             .await
             .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(wrong.json()["errors"][0]["field"], "status_class");
     })
     .await
@@ -263,10 +263,10 @@ async fn lay_mau_chi_ghi_lenh_ghi_va_loi() {
                 .await
                 .unwrap();
             let read = app.get("/api/v1/me/flags").token("nobody").send().await.unwrap();
-            assert_eq!(read.status(), StatusCode::OK);
+            assert_eq!(read.status_code(), StatusCode::OK);
             let denied =
                 app.get("/api/v1/kernel/devtools/requests").token("nobody").send().await.unwrap();
-            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+            assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
             let write = app
                 .put("/api/v1/me/flags/hint.sample")
                 .token("nobody")
@@ -274,7 +274,7 @@ async fn lay_mau_chi_ghi_lenh_ghi_va_loi() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(write.status(), StatusCode::OK, "{}", write.json());
+            assert_eq!(write.status_code(), StatusCode::OK, "{}", write.json());
             // Dòng ghi theo lô nền, theo thứ tự: khi lệnh ghi (sau cùng) đã có thì lần đọc (nếu giữ) cũng đã có.
             let rows = logged(&app, "path=/api/v1/me/flags/{key}", round + 1).await;
             assert!(rows.iter().all(|row| row["method"] == "PUT"), "{reads}");

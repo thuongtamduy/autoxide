@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::ai::TextModel;
 use autoxide_testkit::ai::FakeTextModel;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 
 const LIST: &str = "kernel.list_logged_requests";
@@ -34,15 +34,15 @@ async fn ai_filter_parse_chi_tra_tham_so_hop_le() {
             app.post("/api/v1/kernel/filters/parse").token("ann").json(body).send().await.unwrap()
         };
         let parsed = parse(json!({"resource": LIST, "text": "lệnh agent gọi tuần này"})).await;
-        assert_eq!(parsed.status(), StatusCode::OK, "{}", parsed.json());
+        assert_eq!(parsed.status_code(), StatusCode::OK, "{}", parsed.json());
         let data = parsed.json()["data"].clone();
         assert_eq!(data["params"], json!({"actor_kind": "agent"}), "chỉ tham số hợp lệ");
         assert_eq!(data["ignored"], json!(["tuần này", "colour=red", "status=abc"]));
 
         let unknown = parse(json!({"resource": "nope.list", "text": "x"})).await;
-        assert_eq!(unknown.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unknown.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let empty = parse(json!({"resource": LIST, "text": "  "})).await;
-        assert_eq!(empty.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(empty.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(model.calls(), 1, "đầu vào sai thì không gọi mô hình");
     })
     .await
@@ -61,7 +61,7 @@ async fn khong_co_ai_thi_bao_ro() {
             .await
             .unwrap();
         assert_eq!(
-            (answer.status(), answer.json()["code"].as_str()),
+            (answer.status_code(), answer.json()["code"].as_str()),
             (StatusCode::SERVICE_UNAVAILABLE, Some("kernel.filters_need_ai"))
         );
     })

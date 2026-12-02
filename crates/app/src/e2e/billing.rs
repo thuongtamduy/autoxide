@@ -8,8 +8,8 @@ use std::sync::Arc;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_kernel::unstable::payment::PaymentGateway;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeEInvoiceProvider, FakePaymentGateway, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 const OPS: [&str; 9] = [
@@ -69,7 +69,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn ok(app: &TestApp, method: Method, uri: &str, who: &str, body: Option<Value>) -> Value {
@@ -186,7 +186,7 @@ async fn ky_thanh_toan_thanh_hoa_don_tra_qua_cong_thi_da_tra() {
         for (name, value) in &headers {
             request = request.header(name, value);
         }
-        assert_eq!(request.send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(request.send().await.unwrap().status_code(), StatusCode::OK);
         settle(&app).await;
         let paid = ok(&app, Method::GET, &format!("/plans/billing-periods/{id}"), "owner", None).await;
         assert_eq!(paid["data"]["status"], "paid", "{paid}");

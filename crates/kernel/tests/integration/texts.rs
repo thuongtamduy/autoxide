@@ -9,8 +9,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::texts::{OverridableText, TextOverrides};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 
 struct Shop(Arc<Mutex<Option<TextOverrides>>>);
@@ -54,7 +54,7 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
                 .unwrap()
         };
         let set = put("shop.term.order", "Phiếu đặt").await;
-        assert_eq!(set.status(), StatusCode::OK, "{}", set.json());
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.json());
         assert_eq!(set.json()["data"]["text"], "Phiếu đặt");
         let overrides = handle.lock().unwrap().clone().unwrap();
         let tenant = DatabaseRegistry::single(app.database().clone()).default_tenant();
@@ -65,11 +65,11 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
 
         let mismatch = put("shop.greeting", "Chào {name}").await;
         assert_eq!(
-            (mismatch.status(), mismatch.json()["code"].as_str()),
+            (mismatch.status_code(), mismatch.json()["code"].as_str()),
             (StatusCode::UNPROCESSABLE_ENTITY, Some("kernel.text_placeholders_mismatch"))
         );
         assert_eq!(
-            put("shop.greeting", "Chào {name}, phiếu {number} xong").await.status(),
+            put("shop.greeting", "Chào {name}, phiếu {number} xong").await.status_code(),
             StatusCode::OK
         );
         for key in ["shop.consent", "kernel.view_not_found", "shop.unknown"] {
@@ -77,10 +77,10 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
             assert_eq!(refused.json()["code"], "kernel.text_not_overridable", "{key}");
         }
         assert_eq!(
-            put("ui.orders.title", "<b>x</b>").await.status(),
+            put("ui.orders.title", "<b>x</b>").await.status_code(),
             StatusCode::UNPROCESSABLE_ENTITY
         );
-        assert_eq!(put("ui.orders.title", "Phiếu của tôi").await.status(), StatusCode::OK);
+        assert_eq!(put("ui.orders.title", "Phiếu của tôi").await.status_code(), StatusCode::OK);
 
         let listed = app
             .get("/api/v1/kernel/texts?locale=vi&overridden=true")
@@ -93,13 +93,13 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
             listed["data"].as_array().unwrap().iter().map(|t| t["key"].as_str().unwrap()).collect();
         assert_eq!(keys, ["shop.greeting", "shop.term.order", "ui.orders.title"]);
         assert_eq!(
-            app.get("/api/v1/kernel/texts").token("nobody").send().await.unwrap().status(),
+            app.get("/api/v1/kernel/texts").token("nobody").send().await.unwrap().status_code(),
             StatusCode::FORBIDDEN
         );
 
         let public =
             app.get("/api/v1/kernel/public/texts?locale=vi&prefix=ui.").send().await.unwrap();
-        assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+        assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
         assert_eq!(public.json()["data"], json!({"ui.orders.title": "Phiếu của tôi"}));
         let etag = public.header(axum::http::header::ETAG).to_owned();
         let again = app
@@ -108,7 +108,7 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
             .send()
             .await
             .unwrap();
-        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(again.status_code(), StatusCode::NOT_MODIFIED);
 
         let removed = app
             .delete("/api/v1/kernel/texts/vi/shop.term.order")
@@ -116,7 +116,7 @@ async fn cau_cua_khach_thay_cau_mac_dinh() {
             .send()
             .await
             .unwrap();
-        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+        assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
         assert_eq!(
             overrides.text(&tenant, "vi", "shop.term.order").await.unwrap(),
             None,

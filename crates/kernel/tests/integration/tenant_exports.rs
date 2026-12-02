@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde_json::Value;
@@ -57,7 +57,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Người làm của các event `name` trong database của khách `tenant`.
@@ -116,7 +116,7 @@ async fn nhan_su_nen_tang_phai_vao_khach_moi_xuat_duoc_va_khach_thay_vet() {
             .send()
             .await
             .unwrap();
-        assert_eq!(content.status(), StatusCode::OK);
+        assert_eq!(content.status_code(), StatusCode::OK);
         let (status, link) =
             call(&app, Method::POST, &format!("{base}/{id}/link"), "owner", None).await;
         assert_eq!(status, StatusCode::OK, "{link}");
@@ -127,10 +127,10 @@ async fn nhan_su_nen_tang_phai_vao_khach_moi_xuat_duoc_va_khach_thay_vet() {
             .send()
             .await
             .unwrap();
-        assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+        assert_eq!(foreign.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(foreign.json()["code"], "kernel.export_link_invalid");
         let opened = app.get(link["data"]["url"].as_str().unwrap()).send().await.unwrap();
-        assert_eq!(opened.status(), StatusCode::OK);
+        assert_eq!(opened.status_code(), StatusCode::OK);
         assert_eq!(
             actors(&acme, "kernel.tenant_export_accessed").await,
             [Some(Uuid::from_u128(1)), Some(Uuid::from_u128(2)), None]
@@ -169,7 +169,7 @@ async fn nhan_su_nen_tang_khong_tao_sandbox_cua_khach_chua_vao() {
             .await
             .unwrap();
         assert_eq!(
-            (answer.status(), answer.json()["code"].as_str().map(str::to_owned)),
+            (answer.status_code(), answer.json()["code"].as_str().map(str::to_owned)),
             (StatusCode::FORBIDDEN, Some("tenancy.sandbox_needs_tenant_access".to_owned()))
         );
     })

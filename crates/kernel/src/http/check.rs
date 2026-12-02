@@ -22,9 +22,9 @@
 //! ```
 
 // Ghi chú cho chủ dự án: trước đây derive của kernel sinh mã của thư viện `validator`. Giờ nó gọi các hàm ở đây;
-// lỗi trả về giữ nguyên (mã, tham số, câu, đường dẫn trường) vì cùng đi qua `error::describe_field`. Bên trong,
-// email và URL vẫn kiểm bằng hàm của `validator` cho đúng y luật cũ — đó là chi tiết cài đặt, đổi được bất cứ lúc
-// nào mà module không biết.
+// lỗi trả về giữ nguyên (mã, tham số, câu, đường dẫn trường) vì cùng đi qua `error::describe_field`. Email và URL
+// kiểm bằng hàm của kernel, đúng y luật của `validator` trước đây (test so từng ca; `validator` chỉ còn là
+// dev-dependency cho các test so đó).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -213,12 +213,44 @@ pub fn length_bound(bound: impl LengthBound) -> u64 {
 
 /// `email`: the HTML5 rule (an address `<input type="email">` accepts), as before.
 pub fn email(value: &str) -> bool {
-    validator::ValidateEmail::validate_email(&value)
+    // Luật HTML5 (WHATWG "valid e-mail address"), y như bản của `validator` trước đây — test so từng ca với nó.
+    let Some((user, domain)) = value.rsplit_once('@') else { return false };
+    // RFC 5321 §4.5.3.1: phần trước `@` tối đa 64 ký tự, tên miền tối đa 255.
+    if user.chars().count() > 64 || domain.chars().count() > 255 {
+        return false;
+    }
+    let user_ok = !user.is_empty()
+        && user.chars().all(|c| c.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c));
+    if !user_ok {
+        return false;
+    }
+    // Tên miền Unicode (IDN): đổi sang dạng ASCII (UTS 46) rồi kiểm lại.
+    email_domain(domain) || idna::domain_to_ascii(domain).is_ok_and(|ascii| email_domain(&ascii))
+}
+
+// Tên miền của email: các nhãn 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`; hoặc dạng địa chỉ IP
+// trong ngoặc vuông (SMTP §4.1.3). Như mẫu regex của `validator`, dạng ngoặc vuông chỉ xét phần cuối: phần sau `[`
+// cuối cùng tới `]` ở cuối chuỗi.
+fn email_domain(domain: &str) -> bool {
+    let label_ok = |label: &str| {
+        (1..=63).contains(&label.len())
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    if domain.split('.').all(label_ok) {
+        return true;
+    }
+    let Some(inner) = domain.strip_suffix(']') else { return false };
+    let Some((_, literal)) = inner.rsplit_once('[') else { return false };
+    !literal.is_empty()
+        && literal.bytes().all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        && literal.parse::<std::net::IpAddr>().is_ok()
 }
 
 /// `url`: an absolute URL, as before.
 pub fn url(value: &str) -> bool {
-    validator::ValidateUrl::validate_url(&value)
+    ::url::Url::parse(value).is_ok()
 }
 
 #[cfg(test)]
@@ -231,6 +263,57 @@ mod tests {
         assert!(!length("", Some(1), None, None));
         assert!(length(&vec![1, 2], None, None, Some(2)));
         assert!(!length("abc", Some(1), Some(5), Some(2)));
+    }
+
+    // Luật email / URL của kernel trả đúng như hàm của `validator` (luật cũ) trên mọi ca, kể cả ca lạ.
+    #[test]
+    fn email_va_url_nhu_validator() {
+        use validator::{ValidateEmail as _, ValidateUrl as _};
+        let long_user = format!("{}@example.com", "a".repeat(65));
+        let long_label = format!("a@{}.com", "b".repeat(64));
+        let emails = [
+            "name@example.com",
+            "first.last+tag@sub.example.co",
+            "a@b",
+            "",
+            "@example.com",
+            "name@",
+            "name@@example.com",
+            "na me@example.com",
+            "name@exa mple.com",
+            "name@-example.com",
+            "name@example-.com",
+            "name@example..com",
+            "name@.example.com",
+            "tên@example.com",
+            "name@ví-dụ.vn",
+            "name@xn--v-d-0ua.vn",
+            "name@[127.0.0.1]",
+            "name@[::1]",
+            "name@[999.0.0.1]",
+            "name@foo[127.0.0.1]",
+            "name@[]",
+            "\u{202e}name@example.com",
+            "name\u{200d}@example.com",
+            "a!#$%&'*+/=?^_`{|}~-@example.com",
+            long_user.as_str(),
+            long_label.as_str(),
+            "name@example.com\n",
+        ];
+        for value in emails {
+            assert_eq!(email(value), value.validate_email(), "email {value:?}");
+        }
+        let urls = [
+            "https://example.com/a?b=c",
+            "http://",
+            "example.com",
+            "",
+            "mailto:a@b.c",
+            "https://[::1]:8080/",
+        ];
+        for value in urls {
+            assert_eq!(url(value), value.validate_url(), "url {value:?}");
+        }
     }
 
     #[test]

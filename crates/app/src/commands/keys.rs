@@ -73,7 +73,7 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
         Action::Init => {
             for tenant in &tenants {
                 let check = keys
-                    .init_tenant(tenant.database(), tenant.id())
+                    .init_tenant(&database_of(&registry, tenant).await?, tenant.id())
                     .await
                     .map_err(|error| format!("tenant {}: {}", tenant.slug(), error.message()))?;
                 lines.push(format!("{}: key ready ({})", tenant.slug(), check.as_str()));
@@ -82,7 +82,7 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
         Action::Status => {
             for tenant in &tenants {
                 let state = keys
-                    .tenant_key_state(tenant.database(), tenant.id())
+                    .tenant_key_state(&database_of(&registry, tenant).await?, tenant.id())
                     .await
                     .map_err(|error| format!("tenant {}: {}", tenant.slug(), error.message()))?;
                 let state = match state {
@@ -93,7 +93,7 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
                     _ => "unknown",
                 };
                 let counts = keys
-                    .counts(tenant.database(), tenant.id())
+                    .counts(&database_of(&registry, tenant).await?, tenant.id())
                     .await
                     .map_err(|error| error.message())?
                     .into_iter()
@@ -127,4 +127,13 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
         return Ok("No tenant.".to_owned());
     }
     Ok(lines.join("\n"))
+}
+
+// Database của khách lấy qua sổ khách (`placement_database`): `TenantContext::database()` là nội bộ kernel. Kho khoá
+// làm việc trên bảng của kernel ở database của khách, không qua handle lọc khách của module.
+async fn database_of(
+    registry: &autoxide_kernel::tenancy::DatabaseRegistry,
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+) -> Result<autoxide_kernel::database::Database, String> {
+    registry.placement_database(tenant.placement()).await.map_err(|error| error.message())
 }

@@ -771,16 +771,13 @@ impl PlansService {
         self.fresh_signup(entity::Model::ID.eq(id)).await?.ok_or_else(signup_not_found)
     }
 
-    /// Đăng ký khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read
-    /// replica có thể chưa thấy (như đọc qua kết nối ghi trước đây).
+    /// Đăng ký khớp `condition` đọc bản commit mới nhất (`read_latest()`): thấy bản vừa commit mà read replica có thể
+    /// chưa thấy, không mở transaction ghi.
     async fn fresh_signup(
         &self,
         condition: Cond<entity::Model>,
     ) -> Result<Option<entity::Model>, Error> {
-        let transaction = self.control.begin_write().await?;
-        let found = transaction.find::<entity::Model>().filter(condition).one().await?;
-        transaction.rollback().await?;
-        Ok(found)
+        self.control.read_latest().find::<entity::Model>().filter(condition).one().await
     }
 
     /// Ghi đăng ký `id` theo `edit` (cột và điều kiện thêm) trong transaction ghi ngắn; số dòng đã đổi.

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::unstable::payment::PaymentGateway;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -19,7 +19,7 @@ async fn call(
     headers: &[(&str, &str)],
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}"));
     for (name, value) in headers {
         request = request.header(name, value);
@@ -29,7 +29,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn drain(app: &TestApp) {
@@ -92,7 +92,7 @@ async fn shop(test: &TestDatabase) -> (TestApp, Arc<FakePaymentGateway>, String)
         .send()
         .await
         .unwrap();
-    assert_eq!(uploaded.status(), StatusCode::CREATED, "{}", uploaded.text());
+    assert_eq!(uploaded.status_code(), StatusCode::CREATED, "{}", uploaded.text());
     let file = json!({"file_id": uploaded.json()["data"]["id"]});
     let uri = format!("/catalog/variants/{variant}/digital-assets");
     let (status, attached) = call(&app, "POST", &uri, &boss, Some(file)).await;
@@ -167,7 +167,7 @@ async fn collected(
     for (name, value) in &headers {
         request = request.header(name, value);
     }
-    assert!(request.send().await.unwrap().status().is_success());
+    assert!(request.send().await.unwrap().status_code().is_success());
     drain(app).await;
 }
 
@@ -232,7 +232,7 @@ async fn gio_vang_lai_dat_hang_tra_qua_cong_thi_don_xac_nhan() {
         for (name, value) in &headers {
             request = request.header(name, value);
         }
-        assert!(request.send().await.unwrap().status().is_success());
+        assert!(request.send().await.unwrap().status_code().is_success());
         drain(&app).await;
         let (status, got) = call(&app, "GET", &format!("/orders/{order_id}"), &boss, None).await;
         assert_eq!(status, StatusCode::OK, "{got}");

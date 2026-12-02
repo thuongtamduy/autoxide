@@ -186,6 +186,16 @@ impl DataKeysOn {
         self.keys.all(&self.database, tenant, purpose, kind).await
     }
 
+    /// See [`DataKeys::retire`].
+    pub async fn retire(
+        &self,
+        tenant: TenantId,
+        purpose: &str,
+        kind: KeyKind,
+    ) -> Result<u64, Error> {
+        self.keys.retire(&self.database, tenant, purpose, kind).await
+    }
+
     /// See [`DataKeys::rotate`].
     pub async fn rotate(
         &self,
@@ -299,6 +309,28 @@ impl DataKeys {
         check_purpose(purpose)?;
         lock(&self.0.active).remove(&(tenant, purpose.to_owned(), kind));
         self.create(database, tenant, purpose, kind, true).await
+    }
+
+    /// Retires the active key of (`tenant`, `purpose`, `kind`) without creating a new one (the next
+    /// [`active`](Self::active) creates one); retired keys still open and verify. Returns how many were retired.
+    pub async fn retire(
+        &self,
+        database: &Database,
+        tenant: TenantId,
+        purpose: &str,
+        kind: KeyKind,
+    ) -> Result<u64, Error> {
+        check_purpose(purpose)?;
+        lock(&self.0.active).remove(&(tenant, purpose.to_owned(), kind));
+        let retire = Query::update()
+            .table(Alias::new(DATA_KEYS))
+            .value(Alias::new("retired_at"), Timestamp::now())
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+            .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
+            .and_where(Expr::col(Alias::new("kind")).eq(kind.as_str()))
+            .and_where(Expr::col(Alias::new("retired_at")).is_null())
+            .to_owned();
+        Ok(database.write().execute(&retire).await?.rows_affected())
     }
 
     /// Creates the key of `tenant` in the provider (if missing) and records its check value on `database`;

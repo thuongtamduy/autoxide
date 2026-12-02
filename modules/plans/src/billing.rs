@@ -134,14 +134,13 @@ impl PlansService {
     /// là `plans:{period_id}`, phát hành lại trả cùng số.
     pub(crate) async fn invoice_period(&self, period_id: Uuid) -> Result<(), Error> {
         let every = self.every("invoice a billing period");
-        // Qua đường ghi (transaction ngắn chỉ đọc): kỳ vừa mở hay vừa huỷ.
-        let fresh = every.begin_write().await?;
-        let period = fresh
+        // Bản commit mới nhất (`read_latest()`): kỳ vừa mở hay vừa huỷ.
+        let period = every
+            .read_latest()
             .find::<billing_period::Model>()
             .filter(billing_period::Model::ID.eq(period_id))
             .one()
             .await?;
-        fresh.rollback().await?;
         let Some(period) = period else {
             return Ok(());
         };

@@ -204,11 +204,11 @@ async fn lich_cua_toi_tep_lich_va_tool_mcp() {
         let (status, mine) = call(shop, "GET", "/bookings/me/bookings", Some("admin"), None).await;
         assert_eq!((status, mine["data"].as_array().unwrap().len()), (StatusCode::OK, 0));
         let answer = shop.get(&format!("/api/v1/bookings/me/bookings/{id}/calendar.ics")).token("ann").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert!(answer.header("content-type").starts_with("text/calendar"));
         assert!(answer.text().contains(&format!("DTSTART:{}", start.format("%Y%m%dT%H%M%SZ"))));
         let answer = shop.get(&format!("/api/v1/bookings/me/bookings/{id}/calendar.ics")).token("admin").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
 
         // MCP: cùng service với REST.
         let client = shop.mcp("admin").await.unwrap();
@@ -321,7 +321,7 @@ async fn mot_dia_chi_khong_xin_ma_cho_hang_loat_so() {
                 .await
                 .unwrap();
             let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-            (answer.status(), body)
+            (answer.status_code(), body)
         };
         // Mỗi lượt một địa chỉ khác nhưng cùng khối /64 (PT-4): vẫn tính là một client.
         for number in 0..20 {

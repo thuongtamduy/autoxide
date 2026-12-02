@@ -29,8 +29,6 @@ use std::borrow::Cow;
 use std::fmt;
 use std::num::NonZeroU32;
 
-use validator::{ValidationErrors, ValidationErrorsKind};
-
 /// Kind of error; determines the HTTP status code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -485,47 +483,8 @@ impl From<sea_orm::DbErr> for Error {
     }
 }
 
-// Kết quả của `input.validate()` (thư viện validator) thành lỗi đầu vào có danh
-// sách trường.
-impl From<ValidationErrors> for Error {
-    fn from(errors: ValidationErrors) -> Self {
-        let mut fields = Vec::new();
-        collect_fields("", &errors, &mut fields);
-        // validator giữ lỗi trong HashMap (thứ tự ngẫu nhiên); sắp lại để cùng một
-        // đầu vào luôn cho cùng một đầu ra.
-        fields.sort_by(|a, b| (&a.field, &a.code).cmp(&(&b.field, &b.code)));
-        Error::validation(fields)
-    }
-}
-
-/// Flattens the validator's nested error tree into a flat list with field paths.
-fn collect_fields(prefix: &str, errors: &ValidationErrors, fields: &mut Vec<FieldError>) {
-    for (name, kind) in errors.errors() {
-        let path = if prefix.is_empty() { name.to_string() } else { format!("{prefix}.{name}") };
-        match kind {
-            ValidationErrorsKind::Field(problems) => {
-                for problem in problems {
-                    fields.push(field_message(path.clone(), problem));
-                }
-            }
-            ValidationErrorsKind::Struct(nested) => collect_fields(&path, nested, fields),
-            ValidationErrorsKind::List(items) => {
-                for (index, nested) in items {
-                    collect_fields(&format!("{path}[{index}]"), nested, fields);
-                }
-            }
-        }
-    }
-}
-
-/// The error for field `path` from one validator error: an English template built from its code and
-/// parameters (translatable like any template).
-fn field_message(path: String, problem: &validator::ValidationError) -> FieldError {
-    describe_field(path, &problem.code, problem.message.as_deref(), |name| problem.params.get(name))
-}
-
 /// The error for field `path` with code `code`, an optional custom sentence and the rule's parameters (JSON). One
-/// place for both input checks: the kernel's own (`http::check`) and the old `validator` path.
+/// place for the input checks (`http::check`) and the fields a module reports itself.
 pub(crate) fn describe_field<'a>(
     path: String,
     code: &str,
@@ -602,11 +561,46 @@ pub(crate) fn describe_field<'a>(
     }
 }
 
+// Đường cũ (lỗi của thư viện `validator` thành `Error`), chỉ còn cho test so luật của kernel với `validator` —
+// `validator` là dev-dependency.
+#[cfg(test)]
+pub(crate) fn from_validator(errors: &validator::ValidationErrors) -> Error {
+    fn collect(prefix: &str, errors: &validator::ValidationErrors, fields: &mut Vec<FieldError>) {
+        for (name, kind) in errors.errors() {
+            let path =
+                if prefix.is_empty() { name.to_string() } else { format!("{prefix}.{name}") };
+            match kind {
+                validator::ValidationErrorsKind::Field(problems) => {
+                    for problem in problems {
+                        fields.push(describe_field(
+                            path.clone(),
+                            &problem.code,
+                            problem.message.as_deref(),
+                            |name| problem.params.get(name),
+                        ));
+                    }
+                }
+                validator::ValidationErrorsKind::Struct(nested) => collect(&path, nested, fields),
+                validator::ValidationErrorsKind::List(items) => {
+                    for (index, nested) in items {
+                        collect(&format!("{path}[{index}]"), nested, fields);
+                    }
+                }
+            }
+        }
+    }
+    let mut fields = Vec::new();
+    collect("", errors, &mut fields);
+    // `validator` giữ lỗi trong HashMap (thứ tự ngẫu nhiên): sắp lại như kernel.
+    fields.sort_by(|a, b| (&a.field, &a.code).cmp(&(&b.field, &b.code)));
+    Error::validation(fields)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::http::Validate;
     use std::error::Error as _;
-    use validator::Validate;
 
     #[test]
     fn moi_loai_loi_co_mot_ma_trang_thai() {
@@ -707,8 +701,8 @@ mod tests {
     }
 
     #[test]
-    fn loi_cua_validator_thanh_danh_sach_truong_co_duong_dan() {
-        let error: Error = invalid_order().validate().unwrap_err().into();
+    fn loi_kiem_dau_vao_thanh_danh_sach_truong_co_duong_dan() {
+        let error = invalid_order().check().unwrap_err();
 
         assert_eq!(error.kind(), ErrorKind::Validation);
         assert_eq!(error.code(), "validation_failed");
@@ -732,21 +726,20 @@ mod tests {
     }
 
     #[test]
-    fn thong_bao_rieng_va_ma_la_cua_validator_deu_duoc_giu() {
-        let mut custom = validator::ValidationError::new("taken");
-        custom.message = Some("is already used by another account".into());
+    fn thong_bao_rieng_va_ma_la_deu_duoc_giu() {
+        let none = |_: &str| None;
         assert_eq!(
-            field_message(String::new(), &custom).message,
+            describe_field(
+                String::new(),
+                "taken",
+                Some("is already used by another account"),
+                none
+            )
+            .message,
             "is already used by another account"
         );
-        assert_eq!(
-            field_message(String::new(), &validator::ValidationError::new("exotic")).message,
-            "is not valid"
-        );
-        assert_eq!(
-            field_message(String::new(), &validator::ValidationError::new("required")).message,
-            "is required"
-        );
+        assert_eq!(describe_field(String::new(), "exotic", None, none).message, "is not valid");
+        assert_eq!(describe_field(String::new(), "required", None, none).message, "is required");
     }
 
     #[test]

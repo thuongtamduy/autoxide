@@ -125,7 +125,7 @@ async fn so_khoi_liet_ke_va_doc_du_lieu_theo_lo() {
 
         // Liệt kê: cần đăng nhập; có schema, nhãn dịch theo `Accept-Language`.
         assert_eq!(
-            app.get("/api/v1/kernel/blocks").send().await.unwrap().status(),
+            app.get("/api/v1/kernel/blocks").send().await.unwrap().status_code(),
             StatusCode::UNAUTHORIZED
         );
         let listed = app
@@ -135,7 +135,7 @@ async fn so_khoi_liet_ke_va_doc_du_lieu_theo_lo() {
             .send()
             .await
             .unwrap();
-        assert_eq!(listed.status(), StatusCode::OK, "{}", listed.json());
+        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.json());
         let body = listed.json();
         let names: Vec<&str> =
             body["data"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();

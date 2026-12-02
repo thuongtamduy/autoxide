@@ -23,7 +23,7 @@ async fn write(
     }
     let answer = request.send().await.unwrap();
     let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert_eq!(answer.status().as_u16(), expected, "{method} {path}: {json}");
+    assert_eq!(answer.status_code().as_u16(), expected, "{method} {path}: {json}");
     json
 }
 
@@ -36,7 +36,7 @@ async fn upload(app: &TestApp, name: &str) -> String {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), 201, "{}", answer.text());
+    assert_eq!(answer.status_code(), 201, "{}", answer.text());
     answer.json()["data"]["id"].as_str().unwrap().to_owned()
 }
 

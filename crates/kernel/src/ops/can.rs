@@ -46,7 +46,7 @@ pub(crate) struct CanCheck {
 }
 
 /// The questions.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CanRequest {
     /// 1 to 50 questions.

@@ -266,7 +266,7 @@ async fn hoa_don_lap_khi_giao_xong_va_dieu_chinh_khi_tra_hang() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert_eq!(answer.header("content-type"), "application/pdf");
         // Người khác không xem được.
         let (status, _) = Call::as_user(shop, "buyer2")

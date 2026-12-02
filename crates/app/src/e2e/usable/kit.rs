@@ -2,8 +2,8 @@
 //! dựng app với mọi module của binary và một quản trị viên có mọi permission của module, gọi REST và
 //! tool MCP rồi đòi trả lời thành công kèm thông báo rõ khi hỏng.
 
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use serde_json::Value;
 
 /// Token của quản trị viên có mọi permission.
@@ -87,7 +87,7 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, path);
     if who != ANONYMOUS {
         request = request.token(who);
@@ -97,7 +97,7 @@ pub(crate) async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Như [`call`] nhưng đòi mã `expect`; trả thân JSON.
@@ -232,7 +232,7 @@ pub(crate) async fn login_in(app: &TestApp, slug: &str, email: &str, password: &
         .await
         .unwrap();
     let json = answer.json();
-    assert_eq!(answer.status(), StatusCode::OK, "login {email}: {json}");
+    assert_eq!(answer.status_code(), StatusCode::OK, "login {email}: {json}");
     json["data"]["access_token"].as_str().unwrap().to_owned()
 }
 

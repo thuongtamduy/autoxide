@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::http::Validate;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -13,7 +14,6 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{
     RELOCATIONS_REQUEST, RelocationInput, RelocationKind, RelocationPlan, TENANTS_RELOCATE,
