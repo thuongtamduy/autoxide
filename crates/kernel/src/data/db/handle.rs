@@ -13,6 +13,11 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
+mod latest;
+
+pub use latest::{AllTenantsLatest, GlobalLatest, Latest, TenantLatest};
+use latest::{latest_all, latest_refuses_writes};
+
 mod sealed {
     pub trait Sealed {}
 }
@@ -254,6 +259,8 @@ enum Inner<'a> {
     Write(&'a DatabaseTransaction),
     // Kết nối của đường cũ (`Database::read()`, `begin_write()`…) đi qua `Executor` trong lúc chuyển.
     Legacy(&'a (dyn RawConnection + 'a)),
+    // `Latest`: kết nối thấy mọi commit; `true` = mỗi câu bọc transaction READ ONLY (kết nối không tự cấm ghi).
+    Latest(&'a DatabaseConnection, bool),
 }
 
 impl Connection<'_> {
@@ -262,6 +269,7 @@ impl Connection<'_> {
             Inner::Read(connection) => connection.get_database_backend(),
             Inner::Write(transaction) => transaction.get_database_backend(),
             Inner::Legacy(connection) => connection.backend(),
+            Inner::Latest(connection, _) => connection.get_database_backend(),
         }
     }
 
@@ -274,6 +282,9 @@ impl Connection<'_> {
                 ConnectionTrait::query_all_raw(transaction, statement).await
             }
             Inner::Legacy(connection) => connection.raw_query_all(statement).await,
+            Inner::Latest(connection, read_only) => {
+                latest_all(connection, read_only, statement).await
+            }
         }
         .map_err(super::write::write_error)
     }
@@ -288,7 +299,8 @@ impl Connection<'_> {
         super::guard::check(self.1, &statement)?;
         super::guard::check_control_plane(self.2, &statement)?;
         match self.0 {
-            Inner::Read(connection) => {
+            // `Latest`: trên Postgres `bounded` luôn chạy trong transaction READ ONLY; trên SQLite là pool đọc.
+            Inner::Read(connection) | Inner::Latest(connection, _) => {
                 super::bounded::all_within(connection, statement, limit).await
             }
             Inner::Write(_) | Inner::Legacy(_) => {
@@ -304,6 +316,7 @@ impl Connection<'_> {
             Inner::Read(connection) => ConnectionTrait::execute_raw(connection, statement).await,
             Inner::Write(transaction) => ConnectionTrait::execute_raw(transaction, statement).await,
             Inner::Legacy(connection) => connection.raw_execute(statement).await,
+            Inner::Latest(..) => Err(latest_refuses_writes()),
         }
         .map_err(super::write::write_error)?
         .rows_affected())
@@ -336,6 +349,16 @@ impl<'a> TenantDb<'a> {
     /// Reads (read connection).
     pub fn read(&self) -> TenantRead<'a> {
         Read { connection: self.database.read(), access: InTenant(self.tenant, self.control_plane) }
+    }
+
+    /// Reads of this tenant that see every committed change, without a write transaction ([`Latest`]).
+    pub fn read_latest(&self) -> TenantLatest<'a> {
+        let (connection, read_only_transaction) = self.database.latest_connection();
+        Latest {
+            connection,
+            read_only_transaction,
+            access: InTenant(self.tenant, self.control_plane),
+        }
     }
 
     /// Opens a write transaction (`BEGIN IMMEDIATE` on SQLite).
@@ -405,6 +428,12 @@ impl ControlPlane {
         Read { connection: self.database.read(), access: ControlPlaneOnly }
     }
 
+    /// Control-plane reads that see every committed change, without a write transaction ([`Latest`]).
+    pub fn read_latest(&self) -> GlobalLatest<'_> {
+        let (connection, read_only_transaction) = self.database.latest_connection();
+        Latest { connection, read_only_transaction, access: ControlPlaneOnly }
+    }
+
     /// A control-plane write transaction.
     pub async fn begin_write(&self) -> Result<GlobalTx, Error> {
         Ok(Tx { transaction: self.database.begin_write().await?, access: ControlPlaneOnly })
@@ -459,6 +488,12 @@ impl<'a> AllTenants<'a> {
     /// Reads across every tenant.
     pub fn read(&self) -> AllTenantsRead<'a> {
         Read { connection: self.database.read(), access: EveryTenant }
+    }
+
+    /// Reads across every tenant that see every committed change, without a write transaction ([`Latest`]).
+    pub fn read_latest(&self) -> AllTenantsLatest<'a> {
+        let (connection, read_only_transaction) = self.database.latest_connection();
+        Latest { connection, read_only_transaction, access: EveryTenant }
     }
 
     /// A write transaction across every tenant.
@@ -585,6 +620,7 @@ impl ConnectionTrait for Via<'_> {
             Inner::Read(connection) => ConnectionTrait::execute_raw(connection, statement).await,
             Inner::Write(transaction) => ConnectionTrait::execute_raw(transaction, statement).await,
             Inner::Legacy(connection) => connection.raw_execute(statement).await,
+            Inner::Latest(..) => Err(latest_refuses_writes()),
         }
     }
     async fn execute_unprepared(&self, sql: &str) -> Result<ExecResult, DbErr> {
@@ -594,6 +630,7 @@ impl ConnectionTrait for Via<'_> {
                 ConnectionTrait::execute_unprepared(transaction, sql).await
             }
             Inner::Legacy(connection) => connection.raw_execute_unprepared(sql).await,
+            Inner::Latest(..) => Err(latest_refuses_writes()),
         }
     }
     async fn query_one_raw(&self, statement: Statement) -> Result<Option<QueryResult>, DbErr> {
@@ -603,6 +640,9 @@ impl ConnectionTrait for Via<'_> {
                 ConnectionTrait::query_one_raw(transaction, statement).await
             }
             Inner::Legacy(connection) => connection.raw_query_one(statement).await,
+            Inner::Latest(connection, read_only) => {
+                Ok(latest_all(connection, read_only, statement).await?.into_iter().next())
+            }
         }
     }
     async fn query_all_raw(&self, statement: Statement) -> Result<Vec<QueryResult>, DbErr> {
@@ -612,6 +652,9 @@ impl ConnectionTrait for Via<'_> {
                 ConnectionTrait::query_all_raw(transaction, statement).await
             }
             Inner::Legacy(connection) => connection.raw_query_all(statement).await,
+            Inner::Latest(connection, read_only) => {
+                latest_all(connection, read_only, statement).await
+            }
         }
     }
 }
