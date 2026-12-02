@@ -1,26 +1,21 @@
 //! Endpoint mua trong ứng dụng (bước 69 P4): nhà vận hành nối sản phẩm của cửa hàng với gói; app của
 //! khách gửi bằng chứng mua; cửa hàng gửi thông báo máy chủ. Logic ở `store.rs`.
 
+use autoxide_kernel::http::{
+    Headers, NoContent, Path, Query, RawBody, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::store::AppStore;
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{SubscriptionResponse, operator};
 use crate::permissions::{BILLING_MANAGE, BILLING_READ, PLANS_MANAGE, PLANS_READ};
@@ -28,12 +23,15 @@ use crate::service::{PlansService, subscription_not_found};
 use crate::store::entity::{product, purchase};
 use crate::store::unknown_store;
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<PlansService>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_store_products))
-        .routes(routes!(link_store_product, unlink_store_product))
-        .routes(routes!(claim_store_purchase, list_store_purchases))
-        .routes(routes!(receive_store_notification))
+pub(crate) fn routes() -> Routes<Arc<PlansService>> {
+    autoxide_kernel::routes![
+        list_store_products,
+        link_store_product,
+        unlink_store_product,
+        claim_store_purchase,
+        list_store_purchases,
+        receive_store_notification,
+    ]
 }
 
 fn store_of(name: &str) -> Result<AppStore, Error> {
@@ -41,7 +39,7 @@ fn store_of(name: &str) -> Result<AppStore, Error> {
 }
 
 /// A store product linked to a plan.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct StoreProductResponse {
     /// `app_store` or `google_play`.
     #[schema(example = "app_store")]
@@ -66,7 +64,7 @@ impl From<product::Model> for StoreProductResponse {
 }
 
 /// Which plan a store product gives.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkProductRequest {
     /// A base plan.
@@ -77,10 +75,10 @@ pub(crate) struct LinkProductRequest {
 ///
 /// Platform staff with `plans.plans.read`. By the store's product id (the same id in both
 /// stores side by side), A→Z unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/store/products",
-    extensions(("x-permissions" = json!(["plans.plans.read"]))),
+    permission = "plans.plans.read",
     operation_id = "list_store_products",
     security(("bearer" = [])),
     params(NaturalOrderPageQuery),
@@ -107,10 +105,10 @@ async fn list_store_products(
 /// Platform staff with `plans.plans.manage`. A purchase of this product in the app (App Store or
 /// Google Play) puts the buyer's tenant on the plan for as long as the store says the purchase is
 /// active. Linking again replaces the plan.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/store/products/{store}/{product_id}",
-    extensions(("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
     operation_id = "link_store_product",
     security(("bearer" = [])),
     params(
@@ -144,10 +142,11 @@ async fn link_store_product(
 /// the store period ends; new purchases of the product are refused.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/store/products/{store}/{product_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.plans.manage"]))),
+    permission = "plans.plans.manage",
+    approval = "agent",
     operation_id = "unlink_store_product",
     security(("bearer" = [])),
     params(
@@ -165,14 +164,14 @@ async fn unlink_store_product(
     State(service): State<Arc<PlansService>>,
     principal: Principal,
     Path((store, product_id)): Path<(String, String)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     operator(&principal, &PLANS_MANAGE)?;
     service.unlink_store_product(store_of(&store)?, &product_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A purchase made in an app store.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClaimRequest {
     /// `app_store` or `google_play`.
@@ -191,10 +190,10 @@ pub(crate) struct ClaimRequest {
 /// on the product's plan until the store period ends. The store renews, expires or refunds it later
 /// on its own (a refund ends access at once). Sending the same purchase again changes nothing. Apple
 /// and Google collect and keep the payment; change or cancel the subscription in the store.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/store/purchases",
-    extensions(("x-permissions" = json!(["plans.billing.manage"]))),
+    permission = "plans.billing.manage",
     operation_id = "claim_store_purchase",
     security(("bearer" = [])),
     request_body = ClaimRequest,
@@ -222,7 +221,7 @@ async fn claim_store_purchase(
 }
 
 /// An app store purchase that pays (or paid) for your subscription.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct StorePurchaseResponse {
     id: Uuid,
     /// `app_store` or `google_play`.
@@ -257,10 +256,10 @@ impl From<purchase::Model> for StorePurchaseResponse {
 /// Requires `plans.billing.read`. Most recently changed first (by `updated_at`) unless
 /// `order=asc`; paged with `limit` / `cursor`. A purchase the store updates while you page may
 /// move to another page.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/store/purchases",
-    extensions(("x-permissions" = json!(["plans.billing.read"]))),
+    permission = "plans.billing.read",
     operation_id = "list_store_purchases",
     security(("bearer" = [])),
     params(PageQuery),
@@ -288,10 +287,10 @@ async fn list_store_purchases(
 /// No sign-in: point App Store Server Notifications (v2) or Google Play Real-time Developer
 /// Notifications here. The store's signature is checked on the raw body before anything changes;
 /// each notification is applied once, even when the store sends it again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/store/notifications/{store}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "receive_store_notification",
     params(("store" = String, Path, description = "`app_store` or `google_play`.")),
     request_body(content = String, description = "The store's notification, as sent.", content_type = "application/json"),
@@ -305,9 +304,9 @@ async fn list_store_purchases(
 async fn receive_store_notification(
     State(service): State<Arc<PlansService>>,
     Path(store): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<StatusCode, Error> {
-    service.store_notification(store_of(&store)?, &headers, &body).await?;
-    Ok(StatusCode::NO_CONTENT)
+    headers: Headers,
+    body: RawBody,
+) -> Result<NoContent, Error> {
+    service.store_notification(store_of(&store)?, &headers, body.as_bytes()).await?;
+    Ok(NoContent)
 }

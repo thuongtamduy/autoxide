@@ -1038,6 +1038,10 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng `verify_signed_callback` của trait, gỡ `verify_identity_callback`
+- [x] Bảo mật (kiểm độc lập G10 nêu): `GuardedIdentity::fetch` trả `Verified` giả cho mọi mã `sandbox:…`, kể cả ở khách
+      thật. `IdentityVerifier::fetch` nhận `tenant`; lớp bọc chỉ trả kết quả giả khi khách là sandbox, khách thật luôn
+      hỏi nhà cung cấp thật; test ở kernel và `compliance` (kiểm độc lập)
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 
@@ -1914,3 +1918,21 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
       Google giữ; căn cứ thuế ghi trong quyết định; bộ nối thật cần tài khoản — dừng hỏi chủ dự án
 - [x] Hướng dẫn `docs/guides/mobile.md` + `.vi.md`: đăng nhập và làm mới token, PKCE cho app, thông báo đẩy, tải ảnh
       thẳng lên S3, nhận event, đồng bộ ngoại tuyến, mua trong ứng dụng, dùng SDK; ví dụ chạy như test
+
+### G16 — Tài liệu cho người mới (phiên con, 02/12/2026)
+
+- [x] Tài liệu cho người mới (thử 29/11: README → API đầu tiên ~1 phút, đạt mục tiêu < 5 phút):
+  - [x] `GETTING-STARTED` / `DEPLOY` tả `main` nhưng lệnh tải cho bản 0.20.0 (dữ liệu mẫu demo, kiểm cổng trước, 404 có
+        gợi ý `/api/docs` chưa có trong bản phát hành) → phát hành 0.21 sớm, hoặc ghi "trang này theo `main`; bản đã phát
+        hành đọc ở tag" đầu trang (chủ dự án chọn) — chủ dự án chọn phát hành sớm: v0.21.0 (29/11)
+  - [x] Biến `API` hai nghĩa: `GETTING-STARTED` đặt `…/api/v1`, các guide đặt gốc rồi viết `$API/api/v1/…` → thống
+        nhất kiểu của guide (EN+VI)
+  - [x] README: demo Docker in "chạy lại để giữ dữ liệu" trong khi `--rm` không có volume mất dữ liệu; mục "Getting
+        started" (dựng từ mã nguồn) trùng tên với `docs/GETTING-STARTED`; "open … and sign in" (trang JSON, không có
+        form); mục "Status" nói quản trị viên chỉ tạo bằng dòng lệnh; README 651 dòng — chuyển phần tính năng sang `docs/`
+  - [x] DEPLOY mục B+: `printf … >> /var/lib/autoxide/.env` bị từ chối quyền → `| sudo -u autoxide tee -a`; "migration
+        ~20 giây" đo được 2–7 giây
+  - [x] Thông báo lỗi thiếu cách sửa: cổng bận ở `serve` (gợi ý `AUTOXIDE_HTTP_ADDRESS`); database chưa tạo báo
+        "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
+        gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
+  - Ghi chú khi xong: README còn ~280 dòng (tính năng → `docs/FEATURES.md`, build từ mã nguồn → `docs/BUILD-FROM-SOURCE.md`, cả hai có `.vi.md`); `serve` dọn tệp SQLite trống do chính nó tạo; lệnh `printf … | sudo -u autoxide tee -a` của DEPLOY chưa chạy thử (cần user hệ thống).

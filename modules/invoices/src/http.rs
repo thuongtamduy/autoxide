@@ -5,32 +5,30 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{mandate, series};
 use crate::service::{InvoicesService, MandateInput, SeriesInput};
 
-pub(crate) fn routes(service: Arc<InvoicesService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_series, create_series))
-        .routes(routes!(update_series))
-        .routes(routes!(list_mandates, create_mandate))
-        .routes(routes!(revoke_mandate))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<InvoicesService>) -> Routes {
+    autoxide_kernel::routes![
+        list_series,
+        create_series,
+        update_series,
+        list_mandates,
+        create_mandate,
+        revoke_mandate,
+    ]
+    .with_state(service)
 }
 
 /// A document series (symbol) of a unit.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesSeries)]
 pub(crate) struct SeriesResponse {
     id: Uuid,
@@ -64,7 +62,7 @@ impl From<series::Model> for SeriesResponse {
 }
 
 /// A series to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesSeriesRequest)]
 pub(crate) struct SeriesRequest {
@@ -82,7 +80,7 @@ pub(crate) struct SeriesRequest {
 }
 
 /// A change of series status.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesSeriesChange)]
 pub(crate) struct SeriesChange {
@@ -93,10 +91,10 @@ pub(crate) struct SeriesChange {
 /// List the series in your scope.
 ///
 /// Requires `invoices.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/series",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "list_invoice_series",
     security(("bearer" = [])),
     params(PageQuery),
@@ -122,10 +120,10 @@ async fn list_series(
 /// Create a series.
 ///
 /// Requires `invoices.series_manage` on the unit. Numbers of a series run 1, 2, 3… with no gap.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/series",
-    extensions(("x-permissions" = json!(["invoices.series_manage"]))),
+    permission = "invoices.series_manage",
     operation_id = "create_invoice_series",
     security(("bearer" = [])),
     request_body = SeriesRequest,
@@ -163,10 +161,10 @@ async fn create_series(
 /// Retire or reuse a series.
 ///
 /// Requires `invoices.series_manage` on the unit. An inactive series issues no new number.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/series/{id}",
-    extensions(("x-permissions" = json!(["invoices.series_manage"]))),
+    permission = "invoices.series_manage",
     operation_id = "update_invoice_series",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the series.")),
@@ -191,7 +189,7 @@ async fn update_series(
 }
 
 /// A mandate to issue invoices on behalf of a seller.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesMandate)]
 pub(crate) struct MandateResponse {
     id: Uuid,
@@ -228,7 +226,7 @@ impl From<mandate::Model> for MandateResponse {
 }
 
 /// A mandate to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesMandateRequest)]
 pub(crate) struct MandateRequest {
@@ -246,10 +244,10 @@ pub(crate) struct MandateRequest {
 /// List the mandates of sellers in your scope.
 ///
 /// Requires `invoices.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/mandates",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "list_invoice_mandates",
     security(("bearer" = [])),
     params(PageQuery),
@@ -276,10 +274,10 @@ async fn list_mandates(
 ///
 /// Requires `invoices.mandates_manage` on the seller's unit. Keep the signed mandate in `files` and
 /// link it (`document_file_id`). Check the rules on mandated invoicing against the original texts.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/mandates",
-    extensions(("x-permissions" = json!(["invoices.mandates_manage"]))),
+    permission = "invoices.mandates_manage",
     operation_id = "create_invoice_mandate",
     security(("bearer" = [])),
     request_body = MandateRequest,
@@ -316,10 +314,10 @@ async fn create_mandate(
 /// Revoke a mandate.
 ///
 /// Requires `invoices.mandates_manage` on the seller's unit. Revoking a revoked mandate returns it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/mandates/{id}/revoke",
-    extensions(("x-permissions" = json!(["invoices.mandates_manage"]))),
+    permission = "invoices.mandates_manage",
     operation_id = "revoke_invoice_mandate",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the mandate.")),

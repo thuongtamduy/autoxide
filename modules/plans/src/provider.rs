@@ -12,7 +12,7 @@ use crate::service::PlansService;
 
 pub(crate) struct Provider(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Entitlements for Provider {
     async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         self.0.snapshot(tenant).await

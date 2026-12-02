@@ -370,7 +370,7 @@ it with `Autoxide-Tenant: <sandbox id>`. A module takes part in three ways; only
 contributes (`PaymentGateway`, `PayoutGateway`, `BankFeed`, `SmsSender`, `ZnsSender`,
 `WebPushSender`, `MobilePushSender`, `EInvoiceProvider`, `IdentityVerifier`, `Mailer`). A call for a
 sandbox never reaches the partner: it gets a fixed simulated result (references start with
-`SANDBOX-`) and is listed in the sandbox message box. Do not branch on `TenantContext::is_sandbox()`
+`SANDBOX-`, eKYC sessions with `sandbox:`; the wrapper decides by the tenant, never by the reference) and is listed in the sandbox message box. Do not branch on `TenantContext::is_sandbox()`
 in business code; a partner contract that your module defines itself (like the carriers of
 `shipping`) must swap in its simulated implementation for a sandbox in one place.
 
