@@ -65,7 +65,7 @@ pub(crate) fn declare(notifier: &dyn Notifier) -> Result<(), Error> {
 /// khách. Khoá chống trùng là ID event: event giao lại không gửi lần hai.
 pub(crate) struct StatusNotices(pub Arc<PlansService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for StatusNotices {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(notifier) = &self.0.notifier else {

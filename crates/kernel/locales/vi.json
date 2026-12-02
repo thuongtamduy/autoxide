@@ -311,6 +311,7 @@
   "store_signature_invalid": "Thông báo không có chữ ký của cửa hàng.",
   "sync_cursor_expired": "Con trỏ này cũ hơn các thay đổi máy chủ còn giữ. Hãy tải lại danh sách, rồi hỏi thay đổi không kèm `cursor`.",
   "task_argument_invalid": "Tham số `{name}` của lệnh phải là `true` hoặc `false`, không phải `{value}`.",
+  "task_refused": "Lệnh từ chối chạy: {reason}.",
   "template.limit_exceeded": "Mẫu vượt giới hạn ({what}, tối đa {limit}). Hãy viết mẫu ngắn hoặc đơn giản hơn.",
   "template.render_failed": "Không dựng được mẫu ở dòng {line}: {reason}",
   "tenancy.distribution_target_invalid": "Khách `{tenant}` không phải khách con của khách gửi.",

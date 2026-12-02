@@ -15,7 +15,7 @@ use crate::service::{InvoicesService, describe, document_not_found};
 
 pub(crate) struct Provider(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Invoices for Provider {
     async fn create_document(
         &self,

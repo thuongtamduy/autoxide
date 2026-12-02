@@ -123,7 +123,9 @@ impl PlansService {
             enabled: if is_limit { None } else { input.enabled },
             max_value: if is_limit { input.max_value } else { None },
             reason,
-            expires_at: input.expires_at.map(|at| at.truncate(jiff::Unit::Microsecond)),
+            expires_at: input
+                .expires_at
+                .map(|at| at.truncate_to(autoxide_kernel::time::TimeUnit::Microsecond)),
             created_by: Some(principal.user_id()),
             created_at: at,
         };

@@ -10,14 +10,11 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Cond, Queries as _, count_distinct, sum};
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Params, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::entity::{document, line};
@@ -36,7 +33,7 @@ type RowKey = (String, String, Option<String>);
 type Totals = (i64, i64, i64);
 
 /// One row of the VAT summary.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesVatSummaryRow)]
 pub(crate) struct VatRow {
     /// Kind of document, e.g. `vat_invoice`.
@@ -53,7 +50,7 @@ pub(crate) struct VatRow {
 }
 
 /// Output VAT of a period.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = InvoicesVatSummary)]
 pub(crate) struct VatSummary {
     from: Date,
@@ -65,7 +62,7 @@ pub(crate) struct VatSummary {
 }
 
 /// Which period.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct VatQuery {
     /// First day, `YYYY-MM-DD`.
@@ -184,10 +181,10 @@ impl InvoicesService {
 /// replaced, cancelled and rejected documents are left out, decrease adjustments are subtracted.
 /// A figure to check the VAT return against, not the return itself — have an accountant review
 /// how it is counted. Input VAT (purchases) is not included.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/vat-summary",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "invoice_vat_summary",
     security(("bearer" = [])),
     params(VatQuery),
@@ -208,6 +205,6 @@ async fn vat_summary(
     Ok(Data { data: VatSummary { from: query.from, to: query.to, org_id: query.org_id, rows } })
 }
 
-pub(crate) fn routes(service: Arc<InvoicesService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(vat_summary)).with_state(service)
+pub(crate) fn routes(service: Arc<InvoicesService>) -> Routes {
+    autoxide_kernel::routes![vat_summary].with_state(service)
 }

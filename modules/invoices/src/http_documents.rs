@@ -5,40 +5,40 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Download, NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate,
+    endpoint,
+};
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::einvoice::EInvoiceFormat;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Deserializer};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Buyer, Document, NewDocument, NewDocumentLine};
 use crate::documents::{DocumentFilter, DraftChange};
 use crate::issue::Correction;
 use crate::service::InvoicesService;
 
-pub(crate) fn routes(service: Arc<InvoicesService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_documents, create_document))
-        .routes(routes!(get_document, update_document, delete_document))
-        .routes(routes!(issue_document))
-        .routes(routes!(refresh_document))
-        .routes(routes!(cancel_document))
-        .routes(routes!(adjust_document))
-        .routes(routes!(replace_document))
-        .routes(routes!(download_einvoice))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<InvoicesService>) -> Routes {
+    autoxide_kernel::routes![
+        list_documents,
+        create_document,
+        get_document,
+        update_document,
+        delete_document,
+        issue_document,
+        refresh_document,
+        cancel_document,
+        adjust_document,
+        replace_document,
+        download_einvoice,
+    ]
+    .with_state(service)
 }
 
 // Trường JSON có ba trạng thái: không gửi (`None`), `null` (`Some(None)`), có giá trị.
@@ -50,17 +50,18 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-fn submitted(outcome: Submitted<Document>) -> Response {
+// Lập mới: 201 + `Location`; gửi lại cùng `reference` và nội dung: 200 với chứng từ đã có.
+fn submitted(outcome: Submitted<Document>) -> Saved<Document> {
     match outcome {
         Submitted::Created(document) => {
-            Created::new(format!("/invoices/documents/{}", document.id), document).into_response()
+            Saved::Created(Created::new(format!("/invoices/documents/{}", document.id), document))
         }
-        Submitted::Replayed(document) => Data { data: document }.into_response(),
+        Submitted::Replayed(document) => Saved::Existing(document),
     }
 }
 
 /// A draft document to write.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesDocumentRequest)]
 pub(crate) struct DocumentRequest {
@@ -91,7 +92,7 @@ pub(crate) struct DocumentRequest {
 }
 
 /// Changes to a draft. Omitted fields stay; a rejected e-invoice may only change `buyer`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesDocumentChange)]
 pub(crate) struct DocumentChange {
@@ -108,7 +109,7 @@ pub(crate) struct DocumentChange {
 }
 
 /// Which documents.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DocumentsQuery {
     /// Only documents written by this unit.
@@ -127,10 +128,10 @@ pub(crate) struct DocumentsQuery {
 /// List documents in your scope.
 ///
 /// Requires `invoices.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "list_invoice_documents",
     security(("bearer" = [])),
     params(DocumentsQuery, PageQuery),
@@ -165,10 +166,10 @@ async fn list_documents(
 /// Requires `invoices.write` on the unit. Taxes are computed now (`GET /api/v1/tax/rates`); the
 /// draft has no number until it is issued. The same `reference` and content again returns the same
 /// draft (`200`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents",
-    extensions(("x-permissions" = json!(["invoices.write"]))),
+    permission = "invoices.write",
     operation_id = "create_invoice_document",
     security(("bearer" = [])),
     request_body = DocumentRequest,
@@ -185,7 +186,7 @@ async fn create_document(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<DocumentRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Document>, Error> {
     let org = input.org_id.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
     let currency = Currency::parse(&input.currency)?;
     let mut draft = NewDocument::new(
@@ -208,10 +209,10 @@ async fn create_document(
 /// Get a document with its lines.
 ///
 /// Requires `invoices.read` on the unit that wrote it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents/{id}",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "get_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
@@ -238,10 +239,10 @@ async fn get_document(
 /// change its buyer, then be issued again with the same number. Send the `ETag` you read in
 /// `If-Match` so the change is not made over someone else's; without it, a change made by another
 /// request while this one runs still gives 412 instead of being overwritten.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/documents/{id}",
-    extensions(("x-permissions" = json!(["invoices.write"]))),
+    permission = "invoices.write",
     operation_id = "update_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document."), ("If-Match" = Option<String>, Header, description = "Optional: the `ETag` you read (or `*`).")),
@@ -281,10 +282,11 @@ async fn update_document(
 /// Requires `invoices.write` on the unit. Issued documents are accounting records and are kept.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/documents/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["invoices.write"]))),
+    permission = "invoices.write",
+    approval = "agent",
     operation_id = "delete_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
@@ -301,9 +303,9 @@ async fn delete_document(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_draft(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Issue a document.
@@ -313,10 +315,11 @@ async fn delete_document(
 /// document and number; a rejected e-invoice is sent again with the same number.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents/{id}/issue",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["invoices.issue"]))),
+    permission = "invoices.issue",
+    approval = "agent",
     operation_id = "issue_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
@@ -345,10 +348,10 @@ async fn issue_document(
 /// `accepted` (with the authority code) or `rejected` (with the reason) when the provider has an
 /// answer; still waiting leaves it `submitting`. A document in any other status is returned as it
 /// is. Safe to call again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents/{id}/refresh",
-    extensions(("x-permissions" = json!(["invoices.issue"]))),
+    permission = "invoices.issue",
     operation_id = "refresh_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
@@ -370,7 +373,7 @@ async fn refresh_document(
 }
 
 /// Why the document is cancelled.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesCancelRequest)]
 pub(crate) struct CancelRequest {
@@ -386,10 +389,11 @@ pub(crate) struct CancelRequest {
 /// `replace` instead. An e-invoice the tax authority rejected is cancelled here only.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents/{id}/cancel",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["invoices.correct"]))),
+    permission = "invoices.correct",
+    approval = "agent",
     operation_id = "cancel_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
@@ -414,7 +418,7 @@ async fn cancel_document(
 }
 
 /// An adjustment to write.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesAdjustRequest)]
 pub(crate) struct AdjustRequest {
@@ -428,7 +432,7 @@ pub(crate) struct AdjustRequest {
 }
 
 /// A replacement to write.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InvoicesReplaceRequest)]
 pub(crate) struct ReplaceRequest {
@@ -444,10 +448,11 @@ pub(crate) struct ReplaceRequest {
 /// marks the document `adjusted` and books the difference.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents/{id}/adjust",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["invoices.correct"]))),
+    permission = "invoices.correct",
+    approval = "agent",
     operation_id = "adjust_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the issued document.")),
@@ -468,7 +473,7 @@ async fn adjust_document(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AdjustRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Document>, Error> {
     let correction = Correction {
         relation: "adjustment",
         direction: Some(input.direction),
@@ -485,10 +490,11 @@ async fn adjust_document(
 /// marks the document `replaced` and reverses its booking.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents/{id}/replace",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["invoices.correct"]))),
+    permission = "invoices.correct",
+    approval = "agent",
     operation_id = "replace_invoice_document",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the issued document.")),
@@ -509,7 +515,7 @@ async fn replace_document(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ReplaceRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Document>, Error> {
     let correction = Correction {
         relation: "replacement",
         direction: None,
@@ -521,7 +527,7 @@ async fn replace_document(
 }
 
 /// Which file.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EInvoiceQuery {
     /// `xml` (default) or `pdf`.
@@ -531,10 +537,10 @@ pub(crate) struct EInvoiceQuery {
 /// Download the e-invoice file from the provider.
 ///
 /// Requires `invoices.read` on the unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents/{id}/einvoice",
-    extensions(("x-permissions" = json!(["invoices.read"]))),
+    permission = "invoices.read",
     operation_id = "download_invoice_einvoice",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document."), EInvoiceQuery),
@@ -554,10 +560,10 @@ async fn download_einvoice(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<EInvoiceQuery>,
-) -> Result<Response, Error> {
-    let (format, kind) = match query.format.as_deref().unwrap_or("xml") {
-        "xml" => (EInvoiceFormat::Xml, "application/xml"),
-        "pdf" => (EInvoiceFormat::Pdf, "application/pdf"),
+) -> Result<NoStore<Download>, Error> {
+    let (format, kind, extension) = match query.format.as_deref().unwrap_or("xml") {
+        "xml" => (EInvoiceFormat::Xml, "application/xml", "xml"),
+        "pdf" => (EInvoiceFormat::Pdf, "application/pdf", "pdf"),
         _ => {
             return Err(Error::validation(vec![FieldError::new(
                 "format",
@@ -567,5 +573,6 @@ async fn download_einvoice(
         }
     };
     let bytes = service.download_einvoice(&tenant, &principal, id, format).await?;
-    Ok(([(header::CONTENT_TYPE, kind)], bytes).into_response())
+    // Tệp chứa dữ liệu người mua: không để cache nào giữ lại.
+    Ok(NoStore(Download::new(bytes.into(), kind, format!("einvoice-{id}.{extension}"))))
 }

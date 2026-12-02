@@ -289,8 +289,14 @@ fn setting_disabling(configured: Option<&str>, names: &[&str]) -> String {
 /// Kiểm lúc `serve` khởi động và ghi log: module nào chạy, module nào tắt. Module tắt mà database còn dữ liệu của
 /// nó: người cài nêu `-tên` thì chỉ ghi log; không nêu thì là LỖI, không khởi động — không bao giờ lặng lẽ tắt một
 /// tính năng đang có dữ liệu. Không xem được (lỗi đọc, placement không kết nối) cũng là
-/// lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu `-tên` cho mọi module không chọn thì không cần xem gì.
-pub async fn check_at_start(modules: &Modules, database: &Database) -> Result<(), String> {
+/// lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu `-tên` cho mọi module không chọn thì không cần xem gì;
+/// hay nêu tên placement không kết nối được trong `unchecked_placements` (`AUTOXIDE_UNCHECKED_PLACEMENTS`) thì bỏ qua đúng
+/// placement đó (vẫn xem nếu kết nối được), ghi cảnh báo.
+pub async fn check_at_start(
+    modules: &Modules,
+    database: &Database,
+    unchecked_placements: &[String],
+) -> Result<(), String> {
     tracing::info!(summary = %summary(modules), "modules");
     let unchecked: Vec<&str> = modules
         .inactive()
@@ -314,13 +320,27 @@ pub async fn check_at_start(modules: &Modules, database: &Database) -> Result<()
             way_out()
         )
     })?;
-    if !unreachable.is_empty() {
+    let (skipped, blocking): (Vec<String>, Vec<String>) =
+        unreachable.into_iter().partition(|name| unchecked_placements.contains(name));
+    if !blocking.is_empty() {
         return Err(format!(
             "modules: cannot reach placement(s) {} to check whether they hold data of modules that \
-             are not selected. Make them reachable, {}.",
-            unreachable.join(", "),
+             are not selected. Make them reachable, start without checking them with `{}={}` \
+             (their tenants may then miss the features of modules turned off by mistake; run \
+             `autoxide doctor` once they are back), {}.",
+            blocking.join(", "),
+            crate::startup::UNCHECKED_PLACEMENTS.name,
+            skipped.iter().chain(&blocking).cloned().collect::<Vec<_>>().join(","),
             way_out()
         ));
+    }
+    if !skipped.is_empty() {
+        tracing::warn!(
+            placements = %skipped.join(", "),
+            modules = %unchecked.join(", "),
+            "starting without checking these unreachable placements for data of modules that are not \
+             selected (AUTOXIDE_UNCHECKED_PLACEMENTS); run `autoxide doctor` once they are back"
+        );
     }
     let (on_purpose, silent) = split_dormant(modules, dormant);
     if !on_purpose.is_empty() {
@@ -527,7 +547,7 @@ mod tests {
     #[tokio::test]
     async fn thay_doi_cua_auth_vao_audit_log() {
         use autoxide_auth::api::{Accounts, NewAccount};
-        use sea_orm::{ConnectionTrait, Statement};
+        use sea_orm::ConnectionTrait;
 
         TestDatabase::run(async |database| {
             let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
@@ -552,7 +572,11 @@ mod tests {
 
             let backend = db.read().get_database_backend();
             let sql = "SELECT action, subject, actor_user_id, after FROM audit_entry";
-            let rows = db.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+            let rows = db
+                .read()
+                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
             assert_eq!(rows.len(), 1);
             let action: String = rows[0].try_get("", "action").unwrap();
             let subject: Option<String> = rows[0].try_get("", "subject").unwrap();
@@ -616,7 +640,7 @@ mod tests {
     async fn client_mcp_goi_tool_ghi_va_vao_audit_log() {
         use autoxide_auth::api::{Accounts, NewAccount};
         use autoxide_testkit::mcp::{CallToolRequestParams, McpClient};
-        use sea_orm::{ConnectionTrait, Statement};
+        use sea_orm::ConnectionTrait;
         use serde_json::json;
         use tower::ServiceExt as _;
 
@@ -699,7 +723,7 @@ mod tests {
             let rows = runtime
                 .database
                 .read()
-                .query_all_raw(Statement::from_string(backend, sql))
+                .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
                 .await
                 .unwrap();
             assert_eq!(rows.len(), 1);

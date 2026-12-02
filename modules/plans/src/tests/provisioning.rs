@@ -10,8 +10,8 @@ use autoxide_auth::api::{InvitationSummary, Invitations, NewInvitation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::lifecycle::{call, ok};
@@ -23,7 +23,7 @@ pub(super) struct FakeInvitations {
     fail: AtomicBool,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Invitations for FakeInvitations {
     async fn invite(
         &self,
@@ -50,7 +50,7 @@ struct Sample(Arc<Mutex<Vec<TenantId>>>);
 
 struct SampleSeed(Arc<Mutex<Vec<TenantId>>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TenantSeed for SampleSeed {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
         let mut seeded = self.0.lock().unwrap();

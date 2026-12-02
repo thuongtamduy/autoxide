@@ -130,11 +130,11 @@ pub(crate) struct ShipmentRequestBody {
 #[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersShipmentRequested)]
 pub(crate) struct ShipmentRequestedResponse {
-    order_id: Uuid,
+    pub(crate) order_id: Uuid,
     /// Key of the request at the shipping module.
-    request_key: String,
+    pub(crate) request_key: String,
     /// Cash to collect on delivery, if any.
-    cod_amount: Option<autoxide_kernel::money::Money>,
+    pub(crate) cod_amount: Option<autoxide_kernel::money::Money>,
 }
 
 /// Request a shipment for an order.

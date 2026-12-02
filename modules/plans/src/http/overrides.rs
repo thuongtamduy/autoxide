@@ -6,10 +6,10 @@ use super::*;
 ///
 /// Platform staff with `plans.subscriptions.read`. Expired overrides included; newest first
 /// unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tenants/{tenant_id}/overrides",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "list_overrides",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant."), PageQuery),
@@ -35,10 +35,10 @@ pub(super) async fn list_overrides(
 /// Set an override for a tenant.
 ///
 /// Platform staff with `plans.subscriptions.manage`. Replaces an override of the same kind and key.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tenants/{tenant_id}/overrides",
-    extensions(("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
     operation_id = "set_override",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),
@@ -68,10 +68,11 @@ pub(super) async fn set_override(
 /// Platform staff with `plans.subscriptions.manage`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/tenants/{tenant_id}/overrides/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.subscriptions.manage"]))),
+    permission = "plans.subscriptions.manage",
+    approval = "agent",
     operation_id = "remove_override",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant."), ("id" = Uuid, Path, description = "Id of the override.")),
@@ -86,20 +87,20 @@ pub(super) async fn remove_override(
     State(service): State<Arc<PlansService>>,
     principal: Principal,
     Path((tenant_id, id)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     operator(&principal, &SUBSCRIPTIONS_MANAGE)?;
     service.remove_override(Actor::from(&principal), TenantId::from_uuid(tenant_id), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// List the overrides of every tenant.
 ///
 /// Platform staff with `plans.subscriptions.read`. To list one tenant's, filter by `tenant_id` or
 /// use `GET /tenants/{tenant_id}/overrides`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/overrides",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "list_all_overrides",
     security(("bearer" = [])),
     params(OverridesQuery, PageQuery),

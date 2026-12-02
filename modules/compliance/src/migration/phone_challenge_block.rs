@@ -16,7 +16,7 @@ impl MigrationName for PhoneChallengeBlock {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for PhoneChallengeBlock {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

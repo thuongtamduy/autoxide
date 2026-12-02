@@ -4,6 +4,7 @@
 //!
 //! Bảng `plans_billing_profile` ở database điều khiển như mọi bảng của `plans`; một dòng mỗi khách.
 
+use autoxide_kernel::http::{Path, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -12,17 +13,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::{Validate, ValidateEmail};
 
 use crate::events;
 use crate::http::operator;
@@ -54,12 +49,12 @@ pub(crate) mod entity {
     }
 }
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<PlansService>> {
-    OpenApiRouter::new().routes(routes!(get_profile, put_profile)).routes(routes!(tenant_profile))
+pub(crate) fn routes() -> Routes<Arc<PlansService>> {
+    autoxide_kernel::routes![get_profile, put_profile, tenant_profile,]
 }
 
 /// Who the platform invoices: your tenant's legal details.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct BillingProfileResponse {
     tenant_id: Uuid,
     /// Legal name of the business or person invoiced.
@@ -92,7 +87,7 @@ impl From<entity::Model> for BillingProfileResponse {
 }
 
 /// The whole billing profile; it replaces the one there is.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BillingProfileRequest {
     /// Legal name, 1 to 200 characters.
@@ -210,7 +205,7 @@ impl PlansService {
             ));
         }
         let email = input.email.trim().to_owned();
-        if !ValidateEmail::validate_email(&email) || email.len() > 254 {
+        if !autoxide_kernel::email::is_valid(&email) {
             problems.push(FieldError::new("email", "email", "must be an email address"));
         }
         let phone = input.phone.map(|phone| phone.trim().to_owned()).filter(|p| !p.is_empty());
@@ -291,10 +286,10 @@ impl PlansService {
 /// Get your tenant's billing profile.
 ///
 /// Requires `plans.billing.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/billing-profile",
-    extensions(("x-permissions" = json!(["plans.billing.read"]))),
+    permission = "plans.billing.read",
     operation_id = "get_billing_profile",
     security(("bearer" = [])),
     responses(
@@ -319,10 +314,10 @@ async fn get_profile(
 /// Requires `plans.billing.manage`. The body replaces the whole profile. Invoices of the platform
 /// name this buyer; billing reminders go to `email` unless the subscription has its own
 /// `billing_email`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/billing-profile",
-    extensions(("x-permissions" = json!(["plans.billing.manage"]))),
+    permission = "plans.billing.manage",
     operation_id = "set_billing_profile",
     security(("bearer" = [])),
     request_body = BillingProfileRequest,
@@ -348,10 +343,10 @@ async fn put_profile(
 /// Get a tenant's billing profile.
 ///
 /// Platform staff with `plans.subscriptions.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tenants/{tenant_id}/billing-profile",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "get_tenant_billing_profile",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),

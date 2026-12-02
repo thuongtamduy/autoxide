@@ -9,8 +9,8 @@ use std::sync::Arc;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantId;
 pub(super) use autoxide_testkit::FakeMailer as Outbox;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 const OPS: [&str; 4] = [
@@ -47,7 +47,7 @@ pub(super) async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 pub(super) async fn ok(

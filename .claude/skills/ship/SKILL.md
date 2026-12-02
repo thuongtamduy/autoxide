@@ -36,23 +36,22 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      `git push origin HEAD:develop`. Bị từ chối vì `develop` có commit mới thì lặp lại từ bước 2 — không force-push.
   4. Báo phiên điều phối một tin ngắn: commit trên `develop`, đã đổi gì, kết quả kiểm độc lập (nếu có), điều chưa chắc.
   Không gate đầy đủ trên máy: CI của PR là chỗ kiểm. Không mở PR.
-- **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR `develop` → `main`, sửa khi CI đỏ, lưu trữ phiên
+- **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR lô vào `main`, sửa khi CI đỏ, lưu trữ phiên
   con đã xong, xoá nhánh con đã gộp (proxy cloud chặn thì liệt kê để chủ dự án chạy
   `git push origin --delete <nhánh…>`).
-- Push `develop` không chạy CI: luôn giữ **một PR `develop` → `main` mở** (chưa bật auto-merge) để CI kiểm `develop` sau
-  mỗi push; gộp xong thì mở PR mới ngay.
-- Gộp `develop` → `main` **theo lô lớn** (chủ dự án): gom nhiều việc trên `develop`; PR mở sẵn cũng được (CI chạy
-  theo mỗi push, không ai chờ) nhưng **chỉ bật auto-merge khi chốt lô** — khi chủ dự án bảo, hay khi các phiên con của
-  đợt đã xong hết. Chốt lô: bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
-
-  ```bash
-  gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge
-  ```
-
-  PR đã xanh sẵn (trạng thái `clean`) thì GitHub từ chối bật auto-merge (422): gộp thẳng bằng
-  `gh api -X PUT repos/<owner>/<repo>/pulls/<số>/merge -f merge_method=merge`.
-  `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh. Đỏ thì sửa trên `develop`, push lại; push mới có thể tắt
-  auto-merge — đọc `auto_merge` của PR, `null` thì bật lại.
+- Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
+  `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
+  1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`
+     (`git push origin <sha>:refs/heads/claude/batch-<ngày>`) và mở PR nhánh đó → `main`, gắn nhãn `full-ci`, theo
+     khuôn `.github/pull_request_template.md`. Nhánh lô không nhận commit mới, nên CI chạy trọn.
+  2. CI đỏ vì code: sửa trên `develop` (phiên con hay phiên điều phối), rồi đẩy commit sửa đó lên nhánh lô (cherry-pick
+     hay merge `develop` vào nhánh lô).
+  3. Chỉ gộp khi chủ dự án bảo ("gộp main"). PR đã xanh (trạng thái `clean`) thì gộp thẳng:
+     `gh api -X PUT repos/<owner>/<repo>/pulls/<số>/merge -f merge_method=merge`; chưa xanh thì bật auto-merge
+     (`gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge`) rồi làm tiếp, không ngồi chờ
+     CI. `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh.
+  4. Gộp xong thì đưa nhánh lô vào danh sách nhánh chủ dự án xoá.
+  Push `develop` không chạy CI; lỗi chỉ lộ ở PR lô, nên đừng để lô quá lâu không chốt.
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.
   Thay đổi chạm migration, dạng dữ liệu hay phụ thuộc thì gắn `full-ci`.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.

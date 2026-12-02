@@ -122,7 +122,7 @@ mod tests {
             assert_eq!(all.read().find::<UserRow>().count().await.unwrap(), 1500);
             // Lần hai: database đã có dữ liệu → từ chối.
             let error = task.run(&task.parse(&raw).unwrap()).await.unwrap_err();
-            assert_eq!(error.code(), "bench_seed_refused");
+            assert_eq!(error.code(), "task_refused");
             std::fs::remove_file(ids).unwrap();
         })
         .await

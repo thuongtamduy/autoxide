@@ -112,7 +112,9 @@ async fn rows(url: &str, table: &str) -> Option<i64> {
     let connection = sea_orm::Database::connect(url).await.unwrap();
     let backend = connection.get_database_backend();
     let sql = format!("SELECT COUNT(*) FROM {table}");
-    let count = match connection.query_one_raw(sea_orm::Statement::from_string(backend, sql)).await
+    let count = match connection
+        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
     {
         Ok(Some(row)) => Some(row.try_get_by_index::<i64>(0).unwrap()),
         _ => None,
