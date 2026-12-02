@@ -125,3 +125,35 @@ async fn lich_hoan_tat_muc_resolving_dung_yen() {
     .await
     .unwrap();
 }
+
+/// Kẹt SAU khi đã ghi thu (hỏng ở bước đóng mục): gọi lại và lịch cùng lúc đóng mục, không mở lại mục (mở lại thì
+/// khớp được sang thanh toán khác), không ghi thu thêm.
+#[tokio::test]
+async fn ket_sau_khi_da_ghi_thu_thi_dong_muc_khong_mo_lai() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let (payment, id) = short_paid(&app, &gateway).await;
+        let uri = format!("/exceptions/{id}/resolve");
+        let body = json!({"action": "accept_received", "payment_id": payment});
+        let (code, resolved) = call(&app, "POST", &uri, Some(body.clone())).await;
+        assert_eq!(code, StatusCode::OK, "{resolved}");
+        assert_eq!(clearing(&app).await, 90_000);
+        // Như lúc transaction đóng mục hỏng sau khi đã ghi thu.
+        stuck(&app, id, payment, 10).await;
+        let ((code, again), ()) =
+            tokio::join!(call(&app, "POST", &uri, Some(body.clone())), run_finish_job(&app));
+        assert_eq!(code, StatusCode::OK, "{again}");
+        let done = item(&app, id).await;
+        assert_eq!(done.status, "resolved");
+        assert_eq!(done.claimed_payment_id, Some(payment));
+        assert_eq!(status(&app, payment).await, "succeeded");
+        assert_eq!(clearing(&app).await, 90_000);
+        // Lịch gặp mục kẹt sau khi đã thu cũng chỉ đóng mục.
+        stuck(&app, id, payment, 10).await;
+        run_finish_job(&app).await;
+        assert_eq!(item(&app, id).await.status, "resolved");
+        assert_eq!(clearing(&app).await, 90_000);
+    })
+    .await
+    .unwrap();
+}
