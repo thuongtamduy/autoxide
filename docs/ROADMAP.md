@@ -225,11 +225,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         không còn gì để xoá); dời khách chỉ huỷ được trước `switched` như `TenantMoves::abort`, rồi gắn
         `cancel_with`; migrate placement dừng giữa hai migration, không giữa một migration; nhập sản phẩm dừng giữa hai
         lô, lô đã ghi giữ nguyên); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
-        `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
-        lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
-        gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
-        và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
-        code / name / status (cân nhắc `destructive`).
+        `conversations`, `ledger`, `plans` (`plans.update_plan` là `destructive`, lý do ở `docs/DECISIONS.md`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_requested` mất nếu ghi event lỗi sau khi lượt đã
         tạo (xin lại trả lượt đang chạy mà không ghi bù — sửa như huỷ: id event cố định + `Outbox::record_once`); cờ
@@ -241,8 +237,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         mua huỷ muộn (`post_retention`, bút toán) lỗi sau khi huỷ thì gọi lại không ghi lại (lượt hoàn vẫn đúng, chỉ thiếu
         bút toán thu nhập); mục `ledger` kẹt `resolving` từ trước khi mục nhớ thanh toán đã nhận (`claimed_payment_id`
         trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
-        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`); còn: `bookings.cancel_booking`,
-        `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`), `bookings.cancel_booking`
+        và `ledger.simulate_payment` gọi lại trả bản hiện có, `plans.change_subscription` gọi lại không đổi gì (bỏ
+        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id); lỗi tiền có từ trước
+        thấy khi kiểm `plans` (ngoài phạm vi "gọi lại", chưa sửa): kỳ tỉ lệ khi đổi giữa giá khác chu kỳ (tháng ↔ năm)
+        lấy `amount_minor` thô, không quy cùng chu kỳ — thu quá hay thu thiếu (mã kỳ tỉ lệ trùng giây đã sửa: thêm giá
+        đích); lượt cấp phát tạo bằng CLI (`tenant create`, không qua job) kẹt `pending` / `running` khi tiến trình chết
+        giữa chừng thì không đường nào chạy tiếp (`retry` chỉ nhận `failed`). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi

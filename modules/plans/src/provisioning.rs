@@ -26,6 +26,7 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{NewTenant, TenantId};
 use serde::{Deserialize, Serialize};
@@ -162,7 +163,7 @@ impl PlansService {
         actor: Actor,
         request: ProvisionRequest,
         enqueue: bool,
-    ) -> Result<entity::Model, Error> {
+    ) -> Result<Submitted<entity::Model>, Error> {
         self.start_provisioning_for(actor, request, enqueue, None).await
     }
 
@@ -175,7 +176,7 @@ impl PlansService {
         request: ProvisionRequest,
         enqueue: bool,
         signup: Option<crate::signup::SignupLink>,
-    ) -> Result<entity::Model, Error> {
+    ) -> Result<Submitted<entity::Model>, Error> {
         let mut problems = Vec::new();
         let slug = request.slug.trim().to_owned();
         if !is_slug(&slug) {
@@ -256,6 +257,51 @@ impl PlansService {
         // Một slug một lượt cấp phát, và không trùng khách đã có (kể cả khách đã xoá: slug không
         // dùng lại). Hai lượt cùng slug chạy cùng lúc thì không bao giờ cùng nhận một khách.
         let taken = || autoxide_kernel::tenancy::errors::tenant_slug_taken(&request.slug);
+        let sample_data = request.sample_data.unwrap_or(plan.sample_data);
+        // Gọi lại sau khi mất phản hồi (REST, MCP): lượt cấp phát của slug này có đúng nội dung này → trả lượt đó (có
+        // id để theo dõi), không phải `tenant_slug_taken`. Nội dung khác → slug đã dùng. Đường tự đăng ký có luật riêng.
+        let same = |existing: &entity::Model| {
+            existing.tenant_name == name
+                && existing.parent_tenant_id == request.parent_id
+                && existing.plan_id == plan.id
+                && existing.price_id == request.price_id
+                && existing.placement == placement
+                && existing.admin_email == email
+                && existing.admin_name == admin_name
+                && existing.sample_data == sample_data
+                && existing.trial == request.trial
+        };
+        let earlier = || async {
+            self.control
+                .read_latest()
+                .find::<entity::Model>()
+                .filter(entity::Model::SLUG.eq(slug.clone()))
+                .one()
+                .await
+        };
+        // Chỉ trả lượt của chính người gọi (cùng `requested_by`), không phải lượt của một đăng ký: người chỉ có
+        // `plans.provision` không đọc được lượt của người khác qua đường này.
+        let from_operator = signup.is_none();
+        let requested_by = actor.user_id;
+        let replayable = |existing: entity::Model| async move {
+            let mine = from_operator
+                && existing.requested_by == requested_by
+                && same(&existing)
+                && self
+                    .control
+                    .read_latest()
+                    .find::<crate::signup::entity::Model>()
+                    .filter(crate::signup::entity::Model::PROVISIONING_ID.eq(Some(existing.id)))
+                    .one()
+                    .await?
+                    .is_none();
+            if mine { Ok(Submitted::Replayed(existing)) } else { Err(taken()) }
+        };
+        if signup.is_none()
+            && let Some(existing) = earlier().await?
+        {
+            return replayable(existing).await;
+        }
         match self.tenant_admin()?.get(request.slug.trim()).await {
             Ok(_) => return Err(taken()),
             Err(error) if error.code() == "tenant_not_found" => {}
@@ -265,15 +311,15 @@ impl PlansService {
         let row = entity::Model {
             id: Uuid::now_v7(),
             created_tenant_id: None,
-            slug,
-            tenant_name: name,
+            slug: slug.clone(),
+            tenant_name: name.clone(),
             parent_tenant_id: request.parent_id,
             plan_id: plan.id,
             price_id: request.price_id,
-            placement,
-            admin_email: email,
-            admin_name,
-            sample_data: request.sample_data.unwrap_or(plan.sample_data),
+            placement: placement.clone(),
+            admin_email: email.clone(),
+            admin_name: admin_name.clone(),
+            sample_data,
             trial: request.trial,
             step: "created".to_owned(),
             status: "pending".to_owned(),
@@ -285,11 +331,17 @@ impl PlansService {
             updated_at: at,
         };
         let transaction = self.control.begin_write().await?;
-        transaction
-            .insert(row.clone())
-            .exec()
-            .await
-            .map_err(|error| if is_unique_violation(&error) { taken() } else { error })?;
+        if let Err(error) = transaction.insert(row.clone()).exec().await {
+            if !is_unique_violation(&error) {
+                return Err(error);
+            }
+            transaction.rollback().await?;
+            // Lệnh cùng slug chạy cùng lúc vừa chèn trước: cùng nội dung thì đó là lượt của mình (gọi lại).
+            return match earlier().await? {
+                Some(existing) => replayable(existing).await,
+                None => Err(taken()),
+            };
+        }
         if let Some(link) = &signup
             && !crate::signup::claim_for_provisioning(&transaction, link, row.id).await?
         {
@@ -311,7 +363,7 @@ impl PlansService {
         }
         transaction.commit().await?;
         tracing::info!(provisioning_id = %row.id, slug = %row.slug, "tenant provisioning requested");
-        Ok(row)
+        Ok(Submitted::Created(row))
     }
 
     /// Chạy lại lượt cấp phát `failed` từ bước đã ghi.
@@ -548,7 +600,12 @@ pub(crate) struct Provisioner(pub Arc<PlansService>);
 #[autoxide_kernel::async_trait]
 impl crate::api::Provisioning for Provisioner {
     async fn provision(&self, request: ProvisionRequest) -> Result<ProvisioningStatus, Error> {
-        let row = self.0.start_provisioning(Actor::system(), request, false).await?;
+        // Lượt đã có (gọi lại cùng nội dung): trả như hiện có, không chạy lại — job hay lệnh khác có thể đang chạy nó
+        // (chạy chen thì gửi hai thư mời); lượt `failed` chạy lại bằng `retry`.
+        let row = match self.0.start_provisioning(Actor::system(), request, false).await? {
+            Submitted::Created(row) => row,
+            Submitted::Replayed(row) => return Ok(status_of(&row)),
+        };
         let row = self.0.run_provisioning(row.id).await?;
         Ok(status_of(&row))
     }
@@ -710,10 +767,11 @@ pub(crate) struct ProvisioningsQuery {
     request_body = ProvisioningRequest,
     responses(
         (status = 201, description = "Accepted; it runs in the background.", body = Data<ProvisioningResponse>, headers(("Location" = String, description = "Address of the provisioning."))),
+        (status = 200, description = "The same request again (a retry after a lost answer): the provisioning already made for this slug, as it is now.", body = Data<ProvisioningResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Not platform staff (`tenant_platform_only`) or missing `plans.provision` (`permission_denied`).", body = Problem),
         (status = 404, description = "No such plan (`plans.plan_not_found`) or price (`plans.price_not_found`).", body = Problem),
-        (status = 409, description = "The plan is not sold (`plans.plan_not_active`) or requires identity checks (`plans.kyc_required`).", body = Problem),
+        (status = 409, description = "The plan is not sold (`plans.plan_not_active`), requires identity checks (`plans.kyc_required`), or the slug is used by another tenant or another provisioning (`tenant_slug_taken`).", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )
 )]
@@ -721,10 +779,15 @@ async fn create_provisioning(
     State(service): State<Arc<PlansService>>,
     principal: Principal,
     ValidJson(input): ValidJson<ProvisioningRequest>,
-) -> Result<Created<ProvisioningResponse>, Error> {
+) -> Result<autoxide_kernel::response::Saved<ProvisioningResponse>, Error> {
     operator(&principal, &PROVISION)?;
-    let row = service.start_provisioning(Actor::from(&principal), input.into(), true).await?;
-    Ok(Created::new(format!("/plans/provisionings/{}", row.id), row.into()))
+    Ok(match service.start_provisioning(Actor::from(&principal), input.into(), true).await? {
+        Submitted::Created(row) => autoxide_kernel::response::Saved::Created(Created::new(
+            format!("/plans/provisionings/{}", row.id),
+            row.into(),
+        )),
+        Submitted::Replayed(row) => autoxide_kernel::response::Saved::Existing(row.into()),
+    })
 }
 
 /// List tenant provisionings.

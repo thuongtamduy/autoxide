@@ -266,6 +266,14 @@ async fn execute(
             request.sample_data = sample_data.then_some(true);
             request.trial = !no_trial;
             let done = provisioning.provision(request).await?;
+            // Lượt đã có từ lần chạy trước (cùng lệnh): không phải lúc nào cũng xong — báo đúng trạng thái.
+            if done.status != "done" {
+                return Ok(format!(
+                    "Provisioning {} of tenant `{slug}` already exists and is `{}` (last step `{}`); \
+                     if it failed, retry it with `POST /api/v1/plans/provisionings/{}/retry`.",
+                    done.id, done.status, done.step, done.id
+                ));
+            }
             let tenant = done.tenant_id.map(|id| id.to_string()).unwrap_or_default();
             Ok(format!(
                 "Tenant `{slug}` ({tenant}) provisioned on the plan; the administrator is invited \

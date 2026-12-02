@@ -32,6 +32,7 @@ use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
 use autoxide_kernel::throttle::Throttle;
@@ -694,7 +695,11 @@ impl PlansService {
         request.price_id = row.price_id;
         request.admin_name = row.admin_name.clone();
         let link = SignupLink { id: row.id, terms, confirmed_at };
-        match self.start_provisioning_for(Actor::system(), request, true, Some(link)).await {
+        match self
+            .start_provisioning_for(Actor::system(), request, true, Some(link))
+            .await
+            .map(Submitted::into_inner)
+        {
             Ok(_) => self.signup(row.id).await,
             Err(error) if (400..500).contains(&error.kind().status()) => {
                 tracing::info!(signup_id = %row.id, code = error.code(), "tenant sign-up turned down");

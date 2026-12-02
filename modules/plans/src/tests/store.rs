@@ -81,7 +81,7 @@ async fn notify(app: &TestApp, store: &str, body: Vec<u8>) -> StatusCode {
     answer.status_code()
 }
 
-async fn events(app: &TestApp, name: &str) -> usize {
+pub(super) async fn events(app: &TestApp, name: &str) -> usize {
     use autoxide_kernel::db::Queries as _;
     let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(app.registry().control())
         .read()
@@ -195,7 +195,7 @@ async fn thong_bao_gia_han_gui_lai_khong_cap_trung_het_han_thi_huy() {
         let answer = client
             .call_tool(autoxide_testkit::tool(
                 "plans.change_subscription",
-                json!({"plan_id": uuid::Uuid::now_v7(), "reference": "r-1"}),
+                json!({"plan_id": uuid::Uuid::now_v7()}),
             ))
             .await
             .unwrap();
@@ -206,7 +206,7 @@ async fn thong_bao_gia_han_gui_lai_khong_cap_trung_het_han_thi_huy() {
         let invalid = client
             .call_tool(autoxide_testkit::tool(
                 "plans.change_subscription",
-                json!({"plan_id": uuid::Uuid::now_v7(), "reference": "r-2", "billing_email": "khong-phai-email"}),
+                json!({"plan_id": uuid::Uuid::now_v7(), "billing_email": "khong-phai-email"}),
             ))
             .await
             .unwrap();

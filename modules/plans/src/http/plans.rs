@@ -110,10 +110,13 @@ pub(super) async fn get_plan(
 ///
 /// Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new
 /// modules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     put,
     path = "/plans/{id}",
     permission = "plans.plans.manage",
+    approval = "agent",
     operation_id = "replace_plan",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the plan."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the plan since; otherwise `412`.")),

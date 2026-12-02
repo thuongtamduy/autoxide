@@ -267,12 +267,18 @@ async fn gia_lap_chi_trong_sandbox_va_di_duong_cua_webhook() {
         assert_eq!(status, StatusCode::OK, "{again}");
         assert_eq!(replayed.as_deref(), Some("true"));
         assert_eq!(again, paid);
-        // Khoá khác: lượt thu không còn `pending`.
-        let (status, _, refused) =
+        // Khoá khác (hay không khoá), cùng kết quả: gọi lại sau khi mất phản hồi — trả lượt thu như hiện có.
+        let (status, _, same) =
             call(&app, Method::POST, &path, &token, &id, Some("sim-2"), succeeded.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{same}");
+        assert_eq!(same["data"]["status"], "succeeded", "{same}");
+        // Kết quả khác: 409, không đổi gì.
+        let failed = Some(json!({"outcome": "failed"}));
+        let (status, _, refused) =
+            call(&app, Method::POST, &path, &token, &id, Some("sim-3"), failed).await;
         assert_eq!(
             (status, refused["code"].as_str()),
-            (StatusCode::CONFLICT, Some("ledger.payment_state")),
+            (StatusCode::CONFLICT, Some("ledger.payment_already_simulated")),
             "{refused}"
         );
         settle(&app).await;
@@ -447,6 +453,34 @@ async fn hai_lenh_gia_lap_dong_thoi_chi_mot_ket_qua() {
             "failed" => assert_eq!((entries, events), (0, 0)),
             other => panic!("unexpected status {other}"),
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lệnh giả lập cùng KẾT QUẢ cùng lúc (gọi lại khi chưa có phản hồi): cả hai trả 200, đúng một thông báo, một bút
+/// toán, một event.
+#[tokio::test]
+async fn hai_lenh_gia_lap_cung_ket_qua_cung_luc() {
+    TestDatabase::run(async |test| {
+        let app = app(test, true).await;
+        let shop = app.tenant("shop").await.unwrap();
+        let token = owner(&app, &shop).await;
+        let (id, sandbox) = sandbox(&app, &token, &shop).await;
+        let payment = pay(&app, &sandbox, "S-same").await;
+        let path = simulate_path(&payment);
+        let body = || Some(json!({"outcome": "succeeded"}));
+        let ((first, _, one), (second, _, two)) = tokio::join!(
+            call(&app, Method::POST, &path, &token, &id, Some("same-1"), body()),
+            call(&app, Method::POST, &path, &token, &id, Some("same-2"), body()),
+        );
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK), "{one} / {two}");
+        settle(&app).await;
+        let notice = format!("sandbox:{}", payment.id);
+        assert_eq!(count(&sandbox, "ledger_gateway_events", "provider_event_id", &notice).await, 1);
+        let captured = format!("payment:{}:captured", payment.id);
+        assert_eq!(count(&sandbox, "ledger_entries", "reference", &captured).await, 1);
+        assert_eq!(succeeded_events(&sandbox, payment.id).await, 1);
     })
     .await
     .unwrap();

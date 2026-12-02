@@ -252,9 +252,9 @@ async fn send_phone_code(
     params(("id" = Uuid, Path, description = "Id of the booking.")),
     request_body = GuestCancelRequest,
     responses(
-        (status = 200, description = "The booking, now `cancelled`.", body = Data<BookingRecord>),
+        (status = 200, description = "The booking, now `cancelled`. Cancelling an already cancelled booking again returns it as it is (nothing more is refunded).", body = Data<BookingRecord>),
         (status = 404, description = "No guest booking with this id for this phone number; code `bookings.booking_not_found`.", body = Problem),
-        (status = 409, description = "Already over or cancelled (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`).", body = Problem),
+        (status = 409, description = "Already over (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`).", body = Problem),
         (status = 422, description = "Wrong, used or expired code (`bookings.code_invalid`).", body = Problem),
     )
 )]
