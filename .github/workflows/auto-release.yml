@@ -50,15 +50,16 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           read_file() { gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/$1?ref=$SHA"; }
-          read_file Cargo.toml > Cargo.toml
-          read_file CHANGELOG.md > CHANGELOG.md
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          cargo_toml="$(read_file Cargo.toml)"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' <<<"$cargo_toml" | head -n 1)"
+          [ -n "$version" ] || { echo "::error::Could not read the version from Cargo.toml at $SHA."; exit 1; }
           tag="v$version"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
             echo "Tag $tag already exists: nothing to release."
             exit 0
           fi
-          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+          changelog="$(read_file CHANGELOG.md)"
+          if ! grep -q "^## \[$version\]" <<<"$changelog"; then
             echo "::notice::Version $version has no section in CHANGELOG.md: not a release commit, no tag created."
             exit 0
           fi
