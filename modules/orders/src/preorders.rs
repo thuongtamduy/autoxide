@@ -19,7 +19,6 @@ use crate::entity::line::{self, Model as Line};
 use crate::entity::order::Model as Order;
 use crate::events::{Change, PreorderCancelled, PreorderDelayed};
 use crate::lifecycle::{self, Applied, Cause, Transition};
-use crate::refunds::RefundRequest;
 use crate::service::OrdersService;
 
 /// `inventory` chia hàng về cho một dòng đặt trước.
@@ -283,7 +282,8 @@ impl OrdersService {
                 if !others_left && rows.is_empty() && cancellable {
                     let transition =
                         Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
-                            .reason(reason);
+                            .reason(reason)
+                            .refund_paid(cancel.keep);
                     let note = transition.reason.clone();
                     let applied = lifecycle::apply(
                         &transaction,
@@ -336,38 +336,37 @@ impl OrdersService {
                 outbox
                     .record(&transaction, tenant, Actor::system(), subject(order_id), &event)
                     .await?;
-                transaction.commit().await?;
                 let owed = if partial { advance_value } else { value };
                 let refundable = (current.paid_minor - current.refunded_minor).min(owed);
-                Ok(Outcome::LinesCancelled { refund: refundable, currency: current.currency })
-            })
-            .await?;
-        match outcome {
-            Outcome::OrderCancelled => {
-                self.refund_cancelled_keeping(tenant, order_id, cancel.keep).await?;
-                self.post_retention(tenant, order_id, cancel.keep).await
-            }
-            Outcome::LinesCancelled { refund, currency } if refund > 0 => {
-                let refund = (refund - cancel.keep).max(0);
-                self.post_retention(tenant, order_id, cancel.keep.min(refund + cancel.keep))
-                    .await?;
-                if refund == 0 {
-                    return Ok(());
-                }
-                let ids: Vec<String> = line_ids.iter().map(Uuid::to_string).collect();
-                let request = RefundRequest {
-                    order_id,
-                    amount: Money::from_columns(refund, &currency)?,
-                    reason: reason.to_owned(),
-                    reference: crate::refunds::short_reference(&format!(
+                // Lượt hoàn ghi cùng transaction huỷ dòng: gọi lại sau lỗi gửi không còn gì để huỷ, nhưng lượt hoàn
+                // đã có và được gửi lại.
+                let refund = (refundable - cancel.keep).max(0);
+                if refund > 0 {
+                    let ids: Vec<String> = line_ids.iter().map(Uuid::to_string).collect();
+                    let reference = crate::refunds::short_reference(&format!(
                         "orders:{order_id}:{reason}:{}",
                         ids.join(",")
-                    )),
-                    return_id: None,
-                    payment_id: None,
-                    created_by: None,
-                };
-                self.refund(tenant, request).await.map(|_| ())
+                    ));
+                    crate::refunds::reserve_share(
+                        &transaction,
+                        tenant,
+                        &current,
+                        refund,
+                        reason,
+                        reference,
+                    )
+                    .await?;
+                }
+                transaction.commit().await?;
+                Ok(Outcome::LinesCancelled { refundable })
+            })
+            .await?;
+        // Cả khi không còn gì để huỷ (gọi lại sau lỗi): gửi lại lượt hoàn còn `pending` của đơn.
+        self.send_order_refunds(tenant, order_id).await?;
+        match outcome {
+            Outcome::OrderCancelled => self.post_retention(tenant, order_id, cancel.keep).await,
+            Outcome::LinesCancelled { refundable } if refundable > 0 => {
+                self.post_retention(tenant, order_id, cancel.keep).await
             }
             _ => Ok(()),
         }
@@ -386,7 +385,7 @@ pub(crate) struct LineCancel {
 enum Outcome {
     Nothing,
     OrderCancelled,
-    LinesCancelled { refund: i64, currency: String },
+    LinesCancelled { refundable: i64 },
 }
 
 fn subject(order_id: Uuid) -> Option<String> {

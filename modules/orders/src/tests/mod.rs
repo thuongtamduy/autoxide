@@ -6,6 +6,7 @@
 mod advance;
 mod blocks;
 mod buyer_keys;
+mod cancel_refunds;
 mod carts;
 mod checkout;
 mod fakes;
@@ -419,6 +420,7 @@ now_job!(UnacceptedNow, crate::jobs::EXPIRE_UNACCEPTED);
 now_job!(PickupsNow, crate::jobs::EXPIRE_PICKUPS);
 now_job!(WarrantiesNow, crate::jobs::EXPIRE_WARRANTIES);
 now_job!(BalancesNow, crate::jobs::EXPIRE_PREORDER_BALANCES);
+now_job!(ResendRefundsNow, crate::jobs::RESEND_REFUNDS);
 
 /// Đưa job định kỳ `kind` vào hàng đợi của cả database rồi chạy hết.
 pub(crate) async fn run_job(app: &TestApp, kind: &'static str) {
@@ -449,6 +451,9 @@ pub(crate) async fn run_job(app: &TestApp, kind: &'static str) {
         }
         crate::jobs::EXPIRE_PREORDER_BALANCES => {
             queue.enqueue_database(write, &BalancesNow {}, options()).await
+        }
+        crate::jobs::RESEND_REFUNDS => {
+            queue.enqueue_database(write, &ResendRefundsNow {}, options()).await
         }
         other => panic!("no test job for `{other}`"),
     }

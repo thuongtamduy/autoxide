@@ -1,0 +1,156 @@
+//! Huỷ đơn đã thu mà cổng hoàn lỗi tạm (409 / 429 / 5xx): tiền vẫn chắc chắn được hoàn — gọi huỷ lại gửi lại lượt
+//! hoàn `pending`, job `orders.resend_refunds` gửi lại lượt hoàn đứng yên — và không bao giờ hoàn hai lần, kể cả khi
+//! lượt gọi lại và job chạy cùng lúc.
+
+use super::CatalogExt as _;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::time::Duration as Span;
+use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::TestDatabase;
+use autoxide_testkit::http::StatusCode;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::checkout::{body, checkout, ready_cart};
+use super::lifecycle::{count_events, status_of, transition};
+use super::{Call, PaymentSucceeded, Shop, drain, emit, run_job, shop};
+use crate::entity::refund::Model as Refund;
+
+/// Đơn trả bằng thẻ của `buyer1`, `ledger` giả đã báo thu; trả (ID đơn, ID khoản, số tiền).
+async fn paid_order(shop: &Shop) -> (Uuid, Uuid, i64) {
+    let buyer = Call::as_user(shop, "buyer1");
+    let shirt = shop.catalog.add(shop.tree.a, 100_000);
+    shop.inventory.stock(shop.tree.a, shirt, 5);
+    let (cart, _, quote) = ready_cart(&buyer, shop.tree.a, shirt, 1).await;
+    let (status, placed) =
+        checkout(&buyer, Some(&Uuid::now_v7().to_string()), body(&cart, &quote, "card")).await;
+    assert_eq!(status, StatusCode::CREATED, "{placed}");
+    let id = placed["data"]["orders"][0]["id"].as_str().unwrap().parse().unwrap();
+    let payment = shop.ledger.last_payment().unwrap();
+    emit(
+        shop,
+        &PaymentSucceeded(
+            json!({"payment_id": payment.id, "source_module": "orders", "amount": payment.amount}),
+        ),
+    )
+    .await;
+    drain(shop).await;
+    (id, payment.id, payment.amount.minor())
+}
+
+/// Đơn `id` đã được hoàn đủ đúng một lần: một lượt hoàn ở cổng (đã xong), tiền đã hoàn của đơn bằng tiền đã thu,
+/// một event `orders.refund_completed`.
+async fn refunded_once(shop: &Shop, id: Uuid, payment: Uuid, amount: i64) {
+    let refunds = super::refund_rows(&shop.ledger);
+    assert_eq!(refunds, vec![(payment, amount, "order_cancelled".to_owned())]);
+    assert!(shop.ledger.refunds().iter().all(|refund| refund.status == "succeeded"));
+    let (_, found) = Call::as_user(shop, "boss").send("GET", &format!("/{id}"), None).await;
+    assert_eq!(found["data"]["payment_status"], "refunded", "{found}");
+    assert_eq!(super::minor(&found["data"]["totals"]["refunded"]), amount);
+    assert_eq!(count_events(shop, "orders.refund_completed").await, 1);
+}
+
+/// Lượt hoàn của đơn `id` coi như đã đứng yên lâu (job chỉ gửi lại lượt đứng yên quá 5 phút).
+async fn age_refunds(shop: &Shop, id: Uuid) {
+    let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+    transaction
+        .update::<Refund>()
+        .set(Refund::UPDATED_AT, Timestamp::now() - Span::from_mins(10))
+        .filter(Refund::ORDER_ID.eq(id))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn cong_loi_tam_luc_huy_thi_goi_huy_lai_hoan_dung_mot_lan() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        shop.ledger.conflict_next_refunds(1);
+        // Đơn đã huỷ dù cổng chưa nhận lệnh hoàn (lượt hoàn đã ghi `pending` cùng transaction huỷ).
+        let (_, first) = transition(&shop, id, "cancelled", Some("*")).await;
+        assert_eq!(status_of(&shop, id).await, "cancelled", "{first}");
+        // Gọi huỷ lại: không phải "đã xong" rồi bỏ — gửi lại lượt hoàn còn `pending`, cùng mã ở cổng.
+        let (status, again) = transition(&shop, id, "cancelled", Some("*")).await;
+        assert_eq!(status, StatusCode::OK, "{again}");
+        refunded_once(&shop, id, payment, amount).await;
+        // Gọi thêm lần nữa không hoàn thêm.
+        let (status, _) = transition(&shop, id, "cancelled", Some("*")).await;
+        assert_eq!(status, StatusCode::OK);
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn job_gui_lai_luot_hoan_dung_yen_khi_khong_ai_goi_lai() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        shop.ledger.conflict_next_refunds(1);
+        let _ = transition(&shop, id, "cancelled", Some("*")).await;
+        assert_eq!(status_of(&shop, id).await, "cancelled");
+        // Lượt hoàn vừa gửi (chưa đứng yên đủ lâu): job không gửi lại ngay.
+        run_job(&shop, crate::jobs::RESEND_REFUNDS).await;
+        assert!(shop.ledger.refunds().iter().all(|refund| refund.status == "pending"));
+        age_refunds(&shop, id).await;
+        run_job(&shop, crate::jobs::RESEND_REFUNDS).await;
+        refunded_once(&shop, id, payment, amount).await;
+        run_job(&shop, crate::jobs::RESEND_REFUNDS).await;
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn goi_huy_lai_cung_luc_voi_job_khong_hoan_hai_lan() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        shop.ledger.conflict_next_refunds(1);
+        let _ = transition(&shop, id, "cancelled", Some("*")).await;
+        age_refunds(&shop, id).await;
+        // Hai lượt gọi huỷ lại và hai lượt job cùng lúc.
+        let ((first, _), (second, _), (), ()) = tokio::join!(
+            transition(&shop, id, "cancelled", Some("*")),
+            transition(&shop, id, "cancelled", Some("*")),
+            run_job(&shop, crate::jobs::RESEND_REFUNDS),
+            run_job(&shop, crate::jobs::RESEND_REFUNDS),
+        );
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK));
+        drain(&shop).await;
+        refunded_once(&shop, id, payment, amount).await;
+        let rows = shop
+            .default_tenant()
+            .db()
+            .read()
+            .find::<Refund>()
+            .filter(Refund::ORDER_ID.eq(id))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "một lượt hoàn của đơn: {rows:?}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn hai_luot_huy_cung_luc_chi_ghi_mot_luot_hoan() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        let ((first, _), (second, _)) = tokio::join!(
+            transition(&shop, id, "cancelled", Some("*")),
+            transition(&shop, id, "cancelled", Some("*")),
+        );
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK));
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}

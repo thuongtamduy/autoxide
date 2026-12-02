@@ -283,7 +283,8 @@ impl OrdersService {
                 if cancel {
                     let transition =
                         Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
-                            .reason("pickup_expired");
+                            .reason("pickup_expired")
+                            .refund_paid(0);
                     let reason = transition.reason.clone();
                     changed = Some(
                         lifecycle::apply(
@@ -316,7 +317,7 @@ impl OrdersService {
             })
             .await?;
         if matches!(applied, Some(Applied::Changed)) {
-            self.refund_cancelled(tenant, id).await?;
+            self.send_order_refunds(tenant, id).await?;
         }
         Ok(true)
     }

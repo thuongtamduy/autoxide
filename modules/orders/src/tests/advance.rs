@@ -230,6 +230,38 @@ async fn nguoi_mua_huy_truoc_moc_chot_duoc_hoan_du() {
     .unwrap();
 }
 
+/// Người mua huỷ sau mốc chốt mà cổng hoàn lỗi tạm: gọi huỷ lại hoàn đúng phần trả trước trừ phần giữ lại (phần
+/// giữ lại tính lúc huỷ, ghi cùng lượt hoàn `pending`), không hoàn đủ và không hoàn hai lần.
+#[tokio::test]
+async fn nguoi_mua_huy_sau_moc_chot_cong_loi_tam_van_giu_dung_phan_giu_lai() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        shop.orgs.set(
+            shop.tree.a,
+            "orders.preorder_advance",
+            json!({"rate_bp": 3000, "commit_days": 20, "retention_bp": 5000}),
+        );
+        let phone = preorder_item(&shop, 300_000);
+        let (id, paid) = place_paid(&shop, &[(phone, 1)]).await;
+        assert_eq!(paid, 99_000);
+        shop.ledger.conflict_next_refunds(1);
+        let buyer = Call::as_user(&shop, "buyer1");
+        let _ = buyer.send("POST", &format!("/me/orders/{id}/cancel"), Some(json!({}))).await;
+        assert_eq!(mine(&shop, id).await["status"], "cancelled");
+        let (status, again) =
+            buyer.send("POST", &format!("/me/orders/{id}/cancel"), Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK, "{again}");
+        drain(&shop).await;
+        let refunds = super::refund_rows(&shop.ledger);
+        assert_eq!(refunds.len(), 1, "{refunds:?}");
+        assert_eq!(refunds[0].1, 49_500, "hoàn phần trả trước trừ phần giữ lại");
+        assert!(shop.ledger.refunds().iter().all(|refund| refund.status == "succeeded"));
+        assert_eq!(minor(&mine(&shop, id).await["totals"]["refunded"]), 49_500);
+    })
+    .await
+    .unwrap();
+}
+
 /// UT-6 (rà #591): link trả phần còn lại hết hạn → mở link mới; link cũ bị thay (`superseded`). Đối tác
 /// vẫn thu link cũ muộn: hoàn qua đối tác đúng một lần, không tính vào đơn.
 #[tokio::test]

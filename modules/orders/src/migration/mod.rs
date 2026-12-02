@@ -12,6 +12,7 @@ mod m0014_reviews_risk;
 mod m0015_warranty_fields;
 mod m0016_advance;
 mod m0017_list_indexes;
+mod m0018_refund_sweep_index;
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -65,6 +66,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Index cho job `orders.resend_refunds` (lượt hoàn `pending` đứng yên).
+        Box::new(m0018_refund_sweep_index::Migration),
     ]
 }
 

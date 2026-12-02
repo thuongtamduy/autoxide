@@ -58,6 +58,9 @@ impl OrdersService {
         if let Some(reason) = reason {
             transition = transition.reason(reason);
         }
+        if to == OrderStatus::Cancelled {
+            transition = transition.refund_paid(0);
+        }
         // Huỷ đơn đã trả tiền là hoàn tiền: AI agent không làm được qua đường này (lệnh hoàn tiền riêng chờ người
         // duyệt), kiểm trên dòng đã khoá.
         let agent = principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent;
@@ -75,9 +78,10 @@ impl OrdersService {
                 _ => Ok(true),
             }
         };
-        let applied = self.transition_if(tenant, id, &transition, &check).await?;
-        if matches!(applied, Applied::Changed) && to == OrderStatus::Cancelled {
-            self.refund_cancelled(tenant, id).await?;
+        self.transition_if(tenant, id, &transition, &check).await?;
+        if to == OrderStatus::Cancelled {
+            // Cả khi đơn đã huỷ từ trước (gọi lại sau lỗi): gửi lại lượt hoàn còn `pending`.
+            self.send_order_refunds(tenant, id).await?;
         }
         self.order(tenant, id).await
     }
@@ -134,8 +138,12 @@ impl OrdersService {
             return self.order(tenant, row.id).await;
         }
         let free = !delayed.is_empty();
+        // Trả trước một phần: huỷ sau mốc chốt thì giữ lại theo điều kiện đã chụp — trừ khi được huỷ miễn phí vì
+        // người bán dời ngày. Tính trước khi huỷ và ghi cùng lượt hoàn (gọi lại sau lỗi không tính lại).
+        let keep = if free { 0 } else { self.retention_now(tenant, row.id).await? };
         let transition = Transition::new(OrderStatus::Cancelled, Cause::Buyer, actor)
-            .reason(reason.unwrap_or_else(|| "buyer_cancelled".to_owned()));
+            .reason(reason.unwrap_or_else(|| "buyer_cancelled".to_owned()))
+            .refund_paid(keep);
         let check = move |current: &order::Model| -> Result<bool, Error> {
             let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
             if status == OrderStatus::Cancelled {
@@ -152,11 +160,9 @@ impl OrdersService {
             }
         };
         let applied = self.transition_if(tenant, row.id, &transition, &check).await?;
+        // Cả khi đơn đã huỷ từ trước (gọi lại sau lỗi): gửi lại lượt hoàn còn `pending`.
+        self.send_order_refunds(tenant, row.id).await?;
         if matches!(applied, Applied::Changed) {
-            // Trả trước một phần: huỷ sau mốc chốt thì giữ lại theo điều kiện đã chụp —
-            // trừ khi được huỷ miễn phí vì người bán dời ngày.
-            let keep = if free { 0 } else { self.retention_now(tenant, row.id).await? };
-            self.refund_cancelled_keeping(tenant, row.id, keep).await?;
             self.post_retention(tenant, row.id, keep).await?;
         }
         self.order(tenant, row.id).await
@@ -234,11 +240,12 @@ impl OrdersService {
             }
             let transition =
                 Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
-                    .reason("seller_not_accepted");
+                    .reason("seller_not_accepted")
+                    .refund_paid(0);
             match self.transition(&tenant, id, &transition, Some(OrderStatus::Confirmed)).await {
                 Ok(Applied::Changed) => {
                     cancelled += 1;
-                    self.refund_cancelled(&tenant, id).await?;
+                    self.send_order_refunds(&tenant, id).await?;
                 }
                 Ok(Applied::Already(_)) => {}
                 Err(error) => {

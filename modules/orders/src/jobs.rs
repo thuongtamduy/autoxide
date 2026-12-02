@@ -33,6 +33,9 @@ pub(crate) const EXPIRE_WARRANTIES: &str = "orders.expire_warranties";
 /// Quá hạn trả phần còn lại của đơn trả trước một phần (mỗi giờ).
 pub(crate) const EXPIRE_PREORDER_BALANCES: &str = "orders.expire_preorder_balances";
 
+/// Gửi lại lượt hoàn `pending` đứng yên (mỗi 5 phút).
+pub(crate) const RESEND_REFUNDS: &str = "orders.resend_refunds";
+
 /// Số bản ghi một lượt của job định kỳ.
 pub(crate) const BATCH: u64 = 100;
 
@@ -47,6 +50,7 @@ pub(crate) fn registrations(service: &Arc<OrdersService>) -> Vec<JobRegistration
         JobRegistration::new(EXPIRE_PICKUPS, Arc::new(Pickups(service.clone()))),
         JobRegistration::new(EXPIRE_WARRANTIES, Arc::new(Warranties(service.clone()))),
         JobRegistration::new(EXPIRE_PREORDER_BALANCES, Arc::new(Balances(service.clone()))),
+        JobRegistration::new(RESEND_REFUNDS, Arc::new(ResendRefunds(service.clone()))),
     ]
     .into_iter()
     .chain(crate::reviews::registrations(service))
@@ -68,6 +72,7 @@ pub(crate) fn schedules() -> Vec<Schedule> {
             EXPIRE_PREORDER_BALANCES,
             Duration::from_secs(3600),
         ),
+        Schedule::new(RESEND_REFUNDS, RESEND_REFUNDS, Duration::from_secs(300)),
     ]
 }
 
@@ -155,5 +160,14 @@ impl JobHandler for Balances {
             .expire_preorder_balances(&job.all_tenants("expire pre-order balances"))
             .await
             .map(|_| ())
+    }
+}
+
+struct ResendRefunds(Arc<OrdersService>);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for ResendRefunds {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        self.0.resend_refunds(&job.all_tenants("resend stalled refunds")).await.map(|_| ())
     }
 }
