@@ -1123,6 +1123,24 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
+### G16 — Việc theo sau lô 4: hiệu năng (đo 02/12/2026, số ở `docs/BENCHMARKS.md`)
+
+- [x] jemalloc (`tikv-jemallocator`, feature `background_threads`, chỉ ở binary; không có cho Windows MSVC): `auth/me`
+      64 kết nối SQLite 2 175 → 4 519 req/s, Postgres 1 983 → 3 698. Ping kết nối chỉ khi rảnh ≥ 30 giây: list 50
+      dòng Postgres +23%. Gộp lớp `from_fn` / bớt span: **không làm** — cả chồng lớp chung + span ~0,1 ms CPU mỗi request,
+      chênh trong nhiễu
+- [x] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần → lớp idempotency xác thực qua đúng đường của extractor
+      `Principal` (bộ xác thực có giới hạn API key) rồi cất kết quả; hết giờ xác thực trả 503. Kiểm độc lập: không lỗi
+      chặn; sửa kèm hai lỗi cũ (403 `tenant_mismatch` bị lưu rồi phát lại; nhân sự nền tảng ở hai khách chung phạm vi khoá)
+- [x] `kernel/find` trên Postgres tụt ở 50 kết nối → tối đa 2 nguồn cùng lúc, hạn chung, gói và quyền kiểm một lần:
+      find 2 577 → 3 121 req/s, `auth/me` chạy cùng lúc 500 → 780 req/s (p95 38,7 → 23,8 ms). Kiểm độc lập phần quyền
+- [x] SQLite: nhật ký request lấy mẫu `AUTOXIDE_REQUEST_LOG_READS` (`auto` mặc định: SQLite chỉ ghi lệnh ghi, lỗi, tool
+      MCP; Postgres giữ đủ): `auth/me` SQLite 4 298 → 4 798 req/s, tạo file 1 242 → 1 373
+- [x] Heap lúc rảnh: massif thấy ~75 MiB là tài liệu OpenAPI dạng cấu trúc `serve` giữ tới lúc tắt máy → bỏ sau khi
+      dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
+- [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
+      `docs/CAPACITY.md` EN+VI theo số đo thật
+
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688

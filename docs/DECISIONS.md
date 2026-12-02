@@ -96,6 +96,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Phía ghi SQLite đúng một kết nối, WAL, `synchronous=NORMAL`, bật foreign key mọi kết nối. Kết nối đọc bị cấm ghi bằng SQLite read-only và Postgres `default_transaction_read_only=on`. `begin_write()` trên SQLite là `BEGIN IMMEDIATE`, vì `DEFERRED` gây "database is locked" (chủ dự án).
 - SQLite trong bộ nhớ bị từ chối ở cấu hình. `DATABASE_READ_URL` (read replica) chỉ cho Postgres. `AUTOXIDE_DATABASE_WAIT_SECONDS` vừa là thời gian chờ kết nối rảnh vừa là thời gian chờ lock ghi.
 - Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool ghi khi có replica (replica có thể trễ), pool đọc khi không.
+- Kết nối trong pool chỉ được thử (ping) trước khi dùng khi đã rảnh từ 30 giây (`test_before_acquire_if_idle_for`), không ở mọi lần lấy — vì ping mỗi lần thêm một vòng hỏi-đáp cho mỗi câu (đo: list 50 dòng trên Postgres +23% request/s).
 - Xung đột tạm thời (Postgres `40001`/`40P01`, SQLite `BUSY`/`LOCKED`) chạy lại bằng `write_with_retry` (tối đa 5 lần, 10–80 ms + jitter; closure tự `begin_write` / `commit`); lỗi khác, kể cả vi phạm unique, trả ngay.
 
 ### Lớp dữ liệu `autoxide_kernel::db`
@@ -164,6 +165,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Tìm không phân biệt dấu: cột khoá tìm lưu dạng `search::fold` (thường, bỏ dấu, `đ`→`d`), tính trong Rust để hai database cho cùng kết quả; `search::normalize` (chỉ viết thường) làm khoá chặn trùng. Không dùng `LOWER` của SQL.
 - Mọi mẫu `LIKE` từ dữ liệu người dùng đi qua `autoxide_kernel::search::{starts_with, contains, escape_like}`. Lọc chuỗi phân biệt hoa thường dùng `SUBSTR(…) = …`, không `LIKE` (SQLite `LIKE` không phân biệt hoa thường).
 - Chỉ mục tìm thay được: trait `SearchBackend`, mặc định `DatabaseSearch` (`kernel_search_docs`, `kernel_search_filters`), chọn bằng `AUTOXIDE_SEARCH_BACKEND`. Module khai nguồn bằng `context.search_documents(kind, source)`, đồng bộ bằng `SearchIndex::enqueue(&tx, …)` → job `kernel.search_sync`; dựng lại bằng `autoxide task kernel.reindex`.
+- Tìm xuyên module (`GET /kernel/find`) hỏi tối đa 2 nguồn cùng lúc, một hạn chung `AUTOXIDE_SOURCE_TIMEOUT_MS` cho cả request; gói và quyền kiểm một lần mỗi request (mỗi permission một lần) — vì hỏi mọi nguồn song song làm vài chục request tìm rút cạn pool đọc của request khác (đo: `auth/me` chạy cùng lúc 500 → 780 request/s trên Postgres).
 
 ### Kiểm thử chịu lỗi
 - Thử hỏng (mất kết nối, failover, đầy đĩa, giết tiến trình giữa job / giao event / migrate / backup) là test tích hợp trong gate trên cả hai database, tạo sự cố bằng cơ chế thật của từng database; không thêm job CI.
@@ -216,7 +218,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Router không có lớp permission chỉ tồn tại sau feature `permission-audit`, chỉ testkit bật; bài dò PT-13 đỏ khi không thử được operation nào.
 
 ### Idempotency và chống ghi đè
-- `Idempotency-Key` (bản nháp IETF) cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ cho request đã xác thực: phạm vi = khách + SHA-256 của `Authorization` + key; dấu vân tay gồm method, đường dẫn + query, content-type, thân (thân lớn hơn `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` thì dùng độ dài). Khác dấu → 422 `idempotency_key_reused`; đang chạy → 409 `idempotency_key_in_progress` + `Retry-After: 1`; xong → phát lại + `Idempotent-Replayed: true`. 5xx và response `Cache-Control: no-store` không lưu (gửi lại → 409 `idempotency_result_not_kept`); tool MCP trả secret khai `Tool::returns_secret()`. Giữ 24 giờ, lưu qua trait `IdempotencyStore` của module `idempotency`.
+- `Idempotency-Key` (bản nháp IETF) cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ cho request đã xác thực: phạm vi = khách + SHA-256 của người gọi (user, API key) + key — lớp này xác thực qua đúng đường của extractor `Principal` (giới hạn API key, dải IP, audience OAuth, kiểm khách) rồi cất kết quả cho các lớp sau và handler dùng lại, mỗi request xác thực một lần; dấu vân tay gồm method, đường dẫn + query, content-type, thân (thân lớn hơn `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` thì dùng độ dài). Khác dấu → 422 `idempotency_key_reused`; đang chạy → 409 `idempotency_key_in_progress` + `Retry-After: 1`; xong → phát lại + `Idempotent-Replayed: true`. 5xx và response `Cache-Control: no-store` không lưu (gửi lại → 409 `idempotency_result_not_kept`); tool MCP trả secret khai `Tool::returns_secret()`. Giữ 24 giờ, lưu qua trait `IdempotencyStore` của module `idempotency`.
 - Lệnh có hậu quả lâu dài (vd thanh toán) chống trùng vĩnh viễn bằng `reference` của client (`autoxide_kernel::reference::submit_once`): cùng nội dung → 200 replay, khác → 422 `reference_reused`, mới → 201.
 - `ETag` mạnh = `"<micro giây của updated_at>"`; lệnh sửa nhận `If-Match`, điều kiện nằm ngay trong câu `UPDATE` → 412 `precondition_failed`. Không gửi `If-Match` thì sửa bình thường; `*` không kiểm; ETag yếu không khớp; `If-Match` nhận danh sách. Bản nén mang hậu tố `-gzip` / `-br` trong ETag.
 
@@ -862,7 +864,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Trace OTLP chỉ qua `http://`; cần TLS thì chạy collector cạnh máy chủ. Vì TLS kéo `aws-lc-rs` xung đột `ring`.
 - Metrics và log qua OTLP gửi tới cùng collector của trace, mặc định tắt (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`; tên `AUTOXIDE_` vì biến chuẩn `OTEL_*_EXPORTER` mặc định là bật); Prometheus `/metrics` giữ nguyên. Metrics qua cầu nối tự viết `metrics` → OpenTelemetry (`crates/host/src/metrics/otlp.rs`, không thêm crate); log qua `opentelemetry-appender-tracing` (cầu nối chính thức), bỏ log của chính bộ gửi để không lặp vô hạn.
 - Job và event lưu `traceparent` của span lúc xếp / ghi (cột `traceparent` từ `telemetry::trace_context_migration`, module nêu rõ bảng job / event của mình — không đoán theo tên, vì `analytics_events` là bảng nghiệp vụ); lần chạy / lượt giao là span con. Kernel biết bảng nào có cột bằng cách đọc schema thật ở `Modules::check_records` (như sổ bảng cấp khách); bảng chưa có cột, hay xuất trace tắt, thì không ghi, không đọc — không lỗi.
-- Nhật ký request theo khách (`kernel_request_log`): chỉ request đã xác thực, đường dẫn mẫu, không thân / header xác thực / query; ghi bất đồng bộ qua hàng đợi bộ nhớ có giới hạn; hạn `AUTOXIDE_REQUEST_LOG_DAYS` (14, `0` tắt). Đọc qua `GET /kernel/devtools/requests` (`kernel.devtools.read`).
+- Nhật ký request theo khách (`kernel_request_log`): chỉ request đã xác thực, đường dẫn mẫu, không thân / header xác thực / query; ghi bất đồng bộ qua hàng đợi bộ nhớ có giới hạn; hạn `AUTOXIDE_REQUEST_LOG_DAYS` (14, `0` tắt). Lần đọc thành công theo `AUTOXIDE_REQUEST_LOG_READS` (`auto` mặc định: bỏ khi database của khách là SQLite, giữ trên Postgres; `all`; `none`); lệnh ghi, lỗi và tool MCP luôn ghi — vì trên SQLite mỗi dòng nhật ký xếp hàng chung một bên ghi với lệnh ghi thật. Đọc qua `GET /kernel/devtools/requests` (`kernel.devtools.read`).
 
 ### Giám sát
 - Gauge tồn đọng job / event / pool (`job::backlog`) chỉ chạy ở tiến trình việc nền khi bật `/metrics`, quá 50 database gộp vào `other`; cảnh báo dùng `max without(instance)`.
@@ -871,6 +873,8 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Chẩn đoán, tắt máy, nền tảng
 - `autoxide doctor [--json]` kiểm lần lượt, bước nền hỏng thì bước sau `skipped`; module khai `Module::checks`; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền. Cảnh báo (không chặn) bản database ngoài danh sách, SQLite thiếu QPSG, backup quá cũ.
+- Binary `autoxide` dùng jemalloc (`tikv-jemallocator`, `#[global_allocator]` trong `crates/app/src/main.rs`; không có cho Windows MSVC); kernel và module không chọn bộ cấp phát — binary của người viết module tự chọn. Vì bộ cấp phát glibc tranh lock giữa các thread: đo `auth/me` 64 kết nối, SQLite 2 175 → 4 519 request/s, Postgres 1 983 → 3 698 (`docs/BENCHMARKS.md`).
+- Không gộp các lớp middleware `from_fn` hay bớt span tracing khi chưa đo được lợi: cả chồng lớp chung + máy chủ HTTP + span chỉ ~0,1 ms CPU mỗi request (`/health/live`), log `info` so với `warn` chênh trong nhiễu.
 - Khi dừng: `/health/ready` 503 trong `AUTOXIDE_HTTP_DRAIN_SECONDS` (mặc định 0) rồi graceful shutdown.
 - Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 trên `main`; `compose.yml` dùng 19.
 - SQLite build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`), có test chặn build thiếu cờ; kết nối ghi chạy `PRAGMA optimize` lúc mở và đóng. Vì thiếu chúng SQLite biên dịch lại câu và chọn sai index.
