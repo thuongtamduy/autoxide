@@ -36,7 +36,6 @@ pub(crate) fn routes(service: Arc<FormsService>) -> Routes {
             admin::delete_form,
             admin::duplicate_form,
             inbox::list_submissions,
-            inbox::export_submissions,
             exports::get_export,
             exports::download_export,
             inbox::get_submission,

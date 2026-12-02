@@ -1,13 +1,13 @@
-//! Xuất CSV lớn bằng job (đặc tả 32 B3). Form có nhiều bài thì bản xuất đồng bộ
-//! (`GET /{id}/submissions/export`) giữ cả file trong bộ nhớ và giữ request lâu; ở đây:
+//! Xuất CSV bằng job (đặc tả 32 B3) — cách xuất duy nhất của bài gửi: không giữ cả file trong bộ
+//! nhớ, không giữ request lâu.
 //!
-//! 1. `POST /{id}/submissions/exports` ghi một dòng `forms_exports` (`pending`) và xếp job
+//! 1. `POST /{id}/submissions/exports` (lọc `status`, hay chọn từng bài bằng `ids`) ghi một dòng
+//!    `forms_exports` (`pending`) và xếp job
 //!    `forms.export_submissions` trong CÙNG transaction, trả 201 ngay. Mỗi form chỉ một bản đang
 //!    chạy: transaction khoá dòng form trước khi xét, nên hai yêu cầu cùng lúc thì một bên nhận
 //!    409 `forms.export_in_progress` (cả hai database).
 //! 2. Job đọc bài theo trang 200 và ghi theo luồng vào nơi lưu chung (`dyn Storage`, khoá
-//!    `forms/exports/<id>.csv`), bằng đúng hàm của bản xuất đồng bộ (`csv::line`): cùng nội
-//!    dung, từng byte. Xong thì `ready` kèm số dòng, số byte, hạn giữ, và event
+//!    `forms/exports/<id>.csv`) bằng `csv::line`. Xong thì `ready` kèm số dòng, số byte, hạn giữ, và event
 //!    `forms.submissions_exported`. Lỗi thì `failed` (không thử lại: người dùng yêu cầu bản
 //!    mới). Job chạy lại sau khi đã xong thì không làm gì.
 //! 3. `GET /exports/{id}` cho trạng thái và, khi `ready`, link tải ký HMAC-SHA256 (khoá
@@ -57,6 +57,10 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ExportJob {
     pub export_id: Uuid,
+    /// Chỉ các bài này (tham số `ids`); rỗng: mọi bài theo `status_filter` của bản xuất. Nằm
+    /// trong payload chứ không trong bảng: chỉ job cần nó.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<Uuid>,
 }
 
 impl Job for ExportJob {
@@ -116,19 +120,21 @@ impl JobHandler for Exporter {
             .ok_or_else(|| Error::internal("a forms export job must belong to a tenant"))?;
         let job: ExportJob =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        FormsService::run_export(&self.0, tenant, job.export_id).await
+        FormsService::run_export(&self.0, tenant, job.export_id, &job.ids).await
     }
 }
 
 impl FormsService {
-    /// Yêu cầu xuất bài của form `form_id` qua job. Cần `forms.export`. Form đang có bản xuất
-    /// chưa xong: `forms.export_in_progress`.
+    /// Yêu cầu xuất bài của form `form_id` qua job. Cần `forms.export`. `ids` không rỗng: chỉ
+    /// các bài đó (bài của form khác bị bỏ qua), mọi trạng thái kể cả `spam` trừ khi có thêm
+    /// `status`. Form đang có bản xuất chưa xong: `forms.export_in_progress`.
     pub(crate) async fn request_export(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         form_id: Uuid,
         status: Option<SubmissionStatus>,
+        ids: &[Uuid],
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, form_id).await?;
@@ -177,7 +183,7 @@ impl FormsService {
             .enqueue(
                 &transaction,
                 tenant,
-                &ExportJob { export_id: row.id },
+                &ExportJob { export_id: row.id, ids: ids.to_vec() },
                 EnqueueOptions::default(),
             )
             .await?;
@@ -309,11 +315,13 @@ impl FormsService {
         Ok((name, file))
     }
 
-    /// Chạy job xuất `id`: ghi file, đổi trạng thái. Chạy lại khi đã xong thì không làm gì.
+    /// Chạy job xuất `id` (chỉ các bài `ids` nếu không rỗng): ghi file, đổi trạng thái. Chạy lại
+    /// khi đã xong thì không làm gì.
     pub(crate) async fn run_export(
         service: &Arc<FormsService>,
         tenant: &TenantContext,
         id: Uuid,
+        ids: &[Uuid],
     ) -> Result<(), Error> {
         let Some(row) = tenant
             .db()
@@ -342,7 +350,7 @@ impl FormsService {
             return Ok(());
         }
         transaction.commit().await?;
-        let result = Self::write_export(service, tenant, &row).await;
+        let result = Self::write_export(service, tenant, &row, ids).await;
         Self::finish_export(service, tenant, &row, result).await
     }
 
@@ -420,13 +428,14 @@ impl FormsService {
         service: &Arc<FormsService>,
         tenant: &TenantContext,
         row: &export::Model,
+        ids: &[Uuid],
     ) -> Result<(u64, u64, String), Error> {
         let form = service.find_form(tenant, row.form_id).await?;
         let columns = service.export_columns(tenant, &form).await?;
         let status = row.status_filter.as_deref().and_then(SubmissionStatus::parse);
         let count = Arc::new(AtomicU64::new(0));
-        let stream =
-            lines(service.clone(), tenant.clone(), row.form_id, status, columns, count.clone());
+        let selection = Selection { form_id: row.form_id, status, ids: ids.to_vec() };
+        let stream = lines(service.clone(), tenant.clone(), selection, columns, count.clone());
         let key = storage_key(row.id);
         // Chạy lại sau lần hỏng giữa chừng: ghi đè cùng khoá.
         let size = service.store(tenant).put(&key, stream).await?;
@@ -498,6 +507,13 @@ pub(crate) fn storage_key(id: Uuid) -> String {
     format!("forms/exports/{id}.csv")
 }
 
+/// Bài nào vào file: của form `form_id`, theo `status`, chỉ các bài `ids` nếu không rỗng.
+struct Selection {
+    form_id: Uuid,
+    status: Option<SubmissionStatus>,
+    ids: Vec<Uuid>,
+}
+
 /// Trạng thái của luồng ghi file: tiêu đề, rồi từng trang.
 enum Next {
     Header(Vec<String>),
@@ -510,12 +526,12 @@ enum Next {
 fn lines(
     service: Arc<FormsService>,
     tenant: TenantContext,
-    form_id: Uuid,
-    status: Option<SubmissionStatus>,
+    selection: Selection,
     columns: ExportColumns,
     count: Arc<AtomicU64>,
 ) -> ByteStream {
     let ExportColumns { header, keys } = columns;
+    let selection = Arc::new(selection);
     // `try_unfold`: mỗi lần được đọc, tính khúc tiếp theo từ trạng thái và trả trạng thái mới.
     // Trạng thái sở hữu mọi thứ nó cần (`Arc` của service, các khoá), nên luồng sống độc lập
     // với hàm đã tạo ra nó — điều `Storage::put` đòi (`'static`).
@@ -524,6 +540,7 @@ fn lines(
         let tenant = tenant.clone();
         let keys = keys.clone();
         let count = count.clone();
+        let selection = selection.clone();
         async move {
             match next {
                 Next::Done => Ok(None),
@@ -532,8 +549,16 @@ fn lines(
                     Ok(Some((Bytes::from(chunk), Next::Page(None))))
                 }
                 Next::Page(after) => {
-                    let (rows, cursor) =
-                        service.export_page(&tenant, form_id, status, &[], &keys, after).await?;
+                    let (rows, cursor) = service
+                        .export_page(
+                            &tenant,
+                            selection.form_id,
+                            selection.status,
+                            &selection.ids,
+                            &keys,
+                            after,
+                        )
+                        .await?;
                     count.fetch_add(rows.len() as u64, Ordering::SeqCst);
                     let chunk: String = rows.iter().map(|row| csv::line(row)).collect();
                     let next = cursor.map_or(Next::Done, |cursor| Next::Page(Some(cursor)));

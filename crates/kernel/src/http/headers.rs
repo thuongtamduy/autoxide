@@ -66,25 +66,6 @@ impl Headers {
                 .collect(),
         )
     }
-
-    // Ngược lại của `from_map` (chỉ trong kernel): cầu nối cho bên gọi còn phải đi qua hàm cũ nhận header map
-    // (`verify_identity_callback`). Giá trị không đọc được vẫn giữ chỗ bằng một byte không
-    // phải ASCII, để `HeaderMap::get` thấy đúng header đầu tiên như trước; tên không hợp lệ bị bỏ (không đến từ request).
-    pub(crate) fn to_map(&self) -> axum::http::HeaderMap {
-        use axum::http::{HeaderName, HeaderValue};
-        let mut map = axum::http::HeaderMap::new();
-        for (name, value) in &self.0 {
-            let Ok(name) = HeaderName::from_bytes(name.as_bytes()) else { continue };
-            let value = match value {
-                Some(text) => HeaderValue::from_str(text),
-                None => HeaderValue::from_bytes(&[0xff]),
-            };
-            if let Ok(value) = value {
-                map.append(name, value);
-            }
-        }
-        map
-    }
 }
 
 // Chỉ in tên header, không in giá trị: `Authorization`, chữ ký webhook, cookie… không được lọt vào log khi ai đó
@@ -113,21 +94,6 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Headers {
 mod tests {
     use super::*;
     use axum::http::{HeaderMap, HeaderValue};
-
-    #[test]
-    fn doi_nguoc_sang_header_map_giu_thu_tu_va_gia_tri_khong_doc_duoc() {
-        let mut map = HeaderMap::new();
-        map.append("x-sig", HeaderValue::from_bytes(&[0xe9]).unwrap());
-        map.append("x-sig", HeaderValue::from_static("second"));
-        map.insert("X-Key", HeaderValue::from_static("good"));
-        let back = Headers::from_map(&map).to_map();
-        assert_eq!(back.get("x-key").and_then(|v| v.to_str().ok()), Some("good"));
-        assert!(
-            back.get("x-sig").is_some_and(|v| v.to_str().is_err()),
-            "header đầu vẫn là giá trị không đọc được"
-        );
-        assert_eq!(back.get_all("x-sig").iter().count(), 2);
-    }
 
     #[test]
     fn tra_khong_phan_biet_hoa_thuong_va_doi_tu_header_map() {

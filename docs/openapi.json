@@ -15510,11 +15510,22 @@
         "additionalProperties": false,
         "description": "What to export. The body may be omitted.",
         "properties": {
+          "ids": {
+            "description": "Only these submissions: 1 to 200 submission ids (e.g. the rows picked in a list); ids of\nanother form's submissions are left out. Picked submissions are exported whatever their\nstatus, `spam` too, unless `status` is also given. Omitted: every submission of the form.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "status": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SubmissionStatus",
-                "description": "`new`, `read`, `archived` or `spam`; omitted: every status but `spam` (like\n`GET /{id}/submissions/export`)."
+                "description": "`new`, `read`, `archived` or `spam`; omitted: every status but `spam`."
               },
               {
                 "type": "null"
@@ -188870,155 +188881,9 @@
         ]
       }
     },
-    "/api/v1/forms/{id}/submissions/export": {
-      "get": {
-        "description": "Requires `forms.export`. One row per submission, oldest first; columns `id`,\n`created_at`, `status`, `form_version`, `locale`, `email`, `page_url`, `referrer`, then\none column per field key (current fields first, then fields only older versions had).\nUTF-8 with a byte order mark, CRLF line ends, every cell quoted. Cells starting with `=`,\n`+`, `-`, `@`, tab or carriage return get a leading `'` so spreadsheets do not run them as\nformulas.",
-        "operationId": "forms_export_form_submissions",
-        "parameters": [
-          {
-            "description": "Id of the form.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "`csv` (the only format, and the default).",
-            "example": "csv",
-            "in": "query",
-            "name": "format",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "`new`, `read`, `archived` or `spam`; omitted: every status but `spam`.",
-            "in": "query",
-            "name": "status",
-            "required": false,
-            "schema": {
-              "description": "Where a submission is in the inbox.",
-              "enum": [
-                "new",
-                "read",
-                "archived",
-                "spam"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only these submissions: up to 200 ids, separated by commas (e.g. the rows picked in a\nlist). Picked submissions are exported whatever their status, `spam` too, unless `status`\nis also given.",
-            "in": "query",
-            "name": "ids",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/csv": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The CSV file.",
-            "headers": {
-              "Content-Disposition": {
-                "description": "`attachment` with the file name `<key>-submissions.csv`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No form has this id; code `forms.not_found`."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A parameter is invalid; see `errors`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Export the submissions of a form as CSV.",
-        "tags": [
-          "forms"
-        ],
-        "x-permissions": [
-          "forms.export"
-        ]
-      }
-    },
     "/api/v1/forms/{id}/submissions/exports": {
       "post": {
-        "description": "Requires `forms.export`. For forms with many submissions: the file is written by a\nbackground job, then `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer)\ngives a download link. Same content as `GET /{id}/submissions/export`, byte for byte. One\nexport per form at a time. The file holds personal data and is deleted after\n`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by\nemail or the form is deleted.",
+        "description": "Requires `forms.export`. The file is written by a background job, then\n`GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.\nOne row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,\n`locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields\nfirst, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,\nevery cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a\nleading `'` so spreadsheets do not run them as formulas. Export picked submissions with\n`ids`. One export per form at a time. The file holds personal data and is deleted after\n`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by\nemail or the form is deleted.",
         "operationId": "forms_create_form_submissions_export",
         "parameters": [
           {
@@ -189135,7 +189000,7 @@
                 }
               }
             },
-            "description": "`status` is invalid; see `errors`."
+            "description": "`status` or `ids` is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -207477,7 +207342,7 @@
         ]
       },
       "put": {
-        "description": "Requires `kernel.settings.manage` held at the tenant's root unit (a role of a branch, or an\nAPI key bound to a branch, is refused: settings apply to the whole tenant). Creates or replaces\nthe value; sending it again is safe. A secret value is stored encrypted and the answer does\nnot contain it. The former name of a renamed setting is still accepted; the answer carries the\ncurrent name.",
+        "description": "Requires `kernel.settings.manage` held at the tenant's root unit (a role of a branch, or an\nAPI key bound to a branch, is refused: settings apply to the whole tenant). Creates or replaces\nthe value; sending it again is safe. A secret value is stored encrypted and the answer does\nnot contain it.",
         "operationId": "kernel_set_tenant_setting",
         "parameters": [
           {
