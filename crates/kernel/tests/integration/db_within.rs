@@ -99,6 +99,27 @@ async fn cau_qua_tran_bi_database_dung_va_pool_dung_lai_duoc() {
     .unwrap();
 }
 
+/// Trần rất ngắn (máy bận cũng vậy: mở transaction và câu phụ của kernel ăn gần hết trần): kết quả chỉ có thể là
+/// dòng đúng hoặc `db.query_timeout` — không bao giờ lỗi nội bộ mang mã 57014 thô từ câu phụ của kernel.
+#[tokio::test]
+async fn tran_rat_ngan_chi_tra_ket_qua_hoac_query_timeout() {
+    TestDatabase::run(async |test| {
+        let (_database, tenant) = open(test).await;
+        for round in 0..600u64 {
+            let limit = Duration::from_micros(200 + (round % 40) * 100);
+            let result =
+                tenant.db().read().sql("SELECT :tenant").within(limit).all::<(Uuid,)>().await;
+            match result {
+                Ok(rows) => assert_eq!(rows, vec![(tenant.id().as_uuid(),)]),
+                Err(error) => assert!(is_query_timeout(&error), "{limit:?}: {error:?}"),
+            }
+        }
+        quick(&tenant).await;
+    })
+    .await
+    .unwrap();
+}
+
 /// Người gọi thôi chờ (future bị drop, như request bị huỷ): câu dừng thật ở database, không chạy tiếp tới trần.
 #[tokio::test]
 async fn nguoi_goi_thoi_cho_thi_cau_dung_that() {

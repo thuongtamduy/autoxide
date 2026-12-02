@@ -1038,6 +1038,10 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng `verify_signed_callback` của trait, gỡ `verify_identity_callback`
+- [x] Bảo mật (kiểm độc lập G10 nêu): `GuardedIdentity::fetch` trả `Verified` giả cho mọi mã `sandbox:…`, kể cả ở khách
+      thật. `IdentityVerifier::fetch` nhận `tenant`; lớp bọc chỉ trả kết quả giả khi khách là sandbox, khách thật luôn
+      hỏi nhà cung cấp thật; test ở kernel và `compliance` (kiểm độc lập)
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 

@@ -237,6 +237,13 @@ impl Database {
         }
     }
 
+    // Kết nối của handle `db::Latest` (thấy mọi commit, không lấy quyền ghi) và cờ "kết nối không tự cấm ghi": chỉ
+    // pool ghi của Postgres khi pool đọc trỏ vào bản sao đọc. SQLite: pool đọc, không đụng kết nối ghi duy nhất.
+    pub(crate) fn latest_connection(&self) -> (&DatabaseConnection, bool) {
+        let connection = self.fresh_connection();
+        (connection, std::ptr::eq(connection, &self.write))
+    }
+
     // Như `begin_snapshot`, trên `fresh_connection`: thấy mọi thay đổi đã commit, chỉ đọc (Postgres `REPEATABLE READ
     // READ ONLY`), mở được trong lúc một transaction ghi của cùng database đang mở.
     pub(crate) async fn begin_fresh_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {

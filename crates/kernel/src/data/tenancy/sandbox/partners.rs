@@ -56,7 +56,7 @@ use crate::zns::{ZnsMessage, ZnsSender};
 
 /// Prefix of every code issued by the fake implementations: never a legal basis at a real tenant.
 pub const SANDBOX_PREFIX: &str = "SANDBOX-";
-/// Prefix of fake eKYC session codes (`fetch` carries no tenant, so a fake session is recognized by its code).
+/// Prefix of fake eKYC session codes (readability only: `fetch` decides by the tenant, never by the code).
 const IDENTITY_PREFIX: &str = "sandbox:";
 
 /// Who receives real mail from a sandbox: the verified email of staff of the source tenant who may enter the
@@ -643,9 +643,16 @@ impl IdentityVerifier for GuardedIdentity {
         })
     }
 
-    async fn fetch(&self, provider_reference: &str) -> Result<VerificationOutcome, Error> {
-        if !provider_reference.starts_with(IDENTITY_PREFIX) {
-            return self.inner.fetch(provider_reference).await;
+    // Quyết theo khách, không theo mã: trước đây mọi mã `sandbox:…` đều ra `Verified` giả, kể cả ở khách thật.
+    // Khách thật luôn hỏi nhà cung cấp thật (mã lạ thì nhà cung cấp trả lời không có); sandbox không bao giờ
+    // gọi nhà cung cấp thật, mã nào cũng nhận kết quả giả.
+    async fn fetch(
+        &self,
+        tenant: TenantId,
+        provider_reference: &str,
+    ) -> Result<VerificationOutcome, Error> {
+        if self.guard.sandbox(tenant).await?.is_none() {
+            return self.inner.fetch(tenant, provider_reference).await;
         }
         // Đủ mục người bán của NĐ 248/2026 Điều 18 (quy tắc `kyc.required_activities` từ 01/01/2027): luồng thử
         // ở sandbox không hỏng từ ngày đó.
