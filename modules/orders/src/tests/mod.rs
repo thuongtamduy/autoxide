@@ -21,6 +21,7 @@ mod preorders;
 mod returns;
 mod reviews;
 mod risk_reports;
+mod scopes;
 mod statements;
 mod tax_point;
 mod tenders;
