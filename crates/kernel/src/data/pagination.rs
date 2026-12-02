@@ -46,6 +46,7 @@ use crate::error::{Error, FieldError};
 
 mod memory;
 mod natural;
+mod page_schema;
 mod params;
 mod raw;
 mod sort_choice;
@@ -362,8 +363,9 @@ impl PageRequest {
     }
 }
 
+// Schema (`ToSchema`) viết ở `page_schema.rs`: như derive của utoipa, thêm chính kiểu `T` vào schema con.
 /// One page of a list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page<T> {
     /// The items of this page, in the requested order.
     pub data: Vec<T>,

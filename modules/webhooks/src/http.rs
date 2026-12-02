@@ -629,6 +629,7 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<autoxide_kernel::mcp::T
                 }
             },
         )
+        .open_world()
         .requires(WEBHOOKS_MANAGE),
     ]
 }

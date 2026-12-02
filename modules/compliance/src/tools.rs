@@ -83,11 +83,15 @@ pub(crate) struct PublishInput {
 }
 
 /// A document to publish (with its versions).
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, Schema)]
 pub(crate) struct Pending {
+    /// Id of the document.
     document_id: Uuid,
+    /// Kind of the document.
     kind: String,
+    /// Title of the document.
     title: String,
+    /// The version waiting to be published.
     version: VersionResponse,
 }
 

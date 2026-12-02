@@ -136,8 +136,9 @@ pub(crate) struct VouchersOfUserInput {
 }
 
 /// A wallet.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct Wallet {
+    /// The vouchers in the wallet.
     vouchers: Vec<Voucher>,
 }
 
@@ -302,6 +303,7 @@ pub(crate) fn all(service: &Arc<PromotionsService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(VOUCHERS_GRANT)
         .requires_approval_for_agent(),
         Tool::new(

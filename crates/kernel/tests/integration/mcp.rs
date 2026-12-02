@@ -692,3 +692,63 @@ async fn lop_http_kiem_phuong_thuc_accept_content_type_va_origin() {
     .await
     .unwrap();
 }
+
+/// Hợp đồng tool đủ cho agent (bước 71 G4): `title`, `outputSchema` sinh từ kiểu trả về (bọc như REST), đủ bốn gợi
+/// ý; kết quả lỗi không có `structuredContent` (phải khớp `outputSchema`), thân lỗi là JSON trong khối văn bản.
+#[tokio::test]
+async fn tool_co_tieu_de_schema_ket_qua_va_goi_y() {
+    TestDatabase::run(async |test| {
+        let url = serve(test).await;
+        let mut headers = JSON_HEADERS.to_vec();
+        headers.extend([("mcp-protocol-version", "2026-07-28"), ("mcp-method", "tools/list")]);
+        let (status, body) =
+            raw(&url, "POST", &headers, Some(modern_body("tools/list", json!({})))).await;
+        assert_eq!(status, StatusCode::OK);
+        let tools = body.unwrap()["result"]["tools"].clone();
+        let tool = |name: &str| {
+            tools.as_array().unwrap().iter().find(|tool| tool["name"] == name).unwrap().clone()
+        };
+        let add = tool("notes.add");
+        assert_eq!(add["title"], "Add");
+        assert_eq!(
+            add["outputSchema"],
+            json!({
+                "type": "object",
+                "properties": {"data": {"type": "integer", "format": "int64"}},
+                "required": ["data"]
+            })
+        );
+        assert_eq!(
+            add["annotations"],
+            json!({
+                "title": "Add",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            })
+        );
+        // Tool chỉ đọc luôn idempotent.
+        assert_eq!(tool("notes.whoami")["annotations"]["idempotentHint"], true);
+        assert_eq!(tool("notes.issue_key")["title"], "Issue key");
+
+        let mut headers = JSON_HEADERS.to_vec();
+        headers.extend([
+            ("mcp-protocol-version", "2026-07-28"),
+            ("mcp-method", "tools/call"),
+            ("mcp-name", "notes.add"),
+        ]);
+        let call =
+            modern_body("tools/call", json!({"name": "notes.add", "arguments": {"a": 1, "b": 13}}));
+        let (status, body) = raw(&url, "POST", &headers, Some(call)).await;
+        assert_eq!(status, StatusCode::OK);
+        let result = body.unwrap()["result"].clone();
+        assert_eq!(result["isError"], true);
+        assert!(result.get("structuredContent").is_none(), "{result}");
+        let text: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(text["code"], "notes.unlucky");
+    })
+    .await
+    .unwrap();
+}

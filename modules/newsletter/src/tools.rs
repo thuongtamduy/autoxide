@@ -25,10 +25,11 @@ use crate::http::{CampaignResponse, ListResponse, SubscriberResponse, choice, pa
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_SEND};
 use crate::service::NewsletterService;
 
-/// Chiến dịch kèm `version` (giá trị `ETag`) để gửi lại khi gửi / hẹn giờ.
-#[derive(Debug, Serialize)]
+// Chiến dịch kèm `version` (giá trị `ETag`) để gửi lại khi gửi / hẹn giờ.
+/// A campaign with its `version`.
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
-    /// Gửi lại trong `version` của tool gửi / hẹn giờ.
+    /// Send it back as `version` when sending or scheduling the campaign.
     version: String,
     #[serde(flatten)]
     campaign: CampaignResponse,
@@ -273,6 +274,7 @@ pub(crate) fn all(service: &Arc<NewsletterService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(NEWSLETTER_SEND)
         .requires_approval_for_agent(),
         Tool::new(

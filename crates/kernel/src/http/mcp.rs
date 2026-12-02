@@ -174,8 +174,8 @@ async fn authenticate(
     }
 }
 
-/// A tool for `tools/list`: the description with the required permission and the deprecated warning;
-/// read-only / destructive hints.
+/// A tool for `tools/list`: the description with the required permission and the deprecated warning; the
+/// title, the result schema and the behaviour hints.
 fn describe(tool: &Tool) -> Value {
     let mut description = tool.description().to_owned();
     match (tool.permission(), tool.alternative()) {
@@ -201,11 +201,21 @@ fn describe(tool: &Tool) -> Value {
         Value::Object(object) => Value::Object(object.clone()),
         _ => Value::Object(Map::new()),
     };
+    let title = tool.title();
+    // Mọi gợi ý ghi rõ cả khi `false`: mặc định của đặc tả là `destructiveHint: true`, `openWorldHint: true`.
     json!({
         "name": tool.name(),
+        "title": title,
         "description": description,
         "inputSchema": schema,
-        "annotations": {"readOnlyHint": tool.is_read_only(), "destructiveHint": tool.is_destructive()},
+        "outputSchema": tool.output_schema(),
+        "annotations": {
+            "title": title,
+            "readOnlyHint": tool.is_read_only(),
+            "destructiveHint": tool.is_destructive(),
+            "idempotentHint": tool.is_idempotent(),
+            "openWorldHint": tool.is_open_world(),
+        },
     })
 }
 
@@ -396,10 +406,7 @@ impl McpServer {
             })
         {
             self.note_scope_challenge(caller, &refusal);
-            return Ok(protocol::tool_result(
-                self.failure_body(name, &refusal, caller.language),
-                true,
-            ));
+            return Ok(protocol::tool_error(&self.failure_body(name, &refusal, caller.language)));
         }
         let tool = self
             .tools
@@ -449,10 +456,10 @@ impl McpServer {
             );
         }
         let mut result = match outcome {
-            Ok(value) => protocol::tool_result(envelope(value), false),
+            Ok(value) => protocol::tool_result(envelope(value)),
             Err(error) => {
                 self.note_scope_challenge(caller, &error);
-                protocol::tool_result(self.failure_body(tool.name(), &error, caller.language), true)
+                protocol::tool_error(&self.failure_body(tool.name(), &error, caller.language))
             }
         };
         if let Some(deprecation) = tool.deprecation() {

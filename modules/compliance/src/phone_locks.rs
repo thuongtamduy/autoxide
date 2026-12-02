@@ -136,6 +136,7 @@ pub(crate) fn tool(service: &Arc<ComplianceService>) -> Tool {
             }
         },
     )
+    .idempotent()
     .requires(PHONE_LOCKS_MANAGE)
 }
 

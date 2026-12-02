@@ -29,10 +29,11 @@ use crate::posting::NewComment;
 use crate::posting::targets::TargetChange;
 use crate::service::{Comment, CommentsService, STATUSES, Status};
 
-/// Bình luận kèm `version` (giá trị `ETag`) để gửi lại khi đổi trạng thái.
-#[derive(Debug, Serialize)]
+// Bình luận kèm `version` (giá trị `ETag`) để gửi lại khi đổi trạng thái.
+/// A comment with its `version`.
+#[derive(Debug, Serialize, Schema)]
 struct Versioned {
-    /// Gửi lại trong `version` của `comments.moderate`.
+    /// Send it back as `version` to `comments.moderate`.
     version: String,
     #[serde(flatten)]
     comment: CommentDetail,
@@ -205,6 +206,7 @@ pub(crate) fn all(service: &Arc<CommentsService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(COMMENTS_MODERATE),
         Tool::new(
             "set_target_state",
@@ -229,6 +231,7 @@ pub(crate) fn all(service: &Arc<CommentsService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(COMMENTS_MANAGE),
         Tool::new(
             "unanswered",

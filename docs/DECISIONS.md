@@ -249,10 +249,13 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Test MCP dùng `autoxide_testkit::mcp::McpClient`; CI job `mcp-oauth` chạy SDK TypeScript chính thức qua trọn luồng OAuth trên cả hai database.
 
 ### Tool, resource, prompt
-- Tool tên `<module>.<động_từ>_<danh_từ>`, mô tả tiếng Anh, đầu vào phẳng (`Deserialize + Validate + ToSchema`, không kiểu lồng và không `$ref`, vì client không đọc `$ref`), khai permission hoặc `for_any_signed_in()`, gợi ý `read_only` / `destructive`.
+- Tool tên `<module>.<động_từ>_<danh_từ>`, mô tả tiếng Anh, đầu vào phẳng (`Deserialize + Validate + ToSchema`, không kiểu lồng và không `$ref`, vì client không đọc `$ref`), khai permission hoặc `for_any_signed_in()`.
+- `tools/list` gửi `title` (khai `titled`, không khai thì sinh từ tên) và đủ bốn gợi ý, ghi rõ cả `false` vì mặc định của đặc tả là `destructiveHint` / `openWorldHint` = `true`: `read_only`, `destructive`, `idempotent()` (gọi lại cùng đối số không thêm tác dụng; tool chỉ đọc tự là idempotent), `open_world()` (chạm người / hệ thống ngoài: gửi mail, tin nhắn, gọi nhà cung cấp thanh toán, vận chuyển, AI, URL ngoài — gọi mô hình AI tính là open world vì dữ liệu rời máy chủ).
 - Tool được làm ít hơn REST (vd không có tool xoá form). Tool sửa nhận `version` (= `ETag`) thay `If-Match`.
 - `tools/list` chỉ hiện tool người gọi dùng được và thuộc module trong gói của khách; tool khác trả như không tồn tại.
-- Kết quả cùng envelope REST (`{"data"}` / `{"data","pagination"}`); lỗi `isError` với `code`, `message` đã dịch, `errors`. Tool danh sách dùng `PageInput` (gate `mcp-page-count`).
+- Kết quả cùng envelope REST (`{"data"}` / `{"data","pagination"}`); tool danh sách dùng `PageInput` (gate `mcp-page-count`).
+- `outputSchema` sinh từ kiểu trả về (`Tool::new` đòi `O: ToSchema`), bọc envelope, kiểu con ở `$defs` (không tham chiếu ra ngoài); testkit kiểm mọi kết quả thành công khớp `outputSchema`; gate `mcp-tool-contract` chặn kết quả JSON tự do (`json!`, danh sách cũ ở `xtask/mcp-contract-allow.txt`, chỉ giảm). `Page<T>` cài `ToSchema` tay (`pagination/page_schema.rs`) để liệt kê cả `T`, vì derive của utoipa bỏ tham số generic; kiểu kết quả generic khác thì viết kiểu cụ thể.
+- Lỗi `isError` không có `structuredContent` (đặc tả bắt `structuredContent` khớp `outputSchema`, SDK TypeScript kiểm cả kết quả lỗi): thân lỗi JSON (`code`, `message` đã dịch, `errors`) nằm trong khối `text`.
 - Resource (`autoxide://<module>/<path>`) và prompt (`<module>.<tên>`, hiện khi dùng được mọi tool trong `uses`) khai qua `Module`; không có / không được dùng trả cùng một lỗi `invalid_params`. Đối số prompt là dữ liệu (`PromptArguments::fenced`).
 - `docs/mcp-tools.json` (`autoxide mcp-manifest`) là hợp đồng tool, test giữ khớp, `api-diff` so với tag trước. Từ 1.0 tool bỏ dần khai `Deprecation::tool`.
 

@@ -37,6 +37,7 @@
 //! .read_only();
 //! ```
 
+mod output;
 mod prompts;
 mod resources;
 
@@ -63,6 +64,22 @@ use crate::tenancy::TenantContext;
 #[derive(Debug, Default, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoInput {}
+
+// Kết quả có kiểu của tool xoá: `outputSchema` nói rõ trả gì (thay cho `json!({"deleted": id})` tự do).
+/// The result of a tool that deletes a record: the id of the record deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[non_exhaustive]
+pub struct Deleted {
+    /// Id of the deleted record.
+    pub deleted: uuid::Uuid,
+}
+
+impl Deleted {
+    /// The record `id` was deleted.
+    pub const fn new(id: uuid::Uuid) -> Self {
+        Deleted { deleted: id }
+    }
+}
 
 // Phân trang của tool liệt kê — cùng ý nghĩa với tham số `limit` / `cursor` / `order`
 // của endpoint danh sách REST.
@@ -170,10 +187,19 @@ pub struct Tool {
     /// Alternative permission: having either one is enough (e.g. `content.write` or
     /// `content.write_own` - the service checks the detailed scope).
     alternative: Option<Permission>,
+    /// Short human-readable name for UIs (MCP `title`); derived from the name when not declared.
+    title: Option<&'static str>,
     read_only: bool,
     destructive: bool,
+    /// Calling it again with the same arguments changes nothing more (MCP `idempotentHint`).
+    idempotent: bool,
+    /// Reaches people or systems outside this server, e.g. sends a message or calls a provider (MCP
+    /// `openWorldHint`).
+    open_world: bool,
     secret: bool,
     input_schema: Value,
+    /// JSON Schema of the successful result, in the REST envelope (MCP `outputSchema`).
+    output_schema: Value,
     handler: Arc<dyn ToolHandler>,
     deprecation: Option<ToolDeprecation>,
     /// Tool of an experimental module (set by `Modules::tools`, step 70 P3).
@@ -197,7 +223,9 @@ impl Tool {
     pub fn new<I, O, F, Fut>(name: &'static str, description: &'static str, handler: F) -> Self
     where
         I: DeserializeOwned + crate::http::Validate + ToSchema + Send + 'static,
-        O: Serialize + Send + 'static,
+        // `ToSchema` cho kết quả: schema kết quả (`outputSchema`) sinh từ chính kiểu trả về, như OpenAPI
+        // sinh từ kiểu của handler — không viết tay, nên không lệch được với `structuredContent`.
+        O: Serialize + ToSchema + Send + 'static,
         F: Fn(TenantContext, Principal, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O, Error>> + Send + 'static,
     {
@@ -206,11 +234,15 @@ impl Tool {
             description,
             permission: None,
             alternative: None,
+            title: None,
             read_only: false,
             destructive: false,
+            idempotent: false,
+            open_world: false,
             secret: false,
             input_schema: serde_json::to_value(<I as PartialSchema>::schema())
                 .unwrap_or(Value::Null),
+            output_schema: output::envelope_schema::<O>(),
             handler: Arc::new(Typed { handler, input: PhantomData }),
             deprecation: None,
             experimental: false,
@@ -265,6 +297,29 @@ impl Tool {
         self
     }
 
+    /// A short human-readable name shown by MCP clients (`title`), in English, e.g. `"Create note"`.
+    /// Without it the title is made from the name (`create_note` → `Create note`).
+    pub fn titled(mut self, title: &'static str) -> Self {
+        self.title = Some(title);
+        self
+    }
+
+    /// Calling the tool again with the same arguments has no further effect (a hint for MCP clients: safe to
+    /// retry), e.g. setting a field to a value or deleting a record. Not for tools that add, append or
+    /// count. Read-only tools are idempotent without saying so.
+    pub fn idempotent(mut self) -> Self {
+        self.idempotent = true;
+        self
+    }
+
+    /// The tool reaches people or systems outside this server: sends an email or a message, calls a payment,
+    /// shipping or AI provider, fetches a URL (a hint for MCP clients). Without it the tool only works on
+    /// this server's own data.
+    pub fn open_world(mut self) -> Self {
+        self.open_world = true;
+        self
+    }
+
     /// A tool that deletes or overwrites data irrecoverably (a hint for MCP clients: ask the
     /// user before calling).
     pub fn destructive(mut self) -> Self {
@@ -298,6 +353,30 @@ impl Tool {
 
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// The title shown by MCP clients: the declared one, or one made from the short name.
+    pub fn title(&self) -> String {
+        match self.title {
+            Some(title) => title.to_owned(),
+            None => output::title_from_name(&self.name),
+        }
+    }
+
+    /// Xem [`idempotent`](Self::idempotent): a read-only tool is always idempotent.
+    pub fn is_idempotent(&self) -> bool {
+        self.idempotent || self.read_only
+    }
+
+    /// Xem [`open_world`](Self::open_world).
+    pub fn is_open_world(&self) -> bool {
+        self.open_world
+    }
+
+    /// JSON Schema of a successful result (`structuredContent`): the REST envelope `{"data": …}`, or the page
+    /// `{"data": [...], "pagination": …}` of a list tool; child types are under `$defs`.
+    pub fn output_schema(&self) -> &Value {
+        &self.output_schema
     }
 
     pub fn is_destructive(&self) -> bool {
@@ -398,8 +477,15 @@ impl Tool {
                 self.name
             ));
         }
-        let described =
-            serde_json::json!({"description": self.description, "input": self.input_schema});
+        problems.extend(output::problems(&self.name, &self.output_schema));
+        if self.title.is_some_and(|title| title.trim().is_empty()) {
+            problems.push(format!("tool `{}`: the title must not be empty", self.name));
+        }
+        let described = serde_json::json!({
+            "description": self.description,
+            "title": self.title,
+            "input": self.input_schema,
+        });
         problems
             .extend(crate::http::untranslated_text(&described, &format!("tool `{}`", self.name)));
         if self.input_schema.to_string().contains("\"$ref\"") {

@@ -260,6 +260,7 @@ pub(crate) fn tools(probes: ConnectionProbes) -> Vec<crate::mcp::Tool> {
                 async move { test(&probes, &tenant, &input.name).await }
             },
         )
+        .open_world()
         .requires(crate::tenancy::SETTINGS_MANAGE),
     ]
 }
