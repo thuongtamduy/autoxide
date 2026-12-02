@@ -16,7 +16,6 @@ publish.workspace = true
 testing = []
 
 [dependencies]
-async-trait.workspace = true
 autoxide-address.workspace = true
 autoxide-auth.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
