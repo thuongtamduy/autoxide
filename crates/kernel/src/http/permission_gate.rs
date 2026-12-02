@@ -28,6 +28,8 @@ use crate::access::{Principal, Realm};
 struct Guard {
     permissions: Vec<String>,
     buyers: bool,
+    /// `POST` that must carry `Idempotency-Key` (see [`key_required`]).
+    key_required: bool,
 }
 
 /// A method of a path and its guard (`None`: a declared `HEAD` with no permission).
@@ -60,8 +62,25 @@ impl Rules {
     }
 }
 
+/// Whether a signed-in `operation` with `method` must carry `Idempotency-Key`: every `POST` (the one method that is
+/// not idempotent, RFC 9110 §9.2.2), unless the operation declares the header itself — then its module decides
+/// (e.g. checkout answers its own `428`; SCIM clients never send the header). `PUT` and `DELETE` are idempotent by
+/// definition, `PATCH` here sets fields (and takes `If-Match`): the key stays optional for them.
+//
+// Thiếu key mà gọi lại sau khi mất response là tạo hai bản ghi / trừ tiền hai lần: bắt buộc thì client (SDK, agent)
+// không quên được. Cùng điều kiện với tham số `Idempotency-Key` bắt buộc mà `openapi::finish` ghi vào tài liệu.
+pub(super) fn key_required(method: &str, operation: &utoipa::openapi::path::Operation) -> bool {
+    method.eq_ignore_ascii_case("post")
+        && !operation.parameters.iter().flatten().any(|parameter| {
+            matches!(parameter, utoipa::openapi::RefOr::T(parameter)
+                if parameter.parameter_in == utoipa::openapi::path::ParameterIn::Header
+                    && parameter.name.eq_ignore_ascii_case(super::idempotency::IDEMPOTENCY_KEY.as_str()))
+        })
+}
+
 /// Operations of module `module` (full path `/api/v1/<module>…`) that list at least one permission.
-pub(super) fn rules(module: &str, openapi: &OpenApi) -> Rules {
+/// `idempotency`: the app stores idempotency keys, so a signed-in `POST` must send one ([`key_required`]).
+pub(super) fn rules(module: &str, openapi: &OpenApi, idempotency: bool) -> Rules {
     let mut operations: HashMap<String, Vec<MethodGuard>> = HashMap::new();
     for (path, item) in &openapi.paths.paths {
         let methods = [
@@ -103,7 +122,8 @@ pub(super) fn rules(module: &str, openapi: &OpenApi) -> Rules {
                 .as_ref()
                 .and_then(|extensions| extensions.get("x-buyers"))
                 .is_some_and(|value| value == true);
-            let guard = Arc::new(Guard { permissions, buyers });
+            let key_required = idempotency && key_required(method.as_str(), operation);
+            let guard = Arc::new(Guard { permissions, buyers, key_required });
             operations.entry(full).or_default().push((method, Some(guard)));
         }
     }
@@ -134,7 +154,20 @@ pub(super) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Res
     {
         return error.into_response();
     }
+    // Sau permission: người không có quyền không cần biết thao tác đòi key.
+    if guard.key_required && !parts.headers.contains_key(super::idempotency::IDEMPOTENCY_KEY) {
+        return key_missing().into_response();
+    }
     next.run(Request::from_parts(parts, body)).await
+}
+
+/// `400 idempotency_key_required` (the IETF `Idempotency-Key` draft: a missing required key is a `400`).
+fn key_missing() -> crate::error::Error {
+    crate::error::Error::bad_request(
+        "idempotency_key_required",
+        "This request needs an `Idempotency-Key` header: send a new random UUID with each new \
+         request, and the same one when you retry it.",
+    )
 }
 
 #[cfg(test)]
@@ -142,7 +175,11 @@ mod tests {
     use super::*;
 
     fn guard(name: &str) -> Option<Arc<Guard>> {
-        Some(Arc::new(Guard { permissions: vec![name.to_owned()], buyers: false }))
+        Some(Arc::new(Guard {
+            permissions: vec![name.to_owned()],
+            buyers: false,
+            key_required: false,
+        }))
     }
 
     fn names(guard: Option<Arc<Guard>>) -> Option<Vec<String>> {

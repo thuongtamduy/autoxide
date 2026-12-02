@@ -18,7 +18,7 @@ Tạo key phải nhập mật khẩu hiện tại, để access token bị đán
 
 <!-- example: create-key -->
 ```bash
-curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Website build","permissions":["content.read"],"current_password":"correct horse battery staple"}'
 # expect: 201
 # save: KEY=.data.key
@@ -36,7 +36,7 @@ curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY"
 
 <!-- example: beyond-its-permissions -->
 ```bash
-curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"kind":"post","title":"Not allowed"}'
 # expect: 403
 ```

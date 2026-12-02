@@ -244,3 +244,28 @@ test("refresh: thân Blob và FormData được gửi lại nguyên vẹn sau re
   assert.equal(sent[3]?.body, form);
   assert.equal((sent[3]?.body as FormData).get("field"), "value");
 });
+
+test("POST không đưa key thì tự gửi Idempotency-Key, giữ nguyên khi gửi lại sau refresh; GET không gửi", async () => {
+  let token = "old";
+  const { fetch, sent } = fakeFetch((request) =>
+    request.headers.Authorization === "Bearer new" ? json(200, { data: { ok: true } }) : expired(),
+  );
+  const api = createClient({
+    baseUrl: "https://api.test",
+    fetch,
+    token: () => token,
+    refresh: async () => {
+      token = "new";
+    },
+  });
+  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "main" } });
+  const [first, retry] = sent;
+  assert.match(first?.headers["Idempotency-Key"] ?? "", /^[0-9a-f-]{36}$/);
+  assert.equal(retry?.headers["Idempotency-Key"], first?.headers["Idempotency-Key"]);
+  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "other" } });
+  assert.notEqual(sent[2]?.headers["Idempotency-Key"], first?.headers["Idempotency-Key"], "mỗi lời gọi một key mới");
+  await api.requestWithHeaders("post", "/api/v1/menus", { body: { key: "mine" }, idempotencyKey: "k1" });
+  assert.equal(sent[3]?.headers["Idempotency-Key"], "k1");
+  await api.requestWithHeaders("get", "/api/v1/auth/me");
+  assert.equal(sent[4]?.headers["Idempotency-Key"], undefined);
+});

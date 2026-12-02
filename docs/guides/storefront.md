@@ -17,7 +17,7 @@ A **placement** is a named spot (`top_strip`, `home_hero`, `sidebar_left`, `popu
 
 <!-- example: presets -->
 ```bash
-curl -sS -X POST "$API/api/v1/content/placements/presets" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/api/v1/content/placements/presets" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 ## A banner
@@ -26,7 +26,7 @@ A text banner in the top strip, linking to a page of the website. `tone` is a ro
 
 <!-- example: create-banner -->
 ```bash
-curl -sS "$API/api/v1/content/banners" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/content/banners" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"placement":"top_strip","locale":"en","kind":"text","title":"Free delivery over 500,000 VND","tone":"accent","link":{"url":"/shipping"},"status":"active"}'
 # expect: 201
 ```
@@ -39,7 +39,7 @@ A collection groups products for a page: chosen by hand in order (`manual`), or 
 
 <!-- example: create-collection -->
 ```bash
-curl -sS "$API/api/v1/catalog/collections" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/catalog/collections" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"kind":"rule","rules":{"new_within_days":30},"status":"active","texts":{"en":{"title":"New this month"}}}'
 # expect: 201
 ```

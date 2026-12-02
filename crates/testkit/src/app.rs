@@ -288,6 +288,7 @@ impl TestApp {
             method: method.to_string(),
             path: uri.split('?').next().unwrap_or(uri).to_owned(),
             checked: true,
+            idempotency_key: method_is_post(&method),
             builder: builder.uri(uri),
             body: None,
         }
@@ -760,8 +761,15 @@ pub struct TestRequest<'a> {
     path: String,
     /// Check the response against the OpenAPI contract (on by default).
     checked: bool,
+    /// Add a new random `Idempotency-Key` when the test sends none (on for `POST`, which requires one when signed in).
+    idempotency_key: bool,
     builder: axum::http::request::Builder,
     body: Option<Body>,
+}
+
+/// Whether a request of `method` gets an automatic `Idempotency-Key` (see [`TestRequest::without_idempotency_key`]).
+fn method_is_post(method: &Method) -> bool {
+    method.as_str().eq_ignore_ascii_case("post")
 }
 
 impl TestRequest<'_> {
@@ -811,6 +819,24 @@ impl TestRequest<'_> {
         self
     }
 
+    fn add_idempotency_key(&mut self) {
+        let sent = self
+            .builder
+            .headers_ref()
+            .is_some_and(|headers| headers.contains_key("idempotency-key"));
+        if self.idempotency_key && !sent {
+            let builder = std::mem::take(&mut self.builder);
+            self.builder = builder.header("idempotency-key", uuid::Uuid::new_v4().to_string());
+        }
+    }
+
+    /// Sends no `Idempotency-Key` unless the test adds one with [`header`](Self::header) — for a test of a `POST`
+    /// without a key (by default a `POST` gets a new random key, as the SDKs do).
+    pub fn without_idempotency_key(mut self) -> Self {
+        self.idempotency_key = false;
+        self
+    }
+
     /// Does not check the response against the OpenAPI contract — only for tests that deliberately produce an
     /// answer outside the contract. A contract mismatch is usually a real bug (in the docs or the code): fix
     /// it instead of calling this.
@@ -822,7 +848,8 @@ impl TestRequest<'_> {
     /// Sends through the router (no network port opened) and reads the whole answer. A response that deviates
     /// from the endpoint's OpenAPI contract (undeclared status code, wrong media type, wrong body schema) is
     /// an error (spec 31 B4) — unless [`unchecked`](Self::unchecked) is called.
-    pub async fn send(self) -> Result<TestResponse, TestAppError> {
+    pub async fn send(mut self) -> Result<TestResponse, TestAppError> {
+        self.add_idempotency_key();
         let request = self
             .builder
             .body(self.body.unwrap_or_else(Body::empty))
@@ -859,7 +886,8 @@ impl TestRequest<'_> {
     /// Sends through the router and returns the answer while its body is still coming: the status now, the body
     /// piece by piece with [`TestStream::next_chunk`] — for an endpoint that never ends its body (Server-Sent
     /// Events). Not checked against the OpenAPI contract: the body is never complete.
-    pub async fn open_stream(self) -> Result<TestStream, TestAppError> {
+    pub async fn open_stream(mut self) -> Result<TestStream, TestAppError> {
+        self.add_idempotency_key();
         let request = self
             .builder
             .body(self.body.unwrap_or_else(Body::empty))

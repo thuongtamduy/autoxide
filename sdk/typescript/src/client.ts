@@ -54,7 +54,8 @@ export type RequestOptions<P extends keyof paths, M extends Method> = {
   body?: Operation<P, M> extends { requestBody?: infer B } ? B : never;
   /** Extra headers, e.g. `{"If-Match": etag}`. */
   headers?: Record<string, string>;
-  /** Makes a write safe to retry: a random UUID per logical operation (see docs/guides/retries.md). */
+  /** Makes a write safe to retry: a random UUID per logical operation (see docs/guides/retries.md). A `POST` without
+   * one gets a new random key per call (the server requires it). */
   idempotencyKey?: string;
   /** The `ETag` you have: an unchanged resource answers `{ notModified: true }`. */
   ifNoneMatch?: string | undefined;
@@ -182,6 +183,8 @@ export function createClient(options: ClientOptions): Client {
     const token = currentToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     if (options.language) headers["Accept-Language"] = options.language;
+    // A signed-in POST must carry `Idempotency-Key`: one per call, kept for the repeat after a token refresh.
+    if (!request.idempotencyKey && method.toLowerCase() === "post") request = { ...request, idempotencyKey: crypto.randomUUID() };
     if (request.idempotencyKey) headers["Idempotency-Key"] = request.idempotencyKey;
     if (request.ifNoneMatch) headers["If-None-Match"] = request.ifNoneMatch;
     if (request.ifMatch) headers["If-Match"] = request.ifMatch;

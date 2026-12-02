@@ -120,9 +120,11 @@ async fn post_as(
     if let Some(authorization) = authorization {
         request = request.header("authorization", authorization);
     }
-    if let Some(key) = key {
-        request = request.header("idempotency-key", key);
-    }
+    request = match key {
+        Some(key) => request.header("idempotency-key", key),
+        // Không key thật sự (testkit mặc định tự thêm key cho `POST`).
+        None => request.without_idempotency_key(),
+    };
     // Handler giả cố ý trả câu trả lời ngoài hợp đồng (500 / 429, panic) để thử lớp idempotency, nên
     // không kiểm theo `docs/openapi.json`.
     let text = serde_json::json!({ "text": body });
@@ -462,6 +464,89 @@ async fn khach_chi_doc_khong_luu_cau_tu_choi() {
         let done = post_as(&app, Some("Bearer cara"), "/api/v1/memos", Some("k"), "").await;
         assert_eq!((done.0, done.1), (StatusCode::CREATED, None));
         assert_eq!(counter.runs.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Create a guarded note (signed in).
+#[endpoint(post, path = "/", signed_in, responses((status = 201, description = "Created.")))]
+async fn create_guarded(State(counter): State<Arc<Counter>>) -> Created<String> {
+    counter.runs.fetch_add(1, Ordering::SeqCst);
+    Created::new("/guarded/1", String::new())
+}
+
+/// Replace a guarded note (signed in).
+#[endpoint(put, path = "/{id}", signed_in, responses((status = 204, description = "Replaced.")))]
+async fn replace_guarded(
+    State(counter): State<Arc<Counter>>,
+    autoxide_kernel::http::Path(_id): autoxide_kernel::http::Path<String>,
+) -> autoxide_kernel::http::NoContent {
+    counter.runs.fetch_add(1, Ordering::SeqCst);
+    autoxide_kernel::http::NoContent
+}
+
+/// Module giả `guarded`: lệnh ghi cần đăng nhập (lớp permission của kernel canh).
+struct Guarded(Arc<Counter>);
+
+impl Module for Guarded {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("guarded", "Fake guarded notes.")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(routes![create_guarded, replace_guarded].with_state(self.0.clone()))
+    }
+}
+
+/// `POST` cần đăng nhập mà thiếu `Idempotency-Key` → 400 `idempotency_key_required`, handler không chạy; có key thì
+/// chạy. `PUT` không bắt key; `POST` công khai cũng không; chưa đăng nhập thì 401 trước. Tài liệu khai đúng như vậy.
+#[tokio::test]
+async fn post_can_dang_nhap_bat_buoc_idempotency_key() {
+    TestDatabase::run(async |test| {
+        let counter = Arc::new(Counter::default());
+        let app = TestApp::builder(test)
+            .user("ada", 1, &[])
+            .module(crate::module())
+            .module(Guarded(counter.clone()))
+            .module(Notes(Arc::new(Counter::default())))
+            .build()
+            .await
+            .unwrap();
+        let missing = post_as(&app, Some("Bearer ada"), "/api/v1/guarded", None, "").await;
+        assert_eq!(missing.0, StatusCode::BAD_REQUEST, "{}", missing.2);
+        assert!(missing.2.contains("idempotency_key_required"), "{}", missing.2);
+        assert_eq!(counter.runs.load(Ordering::SeqCst), 0);
+        let anonymous = post_as(&app, None, "/api/v1/guarded", None, "").await;
+        assert_eq!(anonymous.0, StatusCode::UNAUTHORIZED, "{}", anonymous.2);
+
+        let done = post_as(&app, Some("Bearer ada"), "/api/v1/guarded", Some("k1"), "").await;
+        assert_eq!(done.0, StatusCode::CREATED, "{}", done.2);
+        let replaced = app
+            .put("/api/v1/guarded/1")
+            .token("ada")
+            .without_idempotency_key()
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(replaced.status_code(), StatusCode::NO_CONTENT);
+        assert_eq!(counter.runs.load(Ordering::SeqCst), 2);
+        // `POST` công khai: không bắt key.
+        let public = post_as(&app, Some("Bearer ada"), "/api/v1/notes/secret", None, "x").await;
+        assert_eq!(public.0, StatusCode::CREATED, "{}", public.2);
+
+        let document = serde_json::to_value(app.openapi()).unwrap();
+        let key = |method: &str, path: &str| {
+            document["paths"][path][method]["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|parameter| parameter["name"] == "Idempotency-Key")
+                .map(|parameter| parameter["required"] == true)
+        };
+        assert_eq!(key("post", "/api/v1/guarded"), Some(true));
+        assert_eq!(key("put", "/api/v1/guarded/{id}"), Some(false));
+        assert_eq!(key("post", "/api/v1/notes"), None);
     })
     .await
     .unwrap();

@@ -64,7 +64,9 @@ as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authent
 its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty \
 requirement next to `bearer`: they work without a token, and a sent token must still be valid.
 - **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and \
-`DELETE`. Repeating the same request with the same key within 24 hours returns the first result \
+`DELETE` — a signed-in `POST` without it is refused with `400` (code \
+`idempotency_key_required`). Use a new key for each new request. Repeating the same request \
+with the same key within 24 hours returns the first result \
 (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used \
 key gets `422`, and a repeat while the first is still running gets `409`.
 - **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back \
@@ -200,6 +202,8 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
     for (name, schema) in schemas {
         components.schemas.entry(name).or_insert(schema);
     }
+    mark_untrusted(openapi);
+    let components = openapi.components.get_or_insert_default();
     components.security_schemes.entry(BEARER_AUTH.to_owned()).or_insert_with(|| {
         RefOr::T(SecurityScheme::Http(
             HttpBuilder::new()
@@ -285,13 +289,30 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
             let writes = matches!(method, "post" | "put" | "patch" | "delete");
             let signed_in =
                 operation.security.as_ref().is_some_and(|security| !security.is_empty());
+            // Bắt buộc với `POST` (lớp permission thi hành cùng điều kiện); tự khai thì giữ bản của module.
+            let key_required = super::permission_gate::key_required(method, operation);
             let parameters = operation.parameters.get_or_insert_default();
             // Endpoint tự khai một header chung (vd thao tác hàng loạt bắt buộc `Idempotency-Key`)
             // thì giữ bản của nó: khai hai lần làm tài liệu sai và SDK TypeScript không biên dịch.
             push_header(parameters, accept_language());
             if idempotency && writes && signed_in {
-                push_header(parameters, idempotency_key());
+                push_header(parameters, idempotency_key(key_required));
             }
+        }
+    }
+}
+
+/// Marks every free-text string property of the shared schemas `x-autoxide-untrusted: true` (see
+/// `crate::untrusted`): text an end user may have written, which an AI agent must read as data.
+//
+// utoipa không có hàm duyệt schema, nên đổi qua JSON rồi đọc lại: chạy một lần lúc dựng tài liệu.
+fn mark_untrusted(openapi: &mut OpenApi) {
+    let Some(components) = openapi.components.as_mut() else { return };
+    for schema in components.schemas.values_mut() {
+        let Ok(mut value) = serde_json::to_value(&*schema) else { continue };
+        crate::untrusted::mark(&mut value);
+        if let Ok(marked) = serde_json::from_value(value) {
+            *schema = marked;
         }
     }
 }
@@ -724,17 +745,29 @@ fn accept_language() -> Parameter {
         .build()
 }
 
-/// The `Idempotency-Key` header, present on every write operation that requires sign-in.
-fn idempotency_key() -> Parameter {
-    ParameterBuilder::new()
-        .name("Idempotency-Key")
-        .parameter_in(ParameterIn::Header)
-        .required(Required::False)
-        .description(Some(
+/// The `Idempotency-Key` header, present on every write operation that requires sign-in; `required` on `POST`.
+fn idempotency_key(required: bool) -> Parameter {
+    let (required, description) = if required {
+        (
+            Required::True,
+            "A new random UUID for each new request, the same one when retrying it: a repeat \
+             with the same key within 24 hours returns the first result (with \
+             `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the \
+             answer is `400` (code `idempotency_key_required`).",
+        )
+    } else {
+        (
+            Required::False,
             "A random UUID that makes this request safe to retry: a repeat with the same key \
              within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead \
              of doing it twice.",
-        ))
+        )
+    };
+    ParameterBuilder::new()
+        .name("Idempotency-Key")
+        .parameter_in(ParameterIn::Header)
+        .required(required)
+        .description(Some(description))
         .schema(Some(
             ObjectBuilder::new()
                 .schema_type(Type::String)

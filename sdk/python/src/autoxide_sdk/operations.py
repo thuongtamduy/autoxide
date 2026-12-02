@@ -3797,17 +3797,19 @@ class Operations:
         change_id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> CatalogPriceChange:
+    ) -> CatalogPriceChange | dict[str, Any]:
         """`POST /api/v1/catalog/price-lists/{id}/changes/{change_id}/approve`: Approve a previewed bulk price change; a job writes the prices.
 
         Requires `catalog.prices.approve` covering the list. When the unit setting
         `catalog.price_change_requires_second_person` is on, the approver must not be the person who
         made the change.
 
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
         return cast(
-            'CatalogPriceChange',
+            'CatalogPriceChange | dict[str, Any]',
             self._call('post', '/api/v1/catalog/price-lists/{id}/changes/{change_id}/approve', path_params={'id': id, 'change_id': change_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -9900,7 +9902,7 @@ class Operations:
         self,
         id: str,
         *,
-        idempotency_key: str,
+        idempotency_key: str | None = None,
     ) -> ConversationCall:
         """`POST /api/v1/conversations/callbacks/{id}/call`: Call a customer back.
 
@@ -15169,7 +15171,7 @@ class Operations:
         action: str,
         *,
         body: BulkRequest,
-        idempotency_key: str,
+        idempotency_key: str | None = None,
     ) -> BulkPreview | JobRunView:
         """`POST /api/v1/kernel/bulk/{resource}/{action}`: Run an action on many records.
 
@@ -15339,7 +15341,7 @@ class Operations:
         *,
         body: BatchRequest,
         idempotency_key: str | None = None,
-    ) -> list[BatchResult]:
+    ) -> list[Any]:
         """`POST /api/v1/kernel/sync/batch`: Send writes queued while offline.
 
         Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and
@@ -15349,7 +15351,7 @@ class Operations:
         the current record. Each write needs the permission of its endpoint.
         """
         return cast(
-            'list[BatchResult]',
+            'list[Any]',
             self._call('post', '/api/v1/kernel/sync/batch', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -19579,7 +19581,7 @@ class Operations:
         self,
         *,
         body: OrdersCheckoutRequest,
-        idempotency_key: str,
+        idempotency_key: str | None = None,
         cart_token: str | None = None,
     ) -> OrdersCheckoutResult:
         """`POST /api/v1/orders/checkout`: Place an order from a cart.
@@ -21581,16 +21583,18 @@ class Operations:
         participation_id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> PromotionsParticipation:
+    ) -> PromotionsParticipation | dict[str, Any]:
         """`POST /api/v1/promotions/promotions/{id}/participations/{participation_id}/approve`: Approve a seller's application.
 
         Requires `promotions.publish` on the promotion's unit. The products join the flash sale at
         the prices offered; their discount is paid by the seller. Only before the sale starts.
 
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
         return cast(
-            'PromotionsParticipation',
+            'PromotionsParticipation | dict[str, Any]',
             self._call('post', '/api/v1/promotions/promotions/{id}/participations/{participation_id}/approve', path_params={'id': id, 'participation_id': participation_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 

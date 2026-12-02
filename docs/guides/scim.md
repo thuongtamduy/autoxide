@@ -21,7 +21,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: create-token -->
 ```bash
-curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Microsoft Entra ID"}'
 # expect: 201
 # save: SCIM=.data.token_secret
@@ -58,7 +58,7 @@ Example calls, as a provider makes them:
 
 <!-- example: create-user -->
 ```bash
-curl -sS "$API/api/v1/auth/scim/v2/Users" -H "Authorization: Bearer $SCIM" \
+curl -sS "$API/api/v1/auth/scim/v2/Users" -H "Authorization: Bearer $SCIM" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"grace@example.com","externalId":"8f2c1e","name":{"givenName":"Grace","familyName":"Hopper"},"emails":[{"value":"grace@example.com","type":"work","primary":true}],"active":true}'
 # expect: 201
 # save: USER=.id

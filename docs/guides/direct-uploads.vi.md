@@ -19,7 +19,7 @@ Nêu tên file, loại nội dung, cỡ chính xác theo byte và SHA-256 (64 ch
 
 <!-- example: start-upload -->
 ```bash
-curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"hello.txt","content_type":"text/plain","size":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}'
 # expect: 409
 ```

@@ -4,6 +4,8 @@ Vietnamese: [`retries.vi.md`](retries.vi.md). Examples use `curl` with `API` set
 
 A network error after you sent a write leaves you unsure whether it happened. Send an `Idempotency-Key` header (a random UUID per logical operation) with every write: a repeat with the same key within 24 hours returns the **first** result, with `Idempotent-Replayed: true`, instead of doing it twice.
 
+A signed-in `POST` **must** carry the header: without it the server answers `400` with code `idempotency_key_required` and does nothing. `PUT`, `PATCH` and `DELETE` take it too but do not require it (they are safe to repeat as they are). The TypeScript and Python SDKs send a new key with every `POST` you do not give one for; pass your own when you want to retry an operation after a crash. In `curl`, `-H "Idempotency-Key: $(uuidgen)"` makes a new one per command.
+
 <!-- example: sign-in -->
 ```bash
 curl -sS "$API/api/v1/auth/login" \

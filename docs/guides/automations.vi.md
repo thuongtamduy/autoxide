@@ -32,7 +32,7 @@ Lần chạy đi theo luật của nó. Mỗi khi luật rời trạng thái `ac
 
 <!-- example: create-rule -->
 ```bash
-curl -sS "$API/api/v1/automations/rules" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/automations/rules" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Big orders","trigger":{"type":"manual"},"conditions":{"field":"event.total","op":"gte","value":5000000},"actions":[{"notify":{"title":"Big order {{ event.code }}","body":"Total: {{ event.total }}"}}]}'
 # expect: 201
 # save: RULE=.data.id
@@ -46,7 +46,7 @@ Chạy thử khô tính điều kiện trên dữ liệu mẫu, điền mẫu, k
 
 <!-- example: dry-run -->
 ```bash
-curl -sS "$API/api/v1/automations/rules/$RULE/test" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/automations/rules/$RULE/test" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"event_sample":{"total":6000000,"code":"DH1"}}'
 ```
 
@@ -56,7 +56,7 @@ Lần chạy diễn ra ở nền. Mỗi lần chạy giữ nhật ký từng bư
 
 <!-- example: run -->
 ```bash
-curl -sS "$API/api/v1/automations/rules/$RULE/run" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/automations/rules/$RULE/run" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"input":{"total":6000000,"code":"DH1"}}'
 # expect: 202
 # save: RUN=.data.id

@@ -6,7 +6,8 @@
 //!   - `# save: TÊN=.data.access_token` (giá trị trong thân JSON) hay `# save: TÊN=header:etag`;
 //!   - `# expect: 201` (mặc định: mã 2xx);
 //!   - `# expect-header: idempotent-replayed: true`.
-//! - Biến (`$TÊN`) theo luật shell: thay trong chuỗi `"…"` và chữ trần, không thay trong `'…'`. `$API`
+//! - Biến (`$TÊN`) theo luật shell: thay trong chuỗi `"…"` và chữ trần, không thay trong `'…'`; `$(uuidgen)` thành
+//!   một UUID mới (header `Idempotency-Key`). `$API`
 //!   là gốc của máy chủ — ở đây là chuỗi rỗng.
 //! - Mỗi hướng dẫn chạy trên một app mới (mọi module của binary, đăng nhập thật của `auth`) với tài
 //!   khoản quản trị `admin@example.com` / `correct horse battery staple`.
@@ -110,6 +111,16 @@ fn words(command: &str, vars: &HashMap<String, String>) -> Result<Vec<String>, S
     let mut in_word = false;
     let mut chars = command.chars().peekable();
     let expand = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>, word: &mut String| {
+        // `$(uuidgen)`: một UUID mới mỗi lần (key chống gọi trùng của mỗi request); lệnh khác không chạy được.
+        if chars.peek() == Some(&'(') {
+            chars.next();
+            let command: String = chars.by_ref().take_while(|c| *c != ')').collect();
+            if command != "uuidgen" {
+                return Err(format!("only `$(uuidgen)` may be substituted, not `$({command})`"));
+            }
+            word.push_str(&uuid::Uuid::new_v4().to_string());
+            return Ok(());
+        }
         let braced = chars.peek() == Some(&'{');
         if braced {
             chars.next();

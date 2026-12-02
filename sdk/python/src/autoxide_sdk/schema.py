@@ -11025,7 +11025,7 @@ class Data_Value(TypedDict):
 class Data_Vec_BatchResult(TypedDict):
     """Envelope of a single result."""
 
-    data: list[BatchResult]
+    data: list[Any]
 
 
 class Data_Vec_CanAnswer(TypedDict):
@@ -19106,8 +19106,13 @@ Page_ApiKeyResponse: TypeAlias = 'Page[ApiKeyResponse]'
 Page_ApprovalRequest: TypeAlias = 'Page[ApprovalRequest]'
 
 
-# One page of a list.
-Page_AuditEntryResponse: TypeAlias = 'Page[AuditEntryResponse]'
+class Page_AuditEntryResponse(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19290,8 +19295,13 @@ Page_ComplianceLegalProfile: TypeAlias = 'Page[ComplianceLegalProfile]'
 Page_CompliancePendingAcceptance: TypeAlias = 'Page[CompliancePendingAcceptance]'
 
 
-# One page of a list.
-Page_CompliancePolicy: TypeAlias = 'Page[CompliancePolicy]'
+class Page_CompliancePolicy(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19362,8 +19372,13 @@ Page_ConversationMessage: TypeAlias = 'Page[ConversationMessage]'
 Page_ConversationReport: TypeAlias = 'Page[ConversationReport]'
 
 
-# One page of a list.
-Page_CustomFieldView: TypeAlias = 'Page[CustomFieldView]'
+class Page_CustomFieldView(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19522,8 +19537,13 @@ Page_InvoicesSeries: TypeAlias = 'Page[InvoicesSeries]'
 Page_InvoicesTemplate: TypeAlias = 'Page[InvoicesTemplate]'
 
 
-# One page of a list.
-Page_JobRunView: TypeAlias = 'Page[JobRunView]'
+class Page_JobRunView(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19682,8 +19702,13 @@ Page_OrdersCodRule: TypeAlias = 'Page[OrdersCodRule]'
 Page_OrdersDocument: TypeAlias = 'Page[OrdersDocument]'
 
 
-# One page of a list.
-Page_OrdersOrder: TypeAlias = 'Page[OrdersOrder]'
+class Page_OrdersOrder(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19902,8 +19927,13 @@ Page_RunResponse: TypeAlias = 'Page[RunResponse]'
 Page_Sandbox: TypeAlias = 'Page[Sandbox]'
 
 
-# One page of a list.
-Page_SandboxMessage: TypeAlias = 'Page[SandboxMessage]'
+class Page_SandboxMessage(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19934,8 +19964,13 @@ Page_SearchHit: TypeAlias = 'Page[SearchHit]'
 Page_SessionResponse: TypeAlias = 'Page[SessionResponse]'
 
 
-# One page of a list.
-Page_SettingResponse: TypeAlias = 'Page[SettingResponse]'
+class Page_SettingResponse(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -19950,8 +19985,13 @@ Page_ShippingAddress: TypeAlias = 'Page[ShippingAddress]'
 Page_ShippingCalendar: TypeAlias = 'Page[ShippingCalendar]'
 
 
-# One page of a list.
-Page_ShippingCarrierAccount: TypeAlias = 'Page[ShippingCarrierAccount]'
+class Page_ShippingCarrierAccount(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -20122,8 +20162,13 @@ Page_TranslationRequestResponse: TypeAlias = 'Page[TranslationRequestResponse]'
 Page_UnitResponse: TypeAlias = 'Page[UnitResponse]'
 
 
-# One page of a list.
-Page_UnitSettingResponse: TypeAlias = 'Page[UnitSettingResponse]'
+class Page_UnitSettingResponse(TypedDict):
+    """One page of a list."""
+
+    #: The items of this page, in the requested order.
+    data: list[Any]
+
+    pagination: Pagination
 
 
 # One page of a list.
@@ -21071,7 +21116,8 @@ class Problem(TypedDict):
     #: The standard phrase for the HTTP status, e.g. `Not Found`.
     title: str
 
-    #: Always `about:blank`: the problem is identified by `code`, not by a URI.
+    #: Stable URI of the problem type, built from `code`: a link to the row of this code in the
+    #: error catalog (HTTP status, message, what to do). Same code, same URI, on every server.
     type: str
 
 

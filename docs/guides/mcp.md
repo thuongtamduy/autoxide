@@ -18,7 +18,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 <!-- example: create-agent-key -->
 ```bash
-curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Writing agent","permissions":["content.read","content.write_own"],"current_password":"correct horse battery staple"}'
 # expect: 201
 # save: AGENT_KEY=.data.key

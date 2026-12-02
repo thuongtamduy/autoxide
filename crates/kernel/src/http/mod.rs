@@ -464,7 +464,8 @@ pub fn build(
             }));
         }
         // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler (PT-14).
-        let permissions = permission_gate::rules(name, routes.get_openapi());
+        let permissions =
+            permission_gate::rules(name, routes.get_openapi(), extras.idempotency.is_some());
         if !permissions.is_empty() && !extras.without_permission_gate {
             let permissions = Arc::new(permissions);
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
