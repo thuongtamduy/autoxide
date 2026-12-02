@@ -23,15 +23,13 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::pagination::{Order, Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantStatus};
 use bytes::Bytes;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -98,18 +96,12 @@ impl InvoicesService {
         let mut jsonl = Vec::new();
         let (mut count, mut retain_until) = (0usize, None::<Date>);
         let mut page = PageRequest::first(200, Order::Asc);
+        let read = tenant.db().read();
         loop {
-            let found = fetch_page(
-                document::Entity::find().scoped(tenant),
-                document::Column::Id,
-                |row| row.id,
-                &page,
-                tenant.database().read(),
-            )
-            .await?;
+            let found = read.find::<document::Model>().page(document::Model::ID, &page).await?;
             for row in found.data {
                 retain_until = retain_until.max(row.retention_until);
-                let described = describe(tenant.database().read(), tenant, row).await?;
+                let described = describe(&read, row).await?;
                 serde_json::to_writer(&mut jsonl, &described).map_err(Error::internal)?;
                 jsonl.push(b'\n');
                 count += 1;
@@ -138,24 +130,23 @@ impl InvoicesService {
         let manifest_content =
             Box::pin(futures_util::stream::once(async move { Ok(Bytes::from(manifest_bytes)) }));
         store.put(&format!("{prefix}manifest.json"), manifest_content).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let at = now();
-        let saved = archive::Entity::insert(archive::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            status: Set("ready".to_owned()),
-            reason: Set(reason.to_owned()),
-            storage_prefix: Set(prefix),
-            manifest_sha256: Set(Some(manifest_sha)),
-            files: Set(Some(manifest["files"].to_string())),
-            retain_until: Set(Some(retain_until)),
-            error: Set(None),
-            created_by: Set(actor.user_id),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .exec_with_returning(&transaction)
-        .await?;
+        let saved = archive::Model {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            status: "ready".to_owned(),
+            reason: reason.to_owned(),
+            storage_prefix: prefix,
+            manifest_sha256: Some(manifest_sha),
+            files: Some(manifest["files"].to_string()),
+            retain_until: Some(retain_until),
+            error: None,
+            created_by: actor.user_id,
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(saved.clone()).exec().await?;
         transaction.commit().await?;
         tracing::info!(tenant_id = %tenant.id(), archive_id = %id, documents = count, "accounting archive written");
         Ok(saved)
@@ -178,60 +169,66 @@ impl InvoicesService {
         page: &PageRequest,
     ) -> Result<Page<archive::Model>, Error> {
         principal.require(&ARCHIVE)?;
-        let select = archive::Entity::find().scoped(tenant);
-        fetch_page(select, archive::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant.db().read().find::<archive::Model>().page(archive::Model::ID, page).await
     }
 
-    /// Một lượt dọn chứng từ hết hạn lưu trên `database` (mọi khách), tính tới ngày `today`.
+    /// Một lượt dọn chứng từ hết hạn lưu trên database của `every` (mọi khách), tính tới ngày `today`.
     pub(crate) async fn purge_expired(
         &self,
-        database: &Database,
+        every: AllTenants<'_>,
         today: Date,
     ) -> Result<Purged, Error> {
         let mut report = Purged::default();
         // 1. Ẩn danh người mua cá nhân của chứng từ quá hạn lưu (index `…_retention_sweep_idx`).
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let expired: Vec<document::Model> = document::Entity::find()
-            .filter(document::Column::RetentionUntil.lt(today))
-            .filter(document::Column::BuyerPurgedAt.is_null())
-            .order_by_asc(document::Column::RetentionUntil)
+        let expired: Vec<document::Model> = every
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::RETENTION_UNTIL.lt(Some(today)))
+            .filter(document::Model::BUYER_PURGED_AT.is_null())
+            .order_asc(document::Model::RETENTION_UNTIL)
             .limit(BATCH)
-            .all(database.read())
+            .all()
             .await?;
         if !expired.is_empty() {
-            let transaction = database.begin_write().await?;
+            let transaction = every.begin_write().await?;
             let at = now();
             for row in expired {
-                let mut update = document::Entity::update_many()
-                    .col_expr(document::Column::BuyerPurgedAt, Expr::value(at))
-                    .filter(document::Column::Id.eq(row.id))
-                    .filter(document::Column::TenantId.eq(row.tenant_id));
+                let mut update = transaction
+                    .update::<document::Model>()
+                    .set(document::Model::BUYER_PURGED_AT, Some(at));
                 if let Some(buyer) = anonymized(&row.buyer) {
-                    update = update.col_expr(document::Column::Buyer, Expr::value(buyer));
+                    update = update.set(document::Model::BUYER, buyer);
                     report.anonymized += 1;
                 }
-                update.exec(&transaction).await?;
+                update
+                    .filter(document::Model::ID.eq(row.id))
+                    .filter(document::Model::TENANT_ID.eq(row.tenant_id))
+                    .exec()
+                    .await?;
             }
             transaction.commit().await?;
         }
         // 2. Khách đã xoá hẳn: bản lưu trữ (nếu chưa có), rồi xoá chứng từ quá hạn và nháp.
-        let tenants: Vec<Uuid> = document::Entity::find()
-            .select_only()
-            .column(document::Column::TenantId)
-            .distinct()
+        let tenants: Vec<(TenantKey,)> = every
+            .read()
+            .find::<document::Model>()
+            .select((document::Model::TENANT_ID,))
+            .group_by(document::Model::TENANT_ID)
             .limit(BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
-        for tenant_id in tenants {
+        for (tenant_id,) in tenants {
+            let tenant_id = tenant_id.as_uuid();
             let tenant = match self.databases.tenant(TenantId::from_uuid(tenant_id)).await {
                 Ok(tenant) if tenant.status() == TenantStatus::Deleted => tenant,
                 _ => continue,
             };
-            let archived = archive::Entity::find()
-                .scoped(&tenant)
-                .filter(archive::Column::Status.eq("ready"))
-                .one(tenant.database().read())
+            let archived = tenant
+                .db()
+                .read()
+                .find::<archive::Model>()
+                .filter(archive::Model::STATUS.eq("ready".to_owned()))
+                .one()
                 .await?;
             if archived.is_none() {
                 match self.archive_tenant(&tenant, Actor::system(), "tenant_deleted").await {
@@ -251,40 +248,41 @@ impl InvoicesService {
     /// Xoá chứng từ đã quá hạn lưu (và nháp) của khách đã xoá hẳn `tenant`. Chứng từ còn trong hạn
     /// không bao giờ bị chạm.
     async fn delete_expired(&self, tenant: &TenantContext, today: Date) -> Result<u64, Error> {
-        let doomed: Vec<Uuid> = document::Entity::find()
-            .scoped(tenant)
-            .filter(
-                Condition::any()
-                    .add(document::Column::RetentionUntil.lt(today))
-                    .add(document::Column::Status.eq("draft")),
-            )
-            .select_only()
-            .column(document::Column::Id)
+        // Quá hạn lưu HOẶC còn là nháp (`Cond::any` chỉ gom hai điều kiện này; mỗi `filter` nối với phần còn lại
+        // bằng AND).
+        let removable = || {
+            Cond::any()
+                .with(document::Model::RETENTION_UNTIL.lt(Some(today)))
+                .with(document::Model::STATUS.eq("draft".to_owned()))
+        };
+        let doomed: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .filter(removable())
+            .select((document::Model::ID,))
             .limit(BATCH)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?;
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         if doomed.is_empty() {
             return Ok(0);
         }
-        let transaction = tenant.database().begin_write().await?;
-        line::Entity::delete_many()
-            .filter(line::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(line::Column::DocumentId.is_in(doomed.clone()))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<line::Model>()
+            .filter(line::Model::DOCUMENT_ID.is_in(doomed.clone()))
+            .exec()
             .await?;
-        let deleted = document::Entity::delete_many()
-            .filter(document::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(document::Column::Id.is_in(doomed))
+        let deleted = transaction
+            .delete::<document::Model>()
+            .filter(document::Model::ID.is_in(doomed))
             // Chặn lần cuối trong cùng câu: không xoá chứng từ còn hạn dù danh sách đọc trước đó cũ.
-            .filter(
-                Condition::any()
-                    .add(document::Column::RetentionUntil.lt(today))
-                    .add(document::Column::Status.eq("draft")),
-            )
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+            .filter(removable())
+            .exec()
+            .await?;
         transaction.commit().await?;
         Ok(deleted)
     }
@@ -296,7 +294,8 @@ pub(crate) struct PurgeExpiredJob(pub Arc<InvoicesService>);
 #[async_trait::async_trait]
 impl JobHandler for PurgeExpiredJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let report = self.0.purge_expired(&job.database, Timestamp::now().date_utc()).await?;
+        let every = job.all_tenants("purge accounting documents past retention");
+        let report = self.0.purge_expired(every, Timestamp::now().date_utc()).await?;
         if report != Purged::default() {
             tracing::info!(
                 anonymized = report.anonymized,

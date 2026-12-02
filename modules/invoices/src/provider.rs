@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::EntityTrait;
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::{Document, Invoices, NewDocument, NewDocumentLine, RenderFormat, Rendered};
@@ -36,9 +36,9 @@ impl Invoices for Provider {
     }
 
     async fn document(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Document>, Error> {
-        let read = tenant.database().read();
-        match document::Entity::find_by_id(id).scoped(tenant).one(read).await? {
-            Some(row) => Ok(Some(describe(read, tenant, row).await?)),
+        let read = tenant.db().read();
+        match read.find::<document::Model>().filter(document::Model::ID.eq(id)).one().await? {
+            Some(row) => Ok(Some(describe(&read, row).await?)),
             None => Ok(None),
         }
     }
@@ -52,9 +52,12 @@ impl Invoices for Provider {
         lines: Vec<NewDocumentLine>,
         reference: String,
     ) -> Result<Submitted<Document>, Error> {
-        let found = document::Entity::find_by_id(original)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(original))
+            .one()
             .await?
             .ok_or_else(document_not_found)?;
         let correction = crate::issue::Correction {

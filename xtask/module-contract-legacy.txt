@@ -5,7 +5,7 @@
 module-contract-legacy 15 modules/automations/src/lib.rs
 module-contract-legacy 17 modules/bookings/src/lib.rs
 module-contract-legacy 17 modules/conversations/src/lib.rs
-module-contract-legacy 17 modules/invoices/src/lib.rs
+module-contract-legacy 18 modules/invoices/src/lib.rs
 module-contract-legacy 15 modules/plans/src/lib.rs
 
 # Chỗ gọi getter / hàm đăng ký cũ của `StartContext` (luật `start-context-legacy`): thay bằng

@@ -1,27 +1,31 @@
-//! Bảng của module `invoices` — mọi bảng là cấp khách hàng (`tenant_id`).
+//! Bảng của module `invoices` (bản ghi của lớp `db` trong kernel) — mọi bảng là cấp khách hàng (`tenant_id`): handle
+//! `tenant.db()` tự lọc theo khách.
 
-/// `impl TenantScoped` cho entity có cột `tenant_id`.
-macro_rules! tenant_scoped {
-    () => {
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    };
+/// Mọi bản ghi của module, khai cho kernel kiểm với schema thật lúc khởi động.
+pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    use autoxide_kernel::db::RecordInfo;
+    vec![
+        RecordInfo::of::<series::Model>(),
+        RecordInfo::of::<document::Model>(),
+        RecordInfo::of::<line::Model>(),
+        RecordInfo::of::<mandate::Model>(),
+        RecordInfo::of::<template::Model>(),
+        RecordInfo::of::<export::Model>(),
+        RecordInfo::of::<archive::Model>(),
+    ]
 }
 
 pub(crate) mod series {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_series")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_series", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         pub kind: String,
         /// Ký hiệu, vd `1C26TAA`.
@@ -34,23 +38,19 @@ pub(crate) mod series {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod document {
-    use autoxide_kernel::time::Date;
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use autoxide_kernel::time::{Date, Timestamp};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_documents")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_documents", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         pub on_behalf_of_org_id: Option<Uuid>,
         pub kind: String,
@@ -101,21 +101,18 @@ pub(crate) mod document {
         /// Bên lập (module nguồn) tự ghi sổ doanh thu: phát hành không ghi bút toán.
         pub booked_by_source: bool,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod line {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_lines")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_lines", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub document_id: Uuid,
         pub line_no: i32,
         pub kind: String,
@@ -136,23 +133,19 @@ pub(crate) mod line {
         /// Thuế module nguồn đưa cho dòng (`fixed_tax`), cùng loại tiền với chứng từ.
         pub fixed_tax_minor: Option<i64>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod mandate {
-    use autoxide_kernel::time::Date;
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use autoxide_kernel::time::{Date, Timestamp};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_mandates")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_mandates", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// Bên uỷ nhiệm (người bán).
         pub principal_org_id: Uuid,
         /// Bên nhận uỷ nhiệm (vd sàn).
@@ -169,22 +162,19 @@ pub(crate) mod mandate {
         pub created_at: Timestamp,
         pub revoked_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod template {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_templates")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_templates", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// UUID nil: mẫu của cả khách.
         pub org_id: Uuid,
         pub kind: String,
@@ -196,23 +186,19 @@ pub(crate) mod template {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod export {
-    use autoxide_kernel::time::Date;
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use autoxide_kernel::time::{Date, Timestamp};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_exports")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_exports", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         /// `generic_journal`, `vn_double_entry` hay `generic_documents`.
         pub profile: String,
@@ -230,23 +216,19 @@ pub(crate) mod export {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod archive {
-    use autoxide_kernel::time::Date;
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use autoxide_kernel::time::{Date, Timestamp};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "invoices_archives")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "invoices_archives", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `ready` hay `failed`.
         pub status: String,
         /// `manual` hay `tenant_deleted`.
@@ -263,7 +245,4 @@ pub(crate) mod archive {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }

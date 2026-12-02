@@ -25,7 +25,6 @@ sha2.workspace = true
 tokio.workspace = true
 skrifa.workspace = true
 rust_decimal.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

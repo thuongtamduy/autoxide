@@ -2,12 +2,11 @@
 //! HTML / PDF. Mẫu là dữ liệu không tin cậy — dựng trong hộp cát của `autoxide_kernel::template`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::template::Output;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use uuid::Uuid;
 
 use crate::api::{Document, KINDS, RenderFormat, Rendered};
@@ -90,45 +89,42 @@ impl InvoicesService {
         principal.require(&TEMPLATES_MANAGE)?;
         Self::require_templates(tenant, principal, org).await?;
         self.check_template(Some(&input.kind), Some(&input.locale), &input.body)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let target = if org.is_nil() { root_of(tenant.id()) } else { OrgId::from_uuid(org) };
         principal
             .require_write_at(&transaction, &TEMPLATES_MANAGE, OrgTarget::new(target, None))
             .await?;
         let at = now();
-        let inserted = template::Entity::insert(template::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            kind: Set(input.kind.clone()),
-            locale: Set(input.locale.clone()),
-            version: Set(1),
-            body: Set(input.body),
-            updated_by: Set(Some(principal.user_id())),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                template::Column::TenantId,
-                template::Column::OrgId,
-                template::Column::Kind,
-                template::Column::Locale,
+        let inserted = transaction
+            .insert(template::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: org,
+                kind: input.kind.clone(),
+                locale: input.locale.clone(),
+                version: 1,
+                body: input.body,
+                updated_by: Some(principal.user_id()),
+                created_at: at,
+                updated_at: at,
+            })
+            .on_conflict_do_nothing([
+                template::Model::TENANT_ID.key(),
+                template::Model::ORG_ID.key(),
+                template::Model::KIND.key(),
+                template::Model::LOCALE.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+            .exec()
+            .await?;
         if inserted == 0 {
             return Err(template_exists());
         }
-        let saved = template::Entity::find()
-            .scoped(tenant)
-            .filter(template::Column::OrgId.eq(org))
-            .filter(template::Column::Kind.eq(input.kind))
-            .filter(template::Column::Locale.eq(input.locale))
-            .one(&transaction)
+        let saved = transaction
+            .find::<template::Model>()
+            .filter(template::Model::ORG_ID.eq(org))
+            .filter(template::Model::KIND.eq(input.kind))
+            .filter(template::Model::LOCALE.eq(input.locale))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a print template vanished"))?;
         transaction.commit().await?;
@@ -142,8 +138,7 @@ impl InvoicesService {
         page: &PageRequest,
     ) -> Result<Page<template::Model>, Error> {
         principal.require(&READ)?;
-        let select = template::Entity::find().scoped(tenant);
-        fetch_page(select, template::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant.db().read().find::<template::Model>().page(template::Model::ID, page).await
     }
 
     pub(crate) async fn get_template(
@@ -153,9 +148,12 @@ impl InvoicesService {
         id: Uuid,
     ) -> Result<template::Model, Error> {
         principal.require(&READ)?;
-        template::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<template::Model>()
+            .filter(template::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(template_not_found)
     }
@@ -169,27 +167,37 @@ impl InvoicesService {
         body: String,
     ) -> Result<template::Model, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
-        let found = template::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<template::Model>()
+            .filter(template::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(template_not_found)?;
         Self::require_templates(tenant, principal, found.org_id).await?;
         self.check_template(None, None, &body)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = autoxide_kernel::rows::lock_one(
-            &transaction,
-            template::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(template_not_found)?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<template::Model>()
+            .for_update()
+            .filter(template::Model::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(template_not_found)?;
         let version = row.version.saturating_add(1);
-        let mut active: template::ActiveModel = row.into();
-        active.body = Set(body);
-        active.version = Set(version);
-        active.updated_by = Set(Some(principal.user_id()));
-        active.updated_at = Set(now());
-        let saved = template::Entity::update(active).exec(&transaction).await?;
+        let saved = transaction
+            .update::<template::Model>()
+            .set(template::Model::BODY, body)
+            .set(template::Model::VERSION, version)
+            .set(template::Model::UPDATED_BY, Some(principal.user_id()))
+            .set(template::Model::UPDATED_AT, now())
+            .filter(template::Model::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(template_not_found)?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -202,18 +210,17 @@ impl InvoicesService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
-        let found = template::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<template::Model>()
+            .filter(template::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(template_not_found)?;
         Self::require_templates(tenant, principal, found.org_id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        template::Entity::delete_many()
-            .filter(template::Column::Id.eq(id))
-            .filter(template::Column::TenantId.eq(tenant.id().as_uuid()))
-            .exec(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.delete::<template::Model>().filter(template::Model::ID.eq(id)).exec().await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -225,12 +232,14 @@ impl InvoicesService {
         document: &Document,
         locale: &str,
     ) -> Result<String, Error> {
-        let found = template::Entity::find()
-            .scoped(tenant)
-            .filter(template::Column::OrgId.is_in([document.org_id, Uuid::nil()]))
-            .filter(template::Column::Kind.eq(document.kind.as_str()))
-            .filter(template::Column::Locale.eq(locale))
-            .all(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<template::Model>()
+            .filter(template::Model::ORG_ID.is_in([document.org_id, Uuid::nil()]))
+            .filter(template::Model::KIND.eq(document.kind.clone()))
+            .filter(template::Model::LOCALE.eq(locale.to_owned()))
+            .all()
             .await?;
         let own = found.iter().find(|row| row.org_id == document.org_id);
         let shared = found.iter().find(|row| row.org_id.is_nil());
@@ -280,7 +289,7 @@ impl InvoicesService {
         locale: &str,
     ) -> Result<Rendered, Error> {
         let row = self.document_for(tenant, principal, &READ, id).await?;
-        let document = describe(tenant.database().read(), tenant, row).await?;
+        let document = describe(&tenant.db().read(), row).await?;
         self.render_document(tenant, &document, format, locale).await
     }
 
@@ -299,7 +308,7 @@ impl InvoicesService {
         let sample = match document {
             Some(id) => {
                 let row = self.document_for(tenant, principal, &READ, id).await?;
-                describe(tenant.database().read(), tenant, row).await?
+                describe(&tenant.db().read(), row).await?
             }
             None => sample_document(kind),
         };

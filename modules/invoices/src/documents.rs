@@ -2,16 +2,15 @@
 //! khi phát hành ([`crate::issue`]).
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::decimal::{Decimal, Rounding, to_column};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -19,8 +18,8 @@ use crate::api::{Buyer, Document, KINDS, NewDocument, NewDocumentLine, is_sales_
 use crate::entity::{document, line};
 use crate::permissions::{READ, WRITE};
 use crate::service::{
-    InvoicesService, describe, document_not_found, next_version, not_draft, now, retention_hold,
-    valid_tax_code,
+    InvoicesService, describe, describe_fresh, document_not_found, fresh, next_version, not_draft,
+    now, retention_hold, submit_once, valid_tax_code,
 };
 
 /// Một dòng đã tính.
@@ -265,45 +264,44 @@ impl InvoicesService {
     }
 
     /// Ghi dòng của chứng từ `document_id` (thay hết dòng cũ).
-    pub(crate) async fn write_lines<C: ConnectionTrait>(
-        connection: &C,
+    pub(crate) async fn write_lines(
+        transaction: &TenantTx,
         tenant: &TenantContext,
         document_id: Uuid,
         computed: &Computed,
     ) -> Result<(), Error> {
-        line::Entity::delete_many()
-            .filter(line::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(line::Column::DocumentId.eq(document_id))
-            .exec(connection)
+        transaction
+            .delete::<line::Model>()
+            .filter(line::Model::DOCUMENT_ID.eq(document_id))
+            .exec()
             .await?;
-        let rows: Vec<line::ActiveModel> = computed
+        let rows: Vec<line::Model> = computed
             .lines
             .iter()
             .enumerate()
-            .map(|(index, item)| line::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                document_id: Set(document_id),
-                line_no: Set(i32::try_from(index + 1).unwrap_or(i32::MAX)),
-                kind: Set(item.input.kind.clone()),
-                item_ref: Set(item.input.item_ref.clone()),
-                description: Set(item.input.description.trim().to_owned()),
-                unit: Set(item.input.unit.clone()),
-                quantity: Set(to_column(item.quantity)),
-                unit_price_minor: Set(item.unit_price.minor()),
-                discount_minor: Set(item.discount.minor()),
-                net_minor: Set(item.net.minor()),
-                tax_category: Set(item.input.tax_category.clone()),
-                rate_percent: Set(item.rate_percent.clone()),
-                tax_minor: Set(item.tax.minor()),
-                total_minor: Set(item.total.minor()),
-                tax_inclusive: Set(item.input.prices_include_tax),
-                fixed_tax_minor: Set(item.input.fixed_tax.map(Money::minor)),
+            .map(|(index, item)| line::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                document_id,
+                line_no: i32::try_from(index + 1).unwrap_or(i32::MAX),
+                kind: item.input.kind.clone(),
+                item_ref: item.input.item_ref.clone(),
+                description: item.input.description.trim().to_owned(),
+                unit: item.input.unit.clone(),
+                quantity: to_column(item.quantity),
+                unit_price_minor: item.unit_price.minor(),
+                discount_minor: item.discount.minor(),
+                net_minor: item.net.minor(),
+                tax_category: item.input.tax_category.clone(),
+                rate_percent: item.rate_percent.clone(),
+                tax_minor: item.tax.minor(),
+                total_minor: item.total.minor(),
+                tax_inclusive: item.input.prices_include_tax,
+                fixed_tax_minor: item.input.fixed_tax.map(Money::minor),
             })
             .collect();
-        if !rows.is_empty() {
-            line::Entity::insert_many(rows).exec_without_returning(connection).await?;
-        }
+        // Danh sách rỗng thì `insert_many` không gửi gì.
+        transaction.insert_many(rows).exec().await?;
         Ok(())
     }
 
@@ -318,15 +316,15 @@ impl InvoicesService {
     }
 
     /// Ngày tính thuế của chứng từ gốc `id` (điều chỉnh, thay thế giữ thuế suất của nó): ngày lập của nó.
-    pub(crate) async fn original_tax_date(
+    pub(crate) async fn original_tax_date<H: Handle<Access = InTenant>>(
         &self,
-        connection: &impl ConnectionTrait,
-        tenant: &TenantContext,
+        connection: &H,
         id: Uuid,
     ) -> Result<Option<Date>, Error> {
-        Ok(document::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        Ok(connection
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(id))
+            .one()
             .await?
             .and_then(|found| found.issue_date))
     }
@@ -365,13 +363,11 @@ impl InvoicesService {
             return Err(Error::internal("a checked reference went missing"));
         };
         let seller = draft.on_behalf_of.unwrap_or(draft.org);
-        let database = tenant.database();
+        let db = tenant.db();
         // Ngày tính thuế: điều chỉnh / thay thế theo ngày của chứng từ gốc (thuế suất của hoá đơn bị điều
         // chỉnh); không thì ngày lập đã nêu, hay hôm nay theo múi giờ của vùng thuế người bán (LG-2).
         let original_date = match &related {
-            Some((original, _, _)) => {
-                self.original_tax_date(database.read(), tenant, *original).await?
-            }
+            Some((original, _, _)) => self.original_tax_date(&db.read(), *original).await?,
             None => None,
         };
         let on = match (original_date, draft.issue_date) {
@@ -401,13 +397,13 @@ impl InvoicesService {
         }))?;
         let (reference, fingerprint, draft, computed, related) =
             (&reference, &fingerprint, &draft, &computed, &related);
-        let outcome = reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let stored = document::Entity::find()
-                .scoped(tenant)
-                .filter(document::Column::SourceModule.eq(draft.source_module.as_str()))
-                .filter(document::Column::Reference.eq(reference.as_str()))
-                .one(&transaction)
+        let outcome = submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
+            let stored = transaction
+                .find::<document::Model>()
+                .filter(document::Model::SOURCE_MODULE.eq(draft.source_module.clone()))
+                .filter(document::Model::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let fingerprint = row.reference_fingerprint.clone();
@@ -418,9 +414,10 @@ impl InvoicesService {
             }
             // Điều chỉnh / thay thế: chứng từ gốc phải còn sửa được (đọc trong transaction, sau replay).
             if let Some((original, _, _)) = related {
-                let found = document::Entity::find_by_id(*original)
-                    .scoped(tenant)
-                    .one(&transaction)
+                let found = transaction
+                    .find::<document::Model>()
+                    .filter(document::Model::ID.eq(*original))
+                    .one()
                     .await?
                     .ok_or_else(document_not_found)?;
                 if !crate::issue::CORRECTABLE.contains(&found.status.as_str()) {
@@ -429,60 +426,59 @@ impl InvoicesService {
             }
             let at = now();
             let id = Uuid::now_v7();
-            let saved = document::Entity::insert(document::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(draft.org.as_uuid()),
-                on_behalf_of_org_id: Set(draft.on_behalf_of.map(|org| org.as_uuid())),
-                kind: Set(draft.kind.clone()),
-                relation: Set(related.as_ref().map(|(_, relation, _)| (*relation).to_owned())),
-                related_document_id: Set(related.as_ref().map(|(id, _, _)| *id)),
-                direction: Set(related
+            let saved = document::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: draft.org.as_uuid(),
+                on_behalf_of_org_id: draft.on_behalf_of.map(|org| org.as_uuid()),
+                kind: draft.kind.clone(),
+                relation: related.as_ref().map(|(_, relation, _)| (*relation).to_owned()),
+                related_document_id: related.as_ref().map(|(id, _, _)| *id),
+                direction: related
                     .as_ref()
-                    .map_or_else(|| "increase".to_owned(), |(_, _, direction)| direction.clone())),
-                series_id: Set(draft.series),
-                number: Set(None),
-                status: Set("draft".to_owned()),
-                issue_date: Set(draft.issue_date),
-                prices_include_tax: Set(draft.prices_include_tax),
-                currency: Set(draft.currency.code().to_owned()),
-                subtotal_minor: Set(computed.subtotal.minor()),
-                tax_minor: Set(computed.tax.minor()),
-                total_minor: Set(computed.total.minor()),
-                buyer: Set(serde_json::to_string(&draft.buyer).map_err(Error::internal)?),
-                seller: Set("{}".to_owned()),
-                tax_snapshot: Set(computed.snapshot.to_string()),
-                provider_ref: Set(None),
-                provider_number: Set(None),
-                authority_code: Set(None),
-                lookup_code: Set(None),
-                rejection_reason: Set(None),
-                retention_until: Set(None),
-                source_module: Set(draft.source_module.clone()),
-                source_id: Set(draft.source_id.clone()),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                issued_by: Set(None),
-                issued_at: Set(None),
-                created_by: Set(actor.user_id),
-                created_at: Set(at),
-                updated_at: Set(at),
-                exchange_rate: Set(None),
-                exchange_rate_id: Set(None),
-                base_currency: Set(None),
-                base_total_minor: Set(None),
-                buyer_purged_at: Set(None),
-                booked_by_source: Set(draft.booked_by_source),
-            })
-            .exec_with_returning(&transaction)
-            .await?;
+                    .map_or_else(|| "increase".to_owned(), |(_, _, direction)| direction.clone()),
+                series_id: draft.series,
+                number: None,
+                status: "draft".to_owned(),
+                issue_date: draft.issue_date,
+                prices_include_tax: draft.prices_include_tax,
+                currency: draft.currency.code().to_owned(),
+                subtotal_minor: computed.subtotal.minor(),
+                tax_minor: computed.tax.minor(),
+                total_minor: computed.total.minor(),
+                buyer: serde_json::to_string(&draft.buyer).map_err(Error::internal)?,
+                seller: "{}".to_owned(),
+                tax_snapshot: computed.snapshot.to_string(),
+                provider_ref: None,
+                provider_number: None,
+                authority_code: None,
+                lookup_code: None,
+                rejection_reason: None,
+                retention_until: None,
+                source_module: draft.source_module.clone(),
+                source_id: draft.source_id.clone(),
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                issued_by: None,
+                issued_at: None,
+                created_by: actor.user_id,
+                created_at: at,
+                updated_at: at,
+                exchange_rate: None,
+                exchange_rate_id: None,
+                base_currency: None,
+                base_total_minor: None,
+                buyer_purged_at: None,
+                booked_by_source: draft.booked_by_source,
+            };
+            transaction.insert(saved.clone()).exec().await?;
             Self::write_lines(&transaction, tenant, id, computed).await?;
             transaction.commit().await?;
             Ok(Submitted::Created(saved))
         })
         .await?;
         let created = matches!(outcome, Submitted::Created(_));
-        let described = describe(database.write(), tenant, outcome.into_inner()).await?;
+        let described = describe_fresh(tenant, outcome.into_inner()).await?;
         Ok(if created { Submitted::Created(described) } else { Submitted::Replayed(described) })
     }
 
@@ -494,9 +490,7 @@ impl InvoicesService {
         draft: NewDocument,
     ) -> Result<Submitted<Document>, Error> {
         principal.require(&WRITE)?;
-        principal
-            .require_at(tenant.database().read(), &WRITE, OrgTarget::new(draft.org, None))
-            .await?;
+        principal.require_at(&tenant.db().read(), &WRITE, OrgTarget::new(draft.org, None)).await?;
         self.create_document(tenant, Actor::from(principal), draft).await
     }
 
@@ -509,9 +503,12 @@ impl InvoicesService {
         id: Uuid,
     ) -> Result<document::Model, Error> {
         principal.require(permission)?;
-        let found = document::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(document_not_found)?;
         Self::require_at(tenant, principal, permission, found.org_id, document_not_found).await?;
@@ -525,29 +522,30 @@ impl InvoicesService {
         filter: DocumentFilter,
         page: &PageRequest,
     ) -> Result<Page<Document>, Error> {
-        let condition = principal.scope_condition(&READ, document::Column::OrgId, None)?;
-        let mut select = document::Entity::find().scoped(tenant).filter(condition);
+        let scope =
+            principal.scope(&READ, document::Model::ORG_ID, None::<Col<document::Model, Uuid>>)?;
+        let read = tenant.db().read();
+        // Mỗi `filter` nối bằng AND: bộ lọc chỉ thu hẹp phạm vi quyền, không bao giờ nới nó.
+        let mut select = read.find::<document::Model>().filter(scope);
         if let Some(org) = filter.org {
-            select = select.filter(document::Column::OrgId.eq(org.as_uuid()));
+            select = select.filter(document::Model::ORG_ID.eq(org.as_uuid()));
         }
         if let Some(kind) = filter.kind {
-            select = select.filter(document::Column::Kind.eq(kind));
+            select = select.filter(document::Model::KIND.eq(kind));
         }
         if let Some(status) = filter.status {
-            select = select.filter(document::Column::Status.eq(status));
+            select = select.filter(document::Model::STATUS.eq(status));
         }
         if let Some(module) = filter.source_module {
-            select = select.filter(document::Column::SourceModule.eq(module));
+            select = select.filter(document::Model::SOURCE_MODULE.eq(module));
         }
         if let Some(id) = filter.source_id {
-            select = select.filter(document::Column::SourceId.eq(id));
+            select = select.filter(document::Model::SOURCE_ID.eq(Some(id)));
         }
-        let read = tenant.database().read();
-        let Page { data, pagination } =
-            fetch_page(select, document::Column::Id, |row| row.id, page, read).await?;
+        let Page { data, pagination } = select.page(document::Model::ID, page).await?;
         let mut described = Vec::with_capacity(data.len());
         for row in data {
-            described.push(describe(read, tenant, row).await?);
+            described.push(describe(&read, row).await?);
         }
         Ok(Page { data: described, pagination })
     }
@@ -570,10 +568,9 @@ impl InvoicesService {
         // Bản làm gốc cho lượt sửa đọc qua đường ghi, không qua read replica: replica trễ sẽ làm lượt sửa ngay sau
         // lượt trước luôn trả 412 (bản đọc cũ hơn dòng đang khoá) — và `stored_lines` cũng đọc qua đường ghi.
         // Transaction ngắn chỉ đọc qua handle `tenant.db()` của kernel (luật raw-database).
-        let fresh = tenant.db().begin_write().await?;
-        let found = document::Entity::find_by_id(found.id).scoped(tenant).one(&fresh).await?;
-        fresh.rollback().await?;
-        let found = found.ok_or_else(document_not_found)?;
+        let found = fresh(tenant, document::Model::ID.eq(found.id))
+            .await?
+            .ok_or_else(document_not_found)?;
         if expected.is_some_and(|version| version != found.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
@@ -616,10 +613,11 @@ impl InvoicesService {
         };
         let currency = Currency::parse(&found.currency)?;
         let seller = OrgId::from_uuid(found.on_behalf_of_org_id.unwrap_or(found.org_id));
-        let database = tenant.database();
-        // Nháp điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, như lúc tạo.
+        // Nháp điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, như lúc tạo (qua đường ghi).
         let original_date = match found.related_document_id {
-            Some(original) => self.original_tax_date(database.write(), tenant, original).await?,
+            Some(original) => fresh(tenant, document::Model::ID.eq(original))
+                .await?
+                .and_then(|row| row.issue_date),
             None => None,
         };
         let on = match (original_date, issue_date) {
@@ -644,7 +642,7 @@ impl InvoicesService {
             ),
             None => None,
         };
-        let transaction = database.begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -652,9 +650,7 @@ impl InvoicesService {
                 OrgTarget::new(OrgId::from_uuid(found.org_id), None),
             )
             .await?;
-        let row = rows::lock_one(&transaction, document::Entity::find_by_id(id).scoped(tenant))
-            .await?
-            .ok_or_else(document_not_found)?;
+        let row = lock_document(&transaction, id).await?;
         if row.status != found.status {
             return Err(not_draft());
         }
@@ -664,23 +660,32 @@ impl InvoicesService {
         // Phiên bản mới luôn lớn hơn bản cũ, kể cả khi hai lượt sửa rơi vào cùng một micro giây: `ETag` cũ không
         // bao giờ khớp lại bản đã đổi.
         let version = next_version(row.updated_at);
-        let mut active: document::ActiveModel = row.into();
-        active.buyer = Set(serde_json::to_string(&buyer).map_err(Error::internal)?);
+        // Chỉ ghi các cột đổi (như các `Set` của `ActiveModel` trước đây).
+        let mut update = transaction
+            .update::<document::Model>()
+            .set(document::Model::BUYER, serde_json::to_string(&buyer).map_err(Error::internal)?);
         if let Some(series) = change.series {
-            active.series_id = Set(series);
+            update = update.set(document::Model::SERIES_ID, series);
         }
-        active.issue_date = Set(issue_date);
-        active.prices_include_tax = Set(include_tax);
+        update = update
+            .set(document::Model::ISSUE_DATE, issue_date)
+            .set(document::Model::PRICES_INCLUDE_TAX, include_tax);
         if let Some(computed) = &computed {
-            active.subtotal_minor = Set(computed.subtotal.minor());
-            active.tax_minor = Set(computed.tax.minor());
-            active.total_minor = Set(computed.total.minor());
-            active.tax_snapshot = Set(computed.snapshot.to_string());
+            update = update
+                .set(document::Model::SUBTOTAL_MINOR, computed.subtotal.minor())
+                .set(document::Model::TAX_MINOR, computed.tax.minor())
+                .set(document::Model::TOTAL_MINOR, computed.total.minor())
+                .set(document::Model::TAX_SNAPSHOT, computed.snapshot.to_string());
             Self::write_lines(&transaction, tenant, id, computed).await?;
         }
-        active.updated_at = Set(version);
-        let saved = document::Entity::update(active).exec(&transaction).await?;
-        let described = describe(&transaction, tenant, saved).await?;
+        let saved = saved_one(
+            update
+                .set(document::Model::UPDATED_AT, version)
+                .filter(document::Model::ID.eq(id))
+                .returning()
+                .await?,
+        )?;
+        let described = describe(&transaction, saved).await?;
         transaction.commit().await?;
         Ok(described)
     }
@@ -693,16 +698,15 @@ impl InvoicesService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Vec<NewDocumentLine>, Error> {
-        let found = describe(
-            tenant.database().write(),
-            tenant,
-            document::Entity::find_by_id(id)
-                .scoped(tenant)
-                .one(tenant.database().write())
-                .await?
-                .ok_or_else(document_not_found)?,
-        )
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(document_not_found)?;
+        let found = describe(&transaction, row).await?;
+        transaction.rollback().await?;
         Ok(found
             .lines
             .into_iter()
@@ -734,7 +738,7 @@ impl InvoicesService {
         if found.status != "draft" {
             return Err(retention_hold(found.retention_until));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -742,18 +746,12 @@ impl InvoicesService {
                 OrgTarget::new(OrgId::from_uuid(found.org_id), None),
             )
             .await?;
-        let row = rows::lock_one(&transaction, document::Entity::find_by_id(id).scoped(tenant))
-            .await?
-            .ok_or_else(document_not_found)?;
+        let row = lock_document(&transaction, id).await?;
         if row.status != "draft" {
             return Err(retention_hold(row.retention_until));
         }
-        line::Entity::delete_many()
-            .filter(line::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(line::Column::DocumentId.eq(id))
-            .exec(&transaction)
-            .await?;
-        document::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
+        transaction.delete::<line::Model>().filter(line::Model::DOCUMENT_ID.eq(id)).exec().await?;
+        transaction.delete::<document::Model>().filter(document::Model::ID.eq(id)).exec().await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -768,6 +766,26 @@ impl InvoicesService {
         id: Uuid,
     ) -> Result<Document, Error> {
         let row = self.document_for(tenant, principal, &READ, id).await?;
-        describe(tenant.database().read(), tenant, row).await
+        describe(&tenant.db().read(), row).await
     }
+}
+
+/// Đọc và khoá chứng từ `id` tới hết `transaction` ghi (`SELECT … FOR UPDATE` trên Postgres; SQLite vốn một bên ghi
+/// mỗi lúc).
+pub(crate) async fn lock_document(
+    transaction: &TenantTx,
+    id: Uuid,
+) -> Result<document::Model, Error> {
+    transaction
+        .find::<document::Model>()
+        .for_update()
+        .filter(document::Model::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(document_not_found)
+}
+
+/// Dòng duy nhất một câu `UPDATE … RETURNING` trên dòng đang khoá trả về; không có (dòng đã mất) → không tìm thấy.
+pub(crate) fn saved_one(rows: Vec<document::Model>) -> Result<document::Model, Error> {
+    rows.into_iter().next().ok_or_else(document_not_found)
 }
