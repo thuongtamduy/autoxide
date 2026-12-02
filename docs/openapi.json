@@ -104476,10 +104476,14 @@
         "type": "object"
       },
       "WebhookEvent": {
-        "description": "One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The body is\nsigned: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret\nbefore trusting it.",
+        "description": "One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The\nbody is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret\nbefore trusting it.",
         "properties": {
           "data": {
             "$ref": "#/components/schemas/WebhookEventData"
+          },
+          "sandbox": {
+            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.\nPart of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.",
+            "type": "boolean"
           },
           "timestamp": {
             "description": "When the event happened (UTC, RFC 3339).",
@@ -104495,6 +104499,7 @@
         "required": [
           "type",
           "timestamp",
+          "sandbox",
           "data"
         ],
         "type": "object"
@@ -275994,7 +275999,7 @@
             }
           },
           {
-            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed.",
+            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed: the signed body's `sandbox` field says the same and is the one to trust.",
             "in": "header",
             "name": "Autoxide-Sandbox",
             "required": false,

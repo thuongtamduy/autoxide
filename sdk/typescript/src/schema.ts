@@ -34270,12 +34270,17 @@ export type WebhookActor = {
 };
 
 /**
- * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The body is
- * signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
+ * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+ * body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
  * before trusting it.
  */
 export type WebhookEvent = {
   data: WebhookEventData;
+  /**
+   * `true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.
+   * Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
+   */
+  sandbox: boolean;
   /** When the event happened (UTC, RFC 3339). */
   timestamp: string;
   /**
