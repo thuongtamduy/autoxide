@@ -267,7 +267,8 @@ impl JobHandler for Sender {
             .header("webhook-timestamp", timestamp.to_string())
             .header("webhook-signature", signature);
         // Gửi từ sandbox (G15): bên nhận phân biệt được dữ liệu thử (vd thanh toán giả lập) với dữ liệu thật mà không
-        // phải đoán từ URL. Không nằm trong phần ký — chỉ để nhận biết, không phải để tin.
+        // phải đoán từ URL. Header không nằm trong phần ký — chỉ để tiện lọc; điều đáng tin là trường `sandbox` của
+        // thân (đã ký).
         if tenant.is_sandbox() {
             request = request.header(SANDBOX_HEADER, "true");
         }
