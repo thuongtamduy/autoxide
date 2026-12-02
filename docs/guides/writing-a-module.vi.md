@@ -71,7 +71,7 @@ name = "acme-bookmarks"
 version = "0.1.0"
 edition = "2024"
 
-# Tên module, để `#[derive(Record)]` kiểm mọi bảng tên `bookmarks_…`.
+# The module's name, for `#[derive(Record)]` to check that every table is named `bookmarks_…`.
 [package.metadata.autoxide]
 module = "bookmarks"
 

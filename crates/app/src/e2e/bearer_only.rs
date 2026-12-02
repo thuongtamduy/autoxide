@@ -117,6 +117,12 @@ async fn thao_tac_chi_bearer_tu_choi_api_key() {
                     }
                 }
                 *bytes = Value::Object(fields).to_string().into_bytes();
+                // Thân khác thì key mới (cùng key, khác thân là `idempotency_key_reused`).
+                for (name, value) in &mut probe.headers {
+                    if name.eq_ignore_ascii_case("idempotency-key") {
+                        *value = uuid::Uuid::new_v4().to_string();
+                    }
+                }
                 (status, body) = send(&app, &probe, Some(&key)).await;
             }
             let code = body["code"].as_str().unwrap_or_default();

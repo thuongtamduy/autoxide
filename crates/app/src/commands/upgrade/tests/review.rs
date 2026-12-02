@@ -294,8 +294,20 @@ async fn bang_tuong_thich_tung_placement() {
         let dir = scratch("per-placement");
         let setup = multi(test, &dir, &["p1"], false).await;
         // Gỡ cả migration của bản phát hành trước: placement như bản cũ hơn bản đang chạy. Số migration gỡ = số migration
-        // kernel chưa phát hành ở cuối danh sách (`m0045`, `k0002`, `m0046`) + 1 (`m0044`, có từ 0.21.0).
-        setup.behind(&setup.urls[0], &dir, 4).await;
+        // kernel chưa phát hành ở cuối danh sách + 1 (migration cuối của bản phát hành gần nhất) — đếm từ bảng phát hành,
+        // để thêm migration kernel mới không làm hỏng bài này.
+        let releases = crate::releases::MigrationReleases::embedded().unwrap();
+        let latest = releases.releases().last().unwrap().clone();
+        let unreleased = setup
+            .migrator
+            .names()
+            .iter()
+            .filter_map(|name| name.strip_prefix("kernel/"))
+            .rev()
+            .take_while(|name| !releases.in_release(&latest, "kernel", name))
+            .count();
+        let behind = u32::try_from(unreleased + 1).unwrap();
+        setup.behind(&setup.urls[0], &dir, behind).await;
         let steps = [ManualStep {
             id: "test-step",
             since: env!("CARGO_PKG_VERSION"),
@@ -325,7 +337,7 @@ async fn bang_tuong_thich_tung_placement() {
         })
         .await;
         assert_eq!(done.outcome, Outcome::Done, "{done:?}");
-        assert_eq!(done.databases[1].applied, 4, "{done:?}");
+        assert_eq!(done.databases[1].applied, behind as usize, "{done:?}");
         setup.database.close().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     })
