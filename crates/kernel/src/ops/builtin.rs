@@ -481,6 +481,7 @@ impl Module for KernelModule {
             crate::tenancy::sandbox::SANDBOX_PROMOTED,
             crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
             crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
+            crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
         ]
     }
 

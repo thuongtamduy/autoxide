@@ -222,9 +222,21 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Chống chèn lệnh qua dữ liệu (prompt injection): kết quả tool và API đánh dấu phần nội dung do người dùng cuối nhập là
       chưa tin cậy; hướng dẫn cho người viết agent
-- [ ] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
+- [x] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
+  - [ ] Còn lại: 6 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); `notifications/progress` qua SSE (endpoint chỉ
+        trả JSON; tiến độ đọc ở `tasks/get`); huỷ dời khách, migrate placement, nhập sản phẩm (chưa có cách dừng giữa
+        chừng); gợi ý `idempotent` / `open_world` cho tool của `plans`, `orders`, `automations`, `bookings`,
+        `conversations`, `ledger` (vd `ledger.create_payout`, `orders.refund_order`, `conversations.reply` là
+        open world)
+  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
+        trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
+        thái; `ttlMs` của task là `null` dù lượt xuất có hạn lưu; chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng
+        kiểm 2 giây); có sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết
+        lượt thử lại để task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo
+        `module_not_enabled` / `tenant_read_only` trước `quota_exhausted` (REST ngược lại); lọc trường nhạy cảm của
+        elicitation chỉ tách theo `_` (tên camelCase lọt); trả form `input_required` không qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của

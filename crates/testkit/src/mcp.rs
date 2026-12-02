@@ -84,6 +84,8 @@ pub struct McpClient {
     /// `None`: new version. `Some(v)`: old version, handshake done at version `v`.
     legacy: Option<String>,
     next_id: std::sync::Arc<AtomicU64>,
+    /// `io.modelcontextprotocol/clientCapabilities` sent with every new-version request (`{}` by default).
+    capabilities: Value,
     /// `outputSchema` of each tool the caller may use, read once from `tools/list` on the first tool call.
     output_schemas:
         std::sync::Arc<std::sync::Mutex<Option<std::collections::HashMap<String, Value>>>>,
@@ -105,6 +107,7 @@ impl McpClient {
             headers: Vec::new(),
             legacy: None,
             next_id: std::sync::Arc::new(AtomicU64::new(1)),
+            capabilities: json!({}),
             output_schemas: std::sync::Arc::default(),
         }
     }
@@ -144,6 +147,15 @@ impl McpClient {
         self
     }
 
+    /// Declares these client capabilities on every later new-version request, e.g.
+    /// `{"extensions": {"io.modelcontextprotocol/tasks": {}}}` to get tasks, or `{"elicitation": {}}` to be
+    /// asked for missing input (`resultType: "input_required"`).
+    #[must_use]
+    pub fn with_client_capabilities(mut self, capabilities: Value) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
     /// The protocol version being spoken.
     pub fn protocol_version(&self) -> &str {
         self.legacy.as_deref().unwrap_or(MODERN_VERSION)
@@ -170,7 +182,7 @@ impl McpClient {
         if modern {
             let meta = params.entry("_meta").or_insert_with(|| json!({}));
             meta["io.modelcontextprotocol/protocolVersion"] = json!(MODERN_VERSION);
-            meta["io.modelcontextprotocol/clientCapabilities"] = json!({});
+            meta["io.modelcontextprotocol/clientCapabilities"] = self.capabilities.clone();
             meta["io.modelcontextprotocol/clientInfo"] =
                 json!({"name": "autoxide-testkit", "version": "1"});
             builder =
@@ -268,8 +280,13 @@ impl McpClient {
         params: CallToolRequestParams,
     ) -> Result<CallToolResult, McpClientError> {
         let name = params.name.clone().into_owned();
-        let result = self.request("tools/call", serialize(&params)).await?;
-        let mut result: CallToolResult = parse(result)?;
+        let raw = self.request("tools/call", serialize(&params)).await?;
+        // Task hay yêu cầu nhập thêm (client đã khai capability): không phải kết quả của tool, trả nguyên.
+        let deferred = raw.get("resultType").is_some();
+        let mut result: CallToolResult = parse(raw)?;
+        if deferred {
+            return Ok(result);
+        }
         if result.is_error == Some(true) {
             if result.structured_content.is_some() {
                 return Err(broken(
@@ -410,7 +427,14 @@ fn check_shape(method: &str, result: &mut Value, modern: bool) -> Result<(), Str
         }
         return Ok(());
     }
-    if object.remove("resultType") != Some(json!("complete")) {
+    // `tools/call` (và `prompts/get`, `resources/read`) có thể trả task hay yêu cầu nhập thêm khi client khai
+    // capability: giữ `resultType` cho test đọc; kết quả thường thì bỏ để hai thế hệ đọc như nhau.
+    let deferred = matches!(method, "tools/call" | "prompts/get" | "resources/read")
+        && matches!(
+            object.get("resultType").and_then(Value::as_str),
+            Some("task" | "input_required")
+        );
+    if !deferred && object.remove("resultType") != Some(json!("complete")) {
         return Err(format!("modern `{method}` result lacks `resultType: \"complete\"`"));
     }
     let server = object

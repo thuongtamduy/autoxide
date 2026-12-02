@@ -93,6 +93,14 @@ fn describe(tool: &Tool) -> Value {
         "input_schema": tool.input_schema(),
         // Schema của kết quả thành công (`outputSchema` của `tools/list`), sinh từ kiểu trả về của tool.
         "output_schema": tool.output_schema(),
+        // Việc nền theo dõi bằng task MCP: tool đọc trạng thái và tool huỷ (nếu có), tên đầy đủ.
+        "background": tool.background().map(|background| {
+            let module = tool.name().split('.').next().unwrap_or_default();
+            json!({
+                "status_tool": format!("{module}.{}", background.status_tool()),
+                "cancel_tool": background.cancel_tool().map(|cancel| format!("{module}.{cancel}")),
+            })
+        }),
         // `experimental`: tool của module thử nghiệm, có thể đổi giữa các bản (bước 70 P3).
         "stability": if tool.is_experimental() { "experimental" } else { "official" },
         "deprecation": tool.deprecation().map(|deprecation| json!({

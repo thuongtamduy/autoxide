@@ -185,6 +185,22 @@ Cấp cho mỗi agent một API key riêng, hạn ngắn, chỉ những gì nó 
   (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, mặc định 120), và mọi thay đổi nằm trong
   audit log kèm key đã làm.
 
+## MCP: client của agent nhận được gì
+
+Endpoint MCP (`/mcp`, hay `/mcp/<module>` cho một module) nói đặc tả 2026-07-28 và các bản cũ có `initialize`.
+
+- **Tool:** mỗi tool có `title`, `inputSchema`, `outputSchema` (kết quả cùng hình dạng REST: giá trị dưới `data`,
+  danh sách kèm `pagination`) và các gợi ý `readOnlyHint`, `destructiveHint`, `idempotentHint` (gọi lại an toàn),
+  `openWorldHint` (chạm ra ngoài máy chủ: mail, thanh toán, AI). Lời gọi lỗi trả `isError: true`, thân lỗi (`code`,
+  `message`, `errors`) là JSON trong khối văn bản.
+- **Danh sách:** `tools/list`, `resources/list`, `prompts/list` trả tối đa 500 mục và `nextCursor` khi còn.
+- **Việc chạy lâu:** khai extension `io.modelcontextprotocol/tasks` trong capability của client để nhận task từ
+  tool chạy nền (`kernel.export_tenant`, `kernel.move_tenant`, `kernel.migrate_placements`, `catalog.start_import`);
+  hỏi bằng `tasks/get`, dừng bằng `tasks/cancel` khi việc dừng được. Không khai thì tool trả trạng thái đầu và nêu
+  tool để theo dõi.
+- **Thiếu thông tin:** khai `elicitation` (form) thì tool cần một giá trị bạn bỏ trống (vd `notes.create_note` không
+  có tiêu đề) trả `input_required` kèm form; gọi lại với câu trả lời trong `inputResponses`.
+
 ## Báo cho người đọc biết nội dung do AI tạo
 
 Mục mang `ai_generated` (máy chủ tự đặt cho bản nó dịch; agent nên gửi `"ai_generated": true`
