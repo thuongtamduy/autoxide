@@ -25,7 +25,8 @@ async fn dia_chi_hanh_chinh_tra_va_kiem_duoc() {
         call_tool(&app, ADMIN, "address.list_provinces", json!({})).await;
         call_tool(&app, ADMIN, "address.list_communes", json!({"province": "01"})).await;
         call_tool(&app, ADMIN, "address.search_units", json!({"q": "ha noi"})).await;
-        call_tool(&app, ADMIN, "address.validate_address", body).await;
+        let tool = call_tool(&app, ADMIN, "address.validate_address", body).await;
+        assert_eq!(tool["commune_name"], "Phường Ba Đình", "{tool}");
     })
     .await
     .unwrap();

@@ -27,7 +27,7 @@ use crate::http::dto::{
     PriceResponse, present,
 };
 use crate::permissions::{CATEGORIES_MANAGE, PRICES_READ, PRICES_WRITE, PRODUCTS_READ};
-use crate::pricing::{NewPriceList, PriceInput, PriceListChanges};
+use crate::pricing::{AddedPrices, NewPriceList, PriceInput, PriceListChanges, ResolvedPrice};
 use crate::service::CatalogService;
 
 pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
@@ -553,8 +553,13 @@ async fn add_prices(
         })
         .collect();
     let added = service.add_prices(&tenant, &principal, id, reference, items).await?;
-    Ok(Data {
-        data: AddedPricesResponse {
+    Ok(Data { data: AddedPricesResponse::from(added) })
+}
+
+// REST và tool `catalog.add_prices` trả cùng kiểu này, nên dựng ở một chỗ.
+impl From<AddedPrices> for AddedPricesResponse {
+    fn from(added: AddedPrices) -> Self {
+        AddedPricesResponse {
             prices: added.prices.into_iter().map(PriceResponse::from).collect(),
             warnings: added
                 .warnings
@@ -565,8 +570,8 @@ async fn add_prices(
                     floor: warning.floor,
                 })
                 .collect(),
-        },
-    })
+        }
+    }
 }
 
 /// The price question.
@@ -604,6 +609,17 @@ pub(crate) struct ResolvedPriceDto {
     pub compare_at: Option<Money>,
     pub valid_from: Timestamp,
     pub valid_to: Option<Timestamp>,
+}
+
+// REST và tool `catalog.resolve_price` trả cùng kiểu này, nên dựng ở một chỗ.
+impl ResolvedPriceResponse {
+    pub(crate) fn new(variant_id: Uuid, resolved: ResolvedPrice) -> Self {
+        ResolvedPriceResponse {
+            variant_id,
+            price: resolved.price.map(Into::into),
+            candidates: resolved.candidates.into_iter().map(PriceListResponse::from).collect(),
+        }
+    }
 }
 
 impl From<PriceSnapshot> for ResolvedPriceDto {
@@ -652,13 +668,7 @@ async fn resolve_price(
         price_query = price_query.for_customer_group(group);
     }
     let resolved = service.explain_price(&tenant, &principal, &price_query).await?;
-    Ok(Data {
-        data: ResolvedPriceResponse {
-            variant_id: id,
-            price: resolved.price.map(Into::into),
-            candidates: resolved.candidates.into_iter().map(PriceListResponse::from).collect(),
-        },
-    })
+    Ok(Data { data: ResolvedPriceResponse::new(id, resolved) })
 }
 
 // ---- Sàn giá -------------------------------------------------------------------------------

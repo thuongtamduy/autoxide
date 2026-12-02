@@ -642,7 +642,48 @@
       "name": "address.validate_address",
       "output_schema": {
         "properties": {
-          "data": {}
+          "data": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -5507,8 +5548,144 @@
       },
       "name": "auth.set_memberships",
       "output_schema": {
+        "$defs": {
+          "RoleGrant": {
+            "additionalProperties": false,
+            "description": "A permission a role grants, with how far it reaches in the organization tree.",
+            "properties": {
+              "permission": {
+                "example": "notes.read",
+                "type": "string"
+              },
+              "scope": {
+                "description": "How far a permission reaches in the organization tree, from the unit of the membership:\n`own` (records the person owns), `unit` (that unit), `subtree` (that unit and every unit below\nit), `tenant` (the whole tenant).",
+                "enum": [
+                  "own",
+                  "unit",
+                  "subtree",
+                  "tenant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "permission",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "RoleResponse": {
+            "description": "A role: a named set of permissions given to users.",
+            "properties": {
+              "all_permissions": {
+                "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
+                "type": "boolean"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "denies": {
+                "description": "Permissions the role denies, sorted by name; they win over every grant of the user's\nother roles.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "grants": {
+                "description": "The same permissions with their scope in the organization tree. Empty when\n`all_permissions`.",
+                "items": {
+                  "$ref": "#/$defs/RoleGrant"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "editor",
+                "type": "string"
+              },
+              "permissions": {
+                "description": "Permissions the role grants, sorted by name. Empty when `all_permissions`.",
+                "example": [
+                  "auth.roles.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "requires_mfa": {
+                "description": "`true`: the role's permissions work only for accounts with two-step sign-in.",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description",
+              "all_permissions",
+              "requires_mfa",
+              "permissions",
+              "grants",
+              "denies",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "items": {
+              "description": "The roles a user has in one organization unit.",
+              "properties": {
+                "org_id": {
+                  "description": "The unit; the root unit has the id of the tenant.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "org_name": {
+                  "description": "Name of the unit, so a user who cannot read the organization tree still sees where they\nwork; `null` when the unit no longer exists (or no organization module is installed).",
+                  "example": "Store 1",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "org_unit_type": {
+                  "description": "Type of the unit (see `GET /api/v1/organizations/unit-types`); `tenant` for the root, `null`\nlike `org_name`.",
+                  "example": "store",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "roles": {
+                  "description": "The roles there, sorted by name. A role grants each permission at its scope from this\nunit (`unit`: this unit, `subtree`: this unit and the units below it).",
+                  "items": {
+                    "$ref": "#/$defs/RoleResponse"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "org_id",
+                "roles"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
         },
         "required": [
           "data"
@@ -8529,8 +8706,142 @@
       },
       "name": "catalog.add_prices",
       "output_schema": {
+        "$defs": {
+          "CatalogPrice": {
+            "description": "A price row. Rows are never changed: a new price is a new row.",
+            "properties": {
+              "amount": {
+                "$ref": "#/$defs/Money"
+              },
+              "compare_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money",
+                    "description": "Struck-through price, for display only."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "price_list_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "source": {
+                "description": "`manual`, `derived`, `bulk` or `import`.",
+                "type": "string"
+              },
+              "valid_from": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "valid_to": {
+                "description": "End of a temporary price; the earlier price applies again after it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "price_list_id",
+              "variant_id",
+              "amount",
+              "valid_from",
+              "source",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "CatalogPriceWarning": {
+            "description": "A price below a `warn` price floor.",
+            "properties": {
+              "code": {
+                "description": "Always `catalog.price_below_floor`.",
+                "type": "string"
+              },
+              "floor": {
+                "$ref": "#/$defs/Money"
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "variant_id",
+              "code",
+              "floor"
+            ],
+            "type": "object"
+          },
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "Prices added, with warnings.",
+            "properties": {
+              "prices": {
+                "items": {
+                  "$ref": "#/$defs/CatalogPrice"
+                },
+                "type": "array"
+              },
+              "warnings": {
+                "description": "Prices below a `warn` price floor; they were saved.",
+                "items": {
+                  "$ref": "#/$defs/CatalogPriceWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "prices",
+              "warnings"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -10728,8 +11039,230 @@
       },
       "name": "catalog.resolve_price",
       "output_schema": {
+        "$defs": {
+          "CatalogPriceList": {
+            "description": "A price list.",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "adjust_bp": {
+                "description": "Adjustment of a derived list, basis points.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "adjust_minor": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "audience": {
+                "description": "`consumer` or `business`.",
+                "type": "string"
+              },
+              "channel": {
+                "description": "Only for this sales channel (step 48).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "company_id": {
+                "description": "Only for this B2B company (step 59).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "currency": {
+                "example": "VND",
+                "type": "string"
+              },
+              "customer_group": {
+                "description": "Only for this customer group.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "derived_from": {
+                "description": "Source list of a derived list.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "market": {
+                "description": "Only for this market (step 63).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The store or chain unit the list applies to (and every unit below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "priority": {
+                "description": "Higher wins among lists that tie on unit and filters.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "rounding_rule_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tax_inclusive": {
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "org_id",
+              "name",
+              "currency",
+              "tax_inclusive",
+              "audience",
+              "priority",
+              "adjust_bp",
+              "active",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "CatalogPriceSnapshot": {
+            "description": "A resolved price.",
+            "properties": {
+              "amount": {
+                "$ref": "#/$defs/Money"
+              },
+              "compare_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "price_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "price_list_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "tax_inclusive": {
+                "type": "boolean"
+              },
+              "valid_from": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "valid_to": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "price_list_id",
+              "price_id",
+              "amount",
+              "tax_inclusive",
+              "valid_from"
+            ],
+            "type": "object"
+          },
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "The price of a variant and why.",
+            "properties": {
+              "candidates": {
+                "description": "The lists that apply, in selection order; the first with a price wins.",
+                "items": {
+                  "$ref": "#/$defs/CatalogPriceList"
+                },
+                "type": "array"
+              },
+              "price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/CatalogPriceSnapshot",
+                    "description": "The winning price; `null` when no candidate list has a price for the variant."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "variant_id",
+              "candidates"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -70158,7 +70691,12 @@
       "name": "support.link_ticket",
       "output_schema": {
         "properties": {
-          "data": {}
+          "data": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
         },
         "required": [
           "data"
