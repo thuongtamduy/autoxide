@@ -19,6 +19,7 @@
 //!   no filter parameter for `tools/list`; one endpoint per module works with any client, and an agent
 //!   working with only one module need not load the descriptions of nearly two hundred tools.
 
+mod paging;
 mod protocol;
 mod transport;
 
@@ -366,12 +367,14 @@ impl McpServer {
                 "ttlMs": 0,
                 "cacheScope": "public",
             }))),
-            "tools/list" => Ok(object(json!({"tools": self.list_tools(caller).await}))),
+            "tools/list" => listed("tools", "name", self.list_tools(caller).await, &params),
             "tools/call" => self.call(params, caller).await,
-            "resources/list" => Ok(object(json!({"resources": self.list_resources(caller).await}))),
+            "resources/list" => {
+                listed("resources", "uri", self.list_resources(caller).await, &params)
+            }
             "resources/read" => self.read_resource(&params, caller).await,
             "resources/templates/list" => Ok(object(json!({"resourceTemplates": []}))),
-            "prompts/list" => Ok(object(json!({"prompts": self.list_prompts(caller).await}))),
+            "prompts/list" => listed("prompts", "name", self.list_prompts(caller).await, &params),
             "prompts/get" => self.get_prompt(&params, caller).await,
             other => Err(RpcError::method_not_found(other)),
         }
@@ -589,6 +592,22 @@ impl McpServer {
             .collect();
         Ok(object(json!({"description": prompt.description(), "messages": messages})))
     }
+}
+
+/// The result of a list method: one page of `items` under `field`, and `nextCursor` while more remain.
+fn listed(
+    field: &str,
+    key: &str,
+    items: Vec<Value>,
+    params: &Map<String, Value>,
+) -> Result<Map<String, Value>, RpcError> {
+    let (page, next) = paging::page(items, key, params, paging::PAGE_SIZE)?;
+    let mut result = Map::new();
+    result.insert(field.to_owned(), Value::Array(page));
+    if let Some(next) = next {
+        result.insert("nextCursor".to_owned(), Value::String(next));
+    }
+    Ok(result)
 }
 
 /// A JSON object built with `json!({…})` becomes a `Map` (any other value: empty - does not happen).

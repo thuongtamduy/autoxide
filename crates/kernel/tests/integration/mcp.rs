@@ -752,3 +752,62 @@ async fn tool_co_tieu_de_schema_ket_qua_va_goi_y() {
     .await
     .unwrap();
 }
+
+/// Module có hơn một trang tool (trang 500): `tools/list` trả `nextCursor`, client đi hết các trang.
+struct Many;
+
+impl Module for Many {
+    fn name(&self) -> &'static str {
+        "many"
+    }
+
+    fn tools(&self) -> Vec<Tool> {
+        (0..501)
+            .map(|index| {
+                // Tên tool là `&'static str`: trong test, rò một chuỗi nhỏ là chấp nhận được.
+                let name: &'static str = Box::leak(format!("tool_{index:03}").into_boxed_str());
+                Tool::new(name, "Do nothing.", |_: TenantContext, _: Principal, _: NoInput| async {
+                    Ok(0)
+                })
+                .for_any_signed_in()
+                .read_only()
+            })
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn tools_list_phan_trang_bang_cursor() {
+    TestDatabase::run(async |test| {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = HttpConfig::read(&mut reader);
+        let database = DatabaseConfig::read(&mut reader);
+        let (config, database) = reader
+            .finish(config.and_then(|config| database.map(|database| (config, database))))
+            .unwrap()
+            .0;
+        let database = Database::connect(&database).await.unwrap();
+        let modules = Modules::new(vec![Box::new(Many)]).unwrap();
+        let extras = http::Extras::default()
+            .authenticator(Some(Arc::new(FakeAuthenticator)))
+            .tools(modules.tools().unwrap())
+            .tenancy(DatabaseRegistry::single(database));
+        let router = http::build(&config, axum::Router::new().into(), Vec::new(), extras).router;
+        let mcp = McpClient::new(router, "/mcp/many", Some("reader"));
+
+        let (first, next) = mcp.list_page("tools/list", "tools", None).await.unwrap();
+        assert_eq!(first.len(), 500);
+        let next = next.expect("a second page");
+        let (second, last) = mcp.list_page("tools/list", "tools", Some(&next)).await.unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0]["name"], "many.tool_500");
+        assert_eq!(last, None);
+        assert_eq!(mcp.list_all_tools().await.unwrap().len(), 501);
+
+        let broken = mcp.list_page("tools/list", "tools", Some("not-a-cursor")).await.unwrap_err();
+        assert_eq!(broken.error.unwrap()["code"], -32602);
+    })
+    .await
+    .unwrap();
+}
