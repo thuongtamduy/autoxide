@@ -134,6 +134,21 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(latest_attempts(&a, id).await, Some(5));
+        // Đọc trên pool ghi (`autoxide`), không trên pool "bản sao" (`autoxide-read`) — bản sao thật có thể trễ.
+        let names: Vec<(String,)> = all_tenants_for_tests(&database)
+            .read_latest()
+            .sql("SELECT current_setting('application_name')")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(names, vec![("autoxide".to_owned(),)]);
+        let names: Vec<(String,)> = all_tenants_for_tests(&database)
+            .read()
+            .sql("SELECT current_setting('application_name')")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(names, vec![("autoxide-read".to_owned(),)]);
         // Có trần thời gian cũng chạy được, và đúng khách.
         let rows: Vec<(Uuid,)> = a
             .db()
@@ -190,6 +205,18 @@ async fn doc_moi_nhat_loc_theo_khach_nhu_read() {
         tx.insert(Plan { id: Uuid::now_v7(), code: "basic".to_owned() }).exec().await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(control.read_latest().find::<Plan>().all().await.unwrap().len(), 1);
+        // Handle của một khách trên database điều khiển: bảng cấp khách không khai control-plane bị từ chối.
+        assert!(control.tenant(a.id()).read_latest().find::<Counter>().all().await.is_err());
+
+        // Chia trang như `read()`: chỉ dòng của khách.
+        let page = a
+            .db()
+            .read_latest()
+            .find::<Counter>()
+            .page(Counter::ID, &PageRequest::default())
+            .await
+            .unwrap();
+        assert_eq!(page.data.iter().map(|row| row.id).collect::<Vec<_>>(), vec![mine]);
     })
     .await
     .unwrap();

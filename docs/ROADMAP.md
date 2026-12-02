@@ -431,6 +431,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
       thêm `.etag()`
 - [ ] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc
+- [ ] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
+      đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`)
+- [ ] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
+      (4 lượt khứ hồi); gộp thành một `BEGIN READ ONLY` nếu SeaORM/sqlx cho. Lỗ có từ trước, chung với `read()`: SQL
+      viết tay không cần `:tenant` (`GlobalLatest`/`AllTenantsLatest`, `GlobalRead`) đổi được cấu hình phiên
+      (`SET default_transaction_read_only = off`) hay giữ advisory lock cấp phiên trên kết nối của pool — chặn các câu
+      `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
 - [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
 - [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi

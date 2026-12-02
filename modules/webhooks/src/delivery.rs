@@ -182,7 +182,8 @@ impl JobHandler for Sender {
             .as_ref()
             .ok_or_else(|| Error::internal("a webhook job must belong to a tenant"))?;
         // `read_latest`: thấy ngay lần gửi vừa tạo (không qua bản sao đọc), không lấy quyền ghi. Hai câu riêng, không
-        // cùng snapshot: endpoint bị xoá giữa hai câu thì câu sau trả `None` — xử như endpoint đã xoá.
+        // cùng snapshot: endpoint bị xoá giữa hai câu (lần gửi bị xoá theo) thì câu sau trả `None` — bỏ qua như khi
+        // không còn lần gửi (dưới đây).
         let db = tenant.db();
         let latest = db.read_latest();
         let row = latest
@@ -213,11 +214,15 @@ impl JobHandler for Sender {
         if row.status != STATUS_PENDING {
             return Ok(());
         }
-        let Some(target) = target.filter(|target| target.disabled_at.is_none()) else {
+        let Some(target) = target else {
+            // Endpoint vừa bị xoá giữa hai câu đọc: lần gửi đã bị xoá theo, không còn gì để gửi hay ghi.
+            return Ok(());
+        };
+        if target.disabled_at.is_some() {
             self.finish(tenant, &row, STATUS_FAILED, None, Some("the endpoint was disabled"))
                 .await?;
             return Ok(());
-        };
+        }
 
         // Địa chỉ là IP thì không qua bộ phân giải: kiểm ở đây (cấu hình có thể đã đổi từ
         // lúc tạo webhook). Không lành lại khi thử lại nên thôi luôn.

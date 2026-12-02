@@ -22,6 +22,11 @@ use super::{AllTenants, ControlPlane, Executor, Read, Snapshot, TenantDb, Tx};
 /// statement runs in its own `READ ONLY` transaction). Reads only: no `insert` / `update` / `delete`, and a
 /// statement that would write (`sql(…).execute()`, a hand-written `UPDATE` through `sql(…).all()`) is refused.
 ///
+/// Cost: on SQLite and on Postgres without a replica, one round trip per statement, like [`Read`]. On Postgres with a
+/// replica, each statement takes a connection of the write pool and adds the `BEGIN … READ ONLY` / `COMMIT` round
+/// trips; keep it for reads that must see the latest commit, and never call it while holding every connection of
+/// the write pool in open [`Tx`]s (it would wait for one).
+///
 /// ```no_run
 /// # use autoxide_kernel::db::{TenantLatest, Queries as _, Record, TenantKey};
 /// #[derive(Record)]
