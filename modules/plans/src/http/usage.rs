@@ -100,10 +100,10 @@ pub(super) fn limit_use(key: &str, kind: &str, max: Option<i64>, used: i64) -> L
 ///
 /// Any signed-in user. Modules, features, limits with their use, and whether the data is
 /// read-only. User interfaces use it to hide what the plan does not include.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entitlements",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_entitlements",
     security(("bearer" = [])),
     responses(
@@ -122,10 +122,10 @@ pub(super) async fn entitlements(
 /// Get your tenant's use of every limit.
 ///
 /// Requires `plans.billing.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/usage",
-    extensions(("x-permissions" = json!(["plans.billing.read"]))),
+    permission = "plans.billing.read",
     operation_id = "get_own_usage",
     security(("bearer" = [])),
     params(NaturalOrderPageQuery),
@@ -150,10 +150,10 @@ pub(super) async fn own_usage(
 /// Get a tenant's use of every limit.
 ///
 /// Platform staff with `plans.subscriptions.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tenants/{tenant_id}/usage",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "get_tenant_usage",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant."), NaturalOrderPageQuery),
@@ -179,10 +179,10 @@ pub(super) async fn tenant_usage(
 ///
 /// Platform staff with `plans.subscriptions.read`. The same as the tenant sees with
 /// `GET /entitlements`: modules, features, limits with their use, and whether its data is read-only.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tenants/{tenant_id}/entitlements",
-    extensions(("x-permissions" = json!(["plans.subscriptions.read"]))),
+    permission = "plans.subscriptions.read",
     operation_id = "get_tenant_entitlements",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant.")),

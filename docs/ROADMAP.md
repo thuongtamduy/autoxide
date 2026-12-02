@@ -172,6 +172,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `catalog` đã chuyển
       - [ ] Chuyển nốt `invoices` (kể cả `documents.rs`), `plans` (job đối soát hạn mức), `automations`, `ledger`
             (kể cả `simulate.rs`) sang handle đọc mới `read_latest()` — bỏ `begin_write()` + rollback chỉ để đọc
+      - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
+            xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
+            `#[validate(email)]` (`http::check::email`, luật HTML5 của `validator`) từ chối; `billing_email` của
+            `plans` vẫn kiểm bằng luật sau. Gộp về một luật khi gỡ `validator` khỏi `http::check`, chặn thêm ký tự
+            định dạng (Cf) ở `email::is_valid`
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
@@ -225,18 +230,24 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [x] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
-  - [ ] Còn lại: 6 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); `notifications/progress` qua SSE (endpoint chỉ
-        trả JSON; tiến độ đọc ở `tasks/get`); huỷ dời khách, migrate placement, nhập sản phẩm (chưa có cách dừng giữa
-        chừng); gợi ý `idempotent` / `open_world` cho tool của `plans`, `orders`, `automations`, `bookings`,
-        `conversations`, `ledger` (vd `ledger.create_payout`, `orders.refund_order`, `conversations.reply` là
-        open world)
+  - [ ] Còn lại: 5 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); huỷ dời khách, migrate placement, nhập sản
+        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` cho tool của `plans` (chờ phiên chuyển
+        lớp web của `plans`) — đã xong cho `orders`, `automations`, `bookings`, `conversations`, `ledger`.
+        `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
         trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
-        thái; `ttlMs` của task là `null` dù lượt xuất có hạn lưu; chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng
-        kiểm 2 giây); có sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết
-        lượt thử lại để task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo
-        `module_not_enabled` / `tenant_read_only` trước `quota_exhausted` (REST ngược lại); lọc trường nhạy cảm của
-        elicitation chỉ tách theo `_` (tên camelCase lọt); trả form `input_required` không qua rate limit theo khách
+        thái (gắn ở `tasks/get` thì số đo gọi tool cũ tăng theo mỗi lượt hỏi); `ttlMs` của task là `null` dù lượt xuất có
+        hạn lưu (cần `Background` khai hạn lưu); chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); có
+        sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết lượt thử lại để
+        task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo `module_not_enabled` /
+        `tenant_read_only` trước `quota_exhausted` (REST ngược lại; `call_tool` dùng chung với `automations`, đổi thứ tự
+        là quyết định riêng); có sẵn từ trước, cả REST: huỷ đơn đã trả tiền mà bước hoàn (`refund_cancelled`) lỗi tạm thì
+        gọi huỷ lại trả `Already`, không hoàn lại, không job nào quét lượt hoàn `pending` của `orders` (cần job quét, hay
+        gọi lại hoàn khi `Already` nhưng giữ đúng phần `keep` của người mua huỷ); `ledger.resolve_exception` hỏng ở
+        transaction cuối để mục kẹt `resolving`, gọi lại trả như đã xong (cần job quét); `bookings.cancel_booking`,
+        `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
+        chối form qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của
@@ -269,8 +280,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
-      `telemetry::trace_context_migration` ở mọi module trừ sáu module dưới); còn: thêm dòng
-      `trace_context_migration` vào `plans`, `orders`, `automations`, `bookings`, `conversations`, `ledger`
+      `telemetry::trace_context_migration` ở mọi module trừ `plans`); còn: thêm dòng `trace_context_migration` vào
+      `plans` (chờ phiên chuyển lớp web của `plans`)
 - [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn

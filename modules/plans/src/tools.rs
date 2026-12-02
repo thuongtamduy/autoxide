@@ -1,6 +1,7 @@
 //! Tool MCP của module `plans`: cùng service, cùng permission với REST. Không có tool cho thanh
 //! toán hay đăng ký công khai (chỉ danh sách đăng ký cho nhân sự nền tảng, chỉ đọc).
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -11,9 +12,7 @@ use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{
     EntitlementsResponse, LimitUse, OverrideResponse, PlanRequest, PlanResponse,
@@ -26,7 +25,7 @@ use crate::provisioning::ProvisioningResponse;
 use crate::service::{PlansService, subscription_not_found};
 use crate::signup_http::SignupResponse;
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListPlansInput {
     /// Maximum number of plans to return, 1 to 200. Defaults to 50.
@@ -39,7 +38,7 @@ pub(crate) struct ListPlansInput {
     count: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListSignupsInput {
     /// Only sign-ups in this state: `pending_email`, `awaiting_kyc`, `provisioning`, `completed`,
@@ -56,7 +55,7 @@ pub(crate) struct ListSignupsInput {
 }
 
 /// A tenant and a page of its limits.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UsageInput {
     /// Id of the tenant.
@@ -71,7 +70,7 @@ pub(crate) struct UsageInput {
     count: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlanId {
     /// Id of the plan.
@@ -80,7 +79,7 @@ pub(crate) struct PlanId {
 
 // Trường phẳng (client MCP không đọc `$ref`), nên chép lại các trường của `PlanRequest`.
 /// The whole new content of a plan, with its id.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdatePlanInput {
     /// Id of the plan.
@@ -148,14 +147,14 @@ impl From<UpdatePlanInput> for crate::service::PlanInput {
     }
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TenantInput {
     /// Id of the tenant.
     tenant_id: Uuid,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssignInput {
     /// Id of the tenant.
@@ -171,7 +170,7 @@ pub(crate) struct AssignInput {
     addon_plan_ids: Option<Vec<Uuid>>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OverrideInput {
     /// Id of the tenant.
@@ -190,7 +189,7 @@ pub(crate) struct OverrideInput {
     expires_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangeInput {
     /// An active base plan.
@@ -511,7 +510,7 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
 
 // Trường phẳng (client MCP không đọc `$ref`), như `ProvisioningRequest` của REST.
 /// A tenant to create on a plan.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProvisionInput {
     /// Short name of the new tenant: 1 to 63 lower-case letters, digits and `-`.
@@ -536,7 +535,7 @@ pub(crate) struct ProvisionInput {
     trial: Option<bool>,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProvisioningId {
     /// Id of the provisioning.

@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::entitlement::TenantAccess;
 use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeStorePurchases, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::lifecycle::{call, tick};
@@ -78,7 +78,7 @@ async fn notify(app: &TestApp, store: &str, body: Vec<u8>) -> StatusCode {
         .send()
         .await
         .unwrap();
-    answer.status()
+    answer.status_code()
 }
 
 async fn events(app: &TestApp, name: &str) -> usize {
