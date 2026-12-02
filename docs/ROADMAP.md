@@ -500,8 +500,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đã xong: không còn file `tests_*.rs` (đổi thành `*_tests.rs` ở #688), `paths-ignore` khớp `is_test_file`
 - [ ] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
       bận (chạy riêng xanh)
-- [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
-      `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
 - [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)
 
 ## Giai đoạn A — Hợp đồng và nền lõi

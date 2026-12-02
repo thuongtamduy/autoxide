@@ -2,7 +2,7 @@
 //! ngay. Hạn lưu là cấu hình (không cài cứng): người cài tự đối chiếu văn bản gốc cho trường hợp
 //! của mình.
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 pub(crate) const ENABLED: Setting = Setting::new(
     "AUTOXIDE_ANALYTICS_ENABLED",
@@ -113,11 +113,7 @@ impl Default for AnalyticsConfig {
 impl AnalyticsConfig {
     pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
         // Đọc hết rồi mới `?`: mọi giá trị sai được báo cùng lúc.
-        let enabled = reader.get_with(&ENABLED, |raw| match raw.trim() {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let enabled = reader.get_with(&ENABLED, parse_bool);
         let raw_days = reader.get_with(&RAW_RETENTION_DAYS, |raw| parse_in_range(raw, 2u32, 90));
         let days = reader.get_with(&RETENTION_DAYS, |raw| parse_in_range(raw, 30u32, 3650));
         let per_minute =

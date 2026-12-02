@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 use super::table_name;
 use crate::access::{Permission, Principal, Scope};
-use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use crate::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use crate::database::Database;
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::{PlacementId, TenantContext, TenantId};
@@ -123,11 +123,7 @@ impl Default for StreamConfig {
 
 impl StreamConfig {
     pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
-        let enabled = reader.get_with(&STREAM, |raw| match raw {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let enabled = reader.get_with(&STREAM, parse_bool);
         let poll = reader.get_with(&POLL_MS, |raw| parse_in_range(raw, 100u64, 60_000));
         let total = reader.get_with(&MAX_CONNECTIONS, |raw| parse_in_range(raw, 1usize, 100_000));
         let tenant = reader.get_with(&MAX_PER_TENANT, |raw| parse_in_range(raw, 1usize, 100_000));
