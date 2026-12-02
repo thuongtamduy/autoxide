@@ -46,7 +46,9 @@ const MAX_STORED_BODY: usize = 256 * 1024;
 pub(super) struct Settings {
     pub store: Arc<dyn IdempotencyStore>,
     /// Authenticates the caller BEFORE reading the request body: a stranger cannot make the server hold a
-    /// request body in memory or write any row to the store (measured during review).
+    /// request body in memory or write any row to the store (measured during review). The same authenticator
+    /// the handlers use (with the API key rate limit): the result is kept in the request and reused, so it is
+    /// counted once.
     pub authenticator: Option<Arc<dyn crate::access::Authenticator>>,
     /// The request body limit (read up front to hash it).
     pub body_limits: Arc<super::body_limit::BodyLimits>,
@@ -103,16 +105,7 @@ async fn run(
     // Người gọi = danh tính đã xác thực (người dùng, và API key nếu có) — không phải chuỗi
     // token: access token đổi mỗi lần làm mới, lần gửi lại sau đó vẫn phải nhận ra. Không
     // xác thực được thì bỏ qua idempotency: handler tự trả lỗi, không đọc, không lưu gì.
-    let authorization =
-        request.headers().get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
-    let principal = match &settings.authenticator {
-        Some(authenticator) => {
-            let hint =
-                crate::tenancy::TenantHint::of_request(request.headers(), request.extensions());
-            authenticator.authenticate(authorization, &hint).await.ok()
-        }
-        None => None,
-    };
+    let (principal, request) = authenticate(settings, request).await?;
     // Token OAuth dùng sai resource: không đọc hay lưu gì, lớp xác thực bên trong trả 401.
     let Some(principal) =
         principal.filter(|principal| settings.resources.admits(request.uri().path(), principal))
@@ -223,6 +216,42 @@ async fn run(
         tracing::error!(code = error.code(), "cannot save the idempotent result");
     }
     Ok(response)
+}
+
+/// Authenticates the caller through the same path the handler's `Principal` extractor uses
+/// (`tenancy::request::authenticate`: API key IP range, OAuth audience, tenant check of `multi` mode, page
+/// origin) and keeps the result, success or failure, in the request: the layers inside and the handler reuse it
+/// instead of authenticating (and counting against the API key's limit) a second time. `None` without an
+/// `Authorization` header or when authentication fails; the `request_timeout` error when authenticating takes
+/// too long.
+async fn authenticate(
+    settings: &Settings,
+    request: Request,
+) -> Result<(Option<crate::access::Principal>, Request), Error> {
+    let Some(authenticator) = &settings.authenticator else { return Ok((None, request)) };
+    if !request.headers().contains_key(header::AUTHORIZATION) {
+        return Ok((None, request));
+    }
+    let (mut parts, body) = request.into_parts();
+    // Hai thứ này do các lớp bên trong gắn vào request; kết quả xác thực được giữ lại cho handler nên phải qua
+    // đúng các bước kiểm như khi handler tự xác thực — thiếu sổ database thì bước kiểm khách của chế độ `multi`
+    // bị bỏ qua, thiếu `Resources` thì token OAuth bị từ chối.
+    if let Some(databases) = &settings.databases {
+        parts.extensions.insert(databases.clone());
+    }
+    parts.extensions.insert(super::oauth::Resources(settings.resources.clone()));
+    // `Box::pin`: future xác thực lồng nhiều tầng; đóng hộp để future của lớp này không phình theo.
+    // Lớp này nằm ngoài lớp giới hạn thời gian của request: tự giới hạn (tra khách, đếm API key qua database có thể
+    // chậm). Hết giờ KHÔNG được coi như "không xác thực được": handler tự xác thực lại có thể thành công và chạy
+    // lệnh ghi mà không có dòng chống chạy lặp. Trả 503 (thử lại được, không lưu gì), handler không chạy.
+    let principal = tokio::time::timeout(
+        settings.request_timeout,
+        Box::pin(crate::tenancy::request::authenticate(authenticator, &mut parts)),
+    )
+    .await
+    .map_err(|_| super::timed_out(settings.request_timeout))?
+    .ok();
+    Ok((principal, Request::from_parts(parts, body)))
 }
 
 /// Decides what to store for the run `id` that just returned `response`, then returns the response to the

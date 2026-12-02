@@ -26,6 +26,7 @@ async fn app(test: &TestDatabase) -> TestApp {
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
         .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+        .setting("AUTOXIDE_KEY_STORE", &dir.join("keys").display().to_string())
         .tenant("acme")
         .user(
             "ops",
@@ -453,6 +454,15 @@ async fn xoa_han_mot_khach_chi_khi_da_tam_khoa() {
         let types = "organizations_unit_type";
         assert!(rows_of(&app, types, acme).await > 0);
         let beta_before = rows_of(&app, types, beta).await;
+        // Khoá của hai khách trong kho khoá (`autoxide keys init`).
+        let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
+        for slug in ["acme", "beta"] {
+            let tenant = app.tenant(slug).await.unwrap();
+            keys.init_tenant(tenant.database(), tenant.id()).await.unwrap();
+        }
+        let store = keys.store().unwrap().to_path_buf();
+        let key_file = |id: uuid::Uuid| store.join(format!("tenant-{id}.key"));
+        assert!(key_file(acme).exists() && key_file(beta).exists());
 
         let erase = format!("/api/v1/kernel/tenants/{acme}/erase");
         let body = json!({"confirm": "acme", "reason": "Asked to close the account"});
@@ -479,6 +489,10 @@ async fn xoa_han_mot_khach_chi_khi_da_tam_khoa() {
         assert_eq!(rows_of(&app, types, acme).await, 0);
         assert_eq!(rows_of(&app, types, beta).await, beta_before);
         assert_eq!(rows_of(&app, "kernel_tenant_exports", acme).await, 0);
+        // Khoá của khách bị huỷ (dữ liệu mã hoá trong backup cũ không mở được nữa); khách khác giữ khoá.
+        assert!(!key_file(acme).exists());
+        assert!(key_file(beta).exists());
+        assert_eq!(rows_of(&app, "kernel_tenant_keys", acme).await, 0);
 
         let (_, row) = call(&app, Method::GET, &uri, "ops", None).await;
         assert_eq!(row["data"]["status"], "deleted");

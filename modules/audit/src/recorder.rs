@@ -11,11 +11,16 @@ use autoxide_kernel::privacy::deleted_user;
 use autoxide_kernel::time::{TimeUnit, Timestamp};
 use serde_json::Value;
 
-use crate::chain::{self, Link};
+use autoxide_kernel::unstable::security::DataKeys;
+
+use crate::chain;
 use crate::entity::AuditEntry;
 
 /// Ghi audit log. Không giữ database: dòng ghi vào database của khách mang event (bước 33).
-pub(crate) struct Recorder;
+pub(crate) struct Recorder {
+    /// Khoá chuỗi của mọi khách (bước 71 G16).
+    pub keys: DataKeys,
+}
 
 #[autoxide_kernel::async_trait]
 impl EventHandler for Recorder {
@@ -43,10 +48,13 @@ impl EventHandler for Recorder {
             sequence: None,
             payload_hash: Some(payload_hash),
             chain_hash: None,
+            chain_key_id: None,
         };
+        // Khoá chuỗi lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
+        let key = chain::active_key(&self.keys.for_tenant(&event.tenant), tenant).await?;
         // Nối vào chuỗi: khoá đầu chuỗi, thêm dòng, dời đầu chuỗi — một transaction. Các dòng
         // nối đuôi nhau; deadlock / bận thì chạy lại cả transaction.
-        let (row, db) = (&row, event.tenant.db());
+        let (row, db, key) = (&row, event.tenant.db(), &key);
         db.write_with_retry(move || async move {
             let transaction = db.begin_write().await?;
             let head = chain::lock_head(&transaction, tenant).await?;
@@ -55,16 +63,13 @@ impl EventHandler for Recorder {
                 // Đã ghi ở lần giao trước: đúng như mong muốn.
                 return Ok(());
             }
-            let sequence = head.sequence + 1;
-            let payload_hash = row.payload_hash.as_deref().unwrap_or_default();
-            let hash = chain::chain_hash(&head.hash, &Link::of(row, sequence, payload_hash));
-            let linked = AuditEntry {
-                sequence: Some(sequence),
-                chain_hash: Some(hash.clone()),
-                ..row.clone()
-            };
+            let linked = chain::link(key, tenant, &head, row);
+            let (sequence, hash) = (
+                linked.sequence.unwrap_or_default(),
+                linked.chain_hash.clone().unwrap_or_default(),
+            );
             transaction.insert(linked).exec().await?;
-            chain::advance(&transaction, tenant, sequence, &hash).await?;
+            chain::advance(&transaction, tenant, key, &head, sequence, &hash).await?;
             transaction.commit().await
         })
         .await?;
@@ -174,28 +179,12 @@ mod tests {
 #[cfg(test)]
 mod database_tests {
     use super::*;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
-    use autoxide_kernel::database::Database;
+    use crate::chain::tests::{database, recorder};
     use autoxide_kernel::event::Actor;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
     use autoxide_testkit::all_tenants;
     use serde_json::json;
     use uuid::Uuid;
-
-    async fn database(test: &TestDatabase) -> Database {
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-        let (config, _) = reader.finish(config).unwrap();
-        let database = Database::connect(&config.database).await.unwrap();
-        Migrator::new(vec![ModuleMigrations::new("audit", crate::migration::all())])
-            .unwrap()
-            .up(&database)
-            .await
-            .unwrap();
-        database
-    }
 
     #[tokio::test]
     async fn audit_khong_giu_email_cua_mail_bi_tu_choi() {
@@ -224,7 +213,7 @@ mod database_tests {
     async fn moi_event_mot_dong_ke_ca_khi_giao_lai() {
         TestDatabase::run(async |test| {
             let database = database(test).await;
-            let recorder = Recorder;
+            let recorder = recorder(&database);
             let user = Uuid::now_v7();
             let event = Delivered::new(
                 autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
@@ -261,7 +250,7 @@ mod database_tests {
     async fn xoa_tai_khoan_thi_bo_du_lieu_cua_cac_dong_ve_no() {
         TestDatabase::run(async |test| {
             let database = database(test).await;
-            let recorder = Recorder;
+            let recorder = recorder(&database);
             let user = Uuid::now_v7();
             let subject = Some(format!("auth.user:{user}"));
             let happened = |name: &str, subject: Option<String>, payload| {

@@ -86,6 +86,8 @@ fn key(backend: DatabaseBackend, migrator: &Migrator) -> std::io::Result<String>
     metadata.len().hash(&mut hasher);
     metadata.modified()?.hash(&mut hasher);
     migrator.uses_configured_key().hash(&mut hasher);
+    // Khoá dữ liệu bọc bằng khoá gốc lúc migrate (chuỗi audit): khoá gốc khác thì bản mẫu khác.
+    migrator.configured_key_fingerprint().hash(&mut hasher);
     Ok(format!("{:016x}", hasher.finish()))
 }
 

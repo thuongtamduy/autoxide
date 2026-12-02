@@ -78,6 +78,11 @@ tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+
+# jemalloc chỉ ở binary chính thức (`main.rs`); không có bản cho Windows MSVC.
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator.workspace = true
+
 [dev-dependencies]
 # Danh mục hành chính giả dùng chung (`autoxide_address::api::testing`).
 autoxide-address = { workspace = true, features = ["testing"] }

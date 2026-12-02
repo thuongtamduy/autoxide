@@ -170,3 +170,42 @@
     index audit_entry_module_idx (tenant_id, module, id)
     index audit_entry_subject_idx (tenant_id, subject, id)
     index audit_entry_tenant_list_idx (tenant_id, id)
+
+## m0008_keyed_chain
+~ table audit_chain
+    column tenant_id uuid_text NOT NULL
+    column name varchar(32) NOT NULL
+    column sequence integer NOT NULL
+    column hash varchar(64) NOT NULL
+    column v2_from integer NULL
+    column key_id uuid_text NULL
+    column mac varchar(64) NULL
+    UNIQUE index (auto) (tenant_id, name)
+~ table audit_entry
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column module varchar(64) NOT NULL
+    column action varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column before text NULL
+    column after text NULL
+    column details text NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column recorded_at timestamp_with_timezone_text NOT NULL
+    column actor_kind varchar(16) NULL
+    column sequence integer NULL
+    column payload_hash varchar(64) NULL
+    column chain_hash varchar(64) NULL
+    column chain_key_id uuid_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index audit_entry_sequence_idx (tenant_id, sequence)
+    index audit_entry_action_idx (tenant_id, action, id)
+    index audit_entry_actor_idx (tenant_id, actor_user_id, id)
+    index audit_entry_actor_kind_idx (tenant_id, actor_kind, id)
+    index audit_entry_module_idx (tenant_id, module, id)
+    index audit_entry_subject_idx (tenant_id, subject, id)
+    index audit_entry_tenant_list_idx (tenant_id, id)
+
+## u0001_sign_chain_heads (no schema change)

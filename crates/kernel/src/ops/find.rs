@@ -10,6 +10,7 @@
 use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::{Query, State};
+use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -27,6 +28,8 @@ const MIN_QUERY: usize = 2;
 // Câu tìm dài vô hạn thành mẫu `LIKE '%…%'` chạy trên mọi nguồn (SQLite từ chối mẫu quá dài): giới
 // hạn như ô tìm của các module (rà soát bảo mật 2026-11).
 const MAX_QUERY: usize = 200;
+/// At most this many sources are asked at the same time for one request (each holds a read connection).
+const PARALLEL_SOURCES: usize = 2;
 
 /// A record found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -382,6 +385,10 @@ impl FindState {
         let target = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
         let read = tenant.database().read();
         let mut allowed = Vec::new();
+        // Gói của khách đọc một lần cho mọi nguồn, chỉ khi có nguồn thuộc module bị gói chi phối; quyền kiểm một lần
+        // cho mỗi permission (nhiều nguồn thường chung permission). Trước đây mỗi nguồn hỏi lại cả hai.
+        let mut plan = None;
+        let mut decided: Vec<(Permission, bool)> = Vec::new();
         for (module, source) in self.sources.all() {
             // Không từ khoá và nguồn không hiểu bộ lọc nào thì nguồn sẽ trả mọi thứ: bỏ qua.
             let understood =
@@ -391,22 +398,50 @@ impl FindState {
             {
                 continue;
             }
-            if self.entitlements.module_enabled(tenant.id(), module).await?
-                && principal.require_at(read, &source.permission(), target).await.is_ok()
-            {
+            if !self.entitlements.catalog().is_always_enabled(module) {
+                let snapshot = match &plan {
+                    Some(snapshot) => snapshot,
+                    None => plan.insert(self.entitlements.snapshot(tenant.id()).await?),
+                };
+                if !snapshot.has_module(module) {
+                    continue;
+                }
+            }
+            let permission = source.permission();
+            let permitted = match decided.iter().find(|(known, _)| *known == permission) {
+                Some((_, permitted)) => *permitted,
+                None => {
+                    let permitted = principal.require_at(read, &permission, target).await.is_ok();
+                    decided.push((permission, permitted));
+                    permitted
+                }
+            };
+            if permitted {
                 allowed.push(source);
             }
         }
         let timeout = self.timeout;
-        let answers = futures_util::future::join_all(allowed.iter().map(|source| async move {
-            let found = tokio::time::timeout(
-                timeout,
-                source.find_query(tenant, principal, target, query, limit),
-            )
-            .await;
-            (source.kind(), found)
-        }))
-        .await;
+        // Tối đa `PARALLEL_SOURCES` nguồn cùng lúc cho một request: mỗi nguồn giữ một kết nối đọc, nên hỏi mọi nguồn
+        // song song làm vài chục request tìm cùng lúc rút cạn pool đọc (Postgres mặc định 10) và mọi request khác
+        // (cả `auth/me`) phải xếp hàng chờ kết nối. `buffered` giữ thứ tự nguồn như `join_all`.
+        // Dựng sẵn các future thành `Vec` rồi mới đưa vào stream: stream giữ closure `map` thì trình biên dịch không chứng
+        // minh được future của handler `Send` cho mọi lifetime (lỗi "FnOnce is not general enough").
+        // Một hạn chung cho cả request (như khi mọi nguồn chạy cùng lúc): nguồn phải chờ lượt không được thêm thời
+        // gian; hết hạn thì nguồn vào `incomplete`.
+        let deadline = tokio::time::Instant::now() + timeout;
+        let asks: Vec<_> = allowed
+            .iter()
+            .map(|source| async move {
+                let found = tokio::time::timeout_at(
+                    deadline,
+                    source.find_query(tenant, principal, target, query, limit),
+                )
+                .await;
+                (source.kind(), found)
+            })
+            .collect();
+        let answers: Vec<_> =
+            futures_util::stream::iter(asks).buffered(PARALLEL_SOURCES).collect().await;
         let mut groups = Vec::new();
         let mut incomplete = Vec::new();
         for (kind, answer) in answers {

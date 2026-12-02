@@ -26,16 +26,20 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::resource::RecordHistory;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantSeed};
+use autoxide_kernel::unstable::security::DataKeys;
 
 use crate::recorder::Recorder;
 use crate::service::AuditService;
 
 /// Module `audit`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    AuditModule
+    AuditModule { keys: relocation::KeySlot::default() }
 }
 
-struct AuditModule;
+struct AuditModule {
+    /// Khoá chuỗi của mọi khách: điền ở `start`, chính sách tách / gộp (khai trong manifest) dùng sau đó.
+    keys: relocation::KeySlot,
+}
 
 // Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for AuditModule {
@@ -47,7 +51,10 @@ impl Module for AuditModule {
         // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .migrations(migration::all)
+        .upgrades(migration::upgrades)
         .records([RecordInfo::of::<entity::AuditEntry>(), RecordInfo::of::<entity::ChainHead>()])
+        // Tách / gộp khách (bước 38): ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
+        .relocation(relocation::relocation(self.keys.clone()))
         .permissions([http::AUDIT_READ])
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(
@@ -66,8 +73,6 @@ impl Module for AuditModule {
             DataCategory::Security,
             Keep::UntilDeleted,
         )])
-        // Tách / gộp khách (bước 38): ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
-        .relocation(relocation::relocation())
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -77,8 +82,11 @@ impl Module for AuditModule {
         );
         // Lịch sử theo bản ghi cho dòng hoạt động của kernel (bước 51 P13).
         context.provide::<dyn RecordHistory>(service.clone())?;
-        // Gieo đầu chuỗi băm trống cho khách mới (bước 33).
-        context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed))?;
+        // Khoá chuỗi băm của mọi khách (bước 71 G16).
+        let keys = (*context.require::<DataKeys>()?).clone();
+        // Gieo đầu chuỗi băm trống (đã ký) cho khách mới (bước 33).
+        context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed { keys: keys.clone() }))?;
+        self.keys.fill(keys.clone());
         let databases: DatabaseRegistry = context.kernel()?;
         let control: ControlPlane = context.kernel()?;
         context.check(
@@ -86,25 +94,29 @@ impl Module for AuditModule {
                 "chain",
                 "No audit log entry was changed, removed or inserted after it was written \
                  (hash chain).",
-                Arc::new(chain::ChainProbe { databases, control }),
+                Arc::new(chain::ChainProbe { databases, control, keys: keys.clone() }),
             )
             // Đọc cả audit log: lâu hơn bước kiểm thường.
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
-        context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder)))?;
+        context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder { keys })))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))
     }
 }
 
-/// Gieo đầu chuỗi băm trống cho khách mới (bước 33).
-struct HeadSeed;
+/// Gieo đầu chuỗi băm trống (đã ký) cho khách mới (bước 33).
+struct HeadSeed {
+    keys: DataKeys,
+}
 
 #[autoxide_kernel::async_trait]
 impl TenantSeed for HeadSeed {
     async fn seed(&self, tenant: &autoxide_kernel::tenancy::TenantContext) -> Result<(), Error> {
+        let id = TenantKey::new(tenant.id());
+        let key = chain::active_key(&self.keys.for_tenant(tenant), id).await?;
         let transaction = tenant.db().begin_write().await?;
-        chain::seed_head(&transaction, TenantKey::new(tenant.id())).await?;
+        chain::seed_head(&transaction, id, &key).await?;
         transaction.commit().await
     }
 }

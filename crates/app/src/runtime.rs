@@ -35,10 +35,9 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// Đóng mọi kết nối của chương trình: pool của từng placement rồi database chính. Lệnh dựng nhiều chương trình
-    /// trong một tiến trình (`upgrade` dựng thêm một cho sao lưu, một cho `doctor`) phải gọi hàm này khi xong với mỗi
-    /// chương trình: chỉ bỏ biến `Runtime` thì KHÔNG đủ — service của các module giữ tham chiếu vòng tới nhau
-    /// (late binding, `Later`), nên sổ database cùng mọi kết nối tới placement sống tới hết tiến trình.
+    /// Đóng mọi kết nối của chương trình: pool của từng placement rồi database chính, và chờ chúng đóng xong. Mọi lệnh
+    /// CLI kết thúc bằng hàm này. Chỉ bỏ biến `Runtime` thì pool cũng được giải phóng (bỏ `Modules` dọn các sổ chung
+    /// giữa module và kernel, không còn vòng tham chiếu), nhưng kết nối đóng ở nền, không ai chờ.
     pub async fn close(self) -> Result<(), String> {
         if let Some(registry) = self.modules.tenancy() {
             registry.close_placements().await;

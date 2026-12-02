@@ -6,31 +6,42 @@ use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::doctor::Status;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::module::Modules;
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::security::DataKeys;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::all_tenants;
 use serde_json::json;
 use std::sync::Arc;
 
-async fn database(test: &TestDatabase) -> Database {
-    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-    let mut reader = ConfigReader::new(&source);
-    let config = Config::read(&mut reader);
-    let (config, _) = reader.finish(config).unwrap();
-    let database = Database::connect(&config.database).await.unwrap();
-    migrate(&database, crate::migration::all()).await;
+/// Database đã migrate đủ (kernel + `audit`, kể cả data upgrade ký đầu chuỗi).
+pub(crate) async fn database(test: &TestDatabase) -> Database {
+    let (database, migrator) = connect(test).await;
+    migrator.up(&database).await.unwrap();
     database
 }
 
-async fn migrate(
-    database: &Database,
-    migrations: Vec<Box<dyn autoxide_kernel::migration::prelude::MigrationTrait>>,
-) {
-    Migrator::new(vec![ModuleMigrations::new("audit", migrations)])
-        .unwrap()
-        .up(database)
-        .await
-        .unwrap();
+/// Database chưa migrate và bộ migrate của kernel + `audit` (khoá gốc sinh và lưu trong database).
+async fn connect(test: &TestDatabase) -> (Database, Migrator) {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = Config::read(&mut reader);
+    let mut modules = Modules::new(vec![Box::new(crate::module())]).unwrap();
+    let configured = modules.configure(&mut reader);
+    let (config, _) = reader.finish(config.and_then(|config| configured.map(|_| config))).unwrap();
+    let database = Database::connect(&config.database).await.unwrap();
+    (database, modules.migrator().unwrap())
+}
+
+/// Cây khoá của chương trình trên `database` (khoá gốc lưu trong database, như migration dùng).
+pub(crate) fn keys(database: &Database) -> DataKeys {
+    DataKeys::new(SecretKey::new(database.clone(), None), None)
+}
+
+/// Bộ ghi audit trên `database`.
+pub(crate) fn recorder(database: &Database) -> Recorder {
+    Recorder { keys: keys(database) }
 }
 
 fn event(database: &Database, name: &str, subject: &str, payload: serde_json::Value) -> Delivered {
@@ -47,7 +58,7 @@ fn event(database: &Database, name: &str, subject: &str, payload: serde_json::Va
 
 /// Ghi `count` event; trả ID theo thứ tự ghi.
 async fn record(database: &Database, count: usize) -> Vec<Uuid> {
-    let recorder = Recorder;
+    let recorder = recorder(database);
     let mut ids = Vec::new();
     for index in 0..count {
         let event = event(
@@ -92,15 +103,46 @@ pub(crate) async fn forge_actions(tenant: &autoxide_kernel::tenancy::TenantConte
     tx.commit().await.unwrap();
 }
 
+/// Xoá mọi dòng và đầu chuỗi của khách `tenant` — như người có quyền ghi database xoá trọn audit của một khách.
+pub(crate) async fn erase_chain(tenant: &autoxide_kernel::tenancy::TenantContext) {
+    let tx = all_tenants(tenant.database()).begin_write().await.unwrap();
+    for table in ["audit_entry", "audit_chain"] {
+        tx.sql(&format!("DELETE FROM {table} WHERE tenant_id = :tenant_id"))
+            .bind("tenant_id", TenantKey::new(tenant.id()))
+            .execute()
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// Xoá mọi dòng của khách `tenant` và lùi đầu chuỗi về 0 (giữ chữ ký cũ) — đầu chuỗi bị dời.
+pub(crate) async fn empty_chain(tenant: &autoxide_kernel::tenancy::TenantContext) {
+    let tx = all_tenants(tenant.database()).begin_write().await.unwrap();
+    tx.sql("DELETE FROM audit_entry WHERE tenant_id = :tenant_id")
+        .bind("tenant_id", TenantKey::new(tenant.id()))
+        .execute()
+        .await
+        .unwrap();
+    tx.sql("UPDATE audit_chain SET sequence = 0 WHERE tenant_id = :tenant_id")
+        .bind("tenant_id", TenantKey::new(tenant.id()))
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Bước kiểm chuỗi của doctor trên mọi database của `databases` (dùng cả ở test HTTP).
 pub(crate) fn probe(databases: autoxide_kernel::tenancy::DatabaseRegistry) -> ChainProbe {
-    let control = autoxide_testkit::control_plane(databases.default_tenant().database(), "audit");
-    ChainProbe { databases, control }
+    let database = databases.default_tenant().database().clone();
+    let control = autoxide_testkit::control_plane(&database, "audit");
+    ChainProbe { databases, control, keys: keys(&database) }
 }
 
 async fn verdict(database: &Database) -> Verdict {
     let tenant = TenantKey::new(autoxide_kernel::tenancy::DEFAULT_TENANT);
-    verify(&all_tenants(database).read(), tenant).await.unwrap()
+    let known = keys_of(&keys(database).on(database), tenant).await.unwrap();
+    verify(&all_tenants(database).read(), tenant, &known).await.unwrap()
 }
 
 #[test]
@@ -132,17 +174,14 @@ async fn chuoi_nguyen_ven_ke_ca_khi_giao_lai() {
         let database = database(test).await;
         assert_eq!(verdict(&database).await, Verdict::Intact(0));
         record(&database, 3).await;
-        let recorder = Recorder;
+        let recorder = recorder(&database);
         let again = event(&database, "notes.note_created", "notes.note:1", json!({"after": {}}));
         recorder.handle(&again).await.unwrap();
         recorder.handle(&again).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(4));
-        let finding = ChainProbe {
-            databases: autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
-            control: autoxide_testkit::control_plane(&database, "audit"),
-        }
-        .probe()
-        .await;
+        let finding = probe(autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()))
+            .probe()
+            .await;
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
     })
     .await
@@ -163,12 +202,9 @@ async fn bao_dong_dau_tien_bi_sua() {
             broken,
             Verdict::Broken { sequence: 3, id: Some(ids[2]), reason: "its data was changed" }
         );
-        let finding = ChainProbe {
-            databases: autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
-            control: autoxide_testkit::control_plane(&database, "audit"),
-        }
-        .probe()
-        .await;
+        let finding = probe(autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()))
+            .probe()
+            .await;
         assert_eq!(finding.status, Status::Failed);
         assert!(finding.message.contains("entry #3"), "{}", finding.message);
         set(&database, ids[2], "after", Some(r#"{"name":"b2"}"#)).await;
@@ -214,7 +250,7 @@ async fn bao_dong_dau_tien_bi_sua() {
 async fn xoa_du_lieu_ca_nhan_van_giu_chuoi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let recorder = Recorder;
+        let recorder = recorder(&database);
         let user = Uuid::now_v7();
         let subject = format!("auth.user:{user}");
         let created = event(
@@ -247,7 +283,7 @@ async fn xoa_du_lieu_ca_nhan_van_giu_chuoi() {
 async fn ghi_dong_thoi_van_mot_chuoi() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
-        let recorder = Arc::new(Recorder);
+        let recorder = Arc::new(recorder(&database));
         let mut tasks = tokio::task::JoinSet::new();
         for index in 0..24 {
             let (recorder, database) = (recorder.clone(), database.clone());
@@ -270,14 +306,12 @@ async fn ghi_dong_thoi_van_mot_chuoi() {
 #[tokio::test]
 async fn migration_dien_chuoi_cho_du_lieu_cu() {
     TestDatabase::run(async |test| {
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-        let (config, _) = reader.finish(config).unwrap();
-        let database = Database::connect(&config.database).await.unwrap();
-        let mut migrations = crate::migration::all();
-        migrations.truncate(3);
-        migrate(&database, migrations).await;
+        let (database, migrator) = connect(test).await;
+        // Schema `audit` trước khi có chuỗi (ba migration đầu); kernel đủ.
+        migrator
+            .up_where(&database, &|module, name| module != "audit" || name < "m0004")
+            .await
+            .unwrap();
         for index in 0..7 {
             // Dòng theo schema cũ (chưa có chuỗi, chưa có khách): chèn thẳng bằng SQL.
             let tx = all_tenants(&database).begin_write().await.unwrap();
@@ -295,10 +329,193 @@ async fn migration_dien_chuoi_cho_du_lieu_cu() {
             .unwrap();
             tx.commit().await.unwrap();
         }
-        migrate(&database, crate::migration::all()).await;
+        migrator.up(&database).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(7));
         record(&database, 2).await;
         assert_eq!(verdict(&database).await, Verdict::Intact(9));
+    })
+    .await
+    .unwrap();
+}
+
+/// Bỏ id khoá của dòng `id`.
+async fn clear_key(database: &Database, id: Uuid) {
+    let tx = all_tenants(database).begin_write().await.unwrap();
+    tx.sql("UPDATE audit_entry SET chain_key_id = NULL WHERE id = :id")
+        .bind("id", id)
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Sửa thẳng đầu chuỗi của khách mặc định — như người có quyền ghi database.
+async fn set_head(database: &Database, assignments: &str) {
+    let tx = all_tenants(database).begin_write().await.unwrap();
+    tx.sql(&format!("UPDATE audit_chain SET {assignments}")).execute().await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Kẻ có quyền ghi database tính lại chuỗi sau khi sửa: theo `v1` (không cần khoá) thì đầu chuỗi mất chữ ký; theo
+/// `v2` với khoá tự chế thì khoá lạ. Cả hai đều bị báo.
+#[tokio::test]
+async fn chuoi_co_khoa_khong_tinh_lai_duoc() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let ids = record(&database, 3).await;
+        let rows = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .order_asc(AuditEntry::SEQUENCE)
+            .all()
+            .await
+            .unwrap();
+        assert!(rows.iter().all(|row| row.chain_key_id.is_some()), "dòng mới ký bằng khoá");
+
+        // Hạ cả chuỗi về `v1` sau khi sửa dòng 2.
+        set(&database, ids[1], "after", Some(r#"{"name":"forged"}"#)).await;
+        let mut previous = String::new();
+        for row in &rows {
+            let mut row = row.clone();
+            if row.id == ids[1] {
+                row.after = Some(r#"{"name":"forged"}"#.to_owned());
+            }
+            let payload = payload_hash(row.before.as_deref(), row.after.as_deref(), None);
+            let hash = chain_hash(&previous, &Link::of(&row, row.sequence.unwrap(), &payload));
+            set(&database, row.id, "payload_hash", Some(&payload)).await;
+            set(&database, row.id, "chain_hash", Some(&hash)).await;
+            clear_key(&database, row.id).await;
+            previous = hash;
+        }
+        set_head(
+            &database,
+            &format!("hash = '{previous}', v2_from = NULL, key_id = NULL, mac = NULL"),
+        )
+        .await;
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken { sequence: 4, reason: "the head of the chain is not signed", .. }
+        ));
+        // Giữ đầu chuỗi đã ký cũ: dòng trong đoạn `v2` không có khoá.
+        set_head(&database, "v2_from = 1").await;
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken {
+                sequence: 1,
+                reason: "the entry is not signed with a known audit chain key",
+                ..
+            }
+        ));
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá dòng cuối rồi lùi đầu chuỗi về dòng trước: chữ ký đầu chuỗi không khớp.
+#[tokio::test]
+async fn xoa_duoi_va_lui_dau_chuoi_bi_bao() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let ids = record(&database, 3).await;
+        let second = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .filter(AuditEntry::ID.eq(ids[1]))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        delete(&database, ids[2]).await;
+        set_head(
+            &database,
+            &format!("sequence = 2, hash = '{}'", second.chain_hash.as_deref().unwrap()),
+        )
+        .await;
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken { sequence: 3, reason: "the head of the chain was changed", .. }
+        ));
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoay khoá chuỗi giữa chừng: dòng cũ kiểm bằng khoá cũ, dòng mới ký bằng khoá mới. Xoá dòng khoá trong
+/// `kernel_data_keys`: không kiểm được nữa — bị báo, không bị coi là nguyên vẹn.
+#[tokio::test]
+async fn xoay_khoa_chuoi_giu_khoa_cu_de_kiem() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let fresh = keys(&database)
+            .on(&database)
+            .rotate(tenant, KEY_PURPOSE, autoxide_kernel::unstable::security::KeyKind::Chain)
+            .await
+            .unwrap();
+        record(&database, 2).await;
+        assert_eq!(verdict(&database).await, Verdict::Intact(4));
+        let rows = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .order_asc(AuditEntry::SEQUENCE)
+            .all()
+            .await
+            .unwrap();
+        assert_ne!(rows[0].chain_key_id, Some(fresh.id()));
+        assert_eq!(rows[3].chain_key_id, Some(fresh.id()));
+
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("DELETE FROM kernel_data_keys WHERE retired_at IS NOT NULL")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken {
+                sequence: 1,
+                reason: "the entry is not signed with a known audit chain key",
+                ..
+            }
+        ));
+    })
+    .await
+    .unwrap();
+}
+
+/// Lùi data upgrade: chuỗi nguyên vẹn được băm lại theo `v1` (mọi dòng khớp `v1`, đầu chuỗi hết chữ ký); chuỗi đã
+/// bị sửa thì từ chối lùi.
+#[tokio::test]
+async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let ids = record(&database, 3).await;
+        let context = autoxide_kernel::migration::UpgradeContext::new(
+            database.clone(),
+            SecretKey::new(database.clone(), None),
+        );
+        let upgrade = crate::migration::upgrades().remove(0);
+
+        set(&database, ids[0], "after", Some(r#"{"name":"forged"}"#)).await;
+        let refused = upgrade.down(&context).await.unwrap_err();
+        assert!(refused.to_string().contains("tampered"), "{refused}");
+        set(&database, ids[0], "after", Some(r#"{"name":"b0"}"#)).await;
+
+        upgrade.down(&context).await.unwrap();
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken { sequence: 4, reason: "the head of the chain is not signed", .. }
+        ));
+        // Chạy lại `up`: đầu chuỗi được ký lại, chuỗi nguyên vẹn (cả ba dòng giờ là `v1`).
+        upgrade.up(&context).await.unwrap();
+        assert_eq!(verdict(&database).await, Verdict::Intact(3));
+        record(&database, 1).await;
+        assert_eq!(verdict(&database).await, Verdict::Intact(4));
+
+        // Đầu chuỗi mất chữ ký (kẻ xấu hạ chuỗi về `v1` rồi xoá chữ ký): cũng từ chối, không "rửa".
+        set_head(&database, "v2_from = NULL, key_id = NULL, mac = NULL").await;
+        assert!(upgrade.down(&context).await.unwrap_err().to_string().contains("tampered"));
     })
     .await
     .unwrap();

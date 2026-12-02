@@ -3,7 +3,7 @@
 //! migration, rồi so với `xtask/migration-schema/<module>.<database>.txt`. Viết lại mã Rust của một migration đã commit
 //! mà file chụp không đổi trên cả hai database là bằng chứng schema không đổi; đổi schema thì phải là migration mới.
 //!
-//! Cách chụp từng bước: `up` mọi module, rồi với từng module `down` một bước một lần (chụp trước mỗi bước — đó là
+//! Cách chụp từng bước: `up` mọi module, rồi với từng module (ngược thứ tự đăng ký) `down` một bước một lần (chụp trước mỗi bước — đó là
 //! trạng thái "sau migration vừa gỡ"), tới khi hết; `up` lại và khẳng định schema giống lần đầu (`up → down → up`).
 //! Chuẩn hoá: bảng, cột (theo thứ tự), kiểu, NULL, mặc định, index (tên tự sinh thay bằng `(auto)`), khoá ngoại, `CHECK`
 //! (chỉ Postgres); bỏ bảng lịch sử `<module>_migrations`.
@@ -152,7 +152,9 @@ async fn schema_sau_tung_migration_khop_file_chup() {
         let first = schema_snapshot(database.write()).await.unwrap();
         let mut problems = Vec::new();
         let mut expected_files = Vec::new();
-        for module in modules.names() {
+        // Ngược thứ tự đăng ký, như `rollback` lùi thật: module sau (vd `audit`, ký chuỗi bằng khoá trong
+        // `kernel_data_keys`) lùi trước module nó dựa vào.
+        for module in modules.names().into_iter().rev() {
             let steps = steps_of(&migrator, &database, module).await;
             migrator.up(&database).await.unwrap();
             if let Some((_, last)) = steps.last() {

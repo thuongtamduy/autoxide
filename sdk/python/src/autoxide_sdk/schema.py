@@ -28263,6 +28263,10 @@ TenantMove = TypedDict(
         'error': 'NotRequired[str | None]',
         'finished_at': 'NotRequired[str | None]',
         'from': 'str',
+        #: `true`: the background job gave up after its last retry (see `error`). The move stays in
+        #: `state` (the tenant may still answer `503`) until it is started again (which resumes it)
+        #: or aborted.
+        'gave_up': 'bool',
         'id': 'str',
         'keep_source': 'bool',
         #: Sum of `tables[].rows`.
@@ -29701,12 +29705,16 @@ class WebhookActor(TypedDict):
 
 
 class WebhookEvent(TypedDict):
-    """One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The body is
-    signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
+    """One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+    body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
     before trusting it.
     """
 
     data: WebhookEventData
+
+    #: `true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.
+    #: Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
+    sandbox: bool
 
     #: When the event happened (UTC, RFC 3339).
     timestamp: str

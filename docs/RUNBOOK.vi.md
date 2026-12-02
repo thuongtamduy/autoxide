@@ -89,6 +89,10 @@ thực nhà cung cấp) và là khoá của hash địa chỉ IP khách truy c�
    backup) lộ cùng key thì các secret bên trong phải coi là đã lộ: yêu cầu các tenant xoay thông tin xác thực nhà cung cấp và
    secret webhook của họ.
 
+**Kho khoá (`AUTOXIDE_KEY_STORE`) hay một bản sao của nó.** Cùng với database (hay một backup) và khoá gốc, nó mở được
+các trường mã hoá của mọi tenant bên trong. Xoay khoá của bản cài như trên, rồi chạy `autoxide keys rotate-kek` và backup
+lại kho khoá; xoá các bản backup kho khoá cũ. Bản sao kho khoá mà không có khoá gốc bọc nó thì không mở được gì.
+
 **Một API key hay thông tin xác thực nhà cung cấp.** Thu hồi key (`DELETE /api/v1/auth/all-api-keys/{id}` cho key của bất kỳ
 người dùng nào, cần `auth.users.manage`; người dùng tự thu hồi key của mình bằng `DELETE /api/v1/auth/api-keys/{id}`);
 `POST /api/v1/auth/api-keys/{id}/rotate` thay một key bằng key mới. Thông tin xác thực nhà cung cấp (thanh toán, SMS, vận chuyển)
