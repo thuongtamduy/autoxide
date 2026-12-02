@@ -170,6 +170,7 @@ impl OrdersService {
                 created_by: request.created_by,
                 created_at: at,
                 updated_at: at,
+                send_lease_until: None,
             };
             transaction.insert(saved.clone()).exec().await?;
             transaction.commit().await?;
@@ -177,8 +178,29 @@ impl OrdersService {
         })
         .await?;
         let created = matches!(submitted, Submitted::Created(_));
-        let row = self.send(tenant, submitted.into_inner()).await?;
+        let row = self.dispatch(tenant, submitted.into_inner()).await?;
         Ok(if created { Submitted::Created(row) } else { Submitted::Replayed(row) })
+    }
+
+    /// Nhận việc rồi gửi lượt hoàn `row` (xem [`claim`]). Lượt đã xong, đã có mã của `ledger`, hay đang được lời gọi
+    /// khác gửi (chưa hết hạn nhận việc): trả lượt hoàn như hiện có, không gửi chen. Gửi lỗi: trả việc (lời gọi lại
+    /// hay job gửi lại được ngay), đếm `orders_refund_send_failures_total`, trả lỗi.
+    async fn dispatch(&self, tenant: &TenantContext, row: Refund) -> Result<Refund, Error> {
+        if row.status != PENDING || row.ledger_refund_id.is_some() {
+            return Ok(row);
+        }
+        let Some(row) = claim(tenant, row.id, None).await? else {
+            return latest(tenant, row.id).await;
+        };
+        let (id, lease) = (row.id, row.send_lease_until);
+        match self.send(tenant, row).await {
+            Ok(sent) => Ok(sent),
+            Err(error) => {
+                metrics::counter!("orders_refund_send_failures_total").increment(1);
+                release(tenant, id, lease).await?;
+                Err(error)
+            }
+        }
     }
 
     /// Gửi lượt hoàn `pending` chưa gửi: qua cổng nếu khoản thu qua cổng, không thì `manual`. Gửi
@@ -211,6 +233,10 @@ impl OrdersService {
                     // `Idempotency-Key` gửi lại lệnh hoàn cùng mã (cùng luật `refund_refused` của `ledger`).
                     Err(error) if autoxide_ledger::api::refund_refused(&error) => {
                         self.finish(tenant, row.id, FAILED, None).await?;
+                        // Người mua chưa được hoàn: người vận hành phải thấy (ngoài mục `refund_failed` mà `ledger`
+                        // mở khi đối tác không hoàn được).
+                        metrics::counter!("orders_refunds_refused_total").increment(1);
+                        tracing::error!(order_id = %row.order_id, refund_id = %row.id, code = error.code(), "refund refused; the buyer must be refunded by hand");
                         return Err(error);
                     }
                     Err(error) => return Err(error),
@@ -365,10 +391,9 @@ impl OrdersService {
         }
     }
 
-    /// Gửi các lượt hoàn `pending` chưa gửi được của đơn `order_id` (sau khi huỷ, hay gọi huỷ lại). Mỗi lượt được
-    /// nhận việc bằng một câu cập nhật có điều kiện trước khi gửi: hai lời gọi cùng lúc (gọi lại, job) không cùng gửi
-    /// một lượt. Lỗi gửi không trả về bên gọi — việc huỷ đã xong, lượt hoàn còn `pending` và job
-    /// `orders.resend_refunds` gửi lại; chỉ ghi log.
+    /// Gửi các lượt hoàn `pending` chưa gửi được của đơn `order_id` (sau khi huỷ, hay gọi huỷ lại), mỗi lượt qua
+    /// [`dispatch`](Self::dispatch): lượt đang được lời gọi khác / job gửi thì bỏ qua. Lỗi gửi không trả về bên gọi —
+    /// việc huỷ đã xong, lượt hoàn còn `pending`, job `orders.resend_refunds` gửi lại —; chỉ ghi log và số đo.
     pub(crate) async fn send_order_refunds(
         &self,
         tenant: &TenantContext,
@@ -384,22 +409,20 @@ impl OrdersService {
             .all()
             .await?;
         for row in waiting {
-            let Some(row) = claim(tenant, row.id, Refund::UPDATED_AT.eq(row.updated_at)).await?
-            else {
-                continue;
-            };
-            if let Err(error) = self.send(tenant, row).await {
+            if let Err(error) = self.dispatch(tenant, row).await {
                 tracing::warn!(order_id = %order_id, code = error.code(), "refund not sent yet; resent later");
             }
         }
         Ok(())
     }
 
-    /// Job `orders.resend_refunds`: lượt hoàn `pending` chưa gửi được tới `ledger`, đứng yên quá [`STALE_AFTER`]
-    /// (mọi khách) → gửi lại cùng mã ở `ledger` (`orders:refund:<id>`, cổng không hoàn hai lần). Trả số lượt đã
-    /// nhận việc.
+    /// Job `orders.resend_refunds`: lượt hoàn `pending` chưa gửi được tới `ledger`, không đổi gì quá [`STALE_AFTER`]
+    /// (mọi khách) → gửi lại cùng mã ở `ledger` (`orders:refund:<id>`, cổng không hoàn hai lần). Lượt chờ quá
+    /// [`OVERDUE_AFTER`] ghi log lỗi mỗi lần (người vận hành phải xem: vd khoản ở `ledger` đang `needs_review`). Trả
+    /// số lượt đã gửi lại.
     pub(crate) async fn resend_refunds(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
-        let stale = crate::service::now() - STALE_AFTER;
+        let now = crate::service::now();
+        let stale = now - STALE_AFTER;
         // tenant-scope: job gửi lại lượt hoàn treo của mọi khách; mỗi lượt xử lý qua khách của nó.
         let due: Vec<(TenantKey, Uuid)> = database
             .read()
@@ -412,46 +435,104 @@ impl OrdersService {
             .limit(crate::jobs::BATCH)
             .all()
             .await?;
-        let mut claimed = 0;
+        let mut sent = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
-            let Some(row) = claim(&tenant, id, Refund::UPDATED_AT.lt(stale)).await? else {
+            // Một khách lỗi (vd đã gỡ khỏi danh bạ) không chặn cả lô.
+            let tenant = match self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await
+            {
+                Ok(tenant) => tenant,
+                Err(error) => {
+                    tracing::warn!(refund_id = %id, code = error.code(), "refund's tenant not available; skipped");
+                    continue;
+                }
+            };
+            let Some(row) = claim(&tenant, id, Some(stale)).await? else {
                 continue;
             };
-            claimed += 1;
+            sent += 1;
+            if row.created_at < now - OVERDUE_AFTER {
+                metrics::counter!("orders_refunds_overdue_total").increment(1);
+                tracing::error!(order_id = %row.order_id, refund_id = %id, "refund still not taken by the ledger after an hour; check the payment at the ledger");
+            }
+            let lease = row.send_lease_until;
             if let Err(error) = self.send(&tenant, row).await {
+                metrics::counter!("orders_refund_send_failures_total").increment(1);
+                release(&tenant, id, lease).await?;
                 tracing::warn!(refund_id = %id, code = error.code(), "refund still not taken by the ledger; resent later");
             }
         }
-        Ok(claimed)
+        Ok(sent)
     }
 }
 
-/// Lượt hoàn đứng yên lâu hơn ngần này (kể từ lần gửi gần nhất) mới được job gửi lại: lớn hơn hẳn thời gian một lần
-/// gửi tệ nhất của `ledger` (gọi đối tác), để job không gửi lại lúc lần gửi trước còn đang chờ.
+/// Thời hạn nhận việc gửi một lượt hoàn, và khoảng job chờ (kể từ lần đổi gần nhất) trước khi gửi lại lượt chưa ai gửi
+/// được: lớn hơn hẳn thời gian một lần gửi tệ nhất của `ledger` (gọi đối tác), để không ai gửi chen lúc lần gửi trước
+/// còn đang chờ đối tác.
 pub(crate) const STALE_AFTER: Duration = Duration::from_mins(5);
 
-/// Nhận việc gửi lượt hoàn `id` (còn `pending`, chưa có mã của `ledger`, `updated_at` thoả `when`): đóng dấu
-/// `updated_at` bằng một câu cập nhật có điều kiện — mỗi lượt chỉ một bên nhận được, kể cả hai lời gọi / hai lượt job
-/// cùng lúc, trên cả hai database. Trả lượt hoàn khi nhận được.
+/// Lượt hoàn chờ lâu hơn ngần này mà vẫn chưa tới được `ledger`: báo lỗi cho người vận hành.
+const OVERDUE_AFTER: Duration = Duration::from_hours(1);
+
+/// Nhận việc gửi lượt hoàn `id` (còn `pending`, chưa có mã của `ledger`, không ai đang gửi — `send_lease_until` trống
+/// hay đã qua; `stale`: thêm điều kiện không đổi gì từ trước mốc đó, cho job): đặt hạn nhận việc bằng một câu cập
+/// nhật có điều kiện — mỗi lượt chỉ một bên nhận được, kể cả lời gọi lại và job cùng lúc, trên cả hai database. Trả
+/// lượt hoàn khi nhận được.
 async fn claim(
     tenant: &TenantContext,
     id: Uuid,
-    when: autoxide_kernel::db::Cond<Refund>,
+    stale: Option<autoxide_kernel::time::Timestamp>,
 ) -> Result<Option<Refund>, Error> {
+    let now = crate::service::now();
     let transaction = tenant.db().begin_write().await?;
-    let claimed = transaction
+    let mut update = transaction
         .update::<Refund>()
-        .set(Refund::UPDATED_AT, crate::service::now())
+        .set(Refund::UPDATED_AT, now)
+        .set(Refund::SEND_LEASE_UNTIL, Some(now + STALE_AFTER))
         .filter(Refund::ID.eq(id))
         .filter(Refund::STATUS.eq(PENDING.to_owned()))
         .filter(Refund::LEDGER_REFUND_ID.is_null())
-        .filter(when)
-        .exec()
-        .await?;
+        .filter(
+            autoxide_kernel::db::Cond::any()
+                .with(Refund::SEND_LEASE_UNTIL.is_null())
+                .with(Refund::SEND_LEASE_UNTIL.lt(Some(now))),
+        );
+    if let Some(stale) = stale {
+        update = update.filter(Refund::UPDATED_AT.lt(stale));
+    }
+    let claimed = update.exec().await?;
     let row = transaction.find::<Refund>().filter(Refund::ID.eq(id)).one().await?;
     transaction.commit().await?;
     Ok(row.filter(|_| claimed == 1))
+}
+
+/// Trả việc gửi lượt hoàn `id` sau một lần gửi lỗi (chỉ khi vẫn là lần nhận việc `lease` của mình): lời gọi lại gửi
+/// lại được ngay; job chờ [`STALE_AFTER`] kể từ lần thử này.
+async fn release(
+    tenant: &TenantContext,
+    id: Uuid,
+    lease: Option<autoxide_kernel::time::Timestamp>,
+) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .update::<Refund>()
+        .set(Refund::SEND_LEASE_UNTIL, None::<autoxide_kernel::time::Timestamp>)
+        .filter(Refund::ID.eq(id))
+        .filter(Refund::SEND_LEASE_UNTIL.eq(lease))
+        .exec()
+        .await?;
+    transaction.commit().await
+}
+
+/// Lượt hoàn `id` như vừa ghi (kết nối ghi).
+async fn latest(tenant: &TenantContext, id: Uuid) -> Result<Refund, Error> {
+    tenant
+        .db()
+        .read_latest()
+        .find::<Refund>()
+        .filter(Refund::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(|| Error::internal("a refund vanished"))
 }
 
 /// Dấu của nội dung một lượt hoàn (cùng `reference` + cùng dấu → lượt cũ).
@@ -535,6 +616,7 @@ async fn insert_pending(
         created_by: None,
         created_at: at,
         updated_at: at,
+        send_lease_until: None,
     };
     transaction.insert(saved.clone()).exec().await?;
     Ok(saved)
@@ -571,29 +653,41 @@ pub(crate) async fn reserve_cancel_refunds(
     Ok(())
 }
 
-/// Trong transaction huỷ một phần đơn `current` (đã khoá): ghi lượt hoàn `pending` tối đa `amount` từ khoản còn
-/// nhiều nhất, mã `reference` (đã có thì không ghi lại). Không gọi mạng (gửi sau commit).
+/// Trong transaction huỷ một phần đơn `current` (đã khoá): ghi lượt hoàn `pending` tổng `amount` (không vượt tiền còn
+/// hoàn được của đơn), lấy lần lượt từ khoản còn nhiều nhất — đủ số dù tiền nằm ở nhiều khoản (trả trước + phần còn
+/// lại). Mã của mỗi lượt là `base` + khoản; `base` đã có thì không ghi lại. Không gọi mạng (gửi sau commit).
 pub(crate) async fn reserve_share(
     transaction: &TenantTx,
     tenant: &TenantContext,
     current: &Order,
     amount: i64,
     reason: &str,
-    reference: String,
+    base: &str,
 ) -> Result<(), Error> {
-    let (earlier, collected) = refund_basis(transaction, current.id).await?;
-    if earlier.iter().any(|refund| refund.reference == reference) {
+    let (mut earlier, mut collected) = refund_basis(transaction, current.id).await?;
+    let prefix = format!("{base}:");
+    if earlier.iter().any(|refund| refund.reference.starts_with(&prefix)) {
         return Ok(());
     }
-    let Some(chosen) = collected.iter().max_by_key(|row| left_of(row, &earlier)) else {
-        return Ok(());
-    };
-    let amount = amount.min(left_of(chosen, &earlier)).min(left_on_order(current, &earlier));
-    if amount <= 0 {
-        return Ok(());
+    let mut owed = amount.min(left_on_order(current, &earlier));
+    collected.sort_by_key(|row| std::cmp::Reverse(left_of(row, &earlier)));
+    for row in collected {
+        if owed <= 0 {
+            break;
+        }
+        let share = owed.min(left_of(&row, &earlier));
+        if share <= 0 {
+            continue;
+        }
+        let reference = short_reference(&format!("{prefix}{}", row.id));
+        let pending = Pending { payment: row.id, amount: share, reason, reference, pinned: false };
+        earlier.push(insert_pending(transaction, tenant, current, pending).await?);
+        owed -= share;
     }
-    let pending = Pending { payment: chosen.id, amount, reason, reference, pinned: false };
-    insert_pending(transaction, tenant, current, pending).await?;
+    if owed > 0 {
+        // Không xảy ra khi tiền đã thu của đơn khớp các khoản đã thu; nếu có thì người vận hành phải thấy.
+        tracing::error!(order_id = %current.id, missing = owed, "cancelled lines owe more than the collected payments hold");
+    }
     Ok(())
 }
 

@@ -154,3 +154,43 @@ async fn hai_luot_huy_cung_luc_chi_ghi_mot_luot_hoan() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn luot_hoan_dang_duoc_gui_thi_goi_lai_khong_gui_chen() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        shop.ledger.conflict_next_refunds(1);
+        let _ = transition(&shop, id, "cancelled", Some("*")).await;
+        // Như lúc một lời gọi khác vừa nhận việc gửi và đang chờ đối tác.
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Refund>()
+            .set(Refund::SEND_LEASE_UNTIL, Some(Timestamp::now() + Span::from_mins(5)))
+            .filter(Refund::ORDER_ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let (status, _) = transition(&shop, id, "cancelled", Some("*")).await;
+        assert_eq!(status, StatusCode::OK);
+        age_refunds(&shop, id).await;
+        run_job(&shop, crate::jobs::RESEND_REFUNDS).await;
+        assert!(shop.ledger.refunds().iter().all(|refund| refund.status == "pending"));
+        // Hạn nhận việc qua (lời gọi kia đã chết): gọi lại gửi được.
+        let transaction = shop.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Refund>()
+            .set(Refund::SEND_LEASE_UNTIL, Some(Timestamp::now() - Span::from_mins(1)))
+            .filter(Refund::ORDER_ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let (status, _) = transition(&shop, id, "cancelled", Some("*")).await;
+        assert_eq!(status, StatusCode::OK);
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}

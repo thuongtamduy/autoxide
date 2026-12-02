@@ -23,4 +23,6 @@ pub struct Model {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Đang có lời gọi / job gửi lượt hoàn này tới `ledger` tới mốc này (trống: không ai gửi): không ai khác gửi chen.
+    pub send_lease_until: Option<Timestamp>,
 }

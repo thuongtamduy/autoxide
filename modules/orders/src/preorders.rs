@@ -342,18 +342,26 @@ impl OrdersService {
                 // đã có và được gửi lại.
                 let refund = (refundable - cancel.keep).max(0);
                 if refund > 0 {
-                    let ids: Vec<String> = line_ids.iter().map(Uuid::to_string).collect();
-                    let reference = crate::refunds::short_reference(&format!(
+                    // Mã theo dòng, số đã huỷ trước đó và số huỷ lần này: huỷ thêm cùng dòng sau đó là lượt hoàn mới.
+                    let parts: Vec<String> = cancelling
+                        .iter()
+                        .map(|(line, units)| {
+                            format!("{}@{}+{units}", line.id, line.cancelled_quantity)
+                        })
+                        .collect();
+                    // Băm ngắn (160 bit) để `<base>:<khoản>` vừa giới hạn 100 ký tự của mã tham chiếu.
+                    let digest = autoxide_kernel::secret::sha256(&format!(
                         "orders:{order_id}:{reason}:{}",
-                        ids.join(",")
+                        parts.join(",")
                     ));
+                    let base = format!("orders:{}", digest.get(..40).unwrap_or(&digest));
                     crate::refunds::reserve_share(
                         &transaction,
                         tenant,
                         &current,
                         refund,
                         reason,
-                        reference,
+                        &base,
                     )
                     .await?;
                 }

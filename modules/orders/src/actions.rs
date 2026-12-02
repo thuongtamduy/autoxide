@@ -245,7 +245,10 @@ impl OrdersService {
             match self.transition(&tenant, id, &transition, Some(OrderStatus::Confirmed)).await {
                 Ok(Applied::Changed) => {
                     cancelled += 1;
-                    self.send_order_refunds(&tenant, id).await?;
+                    // Lượt hoàn đã ghi cùng transaction huỷ: lỗi gửi không cắt ngang cả lô (job gửi lại).
+                    if let Err(error) = self.send_order_refunds(&tenant, id).await {
+                        tracing::warn!(order_id = %id, code = error.code(), "refunds of a cancelled order not sent yet");
+                    }
                 }
                 Ok(Applied::Already(_)) => {}
                 Err(error) => {
