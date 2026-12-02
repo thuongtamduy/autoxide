@@ -260,6 +260,6 @@ mod tests {
     #[test]
     fn trigram_la_like_da_thoat() {
         let condition = Trigram.narrow(TARGET, "50%_a").unwrap();
-        assert_eq!(sql(condition, true), r#"SELECT 1 WHERE "t"."k" LIKE '%50\%\_a%' ESCAPE E'\\'"#);
+        assert_eq!(sql(condition, true), r#"SELECT 1 WHERE "t"."k" LIKE E'%50\\%\\_a%' ESCAPE E'\\'"#);
     }
 }
