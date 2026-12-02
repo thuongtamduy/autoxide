@@ -13,14 +13,13 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -82,21 +81,21 @@ impl EventHandler for DormantPrivacy {
 
 /// Các cuộc trò chuyện của người `user_id` và tin người đó viết.
 async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let read = tenant.database().read();
-    let threads = thread::Entity::find()
-        .filter(thread::Column::CustomerUserId.eq(user_id))
-        .scoped(tenant)
-        .order_by_asc(thread::Column::Id)
-        .all(read)
+    let reader = tenant.db().read();
+    let threads = reader
+        .find::<thread::Model>()
+        .filter(thread::Model::CUSTOMER_USER_ID.eq(Some(user_id)))
+        .order_asc(thread::Model::ID)
+        .all()
         .await?;
     let mut out = Vec::new();
     for thread in threads {
-        let messages = message::Entity::find()
-            .filter(message::Column::ThreadId.eq(thread.id))
-            .filter(message::Column::AuthorUserId.eq(user_id))
-            .scoped(tenant)
-            .order_by_asc(message::Column::Id)
-            .all(read)
+        let messages = reader
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(thread.id))
+            .filter(message::Model::AUTHOR_USER_ID.eq(Some(user_id)))
+            .order_asc(message::Model::ID)
+            .all()
             .await?;
         out.push(json!({
             "id": thread.id,
@@ -131,63 +130,59 @@ async fn forget(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<(), Error> {
-    let threads: Vec<Uuid> = thread::Entity::find()
-        .select_only()
-        .column(thread::Column::Id)
-        .filter(thread::Column::CustomerUserId.eq(user_id))
-        .scoped(tenant)
-        .into_tuple()
-        .all(tenant.database().read())
-        .await?;
+    let threads: Vec<Uuid> = tenant
+        .db()
+        .read()
+        .find::<thread::Model>()
+        .filter(thread::Model::CUSTOMER_USER_ID.eq(Some(user_id)))
+        .select((thread::Model::ID,))
+        .all()
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .collect();
     // Bản ghi âm và số trong yêu cầu gọi lại (gọi nơi lưu / nhà cung cấp: ngoài transaction).
     crate::voice::recordings::forget_calls(eraser, tenant, user_id, &threads).await?;
-    let transaction = tenant.database().begin_write().await?;
-    let ids: Vec<Uuid> = thread::Entity::find()
-        .select_only()
-        .column(thread::Column::Id)
-        .filter(thread::Column::CustomerUserId.eq(user_id))
-        .scoped(tenant)
-        .into_tuple()
-        .all(&transaction)
-        .await?;
+    let transaction = tenant.db().begin_write().await?;
+    let ids: Vec<Uuid> = transaction
+        .find::<thread::Model>()
+        .filter(thread::Model::CUSTOMER_USER_ID.eq(Some(user_id)))
+        .select((thread::Model::ID,))
+        .all()
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .collect();
     if !ids.is_empty() {
-        message::Entity::update_many()
-            .col_expr(message::Column::Body, Expr::value(""))
-            .col_expr(message::Column::MediaIds, Expr::value("[]"))
-            .col_expr(message::Column::AuthorUserId, Expr::value(Option::<Uuid>::None))
-            .filter(message::Column::ThreadId.is_in(ids.clone()))
-            .filter(message::Column::AuthorKind.eq(AuthorKind::Customer.as_str()))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<message::Model>()
+            .set(message::Model::BODY, String::new())
+            .set(message::Model::MEDIA_IDS, "[]".to_owned())
+            .set(message::Model::AUTHOR_USER_ID, None)
+            .filter(message::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(message::Model::AUTHOR_KIND.eq(AuthorKind::Customer.as_str().to_owned()))
+            .exec()
             .await?;
         let at = now();
-        thread::Entity::update_many()
-            .col_expr(thread::Column::CustomerUserId, Expr::value(Option::<Uuid>::None))
-            .col_expr(thread::Column::OpenKey, Expr::value(Option::<String>::None))
-            .col_expr(thread::Column::Status, Expr::value(CLOSED))
-            .col_expr(thread::Column::ClosedAt, Expr::value(Some(at)))
-            .col_expr(thread::Column::DraftReply, Expr::value(Option::<String>::None))
-            .col_expr(thread::Column::UpdatedAt, Expr::value(at))
-            .filter(thread::Column::Id.is_in(ids.clone()))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<thread::Model>()
+            .set(thread::Model::CUSTOMER_USER_ID, None)
+            .set(thread::Model::OPEN_KEY, None)
+            .set(thread::Model::STATUS, CLOSED.to_owned())
+            .set(thread::Model::CLOSED_AT, Some(at))
+            .set(thread::Model::DRAFT_REPLY, None)
+            .set(thread::Model::UPDATED_AT, at)
+            .filter(thread::Model::ID.is_in(ids.clone()))
+            .exec()
             .await?;
     }
-    block::Entity::delete_many()
-        .filter(block::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(&transaction)
-        .await?;
-    read::Entity::delete_many()
-        .filter(read::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(&transaction)
-        .await?;
-    report::Entity::update_many()
-        .col_expr(report::Column::ReporterUserId, Expr::value(Option::<Uuid>::None))
-        .filter(report::Column::ReporterUserId.eq(user_id))
-        .scoped(tenant)
-        .exec(&transaction)
+    transaction.delete::<block::Model>().filter(block::Model::USER_ID.eq(user_id)).exec().await?;
+    transaction.delete::<read::Model>().filter(read::Model::USER_ID.eq(user_id)).exec().await?;
+    transaction
+        .update::<report::Model>()
+        .set(report::Model::REPORTER_USER_ID, None)
+        .filter(report::Model::REPORTER_USER_ID.eq(Some(user_id)))
+        .exec()
         .await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, threads = ids.len(), "conversations of a deleted user anonymized");
@@ -195,57 +190,63 @@ async fn forget(
 }
 
 impl ConversationsService {
-    /// Xoá cuộc trò chuyện có tin cuối trước hạn lưu (tính từ `now`) trên `database`, theo lô; trả
-    /// số cuộc đã xoá. Hạn lưu là của cả bản cài, nên quét cả database.
-    pub(crate) async fn purge(&self, database: &Database, now: Timestamp) -> Result<u64, Error> {
+    /// Xoá cuộc trò chuyện có tin cuối trước hạn lưu (tính từ `now`) trên `database` (`all`: mọi khách của nó), theo
+    /// lô; trả số cuộc đã xoá. Hạn lưu là của cả bản cài, nên quét cả database.
+    pub(crate) async fn purge(
+        &self,
+        all: &AllTenants<'_>,
+        database: &Database,
+        now: Timestamp,
+    ) -> Result<u64, Error> {
         let before = now - SignedDuration::from_hours(24 * (i64::from(self.config.retention_days)));
         let mut total = 0;
         loop {
-            let expired: Vec<(Uuid, Uuid)> = thread::Entity::find()
-                .select_only()
-                .column(thread::Column::TenantId)
-                .column(thread::Column::Id)
-                .filter(thread::Column::LastMessageAt.lt(before))
+            // tenant-scope: job hạn lưu, tìm cuộc trò chuyện quá hạn của mọi khách.
+            let expired: Vec<(TenantKey, Uuid)> = all
+                .read()
+                .find::<thread::Model>()
+                .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
+                .select((thread::Model::TENANT_ID, thread::Model::ID))
                 .limit(PURGE_BATCH)
-                .into_tuple()
-                .all(database.read())
+                .all()
                 .await?;
             if expired.is_empty() {
                 break;
             }
             let ids: Vec<Uuid> = expired.iter().map(|(_, id)| *id).collect();
-            let transaction = database.begin_write().await?;
+            let transaction = all.begin_write().await?;
             // Xoá cuộc trò chuyện trước, nhắc lại điều kiện hạn lưu: tin mới tới giữa lúc quét thì cuộc
             // đó còn lại — và chỉ xoá dòng con của cuộc đã thật sự bị xoá.
             // tenant-scope: job hạn lưu, xoá cuộc trò chuyện quá hạn của mọi khách.
-            let removed = thread::Entity::delete_many()
-                .filter(thread::Column::Id.is_in(ids.clone()))
-                .filter(thread::Column::LastMessageAt.lt(before))
-                .exec(&transaction)
-                .await?
-                .rows_affected;
-            let survivors = sea_orm::sea_query::Query::select()
-                .column(thread::Column::Id)
-                .from(thread::Entity)
-                .and_where(thread::Column::Id.is_in(ids.clone()))
-                .to_owned();
+            let removed = transaction
+                .delete::<thread::Model>()
+                .filter(thread::Model::ID.is_in(ids.clone()))
+                .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
+                .exec()
+                .await?;
+            // Cuộc còn lại (tin mới tới giữa lúc quét): dòng con của chúng giữ nguyên.
+            let survivors =
+                || transaction.sub(thread::Model::ID).filter(thread::Model::ID.is_in(ids.clone()));
             // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
-            message::Entity::delete_many()
-                .filter(message::Column::ThreadId.is_in(ids.clone()))
-                .filter(message::Column::ThreadId.not_in_subquery(survivors.clone()))
-                .exec(&transaction)
+            transaction
+                .delete::<message::Model>()
+                .filter(message::Model::THREAD_ID.is_in(ids.clone()))
+                .filter(!message::Model::THREAD_ID.in_sub(survivors()))
+                .exec()
                 .await?;
             // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
-            read::Entity::delete_many()
-                .filter(read::Column::ThreadId.is_in(ids.clone()))
-                .filter(read::Column::ThreadId.not_in_subquery(survivors.clone()))
-                .exec(&transaction)
+            transaction
+                .delete::<read::Model>()
+                .filter(read::Model::THREAD_ID.is_in(ids.clone()))
+                .filter(!read::Model::THREAD_ID.in_sub(survivors()))
+                .exec()
                 .await?;
             // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
-            report::Entity::delete_many()
-                .filter(report::Column::ThreadId.is_in(ids))
-                .filter(report::Column::ThreadId.not_in_subquery(survivors))
-                .exec(&transaction)
+            transaction
+                .delete::<report::Model>()
+                .filter(report::Model::THREAD_ID.is_in(ids.clone()))
+                .filter(!report::Model::THREAD_ID.in_sub(survivors()))
+                .exec()
                 .await?;
             transaction.commit().await?;
             total += removed;
@@ -268,6 +269,7 @@ pub(crate) struct Purge(pub Arc<ConversationsService>);
 #[async_trait::async_trait]
 impl JobHandler for Purge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.purge(&job.database, now()).await.map(|_| ())
+        let all = job.all_tenants("conversations past their retention");
+        self.0.purge(&all, &job.database, now()).await.map(|_| ())
     }
 }

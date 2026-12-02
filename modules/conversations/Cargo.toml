@@ -24,7 +24,6 @@ axum.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 metrics.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

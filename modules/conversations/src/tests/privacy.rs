@@ -1,14 +1,12 @@
 //! Dữ liệu cá nhân: hạn lưu, xoá tài khoản, bản xuất.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::tenancy::ScopeExt;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -24,26 +22,33 @@ async fn het_han_luu_thi_xoa() {
         let fresh = start(&h.app, "other", "Cuộc mới").await;
         let tenant = h.app.default_tenant();
         let old_id: Uuid = old.parse().unwrap();
-        thread::Entity::update_many()
-            .col_expr(
-                thread::Column::LastMessageAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_hours(24 * 366)),
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<thread::Model>()
+            .set(
+                thread::Model::LAST_MESSAGE_AT,
+                Timestamp::now() - SignedDuration::from_hours(24 * 366),
             )
-            .filter(thread::Column::Id.eq(old_id))
-            .scoped(&tenant)
-            .exec(tenant.database().write())
+            .filter(thread::Model::ID.eq(old_id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let service = service_of();
-        let removed = service.purge(h.app.database(), crate::service::now()).await.unwrap();
+        let database = h.app.database();
+        let all = autoxide_testkit::all_tenants(database);
+        let removed = service.purge(&all, database, crate::service::now()).await.unwrap();
         assert_eq!(removed, 1);
         // Chạy lại: không còn gì để xoá.
-        assert_eq!(service.purge(h.app.database(), crate::service::now()).await.unwrap(), 0);
+        assert_eq!(service.purge(&all, database, crate::service::now()).await.unwrap(), 0);
         let (status, _) = call(&h.app, "GET", &format!("/threads/{old}"), "agent", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let left = message::Entity::find()
-            .filter(message::Column::ThreadId.eq(old_id))
-            .count(tenant.database().read())
+        let left = tenant
+            .db()
+            .read()
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(old_id))
+            .count()
             .await
             .unwrap();
         assert_eq!(left, 0, "messages go with their conversation");

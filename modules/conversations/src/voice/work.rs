@@ -2,12 +2,11 @@
 //! bảng việc riêng để lệch.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Order, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use sea_orm::sea_query::Condition;
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 
 use crate::entity::callback;
 use crate::permissions::CALL;
@@ -15,13 +14,13 @@ use crate::permissions::CALL;
 pub(crate) struct Callbacks;
 
 impl Callbacks {
-    fn condition(principal: &Principal) -> Result<Condition, Error> {
-        let scope = principal.scope_condition(
+    fn condition(principal: &Principal) -> Result<Cond<callback::Model>, Error> {
+        let scope = principal.scope(
             &CALL,
-            callback::Column::OrgId,
-            Some(callback::Column::AssignedUserId),
+            callback::Model::ORG_ID,
+            Some(callback::Model::ASSIGNED_USER_ID),
         )?;
-        Ok(Condition::all().add(scope).add(callback::Column::Status.eq("open")))
+        Ok(scope.with(callback::Model::STATUS.eq("open".to_owned())))
     }
 }
 
@@ -41,11 +40,14 @@ impl WorkSource for Callbacks {
         principal: &Principal,
         _: OrgTarget,
     ) -> Result<u64, Error> {
-        Ok(callback::Entity::find()
+        let count = tenant
+            .db()
+            .read()
+            .find::<callback::Model>()
             .filter(Self::condition(principal)?)
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?)
+            .count()
+            .await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     async fn items(
@@ -56,11 +58,14 @@ impl WorkSource for Callbacks {
         limit: u16,
     ) -> Result<Vec<WorkItem>, Error> {
         let page = PageRequest::first(u32::from(limit), Order::Asc);
-        let select = callback::Entity::find().filter(Self::condition(principal)?).scoped(tenant);
-        let rows =
-            fetch_page(select, callback::Column::Id, |row| row.id, &page, tenant.database().read())
-                .await?
-                .data;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<callback::Model>()
+            .filter(Self::condition(principal)?)
+            .page(callback::Model::ID, &page)
+            .await?
+            .data;
         Ok(rows
             .into_iter()
             .map(|row| {

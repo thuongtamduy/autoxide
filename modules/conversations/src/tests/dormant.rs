@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::storage::{Storage, TenantStorage};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -29,6 +29,16 @@ async fn dormant_app(test: &TestDatabase) -> (TestApp, TenantContext) {
     (app, tenant)
 }
 
+/// Ghi dòng `row` của khách `tenant` (như hồi module còn chạy).
+async fn insert<R: autoxide_kernel::db::Record>(tenant: &TenantContext, row: R)
+where
+    R::Scope: autoxide_kernel::db::AcceptedBy<autoxide_kernel::db::InTenant>,
+{
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction.insert(row).exec().await.unwrap();
+    transaction.commit().await.unwrap();
+}
+
 fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
     Delivered::new(tenant.clone(), "auth", USER_DELETED.to_owned(), json!({"before": {"id": user}}))
 }
@@ -40,9 +50,9 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let user = Uuid::now_v7();
         let now = Timestamp::now();
         let id = Uuid::now_v7();
-        crate::entity::thread::Model {
+        let thread = crate::entity::thread::Model {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: tenant.id().as_uuid(),
             customer_user_id: Some(user),
             subject: Some("Size question".into()),
@@ -64,11 +74,8 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             notify_staff_from: None,
             created_at: now,
             updated_at: now,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        insert(&tenant, thread).await;
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["conversations"][0]["subject"], "Size question", "{exported:?}");
@@ -76,9 +83,9 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         // Một cuộc gọi có bản ghi âm trong kho.
         let call_id = Uuid::now_v7();
         let key = format!("conversations/recordings/{call_id}");
-        crate::entity::call::Model {
+        let call = crate::entity::call::Model {
             id: call_id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: tenant.id().as_uuid(),
             thread_id: id,
             callback_id: None,
@@ -100,11 +107,8 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             recording_expires_at: None,
             created_at: now,
             updated_at: now,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        insert(&tenant, call).await;
         let storage: Arc<dyn Storage> = Arc::new(autoxide_testkit::MemoryStorage::default());
         let store = TenantStorage::new(storage.clone(), &tenant);
         let body = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"audio"))]);
@@ -127,9 +131,13 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         crate::privacy::forget_for_test(&eraser, &tenant, user).await.unwrap();
         crate::privacy::forget_for_test(&eraser, &tenant, user).await.unwrap();
         assert!(store.get(&key).await.unwrap().is_none(), "the recording is deleted");
-        let call = crate::entity::call::Entity::find_by_id(call_id)
-            .scoped(&tenant)
-            .one(app.database().read())
+        use crate::entity::call::Model as Call;
+        let call = tenant
+            .db()
+            .read()
+            .find::<Call>()
+            .filter(Call::ID.eq(call_id))
+            .one()
             .await
             .unwrap()
             .unwrap();
@@ -139,9 +147,13 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         assert_eq!(call.provider_recording_id.as_deref(), Some("rec-dormant"));
         assert!(call.recording_expires_at.is_some_and(|at| at <= Timestamp::now()));
         assert_eq!(call.caller_user_id, None);
-        let thread = crate::entity::thread::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(app.database().read())
+        use crate::entity::thread::Model as Thread;
+        let thread = tenant
+            .db()
+            .read()
+            .find::<Thread>()
+            .filter(Thread::ID.eq(id))
+            .one()
             .await
             .unwrap()
             .unwrap();

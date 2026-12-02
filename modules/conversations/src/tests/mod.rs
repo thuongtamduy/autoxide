@@ -20,8 +20,6 @@ use autoxide_notifications::api::Notifier;
 use autoxide_support::api::{AutoResponder, InboundQuestion, ReplyDecision};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 use axum::http::{Method, StatusCode};
-use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -157,14 +155,15 @@ pub(crate) async fn run_jobs(app: &TestApp) {
 /// Đưa mọi job đang hẹn giờ của module về tới hạn ngay (thay cho chờ thật).
 pub(crate) async fn due_now(app: &TestApp) {
     let past = Timestamp::now() - SignedDuration::from_mins(1);
-    let statement = sea_orm::sea_query::Query::update()
-        .table(sea_orm::sea_query::Alias::new("conversations_jobs"))
-        .value(sea_orm::sea_query::Alias::new("run_at"), sea_orm::Value::from(past))
-        .and_where(
-            sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("completed_at")).is_null(),
-        )
-        .to_owned();
-    app.database().write().execute(&statement).await.unwrap();
+    use autoxide_kernel::db::Queries as _;
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE conversations_jobs SET run_at = :past WHERE completed_at IS NULL")
+        .bind("past", past)
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Tin của cuộc `id` mà người mua thấy, cũ trước.

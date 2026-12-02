@@ -1,10 +1,10 @@
 //! Bộ tra loại đối tượng `conversations.thread` cho sổ đối tượng: phiếu hỗ trợ chuyển từ
 //! chat liên kết về cuộc trò chuyện. Không công khai, không lộ nội dung.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::EntityTrait;
+use autoxide_kernel::tenancy::TenantContext;
 
 pub(crate) struct ThreadResolver;
 
@@ -14,10 +14,8 @@ impl ResourceResolver for ThreadResolver {
         let Ok(id) = id.parse::<uuid::Uuid>() else {
             return Ok(None);
         };
-        let row = crate::entity::thread::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?;
+        use crate::entity::thread::Model as Thread;
+        let row = tenant.db().read().find::<Thread>().filter(Thread::ID.eq(id)).one().await?;
         Ok(row.map(|_| {
             Resource::new("Customer conversation".to_owned())
                 .url(Some(format!("/conversations/threads/{id}")))

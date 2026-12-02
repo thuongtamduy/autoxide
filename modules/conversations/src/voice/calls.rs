@@ -3,21 +3,19 @@
 //! tóm tắt cuộc gọi đúng một lần.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::rows::lock_one;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::voice::{
     BrowserSession, BrowserSessionRequest, CallStatus, SessionRole,
 };
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -160,7 +158,7 @@ impl ConversationsService {
         let id = Uuid::now_v7();
         let row = Call {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: thread.org_id,
             thread_id,
             callback_id: None,
@@ -182,10 +180,8 @@ impl ConversationsService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        call::Entity::insert(row.clone().into_active_model())
-            .exec_without_returning(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
         self.record_call(&transaction, tenant, Actor::user(customer), &thread, None, &row).await?;
         transaction.commit().await?;
         let hotline = PhoneNumber::parse(&line.hotline, "84")
@@ -214,7 +210,7 @@ impl ConversationsService {
         org: Uuid,
     ) -> Result<BrowserSession, Error> {
         let target = OrgTarget::new(OrgId::from_uuid(org), None);
-        principal.require_at(tenant.database().read(), &CALL, target).await?;
+        principal.require_at(&tenant.db().read(), &CALL, target).await?;
         let line = self.line_of(tenant, org).await?.ok_or_else(voice_unavailable)?;
         let provider = self.provider(&line.provider).ok_or_else(voice_unavailable)?;
         let hotline = PhoneNumber::parse(&line.hotline, "84")
@@ -229,9 +225,12 @@ impl ConversationsService {
 
     /// Cuộc gọi `id`.
     pub(crate) async fn call(&self, tenant: &TenantContext, id: Uuid) -> Result<Call, Error> {
-        call::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Call>()
+            .filter(call::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| call_not_found(id))
     }
@@ -248,9 +247,13 @@ impl ConversationsService {
         self.require_call(tenant, principal, &thread).await?;
         // Một trang theo id (mới trước mặc định), keyset trong database (index
         // `conversations_calls_thread_page_idx`, m0009).
-        let select =
-            call::Entity::find().filter(call::Column::ThreadId.eq(thread_id)).scoped(tenant);
-        fetch_page(select, call::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Call>()
+            .filter(call::Model::THREAD_ID.eq(thread_id))
+            .page(call::Model::ID, page)
+            .await
     }
 
     /// `conversations.call` ở nút của cuộc trò chuyện; ngoài phạm vi → 404 như không có.
@@ -261,15 +264,15 @@ impl ConversationsService {
         thread: &Thread,
     ) -> Result<(), Error> {
         let target = OrgTarget::new(OrgId::from_uuid(thread.org_id), thread.assignee_user_id);
-        let result = principal.require_at(tenant.database().read(), &CALL, target).await;
+        let result = principal.require_at(&tenant.db().read(), &CALL, target).await;
         crate::service::hidden(result, thread.id)
     }
 
     /// Ghi event của một lần đổi cuộc gọi: `call_updated` (stream), và `call_ended` khi vừa tới trạng
     /// thái cuối. Không số điện thoại, không `recording_ref`.
-    pub(crate) async fn record_call<C: ConnectionTrait>(
+    pub(crate) async fn record_call(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         thread: &Thread,
@@ -309,9 +312,13 @@ impl ConversationsService {
         provider_recording_id: Option<String>,
         at: Timestamp,
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let Some(before) =
-            lock_one(&transaction, call::Entity::find_by_id(call_id).scoped(tenant)).await?
+        let transaction = tenant.db().begin_write().await?;
+        let Some(before) = transaction
+            .find::<Call>()
+            .for_update()
+            .filter(call::Model::ID.eq(call_id))
+            .one()
+            .await?
         else {
             transaction.rollback().await?;
             return Ok(false);
@@ -321,35 +328,40 @@ impl ConversationsService {
             transaction.rollback().await?;
             return Ok(false);
         }
-        let mut row = before.clone().into_active_model();
-        use sea_orm::{ActiveModelTrait, Set};
-        row.status = Set(status.as_str().to_owned());
-        row.updated_at = Set(now());
+        // Chỉ ghi cột được đổi (như `ActiveModel` trước đây).
+        let mut row = transaction
+            .update::<Call>()
+            .set(call::Model::STATUS, status.as_str().to_owned())
+            .set(call::Model::UPDATED_AT, now())
+            .filter(call::Model::ID.eq(call_id));
         if before.provider_call_id.is_none()
             && let Some(id) = provider_call_id
         {
-            row.provider_call_id = Set(Some(id));
+            row = row.set(call::Model::PROVIDER_CALL_ID, Some(id));
         }
         if let Some(agent) = agent_identity.as_deref().and_then(|raw| raw.parse::<Uuid>().ok())
             && before.direction == "inbound"
         {
-            row.agent_user_id = Set(Some(agent));
+            row = row.set(call::Model::AGENT_USER_ID, Some(agent));
         }
         if status == CallStatus::InProgress {
-            row.answered_at = Set(Some(at));
+            row = row.set(call::Model::ANSWERED_AT, Some(at));
         }
         if status.is_final() {
-            row.ended_at = Set(Some(at));
-            row.duration_seconds =
-                Set(duration_seconds.map(|seconds| i32::try_from(seconds).unwrap_or(i32::MAX)));
+            row = row.set(call::Model::ENDED_AT, Some(at)).set(
+                call::Model::DURATION_SECONDS,
+                duration_seconds.map(|seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
+            );
             if before.recording_enabled {
-                row.provider_recording_id = Set(provider_recording_id.clone());
+                row = row.set(call::Model::PROVIDER_RECORDING_ID, provider_recording_id.clone());
             }
         }
-        let after = row.update(&transaction).await?;
-        let thread = crate::entity::thread::Entity::find_by_id(after.thread_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let after =
+            row.returning().await?.into_iter().next().ok_or_else(|| call_not_found(call_id))?;
+        let thread = transaction
+            .find::<Thread>()
+            .filter(crate::entity::thread::Model::ID.eq(after.thread_id))
+            .one()
             .await?
             .ok_or_else(|| crate::service::not_found(after.thread_id))?;
         if status.is_final() {
@@ -361,21 +373,18 @@ impl ConversationsService {
                     _ => ("open", 0),
                 };
                 let open_key = (next == "open").then(|| after.thread_id.to_string());
-                callback::Entity::update_many()
-                    .col_expr(callback::Column::Status, Expr::value(next))
-                    .col_expr(callback::Column::OpenKey, Expr::value(open_key))
-                    .col_expr(
-                        callback::Column::Attempts,
-                        sea_orm::sea_query::ExprTrait::add(
-                            Expr::col(callback::Column::Attempts),
-                            attempt,
-                        ),
+                transaction
+                    .update::<callback::Model>()
+                    .set(callback::Model::STATUS, next.to_owned())
+                    .set(callback::Model::OPEN_KEY, open_key)
+                    .set_expr(
+                        callback::Model::ATTEMPTS,
+                        callback::Model::ATTEMPTS.expr() + Expr::value(attempt),
                     )
-                    .col_expr(callback::Column::UpdatedAt, Expr::value(now()))
-                    .filter(callback::Column::Id.eq(callback_id))
-                    .filter(callback::Column::Status.eq("calling"))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                    .set(callback::Model::UPDATED_AT, now())
+                    .filter(callback::Model::ID.eq(callback_id))
+                    .filter(callback::Model::STATUS.eq("calling".to_owned()))
+                    .exec()
                     .await?;
             }
             if after.recording_enabled && after.provider_recording_id.is_some() {
@@ -392,9 +401,9 @@ impl ConversationsService {
     }
 
     /// Tin hệ thống tóm tắt cuộc gọi (`client_id = call:<id>`: nhận lại webhook không thêm tin thứ hai).
-    async fn summarize<C: ConnectionTrait>(
+    async fn summarize(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         thread: &Thread,
         row: &Call,
@@ -457,11 +466,13 @@ impl ConversationsService {
             )
             .with_param("max", self.config.voice_webhook_max_bytes));
         }
-        let line = voice_line::Entity::find()
-            .filter(voice_line::Column::LineTokenHash.eq(sha256(token)))
-            .filter(voice_line::Column::Provider.eq(provider_name))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let line = tenant
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(voice_line::Model::LINE_TOKEN_HASH.eq(sha256(token)))
+            .filter(voice_line::Model::PROVIDER.eq(provider_name.to_owned()))
+            .one()
             .await?;
         let (Some(_line), Some(provider)) = (line, self.provider(provider_name)) else {
             return Err(voice_unavailable());
@@ -481,7 +492,7 @@ impl ConversationsService {
         };
         let raw = String::from_utf8_lossy(body).into_owned();
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let mut stored = 0;
         for notification in notifications {
             let id = Uuid::now_v7();
@@ -496,7 +507,7 @@ impl ConversationsService {
             };
             let row = voice_event::Model {
                 id,
-                tenant_id: tenant.id().as_uuid(),
+                tenant_id: TenantKey::new(tenant.id()),
                 provider: provider_name.to_owned(),
                 provider_event_id: notification.provider_event_id.clone(),
                 call_id: notification.call_id,
@@ -505,17 +516,14 @@ impl ConversationsService {
                 status: "received".to_owned(),
                 received_at: at,
             };
-            let inserted = voice_event::Entity::insert(row.into_active_model())
-                .on_conflict(
-                    OnConflict::columns([
-                        voice_event::Column::TenantId,
-                        voice_event::Column::Provider,
-                        voice_event::Column::ProviderEventId,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+            let inserted = transaction
+                .insert(row)
+                .on_conflict_do_nothing([
+                    voice_event::Model::TENANT_ID.key(),
+                    voice_event::Model::PROVIDER.key(),
+                    voice_event::Model::PROVIDER_EVENT_ID.key(),
+                ])
+                .exec()
                 .await?;
             if inserted == 0 {
                 continue;
@@ -538,9 +546,11 @@ impl ConversationsService {
         tenant: &TenantContext,
         event_id: Uuid,
     ) -> Result<(), Error> {
-        let Some(row) = voice_event::Entity::find_by_id(event_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let Some(row) = read
+            .find::<voice_event::Model>()
+            .filter(voice_event::Model::ID.eq(event_id))
+            .one()
             .await?
         else {
             return Ok(());
@@ -552,15 +562,12 @@ impl ConversationsService {
             serde_json::from_str(&row.notification).map_err(Error::internal)?;
         // Ghép cuộc gọi bằng mã phía mình; không có thì bằng mã của nhà cung cấp — không bao giờ bằng số.
         let call = match parsed.call_id {
-            Some(id) => {
-                call::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
-            }
+            Some(id) => read.find::<Call>().filter(call::Model::ID.eq(id)).one().await?,
             None => {
-                call::Entity::find()
-                    .filter(call::Column::Provider.eq(row.provider.as_str()))
-                    .filter(call::Column::ProviderCallId.eq(parsed.provider_call_id.as_str()))
-                    .scoped(tenant)
-                    .one(tenant.database().read())
+                read.find::<Call>()
+                    .filter(call::Model::PROVIDER.eq(row.provider.clone()))
+                    .filter(call::Model::PROVIDER_CALL_ID.eq(Some(parsed.provider_call_id.clone())))
+                    .one()
                     .await?
             }
         };
@@ -581,12 +588,14 @@ impl ConversationsService {
             _ => Ok(()),
         };
         let status = if outcome.is_ok() { "processed" } else { "failed" };
-        voice_event::Entity::update_many()
-            .col_expr(voice_event::Column::Status, Expr::value(status))
-            .filter(voice_event::Column::Id.eq(event_id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<voice_event::Model>()
+            .set(voice_event::Model::STATUS, status.to_owned())
+            .filter(voice_event::Model::ID.eq(event_id))
+            .exec()
             .await?;
+        transaction.commit().await?;
         outcome
     }
 }
