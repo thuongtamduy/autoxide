@@ -8,9 +8,8 @@ mod service;
 
 pub(crate) use autoxide_media::api::testing::FakeMedia;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use autoxide_content::api::{LegacyMenu, LegacyMenus};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
@@ -105,7 +104,7 @@ impl ResourceResolver for Categories {
     }
 }
 
-/// Mọi ID là bài viết / danh mục có thật (cho test nhập menu cũ).
+/// Mọi ID là bài viết / danh mục có thật.
 pub(crate) struct Anything;
 
 #[autoxide_kernel::async_trait]
@@ -138,20 +137,8 @@ pub(crate) fn directory() -> ResourceDirectory {
     directory
 }
 
-/// Menu cũ của `content` giả.
-#[derive(Default)]
-pub(crate) struct FakeLegacy(pub Mutex<Vec<LegacyMenu>>);
-
-#[autoxide_kernel::async_trait]
-impl LegacyMenus for FakeLegacy {
-    async fn legacy_menus(&self, _tenant: &TenantContext) -> Result<Vec<LegacyMenu>, Error> {
-        Ok(self.0.lock().unwrap().clone())
-    }
-}
-
 pub(crate) struct Harness {
     pub service: Arc<MenuService>,
-    pub legacy: Arc<FakeLegacy>,
     pub database: Database,
     /// Khách mặc định trên database của test.
     pub tenant: TenantContext,
@@ -177,18 +164,16 @@ pub(crate) async fn harness(test: &TestDatabase) -> Harness {
         .up(&database)
         .await
         .unwrap();
-    let legacy = Arc::new(FakeLegacy::default());
     let dependencies = Dependencies {
         resources: directory(),
         media: Arc::new(fake_media()),
-        legacy: Some(legacy.clone()),
         orgs: None,
         settings: None,
     };
     let service =
         MenuService::new(Outbox::standalone("menus"), dependencies, MenusConfig::default());
     let tenant = TenantContext::default_on(database.clone());
-    Harness { service: Arc::new(service), legacy, database, tenant }
+    Harness { service: Arc::new(service), database, tenant }
 }
 
 /// Người quản trị menu.

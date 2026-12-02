@@ -1,5 +1,5 @@
 //! Chính sách tách / gộp khách của các bảng của `content` (bước 38, D-20261118-step38-relocation):
-//! bài theo nút của bài, mọi thứ của bài đi theo bài; phân loại, tác giả, menu cũ là cấu hình chép
+//! bài theo nút của bài, mọi thứ của bài đi theo bài; phân loại, tác giả là cấu hình chép
 //! sang khách mới.
 
 use autoxide_kernel::tenancy::Relocation;
@@ -35,10 +35,8 @@ pub(crate) fn relocation() -> Relocation {
             "content_terms",
             "content_term_translations",
             "content_authors",
-            "content_menus",
             "content_placements",
         ])
-        .follow("content_menu_items", "menu_id", "content_menus")
         .stay(&["content_redirects"])
         .ephemeral(&["content_tree_locks", "content_embedding_state", "content_edit_locks"])
 }

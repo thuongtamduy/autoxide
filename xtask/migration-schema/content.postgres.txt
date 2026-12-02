@@ -1800,3 +1800,7 @@
     column locale character varying(35) NOT NULL
     UNIQUE index (auto) (tenant_id, entry_id, word)
     index content_published_words_word_idx (tenant_id, locale, word, entry_id)
+
+## m0037_drop_old_menus
+- table content_menu_items
+- table content_menus

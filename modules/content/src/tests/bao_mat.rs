@@ -9,7 +9,6 @@ use super::*;
 use crate::publishing::redirects::{RedirectInput, Resolved};
 use crate::publishing::schedules::Action;
 use crate::taxonomy::authors::AuthorInput;
-use crate::taxonomy::menus::ItemInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
 
@@ -235,7 +234,7 @@ async fn write_own_bi_gioi_han() {
     .unwrap();
 }
 
-/// Đích chuyển hướng và link menu dạng `//host` (địa chỉ không scheme của site khác) bị từ
+/// Đích chuyển hướng dạng `//host` (địa chỉ không scheme của site khác) bị từ
 /// chối, như link trong thân bài.
 #[tokio::test]
 async fn duong_dan_hai_gach_bi_tu_choi() {
@@ -262,19 +261,6 @@ async fn duong_dan_hai_gach_bi_tu_choi() {
             status_code: 301,
         };
         content.create_redirect(&tenant, &ada, fine).await.unwrap();
-
-        let item = |url: &str| ItemInput {
-            label: "Link".into(),
-            entry_id: None,
-            term_id: None,
-            url: Some(url.into()),
-            children: vec![],
-        };
-        let error =
-            content.put_menu(&tenant, &ada, "main", None, vec![item("//evil.com")], None).await;
-        let error = error.unwrap_err();
-        assert_eq!(field_codes(&error), [("items[0].url".into(), "invalid".into())]);
-        content.put_menu(&tenant, &ada, "main", None, vec![item("/about")], None).await.unwrap();
     })
     .await
     .unwrap();

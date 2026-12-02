@@ -12,7 +12,6 @@ categories.workspace = true
 publish.workspace = true
 
 [dependencies]
-autoxide-content.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-media.workspace = true
 autoxide-organizations.workspace = true

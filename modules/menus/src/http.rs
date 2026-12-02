@@ -26,16 +26,8 @@ use crate::public::PublicSiteMenu;
 use crate::service::{Menu, MenuService, NewMenu};
 
 pub(crate) fn routes(service: Arc<MenuService>) -> Routes {
-    routes![
-        list_menus,
-        create_menu,
-        get_menu,
-        replace_menu,
-        delete_menu,
-        get_public_menu,
-        import_content_menus,
-    ]
-    .with_state(service)
+    routes![list_menus, create_menu, get_menu, replace_menu, delete_menu, get_public_menu,]
+        .with_state(service)
 }
 
 /// An object of a module, as a resource type (`<module>.<type>`, e.g. `content.entry`,
@@ -548,87 +540,4 @@ async fn get_public_menu(
     let seconds = u32::try_from((ready.expires_at - now).as_secs().max(0)).unwrap_or(u32::MAX);
     Ok(PublicCache::new(Data { data: ready.menu.clone() }, seconds)
         .with_etag(Some(ready.etag.clone())))
-}
-
-/// What to do when importing the old menus.
-#[derive(Debug, Default, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ImportContentMenusRequest {
-    /// `true`: only say what would be imported; nothing is saved. Defaults to `false`.
-    #[serde(default)]
-    dry_run: bool,
-}
-
-/// A menu of the import, by key and language.
-#[derive(Debug, Clone, Serialize, Schema)]
-pub(crate) struct ImportedMenu {
-    #[schema(example = "main")]
-    key: String,
-    #[schema(example = "vi")]
-    locale: String,
-}
-
-/// A menu that could not be imported, and why.
-#[derive(Debug, Clone, Serialize, Schema)]
-pub(crate) struct FailedMenu {
-    key: String,
-    locale: String,
-    /// Why, in English (e.g. the language is not one of the menu languages).
-    reason: String,
-}
-
-/// What the import did (or, with `dry_run`, would do).
-#[derive(Debug, Clone, Serialize, Schema)]
-pub(crate) struct ImportContentMenusReport {
-    dry_run: bool,
-    /// Imported (with `dry_run`: would be imported).
-    imported: Vec<ImportedMenu>,
-    /// Already here with the same key and language: left as they are.
-    skipped: Vec<ImportedMenu>,
-    failed: Vec<FailedMenu>,
-}
-
-/// Import the old menus of module `content`.
-///
-/// Requires `menus.manage` for the whole tenant: the old menus become menus of the whole
-/// tenant. Copies the old website menus kept by module `content` (before module `menus`) into
-/// this module, like `autoxide task menus.import_content_menus`. A menu that already exists with
-/// the same key and language is left as it is, so running it again is safe. Try it first with
-/// `dry_run`: nothing is saved, and the answer lists what would be imported. When a dry run
-/// imports nothing and skips everything, the import was already done.
-#[endpoint(
-    post,
-    path = "/import-content",
-    permission = "menus.manage",
-    operation_id = "import_content_menus",
-    request_body = ImportContentMenusRequest,
-    responses(
-        (status = 200, description = "What was imported (or would be, with `dry_run`).", body = Data<ImportContentMenusReport>),
-        (status = 400, description = "Module `content` is not installed; code `menus.import_source_missing`.", body = Problem),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `menus.manage` for the whole tenant; code `permission_denied` or `org_out_of_scope`.", body = Problem),
-    )
-)]
-async fn import_content_menus(
-    State(service): State<Arc<MenuService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    ValidJson(input): ValidJson<ImportContentMenusRequest>,
-) -> Result<Data<ImportContentMenusReport>, Error> {
-    let report = service.import_content_menus(&tenant, Some(&principal), input.dry_run).await?;
-    let menus = |pairs: Vec<(String, String)>| {
-        pairs.into_iter().map(|(key, locale)| ImportedMenu { key, locale }).collect()
-    };
-    Ok(Data {
-        data: ImportContentMenusReport {
-            dry_run: input.dry_run,
-            imported: menus(report.imported),
-            skipped: menus(report.skipped),
-            failed: report
-                .failed
-                .into_iter()
-                .map(|(key, locale, reason)| FailedMenu { key, locale, reason })
-                .collect(),
-        },
-    })
 }

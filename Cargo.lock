@@ -846,7 +846,6 @@ dependencies = [
 name = "autoxide-menus"
 version = "0.21.0"
 dependencies = [
- "autoxide-content",
  "autoxide-kernel",
  "autoxide-media",
  "autoxide-organizations",

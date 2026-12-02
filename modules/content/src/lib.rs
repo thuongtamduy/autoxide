@@ -1,5 +1,5 @@
 //! Module `content`: bài viết và trang (có cấp cha con), bản nháp tách khỏi bản công khai,
-//! lịch sử phiên bản, hẹn giờ, bản dịch, danh mục, thẻ, tác giả, menu, chuyển hướng, dữ liệu
+//! lịch sử phiên bản, hẹn giờ, bản dịch, danh mục, thẻ, tác giả, chuyển hướng, dữ liệu
 //! SEO, endpoint công khai cho website (D-096, D-098, D-101, D-102).
 //!
 //! Chỉ API: giao diện quản trị và website là repo riêng (D-097). Ảnh là ID của module
@@ -60,7 +60,6 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::http::Deprecation;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
@@ -102,17 +101,6 @@ impl Module for ContentModule {
                 NavItem::new("content.structure", "content", "Categories and redirects", 20)
                     .permissions(&[crate::permissions::CONTENT_READ]),
             );
-        // Menu của website chuyển sang module `menus` (D-238); hành vi cũ giữ tới ngày sunset.
-        const SINCE: &str = "2026-11-14";
-        const SUNSET: &str = "2027-05-14";
-        let deprecations = [
-            Deprecation::get("/menus", SINCE).sunset(SUNSET).successor("/api/v1/menus"),
-            Deprecation::get("/menus/{key}", SINCE).sunset(SUNSET).successor("/api/v1/menus/{id}"),
-            Deprecation::put("/menus/{key}", SINCE).sunset(SUNSET).successor("/api/v1/menus/{id}"),
-            Deprecation::get("/public/menus/{key}", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus/public/{key}"),
-        ];
         let day = std::time::Duration::from_secs(24 * 3600);
         // Trang trong sandbox (bước 38, D-232): bản sao cần service, nên chỉ khai sau `start`. Dựa vào việc kernel gọi
         // lại `manifest()` sau khi mọi module đã khởi động (`registry/sandbox.rs` đọc `promotable` lúc đó); trước
@@ -150,8 +138,6 @@ impl Module for ContentModule {
             RecordInfo::of::<entity::content_type::ContentTypeRow>(),
             RecordInfo::of::<entity::edit_lock::EditLockRow>(),
             RecordInfo::of::<entity::tree_lock::TreeLockRow>(),
-            RecordInfo::of::<entity::menu::MenuRow>(),
-            RecordInfo::of::<entity::menu_item::MenuItemRow>(),
             RecordInfo::of::<entity::translation_request::TranslationRequestRow>(),
             RecordInfo::of::<entity::banner::BannerRow>(),
             RecordInfo::of::<entity::placement::PlacementRow>(),
@@ -192,7 +178,6 @@ impl Module for ContentModule {
                 std::time::Duration::from_secs(3600),
             ),
         ])
-        .deprecations(deprecations)
         // Thuật ngữ khách đổi được (bước 51 P21): giao diện và website hiện tên loại mục theo khách.
         .overridable_texts([
             OverridableText::new("content.term.post", "Post"),
@@ -310,8 +295,6 @@ impl Module for ContentModule {
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::Pages { service: service.clone() }),
         )?;
-        // Menu cũ cho module `menus` nhập sang (D-238).
-        context.provide::<dyn api::LegacyMenus>(service.clone())?;
         // Ảnh chụp bản đã đăng cho module khác (bước 37 C1).
         context.provide::<dyn api::PublishedEntries>(service.clone())?;
         // Dữ liệu khối vùng banner của trang dựng từ khối (bước 67).

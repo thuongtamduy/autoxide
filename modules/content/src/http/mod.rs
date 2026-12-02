@@ -18,7 +18,6 @@ mod history;
 pub(crate) mod layout;
 mod library;
 mod links;
-mod menus;
 mod page_templates;
 mod placements;
 mod public;
@@ -115,9 +114,6 @@ pub(crate) fn routes(service: Arc<ContentService>) -> Routes {
         banners::delete_banner,
         public_banners::list_public_placements,
         public_banners::get_public_placement,
-        menus::list_menus,
-        menus::get_menu,
-        menus::put_menu,
         history::list_revisions,
         history::get_revision,
         history::restore_revision,
@@ -170,7 +166,6 @@ pub(crate) fn routes(service: Arc<ContentService>) -> Routes {
         public::preview_token,
         public::resolve,
         public::list_posts,
-        public::get_menu,
         public::list_terms,
         public::get_term,
         public::get_author,

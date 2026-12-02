@@ -3,11 +3,10 @@
 //! tượng của kernel (D-238, bước 68). Không nhầm với sổ điều hướng của bước 51
 //! (`Module::navigation`): đó là menu của trang quản trị.
 //!
-//! Mọi bảng theo khách (bước 33): menu, cache menu công khai và lệnh nhập menu cũ đều của một
-//! khách.
+//! Mọi bảng theo khách (bước 33): menu và cache menu công khai đều của một khách.
 //!
-//! Đăng ký SAU `media` (ảnh của ô gợi ý) và `content` (nhập menu cũ); đối tượng của module đăng
-//! ký sau vẫn tra được, vì sổ đối tượng đọc lúc chạy.
+//! Đăng ký SAU `media` (ảnh của ô gợi ý); đối tượng của module đăng ký sau vẫn tra được, vì sổ
+//! đối tượng đọc lúc chạy.
 
 mod blocks;
 mod client_config;
@@ -16,7 +15,6 @@ mod entity;
 mod events;
 mod http;
 mod items;
-mod legacy;
 mod migration;
 mod permissions;
 mod public;
@@ -31,7 +29,6 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_content::api::LegacyMenus;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
@@ -52,7 +49,7 @@ struct MenusModule {
 }
 
 // Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
-// gì cần service (route, tool MCP, khối, lệnh nhập menu cũ, cấu hình cho giao diện…).
+// gì cần service (route, tool MCP, khối, cấu hình cho giao diện…).
 impl Module for MenusModule {
     fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
@@ -92,14 +89,10 @@ impl Module for MenusModule {
             .config
             .clone()
             .ok_or_else(|| Error::internal("module `menus` started before it was configured"))?;
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
         let dependencies = Dependencies {
             resources: context.kernel()?,
             media: context.require::<dyn Media>()?,
-            // Không có `content` thì không có menu cũ để nhập: module vẫn chạy, chỉ lệnh nhập báo
-            // không có nguồn.
-            legacy: context.require::<dyn LegacyMenus>().ok(),
-            // Tuỳ chọn như `legacy`: không có `organizations` thì mọi website dùng cấu hình chung.
+            // Tuỳ chọn: không có `organizations` thì mọi website dùng cấu hình chung.
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
         };
@@ -127,7 +120,6 @@ impl Module for MenusModule {
                 section.per_tenant(Arc::new(client_config::TenantLanguages(service.clone()))),
             )?;
         }
-        context.task(legacy::task(service.clone(), databases))?;
         context.tools(tools::all(&service))?;
         context.routes(http::routes(service))
     }

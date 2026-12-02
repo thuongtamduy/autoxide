@@ -1,4 +1,4 @@
-//! Danh sách trả `Page<T>` (bước 70 P9, D-20261125-list-pages): lịch của một mục, menu, vị trí hiển thị, mẫu
+//! Danh sách trả `Page<T>` (bước 70 P9, D-20261125-list-pages): lịch của một mục, vị trí hiển thị, mẫu
 //! trang bắt buộc và feed công khai — trang nhỏ hơn số dòng, theo `next_cursor` tới hết không trùng không sót,
 //! hai chiều; tool `content.legal_templates` trả đúng trang REST trả.
 
@@ -30,27 +30,11 @@ fn reversed(items: &[String]) -> Vec<String> {
     items.iter().rev().cloned().collect()
 }
 
-/// Menu theo khoá, vị trí hiển thị theo khoá, mẫu trang theo khoá: trang 2 dòng, hai chiều.
+/// Vị trí hiển thị theo khoá, mẫu trang theo khoá: trang 2 dòng, hai chiều.
 #[tokio::test]
-async fn menu_vi_tri_va_mau_trang_phan_trang_theo_khoa() {
+async fn vi_tri_va_mau_trang_phan_trang_theo_khoa() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let mut keys = Vec::new();
-        for key in ["main", "footer", "aside", "social", "legal"] {
-            let menu = json!({"items": [{"label": "Home", "url": "/"}]});
-            let uri = format!("/menus/{key}?locale=en");
-            let put =
-                send(&app, "PUT", &uri, Some("admin"), &[("if-match", "*")], Some(menu)).await;
-            assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
-            keys.push(key.to_owned());
-        }
-        keys.sort();
-        assert_eq!(walk(&app, "/menus?limit=2", Some("reader"), "key").await, keys);
-        assert_eq!(
-            walk(&app, "/menus?limit=2&order=desc", Some("reader"), "key").await,
-            reversed(&keys)
-        );
-
         let presets = send(&app, "POST", "/placements/presets", Some("admin"), &[], None).await;
         assert_eq!(presets.status_code(), StatusCode::OK, "{}", presets.json());
         let placements = walk(&app, "/placements?limit=2", Some("admin"), "key").await;

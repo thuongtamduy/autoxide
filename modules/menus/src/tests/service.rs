@@ -1,8 +1,7 @@
 //! Test service: giải đối tượng, bỏ đối tượng không công khai, nhóm con có giới hạn, nhãn có
-//! hạn, `If-Match` đồng thời, nhập menu cũ hai lần, ngôn ngữ mặc định, cache; hai khách cùng
+//! hạn, `If-Match` đồng thời, ngôn ngữ mặc định, cache; hai khách cùng
 //! database không thấy menu hay cache của nhau (bước 33).
 
-use autoxide_content::api::{LegacyMenu, LegacyMenuItem, LegacyTarget};
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
@@ -359,88 +358,9 @@ async fn ngon_ngu_mac_dinh_va_cache() {
     .unwrap();
 }
 
-/// Nhập menu cũ của `content`: đích đổi sang sổ đối tượng; chạy lại không nhân đôi và không đè
-/// menu đã sửa; ngôn ngữ không hỗ trợ thì báo lỗi, không dừng cả lần nhập.
-#[tokio::test]
-async fn nhap_menu_cu_hai_lan_khong_nhan_doi() {
-    TestDatabase::run(async |test| {
-        let harness = harness(test).await;
-        let (service, t) = (&harness.service, &harness.tenant);
-        let entry = Uuid::now_v7();
-        let term = Uuid::now_v7();
-        let old = |key: &str, locale: &str| {
-            LegacyMenu::new(
-                key,
-                locale,
-                vec![
-                    LegacyMenuItem::new(
-                        "About",
-                        LegacyTarget::Entry(entry),
-                        vec![LegacyMenuItem::new(
-                            "Docs",
-                            LegacyTarget::Url("/docs".into()),
-                            vec![],
-                        )],
-                    ),
-                    LegacyMenuItem::new("Travel", LegacyTarget::Term(term), vec![]),
-                ],
-            )
-        };
-        *harness.legacy.0.lock().unwrap() =
-            vec![old("main", "en"), old("footer", "vi"), old("main", "fr")];
-
-        // Qua REST: cần `menus.manage`; chạy thử chỉ báo, không ghi gì.
-        let reader = autoxide_kernel::access::Principal::new(
-            uuid::Uuid::now_v7(),
-            ["menus.read".to_owned()],
-        );
-        let refused = service.import_content_menus(t, Some(&reader), true).await.unwrap_err();
-        assert_eq!(refused.code(), "permission_denied");
-        let preview = service.import_content_menus(t, Some(&admin()), true).await.unwrap();
-        assert_eq!((preview.imported.len(), preview.failed.len()), (2, 1));
-        let none = autoxide_kernel::pagination::PageRequest::try_from(
-            autoxide_kernel::pagination::PageQuery::default(),
-        )
-        .unwrap();
-        assert!(service.list(t, &admin(), None, &none).await.unwrap().data.is_empty(), "chạy thử");
-
-        let report = service.import_content_menus(t, Some(&admin()), false).await.unwrap();
-        assert_eq!(report.imported.len(), 2);
-        assert_eq!(report.failed.len(), 1, "`fr` is not a menus language");
-        let first = service
-            .find_by_key(t, &autoxide_kernel::unstable::tenancy::Site::whole(t), "main", "en")
-            .await
-            .unwrap()
-            .unwrap();
-        let (_, nodes) = service.get(t, &admin(), first.id).await.unwrap();
-        let about = &nodes[0].item;
-        assert_eq!(
-            (about.label.as_str(), about.ref_kind.as_deref(), about.ref_id.clone()),
-            ("About", Some("content.entry"), Some(entry.to_string()))
-        );
-        assert_eq!(nodes[0].children[0].item.url.as_deref(), Some("/docs"));
-        assert_eq!(nodes[1].item.ref_kind.as_deref(), Some("content.term"));
-
-        // Sửa menu đã nhập rồi nhập lại: không thêm, không đè.
-        service.replace(t, &admin(), first.id, vec![link("Mine", "/")], None).await.unwrap();
-        let report = service.import_content_menus(t, None, false).await.unwrap();
-        assert_eq!((report.imported.len(), report.skipped.len()), (0, 2));
-        let page = autoxide_kernel::pagination::PageRequest::try_from(
-            autoxide_kernel::pagination::PageQuery::default(),
-        )
-        .unwrap();
-        assert_eq!(service.list(t, &admin(), None, &page).await.unwrap().data.len(), 2);
-        let (_, nodes) = service.get(t, &admin(), first.id).await.unwrap();
-        assert_eq!(nodes[0].item.label, "Mine");
-    })
-    .await
-    .unwrap();
-}
-
 /// Hai khách trên cùng database (bước 33), cùng menu `main` ở `en`: menu công khai của mỗi khách
 /// chỉ có mục của khách đó — kể cả khi menu của khách kia đã nằm trong cache, và sau khi một khách
-/// sửa menu (chỉ bản cache của khách đó đổi). Đọc, sửa, xoá theo ID không vượt khách; nhập menu cũ
-/// theo từng khách.
+/// sửa menu (chỉ bản cache của khách đó đổi). Đọc, sửa, xoá theo ID không vượt khách.
 #[tokio::test]
 async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
     TestDatabase::run(async |test| {
@@ -557,56 +477,6 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
         );
         let (_, nodes) = service.get(a, &admin().in_tenant(a.id()), mine.id).await.unwrap();
         assert_eq!(nodes[0].item.label, "Home A");
-
-        // Nhập menu cũ: mỗi khách một bản, chạy lại ở một khách không nhân đôi.
-        *harness.legacy.0.lock().unwrap() = vec![LegacyMenu::new(
-            "old",
-            "en",
-            vec![LegacyMenuItem::new("Docs", LegacyTarget::Url("/docs".into()), vec![])],
-        )];
-        for tenant in [a, b] {
-            assert_eq!(
-                service.import_content_menus(tenant, None, false).await.unwrap().imported.len(),
-                1
-            );
-        }
-        let report = service.import_content_menus(a, None, false).await.unwrap();
-        assert_eq!((report.imported.len(), report.skipped.len()), (0, 1));
-        let old_b = service
-            .find_by_key(b, &autoxide_kernel::unstable::tenancy::Site::whole(b), "old", "en")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(old_b.tenant_id.as_uuid(), b.id().as_uuid());
-    })
-    .await
-    .unwrap();
-}
-
-/// Lệnh `menus.import_content_menus`: không nêu khách thì nhập vào khách mặc định; khách không có
-/// thì báo lỗi, không nhập gì.
-#[tokio::test]
-async fn lenh_nhap_theo_khach() {
-    TestDatabase::run(async |test| {
-        let harness = harness(test).await;
-        *harness.legacy.0.lock().unwrap() = vec![LegacyMenu::new("old", "en", vec![])];
-        let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(harness.database.clone());
-        let task = crate::legacy::task(harness.service.clone(), registry);
-        let unknown = task.parse(&["tenant=nope".to_owned()]).unwrap();
-        assert_eq!(task.run(&unknown).await.unwrap_err().code(), "tenant_not_found");
-        let report = task.run(&task.parse(&[]).unwrap()).await.unwrap();
-        assert!(report.starts_with("Tenant `default`: imported 1 menu(s)"), "{report}");
-        let found = harness
-            .service
-            .find_by_key(
-                &harness.tenant,
-                &autoxide_kernel::unstable::tenancy::Site::whole(&harness.tenant),
-                "old",
-                "en",
-            )
-            .await
-            .unwrap();
-        assert!(found.is_some());
     })
     .await
     .unwrap();

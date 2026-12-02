@@ -124,20 +124,6 @@ several servers, each server keeps its own copy, for the same time at most.
 | `AUTOXIDE_MENUS_DEFAULT_LOCALE` | `en` | Language served when a menu is missing in the language asked for |
 | `AUTOXIDE_MENUS_PUBLIC_CACHE_SECONDS` | `60` | How long a public menu is kept ready and may be cached (0 to 3600; 0 turns it off) |
 
-## Moving from the menus of `content`
+## Several tenants
 
-The menu endpoints of the content module (`/api/v1/content/menus…`, `/api/v1/content/public/menus/{key}`) still work
-but are deprecated: their answers carry `Deprecation`, `Sunset: 14 May 2027` and a `Link` to the replacement. Copy
-your menus once:
-
-```bash
-autoxide task menus.import_content_menus
-```
-
-Menus that already exist here (same key and language) are left alone, so running it again is safe. Items pointing
-to posts become `ref` `content.entry`; items pointing to categories or tags become `content.term`. Then switch the
-website to `GET /api/v1/menus/public/{key}`.
-
-It copies the menus of the default tenant. On a server with several tenants, run it once per tenant that has old
-menus, naming the tenant by its short name: `autoxide task menus.import_content_menus tenant=shop-a`. Each tenant's
-menus stay its own: the public menu `main` of one tenant is never served to another.
+Each tenant's menus stay its own: the public menu `main` of one tenant is never served to another.

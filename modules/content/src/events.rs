@@ -58,7 +58,6 @@ events! {
     (ScheduleFailed, "content.schedule_failed", "A schedule could not run."),
     (TermChanged, "content.term_changed", "A category or tag was created, changed or deleted."),
     (AuthorChanged, "content.author_changed", "An author profile was created, changed or deleted."),
-    (MenuChanged, "content.menu_changed", "A navigation menu was replaced."),
     (RedirectChanged, "content.redirect_changed", "A redirect was created, changed or deleted by hand."),
     (PlacementChanged, "content.placement_changed", "A display placement for banners was created, changed or deleted."),
     (ThemeChanged, "content.theme_changed", "The theme of a website (colors, fonts, spacing, logo) was changed."),
@@ -73,7 +72,7 @@ pub(crate) fn entry_subject(id: uuid::Uuid) -> Option<String> {
     Some(format!("content.entry:{id}"))
 }
 
-/// Chủ thể của event về tài nguyên `kind` (`term`, `author`, `menu`, `redirect`, `schedule`).
+/// Chủ thể của event về tài nguyên `kind` (`term`, `author`, `redirect`, `schedule`).
 pub(crate) fn subject(kind: &str, id: uuid::Uuid) -> Option<String> {
     Some(format!("content.{kind}:{id}"))
 }

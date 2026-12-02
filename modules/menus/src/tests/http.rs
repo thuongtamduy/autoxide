@@ -438,10 +438,9 @@ async fn menu_theo_website_va_nhanh() {
     .unwrap();
 }
 
-/// Đề bài giao diện (menu, điểm 3 và 9): đọc menu kèm tình trạng từng đích (`include=targets`);
-/// nhập menu cũ qua REST — không có module `content` thì báo rõ, người chỉ đọc bị từ chối.
+/// Đề bài giao diện (menu, điểm 3): đọc menu kèm tình trạng từng đích (`include=targets`).
 #[tokio::test]
-async fn doc_menu_kem_tinh_trang_dich_va_nhap_menu_cu() {
+async fn doc_menu_kem_tinh_trang_dich() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let body = json!({
@@ -473,16 +472,6 @@ async fn doc_menu_kem_tinh_trang_dich_va_nhap_menu_cu() {
         );
         let bad = send(&app, "GET", &format!("/{id}?include=all"), Some("reader"), &[], None).await;
         assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
-
-        let dry = json!({"dry_run": true});
-        let denied =
-            send(&app, "POST", "/import-content", Some("reader"), &[], Some(dry.clone())).await;
-        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
-        let missing = send(&app, "POST", "/import-content", Some("admin"), &[], Some(dry)).await;
-        assert_eq!(
-            (missing.status_code(), missing.json()["code"].as_str()),
-            (StatusCode::BAD_REQUEST, Some("menus.import_source_missing"))
-        );
     })
     .await
     .unwrap();
