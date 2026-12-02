@@ -43,6 +43,15 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         ),
         // Trả riêng phần đặt trước bị huỷ của một đơn (`orders.preorder_cancelled`).
         Box::new(line_releases::CreateLineReleases),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "inventory",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }
 

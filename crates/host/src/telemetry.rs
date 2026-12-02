@@ -1,25 +1,51 @@
-//! Exports traces (distributed tracing) to an OpenTelemetry collector through OTLP/HTTP.
+//! Exports traces (distributed tracing), and optionally metrics and logs, to an OpenTelemetry collector
+//! through OTLP/HTTP.
 //!
 //! Each `tracing` span (e.g. the `request` span of the HTTP layer) becomes an OpenTelemetry span. When a
 //! request carries the `traceparent` header (the W3C Trace Context standard), its span joins the caller's
 //! trace, so one operation that passes through many services can be seen.
 //!
+//! With `AUTOXIDE_OTEL_METRICS`, the measurements recorded with the `metrics` macros are also exported (see
+//! [`otlp_meter`] and [`Metrics::install`](crate::metrics::Metrics::install)); with `AUTOXIDE_OTEL_LOGS`, every
+//! log event is also sent as an OTLP log record carrying the current trace and span id.
+//!
 //! Fully off when `OTEL_EXPORTER_OTLP_ENDPOINT` is not configured. Reading the incoming `traceparent` is the
-//! kernel's HTTP layer's job (`autoxide_kernel::telemetry::remote_context`); this file only sends spans out.
+//! kernel's HTTP layer's job (`autoxide_kernel::telemetry::remote_context`); this file only sends data out.
 
 use std::fmt;
+use std::sync::OnceLock;
 
+use opentelemetry::metrics::{Meter, MeterProvider};
 use opentelemetry::trace::TracerProvider;
-use opentelemetry_otlp::{SpanExporter, WithExportConfig};
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
+use opentelemetry_otlp::{LogExporter, MetricExporter, SpanExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::logs::SdkLoggerProvider;
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::trace::SdkTracerProvider;
+use tracing_subscriber::Layer;
+use tracing_subscriber::filter::filter_fn;
 
 use autoxide_kernel::config::TraceConfig;
 
 use crate::logging::BoxedLayer;
 
-/// Error when turning on trace export.
+/// Name of the instrumentation scope of everything Autoxide exports.
+const SCOPE: &str = "autoxide";
+
+/// The meter provider of the running export, when metrics are exported. Process-wide (like the `metrics`
+/// recorder it feeds): [`Metrics::install`](crate::metrics::Metrics::install) runs later, in the tokio runtime,
+/// and reaches it through [`otlp_meter`].
+static METER_PROVIDER: OnceLock<SdkMeterProvider> = OnceLock::new();
+
+/// The meter to pass to [`Metrics::install`](crate::metrics::Metrics::install), when the running export
+/// sends metrics (`AUTOXIDE_OTEL_METRICS`); `None` otherwise.
+pub fn otlp_meter() -> Option<Meter> {
+    METER_PROVIDER.get().map(|provider| provider.meter(SCOPE))
+}
+
+/// Error when turning on OpenTelemetry export.
 #[derive(Debug)]
 pub struct TelemetryError(String);
 
@@ -31,61 +57,130 @@ impl fmt::Display for TelemetryError {
 
 impl std::error::Error for TelemetryError {}
 
-/// The running trace export. Call [`shutdown`](Self::shutdown) before the process exits to flush the spans
-/// still in the queue.
-pub struct TraceExport {
-    provider: SdkTracerProvider,
+/// The running OpenTelemetry export. Call [`shutdown`](Self::shutdown) before the process exits to flush the
+/// spans, metrics and logs still in the queue.
+pub struct OtlpExport {
+    traces: SdkTracerProvider,
+    metrics: Option<SdkMeterProvider>,
+    logs: Option<SdkLoggerProvider>,
 }
 
-impl TraceExport {
-    /// Turns on trace export according to `config`. Returns `None` when no collector is configured; otherwise
-    /// returns the layer to pass to [`logging::init`](crate::logging::init) together with the handle used to
-    /// shut it down.
+impl OtlpExport {
+    /// Turns on export according to `config`. Returns `None` when no collector is configured; otherwise
+    /// returns the layers to pass to [`logging::init`](crate::logging::init) together with the handle used to
+    /// shut it down. With metrics on, [`otlp_meter`] then returns the meter; a second start with metrics on
+    /// is an error.
     ///
-    /// **Must be called OUTSIDE the tokio runtime** (before `block_on`), and so must [`shutdown`]: the sender
-    /// uses a synchronous-style HTTP client on a thread of its own, which must not be created or dropped inside
-    /// async code.
+    /// **Must be called OUTSIDE the tokio runtime** (before `block_on`), and so must [`shutdown`]: the senders
+    /// use a synchronous-style HTTP client on threads of their own, which must not be created or dropped
+    /// inside async code.
     ///
     /// [`shutdown`]: Self::shutdown
     pub fn start(
         config: &TraceConfig,
-    ) -> Result<Option<(BoxedLayer, TraceExport)>, TelemetryError> {
+    ) -> Result<Option<(Vec<BoxedLayer>, OtlpExport)>, TelemetryError> {
         let Some(endpoint) = &config.otlp_endpoint else {
             return Ok(None);
         };
         autoxide_kernel::tls::install_crypto_provider();
+        let resource = Resource::builder()
+            .with_service_name(config.service_name.clone())
+            // `service.version` (semantic conventions): phiên bản của binary đang chạy.
+            .with_attribute(opentelemetry::KeyValue::new(
+                "service.version",
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .build();
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
-        // của tín hiệu trace.
+        // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).
         let exporter = SpanExporter::builder()
             .with_http()
             .with_endpoint(format!("{endpoint}/v1/traces"))
             .build()
-            .map_err(|error| TelemetryError(format!("cannot create the OTLP exporter: {error}")))?;
-        let provider = SdkTracerProvider::builder()
+            .map_err(|error| cannot_create("trace", &error))?;
+        let traces = SdkTracerProvider::builder()
             // Gom span thành lô và gửi ở thread nền: request không phải chờ việc gửi.
             .with_batch_exporter(exporter)
-            .with_resource(
-                Resource::builder()
-                    .with_service_name(config.service_name.clone())
-                    // `service.version` (semantic conventions): phiên bản của binary đang chạy.
-                    .with_attribute(opentelemetry::KeyValue::new(
-                        "service.version",
-                        env!("CARGO_PKG_VERSION"),
-                    ))
-                    .build(),
-            )
+            .with_resource(resource.clone())
             .build();
         // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context.
         opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
+        let mut layers: Vec<BoxedLayer> =
+            vec![Box::new(tracing_opentelemetry::layer().with_tracer(traces.tracer(SCOPE)))];
 
-        let layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("autoxide"));
-        Ok(Some((Box::new(layer), TraceExport { provider })))
+        let metrics = if config.export_metrics {
+            let exporter = MetricExporter::builder()
+                .with_http()
+                .with_endpoint(format!("{endpoint}/v1/metrics"))
+                .build()
+                .map_err(|error| cannot_create("metric", &error))?;
+            // Thread nền đọc số đo theo chu kỳ rồi gửi một lô.
+            let reader = PeriodicReader::builder(exporter)
+                .with_interval(config.metric_export_interval)
+                .build();
+            let provider = SdkMeterProvider::builder()
+                .with_reader(reader)
+                .with_resource(resource.clone())
+                .build();
+            METER_PROVIDER.set(provider.clone()).map_err(|_| {
+                TelemetryError("metric export is already running in this process".to_owned())
+            })?;
+            Some(provider)
+        } else {
+            None
+        };
+
+        let logs = if config.export_logs {
+            let exporter = LogExporter::builder()
+                .with_http()
+                .with_endpoint(format!("{endpoint}/v1/logs"))
+                .build()
+                .map_err(|error| cannot_create("log", &error))?;
+            let provider = SdkLoggerProvider::builder()
+                .with_batch_exporter(exporter)
+                .with_resource(resource)
+                .build();
+            // Bỏ log của chính bộ gửi (thư viện OpenTelemetry và client HTTP của nó): gửi log về việc gửi log
+            // sẽ thành vòng lặp không dứt.
+            let layer = OpenTelemetryTracingBridge::new(&provider)
+                .with_filter(filter_fn(|metadata| !from_exporter(metadata.target())));
+            layers.push(Box::new(layer));
+            Some(provider)
+        } else {
+            None
+        };
+
+        Ok(Some((layers, OtlpExport { traces, metrics, logs })))
     }
 
-    /// Flushes the remaining spans and stops. Call it outside the tokio runtime.
+    /// Flushes the remaining spans, metrics and logs and stops. Call it outside the tokio runtime.
     pub fn shutdown(self) -> Result<(), TelemetryError> {
-        self.provider
-            .shutdown()
-            .map_err(|error| TelemetryError(format!("cannot flush traces: {error}")))
+        // Tắt cả ba rồi mới báo lỗi: một tín hiệu lỗi không được làm mất dữ liệu của hai tín hiệu kia.
+        let mut failures = Vec::new();
+        if let Err(error) = self.traces.shutdown() {
+            failures.push(format!("cannot flush traces: {error}"));
+        }
+        if let Some(metrics) = self.metrics
+            && let Err(error) = metrics.shutdown()
+        {
+            failures.push(format!("cannot flush metrics: {error}"));
+        }
+        if let Some(logs) = self.logs
+            && let Err(error) = logs.shutdown()
+        {
+            failures.push(format!("cannot flush logs: {error}"));
+        }
+        if failures.is_empty() { Ok(()) } else { Err(TelemetryError(failures.join("; "))) }
     }
+}
+
+fn cannot_create(signal: &str, error: &impl fmt::Display) -> TelemetryError {
+    TelemetryError(format!("cannot create the OTLP {signal} exporter: {error}"))
+}
+
+/// Whether a log event comes from the export machinery itself.
+fn from_exporter(target: &str) -> bool {
+    ["opentelemetry", "reqwest", "hyper", "h2", "tower", "rustls"]
+        .iter()
+        .any(|prefix| target.starts_with(prefix))
 }

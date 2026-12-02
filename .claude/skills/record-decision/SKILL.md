@@ -26,6 +26,6 @@ ngoại lệ), chọn một thiết kế giữa nhiều cách, bỏ hay dời m�
    sửa cả `AGENTS.md`.
 6. Bỏ hẳn một quyết định (không còn đúng): xoá bullet đó.
 
-Phiên con không sửa `docs/DECISIONS.md` (file dùng chung): ghi điều đã quyết vào báo cáo, phiên điều phối ghi vào file.
+Phiên con được sửa `docs/DECISIONS.md` (nó tự gộp vào `develop`, skill `ship`); xung đột khi gộp thì giữ cả hai ý, sửa câu cho khớp.
 
 Không viết mã quyết định (`D-…`) ở đâu cả — trong code, comment hay tài liệu, lý do viết thẳng ra.

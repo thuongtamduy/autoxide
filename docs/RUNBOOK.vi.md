@@ -200,7 +200,8 @@ nó đã làm. Với `--json`, trường `outcome` cho biết đang ở trườn
 
 Bật `AUTOXIDE_HTTP_METRICS=true` và cho `/metrics` port riêng (`AUTOXIDE_HTTP_METRICS_ADDRESS`); không bao giờ để nó ra
 internet. Có `OTEL_EXPORTER_OTLP_ENDPOINT` thì trace cũng được xuất, mang `tenant_id` (metric không có label theo tenant, theo
-thiết kế; tra một tenant trong log và trace).
+thiết kế; tra một tenant trong log và trace). Collector là nơi duy nhất bạn theo dõi thì thêm `AUTOXIDE_OTEL_METRICS=true` và
+`AUTOXIDE_OTEL_LOGS=true` để gửi cả metrics và log tới đó.
 
 | Xem (metric)                                              | Khoẻ                             | Cảnh báo (file `autoxide-alerts.yml`)             | Rồi                          |
 | --------------------------------------------------------- | -------------------------------- | ------------------------------------------------- | ---------------------------- |

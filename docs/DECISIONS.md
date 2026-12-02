@@ -849,6 +849,8 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `/metrics` tắt mặc định, vì không có xác thực; `AUTOXIDE_HTTP_METRICS_ADDRESS` đưa nó sang port riêng.
 - Nhãn số đo không dùng `tenant`, `tenant_id`, `org_id`, `user_id` (gate `metric-labels`); route dùng mẫu route.
 - Trace OTLP chỉ qua `http://`; cần TLS thì chạy collector cạnh máy chủ. Vì TLS kéo `aws-lc-rs` xung đột `ring`.
+- Metrics và log qua OTLP gửi tới cùng collector của trace, mặc định tắt (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`; tên `AUTOXIDE_` vì biến chuẩn `OTEL_*_EXPORTER` mặc định là bật); Prometheus `/metrics` giữ nguyên. Metrics qua cầu nối tự viết `metrics` → OpenTelemetry (`crates/host/src/metrics/otlp.rs`, không thêm crate); log qua `opentelemetry-appender-tracing` (cầu nối chính thức), bỏ log của chính bộ gửi để không lặp vô hạn.
+- Job và event lưu `traceparent` của span lúc xếp / ghi (cột `traceparent` từ `telemetry::trace_context_migration`, module nêu rõ bảng job / event của mình — không đoán theo tên, vì `analytics_events` là bảng nghiệp vụ); lần chạy / lượt giao là span con. Kernel biết bảng nào có cột bằng cách đọc schema thật ở `Modules::check_records` (như sổ bảng cấp khách); bảng chưa có cột, hay xuất trace tắt, thì không ghi, không đọc — không lỗi.
 - Nhật ký request theo khách (`kernel_request_log`): chỉ request đã xác thực, đường dẫn mẫu, không thân / header xác thực / query; ghi bất đồng bộ qua hàng đợi bộ nhớ có giới hạn; hạn `AUTOXIDE_REQUEST_LOG_DAYS` (14, `0` tắt). Đọc qua `GET /kernel/devtools/requests` (`kernel.devtools.read`).
 
 ### Giám sát

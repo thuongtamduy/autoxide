@@ -403,6 +403,8 @@ impl Modules {
     pub async fn check_records(&self, database: &Database) -> Result<(), ModuleError> {
         // Sổ bảng cấp khách của chốt chặn lúc chạy, từ schema thật.
         crate::db::register_live_tenant_tables(database).await.map_err(ModuleError)?;
+        // Sổ bảng job / event đã có cột `traceparent`: chỉ những bảng đó mang trace từ request sang lần chạy.
+        crate::telemetry::register_live_trace_tables(database).await.map_err(ModuleError)?;
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
         for module in &self.dormant {

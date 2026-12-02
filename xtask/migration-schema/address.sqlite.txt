@@ -130,3 +130,26 @@
     index address_unit_page_idx (country, level, code, id)
     index address_unit_parent_idx (country, level, parent_code, valid_to)
     index address_unit_parent_page_idx (country, level, parent_code, code, id)
+
+## k0002_trace_context
+~ table address_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    index address_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)

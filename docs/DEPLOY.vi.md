@@ -564,7 +564,8 @@ database mới.
 | `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` | CDN được giữ một lượt đọc công khai bao lâu (mặc định `60`), xem [CDN phía trước Autoxide](#cdn-phía-trước-autoxide) |
 | `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` | Nhiều khách: số request một khách gửi được mỗi phút, mọi người dùng và API key của khách cộng lại (mặc định `0`, tắt), để một khách ồn ào không làm chậm khách khác; vượt thì 429 `tenant_rate_limited` kèm `Retry-After`. Hạn mức `kernel.api_rate_per_minute` của gói thay giá trị này cho khách đó (trong gói `0` là chặn mọi request; ở biến này `0` là tắt). Chỉ tính người gọi đã đăng nhập, vào khách họ đang làm việc (khách của chính họ, hay khách đã uỷ quyền cho họ): request không có thông tin xác thực hợp lệ (trang công khai, webhook gửi đến), nhân sự nền tảng thao tác trong khách và quyền hỗ trợ chỉ chịu giới hạn theo địa chỉ, nên người ngoài không làm cạn hạn mức của khách được. Một lô ghi tính một lần. Với `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`, burst nhỏ nghĩa là gần như mỗi request một lần ghi database: mức thấp trên một máy chủ thì nên dùng `memory` |
 | `AUTOXIDE_HTTP_METRICS` | Metrics Prometheus ở `/metrics`, không có xác thực. Thêm `AUTOXIDE_HTTP_METRICS_ADDRESS` (vd `127.0.0.1:9090`) để phục vụ nó ở port riêng, tách khỏi API; không có biến đó thì `/metrics` nằm cùng port với API: hãy chặn nó ở reverse proxy (Caddy: `respond /metrics 404`) và lấy số đo ngay trên máy chủ |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Gửi trace tới một OpenTelemetry collector |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Gửi trace tới một OpenTelemetry collector (OTLP/HTTP, chỉ `http://`: chạy collector cạnh máy chủ) |
+| `AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS` | `true`: gửi thêm metrics, log tới collector đó (mặc định `false`). `/metrics` của Prometheus và log ra stderr vẫn như cấu hình; log gửi đi mang trace id và span id. `OTEL_METRIC_EXPORT_INTERVAL` đặt chu kỳ gửi metrics, tính bằng mili giây (mặc định `60000`) |
 
 Kiểm cấu hình mà không khởi động gì: `autoxide config`. Lệnh liệt kê mọi biến kèm giá
 trị (secret được giấu) và báo mọi vấn đề cùng một lượt.
@@ -1299,8 +1300,10 @@ không giới hạn). Để xem một khách:
   `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` khi 5xx),
   job và lượt giao event là `process <loại hay tên event>` (`messaging.*`), lời gọi nhà cung cấp là span client
   (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, AI, object storage, nhà cung
-  cấp danh tính, webhook) mang `traceparent`, nên dịch vụ có ghi trace nối vào cùng trace. Resource mang
-  `service.name` và `service.version`.
+  cấp danh tính, webhook) mang `traceparent`, nên dịch vụ có ghi trace nối vào cùng trace. Job xếp hay event
+  ghi trong một request giữ `traceparent` của request đó trong dòng của nó: lần chạy job và lượt giao event là span
+  con của request, cùng trace, kể cả khi chạy sau đó hay ở tiến trình worker. Resource mang `service.name` và
+  `service.version`.
   `traceparent` chỉ chứa id ngẫu nhiên của trace và span, không chứa dữ liệu; nó cũng tới địa chỉ do khách chọn
   (đích webhook, metadata của client OAuth), đúng như W3C Trace Context định.
 - **Lượng dùng.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) cho biết khách dùng

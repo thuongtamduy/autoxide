@@ -258,7 +258,7 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
         .unwrap();
 
         let applied = migrator.up(&db).await.unwrap();
-        assert_eq!(applied.len(), 6);
+        assert_eq!(applied.len(), 8);
         assert!(has_table(&db, "demo_events").await);
         assert!(has_table(&db, "demo_jobs").await);
         let snapshot = autoxide_testkit::schema_snapshot(db.write()).await.unwrap();
@@ -267,7 +267,7 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
             Vec::<String>::new()
         );
 
-        migrator.down(&db, "demo", 6).await.unwrap();
+        migrator.down(&db, "demo", 8).await.unwrap();
         assert!(!has_table(&db, "demo_events").await);
         assert!(!has_table(&db, "demo_jobs").await);
     })
