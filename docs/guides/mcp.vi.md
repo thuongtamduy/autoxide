@@ -241,6 +241,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `invoices.issue` | `invoices.issue` | writes |
 | `invoices.print` | `invoices.read` | read-only |
 | `kernel.add_domain` | `kernel.domains.manage` | writes |
+| `kernel.cancel_tenant_export` | `kernel.data.export` | writes |
 | `kernel.create_sandbox` | `kernel.sandboxes.manage` | writes |
 | `kernel.current_tenant` | — | read-only |
 | `kernel.decide_approval` | — | writes |
