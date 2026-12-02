@@ -1,27 +1,19 @@
 //! Bảng `orders_lookup_tokens`: token xem đơn vãng lai (chỉ lưu bản băm), mở đúng một đơn.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_lookup_tokens")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_lookup_tokens", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub order_id: Uuid,
     pub phone_hash: String,
     pub token_hash: String,
     pub expires_at: Timestamp,
     pub otp_confirmed_at: Timestamp,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

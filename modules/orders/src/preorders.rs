@@ -6,17 +6,17 @@
 use autoxide_kernel::time::Date;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::{line, order};
+use crate::entity::line::{self, Model as Line};
+use crate::entity::order::Model as Order;
 use crate::events::{Change, PreorderCancelled, PreorderDelayed};
 use crate::lifecycle::{self, Applied, Cause, Transition};
 use crate::refunds::RefundRequest;
@@ -124,16 +124,20 @@ impl OrdersService {
         allocated: i64,
         warehouse: Option<Uuid>,
     ) -> Result<(), Error> {
-        let mut update = line::Entity::update_many()
-            .col_expr(line::Column::AllocatedQuantity, Expr::value(allocated))
-            .filter(line::Column::OrderId.eq(order_id))
-            .filter(line::Column::LineKey.eq(line_key))
+        // Một câu, trong transaction ghi ngắn (trước đây tự commit).
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<Line>()
+            .set(Line::ALLOCATED_QUANTITY, allocated)
+            .filter(Line::ORDER_ID.eq(order_id))
+            .filter(Line::LINE_KEY.eq(line_key.to_owned()))
             // Event cũ tới sau không lùi số đã chia.
-            .filter(line::Column::AllocatedQuantity.lt(allocated));
+            .filter(Line::ALLOCATED_QUANTITY.lt(allocated));
         if let Some(warehouse) = warehouse {
-            update = update.col_expr(line::Column::WarehouseOrgId, Expr::value(Some(warehouse)));
+            update = update.set(Line::WAREHOUSE_ORG_ID, Some(warehouse));
         }
-        update.scoped(tenant).exec(tenant.database().write()).await?;
+        update.exec().await?;
+        transaction.commit().await?;
         // Trả trước một phần: hàng đặt trước về đủ → yêu cầu phần còn lại.
         self.request_balance(tenant, order_id).await
     }
@@ -143,19 +147,17 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         variant: Uuid,
-    ) -> Result<Vec<line::Model>, Error> {
-        let waiting = sea_orm::sea_query::Query::select()
-            .column(order::Column::Id)
-            .from(order::Entity)
-            .and_where(order::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(order::Column::Status.is_in(WAITING))
-            .to_owned();
-        let lines = line::Entity::find()
-            .filter(line::Column::VariantId.eq(variant))
-            .filter(line::Column::SaleMode.eq("preorder"))
-            .filter(line::Column::OrderId.in_subquery(waiting))
-            .scoped(tenant)
-            .all(tenant.database().read())
+    ) -> Result<Vec<Line>, Error> {
+        let read = tenant.db().read();
+        let waiting = read
+            .sub(Order::ID)
+            .filter(Order::STATUS.is_in(WAITING.iter().map(|status| (*status).to_owned())));
+        let lines = read
+            .find::<Line>()
+            .filter(Line::VARIANT_ID.eq(variant))
+            .filter(Line::SALE_MODE.eq("preorder".to_owned()))
+            .filter(Line::ORDER_ID.in_sub(waiting))
+            .all()
             .await?;
         Ok(lines.into_iter().filter(|line| unallocated(line) > 0).collect())
     }
@@ -174,21 +176,20 @@ impl OrdersService {
             }
             let row = self.order(tenant, line.order_id).await?;
             let later = line.preorder_available_on.is_none_or(|promised| day > promised);
-            let (database, outbox) = (tenant.database(), &self.outbox);
+            let (db, outbox) = (tenant.db(), &self.outbox);
             let line = &line;
             let row = &row;
-            database
-                .write_with_retry(move || async move {
-                    let transaction = database.begin_write().await?;
-                    line::Entity::update_many()
-                        .col_expr(line::Column::PreorderDelayedTo, Expr::value(Some(day)))
-                        .filter(line::Column::Id.eq(line.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
+            db.write_with_retry(move || async move {
+                    let transaction = db.begin_write().await?;
+                    transaction
+                        .update::<Line>()
+                        .set(Line::PREORDER_DELAYED_TO, Some(day))
+                        .filter(Line::ID.eq(line.id))
+                        .exec()
                         .await?;
                     if later {
                         let event = PreorderDelayed(Change::after(json!({
-                            "order_id": row.id, "tenant_id": row.tenant_id, "org_id": row.org_id,
+                            "order_id": row.id, "tenant_id": row.tenant_id.as_uuid(), "org_id": row.org_id,
                             "channel": row.channel, "number": row.number,
                             "buyer_user_id": row.buyer_user_id, "line_id": line.id,
                             "variant_id": line.variant_id, "sku": line.sku,
@@ -233,22 +234,18 @@ impl OrdersService {
         reason: &str,
         cancel: LineCancel,
     ) -> Result<(), Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        let outcome = database
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        let outcome = db
             .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = lifecycle::lock(&transaction, tenant, order_id).await?;
+                let transaction = db.begin_write().await?;
+                let current = lifecycle::lock(&transaction, order_id).await?;
                 if !WAITING.contains(&current.status.as_str()) {
                     return Ok(Outcome::Nothing);
                 }
-                let lines = line::Entity::find()
-                    .filter(line::Column::OrderId.eq(order_id))
-                    .scoped(tenant)
-                    .all(&transaction)
-                    .await?;
-                let rows =
-                    crate::fulfillments::fulfillments_of(&transaction, tenant, order_id).await?;
-                let cancelling: Vec<(&line::Model, i64)> = lines
+                let lines =
+                    transaction.find::<Line>().filter(Line::ORDER_ID.eq(order_id)).all().await?;
+                let rows = crate::fulfillments::fulfillments_of(&transaction, order_id).await?;
+                let cancelling: Vec<(&Line, i64)> = lines
                     .iter()
                     .filter(|line| line_ids.contains(&line.id) && line.sale_mode == "preorder")
                     .map(|line| {
@@ -294,9 +291,7 @@ impl OrdersService {
                         outbox,
                         current,
                         &transition,
-                        |row| {
-                            row.cancel_reason = sea_orm::Set(note);
-                        },
+                        |update| update.set(Order::CANCEL_REASON, note),
                     )
                     .await?;
                     transaction.commit().await?;
@@ -309,19 +304,17 @@ impl OrdersService {
                 let mut value = 0;
                 // Đơn trả trước một phần chưa trả phần còn lại: chỉ phần trả trước của dòng là đã thu.
                 let mut advance_value = 0;
-                let plan = self.advance_plan(&transaction, tenant, order_id).await?;
+                let plan = self.advance_plan(&transaction, order_id).await?;
                 let partial = crate::advance_flow::preorder_blocked(plan.as_ref());
                 let mut cancelled = Vec::new();
                 for (line, units) in &cancelling {
-                    line::Entity::update_many()
-                        .col_expr(
-                            line::Column::CancelledQuantity,
-                            Expr::value(line.cancelled_quantity + units),
-                        )
-                        .filter(line::Column::Id.eq(line.id))
-                        .filter(line::Column::CancelledQuantity.eq(line.cancelled_quantity))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                    // Dòng đơn đã khoá (`lock`), và câu chỉ ghi khi số đã huỷ còn như lúc đọc.
+                    transaction
+                        .update::<Line>()
+                        .set(Line::CANCELLED_QUANTITY, line.cancelled_quantity + units)
+                        .filter(Line::ID.eq(line.id))
+                        .filter(Line::CANCELLED_QUANTITY.eq(line.cancelled_quantity))
+                        .exec()
                         .await?;
                     let share = i128::from(line.total_minor) * i128::from(*units)
                         / i128::from(line.quantity.max(1));
@@ -335,7 +328,7 @@ impl OrdersService {
                     }));
                 }
                 let event = PreorderCancelled(Change::after(json!({
-                    "order_id": current.id, "tenant_id": current.tenant_id,
+                    "order_id": current.id, "tenant_id": current.tenant_id.as_uuid(),
                     "org_id": current.org_id, "channel": current.channel,
                     "buyer_user_id": current.buyer_user_id, "reason": reason,
                     "lines": cancelled, "amount": Money::from_columns(value, &current.currency)?,

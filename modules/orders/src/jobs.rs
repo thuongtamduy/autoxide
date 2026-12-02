@@ -94,7 +94,7 @@ struct ExpireUnpaid(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireUnpaid {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_unpaid(&job.database).await.map(|_| ())
+        self.0.expire_unpaid(&job.all_tenants("expire unpaid orders")).await.map(|_| ())
     }
 }
 
@@ -103,7 +103,7 @@ struct Recover(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Recover {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.recover_checkouts(&job.database).await.map(|_| ())
+        self.0.recover_checkouts(&job.all_tenants("recover stuck checkouts")).await.map(|_| ())
     }
 }
 
@@ -112,7 +112,7 @@ struct Complete(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Complete {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.complete_delivered(&job.database).await.map(|_| ())
+        self.0.complete_delivered(&job.all_tenants("complete delivered orders")).await.map(|_| ())
     }
 }
 
@@ -121,7 +121,10 @@ struct Unaccepted(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Unaccepted {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_unaccepted(&job.database).await.map(|_| ())
+        self.0
+            .expire_unaccepted(&job.all_tenants("cancel orders not accepted in time"))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -130,7 +133,7 @@ struct Pickups(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Pickups {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_pickups(&job.database).await.map(|_| ())
+        self.0.expire_pickups(&job.all_tenants("expire pickups")).await.map(|_| ())
     }
 }
 
@@ -139,7 +142,7 @@ struct Warranties(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Warranties {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_warranties(&job.database).await.map(|_| ())
+        self.0.expire_warranties(&job.all_tenants("expire warranties")).await.map(|_| ())
     }
 }
 
@@ -148,6 +151,9 @@ struct Balances(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Balances {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_preorder_balances(&job.database).await.map(|_| ())
+        self.0
+            .expire_preorder_balances(&job.all_tenants("expire pre-order balances"))
+            .await
+            .map(|_| ())
     }
 }

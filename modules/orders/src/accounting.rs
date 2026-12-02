@@ -20,16 +20,18 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_ledger::api::{AccountKey, Counterparty, LineAccount, NewEntry, NewLine};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::api::{FundsFlow, events as names};
-use crate::entity::{line, order, refund};
+use crate::entity::line::Model as Line;
+use crate::entity::refund::Model as Refund;
+use crate::entity::{line, order};
 use crate::payments::Method;
 use crate::refunds;
 use crate::service::OrdersService;
@@ -115,11 +117,7 @@ impl OrdersService {
         {
             return Ok(());
         }
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
+        let lines = tenant.db().read().find::<Line>().filter(Line::ORDER_ID.eq(id)).all().await?;
         let money = |minor: i64| Money::from_columns(minor, &row.currency);
         let book = OrgId::from_uuid(row.org_id);
         let currency = money(0)?.currency();
@@ -140,11 +138,15 @@ impl OrdersService {
         )
         .source_id(id.to_string());
         ledger.post(tenant, Actor::system(), entry).await?;
-        let done = refund::Entity::find()
-            .filter(refund::Column::OrderId.eq(id))
-            .filter(refund::Column::Status.is_in([refunds::SUCCEEDED, refunds::MANUAL]))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let done = tenant
+            .db()
+            .read()
+            .find::<Refund>()
+            .filter(Refund::ORDER_ID.eq(id))
+            .filter(
+                Refund::STATUS.is_in([refunds::SUCCEEDED.to_owned(), refunds::MANUAL.to_owned()]),
+            )
+            .all()
             .await?;
         for refunded in done {
             self.post_refund(tenant, refunded.id).await?;
@@ -156,7 +158,7 @@ impl OrdersService {
     pub(crate) async fn post_refund(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
         let Some(ledger) = &self.ledger else { return Ok(()) };
         let Some(refunded) =
-            refund::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+            tenant.db().read().find::<Refund>().filter(Refund::ID.eq(id)).one().await?
         else {
             return Ok(());
         };
@@ -187,11 +189,8 @@ impl OrdersService {
         if !has_revenue(&row) {
             return Ok(());
         }
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
+        let lines =
+            tenant.db().read().find::<Line>().filter(Line::ORDER_ID.eq(order_id)).all().await?;
         let parts = revenue_parts(&row, &lines);
         let ratios: Vec<u64> =
             parts.iter().map(|(_, minor)| u64::try_from(*minor).unwrap_or(0)).collect();

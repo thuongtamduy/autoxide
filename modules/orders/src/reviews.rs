@@ -30,20 +30,19 @@ use autoxide_kernel::job::{
 };
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::resource::BadgeResolver;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::throttle::{Outcome, Throttle};
-use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as Order;
 use crate::entity::review::Model as Review;
 use crate::entity::review_stat::Model as ReviewStat;
 use crate::entity::review_summary::Model as Summary;
 use crate::entity::review_vote::Model as Vote;
-use crate::entity::{line, order};
 use crate::errors;
 use crate::events::{Change, ReviewModerated, ReviewPublished};
 use crate::permissions::REVIEWS_MODERATE;
@@ -190,10 +189,13 @@ impl OrdersService {
         if row.buyer_user_id != Some(buyer) {
             return Err(errors::order_not_found());
         }
-        let found = line::Entity::find_by_id(line_id)
-            .filter(line::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(Line::ID.eq(line_id))
+            .filter(Line::ORDER_ID.eq(order_id))
+            .one()
             .await?
             .ok_or_else(errors::order_not_found)?;
         let status = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
@@ -973,18 +975,16 @@ impl OrdersService {
         user: Uuid,
         product: Uuid,
     ) -> Result<bool, Error> {
-        let delivered = Query::select()
-            .column(order::Column::Id)
-            .from(order::Entity)
-            .and_where(order::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(order::Column::BuyerUserId.eq(user))
-            .and_where(order::Column::Status.is_in(["delivered", "completed"]))
-            .to_owned();
-        let found = line::Entity::find()
-            .filter(line::Column::ProductId.eq(product))
-            .filter(Condition::all().add(line::Column::OrderId.in_subquery(delivered)))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let delivered = read
+            .sub(Order::ID)
+            .filter(Order::BUYER_USER_ID.eq(Some(user)))
+            .filter(Order::STATUS.is_in(["delivered".to_owned(), "completed".to_owned()]));
+        let found = read
+            .find::<Line>()
+            .filter(Line::PRODUCT_ID.eq(product))
+            .filter(Line::ORDER_ID.in_sub(delivered))
+            .one()
             .await?;
         Ok(found.is_some())
     }

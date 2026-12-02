@@ -3,22 +3,22 @@
 //! `expires_at` của `ledger`. `ledger.payment_succeeded` → đơn `confirmed`; thanh toán tới
 //! sau khi đơn đã huỷ → hoàn tự động (`late_payment`). Job `orders.expire_unpaid` huỷ đơn quá hạn.
 
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_ledger::api::{FlowMode, NewPayment, NewRefund, NewTransferPayment};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::api::{FundsFlow, OrderStatus};
-use crate::entity::{order, payment};
+use crate::entity::advance_plan::Model as AdvancePlan;
+use crate::entity::order::Model as Order;
+use crate::entity::payment::Model as Payment;
 use crate::errors;
 use crate::events::{Change, PaymentRecorded};
 use crate::lifecycle::{self, Applied, Cause, Transition};
@@ -151,15 +151,19 @@ impl OrdersService {
         let ledger =
             self.ledger.clone().ok_or_else(|| errors::payment_method_unavailable("gateway"))?;
         let order = self.order(tenant, order_id).await?;
-        let row = payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(order_id))
-            .filter(payment::Column::Status.eq(PENDING))
-            .scoped(tenant)
-            .order_by_desc(payment::Column::Id)
-            // Kết nối ghi: ngay sau khi một lần thử mới vừa commit (`replace_ended_attempt`) vẫn thấy nó.
-            .one(tenant.database().write())
-            .await?
-            .ok_or_else(errors::order_not_found)?;
+        let db = tenant.db();
+        // Kết nối ghi: ngay sau khi một lần thử mới vừa commit (`replace_ended_attempt`) vẫn thấy nó. Đọc
+        // trong một transaction ghi ngắn rồi bỏ (không gọi mạng trong đó).
+        let transaction = db.begin_write().await?;
+        let row = transaction
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(order_id))
+            .filter(Payment::STATUS.eq(PENDING.to_owned()))
+            .order_desc(Payment::ID)
+            .one()
+            .await?;
+        transaction.rollback().await?;
+        let row = row.ok_or_else(errors::order_not_found)?;
         if row.ledger_payment_id.is_some() {
             return Ok(());
         }
@@ -258,20 +262,23 @@ impl OrdersService {
             Some(old) if crate::payment_attempts::is_retry(&row) => old.min(created.expires_at),
             _ => created.expires_at,
         };
-        let mut updated: payment::ActiveModel = row.into();
-        updated.ledger_payment_id = Set(Some(created.id));
-        updated.gateway = Set(Some(created.provider.clone()));
-        updated.action = Set(Some(serde_json::to_string(&action).map_err(Error::internal)?));
-        updated.expires_at = Set(Some(due));
-        updated.updated_at = Set(crate::service::now());
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
-        updated.update(&transaction).await?;
-        order::Entity::update_many()
-            .col_expr(order::Column::PaymentDueAt, sea_orm::sea_query::Expr::value(due))
-            .filter(order::Column::Id.eq(order_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let action = serde_json::to_string(&action).map_err(Error::internal)?;
+        let transaction = db.begin_write().await?;
+        transaction
+            .update::<Payment>()
+            .set(Payment::LEDGER_PAYMENT_ID, Some(created.id))
+            .set(Payment::GATEWAY, Some(created.provider.clone()))
+            .set(Payment::ACTION, Some(action))
+            .set(Payment::EXPIRES_AT, Some(due))
+            .set(Payment::UPDATED_AT, crate::service::now())
+            .filter(Payment::ID.eq(row.id))
+            .exec()
+            .await?;
+        transaction
+            .update::<Order>()
+            .set(Order::PAYMENT_DUE_AT, Some(due))
+            .filter(Order::ID.eq(order_id))
+            .exec()
             .await?;
         transaction.commit().await?;
         Ok(())
@@ -292,29 +299,26 @@ impl OrdersService {
             error: Some(StartFailure::of(error)),
         };
         let raw = serde_json::to_string(&action).map_err(Error::internal)?;
-        payment::Entity::update_many()
-            .col_expr(payment::Column::Action, sea_orm::sea_query::Expr::value(raw))
-            .col_expr(
-                payment::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(crate::service::now()),
-            )
-            .filter(payment::Column::Id.eq(payment_id))
-            .filter(payment::Column::LedgerPaymentId.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Payment>()
+            .set(Payment::ACTION, Some(raw))
+            .set(Payment::UPDATED_AT, crate::service::now())
+            .filter(Payment::ID.eq(payment_id))
+            .filter(Payment::LEDGER_PAYMENT_ID.is_null())
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Một đơn của khách, hoặc 404.
-    pub(crate) async fn order(
-        &self,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<order::Model, Error> {
-        order::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+    pub(crate) async fn order(&self, tenant: &TenantContext, id: Uuid) -> Result<Order, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::order_not_found)
     }
@@ -327,23 +331,26 @@ impl OrdersService {
         ledger_payment: Uuid,
         amount: Money,
     ) -> Result<(), Error> {
-        let Some(row) = payment::Entity::find()
-            .filter(payment::Column::LedgerPaymentId.eq(ledger_payment))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let Some(row) = db
+            .read()
+            .find::<Payment>()
+            .filter(Payment::LEDGER_PAYMENT_ID.eq(Some(ledger_payment)))
+            .one()
             .await?
         else {
             return Ok(());
         };
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let outbox = &self.outbox;
         let payment_id = row.id;
-        let recorded = database
+        let recorded = db
             .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = lifecycle::lock(&transaction, tenant, row.order_id).await?;
-                let stored = payment::Entity::find_by_id(payment_id)
-                    .scoped(tenant)
-                    .one(&transaction)
+                let transaction = db.begin_write().await?;
+                let current = lifecycle::lock(&transaction, row.order_id).await?;
+                let stored = transaction
+                    .find::<Payment>()
+                    .filter(Payment::ID.eq(payment_id))
+                    .one()
                     .await?
                     .ok_or_else(errors::order_not_found)?;
                 if stored.status == SUCCEEDED {
@@ -379,11 +386,14 @@ impl OrdersService {
                 }
                 let now = crate::service::now();
                 let purpose = stored.purpose.clone();
-                let mut paid: payment::ActiveModel = stored.into();
-                paid.status = Set(SUCCEEDED.to_owned());
-                paid.succeeded_at = Set(Some(now));
-                paid.updated_at = Set(now);
-                paid.update(&transaction).await?;
+                transaction
+                    .update::<Payment>()
+                    .set(Payment::STATUS, SUCCEEDED.to_owned())
+                    .set(Payment::SUCCEEDED_AT, Some(now))
+                    .set(Payment::UPDATED_AT, now)
+                    .filter(Payment::ID.eq(stored.id))
+                    .exec()
+                    .await?;
                 let late = current.status == OrderStatus::Cancelled.as_str();
                 // Cộng có kiểm (PT-5, PT-6): tràn `i64` (hay tiền khác tiền của đơn, đã chặn ở trên) là
                 // lỗi — event vào dead-letter để người xử lý.
@@ -400,38 +410,25 @@ impl OrdersService {
                 let status_after =
                     if purpose == crate::advance::PURPOSE_ADVANCE { PARTIALLY_PAID } else { PAID };
                 if !late && let Some(next) = crate::advance_flow::status_after_payment(&purpose) {
-                    crate::entity::advance_plan::Entity::update_many()
-                        .col_expr(
-                            crate::entity::advance_plan::Column::Status,
-                            sea_orm::sea_query::Expr::value(next),
-                        )
-                        .col_expr(
-                            crate::entity::advance_plan::Column::UpdatedAt,
-                            sea_orm::sea_query::Expr::value(now),
-                        )
-                        .filter(crate::entity::advance_plan::Column::OrderId.eq(current.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                    transaction
+                        .update::<AdvancePlan>()
+                        .set(AdvancePlan::STATUS, next.to_owned())
+                        .set(AdvancePlan::UPDATED_AT, now)
+                        .filter(AdvancePlan::ORDER_ID.eq(current.id))
+                        .exec()
                         .await?;
                 }
                 if late || balance {
                     // Không mở lại đơn đã huỷ: ghi đã thu, hoàn bằng job.
-                    order::Entity::update_many()
-                        .col_expr(
-                            order::Column::PaidMinor,
-                            sea_orm::sea_query::Expr::value(paid_minor),
+                    transaction
+                        .update::<Order>()
+                        .set(Order::PAID_MINOR, paid_minor)
+                        .set(
+                            Order::PAYMENT_STATUS,
+                            if late { current.payment_status.clone() } else { PAID.to_owned() },
                         )
-                        .col_expr(
-                            order::Column::PaymentStatus,
-                            sea_orm::sea_query::Expr::value(if late {
-                                current.payment_status.clone()
-                            } else {
-                                PAID.to_owned()
-                            }),
-                        )
-                        .filter(order::Column::Id.eq(order_id))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                        .filter(Order::ID.eq(order_id))
+                        .exec()
                         .await?;
                 } else {
                     let transition =
@@ -442,21 +439,19 @@ impl OrdersService {
                         outbox,
                         current,
                         &transition,
-                        |row| {
-                            row.paid_minor = Set(paid_minor);
-                            row.payment_status = Set(status_after.to_owned());
+                        |update| {
+                            update
+                                .set(Order::PAID_MINOR, paid_minor)
+                                .set(Order::PAYMENT_STATUS, status_after.to_owned())
                         },
                     )
                     .await?;
                     if let Applied::Already(order) = applied {
-                        order::Entity::update_many()
-                            .col_expr(
-                                order::Column::PaidMinor,
-                                sea_orm::sea_query::Expr::value(paid_minor),
-                            )
-                            .filter(order::Column::Id.eq(order.id))
-                            .scoped(tenant)
-                            .exec(&transaction)
+                        transaction
+                            .update::<Order>()
+                            .set(Order::PAID_MINOR, paid_minor)
+                            .filter(Order::ID.eq(order.id))
+                            .exec()
                             .await?;
                     }
                 }
@@ -520,23 +515,20 @@ impl OrdersService {
 
     /// Một lô đơn `pending_payment` quá `payment_due_at` trong `database` (mọi khách) → `cancelled`;
     /// bên giữ chỗ trả lại khi nghe `orders.order_cancelled`. Trả số đơn đã huỷ.
-    pub(crate) async fn expire_unpaid(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid)> = order::Entity::find()
-            .select_only()
-            .column(order::Column::TenantId)
-            .column(order::Column::Id)
-            .filter(order::Column::Status.eq(OrderStatus::PendingPayment.as_str()))
-            .filter(order::Column::PaymentDueAt.lt(crate::service::now()))
+    pub(crate) async fn expire_unpaid(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
+        // tenant-scope: job huỷ đơn quá hạn thanh toán của mọi khách; mỗi đơn xử lý qua khách của nó.
+        let due: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<Order>()
+            .filter(Order::STATUS.eq(OrderStatus::PendingPayment.as_str().to_owned()))
+            .filter(Order::PAYMENT_DUE_AT.lt(Some(crate::service::now())))
+            .select((Order::TENANT_ID, Order::ID))
             .limit(crate::jobs::BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut cancelled = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
             let transition =
                 Transition::new(OrderStatus::Cancelled, Cause::System, Actor::system())
                     .reason("payment_expired");
@@ -561,7 +553,7 @@ impl OrdersService {
         transition: &Transition,
         only_from: Option<OrderStatus>,
     ) -> Result<Applied, Error> {
-        let check = move |current: &order::Model| -> Result<bool, Error> {
+        let check = move |current: &Order| -> Result<bool, Error> {
             Ok(only_from.is_none_or(|from| from.as_str() == current.status))
         };
         self.transition_if(tenant, id, transition, &check).await
@@ -574,28 +566,29 @@ impl OrdersService {
         tenant: &TenantContext,
         id: Uuid,
         transition: &Transition,
-        check: &(dyn Fn(&order::Model) -> Result<bool, Error> + Send + Sync),
+        check: &(dyn Fn(&Order) -> Result<bool, Error> + Send + Sync),
     ) -> Result<Applied, Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = lifecycle::lock(&transaction, tenant, id).await?;
-                if !check(&current)? {
-                    return Ok(Applied::Already(Box::new(current)));
-                }
-                let reason = transition.reason.clone();
-                let applied =
-                    lifecycle::apply(&transaction, tenant, outbox, current, transition, |row| {
-                        if transition.to == OrderStatus::Cancelled {
-                            row.cancel_reason = Set(reason);
-                        }
-                    })
-                    .await?;
-                transaction.commit().await?;
-                Ok(applied)
-            })
-            .await
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let current = lifecycle::lock(&transaction, id).await?;
+            if !check(&current)? {
+                return Ok(Applied::Already(Box::new(current)));
+            }
+            let reason = transition.reason.clone();
+            let applied =
+                lifecycle::apply(&transaction, tenant, outbox, current, transition, |update| {
+                    if transition.to == OrderStatus::Cancelled {
+                        update.set(Order::CANCEL_REASON, reason)
+                    } else {
+                        update
+                    }
+                })
+                .await?;
+            transaction.commit().await?;
+            Ok(applied)
+        })
+        .await
     }
 
     /// Token xem trạng thái công khai của khoản `payment_id` (màn QR): `<id>.<HMAC>` bằng khoá
@@ -615,7 +608,7 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         token: &str,
-    ) -> Result<(payment::Model, order::Model), Error> {
+    ) -> Result<(Payment, Order), Error> {
         let token = token.trim();
         let id = token
             .split_once('.')
@@ -624,9 +617,12 @@ impl OrdersService {
         if self.status_token(tenant, id).await? != token {
             return Err(errors::payment_token_invalid());
         }
-        let row = payment::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Payment>()
+            .filter(Payment::ID.eq(id))
+            .one()
             .await?
             .filter(|row| {
                 row.status != PENDING || row.expires_at.is_none_or(|at| at > crate::service::now())
@@ -659,7 +655,7 @@ impl EventHandler for LedgerEvents {
 }
 
 /// Việc người mua cho khoản `row` (đọc từ `action`, không có thì theo phương thức).
-pub(crate) fn action_of(row: &payment::Model) -> Value {
+pub(crate) fn action_of(row: &Payment) -> Value {
     row.action.as_deref().and_then(|raw| serde_json::from_str(raw).ok()).unwrap_or_else(|| {
         match Method::parse(&row.method) {
             Method::Cod => json!({"kind": "cod"}),

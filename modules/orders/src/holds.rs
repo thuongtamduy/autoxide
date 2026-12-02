@@ -9,16 +9,15 @@ use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_inventory::api::ReleaseReason;
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::tenancy::TenantId;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;
 
 use crate::api::events as names;
 use crate::checkout::{Holds, RESERVING};
-use crate::entity::checkout;
+use crate::entity::checkout::Model as Checkout;
 use crate::jobs::BATCH;
 use crate::service::OrdersService;
 
@@ -59,23 +58,23 @@ impl EventHandler for OwnEvents {
 
 impl OrdersService {
     /// Một lô lượt đặt treo ở `reserving` trong `database` (mọi khách): trả chỗ, đánh dấu `failed`.
-    pub(crate) async fn recover_checkouts(&self, database: &Database) -> Result<u64, Error> {
+    pub(crate) async fn recover_checkouts(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         let before =
             crate::service::now() - Duration::from_mins(self.config.checkout_stuck_minutes);
-        let stuck: Vec<(Uuid, Uuid)> = checkout::Entity::find()
-            .select_only()
-            .column(checkout::Column::TenantId)
-            .column(checkout::Column::Id)
-            .filter(checkout::Column::State.eq(RESERVING))
-            .filter(checkout::Column::CreatedAt.lt(before))
-            .order_by_asc(checkout::Column::CreatedAt)
+        // tenant-scope: job trả chỗ của lượt đặt treo của mọi khách; mỗi lượt xử lý qua khách của nó.
+        let stuck: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<Checkout>()
+            .filter(Checkout::STATE.eq(RESERVING.to_owned()))
+            .filter(Checkout::CREATED_AT.lt(before))
+            .select((Checkout::TENANT_ID, Checkout::ID))
+            .order_asc(Checkout::CREATED_AT)
             .limit(BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut recovered = 0;
         for (tenant_id, id) in stuck {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
             // Không biết đã giữ tới đâu: trả cả hai (trả khi chưa giữ là không làm gì).
             let holds = Holds { inventory: true, promotions: true, tenders: self.all_tenders() };
             self.release_holds(&tenant, id, &holds, ReleaseReason::CheckoutAborted).await;

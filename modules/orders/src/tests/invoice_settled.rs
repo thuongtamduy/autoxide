@@ -28,7 +28,9 @@ fn order_line(
     let net = unit.wrapping_mul(quantity).wrapping_sub(discount);
     line::Model {
         id: Uuid::now_v7(),
-        tenant_id: Uuid::nil(),
+        tenant_id: autoxide_kernel::db::TenantKey::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+        ),
         order_id: Uuid::nil(),
         line_key: "a".to_owned(),
         parent_line_id: None,
@@ -71,7 +73,9 @@ fn order_of(lines: &[line::Model], shipping: i64, shipping_tax: i64) -> order::M
     let total: i64 = lines.iter().map(|line| line.total_minor).sum::<i64>() + shipping;
     order::Model {
         id: Uuid::now_v7(),
-        tenant_id: Uuid::nil(),
+        tenant_id: autoxide_kernel::db::TenantKey::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+        ),
         org_id: Uuid::nil(),
         checkout_id: None,
         number: "2026-000001".to_owned(),

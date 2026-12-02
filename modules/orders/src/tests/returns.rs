@@ -3,15 +3,13 @@
 //! tất; nhiều lệnh hoàn song song không vượt tiền đã thu.
 
 use super::CatalogExt as _;
-use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::Side;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use futures_util::future::join_all;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -21,7 +19,8 @@ use super::{
     Call, CodCollected, PaymentSucceeded, ShipmentDelivered, Shop, drain, emit, emit_from, minor,
     run_job, shipment_event, shop,
 };
-use crate::entity::{line, order};
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as Order;
 
 /// Đơn COD (2 × 100.000 + phí giao 30.000) đã giao và đã thu tiền; trả (ID đơn, ID dòng áo).
 pub(super) async fn delivered_order(shop: &Shop) -> (Uuid, Uuid) {
@@ -108,16 +107,15 @@ async fn partial_return_refunds_proportionally_restocks_and_reverses_revenue() {
 
         // Yêu cầu mở hoãn hoàn tất đơn dù đã quá hạn đổi trả.
         let tenant = shop.default_tenant();
-        order::Entity::update_many()
-            .col_expr(
-                order::Column::DeliveredAt,
-                Expr::value(Timestamp::now() - Span::from_hours(24 * 8)),
-            )
-            .filter(order::Column::Id.eq(id))
-            .scoped(&tenant)
-            .exec(shop.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Order>()
+            .set(Order::DELIVERED_AT, Some(Timestamp::now() - Span::from_hours(24 * 8)))
+            .filter(Order::ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         run_job(&shop, crate::jobs::COMPLETE_DELIVERED).await;
         assert_eq!(status_of(&shop, id).await, "delivered");
         // Đã quá hạn: yêu cầu mới bị chặn.
@@ -148,8 +146,16 @@ async fn partial_return_refunds_proportionally_restocks_and_reverses_revenue() {
         assert_eq!(minor(&received["data"]["refund"]), 100_000);
         assert_eq!(minor(&received["data"]["refund_breakdown"]["shipping"]), 0);
         assert_eq!(count_events(&shop, "orders.return_received").await, 1);
-        let returned =
-            line::Entity::find_by_id(shirt).one(shop.database().read()).await.unwrap().unwrap();
+        let returned = shop
+            .default_tenant()
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(Line::ID.eq(shirt))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(returned.returned_quantity, 1);
 
         let (status, refunded) = step(&shop, &return_id, json!({"action": "refund"})).await;
@@ -358,17 +364,14 @@ async fn preview_shows_refund_methods_and_eta_without_saving_and_photos_are_chec
         let (status, _) = step(&shop, &return_id, json!({"action": "approve"})).await;
         assert_eq!(status, StatusCode::OK);
         // Duyệt trả hàng lấy tận nơi: yêu cầu hãng lấy hàng chiều về, đọc được bằng `ShipmentRequest`.
-        let read = shop.database().read();
-        let row = read
-            .query_one_raw(sea_orm::Statement::from_string(
-                read.get_database_backend(),
-                "SELECT payload FROM orders_events WHERE name = 'orders.return_pickup_requested'",
-            ))
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+            .read()
+            .sql("SELECT payload FROM orders_events WHERE name = :name")
+            .bind("name", "orders.return_pickup_requested".to_owned())
+            .all()
             .await
-            .unwrap()
             .unwrap();
-        let payload: Value =
-            serde_json::from_str(&row.try_get_by_index::<String>(0).unwrap()).unwrap();
+        let payload: Value = serde_json::from_str(&rows[0].0).unwrap();
         let shipment: autoxide_shipping::api::ShipmentRequest =
             serde_json::from_value(payload["after"]["shipment"].clone()).unwrap();
         assert_eq!(shipment.direction, autoxide_shipping::api::Direction::Return);

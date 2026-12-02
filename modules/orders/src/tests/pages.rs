@@ -2,18 +2,18 @@
 //! hàng (keyset trên tổng của nhóm, cùng tổng thì theo khoá), tra bảo hành qua REST và tool MCP cùng trang.
 
 use super::CatalogExt as _;
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::CallToolRequestParams;
-use sea_orm::{ActiveModelTrait, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::checkout::{body, checkout, ready_cart};
 use super::{Call, Shop, shop, shop_with};
-use crate::entity::warranty;
+use crate::entity::warranty::Model as Warranty;
 use autoxide_kernel::tenancy::OrgId;
 
 fn tool(name: &str, arguments: Value) -> CallToolRequestParams {
@@ -153,26 +153,26 @@ async fn tool_tra_bao_hanh_tra_dung_trang_nhu_rest() {
         let tenant = shop.default_tenant();
         let mut ids = Vec::new();
         for index in 0..3 {
-            let row = warranty::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(shop.tree.a.as_uuid()),
-                order_id: Set(Uuid::now_v7()),
-                order_line_id: Set(Uuid::now_v7()),
-                product_id: Set(Uuid::now_v7()),
-                variant_id: Set(Uuid::now_v7()),
-                serial: Set(Some("SN-PAGE".to_owned())),
-                serial_key: Set(format!("SN-PAGE-{index}")),
-                buyer_user_id: Set(None),
-                buyer_key: Set(None),
-                starts_at: Set(Timestamp::now()),
-                ends_at: Set(Timestamp::now() + Span::from_hours(24 * 365)),
-                status: Set("active".to_owned()),
-                created_at: Set(Timestamp::now()),
-            }
-            .insert(tenant.database().write())
-            .await
-            .unwrap();
+            let row = Warranty {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: shop.tree.a.as_uuid(),
+                order_id: Uuid::now_v7(),
+                order_line_id: Uuid::now_v7(),
+                product_id: Uuid::now_v7(),
+                variant_id: Uuid::now_v7(),
+                serial: Some("SN-PAGE".to_owned()),
+                serial_key: format!("SN-PAGE-{index}"),
+                buyer_user_id: None,
+                buyer_key: None,
+                starts_at: Timestamp::now(),
+                ends_at: Timestamp::now() + Span::from_hours(24 * 365),
+                status: "active".to_owned(),
+                created_at: Timestamp::now(),
+            };
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction.insert(row.clone()).exec().await.unwrap();
+            transaction.commit().await.unwrap();
             ids.push(json!(row.id.to_string()));
         }
         let (status, rest) = Call::as_user(&shop, "boss")
