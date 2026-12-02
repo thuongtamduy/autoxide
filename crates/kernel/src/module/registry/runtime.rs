@@ -430,7 +430,8 @@ impl Modules {
     }
 
     /// The path + method pairs a module serves both through `Module::routes` and `Module::endpoints`, as
-    /// `"<module>: <METHOD> <path>"`: the two would collide when merged. Called at the end of `start`.
+    /// `"<module>: <METHOD> <path>"`, and the webhooks both declare under one name: the two would collide when
+    /// merged. Called at the end of `start`.
     pub(crate) fn overlapping_routes(&self) -> Vec<String> {
         const METHODS: [&str; 8] =
             ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
@@ -454,13 +455,25 @@ impl Modules {
         let mut overlaps = Vec::new();
         for module in &self.modules {
             let endpoints = module.endpoints().into_router();
+            // Webhook cùng tên ở cả hai cách: khi gộp tài liệu (`routes`) một bản đè bản kia, mất mô tả không báo.
+            let legacy = module.routes();
+            if let (Some(old), Some(new)) =
+                (&legacy.get_openapi().webhooks, &endpoints.get_openapi().webhooks)
+            {
+                for name in old.paths.keys().filter(|name| new.paths.contains_key(*name)) {
+                    overlaps.push(format!(
+                        "{}: webhook `{name}` is in both routes and endpoints",
+                        module.name()
+                    ));
+                }
+            }
             let endpoints = pairs(&endpoints);
             if endpoints.is_empty() {
                 continue;
             }
             let mut known: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
                 std::collections::BTreeMap::new();
-            for (path, method) in pairs(&module.routes()) {
+            for (path, method) in pairs(&legacy) {
                 known.entry(path).or_default().insert(method);
             }
             let mut matcher = matchit::Router::new();
@@ -503,7 +516,8 @@ impl Modules {
                 // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
                 let webhooks = endpoints.get_openapi_mut().webhooks.take();
                 let mut merged = module.routes().merge(endpoints);
-                // Module khai webhook ở cả route kiểu cũ lẫn `Routes::webhook`: giữ cả hai (cùng tên thì bản mới thắng).
+                // Module khai webhook ở cả route kiểu cũ lẫn `Routes::webhook`: giữ cả hai (trùng tên thì `start` đã
+                // báo lỗi, xem `overlapping_routes`).
                 if let Some(webhooks) = webhooks {
                     let document = merged.get_openapi_mut();
                     document.webhooks.get_or_insert_default().paths.extend(webhooks.paths);

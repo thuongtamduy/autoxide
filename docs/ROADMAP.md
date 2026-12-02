@@ -415,15 +415,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
 
-- [ ] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
-      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689)
 - [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
       hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
       đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, đăng
       SDK Python lên PyPI, `Problem.type` URI, `Idempotency-Key` bắt buộc
-- [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
-      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
-      thêm `.etag()`
+- [ ] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
+      nhau không báo khi gộp tài liệu (`crates/kernel/src/http/mod.rs` `webhooks.paths.extend`, `http/webhook.rs`
+      `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động
 - [ ] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc
 - [ ] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
       đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`)
@@ -452,10 +450,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         vào nó, chưa kiểm quyền kho khoá lúc khởi động; `DataKeys` (hạng `unstable`) mở `bytes()` / `provider()` cho
         mọi module — §14.2 l muốn bộ khoá nội bộ kernel; khách mới chưa tự có tenant key (chạy lại `keys init`);
         `autoxide migrate down kernel N` lùi riêng `k0003` khi `audit` còn `v2` thì mất khoá chuỗi (rollback theo phiên
-        bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"
-- [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
-      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
-      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
+        bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"; kẻ ghi database xoá cả dòng khoá chuỗi + chữ ký
+        đầu chuỗi + dòng lịch sử `u0001` thì `migrate up` ký lại chuỗi đã sửa (chờ neo ra ngoài); `migrate up` bị ngắt
+        ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
+        60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
+        hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
+- [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
+      loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
+      (chạm thuế, không tự sửa)
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`
@@ -479,8 +481,6 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         âm tiết, 100k dòng: "dầu ăn nước" 32 → ~140 ms; trigram lossy, Postgres tự chọn GIN vì ước sai) — đo lại trên
         dữ liệu thật, cân nhắc `pg_trgm` `word_similarity` hay cột `tsvector` cho cụm nhiều từ; ô tìm của module trên
         bảng lớn (`support` tickets, `forms` submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`
-  - [ ] G9: điền `docs/quality/load-baseline.json` từ lần chạy `load.yml` đầu tiên trên `develop` có cột CPU ms / request
-        (lần chạy theo lịch 30/11 trên `main` có p95 nhưng chưa có cột CPU và trước các sửa hiệu năng 02/12)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
         từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)

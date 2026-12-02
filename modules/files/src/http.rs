@@ -210,10 +210,23 @@ async fn download_file(
     Path(id): Path<Uuid>,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
-    let unchanged = |etag: &str| autoxide_kernel::version::none_match(&request_headers, etag);
+    // Closure ghi lại ETag client đã có (mượn `&mut` tới hết `await`) để 304 gửi lại đúng ETag đó
+    // (RFC 9110 §15.4.5).
+    let mut matched = None;
+    let unchanged = |etag: &str| {
+        let hit = autoxide_kernel::version::none_match(&request_headers, etag);
+        if hit {
+            matched = Some(etag.to_owned());
+        }
+        hit
+    };
     let Some(download) = service.download(&tenant, &principal, id, unchanged).await? else {
         // Client đã có đúng bản này: lớp `not_modified` của kernel cũng trả 304 như vầy.
-        return Ok(StreamedDownload::not_modified());
+        let reply = StreamedDownload::not_modified().cache_control("private, no-cache");
+        return Ok(match matched {
+            Some(etag) => reply.etag(etag),
+            None => reply,
+        });
     };
     let file = download.file;
     // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt: trình duyệt
@@ -430,8 +443,11 @@ mod tests {
                 .get(&format!("/api/v1/files/{id}/content"))
                 .token("ada")
                 .header("if-none-match", &etag);
-            let (status, _, content) = send(request).await;
+            let (status, headers, content) = send(request).await;
             assert_eq!((status, content.len()), (StatusCode::NOT_MODIFIED, 0));
+            // 304 gửi lại `ETag` và `Cache-Control` như bản 200 (RFC 9110 §15.4.5).
+            assert_eq!(headers.header("etag"), etag);
+            assert_eq!(headers.header("cache-control"), "private, no-cache");
 
             // `Content-Type` không đọc được thành chữ: báo lỗi, không coi như không gửi.
             let (status, _, body) =

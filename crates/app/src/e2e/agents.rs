@@ -399,7 +399,8 @@ async fn thao_tac_ghi_api_key_thi_nhan_api_key() {
         assert!(called > 500, "only {called} operations list apiKey");
         assert!(wrong.is_empty(), "these list `apiKey` but refuse API keys: {wrong:#?}");
         // Thao tác chỉ `bearer` thường dừng ở bước kiểm đầu vào (`{}` không hợp lệ) trước chỗ từ chối API key; ít nhất
-        // vài thao tác (2 lúc viết bài này) tới được chỗ đó và từ chối thật.
+        // vài thao tác (2 lúc viết bài này) tới được chỗ đó và từ chối thật. Bài đầy đủ (dữ liệu mẫu hợp lệ, mọi thao
+        // tác chỉ `bearer`, key thật): `e2e::bearer_only`.
         assert!(
             refused_bearer_only >= 2,
             "only {refused_bearer_only} bearer-only operations refused the API key"

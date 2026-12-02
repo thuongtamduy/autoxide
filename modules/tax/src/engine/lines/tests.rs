@@ -145,3 +145,53 @@ fn thue_theo_don_vi_chi_chia_cho_dong_co_so_luong() {
     let split = Split::new(PriceMode::Exclusive, &chain, &amounts, &shares, &nobody).unwrap();
     assert!(split.allocate(1, vnd(5)).is_err());
 }
+
+/// Ô âm −2: cùng một dòng nhận hai lần liên tiếp khi nó vẫn có ô `rest` lớn nhất (dòng vừa nhận được đưa lại vào
+/// heap với giá trị mới), không chuyển sang dòng khác.
+#[test]
+fn o_am_hai_don_vi_cung_dong_nhan_hai_lan() {
+    let chain = [percent(1)];
+    let mut cells = vec![vec![4, 0, 0], vec![-2, 5, 1]];
+    let amounts = row_sums(&cells);
+    let shares = [2, 5, 1];
+    let none = quantities(&[0, 0, 0]);
+    let split = Split {
+        chain: &chain,
+        amounts: &amounts,
+        shares: &shares,
+        quantities: &none,
+        weights: None,
+    };
+    assert!(split.repair(&mut cells, 1).is_ok());
+    assert_eq!(cells, [vec![2, 2, 0], vec![0, 3, 1]]);
+}
+
+/// Như trên với cột cho là thuế theo đơn vị: dòng nhận (có số lượng) được đưa lại vào heap của các dòng mang được
+/// thuế theo đơn vị.
+#[test]
+fn o_am_hai_don_vi_thue_theo_don_vi_cung_dong_nhan_hai_lan() {
+    let chain = [per_unit(1, 1), percent(2)];
+    let mut cells = vec![vec![0, 0, 0], vec![2, 0, 0], vec![-2, 6, 5]];
+    let amounts = row_sums(&cells);
+    let shares = [1, 6, 5];
+    let counts = quantities(&[1, 0, 2]);
+    let split = Split::new(PriceMode::Exclusive, &chain, &amounts, &shares, &counts).unwrap();
+    assert!(split.repair(&mut cells, 2).is_ok());
+    assert_eq!(cells, [vec![0, 0, 0], vec![0, 0, 2], vec![0, 6, 3]]);
+}
+
+/// Chia theo trọng số: phần lẻ lớn nhất nhận thêm, hết phần dư thì dừng; trọng số 0 nhận 0; tổng 0 ra toàn 0;
+/// không có trọng số dương hay tổng âm là lỗi nội bộ.
+#[test]
+fn chia_theo_trong_so() {
+    let weights =
+        |values: &[i64]| values.iter().map(|value| Decimal::new(*value, 0)).collect::<Vec<_>>();
+    assert_eq!(minors(&by_weights(vnd(10), &weights(&[1, 1, 1])).unwrap()), [4, 3, 3]);
+    assert_eq!(minors(&by_weights(vnd(11), &weights(&[1, 1, 1])).unwrap()), [4, 4, 3]);
+    assert_eq!(minors(&by_weights(vnd(7), &weights(&[1, 0, 2])).unwrap()), [2, 0, 5]);
+    assert_eq!(minors(&by_weights(vnd(0), &weights(&[0, 0])).unwrap()), [0, 0]);
+    for (total, values) in [(vnd(10), [0, 0]), (vnd(-4), [1, 1])] {
+        let error = by_weights(total, &weights(&values)).unwrap_err();
+        assert_eq!(error.code(), "internal_error", "{total:?} {values:?}");
+    }
+}

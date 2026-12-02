@@ -304,6 +304,9 @@ Thứ nó không thấy được nằm trong database và do test của bạn ki
 
 ## 7. Nâng lên bản Autoxide mới hơn
 
+Hướng dẫn đầy đủ, kèm lỗi biên dịch hay gặp và cách sửa, ở
+[Chuyển module của bạn sang bản Autoxide mới hơn](upgrading-modules.vi.md). Tóm tắt:
+
 1. Đọc `CHANGELOG.md` của bản mới: thay đổi phá vỡ cho module nằm ở **Changed** và **Removed**, phần Rust ở `### Breaking (Rust)`.
 2. Đổi tag trong `Cargo.toml` của workspace (cả ba crate của core) rồi build: cargo cập nhật `Cargo.lock` cho các crate của core. Chạy test trên cả hai database.
 3. Trên từng máy chủ: `acme migrate up`, rồi khởi động binary mới — như với máy chủ chính thức ([`docs/DEPLOY.vi.md`](../DEPLOY.vi.md)).

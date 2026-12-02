@@ -82,7 +82,7 @@ impl MigrationTrait for CreateKeyTables {
     }
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Bỏ bảng còn khoá của khách hay khoá dữ liệu bọc bằng nó là mất vĩnh viễn dữ liệu mã hoá: từ chối. Khoá bọc
+        // Bỏ bảng còn khoá của khách hay khoá dữ liệu (mọi loại trừ `chain` / `sign`) là mất vĩnh viễn dữ liệu mã hoá: từ chối. Khoá bọc
         // bằng khoá bản cài (chuỗi audit) thì bỏ được: lùi theo thứ tự ngược, `audit` đã về `v1` trước bước này.
         let checks = [
             Query::select()
@@ -92,7 +92,8 @@ impl MigrationTrait for CreateKeyTables {
             Query::select()
                 .expr(Expr::col(Alias::new("tenant_id")).count())
                 .from(Alias::new(DATA_KEYS))
-                .and_where(Expr::col(Alias::new("kind")).is_in(["data", "lock", "index"]))
+                // Danh sách cho phép, không phải danh sách cấm: loại khoá thêm sau này (retention…) mặc định bị giữ.
+                .and_where(Expr::col(Alias::new("kind")).is_not_in(["chain", "sign"]))
                 .to_owned(),
         ];
         for count in checks {

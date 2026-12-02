@@ -1150,6 +1150,28 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
+### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
+
+- [x] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
+      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689) — mỗi dòng
+      `### Breaking (Rust)` nêu item và file cũ; PR có thêm **Fix:** theo luật và link luật (`cargo xtask semver
+      --hints`, `xtask/src/semver.rs`); hướng dẫn `docs/guides/upgrading-modules.md` + `.vi.md`
+- [x] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
+      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
+      thêm `.etag()` — `crates/app/src/e2e/bearer_only.rs`
+      (key thật mang mọi permission nêu ở `x-permissions`, mọi operation chỉ-bearer phải trả mã từ chối key; bài tìm ra
+      approve/reject của kernel tìm bản ghi trước khi từ chối key → mã mới `kernel.approval_session_required`, trả trước
+      khi tìm); webhook trùng tên giữa `routes` và `endpoints` → lỗi lúc khởi động; khoảng sai → 416
+      `range_not_satisfiable`; 304 của `files` gửi lại `ETag` và `Cache-Control`. Kiểm độc lập: không lỗi bảo mật
+
+- [x] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
+      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
+      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng — số đo (VmPeak / RSS, `cargo test --lib`
+      dưới `prlimit`): `tax` 1,73 GiB / 405 MiB, `orders` 2,14 GiB / 468 MiB, `promotions` 2,68 GiB / 1,0 GiB, `ledger`
+      2,07 GiB / 352 MiB, `kernel` 1,02 GiB / 60 MiB (ghi ở `mutants.yml`); `mutants-report.py --only <nhóm>`
+      (workflow truyền input `unit`), test `scripts/test-mutants-report.py` chạy ở job `plan`; `tax` 72 → 14 mutant sống
+      (test mới chỉ khẳng định hành vi đang có; 14 còn lại ghi ở `docs/quality/mutation.json`)
+
 ### G16 — Việc theo sau lô 4: hiệu năng (đo 02/12/2026, số ở `docs/BENCHMARKS.md`)
 
 - [x] jemalloc (`tikv-jemallocator`, feature `background_threads`, chỉ ở binary; không có cho Windows MSVC): `auth/me`
@@ -1167,6 +1189,8 @@ cả SQLite và Postgres.
       dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
 - [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
       `docs/CAPACITY.md` EN+VI theo số đo thật
+- [x] G9: `docs/quality/load-baseline.json` điền từ hai lần `load.yml` trên bec6e1c8 (lấy số tệ hơn; runner dao động tới 2×;
+      chạy cùng lúc `main` d3c12943 chậm hơn: Postgres `auth/me` 1 187 so với 2 693 req/s), kèm `cpu_ms_per_request`
 - [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
       `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
       dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,

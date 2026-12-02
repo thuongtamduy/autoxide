@@ -411,6 +411,52 @@ async fn chuoi_co_khoa_khong_tinh_lai_duoc() {
     .unwrap();
 }
 
+/// Hạ chuỗi về `v1` (tính lại, xoá chữ ký đầu chuỗi) rồi chờ event kế tiếp: bộ ghi không ký lại đầu chuỗi chưa ký —
+/// nó từ chối ghi, chuỗi vẫn bị báo.
+#[tokio::test]
+async fn bo_ghi_khong_ky_lai_dau_chuoi_bi_ha_ve_v1() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        let rows = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .order_asc(AuditEntry::SEQUENCE)
+            .all()
+            .await
+            .unwrap();
+        let mut previous = String::new();
+        for row in &rows {
+            let hash = chain_hash(
+                &previous,
+                &Link::of(row, row.sequence.unwrap(), row.payload_hash.as_deref().unwrap()),
+            );
+            set(&database, row.id, "chain_hash", Some(&hash)).await;
+            clear_key(&database, row.id).await;
+            previous = hash;
+        }
+        set_head(
+            &database,
+            &format!("hash = '{previous}', v2_from = NULL, key_id = NULL, mac = NULL"),
+        )
+        .await;
+        let next = event(&database, "auth.user_updated", "auth.user:9", json!({}));
+        assert!(
+            recorder(&database).handle(&next).await.is_err(),
+            "không nối vào đầu chuỗi chưa ký"
+        );
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken { reason: "the head of the chain is not signed", .. }
+        ));
+        // Đầu chuỗi giả mang `v2_from` nhưng chữ ký cũ: cũng từ chối.
+        set_head(&database, "v2_from = 3").await;
+        assert!(recorder(&database).handle(&next).await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
 /// Xoá dòng cuối rồi lùi đầu chuỗi về dòng trước: chữ ký đầu chuỗi không khớp.
 #[tokio::test]
 async fn xoa_duoi_va_lui_dau_chuoi_bi_bao() {
@@ -503,19 +549,27 @@ async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
         set(&database, ids[0], "after", Some(r#"{"name":"b0"}"#)).await;
 
         upgrade.down(&context).await.unwrap();
+        // Lượt lùi bị ngắt trước khi xoá dòng lịch sử: chạy lại lùi vẫn qua (dấu "đã lùi" có chữ ký).
+        upgrade.down(&context).await.unwrap();
         assert!(matches!(
             verdict(&database).await,
             Verdict::Broken { sequence: 4, reason: "the head of the chain is not signed", .. }
         ));
+        // Đã lùi xong mà dòng bị sửa sau đó: `up` không ký lại.
+        set(&database, ids[1], "after", Some(r#"{"name":"forged"}"#)).await;
+        assert!(upgrade.up(&context).await.unwrap_err().to_string().contains("tampered"));
+        set(&database, ids[1], "after", Some(r#"{"name":"b1"}"#)).await;
         // Chạy lại `up`: đầu chuỗi được ký lại, chuỗi nguyên vẹn (cả ba dòng giờ là `v1`).
         upgrade.up(&context).await.unwrap();
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
         record(&database, 1).await;
         assert_eq!(verdict(&database).await, Verdict::Intact(4));
 
-        // Đầu chuỗi mất chữ ký (kẻ xấu hạ chuỗi về `v1` rồi xoá chữ ký): cũng từ chối, không "rửa".
+        // Đầu chuỗi mất chữ ký (kẻ xấu hạ chuỗi về `v1` rồi xoá chữ ký): lùi từ chối, ký lại (`up` chạy lại sau khi
+        // kẻ xấu xoá dòng lịch sử) cũng từ chối vì khách đã có khoá chuỗi.
         set_head(&database, "v2_from = NULL, key_id = NULL, mac = NULL").await;
         assert!(upgrade.down(&context).await.unwrap_err().to_string().contains("tampered"));
+        assert!(upgrade.up(&context).await.unwrap_err().to_string().contains("tampered"));
     })
     .await
     .unwrap();
