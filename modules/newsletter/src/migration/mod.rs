@@ -107,5 +107,14 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0012_subscriber_sort::Migration),
         // Đăng ký trên sổ đồng ý chung của `compliance`, chiến dịch dạng mẫu (bước 37 C3).
         Box::new(m0013_consent_ledger::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "newsletter",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }

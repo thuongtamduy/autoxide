@@ -1,12 +1,15 @@
-//! Trace export configuration (distributed tracing) via OpenTelemetry.
+//! OpenTelemetry export configuration: traces (distributed tracing), and optionally metrics and logs, sent
+//! to one collector over OTLP/HTTP.
 
-use super::{ConfigReader, Invalid, Setting};
+use std::time::Duration;
+
+use super::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 // Hai biến này dùng tên chuẩn của OpenTelemetry để công cụ sẵn có nhận ra.
 pub const OTLP_ENDPOINT: Setting = Setting::new(
     "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "Send traces to this OpenTelemetry collector over OTLP/HTTP, for example \
-     `http://localhost:4318`. When unset, no traces are exported. Only `http://` is supported: \
+    "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, \
+     for example `http://localhost:4318`. When unset, nothing is exported (no traces, metrics or logs). Only `http://` is supported: \
      run a collector next to the server and let it forward over TLS.",
 )
 .with_example("http://localhost:4318");
@@ -15,18 +18,70 @@ pub const SERVICE_NAME: Setting =
     Setting::new("OTEL_SERVICE_NAME", "Name under which this service appears in traces.")
         .with_default("autoxide");
 
+// Metrics và log qua OTLP mặc định tắt: Prometheus `/metrics` và log ra stderr vẫn là đường chính; bật thêm
+// khi người vận hành muốn mọi tín hiệu về một collector. Tên `AUTOXIDE_`: biến chuẩn `OTEL_METRICS_EXPORTER`
+// / `OTEL_LOGS_EXPORTER` mặc định là `otlp` theo đặc tả, dùng lại tên đó mà mặc định tắt thì gây hiểu lầm.
+pub const OTLP_METRICS: Setting = Setting::new(
+    "AUTOXIDE_OTEL_METRICS",
+    "Also send metrics to the collector in OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP). The Prometheus \
+     `/metrics` route (AUTOXIDE_HTTP_METRICS) is unaffected; both can be on.",
+)
+.with_default("false");
+
+pub const OTLP_LOGS: Setting = Setting::new(
+    "AUTOXIDE_OTEL_LOGS",
+    "Also send logs to the collector in OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP), linked to the \
+     current trace. Logs still go to stderr as configured by AUTOXIDE_LOG_FORMAT.",
+)
+.with_default("false");
+
+// Tên chuẩn của đặc tả OpenTelemetry (đơn vị mili giây), cùng mặc định 60 giây.
+pub const METRIC_EXPORT_INTERVAL: Setting = Setting::new(
+    "OTEL_METRIC_EXPORT_INTERVAL",
+    "With AUTOXIDE_OTEL_METRICS=true: milliseconds between two metric exports.",
+)
+.with_default("60000");
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TraceConfig {
-    /// The collector base address (without `/v1/traces`); with `None`, traces are not exported.
+    /// The collector base address (without `/v1/traces`); with `None`, nothing is exported.
     pub otlp_endpoint: Option<String>,
     pub service_name: String,
+    /// Also export metrics to the collector (only with an `otlp_endpoint`).
+    pub export_metrics: bool,
+    /// Also export logs to the collector (only with an `otlp_endpoint`).
+    pub export_logs: bool,
+    /// Time between two metric exports.
+    pub metric_export_interval: Duration,
 }
 
 impl TraceConfig {
-    /// Traces sent to the collector at `otlp_endpoint` (none when `None`) under `service_name`.
+    /// Traces sent to the collector at `otlp_endpoint` (none when `None`) under `service_name`; metrics and
+    /// logs are not exported (see [`with_metrics`](Self::with_metrics) and [`with_logs`](Self::with_logs)).
     pub fn new(otlp_endpoint: Option<String>, service_name: impl Into<String>) -> Self {
-        TraceConfig { otlp_endpoint, service_name: service_name.into() }
+        TraceConfig {
+            otlp_endpoint,
+            service_name: service_name.into(),
+            export_metrics: false,
+            export_logs: false,
+            metric_export_interval: Duration::from_secs(60),
+        }
+    }
+
+    /// Also export metrics, every `interval`.
+    #[must_use]
+    pub fn with_metrics(mut self, interval: Duration) -> Self {
+        self.export_metrics = true;
+        self.metric_export_interval = interval;
+        self
+    }
+
+    /// Also export logs.
+    #[must_use]
+    pub fn with_logs(mut self) -> Self {
+        self.export_logs = true;
+        self
     }
 
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
@@ -40,7 +95,33 @@ impl TraceConfig {
             Ok(raw.trim_end_matches('/').to_owned())
         });
         let service_name = reader.get::<String>(&SERVICE_NAME);
-        Ok(TraceConfig { otlp_endpoint: otlp_endpoint?, service_name: service_name? })
+        let mut export_metrics = reader.get_with(&OTLP_METRICS, parse_bool);
+        let mut export_logs = reader.get_with(&OTLP_LOGS, parse_bool);
+        // Từ 1 giây tới 1 giờ: ngắn hơn thì dồn tải lên collector, dài hơn thì số đo mất ý nghĩa.
+        let interval_ms = reader
+            .get_with(&METRIC_EXPORT_INTERVAL, |raw| parse_in_range(raw, 1_000u64, 3_600_000));
+        // Bật metrics hay log mà không có collector: báo sai thay vì lặng lẽ không gửi gì.
+        if matches!(&otlp_endpoint, Ok(None)) {
+            if matches!(&export_metrics, Ok(true)) {
+                export_metrics = reader.reject(
+                    &OTLP_METRICS,
+                    "needs OTEL_EXPORTER_OTLP_ENDPOINT: set the collector address, or turn this off",
+                );
+            }
+            if matches!(&export_logs, Ok(true)) {
+                export_logs = reader.reject(
+                    &OTLP_LOGS,
+                    "needs OTEL_EXPORTER_OTLP_ENDPOINT: set the collector address, or turn this off",
+                );
+            }
+        }
+        Ok(TraceConfig {
+            otlp_endpoint: otlp_endpoint?,
+            service_name: service_name?,
+            export_metrics: export_metrics?,
+            export_logs: export_logs?,
+            metric_export_interval: Duration::from_millis(interval_ms?),
+        })
     }
 }
 
@@ -61,6 +142,38 @@ mod tests {
         let config = read(&[]).unwrap();
         assert_eq!(config.otlp_endpoint, None);
         assert_eq!(config.service_name, "autoxide");
+        assert!(!config.export_metrics && !config.export_logs);
+        assert_eq!(config.metric_export_interval, Duration::from_secs(60));
+    }
+
+    #[test]
+    fn bat_metrics_va_log_qua_otlp() {
+        let config = read(&[
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318"),
+            ("AUTOXIDE_OTEL_METRICS", "true"),
+            ("AUTOXIDE_OTEL_LOGS", "true"),
+            ("OTEL_METRIC_EXPORT_INTERVAL", "15000"),
+        ])
+        .unwrap();
+        assert!(config.export_metrics && config.export_logs);
+        assert_eq!(config.metric_export_interval, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn bat_metrics_hay_log_ma_khong_co_collector_bi_tu_choi() {
+        for name in ["AUTOXIDE_OTEL_METRICS", "AUTOXIDE_OTEL_LOGS"] {
+            let message = read(&[(name, "true")]).unwrap_err();
+            assert!(
+                message.contains(&format!("{name}: needs OTEL_EXPORTER_OTLP_ENDPOINT")),
+                "{name}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn chu_ky_xuat_metrics_ngoai_khoang_bi_tu_choi() {
+        let message = read(&[("OTEL_METRIC_EXPORT_INTERVAL", "10")]).unwrap_err();
+        assert!(message.contains("OTEL_METRIC_EXPORT_INTERVAL"), "{message}");
     }
 
     #[test]

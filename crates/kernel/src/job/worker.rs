@@ -632,6 +632,8 @@ async fn run_job(
                 if let Some(tenant) = &context.tenant {
                     span.record("tenant_id", tracing::field::display(tenant.id()));
                 }
+                // Nối vào trace của request đã xếp job (nếu bảng lưu `traceparent`).
+                crate::telemetry::follow(&span, job.traceparent.as_deref());
                 let run =
                     AssertUnwindSafe(tracing::Instrument::instrument(handler.run(&context), span))
                         .catch_unwind();

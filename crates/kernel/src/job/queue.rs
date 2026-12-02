@@ -117,31 +117,40 @@ impl JobQueue {
         }
         let now = now();
         let id = Uuid::now_v7();
+        let mut columns = vec![
+            Alias::new("tenant_id"),
+            Alias::new("id"),
+            Alias::new("kind"),
+            Alias::new("payload"),
+            Alias::new("run_at"),
+            Alias::new("attempts"),
+            Alias::new("max_attempts"),
+            Alias::new("unique_key"),
+            Alias::new("created_at"),
+        ];
+        let mut values: Vec<sea_orm::sea_query::SimpleExpr> = vec![
+            tenant.as_uuid().into(),
+            id.into(),
+            kind.into(),
+            payload.to_string().into(),
+            options.run_at.unwrap_or(now).into(),
+            0i32.into(),
+            options.max_attempts.unwrap_or(super::DEFAULT_MAX_ATTEMPTS).into(),
+            options.unique_key.into(),
+            now.into(),
+        ];
+        // Trace của request đang xếp job: lần chạy nối span vào đó. Bảng chưa có cột: bỏ qua.
+        if crate::telemetry::carries_trace(&self.table)
+            && let Some(traceparent) = crate::telemetry::current_traceparent()
+        {
+            columns.push(Alias::new(crate::telemetry::TRACEPARENT));
+            values.push(traceparent.into());
+        }
         let mut insert = Query::insert();
         insert
             .into_table(Alias::new(&self.table))
-            .columns([
-                Alias::new("tenant_id"),
-                Alias::new("id"),
-                Alias::new("kind"),
-                Alias::new("payload"),
-                Alias::new("run_at"),
-                Alias::new("attempts"),
-                Alias::new("max_attempts"),
-                Alias::new("unique_key"),
-                Alias::new("created_at"),
-            ])
-            .values([
-                tenant.as_uuid().into(),
-                id.into(),
-                kind.into(),
-                payload.to_string().into(),
-                options.run_at.unwrap_or(now).into(),
-                0i32.into(),
-                options.max_attempts.unwrap_or(super::DEFAULT_MAX_ATTEMPTS).into(),
-                options.unique_key.into(),
-                now.into(),
-            ])
+            .columns(columns)
+            .values(values)
             .map_err(|error| Error::internal(format!("job insert: {error}")))?
             // Trùng `unique_key` thì không chèn — bằng `ON CONFLICT DO NOTHING`, KHÔNG để lệnh
             // lỗi rồi bắt lỗi: trong transaction, Postgres đánh dấu cả transaction là hỏng sau
