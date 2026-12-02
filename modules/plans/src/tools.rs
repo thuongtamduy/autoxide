@@ -266,6 +266,7 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
             },
         )
         .requires(crate::permissions::BILLING_MANAGE)
+        .open_world()
         .requires_approval_for_agent(),
     );
     tools
@@ -349,6 +350,7 @@ fn plan_tools(service: &Arc<PlansService>) -> Vec<Tool> {
             },
         )
         .requires(PLANS_MANAGE)
+        .idempotent()
         .requires_approval_for_agent(),
     ]
 }
@@ -488,7 +490,9 @@ fn tenant_tools(service: &Arc<PlansService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PROVISION),
+        .requires(PROVISION)
+        .idempotent()
+        .open_world(),
         Tool::new(
             "get_provisioning",
             "Platform staff: how far a tenant provisioning went — its steps, and the error when it \
