@@ -168,7 +168,7 @@ impl Automations {
                 Ok(arguments) => arguments,
                 Err(error) => return Ok(failed(log, error)),
             };
-        let outcome = self.call_once(tenant, principal, tool, &key, arguments).await;
+        let outcome = self.call_once(tenant, principal, &tool, &key, arguments).await;
         log.finished_at = Some(now());
         match outcome {
             Ok(result) => {

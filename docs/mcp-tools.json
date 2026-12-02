@@ -39104,6 +39104,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -39151,6 +39155,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],
@@ -41846,6 +41851,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -41893,6 +41902,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],

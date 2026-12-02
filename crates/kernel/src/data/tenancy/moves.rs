@@ -69,7 +69,7 @@ pub(crate) use http::{routes, tools};
 
 mod migration;
 
-pub(crate) use migration::CreateTenantMoves;
+pub(crate) use migration::{AddTenantMoveGaveUp, CreateTenantMoves};
 mod files;
 mod finish;
 mod phases;
@@ -136,6 +136,8 @@ mod entity {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
         pub finished_at: Option<Timestamp>,
+        /// The background job ran out of retries; cleared when the move is started again.
+        pub gave_up: bool,
     }
 
     impl ActiveModelBehavior for ActiveModel {}
@@ -223,6 +225,10 @@ pub struct TenantMove {
     pub rows: u64,
     /// Why the last run stopped, when it did; running the move again resumes it.
     pub error: Option<String>,
+    /// `true`: the background job gave up after its last retry (see `error`). The move stays in
+    /// `state` (the tenant may still answer `503`) until it is started again (which resumes it)
+    /// or aborted.
+    pub gave_up: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub finished_at: Option<Timestamp>,
@@ -489,7 +495,20 @@ impl JobHandler for MoveTenantRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: MoveTenant =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        let moved = self.0.run(payload.move_id, &format!("job-{}", job.id)).await?;
+        let moved = match self.0.run(payload.move_id, &format!("job-{}", job.id)).await {
+            Ok(moved) => moved,
+            Err(error) => {
+                // Lượt thử cuối của job: đánh dấu bỏ cuộc, để người theo dõi (task MCP, REST) thấy lượt dời đã
+                // dừng hẳn thay vì `working` mãi. Lượt dời vẫn nằm ở trạng thái hiện tại, chạy lại thì tiếp tục.
+                // Bên khác đang giữ lease (CLI, job khác) là lượt dời vẫn chạy: không phải bỏ cuộc.
+                if job.attempt >= crate::job::DEFAULT_MAX_ATTEMPTS
+                    && error.code() != "tenant_move_running"
+                {
+                    self.0.give_up(payload.move_id).await;
+                }
+                return Err(error);
+            }
+        };
         tracing::info!(move_id = %moved.id, state = %moved.state, "tenant move job finished");
         Ok(())
     }

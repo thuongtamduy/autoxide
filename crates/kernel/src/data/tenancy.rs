@@ -95,6 +95,7 @@ pub use placements::{
 };
 pub use registry::{
     ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_READ_URL, PLACEMENT_STORAGE, PLACEMENT_URL,
+    RegistryWatch,
 };
 pub use relocate::{
     Merge, RELOCATIONS_REQUEST, RelocateTable, Relocation, RelocationBlocker, RelocationConflict,

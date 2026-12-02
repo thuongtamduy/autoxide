@@ -20,8 +20,18 @@ impl TenantMoves {
         if let Some(blocker) = checked.blockers.into_iter().next() {
             return Err(blocker);
         }
-        if let Some(moving) = checked.resume {
+        if let Some(mut moving) = checked.resume {
             tracing::info!(move_id = %moving.id, tenant_id = %moving.tenant_id, state = %moving.state, "resuming a tenant move");
+            if moving.gave_up {
+                // Chạy lại lượt đã bỏ cuộc: job mới có đủ lượt thử, xoá cờ.
+                Entity::update_many()
+                    .col_expr(Column::GaveUp, Expr::value(false))
+                    .col_expr(Column::UpdatedAt, Expr::value(now()))
+                    .filter(Column::Id.eq(moving.id))
+                    .exec(self.control().write())
+                    .await?;
+                moving.gave_up = false;
+            }
             if enqueue {
                 self.jobs
                     .enqueue_database(
@@ -51,6 +61,7 @@ impl TenantMoves {
             created_at: Set(at),
             updated_at: Set(at),
             finished_at: Set(None),
+            gave_up: Set(false),
         };
         // Khách thành `moving` và lượt dời được ghi cùng lúc (cùng database điều khiển): hai lệnh dời
         // cùng lúc thì điều kiện `status = active` chỉ cho một bên qua.
@@ -128,6 +139,26 @@ impl TenantMoves {
         }
     }
 
+    /// Marks move `id` as given up by its background job (its last retry failed). A failure is only logged: the
+    /// job's own error is what the queue records.
+    pub(super) async fn give_up(&self, id: Uuid) {
+        let marked = Entity::update_many()
+            .col_expr(Column::GaveUp, Expr::value(true))
+            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .filter(Column::Id.eq(id))
+            .filter(Column::State.is_in(UNFINISHED))
+            .exec(self.control().write())
+            .await;
+        match marked {
+            Ok(_) => {
+                tracing::error!(move_id = %id, "tenant move gave up: its job ran out of retries")
+            }
+            Err(error) => {
+                tracing::warn!(move_id = %id, %error, "tenant move not marked as given up")
+            }
+        }
+    }
+
     pub(super) async fn find(&self, id: Uuid) -> Result<Model, Error> {
         Entity::find_by_id(id)
             .one(self.control().write())
@@ -140,9 +171,12 @@ impl TenantMoves {
     pub(super) async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
         let at = now();
         let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
+        // Ai giành được lease là đang chạy tiếp lượt dời: xoá cờ "job đã bỏ cuộc" (lượt thử cuối lỗi thì
+        // `give_up` đặt lại sau).
         let taken = Entity::update_many()
             .col_expr(Column::Runner, Expr::value(runner))
             .col_expr(Column::RunnerUntil, Expr::value(until))
+            .col_expr(Column::GaveUp, Expr::value(false))
             .filter(Column::Id.eq(id))
             .filter(Column::State.is_in(UNFINISHED))
             .filter(

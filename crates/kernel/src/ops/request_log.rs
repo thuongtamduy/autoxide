@@ -13,6 +13,9 @@
 //!   and a background task gathers and writes them in batches. When the queue is full the row is dropped
 //!   (counted by `kernel_request_log_dropped_total`) rather than slowing the request. When the server stops,
 //!   rows still in the queue may be lost; this is a log, not business data.
+//! - Successful reads (`GET`, `HEAD`, `OPTIONS`) follow `AUTOXIDE_REQUEST_LOG_READS`: by default (`auto`) they are not
+//!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors and
+//!   MCP tool calls are always logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
 //!   writer task deletes expired rows of each database at most once an hour.
 
@@ -33,6 +36,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::{ActorKind, Permission, Principal};
+use crate::config::RequestLogReads;
 use crate::error::{Error, FieldError};
 use crate::mcp::Tool;
 use crate::migration::prelude::*;
@@ -175,26 +179,51 @@ pub(crate) struct Finished {
 #[derive(Clone)]
 pub struct RequestLog {
     sender: mpsc::Sender<Entry>,
+    reads: RequestLogReads,
+    /// Backend of the main database: decides `auto` for a row whose tenant is not known in full.
+    main_backend: crate::config::DatabaseBackend,
 }
 
 impl RequestLog {
-    /// Turns the log on: `None` when `days == 0`. The writer task runs until every clone is dropped.
-    pub fn start(registry: DatabaseRegistry, days: u16) -> Option<Self> {
+    /// Turns the log on: `None` when `days == 0`. The writer task runs until every clone is dropped. `reads`:
+    /// which successful reads are kept (`AUTOXIDE_REQUEST_LOG_READS`).
+    pub fn start(registry: DatabaseRegistry, days: u16, reads: RequestLogReads) -> Option<Self> {
         if days == 0 {
             return None;
         }
+        let main_backend = registry.default_tenant().database().backend();
         let (sender, receiver) = mpsc::channel(QUEUE);
         tokio::spawn(write_loop(
             registry,
             receiver,
             SignedDuration::from_hours(24 * (i64::from(days))),
         ));
-        Some(RequestLog { sender })
+        Some(RequestLog { sender, reads, main_backend })
     }
 
-    /// Pushes a finished request into the queue; with no authenticated caller it is skipped.
+    /// Whether a successful read of `tenant` is kept.
+    fn keeps_reads(&self, tenant: Option<&TenantContext>) -> bool {
+        match self.reads {
+            RequestLogReads::All => true,
+            RequestLogReads::None => false,
+            // SQLite có đúng một kết nối ghi cho mọi lệnh ghi: mỗi dòng nhật ký của một lần đọc xếp hàng chung với
+            // lệnh ghi thật của người dùng. Postgres ghi song song nên giữ đủ.
+            _ => {
+                let backend =
+                    tenant.map_or(self.main_backend, |tenant| tenant.database().backend());
+                backend != crate::config::DatabaseBackend::Sqlite
+            }
+        }
+    }
+
+    /// Pushes a finished request into the queue; with no authenticated caller it is skipped, and a successful
+    /// read is skipped when [`RequestLogReads`] says so.
     pub(crate) fn record(&self, slot: &CallerSlot, finished: Finished) {
+        let read = matches!(finished.method.as_str(), "GET" | "HEAD" | "OPTIONS");
         let Some(entry) = slot.0.lock().ok().and_then(|caller| {
+            if read && finished.status < 400 && !self.keeps_reads(caller.tenant.as_ref()) {
+                return None;
+            }
             Some(Entry {
                 tenant: caller.tenant.clone(),
                 tenant_id: caller

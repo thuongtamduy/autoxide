@@ -14,7 +14,7 @@
 //! module validates a template as it validates a rule submitted by a user, and only admits usable ones to the
 //! template catalog.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use serde_json::Value;
 
@@ -50,17 +50,18 @@ impl AutomationTemplate {
 }
 
 struct Filled {
-    tools: Vec<Tool>,
-    templates: Vec<AutomationTemplate>,
+    tools: Arc<[Arc<Tool>]>,
+    templates: Arc<[AutomationTemplate]>,
 }
 
 /// Registry of every module's MCP tools and rule templates. Cheap to clone; empty until every module has started.
 //
-// `Arc<OnceLock<…>>`: bên điền (`Modules::start`) và bên đọc (module `automations`) giữ cùng một ô;
-// ô ghi đúng một lần rồi chỉ đọc, nên đọc từ nhiều thread không cần lock.
+// `Arc<RwLock<Option<…>>>`: bên điền (`Modules::start`) và bên đọc (module `automations`) giữ cùng một ô; ô ghi một
+// lần sau `start`, và được dọn khi sổ module bị bỏ: tool giữ service của module, mà service của module (vd
+// `automations`) lại giữ sổ này — không dọn thì hai bên giữ nhau sống mãi. Đọc lấy bản sao `Arc` rồi thả khoá ngay.
 #[derive(Clone, Default)]
 pub struct AutomationDirectory {
-    filled: Arc<OnceLock<Filled>>,
+    filled: Arc<RwLock<Option<Filled>>>,
     entitlements: EntitlementsHandle,
 }
 
@@ -77,7 +78,22 @@ impl AutomationDirectory {
 
     /// Fills the registry (once, after every module has started); later calls are ignored.
     pub(crate) fn fill(&self, tools: Vec<Tool>, templates: Vec<AutomationTemplate>) {
-        let _ = self.filled.set(Filled { tools, templates });
+        let mut filled = self.filled.write().unwrap_or_else(PoisonError::into_inner);
+        if filled.is_none() {
+            *filled = Some(Filled {
+                tools: tools.into_iter().map(Arc::new).collect(),
+                templates: templates.into(),
+            });
+        }
+    }
+
+    /// Drops every tool and template (the module registry does this when it is dropped): tools hold their
+    /// module's service, which may hold this registry.
+    pub(crate) fn release(&self) {
+        let mut filled = self.filled.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(filled) = filled.as_mut() {
+            *filled = Filled { tools: Arc::new([]), templates: Arc::new([]) };
+        }
     }
 
     /// A pre-filled registry: lets a module's tests build a rule runner without starting the program.
@@ -88,18 +104,25 @@ impl AutomationDirectory {
     }
 
     /// Every tool, with its full name `<module>.<name>`.
-    pub fn tools(&self) -> &[Tool] {
-        self.filled.get().map_or(&[], |filled| filled.tools.as_slice())
+    pub fn tools(&self) -> Arc<[Arc<Tool>]> {
+        let filled = self.filled.read().unwrap_or_else(PoisonError::into_inner);
+        filled
+            .as_ref()
+            .map_or_else(|| Arc::new([]) as Arc<[Arc<Tool>]>, |filled| filled.tools.clone())
     }
 
     /// The tool named `name` (full name), if any.
-    pub fn tool(&self, name: &str) -> Option<&Tool> {
-        self.tools().iter().find(|tool| tool.name() == name)
+    pub fn tool(&self, name: &str) -> Option<Arc<Tool>> {
+        self.tools().iter().find(|tool| tool.name() == name).cloned()
     }
 
     /// Every rule template, in module registration order.
-    pub fn templates(&self) -> &[AutomationTemplate] {
-        self.filled.get().map_or(&[], |filled| filled.templates.as_slice())
+    pub fn templates(&self) -> Arc<[AutomationTemplate]> {
+        let filled = self.filled.read().unwrap_or_else(PoisonError::into_inner);
+        filled.as_ref().map_or_else(
+            || Arc::new([]) as Arc<[AutomationTemplate]>,
+            |filled| filled.templates.clone(),
+        )
     }
 
     /// Whether module `module` is enabled for tenant `tenant` (plan, step 35): events of a module that is not

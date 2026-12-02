@@ -350,11 +350,7 @@ impl AuthConfig {
             reader.get_with(&LOGIN_MAX_FAILURES, |raw| parse_in_range(raw, 1u32, 100));
         let lock = reader.get_with(&LOGIN_LOCK_MINUTES, |raw| parse_in_range(raw, 1u64, 1440));
         let reauth = reader.get_with(&REAUTH_MINUTES, |raw| parse_in_range(raw, 1u64, 60));
-        let login_link = reader.get_with(&LOGIN_LINK, |raw| match raw {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let login_link = reader.get_with(&LOGIN_LINK, parse_bool);
         let login_link_url = reader.optional_with(&LOGIN_LINK_URL, token_url);
         let oidc = reader.get_with(&OIDC, parse_bool);
         let oidc_allow_private_networks = reader.get_with(&OIDC_ALLOW_PRIVATE_NETWORKS, parse_bool);
@@ -375,11 +371,7 @@ impl AuthConfig {
             reader.get_with(&INVITATION_DAYS, |raw| parse_in_range(raw, 1i64, 30));
         let login_link_minutes =
             reader.get_with(&LOGIN_LINK_MINUTES, |raw| parse_in_range(raw, 5i64, 60));
-        let self_registration = reader.get_with(&SELF_REGISTRATION, |raw| match raw {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let self_registration = reader.get_with(&SELF_REGISTRATION, parse_bool);
         let totp_issuer = reader.get_with(&TOTP_ISSUER, |raw| {
             let issuer = raw.trim();
             if issuer.is_empty() || issuer.contains(':') || issuer.chars().count() > 64 {

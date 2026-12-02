@@ -795,6 +795,26 @@ fn checked_resource_events(
     found
 }
 
+// Bỏ sổ module thì giải phóng mọi service của module, và cùng chúng sổ database cùng mọi pool placement.
+//
+// Các "sổ chung" của kernel (khối, …) được trao cho module lúc `start` và module cũng góp service của mình vào đó:
+// service giữ sổ, sổ giữ service — một vòng `Arc` không bao giờ về 0. Sổ module là chủ thật của mọi service, nên khi
+// nó bị bỏ thì dọn phần module góp vào các sổ chung, cắt vòng. Ô trỏ tới trait module công bố (`provide`) thì giữ
+// `Weak` (`WeakSlot`), không cần dọn: `apis` ở đây giữ bản mạnh.
+//
+// `Drop`: Rust gọi `drop` khi giá trị ra khỏi scope (như `finally`), trước khi giải phóng từng trường.
+impl Drop for Modules {
+    fn drop(&mut self) {
+        self.catalog.blocks().release();
+        self.catalog.suggest_sources().release();
+        self.catalog.summary_metrics().release();
+        self.resources.release();
+        self.automations.release();
+        self.personal_data.release();
+        self.verification.release();
+    }
+}
+
 impl fmt::Debug for Modules {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Modules").field(&self.names()).finish()

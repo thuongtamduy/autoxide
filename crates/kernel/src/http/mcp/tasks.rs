@@ -76,15 +76,19 @@ fn task(
     updated_at: &str,
     status: &str,
     message: String,
+    ttl: Option<std::time::Duration>,
 ) -> Map<String, Value> {
+    // Không giữ bảng task: task sống chừng nào việc nền còn đọc được qua tool trạng thái. Việc có hạn lưu
+    // (`Background::kept_for`) báo hạn đó; còn lại `null` (không hạn).
+    let ttl = ttl
+        .map_or(Value::Null, |ttl| Value::from(u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX)));
     object(json!({
         "taskId": id,
         "status": status,
         "statusMessage": message,
         "createdAt": created_at,
         "lastUpdatedAt": updated_at,
-        // Không giữ bảng task: task sống chừng nào việc nền còn đọc được qua tool trạng thái.
-        "ttlMs": Value::Null,
+        "ttlMs": ttl,
         "pollIntervalMs": POLL_INTERVAL_MS,
     }))
 }
@@ -122,8 +126,14 @@ impl McpServer {
             nonce: uuid::Uuid::now_v7(),
         };
         let id = encode(&handle);
-        let mut result =
-            task(&id, &handle.created_at, &handle.created_at, "working", background.message(value));
+        let mut result = task(
+            &id,
+            &handle.created_at,
+            &handle.created_at,
+            "working",
+            background.message(value),
+            background.ttl(),
+        );
         result.insert("resultType".to_owned(), Value::from("task"));
         Some(result)
     }
@@ -227,12 +237,13 @@ impl McpServer {
     ) -> Result<Map<String, Value>, RpcError> {
         let (started, state) = self.read_state(handle, caller).await?;
         let background = started.background().ok_or_else(unknown_task)?;
+        let ttl = background.ttl();
         let value = match state {
             Ok(value) => value,
             Err(reason) => {
                 let now = crate::time::Timestamp::now().to_string();
                 let message = format!("state not readable now: {reason}");
-                return Ok(task(id, &handle.created_at, &now, "working", message));
+                return Ok(task(id, &handle.created_at, &now, "working", message, ttl));
             }
         };
         if background.is_expired(&value) {
@@ -262,8 +273,8 @@ impl McpServer {
                 ("completed", Some(protocol::tool_error(&body)))
             }
         };
-        let mut result =
-            task(id, &handle.created_at, &updated_at(&value), name, background.message(&value));
+        let message = background.message(&value);
+        let mut result = task(id, &handle.created_at, &updated_at(&value), name, message, ttl);
         if let Some(mut call) = call {
             call.insert("resultType".to_owned(), Value::from("complete"));
             result.insert("result".to_owned(), Value::Object(call));

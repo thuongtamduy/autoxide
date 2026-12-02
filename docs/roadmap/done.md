@@ -1050,6 +1050,13 @@ cả SQLite và Postgres.
 
 - [x] Gộp nhật ký quyết định (793 mục, ~22.700 dòng) thành một `docs/DECISIONS.md` chỉ ghi điều đang đúng; bỏ mã quyết
       định khỏi code và tài liệu; `CLAUDE.md` từ 412 còn ~250 dòng; trước 1.0 các luật tương thích chỉ cảnh báo
+- [x] Kernel: phá vòng tham chiếu giữ `DatabaseRegistry` sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo
+      được); rồi đổi mọi lệnh CLI sang `runtime.close()` và kiểm `TestApp` không rò kết nối. Đo: kể cả chỉ có kernel, sổ
+      không được giải phóng; vòng thật nằm ở các sổ chung kernel trao cho module (`EntitlementsHandle` ↔ `plans`, khối,
+      gợi ý tìm, số liệu tóm tắt, loại đối tượng, tool tự động hoá, dữ liệu cá nhân, xác minh tài khoản) và ở
+      `catalog` ↔ `promotions` (`set_sale_price_source`). Sửa: ô trỏ tới trait module công bố giữ `Weak` (`Later`,
+      `WeakSlot`), `Drop` của `Modules` dọn các sổ chung; `SalePriceSource` đi qua `provide` + `later`. Test
+      `e2e::runtime_close` (cả hai database; Postgres đếm `pg_stat_activity`: trước sửa còn 5 kết nối tới placement)
 - [x] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng `verify_signed_callback` của trait, gỡ `verify_identity_callback`
 - [x] Bảo mật (kiểm độc lập G10 nêu): `GuardedIdentity::fetch` trả `Verified` giả cho mọi mã `sandbox:…`, kể cả ở khách
       thật. `IdentityVerifier::fetch` nhận `tenant`; lớp bọc chỉ trả kết quả giả khi khách là sandbox, khách thật luôn
@@ -1139,6 +1146,24 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
+### G16 — Việc theo sau lô 4: hiệu năng (đo 02/12/2026, số ở `docs/BENCHMARKS.md`)
+
+- [x] jemalloc (`tikv-jemallocator`, feature `background_threads`, chỉ ở binary; không có cho Windows MSVC): `auth/me`
+      64 kết nối SQLite 2 175 → 4 519 req/s, Postgres 1 983 → 3 698. Ping kết nối chỉ khi rảnh ≥ 30 giây: list 50
+      dòng Postgres +23%. Gộp lớp `from_fn` / bớt span: **không làm** — cả chồng lớp chung + span ~0,1 ms CPU mỗi request,
+      chênh trong nhiễu
+- [x] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần → lớp idempotency xác thực qua đúng đường của extractor
+      `Principal` (bộ xác thực có giới hạn API key) rồi cất kết quả; hết giờ xác thực trả 503. Kiểm độc lập: không lỗi
+      chặn; sửa kèm hai lỗi cũ (403 `tenant_mismatch` bị lưu rồi phát lại; nhân sự nền tảng ở hai khách chung phạm vi khoá)
+- [x] `kernel/find` trên Postgres tụt ở 50 kết nối → tối đa 2 nguồn cùng lúc, hạn chung, gói và quyền kiểm một lần:
+      find 2 577 → 3 121 req/s, `auth/me` chạy cùng lúc 500 → 780 req/s (p95 38,7 → 23,8 ms). Kiểm độc lập phần quyền
+- [x] SQLite: nhật ký request lấy mẫu `AUTOXIDE_REQUEST_LOG_READS` (`auto` mặc định: SQLite chỉ ghi lệnh ghi, lỗi, tool
+      MCP; Postgres giữ đủ): `auth/me` SQLite 4 298 → 4 798 req/s, tạo file 1 242 → 1 373
+- [x] Heap lúc rảnh: massif thấy ~75 MiB là tài liệu OpenAPI dạng cấu trúc `serve` giữ tới lúc tắt máy → bỏ sau khi
+      dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
+- [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
+      `docs/CAPACITY.md` EN+VI theo số đo thật
+
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
@@ -1165,6 +1190,12 @@ cả SQLite và Postgres.
       `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
       nguyên văn, `TimeZone::fixed`) trước các module cần chúng — cả hai đã gộp:
       K2 trong #711, K1 (`db/grouped.rs`) qua nhánh `g2-kernel-k1-grouped`; `TimeZone::fixed` có ở `values/time/civil.rs`
+- [x] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
+      bận (chạy riêng xanh) — gốc: hết chỗ Postgres
+      (pool cỡ máy chủ ở `backup` / `restore` và chính test, ~30 kết nối một lượt) → "pool timed out"; lệnh dùng pool
+      cỡ lệnh (`commands::command_pools`). 12 bản song song × 2 vòng: trước 10/24 xanh, sau 24/24
+- [x] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký) — trường `sandbox` trong
+      thân; thân lưu trước bản này được thêm trường trước khi ký; tài liệu sandbox EN + VI
 
 ### 70. Core cho cộng đồng: chạy phần mình cần, mở rộng không fork, cam kết ổn định
 
@@ -1954,3 +1985,10 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
         "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
         gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
   - Ghi chú khi xong: README còn ~280 dòng (tính năng → `docs/FEATURES.md`, build từ mã nguồn → `docs/BUILD-FROM-SOURCE.md`, cả hai có `.vi.md`); `serve` dọn tệp SQLite trống do chính nó tạo; lệnh `printf … | sudo -u autoxide tee -a` của DEPLOY chưa chạy thử (cần user hệ thống).
+
+### G17 — gom bản đọc cờ (phiên con, 02/12/2026)
+
+- [x] Gom bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool`: `auth` ×3 còn lại, `media` ×2
+      (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
+      `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
+      module của phiên khác

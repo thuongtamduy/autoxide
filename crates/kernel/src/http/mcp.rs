@@ -693,6 +693,11 @@ pub(crate) async fn precheck(
     tool.authorize(principal)?;
     tool.check_approval(principal)?;
     let module = tool.name().split('.').next().unwrap_or_default();
+    // Thứ tự như REST: khách chỉ đọc (trạng thái khách — REST từ chối ngay lúc lấy khách của request), module
+    // ngoài gói, chỉ đọc do thuê bao; hết lượng request (`call_tool`) kiểm sau cùng.
+    if tenant.read_only() && !tool.is_read_only() {
+        return Err(crate::tenancy::errors::tenant_read_only());
+    }
     // Gói của khách không có module của tool: cùng lỗi như REST.
     let (enabled, plan_read_only) = tool_allowed(entitlements, tool, tenant.id()).await?;
     if !enabled {
@@ -701,7 +706,7 @@ pub(crate) async fn precheck(
     }
     // Khách chỉ đọc (trạng thái khách hay thuê bao): tool đọc vẫn chạy, tool ghi nhận cùng lỗi
     // như REST.
-    if (tenant.read_only() || plan_read_only) && !tool.is_read_only() {
+    if plan_read_only && !tool.is_read_only() {
         return Err(crate::tenancy::errors::tenant_read_only());
     }
     Ok(())
