@@ -354,7 +354,7 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `plans.provision_tenant` | `plans.provision` | writes |
 | `plans.retire_plan` | `plans.plans.manage` | writes |
 | `plans.set_override` | `plans.subscriptions.manage` | writes |
-| `plans.update_plan` | `plans.plans.manage` | writes |
+| `plans.update_plan` | `plans.plans.manage` | destructive |
 | `promotions.activate_promotion` | `promotions.publish` | writes |
 | `promotions.create_promotion` | `promotions.write` | writes |
 | `promotions.end_promotion` | `promotions.publish` | writes |
