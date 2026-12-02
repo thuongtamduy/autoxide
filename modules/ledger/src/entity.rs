@@ -282,6 +282,9 @@ pub(crate) struct Exception {
     /// Lệnh đã nhận mục chính là bên ghi thu `claimed_payment_id` (đặt cùng transaction chuyển thanh toán
     /// `succeeded`): chỉ khi đó mục mới được đóng — thanh toán được thu bằng đường khác thì tiền của mục chưa vào sổ.
     pub claim_captured: bool,
+    /// Mã của lần nhận mục (UUIDv7, đặt lúc `open` → `resolving`): bên hoàn tất chỉ mở lại / đóng mục khi mục còn đúng
+    /// lần nhận của mình — không đụng lần nhận sau của người khác.
+    pub claim_id: Option<Uuid>,
 }
 
 #[derive(Record, Clone, Debug, PartialEq, Eq)]

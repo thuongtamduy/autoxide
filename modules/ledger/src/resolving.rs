@@ -58,6 +58,7 @@ impl LedgerService {
             .set(Exception::RESOLUTION, Some(claim.label.to_owned()))
             .set(Exception::CLAIMED_PAYMENT_ID, Some(claim.payment))
             .set(Exception::CLAIM_CAPTURED, false)
+            .set(Exception::CLAIM_ID, Some(Uuid::now_v7()))
             .set(Exception::NOTE, claim.note.clone())
             .set(Exception::RESOLVED_BY, Some(claim.by))
             .set(Exception::UPDATED_AT, now())
@@ -87,9 +88,9 @@ impl LedgerService {
         actor: Actor,
     ) -> Result<Exception, Error> {
         let db = tenant.db();
-        let id = row.id;
+        let (id, claim) = (row.id, row.claim_id);
         if !self.capture_claimed(tenant, &row).await?
-            && let Some(reopened) = Self::reopen_if_taken(tenant, id).await?
+            && let Some(reopened) = Self::reopen_if_taken(tenant, id, claim).await?
         {
             return Ok(reopened);
         }
@@ -104,7 +105,8 @@ impl LedgerService {
                 .await?
                 .ok_or_else(exception_not_found)?;
             // Lệnh khác (gọi lại, lịch) đã đóng mục: trả như hiện có. Chưa chắc tiền của mục đã vào sổ: không đóng.
-            if row.status != RESOLVING || !row.claim_captured {
+            // … hay mục đã là lần nhận khác (mở lại rồi nhận lại): lần đó tự hoàn tất.
+            if row.status != RESOLVING || !row.claim_captured || row.claim_id != claim {
                 return Ok(row);
             }
             let label = row.resolution.clone().unwrap_or_default();
@@ -177,7 +179,11 @@ impl LedgerService {
     /// Thanh toán của mục `id` đã được thu bằng đường khác (không phải lệnh của mục): tiền của mục chưa vào sổ, chưa
     /// bút toán nào của mục — trả mục về `open` (xoá phần đã nhận) để người vận hành khớp đúng. Quyết trên dòng đã
     /// khoá; mục đã được đánh dấu ghi thu trong lúc đó thì không mở (trả `None`, đi tiếp tới đóng mục).
-    async fn reopen_if_taken(tenant: &TenantContext, id: Uuid) -> Result<Option<Exception>, Error> {
+    pub(crate) async fn reopen_if_taken(
+        tenant: &TenantContext,
+        id: Uuid,
+        claim: Option<Uuid>,
+    ) -> Result<Option<Exception>, Error> {
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<Exception>()
@@ -186,15 +192,17 @@ impl LedgerService {
             .one()
             .await?
             .ok_or_else(exception_not_found)?;
-        if row.status != RESOLVING || row.claim_captured {
+        // Chỉ mở lại đúng lần nhận của mình: mục đã được mở lại rồi nhận lại (lần nhận khác) thì không đụng.
+        if row.status != RESOLVING || row.claim_captured || row.claim_id != claim {
             transaction.rollback().await?;
-            return Ok(None);
+            return Ok(Some(row).filter(|row| row.claim_id != claim));
         }
         let reopened = transaction
             .update::<Exception>()
             .set(Exception::STATUS, "open".to_owned())
             .set(Exception::RESOLUTION, None::<String>)
             .set(Exception::CLAIMED_PAYMENT_ID, None::<Uuid>)
+            .set(Exception::CLAIM_ID, None::<Uuid>)
             .set(Exception::NOTE, None::<String>)
             .set(Exception::RESOLVED_BY, None::<Uuid>)
             .set(Exception::UPDATED_AT, now())

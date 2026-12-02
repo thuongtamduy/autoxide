@@ -33,6 +33,7 @@ async fn stuck(app: &autoxide_testkit::TestApp, id: Uuid, payment: Uuid, minutes
         .set(Exception::STATUS, "resolving".to_owned())
         .set(Exception::RESOLUTION, Some("accept_received".to_owned()))
         .set(Exception::CLAIMED_PAYMENT_ID, Some(payment))
+        .set(Exception::CLAIM_ID, Some(Uuid::from_u128(7)))
         .set(Exception::RESOLVED_BY, Some(Uuid::from_u128(1)))
         .set(Exception::UPDATED_AT, Timestamp::now() - Duration::from_mins(minutes))
         .filter(Exception::ID.eq(id))
@@ -178,6 +179,26 @@ async fn thanh_toan_da_thu_bang_duong_khac_thi_muc_mo_lai() {
         assert_eq!(reopened.status, "open");
         assert_eq!(reopened.claimed_payment_id, None);
         assert_eq!(clearing(&app).await, 50_000, "chỉ tiền của webhook, không ghi gì cho mục");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh cũ (lần nhận trước) chạy tiếp sau khi mục đã được mở lại rồi nhận lại sang thanh toán khác: không mở lại, không
+/// đóng lần nhận mới.
+#[tokio::test]
+async fn lenh_cu_khong_dung_lan_nhan_moi() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let (payment, id) = short_paid(&app, &gateway).await;
+        // Lần nhận hiện tại có mã 7 (xem `stuck`); lệnh cũ mang mã khác.
+        stuck(&app, id, payment, 0).await;
+        let tenant = app.default_tenant();
+        let old = Some(Uuid::from_u128(8));
+        let kept = crate::service::LedgerService::reopen_if_taken(&tenant, id, old).await.unwrap();
+        assert_eq!(kept.map(|row| row.status), Some("resolving".to_owned()));
+        let row = item(&app, id).await;
+        assert_eq!((row.status.as_str(), row.claimed_payment_id), ("resolving", Some(payment)));
     })
     .await
     .unwrap();

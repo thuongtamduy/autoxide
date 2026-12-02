@@ -366,6 +366,7 @@ pub(crate) async fn insert_exception(
             updated_at: at,
             claimed_payment_id: None,
             claim_captured: false,
+            claim_id: None,
         })
         .on_conflict_do_nothing([Exception::TENANT_ID.key(), Exception::DEDUPE_KEY.key()])
         .exec()
