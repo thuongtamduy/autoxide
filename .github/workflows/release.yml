@@ -76,7 +76,7 @@ jobs:
           fi
 
   # Dùng lại kết quả CI của đúng commit: nếu workflow CI trên `main` của
-  # ĐÚNG SHA của tag đã `success` (gate SQLite + PostgreSQL 16 và 18, upgrade-test, quét secret — đúng thứ
+  # ĐÚNG SHA của tag đã `success` (gate SQLite + PostgreSQL 16, 18 và 19, upgrade-test, quét secret — đúng thứ
   # bắt buộc trước khi phát hành) thì không chạy lại gate. Chưa có lần chạy, đang chạy hay đỏ thì `reuse=false`
   # và job `gate` bên dưới chạy như cũ. Chạy lại bằng tay (workflow_dispatch) cũng kiểm theo SHA của tag đã chọn.
   ci-result:
@@ -110,14 +110,14 @@ jobs:
           esac
 
   # Gate đầy đủ chia nhiều máy, dùng chung với ci.yml (build archive một lần rồi 8 shard).
-  # Chỉ chạy khi CI trên `main` chưa xanh cho đúng commit này. PostgreSQL 16 như trước: bản 18 đã chạy ở lần
+  # Chỉ chạy khi CI trên `main` chưa xanh cho đúng commit này. PostgreSQL 16 như trước: bản 18 và 19 đã chạy ở lần
   # push lên main của cùng commit.
   gate:
     needs: [verify, ci-result]
     if: ${{ !github.event.repository.private && needs.ci-result.outputs.reuse != 'true' }}
     uses: ./.github/workflows/gate.yml
     with:
-      postgres-18: false
+      postgres-newer: false
 
   # Mỗi kiến trúc build trên máy cùng kiến trúc, đẩy image theo digest (chưa có tag); job
   # `publish` ghép các digest thành một image đa nền tảng.

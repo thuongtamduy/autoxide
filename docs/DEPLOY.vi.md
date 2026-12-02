@@ -10,7 +10,7 @@ backup. Chọn một trong hai cách chạy (cách thứ ba, một container v�
 | --- | --- | --- |
 | Hợp với | Production, nhiều người ghi cùng lúc, nhiều máy chủ | Bản cài nhỏ trên một máy, dùng thử Autoxide |
 | Cần có | Docker kèm plugin Compose | Rust (để build) hoặc một binary đã build; không cần gì khác |
-| Database | PostgreSQL 16 trở lên, trong container | Một file, `data/autoxide.sqlite` |
+| Database | PostgreSQL 19 (khuyến nghị; vẫn hỗ trợ 16 và 18), trong container | Một file, `data/autoxide.sqlite` |
 
 Bạn có thể bắt đầu với SQLite rồi chuyển sang PostgreSQL về sau mà không mất dữ liệu
 (xem [Chuyển từ SQLite sang PostgreSQL](#chuyển-từ-sqlite-sang-postgresql)).
@@ -238,6 +238,27 @@ docker compose up -d
 ```
 
 Chỉ khôi phục bản backup do chính bạn tạo.
+
+### 7. Chuyển từ PostgreSQL 18 lên 19
+
+`compose.yml` dùng PostgreSQL 19, bản khuyến nghị (16 và 18 vẫn được hỗ trợ). Bản cài đã chạy bằng PostgreSQL 18 giữ dữ
+liệu ở `/var/lib/postgresql/18/` trong volume `postgres`; PostgreSQL 19 không đọc thư mục đó mà khởi động với database
+**trống** bên cạnh (dữ liệu cũ vẫn nguyên). Chuyển dữ liệu bằng backup:
+
+1. Khi PostgreSQL 18 còn chạy (trước khi lấy `compose.yml` mới), tạo backup như bước 6.
+2. Lấy `compose.yml` mới, bật riêng PostgreSQL 19 rồi khôi phục vào đó:
+
+   ```bash
+   docker compose stop app
+   docker compose up -d --wait postgres
+   docker compose run --rm --no-deps -v "$PWD/backups:/backups" app restore /backups/<ngày>
+   docker compose up -d
+   ```
+
+3. Kiểm dữ liệu, rồi xoá thư mục cũ khi không cần nữa:
+   `docker compose exec postgres rm -rf /var/lib/postgresql/18`.
+
+Muốn ở lại PostgreSQL 18 thì giữ dòng `image:` của `compose.yml` đang dùng.
 
 ## B. Một binary với SQLite
 

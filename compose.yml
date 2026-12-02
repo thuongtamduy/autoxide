@@ -28,9 +28,9 @@ x-autoxide: &autoxide
 
 services:
   postgres:
-    # Bản mới nhất được hỗ trợ, để bản cài mới được vá lâu nhất (PostgreSQL 18: tới 11/2030).
-    # Bản tối thiểu (16) vẫn được gate và CI test.
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    # Bản khuyến nghị: mới nhất được hỗ trợ, để bản cài mới được vá lâu nhất (PostgreSQL 19: tới 11/2031).
+    # 16 và 18 vẫn được hỗ trợ, CI test cả ba. Đang chạy bằng bản 18: chuyển dữ liệu trước khi đổi (docs/DEPLOY.md).
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_USER: autoxide
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

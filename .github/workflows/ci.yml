@@ -199,13 +199,13 @@ jobs:
     uses: ./.github/workflows/gate.yml
     with:
       # Pull request chỉ chạy PostgreSQL thấp nhất (có kết quả sớm); push main và chạy tay chạy cả hai.
-      postgres-18: ${{ github.event_name != 'pull_request' }}
+      postgres-newer: ${{ github.event_name != 'pull_request' }}
 
   # Tên check cũ, có thể là check bắt buộc của branch protection: chỉ xanh khi mọi phần của gate
   # xanh. `always()`: phần nào đỏ thì job này vẫn chạy và báo đỏ, không bị bỏ qua (check bị bỏ qua
   # được tính là đạt).
   gate:
-    name: gate (PostgreSQL ${{ github.event_name == 'pull_request' && '16' || '16, 18' }})
+    name: gate (PostgreSQL ${{ github.event_name == 'pull_request' && '16' || '16, 18, 19' }})
     if: ${{ always() && !github.event.repository.private }}
     needs: parts
     runs-on: ubuntu-24.04

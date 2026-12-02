@@ -197,6 +197,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G3 — Nâng cấp một nút
 
+- [ ] Tìm nguyên nhân gốc lỗi thỉnh thoảng của `commands::upgrade::tests::nhieu_khach_song_song_luot_upgrade` (CI ngày
+      02/12/2026, Postgres 16, máy bận): `--parallel 4`, placement `p1` báo `Connection pool timed out` sau 10 s chờ, lượt
+      kết thúc `Partial`. Xem pool của placement khi migrate song song (khoá migration giữ kết nối nào, pool mở bao nhiêu),
+      tái hiện bằng chạy lặp dưới tải; sửa code, không nới thời gian chờ của test
 - [ ] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;

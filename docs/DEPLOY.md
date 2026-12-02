@@ -10,7 +10,7 @@ is in [section C](#c-one-container-with-sqlite)):
 | --- | --- | --- |
 | Good for | Production, several people writing at once, several servers | A small installation on one machine, trying Autoxide |
 | You need | Docker with the Compose plugin | Rust (to build) or a built binary; nothing else |
-| Database | PostgreSQL 16 or newer, in a container | A file, `data/autoxide.sqlite` |
+| Database | PostgreSQL 19 (recommended; 16 and 18 are also supported), in a container | A file, `data/autoxide.sqlite` |
 
 You can start with SQLite and move to PostgreSQL later without losing data (see
 [Moving from SQLite to PostgreSQL](#moving-from-sqlite-to-postgresql)).
@@ -244,6 +244,27 @@ docker compose up -d
 ```
 
 Restore only backups you made yourself.
+
+### 7. Move from PostgreSQL 18 to 19
+
+`compose.yml` uses PostgreSQL 19, the recommended version (16 and 18 remain supported). An installation started
+with PostgreSQL 18 keeps its data in `/var/lib/postgresql/18/` of the `postgres` volume; PostgreSQL 19 does not read
+it and starts with an **empty** database next to it (the old data stays untouched). Move the data with a backup:
+
+1. While PostgreSQL 18 still runs (before you pull the new `compose.yml`), take a backup as in step 6.
+2. Pull the new `compose.yml`, then start PostgreSQL 19 alone and restore into it:
+
+   ```bash
+   docker compose stop app
+   docker compose up -d --wait postgres
+   docker compose run --rm --no-deps -v "$PWD/backups:/backups" app restore /backups/<date>
+   docker compose up -d
+   ```
+
+3. Check the data, then remove the old directory when you no longer need it:
+   `docker compose exec postgres rm -rf /var/lib/postgresql/18`.
+
+To stay on PostgreSQL 18 instead, keep the `image:` line of your current `compose.yml`.
 
 ## B. One binary with SQLite
 

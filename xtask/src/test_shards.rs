@@ -1,4 +1,4 @@
-//! `cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-18]`: in matrix (JSON) các máy chạy test của
+//! `cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-newer]`: in matrix (JSON) các máy chạy test của
 //! CI — mỗi phần tử một shard `{"name", "part", "shard", "postgres"}` cho job `tests` của `.github/workflows/gate.yml`.
 //!
 //! - Không có `--tests`: gate đầy đủ (push lên main, tag, chạy tay) — cách chia cố định như trước: SQLite 4 phần,
@@ -153,7 +153,7 @@ fn shards(selected: Selected, cost: &Cost) -> usize {
 }
 
 /// Matrix cho job `tests`. `selected`: `None` là gate đầy đủ (chia cố định).
-pub fn matrix(selected: Option<Selected>, postgres_18: bool) -> String {
+pub fn matrix(selected: Option<Selected>, postgres_newer: bool) -> String {
     let (sqlite, postgres) = match selected {
         None => (SQLITE.max_shards, POSTGRES.max_shards),
         Some(selected) => (shards(selected, &SQLITE), shards(selected, &POSTGRES_PR)),
@@ -162,7 +162,8 @@ pub fn matrix(selected: Option<Selected>, postgres_18: bool) -> String {
     for k in 1..=sqlite {
         entries.push(entry(&format!("sqlite {k}/{sqlite}"), "sqlite", k, sqlite, "16"));
     }
-    let versions: &[&str] = if postgres_18 { &["16", "18"] } else { &["16"] };
+    // Bản thấp nhất được hỗ trợ (16) luôn chạy; `--postgres-newer` thêm các bản mới hơn được hỗ trợ (STACK.md).
+    let versions: &[&str] = if postgres_newer { &["16", "18", "19"] } else { &["16"] };
     for version in versions {
         for k in 1..=postgres {
             let name = format!("postgres {version} {k}/{postgres}");
@@ -191,9 +192,10 @@ mod tests {
         assert_eq!(full.len(), 10);
         assert_eq!(full[0], "sqlite 1/4");
         assert_eq!(full[9], "postgres 16 6/6");
-        let with_18 = names(&matrix(None, true));
-        assert_eq!(with_18.len(), 16);
-        assert_eq!(with_18[15], "postgres 18 6/6");
+        let newer = names(&matrix(None, true));
+        assert_eq!(newer.len(), 22);
+        assert_eq!(newer[15], "postgres 18 6/6");
+        assert_eq!(newer[21], "postgres 19 6/6");
     }
 
     #[test]

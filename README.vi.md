@@ -513,7 +513,7 @@ dùng thử Autoxide, nhưng client đã đăng nhập phải đổi access toke
 ### Chạy test trên PostgreSQL của riêng bạn
 
 Test chọn database theo biến `TEST_DATABASE_URL`. Không đặt nghĩa là SQLite. Để dùng
-PostgreSQL 16 trở lên, trỏ biến này tới một database bất kỳ trên máy chủ mà người
+PostgreSQL (khuyến nghị 19; vẫn hỗ trợ 16 và 18), trỏ biến này tới một database bất kỳ trên máy chủ mà người
 dùng có quyền `CREATE DATABASE` — mỗi test tự tạo một database trống riêng và xoá
 nó sau khi chạy xong:
 

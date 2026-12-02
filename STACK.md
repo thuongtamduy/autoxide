@@ -133,7 +133,7 @@ ghi quyết định vào `docs/DECISIONS.md` nếu đổi.
 
 ## Database
 
-- Phiên bản tối thiểu: **Postgres 16**. SQLite dùng bản đóng gói kèm binary, người
+- **Khuyến nghị: PostgreSQL 19 hoặc SQLite** (chủ dự án). Hỗ trợ PostgreSQL 16, 18 và 19, CI kiểm cả ba; tối thiểu 16. SQLite dùng bản đóng gói kèm binary, người
   cài không phải tự lo.
 - **SQLite** cho dev, test và bản cài nhỏ một máy. **Postgres** cho production có
   nhiều người ghi đồng thời.

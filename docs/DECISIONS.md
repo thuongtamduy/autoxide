@@ -91,7 +91,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ## Database, dữ liệu, job, event
 
 ### Database và kết nối
-- SQLite (dev, test, bản cài nhỏ một máy, đóng gói kèm binary) và Postgres 16+ (production), đổi bằng `DATABASE_URL`. MySQL không cam kết, MongoDB ngoài phạm vi (chủ dự án).
+- SQLite (dev, test, bản cài nhỏ một máy, đóng gói kèm binary) và PostgreSQL 16, 18, 19 (production), đổi bằng `DATABASE_URL`; khuyến nghị PostgreSQL 19 hoặc SQLite (chủ dự án). MySQL không cam kết, MongoDB ngoài phạm vi (chủ dự án).
 - UUIDv7 nên thứ tự ID = thứ tự tạo, dùng được cho pagination; đổi lại ID lộ thời điểm tạo (chủ dự án).
 - Phía ghi SQLite đúng một kết nối, WAL, `synchronous=NORMAL`, bật foreign key mọi kết nối. Kết nối đọc bị cấm ghi bằng SQLite read-only và Postgres `default_transaction_read_only=on`. `begin_write()` trên SQLite là `BEGIN IMMEDIATE`, vì `DEFERRED` gây "database is locked" (chủ dự án).
 - SQLite trong bộ nhớ bị từ chối ở cấu hình. `DATABASE_READ_URL` (read replica) chỉ cho Postgres. `AUTOXIDE_DATABASE_WAIT_SECONDS` vừa là thời gian chờ kết nối rảnh vừa là thời gian chờ lock ghi.
@@ -859,7 +859,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Chẩn đoán, tắt máy, nền tảng
 - `autoxide doctor [--json]` kiểm lần lượt, bước nền hỏng thì bước sau `skipped`; module khai `Module::checks`; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền. Cảnh báo (không chặn) bản database ngoài danh sách, SQLite thiếu QPSG, backup quá cũ.
 - Khi dừng: `/health/ready` 503 trong `AUTOXIDE_HTTP_DRAIN_SECONDS` (mặc định 0) rồi graceful shutdown.
-- Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16 và 18 trên `main`.
+- Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 trên `main`; `compose.yml` dùng 19.
 - SQLite build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`), có test chặn build thiếu cờ; kết nối ghi chạy `PRAGMA optimize` lúc mở và đóng. Vì thiếu chúng SQLite biên dịch lại câu và chọn sai index.
 - Lệnh quản trị của module khai qua `Module::tasks`, chạy `autoxide task <module>.<lệnh> tên=giá_trị` (mã thoát 0 / 64 / 1 / 2), chỉ gọi service.
 

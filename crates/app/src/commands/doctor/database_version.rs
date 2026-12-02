@@ -13,7 +13,7 @@ use autoxide_kernel::time::Date;
 /// PostgreSQL của CI (`.github/workflows/gate.yml`): thêm bản lớn mới khi CI đã xanh trên nó; bỏ bản cũ theo chính sách
 /// ở tài liệu đó (báo trước một bản minor).
 const POSTGRES_MAJORS: &[(u32, (i16, i8, i8))] =
-    &[(16, (2028, 11, 9)), (17, (2029, 11, 8)), (18, (2030, 11, 14))];
+    &[(16, (2028, 11, 9)), (17, (2029, 11, 8)), (18, (2030, 11, 14)), (19, (2031, 11, 13))];
 
 /// Bản SQLite thấp nhất được hỗ trợ. Binary và image chính thức nhúng sẵn SQLite (feature `bundled` của sqlx) nên chỉ
 /// bản dựng lại với SQLite của hệ điều hành mới có thể thấp hơn.

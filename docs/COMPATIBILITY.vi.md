@@ -226,11 +226,11 @@ báo khi bản đó ngoài danh sách; máy chủ vẫn khởi động.
 
 | Database   | Được hỗ trợ                                           | CI test                                            |
 | ---------- | ----------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18 — các bản major dự án PostgreSQL còn bảo trì, từ 16 trở lên | 16 ở mọi pull request; 16 và 18 trên `main` và trước mỗi bản phát hành |
+| PostgreSQL | 16, 17, 18, 19 — các bản major dự án PostgreSQL còn bảo trì, từ 16 trở lên; **khuyến nghị 19** | 16 ở mọi pull request; 16, 18 và 19 trên `main` và trước mỗi bản phát hành |
 | SQLite     | 3.45 trở lên                                          | SQLite nhúng sẵn trong binary (3.54)               |
 
 - **Chính sách PostgreSQL.** Bản major mới của PostgreSQL được thêm ở một bản minor khi gate đầy đủ xanh trên nó; CI
-  khi đó test bản cũ nhất và bản mới nhất được hỗ trợ. Một bản major chỉ bị bỏ sau khi
+  test mọi bản major được hỗ trợ (hiện là 16, 18 và 19; bản cài mới nên dùng 19). Một bản major chỉ bị bỏ sau khi
   [dự án PostgreSQL](https://www.postgresql.org/support/versioning/) ngừng bảo trì nó (PostgreSQL 16: tháng 11/2028),
   báo trước trong changelog một bản minor; `doctor` cảnh báo từ ngày đó. Tự nâng PostgreSQL (`pg_upgrade`, dump rồi
   restore) không cần Autoxide làm gì.
