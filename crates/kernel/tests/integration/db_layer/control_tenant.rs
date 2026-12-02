@@ -1,7 +1,8 @@
 //! `ControlPlane::tenant`: handle của một khách trên database điều khiển (bảng control-plane có `tenant_id`, như
 //! thuê bao của `plans`). Đọc, sửa, xoá chỉ chạm dòng của khách đó; chèn dòng của khách khác bị chặn trước khi gửi;
-//! bản ghi global chạy bình thường; bảng cấp khách thường (không khai control-plane) bị từ chối; SQL tay thiếu
-//! `tenant_id = :tenant` bị chốt lúc chạy từ chối — cả SQLite và Postgres.
+//! bản ghi global chạy bình thường; bảng cấp khách thường (không khai control-plane) bị từ chối ở bộ dựng, ở SQL tay
+//! và ở câu con; SQL tay trên bảng control-plane phải lọc `tenant_id = :tenant` (kiểm chuỗi, rồi chốt lúc chạy) —
+//! cả SQLite và Postgres.
 
 use super::*;
 
@@ -18,6 +19,8 @@ struct CpUsage {
 async fn open_with_control_table(test: &TestDatabase) -> Database {
     let database = open(test).await;
     register_control_plane_for_tests(&["kernel_t_cp_usage"]);
+    // Như record `scope = tenant` một module khai: bảng cấp khách của chốt lúc chạy.
+    register_tenant_tables_for_tests(&["kernel_t_cp_usage"]);
     let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
     tx.sql(
         "CREATE TABLE kernel_t_cp_usage (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, used integer NOT NULL)",
@@ -123,8 +126,9 @@ async fn handle_mot_khach_tren_database_dieu_khien_chi_cham_dong_cua_khach_do() 
 }
 
 /// Bảng cấp khách thường (không khai control-plane) nằm ở database của khách: handle `ControlPlane::tenant` từ chối
-/// mọi câu trên nó trước khi gửi (đọc, chèn, sửa, xoá, câu con); SQL tay thiếu `tenant_id = :tenant` bị chốt lúc
-/// chạy từ chối.
+/// mọi câu trên nó (bộ dựng trước khi gửi; SQL tay ở chốt lúc chạy, kể cả có lọc khách); câu con chỉ dùng được trong
+/// query của cùng loại handle; SQL tay trên bảng control-plane thiếu `:tenant` bị từ chối khi dựng chuỗi, có `:tenant`
+/// mà không lọc thì chốt lúc chạy từ chối.
 #[tokio::test]
 async fn handle_mot_khach_tu_choi_bang_khong_phai_control_plane_va_sql_thieu_loc() {
     TestDatabase::run(async |test| {
@@ -151,11 +155,44 @@ async fn handle_mot_khach_tu_choi_bang_khong_phai_control_plane_va_sql_thieu_loc
         let every = all_tenants_for_tests(&database).read();
         assert_eq!(every.find::<Counter>().count().await.unwrap(), 0);
 
-        // SQL tay trên bảng control-plane cấp khách: thiếu `tenant_id = :tenant` → chốt lúc chạy từ chối; có thì chạy.
+        // SQL tay trên bảng cấp khách thường, có lọc khách đúng: chốt lúc chạy của handle control-plane vẫn từ chối.
         let read = db.read();
+        let own_table: Result<Vec<(Uuid,)>, _> =
+            read.sql("SELECT id FROM kernel_t_counter WHERE tenant_id = :tenant").all().await;
+        let refused = own_table.unwrap_err();
+        assert!(format!("{refused:?}").contains("control-plane"), "{refused:?}");
+
+        // Câu con: của `ControlPlane::tenant` không dùng được trong query của `tenant.db()` cùng khách, và ngược lại.
+        let context = tenant(&database, 0xA);
+        let tenant_read = context.db().read();
+        let from_control = read.sub(CpUsage::ID);
+        assert!(
+            tenant_read
+                .find::<Counter>()
+                .filter(Counter::ID.in_sub(from_control))
+                .all()
+                .await
+                .is_err()
+        );
+        let from_tenant = tenant_read.sub(Counter::ID);
+        assert!(
+            read.find::<CpUsage>().filter(CpUsage::ID.in_sub(from_tenant)).all().await.is_err()
+        );
+        // Câu con của cùng handle control-plane: chạy được.
+        let same = read.sub(CpUsage::ID);
+        assert!(
+            read.find::<CpUsage>().filter(CpUsage::ID.in_sub(same)).all().await.unwrap().is_empty()
+        );
+
+        // SQL tay trên bảng control-plane cấp khách. Thiếu `:tenant`: từ chối khi dựng chuỗi.
         let unfiltered: Result<Vec<(Uuid,)>, _> =
             read.sql("SELECT id FROM kernel_t_cp_usage").all().await;
         assert!(unfiltered.is_err());
+        // Có `:tenant` mà không phải vế lọc `tenant_id = :tenant`: chốt lúc chạy từ chối.
+        let not_a_filter: Result<Vec<(Uuid,)>, _> =
+            read.sql("SELECT id FROM kernel_t_cp_usage WHERE :tenant IS NOT NULL").all().await;
+        let refused = not_a_filter.unwrap_err();
+        assert!(format!("{refused:?}").contains("tenant_id"), "{refused:?}");
         let filtered: Vec<(Uuid,)> = read
             .sql("SELECT id FROM kernel_t_cp_usage WHERE tenant_id = :tenant")
             .all()

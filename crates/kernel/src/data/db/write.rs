@@ -252,7 +252,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         for assignment in set {
             if self.error.is_none() {
-                self.error = foreign_sub(&assignment.subs, self.tx.access().tenant());
+                self.error = foreign_sub(&assignment.subs, self.tx.access());
             }
             conflict.value(Alias::new(assignment.name), assignment.inner);
         }
@@ -385,7 +385,7 @@ impl<A: Access, R: Record> Update<'_, A, R> {
     #[must_use]
     pub fn set_expr<T: Settable>(mut self, column: Col<R, T>, expr: Expr<R, T>) -> Self {
         if self.error.is_none() {
-            self.error = foreign_sub(&expr.subs, self.tx.access().tenant());
+            self.error = foreign_sub(&expr.subs, self.tx.access());
         }
         self.statement.value(Alias::new(column.name()), expr.inner);
         self.has_set = true;
@@ -426,7 +426,7 @@ impl<A: Access, R: Record> Update<'_, A, R> {
     #[must_use]
     pub fn filter(mut self, condition: Cond<R>) -> Self {
         if self.error.is_none() {
-            self.error = foreign_sub(&condition.subs, self.tx.access().tenant());
+            self.error = foreign_sub(&condition.subs, self.tx.access());
         }
         self.statement.cond_where(condition.inner);
         self
@@ -475,7 +475,7 @@ impl<A: Access, R: Record> Delete<'_, A, R> {
     #[must_use]
     pub fn filter(mut self, condition: Cond<R>) -> Self {
         if self.error.is_none() {
-            self.error = foreign_sub(&condition.subs, self.tx.access().tenant());
+            self.error = foreign_sub(&condition.subs, self.tx.access());
         }
         self.statement.cond_where(condition.inner);
         self

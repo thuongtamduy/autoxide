@@ -240,7 +240,7 @@ impl<R: Record> Col<R, Uuid> {
     ) -> Cond<R> {
         let statement = scope_kernel_sub(statement, tenant);
         let mut condition = Cond::wrap(self.sq().in_subquery(statement));
-        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()))];
+        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()), false)];
         condition
     }
 }
@@ -388,7 +388,9 @@ pub struct Joined<S, T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SubOrigin {
-    Handle(Option<Uuid>),
+    /// The tenant of the handle (`None`: control plane, all tenants) and whether it is a `ControlPlane::tenant`
+    /// handle (control-plane tables only): a subquery is only used in a query of the same kind of handle.
+    Handle(Option<Uuid>, bool),
     Refused(&'static str),
     /// A tenant record on a non-control-plane table, from a handle of `ControlPlane::tenant`.
     OutsideControlPlane(&'static str),
@@ -397,10 +399,14 @@ pub enum SubOrigin {
 pub(crate) type Subs = Vec<SubOrigin>;
 
 /// The error when a condition carries a subquery of another handle, or a refused one.
-pub(crate) fn foreign_sub(subs: &[SubOrigin], tenant: Option<Uuid>) -> Option<Error> {
+pub(crate) fn foreign_sub(
+    subs: &[SubOrigin],
+    access: &impl super::handle::Access,
+) -> Option<Error> {
+    let (tenant, control) = (access.tenant(), access.control_plane_rows());
     subs.iter().find_map(|sub| match sub {
-        SubOrigin::Handle(origin) if *origin == tenant => None,
-        SubOrigin::Handle(_) => Some(Error::internal(
+        SubOrigin::Handle(origin, kind) if *origin == tenant && *kind == control => None,
+        SubOrigin::Handle(..) => Some(Error::internal(
             "a subquery built from another handle (another tenant, or all tenants) is used in this query",
         )),
         SubOrigin::Refused(table) => Some(global_refused(table)),

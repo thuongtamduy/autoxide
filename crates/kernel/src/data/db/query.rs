@@ -62,7 +62,9 @@ pub trait Queries: Handle + Sized {
         let subs = match (global_check::<S>(), outside_control_plane_check::<S>(self.access())) {
             (Some(table), _) => vec![SubOrigin::Refused(table)],
             (None, Some(table)) => vec![SubOrigin::OutsideControlPlane(table)],
-            (None, None) if S::Scope::TENANT => vec![SubOrigin::Handle(self.access().tenant())],
+            (None, None) if S::Scope::TENANT => {
+                vec![SubOrigin::Handle(self.access().tenant(), self.access().control_plane_rows())]
+            }
             (None, None) => Vec::new(),
         };
         Sub { statement, subs, _marker: PhantomData }
@@ -114,7 +116,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     // Điều kiện mang subquery của handle khác (khách khác, hay "mọi khách") thì từ chối khi chạy.
     pub(super) fn check(&mut self, subs: &[SubOrigin]) {
         if self.error.is_none() {
-            self.error = foreign_sub(subs, self.handle.access().tenant());
+            self.error = foreign_sub(subs, self.handle.access());
         }
     }
 
