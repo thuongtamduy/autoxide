@@ -172,6 +172,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `invoices`, `plans`, `ledger` đọc kiểu đó bằng transaction ghi ngắn rồi huỷ — trên SQLite là
             `BEGIN IMMEDIATE`, giữ khoá ghi cả database cho một câu chỉ đọc (job đối soát hạn mức của `plans` làm việc
             này mỗi khoá, mỗi khách): đúng kết quả nhưng tăng tranh khoá (kiểm độc lập G2 plans)
+      - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
+            xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
+            `#[validate(email)]` (`http::check::email`, luật HTML5 của `validator`) từ chối; `billing_email` của
+            `plans` vẫn kiểm bằng luật sau. Gộp về một luật khi gỡ `validator` khỏi `http::check`, chặn thêm ký tự
+            định dạng (Cf) ở `email::is_valid`
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    Download, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+    Download, NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate,
+    endpoint,
 };
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
@@ -559,7 +560,7 @@ async fn download_einvoice(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<EInvoiceQuery>,
-) -> Result<Download, Error> {
+) -> Result<NoStore<Download>, Error> {
     let (format, kind, extension) = match query.format.as_deref().unwrap_or("xml") {
         "xml" => (EInvoiceFormat::Xml, "application/xml", "xml"),
         "pdf" => (EInvoiceFormat::Pdf, "application/pdf", "pdf"),
@@ -572,5 +573,6 @@ async fn download_einvoice(
         }
     };
     let bytes = service.download_einvoice(&tenant, &principal, id, format).await?;
-    Ok(Download::new(bytes.to_vec(), kind, format!("einvoice-{id}.{extension}")))
+    // Tệp chứa dữ liệu người mua: không để cache nào giữ lại.
+    Ok(NoStore(Download::new(bytes.into(), kind, format!("einvoice-{id}.{extension}"))))
 }
