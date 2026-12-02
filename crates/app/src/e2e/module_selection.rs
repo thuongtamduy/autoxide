@@ -509,14 +509,18 @@ async fn catalog_co_du_lieu_ma_ban_moi_khong_chon_thi_bao_loi_va_khong_mat_du_li
 async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
     use autoxide_kernel::tenancy::{NewPlacement, PlacementKind};
     TestDatabase::run(async |test| {
-        let multi = [("AUTOXIDE_TENANCY_MODE", "multi")];
+        let multi = [
+            ("AUTOXIDE_TENANCY_MODE", "multi"),
+            ("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123"),
+        ];
         let settings = installed_with(test.url(), None, &multi).unwrap();
         let migrator = settings.modules.migrator().unwrap();
         let database = Database::connect(&settings.config.database).await.unwrap();
         migrator.up(&database).await.unwrap();
         database.close().await.unwrap();
         let first = runtime::start(settings, Migrations::RequireApplied).await.unwrap();
-        // Placement SQLite trong một thư mục riêng; xoá thư mục thì không mở (hay tạo lại) được nữa.
+        // Placement SQLite trong một thư mục riêng; thay thư mục bằng một file thì không mở (hay tạo lại) được nữa
+        // (`Database::connect` tự tạo thư mục còn thiếu).
         let folder =
             std::env::temp_dir().join(format!("autoxide-placement-{}", uuid::Uuid::now_v7()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -527,6 +531,7 @@ async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
         placements.add(new).await.unwrap();
         first.close().await.unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, b"not a directory").unwrap();
 
         let blind = runtime::start(
             installed_with(test.url(), None, &multi).unwrap(),
@@ -561,6 +566,7 @@ async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
         assert_eq!(settings.startup.unchecked_placements, ["eu-1"]);
         // Khai đúng tên: `serve` khởi động (rồi dừng ngay vì tín hiệu dừng đã xong).
         crate::commands::serve::serve(settings, async {}).await.unwrap();
+        std::fs::remove_file(&folder).unwrap();
     })
     .await
     .unwrap();
