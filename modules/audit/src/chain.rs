@@ -23,8 +23,10 @@
 //! [`KEY_PURPOSE`], bọc bằng khoá của bản cài — không bằng khoá của khách, nên xoá khách vẫn kiểm được phần audit
 //! luật buộc giữ). Dòng ghi id khoá đã ký; xoay khoá thì khoá cũ giữ lại để kiểm. Đầu chuỗi cũng được ký (khách, số
 //! thứ tự, mã băm, điểm chuyển `v2_from`) và **mọi** đầu chuỗi đều phải có chữ ký (data upgrade
-//! `u0001_sign_chain_heads` ký đầu chuỗi có sẵn), nên kẻ chỉ có quyền ghi database không sửa, không chèn, không hạ
-//! chuỗi về `v1` mà không bị báo. Dòng `v1` (trước `v2_from`) giữ nguyên cách băm cũ. Còn hở (việc của neo ra ngoài —
+//! `u0001_sign_chain_heads` ký đầu chuỗi có sẵn; bộ ghi, tách / gộp và lần chạy lại của data upgrade không bao giờ ký
+//! lại đầu chuỗi chưa ký hay ký sai), nên kẻ chỉ có quyền ghi database không sửa, không chèn, không hạ chuỗi về `v1`
+//! mà không bị báo — trừ khi xoá luôn các dòng khoá chuỗi trong `kernel_data_keys` rồi chờ data upgrade chạy lại
+//! (cùng nhóm "dựng lại cả chuỗi", việc của neo ra ngoài). Dòng `v1` (trước `v2_from`) giữ nguyên cách băm cũ. Còn hở (việc của neo ra ngoài —
 //! checkpoint): đặt lại một đầu chuỗi đã ký **cũ** (lấy từ một bản backup) rồi xoá các dòng sau nó, hay khôi phục cả
 //! database về một bản cũ nhất quán — chữ ký không gắn với thứ gì tăng dần nằm ngoài database.
 //!
@@ -258,12 +260,73 @@ where
     Ok(())
 }
 
-/// Dời đầu chuỗi của khách `tenant` (đang là `head`, đã khoá) tới dòng (`sequence`, `hash`) và ký lại bằng `key`. Đầu
-/// chuỗi chưa có điểm chuyển nhận điểm chuyển là dòng kế tiếp của `head`.
+/// Trạng thái chữ ký của đầu chuỗi `head` của khách `tenant`, với mọi khoá chuỗi `keys` của khách.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeadState {
+    /// Ký đúng; điểm chuyển `v2_from`.
+    Signed(i64),
+    /// Đã lùi về `v1` bằng data upgrade (dấu "đã lùi" ký đúng): chỉ lần ký lại của data upgrade nhận.
+    Downgraded,
+    /// Chưa từng ký (cột chữ ký trống: ngay sau migration `m0008`, trước data upgrade).
+    Unsigned,
+    /// Ký bằng khoá không có trong `keys`.
+    UnknownKey,
+    /// Chữ ký không khớp, hay thiếu một phần.
+    Forged,
+}
+
+/// Kiểm chữ ký của đầu chuỗi.
+pub(crate) fn head_state(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HeadState {
+    let (Some(key_id), Some(mac)) = (head.key_id, head.mac.as_deref()) else {
+        return if head.v2_from.is_none() && head.key_id.is_none() && head.mac.is_none() {
+            HeadState::Unsigned
+        } else {
+            HeadState::Forged
+        };
+    };
+    let Some(key) = keys.get(&key_id) else { return HeadState::UnknownKey };
+    let matches = |wanted: String| constant_time_eq(wanted.as_bytes(), mac.as_bytes());
+    match head.v2_from {
+        Some(from)
+            if (1..=head.sequence + 1).contains(&from)
+                && matches(head_mac(key, tenant, head.sequence, &head.hash, from)) =>
+        {
+            HeadState::Signed(from)
+        }
+        None if matches(downgrade_mac(key, tenant, head.sequence, &head.hash)) => {
+            HeadState::Downgraded
+        }
+        _ => HeadState::Forged,
+    }
+}
+
+/// Dấu "đã lùi về `v1`" của đầu chuỗi: data upgrade lùi ký nó, để chạy lại lượt lùi (hay lượt ký lại) phân biệt được
+/// với đầu chuỗi bị xoá chữ ký.
+fn downgrade_mac(key: &DataKey, tenant: TenantKey, sequence: i64, hash: &str) -> String {
+    let mut text = String::from("audit-v1-downgraded");
+    for part in
+        [tenant.as_uuid().to_string(), key.id().to_string(), sequence.to_string(), hash.to_owned()]
+    {
+        push(&mut text, Some(&part));
+    }
+    hex(&hmac_sha256(key.bytes(), text.as_bytes()))
+}
+
+/// Lỗi khi đầu chuỗi không ký đúng: không nối thêm, không ký lại — ký lại sẽ "rửa" chuỗi đã bị sửa.
+pub(crate) fn head_refused(state: HeadState) -> Error {
+    Error::internal(format!(
+        "the audit chain head is not validly signed ({state:?}): the audit log was tampered with or \
+         not upgraded; nothing is appended — run `autoxide doctor`"
+    ))
+}
+
+/// Dời đầu chuỗi của khách `tenant` (đang là `head`, đã khoá, ĐÃ KÝ ĐÚNG — kiểm bằng [`head_state`] với `keys`) tới
+/// dòng (`sequence`, `hash`) và ký lại bằng `key`. Đầu chuỗi chưa ký hay ký sai thì từ chối.
 pub(crate) async fn advance<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,
     key: &DataKey,
+    keys: &ChainKeys,
     head: &ChainHead,
     sequence: i64,
     hash: &str,
@@ -271,14 +334,57 @@ pub(crate) async fn advance<A: Access>(
 where
     Tenant: AcceptedBy<A>,
 {
-    let v2_from = head.v2_from.unwrap_or(head.sequence + 1);
+    let HeadState::Signed(v2_from) = head_state(head, tenant, keys) else {
+        return Err(head_refused(head_state(head, tenant, keys)));
+    };
+    write_head(transaction, tenant, key, sequence, hash, Some(v2_from)).await
+}
+
+/// Ký đầu chuỗi lần đầu (data upgrade `u0001`): chỉ khi `head` chưa từng ký hay mang dấu "đã lùi" hợp lệ. Điểm chuyển
+/// là dòng kế tiếp.
+pub(crate) async fn sign_head<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+    key: &DataKey,
+    keys: &ChainKeys,
+    head: &ChainHead,
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    match head_state(head, tenant, keys) {
+        HeadState::Unsigned | HeadState::Downgraded => {
+            write_head(transaction, tenant, key, head.sequence, &head.hash, Some(head.sequence + 1))
+                .await
+        }
+        HeadState::Signed(_) => Ok(()),
+        state => Err(head_refused(state)),
+    }
+}
+
+/// Ghi đầu chuỗi (`v2_from` có: ký `v2`; không: dấu "đã lùi").
+pub(crate) async fn write_head<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+    key: &DataKey,
+    sequence: i64,
+    hash: &str,
+    v2_from: Option<i64>,
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    let mac = match v2_from {
+        Some(from) => head_mac(key, tenant, sequence, hash, from),
+        None => downgrade_mac(key, tenant, sequence, hash),
+    };
     let updated = transaction
         .update::<ChainHead>()
         .set(ChainHead::SEQUENCE, sequence)
         .set(ChainHead::HASH, hash.to_owned())
-        .set(ChainHead::V2_FROM, Some(v2_from))
+        .set(ChainHead::V2_FROM, v2_from)
         .set(ChainHead::KEY_ID, Some(key.id()))
-        .set(ChainHead::MAC, Some(head_mac(key, tenant, sequence, hash, v2_from)))
+        .set(ChainHead::MAC, Some(mac))
         .filter(ChainHead::TENANT_ID.eq(tenant))
         .filter(ChainHead::NAME.eq(HEAD.to_owned()))
         .exec()
@@ -419,17 +525,15 @@ where
         });
     }
     let head_broken = |reason| Verdict::Broken { sequence: expected, id: None, reason };
-    let (Some(from), Some(key_id), Some(mac)) = (head.v2_from, head.key_id, head.mac.as_deref())
-    else {
-        return Ok(head_broken("the head of the chain is not signed"));
-    };
-    let Some(key) = keys.get(&key_id) else {
-        return Ok(head_broken("the head of the chain is signed with an unknown key"));
-    };
-    let wanted = head_mac(key, tenant, head.sequence, &head.hash, from);
-    if from < 1 || from > head.sequence + 1 || !constant_time_eq(wanted.as_bytes(), mac.as_bytes())
-    {
-        return Ok(head_broken("the head of the chain was changed"));
+    match head_state(&head, tenant, keys) {
+        HeadState::Signed(_) => {}
+        HeadState::Unsigned | HeadState::Downgraded => {
+            return Ok(head_broken("the head of the chain is not signed"));
+        }
+        HeadState::UnknownKey => {
+            return Ok(head_broken("the head of the chain is signed with an unknown key"));
+        }
+        HeadState::Forged => return Ok(head_broken("the head of the chain was changed")),
     }
     Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
 }
