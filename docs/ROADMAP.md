@@ -489,14 +489,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
+- [ ] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
+      thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
+      cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi)
 - [ ] CodeQL: soát các cảnh báo còn mở trên `main` (~60, có mức critical) — **cần chủ dự án cho xem danh sách**: phiên
       G17 gọi `code-scanning/alerts` bị từ chối quyền (403 "Resource not accessible by integration"). Phần tên file
       đã xong: không còn file `tests_*.rs` (đổi thành `*_tests.rs` ở #688), `paths-ignore` khớp `is_test_file`
-- [ ] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
-      bận (chạy riêng xanh)
 - [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
       `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
-- [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
