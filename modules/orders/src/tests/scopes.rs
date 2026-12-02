@@ -40,7 +40,7 @@ async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_du_lieu_nut_khac() {
     TestDatabase::run(async |test| {
         let shop = shop_with(test, |builder, tree| builder.member("unit_b", 0xb2, tree.b, &UNIT_B))
             .await;
-        // Dữ liệu ở cửa hàng A: đơn đã giao, yêu cầu trả, đánh giá, quy tắc COD, bảo hành.
+        // Dữ liệu ở cửa hàng A: đơn đã giao (kèm giỏ đã thành đơn), yêu cầu trả, đánh giá, quy tắc COD, bảo hành.
         let (order, line) = delivered_order(&shop).await;
         let buyer = Call::as_user(&shop, "buyer1");
         let (status, asked) = buyer
@@ -102,6 +102,8 @@ async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_du_lieu_nut_khac() {
             "/reviews".to_owned(),
             "/reviews?status=published".to_owned(),
             "/risk/cod-rules".to_owned(),
+            "/carts?status=converted".to_owned(),
+            format!("/carts?status=converted&org_id={a}"),
             "/warranties?serial=SN-SCOPE".to_owned(),
             format!("/reports/sales?group_by=org&from={from}&to={to}"),
             format!("/reports/sales?group_by=channel&from={from}&to={to}"),

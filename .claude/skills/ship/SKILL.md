@@ -25,14 +25,20 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 ## Nhánh và gộp
 
 - Việc gom vào nhánh `develop` (push vào đó không chạy CI).
-- **Phiên con:** nhánh riêng tách từ `origin/develop`, gate theo `GATE_LOCAL`, push nhánh, **không mở PR**, báo phiên
-  điều phối.
-- **Phiên điều phối** (chỉ phiên này push `develop`): kiểm báo cáo, gộp nhánh con (xung đột ở baseline:
-  áp phần giảm của từng nhánh), nhánh đổi API thì `cargo xtask sdk` (nhanh, không build lại app), push `develop`, rồi xoá nhánh con đã gộp. Proxy của máy cloud chặn xoá
-  nhánh thì liệt kê để chủ dự án chạy `git push origin --delete <nhánh…>`.
-- Không chạy gate trên máy điều phối khi gộp (chủ dự án): phiên con đã chạy test cả hai database trước khi push, CI
-  của PR là chỗ kiểm — đỏ thì sửa trên `develop`. Chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách,
-  migration: **kiểm độc lập** (agent khác đọc diff) xong mới gộp. Gộp theo lô: các nhánh đã kiểm xong vào một PR.
+- **Phiên con tự gộp vào `develop`** (chủ dự án): làm trên nhánh riêng tách từ `origin/develop`, test cả hai database,
+  rồi:
+  1. Việc chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly khách, migration: **kiểm độc lập** trước — gọi một
+     agent khác (Agent tool) chỉ đọc diff và hợp đồng, không đưa kết luận của mình; sửa mọi lỗi nó nêu, lỗi đã sửa
+     thì cho kiểm lại. Rủi ro nhỏ không sửa thì ghi vào `docs/ROADMAP.md`.
+  2. `git fetch origin develop && git merge origin/develop`; xung đột ở baseline (`xtask/*.txt`) thì lấy bản
+     `develop` rồi áp đúng phần giảm của mình; nhánh đổi API thì `cargo xtask sdk`.
+  3. `cargo xtask check` (và `cargo xtask regen --check` nếu đổi cấu hình / API / migration), rồi
+     `git push origin HEAD:develop`. Bị từ chối vì `develop` có commit mới thì lặp lại từ bước 2 — không force-push.
+  4. Báo phiên điều phối một tin ngắn: commit trên `develop`, đã đổi gì, kết quả kiểm độc lập (nếu có), điều chưa chắc.
+  Không gate đầy đủ trên máy: CI của PR là chỗ kiểm. Không mở PR.
+- **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR `develop` → `main`, sửa khi CI đỏ, lưu trữ phiên
+  con đã xong, xoá nhánh con đã gộp (proxy cloud chặn thì liệt kê để chủ dự án chạy
+  `git push origin --delete <nhánh…>`).
 - Gộp `develop` → `main` **theo lô lớn** (chủ dự án): gom nhiều việc trên `develop`; PR mở sẵn cũng được (CI chạy
   theo mỗi push, không ai chờ) nhưng **chỉ bật auto-merge khi chốt lô** — khi chủ dự án bảo, hay khi các phiên con của
   đợt đã xong hết. Chốt lô: bật auto-merge rồi làm tiếp, **không ngồi chờ CI**:
@@ -41,6 +47,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge
   ```
 
+  PR đã xanh sẵn (trạng thái `clean`) thì GitHub từ chối bật auto-merge (422): gộp thẳng bằng
+  `gh api -X PUT repos/<owner>/<repo>/pulls/<số>/merge -f merge_method=merge`.
   `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh. Đỏ thì sửa trên `develop`, push lại; push mới có thể tắt
   auto-merge — đọc `auto_merge` của PR, `null` thì bật lại.
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.

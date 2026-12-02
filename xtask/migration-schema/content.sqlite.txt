@@ -1804,3 +1804,46 @@
 ## m0037_drop_old_menus
 - table content_menu_items
 - table content_menus
+
+## k0002_trace_context
+~ table content_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    index content_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+~ table content_jobs
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column kind varchar(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by varchar(64) NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column completed_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column unique_key varchar(200) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column traceparent varchar(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index content_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index content_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)

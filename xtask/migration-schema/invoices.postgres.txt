@@ -383,3 +383,46 @@
     UNIQUE index (auto) (id)
     index invoices_lines_document_idx (tenant_id, document_id, line_no)
     FOREIGN KEY (document_id) REFERENCES invoices_documents(id)
+
+## k0002_trace_context
+~ table invoices_events
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(128) NOT NULL
+    column actor_user_id uuid NULL
+    column actor_api_key_id uuid NULL
+    column subject character varying(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp with time zone NOT NULL
+    column claimed_until timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column actor_kind character varying(16) NULL
+    column actor_access character varying(16) NULL
+    column actor_access_id uuid NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    index invoices_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+~ table invoices_jobs
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column kind character varying(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by character varying(64) NULL
+    column claimed_until timestamp with time zone NULL
+    column completed_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column unique_key character varying(200) NULL
+    column created_at timestamp with time zone NOT NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index invoices_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index invoices_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)

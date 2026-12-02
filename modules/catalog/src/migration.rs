@@ -60,6 +60,15 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(image_drafts::CreateImageDrafts),
         // Index cho danh sách có phân trang (bước 70 P9 mục 3).
         Box::new(list_indexes::CreateListIndexes),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "catalog",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }
 

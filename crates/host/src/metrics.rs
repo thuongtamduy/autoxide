@@ -12,7 +12,10 @@
 //! path as a label.
 //!
 //! Until [`Metrics::install`] is called, the macros above do nothing. [`routes`] serves what was collected at
-//! `/metrics`; the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`.
+//! `/metrics`; the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`. When
+//! given an OpenTelemetry meter, the same measurements are also exported over OTLP.
+
+mod otlp;
 
 use std::fmt;
 use std::time::Duration;
@@ -21,6 +24,7 @@ use axum::extract::State;
 use axum::http::header;
 use axum::response::IntoResponse;
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
+use opentelemetry::metrics::Meter;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -50,11 +54,23 @@ pub struct Metrics {
 
 impl Metrics {
     /// Enables metrics collection for the whole process. Call it once at startup; a second call is an error.
-    pub fn install() -> Result<Self, MetricsError> {
-        let handle = PrometheusBuilder::new()
+    ///
+    /// With `otlp` (from [`telemetry::otlp_meter`](crate::telemetry::otlp_meter)), every measurement is also
+    /// recorded on that OpenTelemetry meter, which exports it to the collector.
+    pub fn install(otlp: Option<Meter>) -> Result<Self, MetricsError> {
+        let recorder = PrometheusBuilder::new()
             .set_buckets(&DURATION_BUCKETS)
-            .and_then(PrometheusBuilder::install_recorder)
-            .map_err(|error| MetricsError(error.to_string()))?;
+            .map_err(|error| MetricsError(error.to_string()))?
+            .build_recorder();
+        let handle = recorder.handle();
+        let installed = match otlp {
+            None => metrics::set_global_recorder(recorder).map_err(|error| error.to_string()),
+            Some(meter) => {
+                metrics::set_global_recorder(otlp::Fanout::new(recorder, meter, &DURATION_BUCKETS))
+                    .map_err(|error| error.to_string())
+            }
+        };
+        installed.map_err(MetricsError)?;
         Ok(Metrics { handle })
     }
 

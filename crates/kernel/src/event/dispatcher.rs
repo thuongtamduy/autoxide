@@ -201,7 +201,7 @@ impl Dispatcher {
         let table = Alias::new(table_name(module));
         let mut select = Query::select();
         select
-            .columns(EVENT_COLUMNS)
+            .columns(event_columns(module))
             .from(table.clone())
             .cond_where(pending(now()))
             .order_by(Alias::new("id"), Order::Asc)
@@ -340,7 +340,7 @@ impl Dispatcher {
     ) -> Result<Option<Delivered>, Error> {
         let mut select = Query::select();
         select
-            .columns(EVENT_COLUMNS)
+            .columns(event_columns(module))
             .from(Alias::new(table_name(module)))
             .and_where(Expr::col(Alias::new("id")).eq(id));
         match database.write().query_one(&select).await? {
@@ -454,6 +454,11 @@ impl Dispatcher {
             subject: row.try_get("", "subject")?,
             payload: serde_json::from_str(&payload).map_err(Error::internal)?,
             occurred_at: row.try_get("", "occurred_at")?,
+            // Cột không có trong câu đọc (bảng chưa có cột): không có trace để nối.
+            traceparent: row
+                .try_get::<Option<String>>("", crate::telemetry::TRACEPARENT)
+                .ok()
+                .flatten(),
         })
     }
 }
@@ -562,7 +567,7 @@ fn timed_out(subscriber: &str) -> String {
 fn delivery_span(event: &Delivered) -> tracing::Span {
     // Tên theo semantic conventions của messaging (`process <đích>`): đích là tên event.
     let span_name = format!("process {}", event.name);
-    tracing::info_span!(
+    let span = tracing::info_span!(
         "event_delivery",
         event_id = %event.id,
         name = %event.name,
@@ -572,7 +577,20 @@ fn delivery_span(event: &Delivered) -> tracing::Span {
         "messaging.operation.type" = "process",
         "messaging.destination.name" = %event.name,
         "messaging.message.id" = %event.id,
-    )
+    );
+    // Nối vào trace của request đã ghi event (nếu outbox lưu `traceparent`).
+    crate::telemetry::follow(&span, event.traceparent.as_deref());
+    span
+}
+
+/// The columns of an event row of `module` the dispatcher reads: [`EVENT_COLUMNS`], plus `traceparent` when the
+/// table has it.
+fn event_columns(module: &str) -> Vec<&'static str> {
+    let mut columns = EVENT_COLUMNS.to_vec();
+    if crate::telemetry::carries_trace(&table_name(module)) {
+        columns.push(crate::telemetry::TRACEPARENT);
+    }
+    columns
 }
 
 /// The columns of an event row the dispatcher reads.
