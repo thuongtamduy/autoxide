@@ -402,6 +402,18 @@ async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
             .unwrap();
         let index = app.modules().api::<SearchIndex>().unwrap();
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        // 1 000 dòng đệm đầu tiên ở mỗi khách: khách "lớn" và mẫu chọn đường (1 000 dòng đầu) không chứa chữ cần
+        // tìm, nên mọi câu tìm dưới đây (trừ chuỗi ngắn) đi qua chỉ mục — FTS5 trên SQLite, GIN trên Postgres — với
+        // hai khách dùng chung bảng chỉ mục.
+        for tenant in [&a, &b] {
+            let padding: Vec<Uuid> = (0..1000).map(|_| Uuid::now_v7()).collect();
+            for (row, id) in padding.iter().enumerate() {
+                products.put(tenant, product(*id, root_of(tenant.id()), &format!("Đệm {row}"), ""));
+            }
+            for chunk in padding.chunks(250) {
+                index.sync(tenant, KIND, chunk).await.unwrap();
+            }
+        }
         let ids: Vec<Uuid> = (0..6).map(|_| Uuid::now_v7()).collect();
         let rows = [
             ("Cà phê sữa đá", "Đậm đà"),
@@ -514,9 +526,10 @@ async fn chu_pho_bien_va_chu_hiem_cung_dung() {
         let mut ids = Vec::new();
         for row in 0..1100 {
             let id = Uuid::now_v7();
+            // Dòng hiếm thứ hai ngoài mẫu chọn đường (1 000 dòng đầu): mẫu đếm được 1, dưới ngưỡng của cả hai database.
             let name = match row {
                 700 => "Chung cư hiếm".to_owned(),
-                900 => "Chung cư hiếm nữa".to_owned(),
+                1050 => "Chung cư hiếm nữa".to_owned(),
                 _ => format!("Chung {row}"),
             };
             products.put(&tenant, product(id, root, &name, "Hàng chung"));
