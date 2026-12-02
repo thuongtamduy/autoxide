@@ -58,7 +58,7 @@ pub(super) async fn normalize(response: Response) -> Response {
     }
 
     let problem = Problem {
-        type_uri: "about:blank".to_owned(),
+        type_uri: crate::response::problem_type(code_for(status)),
         title: status.canonical_reason().unwrap_or("Error").to_owned(),
         status: status.as_u16(),
         code: code_for(status).to_owned(),

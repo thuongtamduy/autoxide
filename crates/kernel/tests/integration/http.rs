@@ -182,7 +182,9 @@ async fn problem(response: Response, status: u16, code: &str) -> Problem {
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/problem+json");
     let problem: Problem = serde_json::from_value(json(response).await).unwrap();
     assert_eq!((problem.status, problem.code.as_str()), (status, code), "{problem:?}");
-    assert_eq!(problem.type_uri, "about:blank");
+    // `type` là URI cố định sinh từ `code`: dòng của mã trong danh mục lỗi.
+    assert_eq!(problem.type_uri, autoxide_kernel::response::problem_type(code));
+    assert!(problem.type_uri.ends_with(&format!("/docs/error-codes.md#{code}")), "{problem:?}");
     problem
 }
 

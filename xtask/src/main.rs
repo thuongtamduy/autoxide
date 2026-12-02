@@ -63,6 +63,7 @@ mod deploy_metrics;
 mod doc_language;
 mod docs;
 mod doctor;
+mod error_catalog;
 mod exhaustive;
 mod external;
 mod hints;
@@ -101,7 +102,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask doctor                        is this machine ready to work on Autoxide? (read-only)
        cargo xtask check-module <dir>            the module rules of `check`, on a crate outside this repository
        cargo xtask coverage-api [--run]          endpoints and MCP tools no test calls successfully
-       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, SDK)
+       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
@@ -284,7 +285,11 @@ fn publish_check(args: &[&str]) -> ExitCode {
 /// `cargo xtask regen [--check]` (xem `regen.rs`).
 fn regen(check: bool) -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let stale = regen::outputs(&workspace.root, check)?;
+        let mut stale = regen::outputs(&workspace.root, check)?;
+        // Danh mục mã lỗi đọc thẳng mã nguồn, không cần binary.
+        if error_catalog::apply(&workspace, check)? {
+            stale.push(error_catalog::FILE);
+        }
         if check {
             for file in &stale {
                 eprintln!("{}", regen::stale_message(file));
