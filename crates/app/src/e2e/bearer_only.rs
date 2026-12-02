@@ -19,9 +19,9 @@ const PASSWORD: &str = "correct horse battery staple";
 
 /// Mã lỗi nói "API key không được làm việc này".
 fn refuses_key(code: &str) -> bool {
-    code.ends_with("session_required")
-        || code.starts_with("auth.api_key_cannot_")
-        || code == "kernel.approval_forbidden"
+    // `kernel.approval_forbidden` không tính: key nhận `kernel.approval_session_required` trước khi tìm yêu cầu,
+    // còn `approval_forbidden` chỉ dành cho người đăng nhập thiếu permission.
+    code.ends_with("session_required") || code.starts_with("auth.api_key_cannot_")
 }
 
 #[tokio::test]
@@ -131,6 +131,7 @@ async fn thao_tac_chi_bearer_tu_choi_api_key() {
             "only {} bearer-only operation(s) in the document",
             operations.len()
         );
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(findings.is_empty(), "{} finding(s):\n{}", findings.len(), findings.join("\n"));
     })
     .await

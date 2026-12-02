@@ -1123,6 +1123,20 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
+### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
+
+- [x] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
+      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689) — mỗi dòng
+      `### Breaking (Rust)` nêu item và file cũ; PR có thêm **Fix:** theo luật và link luật (`cargo xtask semver
+      --hints`, `xtask/src/semver.rs`); hướng dẫn `docs/guides/upgrading-modules.md` + `.vi.md`
+- [x] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
+      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
+      thêm `.etag()` — `crates/app/src/e2e/bearer_only.rs`
+      (key thật mang mọi permission nêu ở `x-permissions`, mọi operation chỉ-bearer phải trả mã từ chối key; bài tìm ra
+      approve/reject của kernel tìm bản ghi trước khi từ chối key → mã mới `kernel.approval_session_required`, trả trước
+      khi tìm); webhook trùng tên giữa `routes` và `endpoints` → lỗi lúc khởi động; khoảng sai → 416
+      `range_not_satisfiable`; 304 của `files` gửi lại `ETag` và `Cache-Control`. Kiểm độc lập: không lỗi bảo mật
+
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
