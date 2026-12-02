@@ -3,3 +3,5 @@
   writes them unsigned, and `autoxide doctor` reports them as tampered. Rolling back verifies each chain first and
   refuses a chain that was tampered with.
   While rolled back, the audit log is unkeyed again; upgrading again signs it as it then is.
+  `autoxide rollback` past this release drops the audit chain signatures and chain keys, so it asks for
+  `--accept-data-loss`.
