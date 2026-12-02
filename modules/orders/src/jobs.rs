@@ -76,7 +76,7 @@ struct MarkAbandoned(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for MarkAbandoned {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.mark_abandoned(&job.database).await.map(|_| ())
+        self.0.mark_abandoned(&job.all_tenants("mark abandoned carts")).await.map(|_| ())
     }
 }
 
@@ -85,7 +85,7 @@ struct Purge(Arc<OrdersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Purge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.purge_carts(&job.database).await.map(|_| ())
+        self.0.purge_carts(&job.all_tenants("purge expired carts")).await.map(|_| ())
     }
 }
 

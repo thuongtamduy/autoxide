@@ -1,4 +1,4 @@
-//! Entity SeaORM của các bảng `orders_…`. Chỉ module `orders` đọc / ghi các bảng này.
+//! Bản ghi (lớp `db` của kernel) của các bảng `orders_…`: mỗi bảng một file. Chỉ module `orders` đọc / ghi các bảng này.
 
 pub(crate) mod advance_plan;
 pub(crate) mod cart;
@@ -30,3 +30,19 @@ pub(crate) mod review_vote;
 pub(crate) mod status_history;
 pub(crate) mod warranty;
 pub(crate) mod warranty_claim;
+
+/// Mọi bản ghi của module, khai cho kernel kiểm với schema thật lúc khởi động.
+pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    use autoxide_kernel::db::RecordInfo;
+    vec![
+        RecordInfo::of::<cart::Model>(),
+        RecordInfo::of::<cart_line::Model>(),
+        RecordInfo::of::<cod_block::Model>(),
+        RecordInfo::of::<cod_rule::Model>(),
+        RecordInfo::of::<delivery_outcome::Model>(),
+        RecordInfo::of::<review::Model>(),
+        RecordInfo::of::<review_stat::Model>(),
+        RecordInfo::of::<review_summary::Model>(),
+        RecordInfo::of::<review_vote::Model>(),
+    ]
+}

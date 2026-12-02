@@ -12,6 +12,7 @@
 //! Lượt đặt treo ở `reserving` (máy chết giữa 4 và 7) được job `orders.recover_checkouts` trả chỗ.
 
 use autoxide_inventory::api::{ReleaseReason, ReserveLine, ReserveRequest};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::numbering;
@@ -28,7 +29,9 @@ use uuid::Uuid;
 
 use crate::api::{FundsFlow, OrderStatus};
 use crate::carts::{self, CONVERTED, Owner, ShipTo};
-use crate::entity::{cart, cart_line, checkout, line, line_tax, order, payment};
+use crate::entity::cart::Model as Cart;
+use crate::entity::cart_line::Model as CartLine;
+use crate::entity::{checkout, line, line_tax, order, payment};
 use crate::errors;
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments::{self, Method};
@@ -202,10 +205,12 @@ impl OrdersService {
             }
             return Err(errors::cart_closed());
         }
-        let lines = cart_line::Entity::find()
-            .filter(cart_line::Column::CartId.eq(row.id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let lines = tenant
+            .db()
+            .read()
+            .find::<CartLine>()
+            .filter(CartLine::CART_ID.eq(row.id))
+            .all()
             .await?;
         if lines.is_empty() {
             return Err(errors::cart_empty());
@@ -580,91 +585,88 @@ impl OrdersService {
 
     /// Bước 7: một transaction ghi đơn, dòng, thuế, khoản thanh toán, lịch sử, event.
     async fn create_order(&self, tenant: &TenantContext, draft: &Draft<'_>) -> Result<(), Error> {
-        let database = tenant.database();
+        let db = tenant.db();
         let outbox = &self.outbox;
         // Năm của số đơn theo ngày của người bán (#575 N4): tính trước transaction ghi, cùng thời điểm.
         let placed = crate::service::now();
         let year = self.local_year(tenant, draft.org, placed).await?;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let now = placed;
-                // Đóng giỏ TRƯỚC, có điều kiện giỏ còn mở: hai lần đặt khác
-                // `Idempotency-Key` trên cùng giỏ từng cùng qua bước kiểm (ngoài transaction) và ra
-                // hai đơn (cả hai DB). Bên sau không đổi được dòng giỏ → huỷ cả transaction.
-                let closed = cart::Entity::update_many()
-                    .col_expr(cart::Column::Status, Expr::value(CONVERTED))
-                    .col_expr(cart::Column::ActiveBuyerKey, Expr::value(Option::<String>::None))
-                    .col_expr(cart::Column::UpdatedAt, Expr::value(now))
-                    .filter(cart::Column::Id.eq(draft.cart.id))
-                    .filter(cart::Column::Status.is_not_in([carts::MERGED, CONVERTED]))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                if closed.rows_affected == 0 {
-                    return Err(errors::cart_closed());
-                }
-                let sequence =
-                    numbering::next(&transaction, tenant.id(), &format!("orders.order:{year}"))
-                        .await?;
-                let number = format!("{year}-{sequence:06}");
-                insert_lines(&transaction, draft.lines(tenant)?).await?;
-                let tendered = draft.holds.tendered_minor();
-                let paid_by_tenders = tendered > 0 && tendered >= draft.quote.total.minor();
-                let (status, payment_status) = if draft.method == Method::Cod {
-                    (OrderStatus::Confirmed, payments::COD_PENDING)
-                } else if paid_by_tenders {
-                    (OrderStatus::Confirmed, payments::PAID)
-                } else if tendered > 0 {
-                    (OrderStatus::PendingPayment, payments::PARTIALLY_PAID)
-                } else {
-                    (OrderStatus::PendingPayment, payments::UNPAID)
-                };
-                let transition = Transition::new(
-                    status,
-                    if draft.buyer.is_some() { Cause::Buyer } else { Cause::System },
-                    draft.buyer.map_or_else(Actor::public, Actor::user),
-                );
-                let mut row = draft.order_row(tenant, number, payment_status)?;
-                row.paid_minor = Set(tendered);
-                // Khoản trả bằng tender ghi TRƯỚC khi tạo đơn: event `orders.order_placed` tính
-                // `goods_paid` đã trừ phần này.
-                for part in draft.holds.tenders.iter().filter(|part| part.amount_minor > 0) {
-                    crate::tenders::payment_row(
-                        tenant,
-                        draft.order_id,
-                        draft.quote.total.currency().code(),
-                        part,
-                        now,
-                    )
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let now = placed;
+            // Đóng giỏ TRƯỚC, có điều kiện giỏ còn mở: hai lần đặt khác
+            // `Idempotency-Key` trên cùng giỏ từng cùng qua bước kiểm (ngoài transaction) và ra
+            // hai đơn (cả hai DB). Bên sau không đổi được dòng giỏ → huỷ cả transaction.
+            let closed = transaction
+                .update::<Cart>()
+                .set(Cart::STATUS, CONVERTED.to_owned())
+                .set(Cart::ACTIVE_BUYER_KEY, None)
+                .set(Cart::UPDATED_AT, now)
+                .filter(Cart::ID.eq(draft.cart.id))
+                .filter(!Cart::STATUS.is_in([carts::MERGED.to_owned(), CONVERTED.to_owned()]))
+                .exec()
+                .await?;
+            if closed == 0 {
+                return Err(errors::cart_closed());
+            }
+            let sequence =
+                numbering::next(&transaction, tenant.id(), &format!("orders.order:{year}")).await?;
+            let number = format!("{year}-{sequence:06}");
+            insert_lines(&transaction, draft.lines(tenant)?).await?;
+            let tendered = draft.holds.tendered_minor();
+            let paid_by_tenders = tendered > 0 && tendered >= draft.quote.total.minor();
+            let (status, payment_status) = if draft.method == Method::Cod {
+                (OrderStatus::Confirmed, payments::COD_PENDING)
+            } else if paid_by_tenders {
+                (OrderStatus::Confirmed, payments::PAID)
+            } else if tendered > 0 {
+                (OrderStatus::PendingPayment, payments::PARTIALLY_PAID)
+            } else {
+                (OrderStatus::PendingPayment, payments::UNPAID)
+            };
+            let transition = Transition::new(
+                status,
+                if draft.buyer.is_some() { Cause::Buyer } else { Cause::System },
+                draft.buyer.map_or_else(Actor::public, Actor::user),
+            );
+            let mut row = draft.order_row(tenant, number, payment_status)?;
+            row.paid_minor = Set(tendered);
+            // Khoản trả bằng tender ghi TRƯỚC khi tạo đơn: event `orders.order_placed` tính
+            // `goods_paid` đã trừ phần này.
+            for part in draft.holds.tenders.iter().filter(|part| part.amount_minor > 0) {
+                crate::tenders::payment_row(
+                    tenant,
+                    draft.order_id,
+                    draft.quote.total.currency().code(),
+                    part,
+                    now,
+                )
+                .insert(&transaction)
+                .await?;
+            }
+            let created = lifecycle::create(&transaction, tenant, outbox, row, &transition).await?;
+            if !paid_by_tenders || draft.method == Method::Cod {
+                draft.payment_row(tenant, &created, tendered).insert(&transaction).await?;
+            }
+            if let Some(planned) = &draft.advance {
+                crate::advance_flow::plan_row(tenant, created.id, planned)?
                     .insert(&transaction)
                     .await?;
-                }
-                let created =
-                    lifecycle::create(&transaction, tenant, outbox, row, &transition).await?;
-                if !paid_by_tenders || draft.method == Method::Cod {
-                    draft.payment_row(tenant, &created, tendered).insert(&transaction).await?;
-                }
-                if let Some(planned) = &draft.advance {
-                    crate::advance_flow::plan_row(tenant, created.id, planned)?
-                        .insert(&transaction)
-                        .await?;
-                }
-                checkout::Entity::update_many()
-                    .col_expr(checkout::Column::State, Expr::value(PLACED))
-                    .col_expr(
-                        checkout::Column::Holds,
-                        Expr::value(serde_json::to_string(draft.holds).map_err(Error::internal)?),
-                    )
-                    .col_expr(checkout::Column::UpdatedAt, Expr::value(now))
-                    .filter(checkout::Column::Id.eq(draft.order_id))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+            }
+            checkout::Entity::update_many()
+                .col_expr(checkout::Column::State, Expr::value(PLACED))
+                .col_expr(
+                    checkout::Column::Holds,
+                    Expr::value(serde_json::to_string(draft.holds).map_err(Error::internal)?),
+                )
+                .col_expr(checkout::Column::UpdatedAt, Expr::value(now))
+                .filter(checkout::Column::Id.eq(draft.order_id))
+                .scoped(tenant)
+                .exec(&transaction)
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -673,7 +675,7 @@ struct Draft<'a> {
     order_id: Uuid,
     org: OrgId,
     buyer: Option<Uuid>,
-    cart: cart::Model,
+    cart: Cart,
     ship_to: Option<ShipTo>,
     quote: &'a Quote,
     input: &'a CheckoutInput,
@@ -836,7 +838,7 @@ const INSERT_BATCH: usize = 200;
 /// 5–10 câu trong transaction ghi). Mọi trường của hai kiểu dòng đều `Set` nên gộp không đổi giá
 /// trị nào.
 pub(crate) async fn insert_lines(
-    transaction: &sea_orm::DatabaseTransaction,
+    transaction: &impl sea_orm::ConnectionTrait,
     rows: Vec<(line::ActiveModel, Vec<line_tax::ActiveModel>)>,
 ) -> Result<(), Error> {
     let (lines, taxes): (Vec<_>, Vec<_>) = rows.into_iter().unzip();

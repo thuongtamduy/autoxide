@@ -22,26 +22,28 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Decision, OrgTarget, Principal};
 use autoxide_kernel::ai::{Part, Prompt};
+use autoxide_kernel::db::{Col, Cond, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::resource::BadgeResolver;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::throttle::{Outcome, Throttle};
-use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, Set,
-};
+use sea_orm::sea_query::Query;
+use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::{line, order, review, review_stat, review_summary, review_vote};
+use crate::entity::review::Model as Review;
+use crate::entity::review_stat::Model as ReviewStat;
+use crate::entity::review_summary::Model as Summary;
+use crate::entity::review_vote::Model as Vote;
+use crate::entity::{line, order};
 use crate::errors;
 use crate::events::{Change, ReviewModerated, ReviewPublished};
 use crate::permissions::REVIEWS_MODERATE;
@@ -92,60 +94,51 @@ impl Job for Summarize {
     const KIND: &'static str = SUMMARIZE;
 }
 
-fn media_of(row: &review::Model) -> Vec<Uuid> {
+fn media_of(row: &Review) -> Vec<Uuid> {
     serde_json::from_str(&row.media_ids).unwrap_or_default()
 }
 
 /// Một câu `UPDATE` cộng `sign` vào thống kê của sản phẩm cho đánh giá `row` (tạo dòng nếu chưa có).
-async fn adjust_stats(
-    connection: &impl ConnectionTrait,
-    tenant: &TenantContext,
-    row: &review::Model,
-    sign: i64,
-) -> Result<(), Error> {
+async fn adjust_stats(transaction: &TenantTx, row: &Review, sign: i64) -> Result<(), Error> {
     let at = now();
-    review_stat::Entity::insert(review_stat::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        product_id: Set(row.product_id),
-        review_count: Set(0),
-        rating_sum: Set(0),
-        count_1: Set(0),
-        count_2: Set(0),
-        count_3: Set(0),
-        count_4: Set(0),
-        count_5: Set(0),
-        media_count: Set(0),
-        updated_at: Set(at),
-    })
-    .on_conflict_do_nothing()
-    .exec_without_returning(connection)
-    .await?;
+    transaction
+        .insert(ReviewStat {
+            tenant_id: row.tenant_id,
+            product_id: row.product_id,
+            review_count: 0,
+            rating_sum: 0,
+            count_1: 0,
+            count_2: 0,
+            count_3: 0,
+            count_4: 0,
+            count_5: 0,
+            media_count: 0,
+            updated_at: at,
+        })
+        .on_conflict_do_nothing([ReviewStat::TENANT_ID.key(), ReviewStat::PRODUCT_ID.key()])
+        .exec()
+        .await?;
     let star = match row.rating {
-        1 => review_stat::Column::Count1,
-        2 => review_stat::Column::Count2,
-        3 => review_stat::Column::Count3,
-        4 => review_stat::Column::Count4,
-        _ => review_stat::Column::Count5,
+        1 => ReviewStat::COUNT_1,
+        2 => ReviewStat::COUNT_2,
+        3 => ReviewStat::COUNT_3,
+        4 => ReviewStat::COUNT_4,
+        _ => ReviewStat::COUNT_5,
     };
     let media = if row.has_media { sign } else { 0 };
-    review_stat::Entity::update_many()
-        .col_expr(
-            review_stat::Column::ReviewCount,
-            Expr::col(review_stat::Column::ReviewCount).add(sign),
+    // Cộng dồn trong chính câu `UPDATE` (không đọc rồi ghi).
+    transaction
+        .update::<ReviewStat>()
+        .set_expr(ReviewStat::REVIEW_COUNT, ReviewStat::REVIEW_COUNT.expr() + Expr::value(sign))
+        .set_expr(
+            ReviewStat::RATING_SUM,
+            ReviewStat::RATING_SUM.expr() + Expr::value(sign * i64::from(row.rating)),
         )
-        .col_expr(
-            review_stat::Column::RatingSum,
-            Expr::col(review_stat::Column::RatingSum).add(sign * i64::from(row.rating)),
-        )
-        .col_expr(star, Expr::col(star).add(sign))
-        .col_expr(
-            review_stat::Column::MediaCount,
-            Expr::col(review_stat::Column::MediaCount).add(media),
-        )
-        .col_expr(review_stat::Column::UpdatedAt, Expr::value(at))
-        .filter(review_stat::Column::ProductId.eq(row.product_id))
-        .scoped(tenant)
-        .exec(connection)
+        .set_expr(star, star.expr() + Expr::value(sign))
+        .set_expr(ReviewStat::MEDIA_COUNT, ReviewStat::MEDIA_COUNT.expr() + Expr::value(media))
+        .set(ReviewStat::UPDATED_AT, at)
+        .filter(ReviewStat::PRODUCT_ID.eq(row.product_id))
+        .exec()
         .await?;
     Ok(())
 }
@@ -153,25 +146,21 @@ async fn adjust_stats(
 /// Tổng hiện tại của sản phẩm `product` (`{"count", "sum"}`) cho event đánh giá: `catalog` ghi đè
 /// điểm trên storefront bằng nó, nên nhận lại hay lệch thứ tự vẫn đúng.
 /// Đọc trong transaction vừa đổi thống kê.
-async fn product_rating(
-    connection: &impl ConnectionTrait,
-    tenant: &TenantContext,
-    product: Uuid,
-) -> Result<serde_json::Value, Error> {
-    let row = review_stat::Entity::find()
-        .filter(review_stat::Column::ProductId.eq(product))
-        .scoped(tenant)
-        .one(connection)
-        .await?;
+async fn product_rating(transaction: &TenantTx, product: Uuid) -> Result<serde_json::Value, Error> {
+    let row =
+        transaction.find::<ReviewStat>().filter(ReviewStat::PRODUCT_ID.eq(product)).one().await?;
     let (count, sum) = row.map_or((0, 0), |row| (row.review_count, row.rating_sum));
     Ok(json!({"count": count, "sum": sum}))
 }
 
 impl OrdersService {
-    async fn review(&self, tenant: &TenantContext, id: Uuid) -> Result<review::Model, Error> {
-        review::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+    async fn review(&self, tenant: &TenantContext, id: Uuid) -> Result<Review, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Review>()
+            .filter(Review::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::review_not_found)
     }
@@ -196,7 +185,7 @@ impl OrdersService {
         order_id: Uuid,
         line_id: Uuid,
         input: ReviewInput,
-    ) -> Result<review::Model, Error> {
+    ) -> Result<Review, Error> {
         let row = self.order(tenant, order_id).await?;
         if row.buyer_user_id != Some(buyer) {
             return Err(errors::order_not_found());
@@ -231,49 +220,49 @@ impl OrdersService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let created = review::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(row.org_id),
-            order_id: Set(order_id),
-            order_line_id: Set(line_id),
-            product_id: Set(found.product_id),
-            variant_id: Set(found.variant_id),
-            author_user_id: Set(buyer),
-            rating: Set(input.rating),
-            body: Set(input.body.trim().to_owned()),
-            media_ids: Set(serde_json::to_string(&media).map_err(Error::internal)?),
-            has_media: Set(!media.is_empty()),
-            status: Set(PUBLISHED.to_owned()),
-            hidden_reason: Set(None),
-            hidden_by: Set(None),
-            hidden_at: Set(None),
-            reply: Set(None),
-            replied_by: Set(None),
-            replied_at: Set(None),
-            helpful_count: Set(0),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let created = Review {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: row.org_id,
+            order_id,
+            order_line_id: line_id,
+            product_id: found.product_id,
+            variant_id: found.variant_id,
+            author_user_id: buyer,
+            rating: input.rating,
+            body: input.body.trim().to_owned(),
+            media_ids: serde_json::to_string(&media).map_err(Error::internal)?,
+            has_media: !media.is_empty(),
+            status: PUBLISHED.to_owned(),
+            hidden_reason: None,
+            hidden_by: None,
+            hidden_at: None,
+            reply: None,
+            replied_by: None,
+            replied_at: None,
+            helpful_count: 0,
+            created_at: at,
+            updated_at: at,
         };
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        let created = database
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        let created = db
             .write_with_retry(move || {
-                let created = created.clone();
+                let saved = created.clone();
                 async move {
-                    let transaction = database.begin_write().await?;
-                    let exists = review::Entity::find()
-                        .filter(review::Column::OrderLineId.eq(line_id))
-                        .scoped(tenant)
-                        .one(&transaction)
+                    let transaction = db.begin_write().await?;
+                    let exists = transaction
+                        .find::<Review>()
+                        .filter(Review::ORDER_LINE_ID.eq(line_id))
+                        .one()
                         .await?;
                     if exists.is_some() {
                         return Err(errors::review_exists());
                     }
-                    let saved = created.insert(&transaction).await?;
-                    adjust_stats(&transaction, tenant, &saved, 1).await?;
-                    let totals = product_rating(&transaction, tenant, saved.product_id).await?;
+                    transaction.insert(saved.clone()).exec().await?;
+                    adjust_stats(&transaction, &saved, 1).await?;
+                    let totals = product_rating(&transaction, saved.product_id).await?;
                     let event = ReviewPublished(Change::after(json!({
-                        "review_id": saved.id, "tenant_id": saved.tenant_id,
+                        "review_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(),
                         "org_id": saved.org_id, "order_id": saved.order_id,
                         "product_id": saved.product_id, "variant_id": saved.variant_id,
                         "rating": saved.rating, "photo_count": media_of(&saved).len(),
@@ -290,12 +279,15 @@ impl OrdersService {
         match created {
             Ok(saved) => Ok(saved),
             Err(error) => {
-                // Hai lần gửi song song cùng dòng: unique (khách, dòng đơn) chặn lần sau.
-                let exists = review::Entity::find()
-                    .filter(review::Column::OrderLineId.eq(line_id))
-                    .scoped(tenant)
-                    .one(tenant.database().write())
+                // Hai lần gửi song song cùng dòng: unique (khách, dòng đơn) chặn lần sau. Đọc trên kết nối ghi
+                // (thấy ngay dòng lần kia vừa commit), trong một transaction chỉ đọc rồi bỏ.
+                let transaction = db.begin_write().await?;
+                let exists = transaction
+                    .find::<Review>()
+                    .filter(Review::ORDER_LINE_ID.eq(line_id))
+                    .one()
                     .await?;
+                transaction.rollback().await?;
                 if exists.is_some() { Err(errors::review_exists()) } else { Err(error) }
             }
         }
@@ -309,13 +301,15 @@ impl OrdersService {
         order_id: Uuid,
         line_id: Uuid,
         input: ReviewInput,
-    ) -> Result<review::Model, Error> {
-        let current = review::Entity::find()
-            .filter(review::Column::OrderLineId.eq(line_id))
-            .filter(review::Column::OrderId.eq(order_id))
-            .filter(review::Column::AuthorUserId.eq(buyer))
-            .scoped(tenant)
-            .one(tenant.database().read())
+    ) -> Result<Review, Error> {
+        let db = tenant.db();
+        let current = db
+            .read()
+            .find::<Review>()
+            .filter(Review::ORDER_LINE_ID.eq(line_id))
+            .filter(Review::ORDER_ID.eq(order_id))
+            .filter(Review::AUTHOR_USER_ID.eq(buyer))
+            .one()
             .await?
             .ok_or_else(errors::review_not_found)?;
         if now() > current.created_at + Duration::from_hours(24 * self.config.review_edit_days) {
@@ -335,37 +329,41 @@ impl OrdersService {
             return Err(Error::validation(problems));
         }
         let media = serde_json::to_string(&input.media_ids).map_err(Error::internal)?;
-        let database = tenant.database();
-        database
-            .write_with_retry(move || {
-                let (input, media) = (input.clone(), media.clone());
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let locked = autoxide_kernel::rows::lock_one(
-                        &transaction,
-                        review::Entity::find_by_id(current.id)
-                            .filter(review::Column::TenantId.eq(tenant.id().as_uuid())),
-                    )
+        db.write_with_retry(move || {
+            let (input, media) = (input.clone(), media.clone());
+            async move {
+                let transaction = db.begin_write().await?;
+                let locked = transaction
+                    .find::<Review>()
+                    .for_update()
+                    .filter(Review::ID.eq(current.id))
+                    .one()
                     .await?
                     .ok_or_else(errors::review_not_found)?;
-                    if locked.status == PUBLISHED {
-                        adjust_stats(&transaction, tenant, &locked, -1).await?;
-                    }
-                    let mut edit: review::ActiveModel = locked.clone().into();
-                    edit.rating = Set(input.rating);
-                    edit.body = Set(input.body.trim().to_owned());
-                    edit.media_ids = Set(media);
-                    edit.has_media = Set(!input.media_ids.is_empty());
-                    edit.updated_at = Set(now());
-                    let saved = edit.update(&transaction).await?;
-                    if saved.status == PUBLISHED {
-                        adjust_stats(&transaction, tenant, &saved, 1).await?;
-                    }
-                    transaction.commit().await?;
-                    Ok(saved)
+                if locked.status == PUBLISHED {
+                    adjust_stats(&transaction, &locked, -1).await?;
                 }
-            })
-            .await
+                let saved = transaction
+                    .update::<Review>()
+                    .set(Review::RATING, input.rating)
+                    .set(Review::BODY, input.body.trim().to_owned())
+                    .set(Review::MEDIA_IDS, media)
+                    .set(Review::HAS_MEDIA, !input.media_ids.is_empty())
+                    .set(Review::UPDATED_AT, now())
+                    .filter(Review::ID.eq(locked.id))
+                    .returning()
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(errors::review_not_found)?;
+                if saved.status == PUBLISHED {
+                    adjust_stats(&transaction, &saved, 1).await?;
+                }
+                transaction.commit().await?;
+                Ok(saved)
+            }
+        })
+        .await
     }
 
     /// `GET /public/products/{id}/reviews`: đánh giá đang công khai, lọc sao / có ảnh, mới trước
@@ -376,31 +374,22 @@ impl OrdersService {
         product_id: Uuid,
         filter: &PublicFilter,
         page: &PageRequest,
-    ) -> Result<Page<review::Model>, Error> {
-        let mut select = review::Entity::find()
-            .filter(review::Column::ProductId.eq(product_id))
-            .filter(review::Column::Status.eq(PUBLISHED))
-            .scoped(tenant);
+    ) -> Result<Page<Review>, Error> {
+        let read = tenant.db().read();
+        let mut select = read
+            .find::<Review>()
+            .filter(Review::PRODUCT_ID.eq(product_id))
+            .filter(Review::STATUS.eq(PUBLISHED.to_owned()));
         if let Some(rating) = filter.rating {
-            select = select.filter(review::Column::Rating.eq(rating));
+            select = select.filter(Review::RATING.eq(rating));
         }
         if let Some(has_media) = filter.has_media {
-            select = select.filter(review::Column::HasMedia.eq(has_media));
+            select = select.filter(Review::HAS_MEDIA.eq(has_media));
         }
-        let read = tenant.database().read();
         if filter.helpful_first {
-            fetch_page_by(
-                select,
-                review::Column::HelpfulCount,
-                |row| SortValue::Integer(i64::from(row.helpful_count)),
-                review::Column::Id,
-                |row| row.id,
-                page,
-                read,
-            )
-            .await
+            select.page_by(Review::HELPFUL_COUNT, |row| row.helpful_count, Review::ID, page).await
         } else {
-            fetch_page(select, review::Column::Id, |row| row.id, page, read).await
+            select.page(Review::ID, page).await
         }
     }
 
@@ -414,16 +403,16 @@ impl OrdersService {
         if ids.is_empty() {
             return Ok(HashSet::new());
         }
-        let voted: Vec<Uuid> = review_vote::Entity::find()
-            .select_only()
-            .column(review_vote::Column::ReviewId)
-            .filter(review_vote::Column::UserId.eq(user))
-            .filter(review_vote::Column::ReviewId.is_in(ids.to_vec()))
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
+        let voted: Vec<(Uuid,)> = tenant
+            .db()
+            .read()
+            .find::<Vote>()
+            .filter(Vote::USER_ID.eq(user))
+            .filter(Vote::REVIEW_ID.is_in(ids.iter().copied()))
+            .select((Vote::REVIEW_ID,))
+            .all()
             .await?;
-        Ok(voted.into_iter().collect())
+        Ok(voted.into_iter().map(|(id,)| id).collect())
     }
 
     /// `PUT` / `DELETE /public/reviews/{id}/helpful`: bỏ / rút phiếu "hữu ích". Trả (số phiếu, đã bỏ
@@ -447,7 +436,7 @@ impl OrdersService {
             // Người kiểm duyệt đánh giá ở nút bán sản phẩm: không tự đẩy đánh giá tốt lên.
             let target = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
             if matches!(
-                principal.check(tenant.database().read(), &REVIEWS_MODERATE, target).await?,
+                principal.check(&tenant.db().read(), &REVIEWS_MODERATE, target).await?,
                 Decision::Allow
             ) {
                 return Err(errors::review_vote_not_allowed());
@@ -463,54 +452,59 @@ impl OrdersService {
                 return Err(errors::review_votes_too_many(retry_after));
             }
         }
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let changed = if vote {
-                    let inserted = review_vote::Entity::insert(review_vote::ActiveModel {
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        review_id: Set(id),
-                        user_id: Set(user),
-                        created_at: Set(now()),
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let changed = if vote {
+                transaction
+                    .insert(Vote {
+                        tenant_id: TenantKey::new(tenant.id()),
+                        review_id: id,
+                        user_id: user,
+                        created_at: now(),
                     })
-                    .on_conflict_do_nothing()
-                    .exec_without_returning(&transaction)
+                    .on_conflict_do_nothing([
+                        Vote::TENANT_ID.key(),
+                        Vote::REVIEW_ID.key(),
+                        Vote::USER_ID.key(),
+                    ])
+                    .exec()
+                    .await?
+                    > 0
+            } else {
+                transaction
+                    .delete::<Vote>()
+                    .filter(Vote::REVIEW_ID.eq(id))
+                    .filter(Vote::USER_ID.eq(user))
+                    .exec()
+                    .await?
+                    > 0
+            };
+            if changed {
+                let step = if vote { 1 } else { -1 };
+                transaction
+                    .update::<Review>()
+                    .set_expr(
+                        Review::HELPFUL_COUNT,
+                        Review::HELPFUL_COUNT.expr() + Expr::value(step),
+                    )
+                    .filter(Review::ID.eq(id))
+                    .exec()
                     .await?;
-                    matches!(inserted, sea_orm::TryInsertResult::Inserted(rows) if rows > 0)
-                } else {
-                    review_vote::Entity::delete_many()
-                        .filter(review_vote::Column::ReviewId.eq(id))
-                        .filter(review_vote::Column::UserId.eq(user))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?
-                        .rows_affected
-                        > 0
-                };
-                if changed {
-                    let step = if vote { 1 } else { -1 };
-                    review::Entity::update_many()
-                        .col_expr(
-                            review::Column::HelpfulCount,
-                            Expr::col(review::Column::HelpfulCount).add(step),
-                        )
-                        .filter(review::Column::Id.eq(id))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                }
-                let count: Option<i32> = review::Entity::find_by_id(id)
-                    .select_only()
-                    .column(review::Column::HelpfulCount)
-                    .scoped(tenant)
-                    .into_tuple()
-                    .one(&transaction)
-                    .await?;
-                transaction.commit().await?;
-                Ok((count.unwrap_or(0), vote))
-            })
-            .await
+            }
+            let count = transaction
+                .find::<Review>()
+                .filter(Review::ID.eq(id))
+                .select((Review::HELPFUL_COUNT,))
+                .all()
+                .await?
+                .into_iter()
+                .next()
+                .map(|(count,)| count);
+            transaction.commit().await?;
+            Ok((count.unwrap_or(0), vote))
+        })
+        .await
     }
 
     /// Đánh giá `id` mà người gọi kiểm duyệt được (`orders.reviews.moderate` ở nút bán).
@@ -519,12 +513,12 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<review::Model, Error> {
+    ) -> Result<Review, Error> {
         principal.require(&REVIEWS_MODERATE)?;
         let found = self.review(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
         principal
-            .require_at(tenant.database().read(), &REVIEWS_MODERATE, target)
+            .require_at(&tenant.db().read(), &REVIEWS_MODERATE, target)
             .await
             .map_err(|_| errors::review_not_found())?;
         Ok(found)
@@ -538,7 +532,7 @@ impl OrdersService {
         id: Uuid,
         hide: bool,
         reason: Option<String>,
-    ) -> Result<review::Model, Error> {
+    ) -> Result<Review, Error> {
         let found = self.moderated_review(tenant, principal, id).await?;
         let reason = reason.map(|reason| reason.trim().to_owned()).filter(|r| !r.is_empty());
         if hide {
@@ -575,37 +569,43 @@ impl OrdersService {
         }
         let actor = Actor::user(principal.user_id());
         let moderator = principal.user_id();
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        let saved = database
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        let saved = db
             .write_with_retry(move || {
                 let reason = reason.clone();
                 async move {
-                    let transaction = database.begin_write().await?;
-                    let locked = autoxide_kernel::rows::lock_one(
-                        &transaction,
-                        review::Entity::find_by_id(found.id)
-                            .filter(review::Column::TenantId.eq(tenant.id().as_uuid())),
-                    )
-                    .await?
-                    .ok_or_else(errors::review_not_found)?;
+                    let transaction = db.begin_write().await?;
+                    let locked = transaction
+                        .find::<Review>()
+                        .for_update()
+                        .filter(Review::ID.eq(found.id))
+                        .one()
+                        .await?
+                        .ok_or_else(errors::review_not_found)?;
                     let wanted = if hide { HIDDEN } else { PUBLISHED };
                     if locked.status == wanted {
                         return Ok((locked, false));
                     }
                     let at = now();
-                    let mut edit: review::ActiveModel = locked.clone().into();
-                    edit.status = Set(wanted.to_owned());
-                    edit.hidden_reason = Set(if hide { reason.clone() } else { None });
-                    edit.hidden_by = Set(hide.then_some(moderator));
-                    edit.hidden_at = Set(hide.then_some(at));
-                    edit.updated_at = Set(at);
-                    let saved = edit.update(&transaction).await?;
-                    adjust_stats(&transaction, tenant, &saved, if hide { -1 } else { 1 }).await?;
-                    let totals = product_rating(&transaction, tenant, saved.product_id).await?;
+                    let saved = transaction
+                        .update::<Review>()
+                        .set(Review::STATUS, wanted.to_owned())
+                        .set(Review::HIDDEN_REASON, if hide { reason.clone() } else { None })
+                        .set(Review::HIDDEN_BY, hide.then_some(moderator))
+                        .set(Review::HIDDEN_AT, hide.then_some(at))
+                        .set(Review::UPDATED_AT, at)
+                        .filter(Review::ID.eq(locked.id))
+                        .returning()
+                        .await?
+                        .into_iter()
+                        .next()
+                        .ok_or_else(errors::review_not_found)?;
+                    adjust_stats(&transaction, &saved, if hide { -1 } else { 1 }).await?;
+                    let totals = product_rating(&transaction, saved.product_id).await?;
                     let event = ReviewModerated(Change {
                         before: Some(json!({"status": locked.status})),
                         after: Some(json!({
-                            "review_id": saved.id, "tenant_id": saved.tenant_id,
+                            "review_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(),
                             "org_id": saved.org_id, "product_id": saved.product_id,
                             "status": saved.status, "reason": saved.hidden_reason,
                             "moderator": moderator, "author_user_id": saved.author_user_id,
@@ -626,7 +626,7 @@ impl OrdersService {
     }
 
     /// Báo người viết khi đánh giá bị ẩn (lý do), qua `notifications` nếu có.
-    async fn notify_review_hidden(&self, tenant: &TenantContext, row: &review::Model) {
+    async fn notify_review_hidden(&self, tenant: &TenantContext, row: &Review) {
         let Some(notifier) = &self.notifier else { return };
         let notification = autoxide_notifications::api::Notification::new(
             crate::notices::REVIEW_HIDDEN.key(),
@@ -646,7 +646,7 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
         text: &str,
-    ) -> Result<review::Model, Error> {
+    ) -> Result<Review, Error> {
         let found = self.moderated_review(tenant, principal, id).await?;
         let text = text.trim();
         if !(1..=2000).contains(&text.chars().count()) {
@@ -657,33 +657,41 @@ impl OrdersService {
             )]));
         }
         let at = now();
-        let mut edit: review::ActiveModel = found.into();
-        edit.reply = Set(Some(text.to_owned()));
-        edit.replied_by = Set(Some(principal.user_id()));
-        edit.replied_at = Set(Some(at));
-        edit.updated_at = Set(at);
-        Ok(edit.update(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        let saved = transaction
+            .update::<Review>()
+            .set(Review::REPLY, Some(text.to_owned()))
+            .set(Review::REPLIED_BY, Some(principal.user_id()))
+            .set(Review::REPLIED_AT, Some(at))
+            .set(Review::UPDATED_AT, at)
+            .filter(Review::ID.eq(found.id))
+            .returning()
+            .await?;
+        transaction.commit().await?;
+        saved.into_iter().next().ok_or_else(errors::review_not_found)
     }
 
-    fn staff_select(
+    /// Điều kiện của danh sách nhân viên: phạm vi quyền kiểm duyệt VÀ từng bộ lọc (mỗi điều kiện một
+    /// `filter`, nối bằng AND).
+    fn staff_conditions(
         &self,
-        tenant: &TenantContext,
         principal: &Principal,
         filter: &StaffFilter,
-    ) -> Result<sea_orm::Select<review::Entity>, Error> {
+    ) -> Result<Vec<Cond<Review>>, Error> {
         principal.require(&REVIEWS_MODERATE)?;
-        let scope = principal.scope_condition(&REVIEWS_MODERATE, review::Column::OrgId, None)?;
-        let mut select = review::Entity::find().scoped(tenant).filter(scope);
+        let scope =
+            principal.scope(&REVIEWS_MODERATE, Review::ORG_ID, None::<Col<Review, Uuid>>)?;
+        let mut conditions = vec![scope];
         if let Some(status) = &filter.status {
-            select = select.filter(review::Column::Status.eq(status.as_str()));
+            conditions.push(Review::STATUS.eq(status.clone()));
         }
         if let Some(after) = filter.created_after {
-            select = select.filter(review::Column::CreatedAt.gt(after));
+            conditions.push(Review::CREATED_AT.gt(after));
         }
         if let Some(product) = filter.product_id {
-            select = select.filter(review::Column::ProductId.eq(product));
+            conditions.push(Review::PRODUCT_ID.eq(product));
         }
-        Ok(select)
+        Ok(conditions)
     }
 
     /// `GET /reviews`: đánh giá trong phạm vi kiểm duyệt (mới trước).
@@ -693,9 +701,14 @@ impl OrdersService {
         principal: &Principal,
         filter: &StaffFilter,
         page: &PageRequest,
-    ) -> Result<Page<review::Model>, Error> {
-        let select = self.staff_select(tenant, principal, filter)?;
-        fetch_page(select, review::Column::Id, |row| row.id, page, tenant.database().read()).await
+    ) -> Result<Page<Review>, Error> {
+        let conditions = self.staff_conditions(principal, filter)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<Review>();
+        for condition in conditions {
+            select = select.filter(condition);
+        }
+        select.page(Review::ID, page).await
     }
 
     /// `GET /reviews/count`: số đánh giá (vd mới hơn mốc đã xem của nhân viên).
@@ -705,8 +718,13 @@ impl OrdersService {
         principal: &Principal,
         filter: &StaffFilter,
     ) -> Result<u64, Error> {
-        let select = self.staff_select(tenant, principal, filter)?;
-        Ok(select.count(tenant.database().read()).await?)
+        let conditions = self.staff_conditions(principal, filter)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<Review>();
+        for condition in conditions {
+            select = select.filter(condition);
+        }
+        Ok(u64::try_from(select.count().await?).unwrap_or_default())
     }
 
     /// `POST /products/{id}/review-summaries`: ghi bản `pending` và xếp job sinh bản nháp.
@@ -716,7 +734,7 @@ impl OrdersService {
         principal: &Principal,
         product_id: Uuid,
         locale: &str,
-    ) -> Result<review_summary::Model, Error> {
+    ) -> Result<Summary, Error> {
         principal.require(&REVIEWS_MODERATE)?;
         let model = self.text_model.clone().ok_or_else(errors::ai_unavailable)?;
         model.ready()?;
@@ -728,25 +746,25 @@ impl OrdersService {
             )]));
         }
         let at = now();
-        let row = review_summary::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            product_id: Set(product_id),
-            locale: Set(locale.to_owned()),
-            approved_key: Set(None),
-            body: Set(None),
-            themes: Set("[]".to_owned()),
-            status: Set("pending".to_owned()),
-            source_review_count: Set(0),
-            model: Set(None),
-            requested_by: Set(principal.user_id()),
-            generated_at: Set(None),
-            reviewed_by: Set(None),
-            reviewed_at: Set(None),
-            created_at: Set(at),
+        let saved = Summary {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            product_id,
+            locale: locale.to_owned(),
+            approved_key: None,
+            body: None,
+            themes: "[]".to_owned(),
+            status: "pending".to_owned(),
+            source_review_count: 0,
+            model: None,
+            requested_by: principal.user_id(),
+            generated_at: None,
+            reviewed_by: None,
+            reviewed_at: None,
+            created_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = row.insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(saved.clone()).exec().await?;
         JobQueue::new("orders")
             .enqueue(
                 &transaction,
@@ -763,31 +781,31 @@ impl OrdersService {
     /// giá của người mua (không tin được) chỉ ở `input`.
     async fn summarize(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
         let Some(model) = self.text_model.clone() else { return Ok(()) };
-        let Some(row) = review_summary::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
-        else {
+        let db = tenant.db();
+        let Some(row) = db.read().find::<Summary>().filter(Summary::ID.eq(id)).one().await? else {
             return Ok(());
         };
         if row.status != "pending" {
             return Ok(());
         }
-        let sources = review::Entity::find()
-            .filter(review::Column::ProductId.eq(row.product_id))
-            .filter(review::Column::Status.eq(PUBLISHED))
-            .scoped(tenant)
-            .order_by_desc(review::Column::Id)
+        let sources = db
+            .read()
+            .find::<Review>()
+            .filter(Review::PRODUCT_ID.eq(row.product_id))
+            .filter(Review::STATUS.eq(PUBLISHED.to_owned()))
+            .order_desc(Review::ID)
             .limit(SUMMARY_SOURCE)
-            .all(tenant.database().read())
+            .all()
             .await?;
         if sources.is_empty() {
-            review_summary::Entity::update_many()
-                .col_expr(review_summary::Column::Status, Expr::value("failed"))
-                .filter(review_summary::Column::Id.eq(id))
-                .scoped(tenant)
-                .exec(tenant.database().write())
+            let transaction = db.begin_write().await?;
+            transaction
+                .update::<Summary>()
+                .set(Summary::STATUS, "failed".to_owned())
+                .filter(Summary::ID.eq(id))
+                .exec()
                 .await?;
+            transaction.commit().await?;
             return Ok(());
         }
         let text: String = sources
@@ -830,25 +848,22 @@ impl OrdersService {
             .unwrap_or_default();
         let status = if summary.is_empty() { "failed" } else { "draft" };
         let count = i32::try_from(sources.len()).unwrap_or(i32::MAX);
-        review_summary::Entity::update_many()
-            .col_expr(review_summary::Column::Status, Expr::value(status))
-            .col_expr(
-                review_summary::Column::Body,
-                Expr::value(summary.chars().take(2000).collect::<String>()),
-            )
-            .col_expr(
-                review_summary::Column::Themes,
-                Expr::value(serde_json::to_string(&themes).map_err(Error::internal)?),
-            )
-            .col_expr(review_summary::Column::SourceReviewCount, Expr::value(count))
-            .col_expr(review_summary::Column::Model, Expr::value(generated.model))
-            .col_expr(review_summary::Column::GeneratedAt, Expr::value(now()))
-            .filter(review_summary::Column::Id.eq(id))
-            .filter(review_summary::Column::Status.eq("pending"))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let themes = serde_json::to_string(&themes).map_err(Error::internal)?;
+        // Ghi sau khi gọi mô hình (ngoài transaction), một transaction ghi ngắn.
+        let transaction = db.begin_write().await?;
+        transaction
+            .update::<Summary>()
+            .set(Summary::STATUS, status.to_owned())
+            .set(Summary::BODY, Some(summary.chars().take(2000).collect::<String>()))
+            .set(Summary::THEMES, themes)
+            .set(Summary::SOURCE_REVIEW_COUNT, count)
+            .set(Summary::MODEL, Some(generated.model))
+            .set(Summary::GENERATED_AT, Some(now()))
+            .filter(Summary::ID.eq(id))
+            .filter(Summary::STATUS.eq("pending".to_owned()))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// `POST /review-summaries/{id}/approve|reject`: chỉ bản nháp; duyệt thì bản cũ thành
@@ -859,108 +874,96 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
         approve: bool,
-    ) -> Result<review_summary::Model, Error> {
+    ) -> Result<Summary, Error> {
         principal.require(&REVIEWS_MODERATE)?;
         let reviewer = principal.user_id();
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = autoxide_kernel::rows::lock_one(
-                    &transaction,
-                    review_summary::Entity::find_by_id(id)
-                        .filter(review_summary::Column::TenantId.eq(tenant.id().as_uuid())),
-                )
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let row = transaction
+                .find::<Summary>()
+                .for_update()
+                .filter(Summary::ID.eq(id))
+                .one()
                 .await?
                 .ok_or_else(errors::summary_not_found)?;
-                if row.status != "draft" {
-                    return Err(errors::summary_not_draft());
-                }
-                let key = format!("{}:{}", row.product_id, row.locale);
-                let at = now();
-                if approve {
-                    review_summary::Entity::update_many()
-                        .col_expr(review_summary::Column::Status, Expr::value("superseded"))
-                        .col_expr(
-                            review_summary::Column::ApprovedKey,
-                            Expr::value(Option::<String>::None),
-                        )
-                        .filter(review_summary::Column::ApprovedKey.eq(key.as_str()))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                }
-                let mut edit: review_summary::ActiveModel = row.into();
-                edit.status = Set(if approve { "approved" } else { "rejected" }.to_owned());
-                edit.approved_key = Set(approve.then_some(key));
-                edit.reviewed_by = Set(Some(reviewer));
-                edit.reviewed_at = Set(Some(at));
-                let saved = edit.update(&transaction).await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+            if row.status != "draft" {
+                return Err(errors::summary_not_draft());
+            }
+            let key = format!("{}:{}", row.product_id, row.locale);
+            let at = now();
+            if approve {
+                transaction
+                    .update::<Summary>()
+                    .set(Summary::STATUS, "superseded".to_owned())
+                    .set(Summary::APPROVED_KEY, None)
+                    .filter(Summary::APPROVED_KEY.eq(Some(key.clone())))
+                    .exec()
+                    .await?;
+            }
+            let saved = transaction
+                .update::<Summary>()
+                .set(Summary::STATUS, if approve { "approved" } else { "rejected" }.to_owned())
+                .set(Summary::APPROVED_KEY, approve.then_some(key))
+                .set(Summary::REVIEWED_BY, Some(reviewer))
+                .set(Summary::REVIEWED_AT, Some(at))
+                .filter(Summary::ID.eq(row.id))
+                .returning()
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(errors::summary_not_found)?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     /// Tài khoản bị xoá (`privacy::USER_DELETED`): xoá phiếu của người đó (trừ đếm cùng transaction)
     /// và đánh giá của người đó (trừ thống kê). Nhận lại event: không còn gì để trừ.
     // Không dùng `self`: module đang tắt (chế độ "nghỉ") gọi được mà không có service.
     async fn forget_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let votes: Vec<Uuid> = review_vote::Entity::find()
-                    .select_only()
-                    .column(review_vote::Column::ReviewId)
-                    .filter(review_vote::Column::UserId.eq(user))
-                    .scoped(tenant)
-                    .into_tuple()
-                    .all(&transaction)
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let votes: Vec<(Uuid,)> = transaction
+                .find::<Vote>()
+                .filter(Vote::USER_ID.eq(user))
+                .select((Vote::REVIEW_ID,))
+                .all()
+                .await?;
+            for (review_id,) in votes {
+                let removed = transaction
+                    .delete::<Vote>()
+                    .filter(Vote::REVIEW_ID.eq(review_id))
+                    .filter(Vote::USER_ID.eq(user))
+                    .exec()
                     .await?;
-                for review_id in votes {
-                    let removed = review_vote::Entity::delete_many()
-                        .filter(review_vote::Column::ReviewId.eq(review_id))
-                        .filter(review_vote::Column::UserId.eq(user))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    if removed.rows_affected > 0 {
-                        review::Entity::update_many()
-                            .col_expr(
-                                review::Column::HelpfulCount,
-                                Expr::col(review::Column::HelpfulCount).sub(1),
-                            )
-                            .filter(review::Column::Id.eq(review_id))
-                            .scoped(tenant)
-                            .exec(&transaction)
-                            .await?;
-                    }
-                }
-                let written = review::Entity::find()
-                    .filter(review::Column::AuthorUserId.eq(user))
-                    .scoped(tenant)
-                    .all(&transaction)
-                    .await?;
-                for row in written {
-                    if row.status == PUBLISHED {
-                        adjust_stats(&transaction, tenant, &row, -1).await?;
-                    }
-                    review_vote::Entity::delete_many()
-                        .filter(review_vote::Column::ReviewId.eq(row.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    review::Entity::delete_many()
-                        .filter(review::Column::Id.eq(row.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                if removed > 0 {
+                    transaction
+                        .update::<Review>()
+                        .set_expr(
+                            Review::HELPFUL_COUNT,
+                            Review::HELPFUL_COUNT.expr() - Expr::value(1),
+                        )
+                        .filter(Review::ID.eq(review_id))
+                        .exec()
                         .await?;
                 }
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+            }
+            let written =
+                transaction.find::<Review>().filter(Review::AUTHOR_USER_ID.eq(user)).all().await?;
+            for row in written {
+                if row.status == PUBLISHED {
+                    adjust_stats(&transaction, &row, -1).await?;
+                }
+                transaction.delete::<Vote>().filter(Vote::REVIEW_ID.eq(row.id)).exec().await?;
+                transaction.delete::<Review>().filter(Review::ID.eq(row.id)).exec().await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     /// Người dùng `user` đã nhận một dòng hàng của sản phẩm `product` chưa (nhãn `verified_buyer`).
