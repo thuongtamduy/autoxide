@@ -57390,7 +57390,7 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
-        "open_world": false,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -59543,8 +59543,8 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
-        "open_world": false,
+        "idempotent": true,
+        "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -59787,7 +59787,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,

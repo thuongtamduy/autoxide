@@ -231,8 +231,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
   - [ ] Còn lại: 5 tool trả JSON tự do (`xtask/mcp-contract-allow.txt`); huỷ dời khách, migrate placement, nhập sản
-        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` cho tool của `plans` (chờ phiên chuyển
-        lớp web của `plans`) — đã xong cho `orders`, `automations`, `bookings`, `conversations`, `ledger`.
+        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
+        `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
+        lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
+        gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
+        và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
+        code / name / status (cân nhắc `destructive`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
         trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
@@ -276,12 +280,11 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G7 — Chuẩn giao thức còn thiếu
 
-- [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
+- [x] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
-      `telemetry::trace_context_migration` ở mọi module trừ `plans`); còn: thêm dòng `trace_context_migration` vào
-      `plans` (chờ phiên chuyển lớp web của `plans`)
+      `telemetry::trace_context_migration` ở mọi module)
 - [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
