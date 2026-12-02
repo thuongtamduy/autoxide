@@ -1,5 +1,5 @@
 //! MCP endpoint (Streamable HTTP) at `/mcp`. The kernel implements the protocol itself from the
-//! public specification (`mcp/protocol.rs`, `mcp/transport.rs`; replacing the `rmcp` library -), serving both the new version (`2026-07-28`: no handshake, per-request `_meta`,
+//! public specification (`mcp/protocol.rs`, `mcp/transport.rs`; replacing the `rmcp` library), serving both the new version (`2026-07-28`: no handshake, per-request `_meta`,
 //! `server/discover`) and older versions that still have `initialize`.
 //!
 //! - Sessionless (stateless) and returns JSON: each request is independent, and it can run on several
@@ -665,7 +665,7 @@ pub(crate) async fn module_allowed(
 
 /// A deprecated tool: the result keeps the `{"data": …}` envelope and adds `_meta` `autoxide/deprecation`
 /// for machines and a warning text block for the model to read (like the `Deprecation` / `Sunset`
-/// headers of an endpoint -). A tool name comes from a fixed set declared in code, so it is fine to
+/// headers of an endpoint). A tool name comes from a fixed set declared in code, so it is fine to
 /// use as a metric label.
 fn warn_deprecated(
     result: &mut Map<String, Value>,

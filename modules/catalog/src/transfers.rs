@@ -1,4 +1,4 @@
-//! Nhập / xuất sản phẩm bằng CSV, chạy bằng job (…).
+//! Nhập / xuất sản phẩm bằng CSV, chạy bằng job.
 //!
 //! - **Nhập**: `POST /imports` lưu file vào `dyn Storage` của khách (`catalog/imports/<id>.csv`),
 //!   ghi một dòng `catalog_transfers` (`queued`) và xếp job [`IMPORT`] trong CÙNG transaction. Job

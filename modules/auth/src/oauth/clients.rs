@@ -506,7 +506,7 @@ fn max_age(value: &str) -> Option<Duration> {
 /// Dynamic client registration request (RFC 7591 §2). Unknown fields are ignored (RFC 7591 §3.1).
 //
 // Kiểm bằng `Validate` của kernel nhưng không qua `ValidJson`: endpoint này trả lỗi theo RFC 7591 §3.2.2
-// (`{error, error_description}`), không theo `Problem` (ngoại lệ định dạng của).
+// (`{error, error_description}`), không theo `Problem` (ngoại lệ định dạng).
 // Trần ở đây chặn đầu vào quá cỡ trước mọi xử lý; luật nội dung (scheme, loopback, độ dài từng URI) ở
 // `checked_redirects`.
 #[derive(Debug, Deserialize, Schema, Validate)]

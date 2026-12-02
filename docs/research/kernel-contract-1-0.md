@@ -69,7 +69,7 @@ mặt** module chạm vào, không phải phần cài đặt bên trong. Bên tr
 cái bên trong về sau (vd bỏ tầng ORM của SeaORM, chỉ giữ sea-query + sqlx) không chạm module.
 
 Vì sao không chỉ xuất lại thư viện (`pub use sea_orm`): module vẫn viết theo API của thư viện, bản lớn mới vẫn bắt module
-sửa — đã loại.
+sửa — nên đã loại.
 
 ## 2. (a) Ba hạng của phần công khai
 
@@ -86,8 +86,8 @@ vào gì. Workspace bật `unstable` cho binary vì nhiều module chính thức
 đường `unstable::` là bí danh `#[deprecated]` một bản minor.
 
 Rust không cảnh báo `#[deprecated]` trên `pub use` (bí danh), nên lúc chuyển đường dẫn trước 1.0 ta **đổi thẳng** và ghi ở
-`### Breaking (Rust)` của changelog, sửa luôn ví dụ `examples/external-module` trong cùng PR (
-cho phép trước 1.0, quyết định này nêu rõ).
+`### Breaking (Rust)` của changelog, sửa luôn ví dụ `examples/external-module` trong cùng PR (phá vỡ được
+phép trước 1.0).
 
 ### 2.1 Phân loại 70 mô-đun hiện có
 
@@ -326,7 +326,7 @@ impl Migration for CreateNote {
   thay vì đọc text; `autoxide rollback` biết trước bước `down` làm gì.
 - `MigrationTrait` + `SchemaManager` + `migration::prelude` (xuất lại sea-query, SeaORM, async-trait) là đường cũ theo §2.3
   tới khi mọi module đã chuyển; kernel chạy được cả hai loại trong cùng một bảng lịch sử (tên migration không đổi).
-- **Viết lại migration đã commit** (để module bỏ được `sea-query`) —, sửa theo kiểm lần 1
+- **Viết lại migration đã commit** (để module bỏ được `sea-query`), sửa theo kiểm lần 1
   (điểm 2). Rà 26/11: ~64/236 file migration có bước dữ liệu hay code riêng từng database (vd `auth` `m0019_move_tokens` đọc
   từng dòng và ghi `Timestamp::now()`), helper dùng chung (`event::outbox_migration`, `tokens_migration`…) và `down` gọi `up`
   của migration cũ hơn. Vì vậy:
@@ -438,7 +438,7 @@ mới, không ép module đổi một lần (quyết định của PR 4, thay c�
 ### 4.4 Thời gian
 
 `autoxide_kernel::time` thêm `Duration` (thay `jiff::SignedDuration`, 239 chỗ), `TimeZone`, `TimeOfDay`, `Weekday`,
-`DateTime` (lịch dân sự) — tiếp tục. `jiff` ra khỏi `Cargo.toml` của module.
+`DateTime` (lịch dân sự). `jiff` ra khỏi `Cargo.toml` của module.
 
 ### 4.5 `async-trait`
 
@@ -697,7 +697,7 @@ REST. Tên và schema tool MCP do phiên AI agent làm.
 
 Quy tắc chung cho cả ba (giống REST): **thêm** trường tuỳ chọn / giá trị enum mới (enum đã khai là mở) / event mới /
 phần mở rộng mới là không phá vỡ; **bỏ, đổi kiểu, đổi nghĩa, thêm trường bắt buộc** là phá vỡ → làm bản mới chạy song song,
-bản cũ khai sắp bỏ kèm ngày sunset và cái thay thế, gỡ chỉ ở bản lớn (trước 1.0:).
+bản cũ khai sắp bỏ kèm ngày sunset và cái thay thế, gỡ chỉ ở bản lớn (trước 1.0 được phá vỡ tại chỗ).
 
 ### 13.1 Event giữa module
 
@@ -1064,7 +1064,7 @@ sinh `#[derive(Record)]` thật (spike dùng `macro_rules!` đứng thay).
   utoipa (không phải bỏ `?`/`From`), nhưng khi đó lớp "giá trị" không còn nhẹ.
 - Phụ thuộc ngược (đếm `use crate::…` giữa các nhóm đích): 157 chỗ, trong đó 117 từ `http` (phần server: tầng khách, hạn mức,
   nhật ký request) sang `access`/`tenancy`/`entitlement`… — phần đó thuộc `autoxide-host`.
-- Số đo và ước tính: bảng ở. Tóm tắt: sửa một file kernel → `cargo build -p autoxide` 455 s, `cargo
+- Số đo và ước tính: sửa một file kernel → `cargo build -p autoxide` 455 s, `cargo
   check` ~210 s; kernel chỉ chiếm 25–30%, còn lại là ~40 module biên dịch lại vì đều phụ thuộc kernel. Tách theo lớp rút 6–9%
   — dưới ngưỡng 20% → **dời sau 1.0**, trước 1.0 chỉ tách `autoxide-host` (đã quyết).
 - Cái rút thời gian thật nằm ở phía module (70–75%), không ở kernel: ghi để xét sau 1.0 (vd module chỉ phụ thuộc phần kernel
@@ -1194,14 +1194,14 @@ trong repo gọi qua `cargo xtask migrate-module`):
 
 ## Quyết định đi kèm
 
-- — ba hạng, cơ chế, danh sách xuất phát
-- — `db`, `Record`, handle theo khách, SQL viết tay, migration `Plan`
-- — ngoại lệ có điều kiện cho luật "migration đã commit thì không sửa"
-- — `endpoint`, `routes!`, `Schema`, `Validate`, extractor, `autoxide-macros`
-- — `Module` bốn hàm, `Manifest`, `StartContext` gọn
-- — tách crate theo lớp, `autoxide-host`
-- — ba lớp cách ly, RLS tuỳ chọn, hạn mức request chưa xác thực
-- — hợp nhất cài đặt theo khách
-- — đánh phiên bản event, webhook, phần mở rộng `x-*` (§13), CLI và định dạng file (§16)
-- — công cụ `migrate-module` và hướng dẫn chuyển 0.x → 1.0 (§17)
+- ba hạng, cơ chế, danh sách xuất phát
+- `db`, `Record`, handle theo khách, SQL viết tay, migration `Plan`
+- ngoại lệ có điều kiện cho luật "migration đã commit thì không sửa"
+- `endpoint`, `routes!`, `Schema`, `Validate`, extractor, `autoxide-macros`
+- `Module` bốn hàm, `Manifest`, `StartContext` gọn
+- tách crate theo lớp, `autoxide-host`
+- ba lớp cách ly, RLS tuỳ chọn, hạn mức request chưa xác thực
+- hợp nhất cài đặt theo khách
+- đánh phiên bản event, webhook, phần mở rộng `x-*` (§13), CLI và định dạng file (§16)
+- công cụ `migrate-module` và hướng dẫn chuyển 0.x → 1.0 (§17)
 - (sẽ ghi ở PR 6) quyết định chuyển hạng module lúc 1.0 (§2.1)

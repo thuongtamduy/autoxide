@@ -150,7 +150,7 @@ async fn thanh_vien_do_token_quyen_thap_dua_vao_cho_duyet() {
 #[tokio::test]
 async fn nang_tai_khoan_len_cao_hon_nguoi_tao_lien_ket_thu_hoi_cua_vao_cu() {
     // Token quyền thấp tạo trước tài khoản với email và mật khẩu của kẻ tấn công, hệ thống danh tính KHÔNG đổi email
-    // (biến thể (i) của) mà đưa thẳng vào nhóm admin bằng token admin: không cấp gì
+    // (biến thể (i)) mà đưa thẳng vào nhóm admin bằng token admin: không cấp gì
     // (người bảo lãnh tài khoản là token thấp), chờ duyệt. Duyệt thì người duyệt nhận bảo
     // lãnh và mọi cửa vào cũ chết trước khi cấp. Tài khoản do chính token admin tạo thì nhận role ngay, không thu hồi.
     TestDatabase::run(async |test| {

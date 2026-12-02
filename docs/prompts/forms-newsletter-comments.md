@@ -9,8 +9,8 @@ Khảo sát, nguồn và chi tiết khuyến nghị (cấu hình, mã lỗi, tes
 `docs/research/forms-newsletter-comments.md` — đọc mục "Khuyến nghị cho Autoxide" trước khi làm. Đề bài mô tả **cái cần có và các
 ràng buộc**; tên hàm, cách chia file, chi tiết migration do agent quyết. Chỗ nào đề bài mâu thuẫn
 với code thật hoặc với `CLAUDE.md` thì `CLAUDE.md` thắng — dừng lại, ghi quyết định mới, không
-lặng lẽ làm khác. Đề bài viết khi `main` ở commit `1e78589` (quyết định mới nhất lúc đó là). Từ đó
-`main` đã có thêm module `content` (bước 17, …; số D-0xx trong đề bài này
+lặng lẽ làm khác. Đề bài viết khi `main` ở commit `1e78589`. Từ đó
+`main` đã có thêm module `content` (bước 17; số quyết định trong đề bài này
 đã khớp với `main`), nên tên và số cụ thể có thể đã đổi tiếp — đọc code thật trước.
 
 ---
@@ -69,7 +69,7 @@ hai database sau mỗi mục.
    Không thứ gì sống lâu phụ thuộc khoá này: link huỷ đăng ký dùng token ngẫu nhiên lưu băm.
 2. **`ClientInfo`** — extractor dùng chung (IP đã giải, user agent, `Origin`, `Referer`), cùng một
    hàm với rate limiter (hiện là hàm private). Thêm `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` (mặc định
-   1, giữ đúng) cho chuỗi CDN → Next.js → API. Tài liệu cài đặt có sơ đồ.
+   1, giữ đúng hành vi cũ) cho chuỗi CDN → Next.js → API. Tài liệu cài đặt có sơ đồ.
 3. **Băm IP**: gộp tiền tố (IPv4 /24, IPv6 /64) rồi HMAC; dạng `bucket` (khoá đổi theo ngày, cho bộ
    đếm) và `fingerprint` (lưu cùng bản ghi, có hạn xoá). Không lưu IP thô.
 4. **`Throttle` lưu trong database**, tổng quát từ `LoginThrottle` của `auth`: đếm theo (khoá, cửa

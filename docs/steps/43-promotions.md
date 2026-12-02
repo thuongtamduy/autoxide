@@ -1,9 +1,7 @@
 # Bước 43 — Khuyến mại (`promotions`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 43 và phần "Giai đoạn module thương mại" · Thiết kế:
-> `docs/research/business-foundation.md` mục 8 · Quyết định:
-> (`rust_decimal`)
-> Đã gộp các quyết định:… ; thêm thẳng vào thân:.
+> `docs/research/business-foundation.md` mục 8
 > Nguồn đối chiếu thiết kế: `docs/prompts/ui-trace-roadmap.md` (mã `A-…` / `B-…` trỏ tới
 > `docs/research/ui-trace/`) và `docs/prompts/ui-phase2-api.md` (đợt 2, màn ghi trong
 > `docs/research/ui-traceability.md`).
@@ -227,14 +225,13 @@ các loại sau:
 | `gift_choice` | Chọn quà: đạt điều kiện thì chọn `gift_quantity` món trong danh sách | `promotions_gift_options` (`variant_id`, `stock_limit?`, `quantity_used`); `Cart.gift_selections`; chưa chọn → gợi ý, không chặn đặt hàng |
 | `buy_x_get_y` (mở rộng) | Mua 2 tính 1, món rẻ nhất miễn phí, mua 2 giảm 50% món thứ hai | `reward_selection` (`cheapest`/`same_item`/`specified`), `reward_value_bp` (10.000 = tặng), `max_applications` |
 
-Hàng tặng và quà là **dòng riêng giá 0** (`gifts`), giữ tồn qua `orders` → `inventory` như dòng thường (
-chốt).
+Hàng tặng và quà là **dòng riêng giá 0** (`gifts`), giữ tồn qua `orders` → `inventory` như dòng thường.
 
 ### Điều kiện
 
 - Nhóm / phân khúc khách qua `promotions_customer_groups` (ID nhóm của bước 47); kênh qua `promotions_channels`.
 - Điều kiện `first_order_only`: đơn đầu của người mua trong khách. `orders` đăng ký sau `promotions` nên không
-  hỏi ngược: `orders` điền `Cart.first_order: bool` (…, B-b7, B-c10).
+  hỏi ngược: `orders` điền `Cart.first_order: bool` (B-b7, B-c10).
 - Điều kiện mở rộng: `promotions_conditions` (`promotion_id`, `kind`, `operator` `in`/`not_in`/`gte`/
   `lte`, `values` JSON trong `text`). Nạp vào bộ nhớ thì biên dịch thành struct, không đọc JSON khi tính. `kind`:
   `payment_method`, `carrier`, `ship_to_province`, `membership_tier`, `client` (`web`/`app`/`pos`), `brand`
@@ -411,7 +408,7 @@ lần). Tối đa `MAX_REMINDERS_PER_USER` lời nhắc chưa gửi.
   `docs/BENCHMARKS.md`.
 - `reserve` một transaction: mọi bộ đếm theo thứ tự (`counter`, `counter_id`) cố định.
 - Giá sau giảm tự động lớp `product` không có điều kiện giỏ thì ghi sẵn sang `catalog`: phát event khi giá sau
-  giảm tự động của biến thể đổi, cho `catalog_storefront_entries` (…, B-b7).
+  giảm tự động của biến thể đổi, cho `catalog_storefront_entries` (B-b7).
 
 ### API REST
 
@@ -442,7 +439,7 @@ Dưới `/api/v1/promotions`. Chương trình kiểm quyền theo độ sâu ở
 | `GET /public/promotions?locale&store_id` | công khai | chương trình `public` đang chạy, tiêu đề + điều kiện (Luật 19/2023); ETag như `content` |
 | `GET /public/promotions/for-product/{product_id}?variant_id&store_id` | công khai | mã `public` đang chạy áp được cho sản phẩm (dưới) |
 | (không có endpoint riêng) | — | mã / voucher dùng được cho giỏ: hàm `Promotions::eligible(tenant, &Cart)` của `api`, `orders` phục vụ qua `GET /api/v1/orders/carts/{id}/promotions` (dưới) |
-| `GET /public/promotions/flash-sales` | công khai | giờ bắt đầu / kết thúc và **suất còn** (…, B-c10) |
+| `GET /public/promotions/flash-sales` | công khai | giờ bắt đầu / kết thúc và **suất còn** (B-c10) |
 
 Sửa chương trình đã `active`: chỉ được kéo dài `ends_at`, tăng giới hạn lượt, tạm dừng, kết thúc sớm,
 sửa bản dịch không đổi điều kiện; thay đổi khác → `promotions.locked_after_start` (tạo chương trình
@@ -463,7 +460,7 @@ lợi nhất theo luật cộng dồn). Website thay ô nhập mã mở sẵn b�
 `remaining_uses` chỉ trả khi chương trình có giới hạn lượt, lấy từ số giữ chỗ thật (không làm tròn, không số
 giả).
 
-**Flash sale công khai (…, B-c10).** Suất còn là số thật, không làm giả độ khan hiếm (Luật 19/2023).
+**Flash sale công khai (B-c10).** Suất còn là số thật, không làm giả độ khan hiếm (Luật 19/2023).
 
 ### Tool MCP
 
@@ -481,7 +478,7 @@ giả).
 `promotions.promotion_cancelled` · `promotions.codes_generated` · `promotions.redemption_confirmed` ·
 `promotions.redemption_released` · `promotions.notice_submitted` · `promotions.voucher_issued` ·
 `promotions.voucher_used` · `promotions.budget_exhausted` · `promotions.participation_reviewed`; event khi
-giá sau giảm tự động của biến thể đổi (cho `catalog_storefront_entries`,…). Không phát event cho mỗi
+giá sau giảm tự động của biến thể đổi (cho `catalog_storefront_entries`). Không phát event cho mỗi
 lần giữ (quá nhiều) và cho mỗi voucher hết hạn (job đổi theo lô); xác nhận và trả có event. Payload không chứa
 `buyer_keys`.
 

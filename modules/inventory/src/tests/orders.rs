@@ -102,8 +102,8 @@ async fn redeliver(app: &TestApp) {
     };
     let left = count("SELECT COUNT(*) FROM orders_events WHERE delivered_at IS NULL").await;
     assert_eq!(left, 0, "every event was delivered again");
-    // Bên nhận trả lỗi thì event vẫn được đánh dấu đã chia, lỗi nằm ở bảng giao của kernel
-    //: kiểm cả ở đó.
+    // Bên nhận trả lỗi thì event vẫn được đánh dấu đã chia, lỗi nằm ở bảng giao của kernel:
+    // kiểm cả ở đó.
     let failed =
         count("SELECT COUNT(*) FROM kernel_event_deliveries WHERE delivered_at IS NULL").await;
     assert_eq!(failed, 0, "no subscriber failed on a redelivery");

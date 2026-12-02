@@ -125,7 +125,7 @@ AES-GCM nhanh hơn nhiều so với một lượt hỏi database; chi phí thậ
 - **Việc nối vào chuỗi HMAC theo khách do một job niêm phong chạy sau**: job đọc các dòng chưa niêm phong của khách theo thứ
   tự id, tính `chain_hash_v2`, ghi vào dòng và đánh dấu đã niêm phong, cập nhật đầu chuỗi. Đầu chuỗi vì vậy không thành
   điểm tuần tự trên đường request. Dòng chưa niêm phong vẫn đọc được; `doctor` báo dòng chờ niêm phong quá lâu.
-- Xoá dữ liệu cá nhân vẫn giữ chuỗi như (băm `payload_hash`, không băm dữ liệu). Ghi và niêm phong chỉ dùng
+- Xoá dữ liệu cá nhân vẫn giữ chuỗi (băm `payload_hash`, không băm dữ liệu). Ghi và niêm phong chỉ dùng
   INSERT / UPDATE theo primary key: hai database như nhau.
 
 ## 4. Phối hợp với phiên "Hợp đồng kernel" (G1 / G2)

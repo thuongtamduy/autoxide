@@ -470,7 +470,7 @@ async fn tai_khoan_chua_xac_thuc_khong_hoi_duoc() {
 }
 
 /// Chưa module nào giữ trạng thái xác thực (trước bước 37): tài khoản đăng nhập hỏi được như
-/// trước, khách thì không.
+/// trước đây, khách thì không.
 #[tokio::test]
 async fn chua_co_bo_xac_thuc_thi_tai_khoan_dang_nhap_hoi_duoc() {
     TestDatabase::run(async |test| {

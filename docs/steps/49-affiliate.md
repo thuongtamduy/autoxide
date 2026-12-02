@@ -1,7 +1,7 @@
 # Bước 49 — Tiếp thị liên kết và bán qua livestream (`affiliate`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 49 · Thiết kế: `docs/research/business-foundation.md` mục 3 (trụ 4,
-> trụ 5), mục 9 · Quyết định: · Đặc tả liên quan:
+> trụ 5), mục 9 · Đặc tả liên quan:
 > `docs/steps/45-orders.md` (giỏ mang `attribution`, event `orders.*`)
 
 ## Mục tiêu
@@ -113,7 +113,7 @@ has_commitment }, gross, date: ngày chi })` — `tax` (gói dữ liệu "vn") q
 cư trú không ký hợp đồng lao động, 20% với cá nhân không cư trú) và ngưỡng mỗi lần chi; `affiliate`
 **không viết số nào trong code**. Doanh nghiệp / hộ kinh doanh có hoá đơn: không khấu trừ TNCN, ghi số
 hoá đơn người nhận xuất. Gộp nhiều lần chi nhỏ trong cùng ngày để né ngưỡng là trái luật — job gom
-**một lệnh mỗi kỳ** cho mỗi người, không tách nhỏ (: không làm tính năng giúp né luật).
+**một lệnh mỗi kỳ** cho mỗi người, không tách nhỏ (không làm tính năng giúp né luật).
 
 Chi: `PayoutGateway::payout(reference = affiliate:payout:<id>)` ngoài transaction, hoặc chế độ `manual`
 (khách tự chuyển khoản rồi ghi `bank_reference`). Thành công → chứng từ khấu trừ thuế TNCN điện tử qua
@@ -343,7 +343,7 @@ Cả SQLite và Postgres; `TestApp` với `orders` và module nền thật; `Ide
   đối chiếu").
 - Có cho người tiếp thị tự đặt mã riêng không: khuyến nghị có, kiểm trùng và từ cấm (dữ liệu).
 
-## Bổ sung theo đối chiếu thiết kế đợt 2 (…)
+## Bổ sung theo đối chiếu thiết kế đợt 2
 
 > Nguồn: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong `docs/research/ui-traceability.md` (đợt 2).
 

@@ -6,7 +6,7 @@
 //! - Khi tạo đơn: mỗi tender là một khoản thanh toán `succeeded` phương thức `tender.<loại>`; khoản
 //!   thu ở đối tác chỉ còn phần còn lại. Trả đủ bằng tender thì đơn vào thẳng `confirmed`.
 //! - Xác nhận / trả chỗ giữ: bên cài nghe `orders.order_confirmed` / `orders.order_cancelled`.
-//! - Event của đơn: `goods_paid` trừ phần trả bằng tender (cơ sở điểm không tính phần trả bằng
+//! - Event của đơn: `goods_paid` trừ phần trả bằng tender (cơ sở tính điểm không tính phần trả bằng
 //!   điểm / thẻ).
 
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};

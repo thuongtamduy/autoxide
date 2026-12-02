@@ -150,8 +150,8 @@ impl<A: Access> Tx<A> {
     }
 }
 
-// Số giá trị tối đa một câu `INSERT` của `insert_many` gắn; danh sách dài hơn chia thành nhiều câu
-//. Dưới trần một câu của cả hai database (SQLite 32 766, Postgres 65 535), còn chỗ
+// Số giá trị tối đa một câu `INSERT` của `insert_many` gắn; danh sách dài hơn chia thành nhiều câu.
+// Dưới trần một câu của cả hai database (SQLite 32 766, Postgres 65 535), còn chỗ
 // cho giá trị mà `ON CONFLICT … WHERE` thêm; chữ câu cũng xa trần 1 000 000 byte mặc định của SQLite; các lô đầy
 // lặp lại cùng một chữ câu nên bộ nhớ đệm prepared statement dùng lại được.
 const MAX_INSERT_PARAMETERS: usize = 10_000;

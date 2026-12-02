@@ -24,8 +24,8 @@
 //! }
 //! ```
 
-// Bên trong vẫn là `utoipa_axum::router::OpenApiRouter`; đổi bộ sinh OpenAPI chỉ đổi file này và `autoxide-macros`
-//. Kiểu của utoipa / axum chỉ xuất hiện trong mục ẩn (`__…`), ngoài hợp đồng.
+// Bên trong vẫn là `utoipa_axum::router::OpenApiRouter`; đổi bộ sinh OpenAPI chỉ đổi file này và `autoxide-macros`.
+// Kiểu của utoipa / axum chỉ xuất hiện trong mục ẩn (`__…`), ngoài hợp đồng.
 
 use axum::routing::{MethodFilter, MethodRouter};
 use utoipa::openapi::RefOr;

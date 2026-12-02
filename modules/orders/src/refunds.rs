@@ -371,7 +371,7 @@ impl OrdersService {
     }
 
     /// Như [`refund_cancelled`](Self::refund_cancelled) nhưng giữ lại `keep` của khoản trả trước
-    /// (: người mua huỷ sau mốc chốt). Mã tham chiếu như nhau: gọi lại không hoàn hai lần.
+    /// (người mua huỷ sau mốc chốt). Mã tham chiếu như nhau: gọi lại không hoàn hai lần.
     pub(crate) async fn refund_cancelled_keeping(
         &self,
         tenant: &TenantContext,

@@ -1,5 +1,5 @@
 //! Shared fake media library for other modules' tests (feature `testing`, declared only in
-//! `[dev-dependencies]`; convention).
+//! `[dev-dependencies]`).
 //!
 //! Keeps items in memory: an ID that does not exist (or was deleted) is not returned, like the real `media`
 //! module. By default an item is a `image/jpeg` image of 800×800, empty `alt`, no uploader.

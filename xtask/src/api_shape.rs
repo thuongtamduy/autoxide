@@ -10,8 +10,8 @@
 //! - `api-unpaged-list`: `GET` trả mảng phải là `Page<T>` (`data` + `pagination`, lấy bằng
 //!   `fetch_page`); `Data<Vec<T>>` chỉ cho tập nhỏ có giới hạn, ghi trong [`ALLOW_FILE`].
 //! - `api-page-params`: endpoint trả `Page<T>` nhận `limit` và `cursor`.
-//! - `mcp-page-count`: tool MCP nhận `cursor` (tool danh sách) cũng nhận `count`, như tham số `count` của REST
-//!; kiểm trên `docs/mcp-tools.json`, dòng cho phép ghi `mcp-page-count TOOL <tên>`.
+//! - `mcp-page-count`: tool MCP nhận `cursor` (tool danh sách) cũng nhận `count`, như tham số `count` của REST;
+//! kiểm trên `docs/mcp-tools.json`, dòng cho phép ghi `mcp-page-count TOOL <tên>`.
 //! - `api-param-description`: mọi tham số (đường dẫn, query, header) có `description` ở chính tham số — chỗ
 //!   Swagger UI / Scalar hiển thị và agent đọc để gọi đúng. Dòng cho phép của luật
 //!   này ghi `<đường dẫn>?<tên tham số>`.

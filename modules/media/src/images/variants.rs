@@ -42,7 +42,7 @@ pub(crate) const MAX_PIXELS: u64 = 40_000_000;
 /// Loại ảnh làm được ảnh thu nhỏ.
 pub(crate) const SOURCES: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const JPEG_QUALITY: u8 = 82;
-/// Chất lượng WebP (0–100 của libwebp); đo ở.
+/// Chất lượng WebP (0–100 của libwebp); chọn theo số đo.
 const WEBP_QUALITY: f32 = 80.0;
 
 /// Một ảnh thu nhỏ.

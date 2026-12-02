@@ -1,5 +1,5 @@
-# cargo-about: sinh THIRD-PARTY-LICENSES.html (văn bản giấy phép đầy đủ của mọi crate Rust trong binary) cho mỗi bản phát hành
-#. Danh sách giấy phép chấp nhận PHẢI giống `[licenses] allow` của deny.toml.
+# cargo-about: sinh THIRD-PARTY-LICENSES.html (văn bản giấy phép đầy đủ của mọi crate Rust trong binary) cho mỗi bản phát hành.
+# Danh sách giấy phép chấp nhận PHẢI giống `[licenses] allow` của deny.toml.
 accepted = [
   "MIT",
   "Apache-2.0",

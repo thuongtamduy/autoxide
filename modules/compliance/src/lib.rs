@@ -8,7 +8,7 @@
 //! - Xác thực tài khoản đăng nội dung (NĐ 147/2024): số điện thoại bằng mã SMS một lần, mức
 //!   định danh từ KYC ([`api::AccountVerification`], [`api::PostingGate`], `PostingVerifier` của kernel).
 //!
-//! Mọi căn cứ pháp lý ghi trong quy tắc và đều cần đối chiếu văn bản gốc / người có chuyên môn
+//! Mọi căn cứ pháp lý ghi trong quy tắc đều cần đối chiếu văn bản gốc / người có chuyên môn
 //! pháp lý trước khi chạy thật.
 
 pub mod api;

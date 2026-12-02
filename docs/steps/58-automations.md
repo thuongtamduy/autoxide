@@ -1,6 +1,6 @@
 # Bước 58 — Tự động hoá quy trình (`automations`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 58 · Quyết định: (cảnh báo bất thường) · Đặc tả liên quan: `docs/steps/51-ui-contracts.md`
+> Lộ trình: `docs/ROADMAP.md` bước 58 · Đặc tả liên quan: `docs/steps/51-ui-contracts.md`
 > (P12 lệnh chờ duyệt, P15 job API), `docs/steps/40-core-capabilities.md` (MCP), `docs/steps/54-authorization.md`
 
 ## Mục tiêu
@@ -113,4 +113,4 @@ trigger_key)`), `automations_metric_hours`, `automations_metric_seen`, cùng `au
 
 ## Agent làm bước này tự quyết
 
-Cú pháp lịch; giới hạn độ dài luật; mẫu luật mặc định cho từng mô hình kinh doanh. Đã ghi ở.
+Cú pháp lịch; giới hạn độ dài luật; mẫu luật mặc định cho từng mô hình kinh doanh. Đã ghi thành quyết định.

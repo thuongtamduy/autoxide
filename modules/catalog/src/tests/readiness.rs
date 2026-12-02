@@ -1,5 +1,5 @@
 //! Thuộc tính bắt buộc là dữ liệu có ngày hiệu lực, hàng cấm không mở bán được, hàng có điều kiện
-//! cần giấy tờ còn hạn, `readiness` và số liệu đầu trang (…).
+//! cần giấy tờ còn hạn, `readiness` và số liệu đầu trang.
 
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_testkit::http::StatusCode;

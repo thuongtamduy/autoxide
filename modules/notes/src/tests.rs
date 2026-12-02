@@ -514,7 +514,7 @@ async fn khai_bang_control_plane_khong_lach_duoc_chot_global() {
 
 /// Hợp đồng OpenAPI của `notes` (path của module và mọi schema chúng trỏ tới) khớp `openapi.json` của module: đổi
 /// mô tả một endpoint là đổi hợp đồng, phải sửa file có chủ ý. Bản đầu chụp từ mã viết bằng `#[utoipa::path]` trước khi
-/// chuyển sang `#[endpoint]` (PR 4 của).
+/// chuyển sang `#[endpoint]`.
 #[tokio::test]
 async fn hop_dong_openapi_cua_notes_khop_ban_chup() {
     TestDatabase::run(async |test| {

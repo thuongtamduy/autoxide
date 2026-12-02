@@ -1,10 +1,6 @@
 # Bước 31 — Hợp đồng API và chống hồi quy
 
-> Lộ trình: `docs/ROADMAP.md` bước 31 · Quyết định: (endpoint deprecated), (SDK
-> TypeScript trong repo, không npm — ghi "agent làm bước 32 quyết" theo số cũ; theo bảng
-> đó là bước này), (OpenAPI là nguồn sinh SDK), (giao diện ở repo riêng)
-> (bản nháp AI chờ duyệt), (`TestApp`), (gate hai mức), (bước 33 chờ bước này),
-> (MCP), (hợp đồng module), (A6 hợp đồng tool MCP, A7 `cargo semver-checks`)
+> Lộ trình: `docs/ROADMAP.md` bước 31
 
 ## Mục tiêu
 
@@ -109,7 +105,7 @@ Thêm giá trị enum có trong response: in `warning:` (client chặt có thể
 Hiện chưa endpoint nào deprecated, nên `docs/openapi.json` không đổi. `api-diff` đọc `x-sunset` của
 **bản cũ**; bản cũ chưa có extension thì đọc câu "It will be removed on YYYY-MM-DD." trong `description`.
 
-**Ngoại lệ có chủ đích** (tài liệu cũ sai so với hành vi thật, lỗ hổng như tiền lệ): file
+**Ngoại lệ có chủ đích** (tài liệu cũ sai so với hành vi thật, lỗ hổng như các tiền lệ trước): file
 `xtask/api-breaking-allow.json`, mỗi mục `{ "base": "vX.Y.Z", "rule": "<mã>", "at": "<method path
 vị-trí>", "decision": "D-NNN" }`. Mục chỉ có hiệu lực khi `base` đúng bản gốc đang so — tự hết hạn khi có
 bản phát hành mới. Mục thiếu `decision` là lỗi. Không có mục nào thì file không cần có.
@@ -292,7 +288,7 @@ Thông báo, vd:
   Agents built for the old version do not send it. Make it optional, or add a new tool.
 ```
 
-**Tool deprecated (mở rộng cho tool).** Thay đổi phá vỡ thì làm tool mới (vd `create_draft_v2`), tool
+**Tool deprecated (mở rộng luật endpoint deprecated cho tool).** Thay đổi phá vỡ thì làm tool mới (vd `create_draft_v2`), tool
 cũ chạy y như cũ tới ngày sunset và khai qua `Module::deprecations` — không thêm hàm mới vào `Module`:
 
 - Hàm tạo mới (phác thảo) `Deprecation::tool("create_draft", "2026-12-01").sunset("2027-06-01")
@@ -312,7 +308,7 @@ cũ chạy y như cũ tới ngày sunset và khai qua `Module::deprecations` —
   `_meta` `{"autoxide/deprecation": {"since", "sunset", "successor"}}` cho máy và một mục `content` văn bản
   ("Warning: tool … is deprecated …") cho mô hình đọc — tra `CallToolResult` của `rmcp` đang ghim bằng skill
   `check-library-api` (có `meta` không, thêm `content` cạnh `structured` thế nào). Đếm số lần gọi bằng
-  `mcp_deprecated_tool_calls_total{tool}` (tên tool là tập cố định do code khai), như.
+  `mcp_deprecated_tool_calls_total{tool}` (tên tool là tập cố định do code khai), như với endpoint.
 
 **Test:** trong `api_diff.rs` (JSON nhỏ viết tay) một test cho mỗi mã `tool.*` ở bảng trên, cộng
 `tool_them_tham_so_tuy_chon_thi_qua`, `tool_them_moi_thi_qua`, `tool_deprecated_qua_sunset_duoc_bo`,
@@ -323,7 +319,7 @@ cũ chạy y như cũ tới ngày sunset và khai qua `Module::deprecations` —
 
 ### A7. `cargo semver-checks` cho hợp đồng Rust — trong quy trình phát hành, chưa vào gate
 
-Giữ lý do của: khi còn `0.x`, mọi bản minor được phép phá vỡ, nên **chặn** trong gate không có ích.
+Giữ lý do cũ: khi còn `0.x`, mọi bản minor được phép phá vỡ, nên **chặn** trong gate không có ích.
 Nhưng người viết module vẫn cần biết bản mới phá gì — nên **báo cáo** mỗi lần phát hành.
 
 - Lệnh `cargo xtask semver [--base <tag>]` (file mới `xtask/src/semver.rs`): chọn tag như A1 (`git describe`
@@ -539,7 +535,7 @@ hai media type này là một cho lỗi (A1) — làm A1 trước B4.
   thêm migration mới, hoặc ghi ngoại lệ có lý do.
 - **Ví dụ tài liệu** chứa secret giả: dùng `$TOKEN`, `axk_…` rút gọn, không chép token thật từ test ra
   tài liệu (gitleaks).
-- `proptest` sinh chuỗi Unicode lạ: bộ kiểm đếm byte hay ký tự phải đúng như ghi.
+- `proptest` sinh chuỗi Unicode lạ: bộ kiểm đếm byte hay ký tự phải đúng.
 - **Manifest tool không tất định** (thứ tự module, thứ tự khoá) làm test khớp code đỏ ngẫu nhiên — sắp theo
   tên, không dựa vào thứ tự đăng ký.
 - **Deprecation của tool lọt vào lớp HTTP** (`deprecation::apply`, middleware header) hay vào
@@ -561,7 +557,7 @@ Không có yêu cầu pháp lý riêng. Ví dụ trong hướng dẫn không dù
 Ghi mỗi lựa chọn thành mục mới trong `docs/DECISIONS.md` (số kế tiếp lúc ghi):
 
 - Công cụ sinh SDK và chỗ kiểm (khuyến nghị: Rust trong `xtask`, kiểm trong gate; `tsc` chỉ trong CI) —
-  đây là giao.
+  đây là việc được giao cho agent quyết.
 - Luật ngoài danh sách của ROADMAP (`parameter.removed`, `request.constraint_tightened`,
   `response.status_removed`…) có bật không; cách xử lý enum mới trong response.
 - Thư viện kiểm JSON Schema (đo rồi chọn).

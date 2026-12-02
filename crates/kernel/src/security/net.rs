@@ -230,7 +230,7 @@ mod tests {
             "::ffff:127.0.0.1",
             "::ffff:169.254.169.254",
             "64:ff9b::a9fe:a9fe",
-            //: IPv4 nằm trong IPv6 theo các cách khác, và các dải nội bộ còn lại.
+            // IPv4 nằm trong IPv6 theo các cách khác, và các dải nội bộ còn lại.
             "::a9fe:a9fe",
             "::7f00:1",
             "2002:a9fe:a9fe::1",

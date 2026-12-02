@@ -145,8 +145,8 @@ impl Module for AuthModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules([cleanup::schedule()])
-        // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau
-        //. Hành vi cũ giữ tới ngày sunset.
+        // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau.
+        // Hành vi cũ giữ tới ngày sunset.
         .deprecations([autoxide_kernel::http::Deprecation::post("/register", "2026-11-21")
             .sunset("2027-05-21")
             .successor("/api/v1/auth/registrations")])

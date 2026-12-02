@@ -40,8 +40,8 @@ impl RoleService {
     }
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
-    /// nhập (access token, API key): trước đây là hai câu, đọc dòng người dùng rồi mới đọc role
-    ///. `None` khi không có người dùng đó ở khách `tenant`. Không kiểm tài khoản có bị
+    /// nhập (access token, API key): trước đây là hai câu, đọc dòng người dùng rồi mới đọc role.
+    /// `None` khi không có người dùng đó ở khách `tenant`. Không kiểm tài khoản có bị
     /// khoá hay là người mua: bên gọi quyết.
     pub(crate) async fn user_principal(
         &self,

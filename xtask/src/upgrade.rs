@@ -431,8 +431,8 @@ mod tests {
     }
 
     /// Hai workflow đăng image (phát hành, và đăng lại cho tag đã có) đặt đúng tên và thẻ mà
-    /// `registry_images` kéo: `ghcr.io/<owner>/<repo>` viết thường, thẻ `X.Y.Z`
-    ///. Trước đây job `upgrade` báo "manifest unknown" vì chưa từng có image.
+    /// `registry_images` kéo: `ghcr.io/<owner>/<repo>` viết thường, thẻ `X.Y.Z`.
+    /// Trước đây job `upgrade` báo "manifest unknown" vì chưa từng có image.
     #[test]
     fn workflow_dang_image_dung_ten_upgrade_test_keo() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -449,8 +449,8 @@ mod tests {
         assert!(again.contains(r#"echo "version=${TAG#v}""#));
     }
 
-    /// CI và phát hành chạy gate bằng CÙNG một workflow dùng chung (`gate.yml`), không mỗi nơi một cấu hình
-    ///: release.yml không được quay lại chạy `./gate.sh` cả cục trên một máy.
+    /// CI và phát hành chạy gate bằng CÙNG một workflow dùng chung (`gate.yml`), không mỗi nơi một cấu hình:
+    /// release.yml không được quay lại chạy `./gate.sh` cả cục trên một máy.
     #[test]
     fn ci_va_phat_hanh_dung_chung_workflow_gate() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

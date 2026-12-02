@@ -1,6 +1,6 @@
 # Bước 57 — Phân tích truy cập và hành vi (`analytics`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 57 · Quyết định: · Đặc tả liên quan: `docs/steps/37-compliance.md`
+> Lộ trình: `docs/ROADMAP.md` bước 57 · Đặc tả liên quan: `docs/steps/37-compliance.md`
 > (sổ đồng ý, căn cứ xử lý), `docs/steps/41-catalog.md` (bán chạy, thịnh hành), `docs/steps/51-ui-contracts.md`
 > (số liệu tóm tắt P4)
 
@@ -107,4 +107,4 @@ gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67, đ
 ## Agent làm bước này tự quyết
 
 Danh sách bot; cách cắt user agent rút gọn; mặc định tỉ lệ thoát tính thế nào; có dùng `reporting` (38) để gộp
-xuyên database không. Đã ghi ở.
+xuyên database không. Đã ghi thành quyết định.

@@ -157,8 +157,8 @@ impl UserService {
     /// [`PasswordWrite::Initial`]: chỉ ghi khi tài khoản chưa có mật khẩu — kiểm ngay trong câu
     /// `UPDATE` nên hai request đồng thời không cùng ghi được.
     ///
-    /// Cùng transaction với việc đổi mật khẩu, mọi thứ đã mở bằng mật khẩu cũ hết dùng được
-    ///: phiên đăng nhập, lượt chờ mã MFA, nghi thức thêm passkey đang dở, token đổi
+    /// Cùng transaction với việc đổi mật khẩu, mọi thứ đã mở bằng mật khẩu cũ hết dùng được:
+    /// phiên đăng nhập, lượt chờ mã MFA, nghi thức thêm passkey đang dở, token đổi
     /// email đang chờ.
     pub(crate) async fn write_password(
         &self,

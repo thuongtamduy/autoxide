@@ -27,7 +27,7 @@ permissions:
 # Không huỷ thì lần chạy main mới chờ lần đang chạy xong; GitHub chỉ giữ một lần chờ (lần mới nhất).
 # PR ghép lô của phiên điều phối (tiêu đề bắt đầu bằng "Lô:") chạy CI đầy đủ như mọi PR: phiên điều phối
 # ghép, sinh lại file tự động, chạy `cargo xtask check` + `cargo xtask sdk --check`, push PR lô rồi chờ CI
-# xanh mới merge (thay phần "kiểm trên máy" của).
+# xanh mới merge (thay phần "kiểm trên máy").
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -225,8 +225,8 @@ jobs:
         run: |
           echo "gate: $GATE"
           # Lần chạy bị huỷ vì đã có commit mới hơn trên cùng PR (concurrency.cancel-in-progress) thì
-          # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả
-          #. Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
+          # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả.
+          # Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
           superseded() {
             [ "$EVENT" = pull_request ] || return 1
@@ -320,8 +320,8 @@ jobs:
   # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs, modules/*/src/lib.rs,
   #   modules/*/src/api*): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
   # - Còn lại: bỏ qua, job vẫn báo xong. Job riêng, không nằm trên đường của gate.
-  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (:
-  # công tắc theo `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
+  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (công tắc theo
+  # `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
   # Crate chia ra 4 máy (`--shard k/4`), mỗi máy một target dir chung cho mọi crate của nó; job
   # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định.
   # Chế độ (release / pull-request / skip) do job `plan` tính.
@@ -377,8 +377,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Phần ổn định của kernel và testkit không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện kernel bọc
-  #: dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
+  # Phần ổn định của kernel và testkit không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện kernel bọc:
+  # dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
   # liệu; chỉ chạy khi thay đổi chạm kernel, testkit, xtask hay thư viện.
   stable-signatures:
     name: stable API signatures
@@ -430,8 +430,8 @@ jobs:
         run: |
           echo "plan: $PLAN ($MODE), shards: $SHARDS"
           # Lần chạy bị huỷ vì đã có commit mới hơn trên cùng PR (concurrency.cancel-in-progress) thì
-          # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả
-          #. Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
+          # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả.
+          # Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
           superseded() {
             [ "$EVENT" = pull_request ] || return 1
@@ -691,8 +691,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - run: cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
-      # Dữ liệu nhúng trong binary (danh sách mật khẩu đã lộ, MIT) phải được ghi công trong mọi bản phân phối
-      #: văn bản sinh ra phải còn mục "Bundled data".
+      # Dữ liệu nhúng trong binary (danh sách mật khẩu đã lộ, MIT) phải được ghi công trong mọi bản phân phối:
+      # văn bản sinh ra phải còn mục "Bundled data".
       - name: The license file credits bundled data
         run: grep -q 'Copyright (c) 2018 Daniel Miessler' "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
       - name: The SDK has no runtime dependencies
@@ -766,8 +766,8 @@ jobs:
   # Một check tổng cho tự merge (ruleset "Protect main" chỉ cần đặt `ci-ok` làm required status check): xanh khi mọi job
   # bên trên xanh hay bị bỏ qua theo đường dẫn (`skipped` tính là đạt); `failure` / `cancelled` tính là trượt. Thêm job
   # mới vào CI thì thêm vào `needs` ở đây. `parts` và `semver-shards` không nằm trong `needs`: job `gate` và `semver` đã gộp
-  # chúng (kể cả ca bị huỷ vì commit mới hơn). Lần chạy bị huỷ vì PR có commit mới hơn thì không báo đỏ
-  #, như job `gate`.
+  # chúng (kể cả ca bị huỷ vì commit mới hơn). Lần chạy bị huỷ vì PR có commit mới hơn thì không báo đỏ,
+  # như job `gate`.
   ci-ok:
     name: ci-ok
     if: ${{ always() && !github.event.repository.private }}

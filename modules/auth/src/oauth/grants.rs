@@ -160,8 +160,8 @@ pub(crate) async fn revoke_in(
     reason: &'static str,
 ) -> Result<(), Error> {
     revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
-    // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được
-    //. Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
+    // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được.
+    // Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
     // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
     let children: Vec<Uuid> = transaction
         .find::<GrantRow>()

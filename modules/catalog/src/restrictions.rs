@@ -1,4 +1,4 @@
-//! Thuộc tính của danh mục và của sản phẩm, hàng cấm / có điều kiện và giấy tờ (…):
+//! Thuộc tính của danh mục và của sản phẩm, hàng cấm / có điều kiện và giấy tờ:
 //! mọi thay đổi ảnh hưởng tới `readiness` tính lại cột đó cho đúng các sản phẩm bị ảnh hưởng, trong
 //! cùng transaction; job hằng ngày tính lại sản phẩm có giấy tờ (giấy tờ hết hạn theo ngày).
 //!

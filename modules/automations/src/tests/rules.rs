@@ -332,7 +332,7 @@ async fn luat_theo_event_doi_quyen_xem_event() {
     .unwrap();
 }
 
-///: mọi cửa vào tài khoản `run_as` bị cắt (khoá vì bị chiếm, lấy lại bằng mail,
+/// mọi cửa vào tài khoản `run_as` bị cắt (khoá vì bị chiếm, lấy lại bằng mail,
 /// khoá hẳn, xoá — event `auth.access_revoked`) thì luật của họ tạm dừng tới khi một người bật lại; luật tạo qua phiên
 /// đăng nhập không bao giờ có hơn quyền lúc tạo, kể cả khi tài khoản được thêm quyền sau.
 #[tokio::test]

@@ -1,15 +1,13 @@
 # Bước 45 — Giỏ hàng, đặt hàng, đơn hàng (`orders`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 45 · Thiết kế: `docs/research/business-foundation.md` mục 3 (trụ 4),
-> mục 8, mục 9 · Quyết định:
-> Đã gộp các quyết định:,
-> ; thêm thẳng vào thân:.
+> mục 8, mục 9
 > Mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/` (nguồn: `docs/prompts/ui-trace-roadmap.md`); phần của
 > đợt 2 có nguồn `docs/prompts/ui-phase2-api.md`, màn tương ứng ở `docs/research/ui-traceability.md`.
 
 ## Mục tiêu
 
-Xong bước này, mọi mô hình của bán được hàng từ đầu tới cuối: người mua (có tài khoản hay vãng
+Xong bước này, mọi mô hình bán được hàng từ đầu tới cuối: người mua (có tài khoản hay vãng
 lai) bỏ hàng vào giỏ, máy chủ tự tính lại giá, giảm giá, thuế, phí vận chuyển; đặt hàng là một chuỗi
 **giữ chỗ có hạn theo `order_id`** (tồn kho, lượt khuyến mại, số dư nội bộ) → tạo đơn có số tuần tự →
 thanh toán theo chế độ dòng tiền của khách → xác nhận; hỏng ở bước nào thì trả mọi chỗ đã giữ. Đơn đi
@@ -35,7 +33,7 @@ chờ duyệt.
   theo độ sâu `Scope`, người mua là tài khoản theo khách, `Address`), 35 (`Entitlements`: tính năng,
   hạn mức), 36 (`Ledger`, `TaxEngine`, `Invoices`, `numbering`, `PaymentGateway`, `BankFeed`/VietQR,
   ba chế độ dòng tiền), 41 (`catalog`).
-- Dùng thêm: bước 51 (hộp việc P2, yêu cầu duyệt P12, cờ người dùng P14 —, xuất chung P16 —,
+- Dùng thêm: bước 51 (hộp việc P2, yêu cầu duyệt P12, cờ người dùng P14, xuất chung P16,
   danh sách lý do P18); `media` (ảnh của người mua); `support` của bước 53 (tuỳ chọn); `TextModel` của module `ai` (tóm tắt đánh giá).
 - Đọc đặc tả `docs/steps/41-…` tới `44-…` trước khi viết code: mục "Kiểu và trait" dưới đây **giả
   định** chữ ký `api` của các bước đó; tên thật lấy theo đặc tả và code đã merge, ghi chỗ lệch vào
@@ -566,7 +564,7 @@ ghi theo luật 5 (`ValidJson`, service gom lỗi).
 | Method + path | Permission | Ghi chú |
 |---|---|---|
 | `POST /carts` | công khai / `orders.buy` | tạo giỏ cho nút bán của tên miền (`TenantContext`); vãng lai nhận `cart_token` |
-| `GET /carts/{id}` | chủ giỏ | giỏ + **báo giá tính lại** (dòng, giảm kèm lý do, thuế, phí, tổng, `quote_token`, mã bị từ chối kèm lý do, `free_shipping_remaining` theo từng nơi bán —, `preorder: {available_on, message, advance?}` mỗi dòng đặt trước; `advance` của giỏ khi trả trước một phần) |
+| `GET /carts/{id}` | chủ giỏ | giỏ + **báo giá tính lại** (dòng, giảm kèm lý do, thuế, phí, tổng, `quote_token`, mã bị từ chối kèm lý do, `free_shipping_remaining` theo từng nơi bán, `preorder: {available_on, message, advance?}` mỗi dòng đặt trước; `advance` của giỏ khi trả trước một phần) |
 | `PUT /carts/{id}/lines/{variant_id}` | chủ giỏ | `{quantity}`; 0 = xoá; quá trần → 422 `orders.quantity_invalid`; hết hàng (sản phẩm không cho bán khi hết) → 409 `orders.out_of_stock` (chỉ báo, chưa giữ chỗ) |
 | `GET /carts/{id}/promotions` | chủ giỏ | mã / voucher dùng được và chưa đủ điều kiện cho giỏ |
 | `PUT /carts/{id}/codes` · `PUT /carts/{id}/vouchers` · `PUT /carts/{id}/delivery` · `PUT /carts/{id}/attribution` | chủ giỏ (voucher: chỉ người đăng nhập) | mã giảm (coupon); voucher trong ví; địa chỉ (`address_id` hay `Address`) + phương thức giao / nhận tại cửa hàng; mã tiếp thị liên kết / phiên livestream |
@@ -671,7 +669,7 @@ Nghe: event thanh toán xong của bước 36 (lọc `purpose = "orders"`), `shi
 cặp mã đơn + số điện thoại băm; 20 theo IP băm), `LOOKUP_RESEND_SECONDS` (60), `LOOKUP_TOKEN_MINUTES` (30),
 `REVIEW_VOTES_PER_HOUR` (60). Hạn thanh toán không có biến riêng: đọc từ `ledger`
 (`AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES`). Chính sách kinh doanh (hạn đổi trả, huỷ, COD, hoá đơn, tiền
-tố số đơn, chờ nhận đơn, lý do trả, ảnh bắt buộc, đặt trước, trả trước một phần —, giữ hàng chờ nhận)
+tố số đơn, chờ nhận đơn, lý do trả, ảnh bắt buộc, đặt trước, trả trước một phần, giữ hàng chờ nhận)
 là dữ liệu theo nút trong `orders_policies`, không phải biến môi trường. Sinh lại `.env.example`.
 
 Tính năng (`Module::features`): `orders.pos`, `orders.reviews`, `orders.installment`,
@@ -868,7 +866,7 @@ cổng thanh toán, hoá đơn điện tử, `Notifier` là bộ giả của tes
 
 - **Bút toán theo chế độ dòng tiền** (tài khoản theo khoá của `ledger` bước 36, có `org_id`). Tên tài khoản dưới
   đây là tên tạm; khi làm bước này viết lại theo bộ tên duy nhất của đặc tả 36 (`clearing.gateway`,
-  `clearing.carrier_cod`, `revenue.*`…), như yêu cầu cho 46:
+  `clearing.carrier_cod`, `revenue.*`…), như bước 46 cần:
   - Thu online / VietQR / chuyển khoản (mọi chế độ): Nợ `payment_clearing:<gateway>` / Có
     `buyer_prepayments`. COD khi giao xong: Nợ `cod_receivable:<carrier>` / Có `buyer_prepayments`
     (đối soát với hãng là việc của `shipping`). Tiền mặt POS: Nợ `cash_drawer:<org>`.

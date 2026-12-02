@@ -75,8 +75,8 @@ struct StateData {
     redirect_uri: String,
     /// Lượt liên kết từ phần tài khoản (`/me/identities/{slug}/start`): người đang đăng nhập.
     link_user_id: Option<Uuid>,
-    /// Bản băm của `browser_secret` khi giao diện xin gắn lượt vào trình duyệt đang dùng
-    ///. Lượt mở trước khi có trường này: vắng.
+    /// Bản băm của `browser_secret` khi giao diện xin gắn lượt vào trình duyệt đang dùng.
+    /// Lượt mở trước khi có trường này: vắng.
     #[serde(default)]
     browser: Option<String>,
 }

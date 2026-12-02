@@ -423,8 +423,8 @@ fn problem_media_type(response: &mut utoipa::openapi::Response) {
 ///
 /// - `x-public: true` - callable without signing in;
 /// - `x-permissions: [..]` - requires sign-in and one of the permissions (an empty list: only sign-in is
-///   required); the HTTP layer refuses a caller with none of them before the handler runs
-///. With `x-buyers: true` as well, a buyer account (which has no permissions)
+///   required); the HTTP layer refuses a caller with none of them before the handler runs.
+/// With `x-buyers: true` as well, a buyer account (which has no permissions)
 ///   may also call the operation; staff still need one of the permissions.
 ///
 /// Each declared permission must be mentioned in the operation's description or 403 response, so the
@@ -546,8 +546,8 @@ pub fn lint(openapi: &OpenApi) -> Vec<String> {
     problems
 }
 
-/// A `HEAD` declared next to a `GET` follows its own `x-permissions` in the permission layer
-///, so it must not be more open than that `GET`: when the `GET` lists permissions, the
+/// A `HEAD` declared next to a `GET` follows its own `x-permissions` in the permission layer,
+/// so it must not be more open than that `GET`: when the `GET` lists permissions, the
 /// `HEAD` lists permissions too, each of them also opening the `GET`, and lets buyer accounts in (`x-buyers`) only
 /// when the `GET` does. Both public is fine.
 fn head_problems(path: &str, item: &PathItem) -> Option<String> {

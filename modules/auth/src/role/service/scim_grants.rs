@@ -63,8 +63,8 @@ impl RoleService {
         let rows =
             read.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
         // Còn giữ role nào sau lần này không (cho hạn mức số nhân sự), tính theo phần lần đồng bộ
-        // SẼ áp được — không theo `wanted`: phần `authority` không cấp / gỡ được thì để nguyên
-        //. Giữ khi: có membership không do SCIM tạo; hay một role muốn
+        // SẼ áp được — không theo `wanted`: phần `authority` không cấp / gỡ được thì để nguyên.
+        // Giữ khi: có membership không do SCIM tạo; hay một role muốn
         // mà đã có, hay cấp được; hay một role SCIM đã cấp mà không gỡ được. Đọc ngoài transaction như
         // `set_memberships`; chỉ để quyết có giữ chỗ trước hay không — sau khi đổi, hạn mức đối chiếu
         // với trạng thái thật.

@@ -10,7 +10,7 @@
 //!   dẫn của đích (do module sở hữu cấp, qua sổ đối tượng) và link — không chữ bình luận, không
 //!   tên người trả lời, không ID đích do client gửi.
 //! - Mỗi mail báo có token huỷ riêng (32 byte ngẫu nhiên, chỉ lưu bản băm, mục đích
-//!   `unsubscribe`, sống 365 ngày) — như của `newsletter`.
+//!   `unsubscribe`, sống 365 ngày) — như cách của `newsletter`.
 //! - Event được giao lại: mail mang `dedupe_key` = trả lời + dòng theo dõi.
 //! - Token trong link (xác minh, huỷ) mang khách của nó khi khách không phải khách mặc định
 //!   (`autoxide_kernel::unstable::tenancy::link_token`): bấm link ở tên miền chính vẫn tới đúng khách.

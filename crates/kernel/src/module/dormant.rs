@@ -98,7 +98,7 @@ impl DormantContext<'_> {
     /// lifecycle and other dormant parts reach it through `tenancy().shared_storage()`, so stored content is
     /// deleted too. Only the first offer is kept.
     // Lối riêng cho `files` (module duy nhất mở kho): ẩn khỏi tài liệu công khai, không thuộc hợp đồng ổn định
-    // (không cam kết phần `#[doc(hidden)]`).
+    // (chính sách tương thích không cam kết phần `#[doc(hidden)]`).
     #[doc(hidden)]
     pub fn share_storage(
         &mut self,

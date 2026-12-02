@@ -1,6 +1,6 @@
 # Bước 59 — Bán sỉ B2B (`wholesale`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 59 · Quyết định: · Đặc tả liên quan: 36 (công nợ, hoá
+> Lộ trình: `docs/ROADMAP.md` bước 59 · Đặc tả liên quan: 36 (công nợ, hoá
 > đơn), 41 (bảng giá theo nhóm khách), 45 (đơn hàng), 47 (khách hàng), 37 (văn bản pháp lý, KYC — nơi làm phần
 > ký điện tử), 46 (sàn, người bán), `modules/webhooks` (gửi chứng từ EDI ra)
 

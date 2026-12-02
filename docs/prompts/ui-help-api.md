@@ -11,7 +11,7 @@ dưới đây.
 ## Việc phải làm
 
 1. Ghi quyết định bằng skill `record-decision`. Lấy số kế tiếp chưa dùng trong `docs/DECISIONS.md`; số
- đã dành cho đề bài `docs/prompts/ui-api-gaps.md`.
+ đầu tiên đã dành cho đề bài `docs/prompts/ui-api-gaps.md`, lấy số sau nó.
 2. Thêm hai mục vào bước 51 trong `docs/ROADMAP.md` và đặc tả `docs/steps/51-ui-contracts.md`, rồi làm
    code. Cả hai đều thuộc kernel và không cần module mới.
 3. Gate đầy đủ (`./gate.sh`) xanh trên cả hai database. Sinh lại `docs/openapi.json`. Thêm bản dịch

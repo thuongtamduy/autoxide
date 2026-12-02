@@ -122,7 +122,7 @@ const TABLES: [&str; 17] = [
 #[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateCatalog {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Sản phẩm. `readiness` là cột dẫn xuất (…); `ever_active`: đã từng mở bán thì
+        // Sản phẩm. `readiness` là cột dẫn xuất; `ever_active`: đã từng mở bán thì
         // không xoá được, chỉ lưu trữ.
         let mut products = table("catalog_products");
         products
@@ -593,7 +593,7 @@ impl MigrationTrait for CreateAttributes {
             true,
         )
         .await?;
-        // Thuộc tính của danh mục; bắt buộc là dữ liệu có ngày hiệu lực (…).
+        // Thuộc tính của danh mục; bắt buộc là dữ liệu có ngày hiệu lực.
         let mut category_attributes = table("catalog_category_attributes");
         category_attributes
             .col(schema::uuid("category_id"))

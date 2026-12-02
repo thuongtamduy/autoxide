@@ -367,8 +367,8 @@ impl OAuthService {
             .await?
             .ok_or_else(invalid)?;
         let grant = self.live_grant(&read, row.grant_id).await?.ok_or_else(invalid)?;
-        // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con
-        //. Chỉ tốn thêm một câu đọc cho token con.
+        // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con.
+        // Chỉ tốn thêm một câu đọc cho token con.
         if let Some(parent) = grant.parent_grant_id
             && self.live_grant(&read, parent).await?.is_none()
         {

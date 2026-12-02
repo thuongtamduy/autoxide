@@ -98,8 +98,8 @@ async fn dang_ky_tra_loi_nhu_nhau() {
     .unwrap();
 }
 
-/// Access token của phiên đã kết thúc bị từ chối ngay, không chờ hết hạn
-///: đăng xuất chỉ kết thúc đúng phiên đó; đổi mật khẩu kết thúc
+/// Access token của phiên đã kết thúc bị từ chối ngay, không chờ hết hạn:
+/// đăng xuất chỉ kết thúc đúng phiên đó; đổi mật khẩu kết thúc
 /// mọi phiên cũ, chỉ cặp token mới trả về dùng được. Đổi refresh token vẫn ở trong cùng phiên.
 #[tokio::test]
 async fn access_token_cua_phien_da_ket_thuc_bi_tu_choi_ngay() {

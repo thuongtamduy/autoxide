@@ -1,7 +1,6 @@
 # Bước 54 — Phân quyền chuẩn hàng đầu (kernel, `auth`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 54 (và hai mục ở bước 31) · Quyết định: (khách duyệt từng lần
-> vào hỗ trợ, xem như người dùng) · Nền: (RBAC), (quyền vào hỗ trợ), đặc tả 33 (khách),
+> Lộ trình: `docs/ROADMAP.md` bước 54 (và hai mục ở bước 31) · Nền: đặc tả 33 (khách),
 > 34 (quyền theo độ sâu, quyền vào hỗ trợ), 35 (gói), 37 (dữ liệu cá nhân, KYC), 51 (P11 `/me/can`, P12 lệnh
 > chờ duyệt), 52 (nhật ký request)
 
@@ -175,7 +174,7 @@ Nền là quyền vào hỗ trợ của bước 34 (`auth_support_grant`, `POST 
   |---|---|
   | `disabled` | Không vào được (`auth.support_access_disabled`, như khoá cũ = `false`) |
   | `per_request` (**mặc định cho khách mới**) | Chỉ qua yêu cầu vào được quản trị của khách duyệt; cấp thẳng → 409 `auth.support_request_required` |
-  | `standing` | Như cách cũ của: `auth.support.grant` cấp thẳng có thời hạn; yêu cầu vào vẫn dùng được |
+  | `standing` | Như cách cũ: `auth.support.grant` cấp thẳng có thời hạn; yêu cầu vào vẫn dùng được |
 
   `legal_request` đi được ở **mọi** chế độ (dưới). Khách mới: `Module::seed_tenant` của `auth` ghi
   `per_request`; thiếu dòng cũng đọc là `per_request`. Khách đang có (`Module::upgrades`): đọc

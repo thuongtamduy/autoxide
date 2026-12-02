@@ -808,7 +808,7 @@ impl CatalogService {
     /// `kyc.required_activities` của `compliance` (dữ liệu có ngày hiệu lực) quyết; thiếu thì
     /// `compliance.kyc_required` (403).
     ///
-    /// Người bán là nút sở hữu hay một nút tổ tiên của nó dưới gốc (: sàn → người bán → kho / cửa
+    /// Người bán là nút sở hữu hay một nút tổ tiên của nó dưới gốc (sàn → người bán → kho / cửa
     /// hàng): một nút trong chuỗi đã định danh là đủ. Không có `KycGate` (module `compliance` bị tắt, vd
     /// `AUTOXIDE_MODULES=official,-compliance`): không kiểm được nên từ chối
     /// (`catalog.seller_verification_unavailable`) — hướng an toàn theo luật số hai.

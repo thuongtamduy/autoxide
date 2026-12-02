@@ -1,7 +1,7 @@
 # Đo tải hằng tuần (71-G9): chạy `autoxide serve` thật (binary release, TCP thật) và đo p95
 # của các đường nóng — đăng nhập, đọc, list có pagination, tạo bản ghi, MCP tools/call — trên SQLite và PostgreSQL, rồi
 # so với số đo gốc `docs/quality/load-baseline.json`. Đỏ khi p95 tệ hơn gốc × 1.5 (+ 2 ms sàn) sau khi đã đo lại một
-# lần (runner dùng chung nhiễu), hoặc khi đo ra lỗi. Công cụ: `oha` + `scripts/loadtest.sh` có từ (docs/BENCHMARKS.md).
+# lần (runner dùng chung nhiễu), hoặc khi đo ra lỗi. Công cụ: `oha` + `scripts/loadtest.sh` (docs/BENCHMARKS.md).
 # Job `micro` chạy benchmark vi mô của kernel (divan) và chỉ báo số, chưa chặn: số đo ns trên runner chung quá nhiễu để
 # làm ngưỡng. Không chặn PR; chỉ chạy khi repo công khai.
 name: Load test

@@ -1,8 +1,7 @@
 # Bước 52 — Trải nghiệm quản trị nâng cao
 
-> Lộ trình: `docs/ROADMAP.md` bước 52 · Thiết kế: `docs/research/ui-design.md` mục 5 · Quyết định:
-> (AI chỉ thành bản nháp), (quản trị trên điện thoại)
-> Đã gộp các quyết định: và đối chiếu thiết kế 2 (A-c10, A-c12).
+> Lộ trình: `docs/ROADMAP.md` bước 52 · Thiết kế: `docs/research/ui-design.md` mục 5
+> Đã gộp đối chiếu thiết kế 2 (A-c10, A-c12).
 > Mã `A-…` trỏ tới `docs/research/ui-trace/` (nguồn: `docs/prompts/ui-trace-roadmap.md`); `ActorKind` đủ bảy
 > giá trị có nguồn `docs/prompts/ui-phase2-api.md`, màn tương ứng ở `docs/research/ui-traceability.md`.
 
@@ -82,7 +81,7 @@ Giao diện thanh đáy thuộc repo giao diện; core chỉ cho dữ liệu.
 - **Gợi ý `mobile` trên sổ điều hướng** (P1 bước 51): `NavItem` thêm `mobile: MobileHint { placement, order }`,
   `placement` = `primary` (thanh đáy) / `secondary` (menu "Thêm") / `hidden` (không hiện trên điện thoại). Module
   khai cùng chỗ khai mục; không khai thì `secondary` với `order` = `order` của mục — trường có mặc định (hàm dựng
-  của `NavItem`), module cũ không phải sửa (như).
+  của `NavItem`), module cũ không phải sửa.
 - `GET /api/v1/kernel/navigation?org_id&device=mobile` (`device` = `desktop` mặc định / `mobile`; giá trị khác → 422
   lỗi kiểm đầu vào): lọc permission, module bật, tính năng **như cũ**, rồi mỗi mục thêm `mobile: {placement,
   order}`, sắp theo `placement` rồi `order`, bỏ mục `hidden`. Tối đa **5** mục `primary`: lấy 5 mục `primary` có

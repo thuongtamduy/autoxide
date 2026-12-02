@@ -3,12 +3,12 @@
 Đề bài này giao cho một agent làm việc trong repo Autoxide. Đọc `CLAUDE.md` trước; mọi luật ở đó áp
 dụng (cả SQLite và Postgres, pháp luật Việt Nam, module sở hữu bảng, gate). Bối cảnh: thiết kế giao diện 2
  đã chốt khung quản trị đa phân hệ và mặt tiền bán hàng; các hợp đồng API cho thiết kế đó
-nằm ở bước 51, 52 và mục "Bổ sung" trong đặc tả bước 41–45 (`docs/steps/`).
+nằm ở bước 51, 52 và mục "Bổ sung theo đối chiếu thiết kế" trong đặc tả bước 41–45 (`docs/steps/`).
 Rà thiết kế lần cuối còn ra năm chỗ thiết kế dùng mà lộ trình chưa có API. Đề bài này liệt kê năm chỗ đó.
 
 ## Việc phải làm
 
-1. Ghi quyết định **** bằng skill `record-decision`: năm khoảng trống dưới đây, chọn cách nào, vì sao.
+1. Ghi quyết định bằng skill `record-decision`: năm khoảng trống dưới đây, chọn cách nào, vì sao.
 2. Thêm mục vào `docs/ROADMAP.md` và đặc tả `docs/steps/` đúng bước của từng phần (cột "Bước" bên dưới).
    Đặc tả viết đủ để agent làm bước đó không phải hỏi lại: bảng, endpoint, permission, mã lỗi, event,
    tool MCP, tên test.
@@ -50,7 +50,7 @@ luồng.
   công khai dưới dạng mã ổn định (`seller`, `verified_buyer`), không phải câu chữ.
 - **Chỉ tài khoản đã xác thực mới được hỏi và trả lời.** Đây là yêu cầu của NĐ 147/2024 về xác thực tài
   khoản đăng nội dung, ở mục bước 37 của `docs/ROADMAP.md`. Nếu bước 37 chưa có, khai điểm nối dạng trait,
-  mặc định giữ hành vi hiện tại, và ghi rõ trong.
+  mặc định giữ hành vi hiện tại, và ghi rõ trong quyết định.
 - **Tìm trong hỏi đáp của một đích.** Thêm tham số `q` cho danh sách công khai theo đích: không phân biệt
   dấu, khớp đúng dấu xếp trước, như quy ước tìm kiếm của bước 51. Phân trang bằng `fetch_page`.
 - **Số đếm cho tab.** Dùng số đếm theo lô sẵn có. Tách số câu hỏi đã công khai khỏi số chờ duyệt.

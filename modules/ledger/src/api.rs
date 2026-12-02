@@ -583,7 +583,7 @@ impl NewRefund {
 
 // ---- Dòng tiền (bước 36 mục 4) ------------------------------------------
 
-/// How money flows for a unit (: the platform never holds buyers' money).
+/// How money flows for a unit (the platform never holds buyers' money).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerFlowMode)]

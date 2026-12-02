@@ -1,6 +1,6 @@
 # Bước 69 — Nền cho ứng dụng đa nền tảng (di động, ngoại tuyến, thời gian thực hai chiều)
 
-> Lộ trình: `docs/ROADMAP.md` bước 69 · Quyết định:
+> Lộ trình: `docs/ROADMAP.md` bước 69
 > Đặc tả liên quan: 31 (hợp đồng API, SDK TypeScript), 33–34 (khách, tổ chức), 35 (gói, thuê bao), 36 (tiền),
 > 37 (thông báo đẩy di động), 40 P5 (SSE), 61 (chat)
 
@@ -76,7 +76,7 @@ Theo cách làm chuẩn của các hệ đồng bộ (luồng thay đổi theo c
   Notifications) qua webhook có kiểm chữ ký. Bộ giả cho test.
 - `plans` nối giao dịch đã kiểm vào thuê bao và quyền dùng của bước 35: mua, gia hạn, hết hạn, hoàn tiền, huỷ.
   Gọi lại nhiều lần không cấp trùng.
-- Tiền do Apple / Google thu và giữ (đối tác có giấy phép) — đúng, core không giữ tiền.
+- Tiền do Apple / Google thu và giữ (đối tác có giấy phép) — core không giữ tiền.
 - Bộ nối thật cần tài khoản nhà phát triển và key của chủ dự án: dừng hỏi, không tự làm.
 - Căn cứ pháp lý: thuế với hàng hoá, dịch vụ số bán qua nền tảng nước ngoài (Luật Quản lý thuế 38/2019/QH14 và văn
   bản hướng dẫn về nhà cung cấp nước ngoài) — **cần đối chiếu văn bản gốc / người có chuyên môn pháp lý**; ghi vào

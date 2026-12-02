@@ -137,7 +137,7 @@ kernel → address → organizations → auth (và các module sẵn có theo th
 
 ## API mới của kernel mà các bước cần
 
-Theo, mọi hàm mới trên `Module` có cài đặt mặc định. Bước nào cần trước thì làm, kèm test. Bước
+Mọi hàm mới trên `Module` có cài đặt mặc định. Bước nào cần trước thì làm, kèm test. Bước
 sau dùng lại, không làm lại.
 
 | API | Bước dựng | Dùng ở |

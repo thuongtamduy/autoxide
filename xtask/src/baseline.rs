@@ -1,5 +1,5 @@
-//! Danh sách vi phạm có sẵn của các luật bảo mật `tenant-scope` và `mcp-principal`
-//!: luật vào gate khi code còn chỗ chưa sửa, nên chỗ cũ được ghi vào
+//! Danh sách vi phạm có sẵn của các luật bảo mật `tenant-scope` và `mcp-principal`:
+//! luật vào gate khi code còn chỗ chưa sửa, nên chỗ cũ được ghi vào
 //! [`FILE`] — giống `file-length-baseline.txt` — để gate chặn chỗ **mới** mà không đỏ vì chỗ cũ.
 //!
 //! Mỗi dòng: `<luật> <số chỗ tối đa> <đường dẫn>`, kèm `# dòng …` để người sửa tìm. Ghi theo số

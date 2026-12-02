@@ -52,10 +52,10 @@ pub(crate) struct Snapshot {
     pub og_media_id: Option<Uuid>,
     pub canonical_url: String,
     pub noindex: bool,
-    /// Revision cũ (trước) không có trường này: coi là `false`.
+    /// Revision cũ không có trường này: coi là `false`.
     #[serde(default)]
     pub ai_generated: bool,
-    /// Revision cũ (trước) không có trường này: coi là `false`.
+    /// Revision cũ không có trường này: coi là `false`.
     #[serde(default)]
     pub ai_assisted: bool,
 }

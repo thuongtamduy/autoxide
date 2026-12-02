@@ -7,19 +7,19 @@ dùng, đừng tự chế cách khác.
 
 ## 1. Đồ nghề của kernel
 
-| Cần | Dùng | Quyết định |
-|---|---|---|
-| Khoá HMAC cho việc của module | `context.require::<SecretKey>?` → `derive("autoxide/<module>/<việc>/v1")` | |
-| IP, user agent, `Origin`, `Referer` | extractor `autoxide_kernel::http::ClientInfo` | |
-| Lưu dấu vết IP | `ip_hash::fingerprint(&secret, ip)` (không bao giờ lưu IP thô) | |
-| Giới hạn số lần | `Throttle::new(db, "<module>", limit, window)`, bảng `throttle_migration` | |
-| Token dùng một lần (xác nhận email…) | `OneTimeTokens::new("<module>")`, bảng `tokens_migration` | |
-| Chống spam bài gửi công khai | `context.require::<SpamGuard>?`, bảng `antispam_migration` | |
-| Gửi mail | `dyn Mailer`, `Mail::new(to, subject, text).reply_to(…).header(…).dedupe_key(…)` | |
-| Mail bị từ chối hẳn | nghe event `autoxide_kernel::mail::DELIVERY_FAILED` | |
-| Event do người lạ gây ra | `Actor::public`; bảng event thêm `outbox_actor_migration` | |
-| Tra đối tượng của module khác | `context.resources` → `resolve("content.entry", id)` | |
-| Link tuyệt đối về API | `context.require::<PublicUrl>?` → `link("/api/v1/…")` | |
+| Cần | Dùng |
+|---|---|
+| Khoá HMAC cho việc của module | `context.require::<SecretKey>()?` → `derive("autoxide/<module>/<việc>/v1")` |
+| IP, user agent, `Origin`, `Referer` | extractor `autoxide_kernel::http::ClientInfo` |
+| Lưu dấu vết IP | `ip_hash::fingerprint(&secret, ip)` (không bao giờ lưu IP thô) |
+| Giới hạn số lần | `Throttle::new(db, "<module>", limit, window)`, bảng `throttle_migration` |
+| Token dùng một lần (xác nhận email…) | `OneTimeTokens::new("<module>")`, bảng `tokens_migration` |
+| Chống spam bài gửi công khai | `context.require::<SpamGuard>()?`, bảng `antispam_migration` |
+| Gửi mail | `dyn Mailer`, `Mail::new(to, subject, text).reply_to(…).header(…).dedupe_key(…)` |
+| Mail bị từ chối hẳn | nghe event `autoxide_kernel::mail::DELIVERY_FAILED` |
+| Event do người lạ gây ra | `Actor::public`; bảng event thêm `outbox_actor_migration` |
+| Tra đối tượng của module khác | `context.resources` → `resolve("content.entry", id)` |
+| Link tuyệt đối về API | `context.require::<PublicUrl>()?` → `link("/api/v1/…")` |
 
 Thứ tự migration của module mới (sau các bảng của module):
 
@@ -103,7 +103,7 @@ autoxide_kernel::tokens::tokens_migration("m00f_create_tokens", "newsletter"),
 Mọi test chạm database qua `TestDatabase::run`, chạy trên cả SQLite và Postgres:
 
 - bẫy, gửi quá nhanh, quá nhiều lần → câu trả lời công khai giống hệt bài nhận; token thiếu /
-  sai / hết hạn → lỗi 400 của `SpamGuard` (: website cần biết để tải lại form);
+  sai / hết hạn → lỗi 400 của `SpamGuard` (website cần biết để tải lại form);
 - gửi lại cùng token → cùng một bản ghi, kể cả gửi đồng thời;
 - xoá / xuất theo email; `USER_DELETED`; event không có email trong payload;
 - endpoint công khai qua router thật (HTTP), tool MCP qua client thật.

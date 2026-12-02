@@ -1,11 +1,9 @@
 # Bước 42 — Kho (`inventory`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 42 và phần "Giai đoạn module thương mại" · Thiết kế:
-> `docs/research/business-foundation.md` mục 8, 9 · Quyết định: (`rows`)
-> (`write_with_retry`), (`reference`)
+> `docs/research/business-foundation.md` mục 8, 9
 > Nguồn đối chiếu thiết kế đợt 2: `docs/prompts/ui-phase2-api.md` (màn tương ứng ở
 > `docs/research/ui-traceability.md`, đợt 2).
-> Đã gộp các quyết định:….
 
 ## Mục tiêu
 
@@ -20,7 +18,7 @@ tồn lớn; người mua đăng ký được báo khi có hàng lại.
 ## Bắt đầu khi
 
 - Bước 41 xong: `dyn Catalog` (biến thể, cờ `track_inventory` / `allow_backorder` / `lot_tracked` /
-  `serial_tracked`, chế độ bán `sale_mode` và trường đặt trước của, `bundle_components`),
+  `serial_tracked`, chế độ bán `sale_mode` và trường đặt trước, `bundle_components`),
   `autoxide_kernel::csv`, `Subscription::optional`.
 - Từ nền: `TenantContext`, `OrgId`, `Scope`, `dyn OrgDirectory` (loại nút, trạng thái, `Address` của
   nút, cửa hàng có `pickup`), `dyn Ledger` (bước 36, cả `Ledger::balances`), đánh số chứng từ `numbering`
@@ -205,7 +203,7 @@ Cache ngắn (vài giây) và ETag theo phiên bản sổ biến động.
 cửa hàng (hay bất kỳ kho bán online khi bỏ `store_id`), gửi một lần qua `notifications`, rồi đánh dấu đã
 gửi: một đợt có hàng chỉ gửi một lần dù event đến lại.
 
-### Lý do điều chỉnh và hạn dùng của lô (…)
+### Lý do điều chỉnh và hạn dùng của lô
 
 - **Lý do điều chỉnh tồn** là danh sách `inventory.adjustment`, khai qua `Module::reason_lists`,
   kiểm bằng `ReasonCodes::ensure`; mã mặc định: `damaged`, `lost`, `found`, `data_entry_fix`,
@@ -238,8 +236,8 @@ Mọi bảng có `tenant_id`; unique / index bắt đầu bằng `tenant_id`; s�
 | `inventory_counts` + `inventory_count_lines` | `number`, `org_id`, `status` (`open`/`applied`/`cancelled`), `applied_at?` / `variant_id`, `counted`, `expected_at_count` (`on_hand` lúc đếm dòng đó), `counted_at`, `reason_code?` | (`tenant_id`,`org_id`,`status`) |
 | `inventory_suppliers` | `id`, `tenant_id`, `org_id`, `code`, `name`, `name_key`, `tax_code?`, `contact_name?`, `phone?`, `email?`, `address` (cột của `Address`), `payment_terms_days`, `currency`, `active` | unique (`tenant_id`,`code`) |
 | `inventory_purchase_orders` + `…_lines` | `number`, `org_id` (kho nhận), `supplier_id`, `status` (`draft`/`ordered`/`partially_received`/`received`/`closed`/`cancelled`), `expected_on?`, `total_minor`, `currency` / `variant_id`, `quantity`, `received_quantity`, `unit_cost_minor`, `unit_cost_currency` | unique (`tenant_id`,`number`); (`tenant_id`,`supplier_id`,`status`) |
-| `inventory_receipts` + `…_lines` | phiếu nhập: `number`, `org_id`, `supplier_id?`, `purchase_order_id?`, `reference`, `reference_fingerprint`, `posted_at`, `total_minor`, `currency`, `ledger_status` (`pending`/`posted`/`failed`/`not_applicable`), `ledger_entry_id?`, `ledger_posted_at?`, `ledger_error_code?` (…) / `variant_id`, `quantity`, `unit_cost_minor`, `unit_cost_currency`, `lot_code?`, `expires_on?`, `serials` (JSON) | unique (`tenant_id`,`number`); unique (`tenant_id`,`reference`) |
-| `inventory_supplier_returns` + `…_lines` | `number`, `org_id`, `supplier_id`, `receipt_id?`, `reference`, `posted_at`, cột `ledger_*` như phiếu nhập (…) / như phiếu nhập | unique (`tenant_id`,`number`); unique (`tenant_id`,`reference`) |
+| `inventory_receipts` + `…_lines` | phiếu nhập: `number`, `org_id`, `supplier_id?`, `purchase_order_id?`, `reference`, `reference_fingerprint`, `posted_at`, `total_minor`, `currency`, `ledger_status` (`pending`/`posted`/`failed`/`not_applicable`), `ledger_entry_id?`, `ledger_posted_at?`, `ledger_error_code?` / `variant_id`, `quantity`, `unit_cost_minor`, `unit_cost_currency`, `lot_code?`, `expires_on?`, `serials` (JSON) | unique (`tenant_id`,`number`); unique (`tenant_id`,`reference`) |
+| `inventory_supplier_returns` + `…_lines` | `number`, `org_id`, `supplier_id`, `receipt_id?`, `reference`, `posted_at`, cột `ledger_*` như phiếu nhập / như phiếu nhập | unique (`tenant_id`,`number`); unique (`tenant_id`,`reference`) |
 
 Số chứng từ (`PO-…`, `PN-…`, `CK-…`, `KK-…`, `TH-…`) cấp bằng `numbering` của bước 36 theo phạm vi
 (khách / kho / năm), trong cùng transaction với chứng từ.
@@ -257,14 +255,14 @@ Quản trị:
 | `PATCH /levels/{id}` | `inventory.settings.manage` | `reorder_point` |
 | `GET /movements?org_id&variant_id&kind&from&to` | `inventory.read` | sổ, mới trước |
 | `POST /adjustments` | `inventory.adjust` | `{org_id, reference, lines:[{variant_id, quantity, reason_code, note}]}`, `reason_code` bắt buộc, thuộc danh sách `inventory.adjustment` |
-| `GET /lots?expiry_state=` | `inventory.read` | `expiry_state` `ok` / `expiring` / `expired` (…) |
+| `GET /lots?expiry_state=` | `inventory.read` | `expiry_state` `ok` / `expiring` / `expired` |
 | `GET /reservations?order_id&status` · `POST /reservations/{id}/release` | `inventory.reservations.read` · `inventory.adjust` | gỡ kẹt bằng tay, có audit |
 | `GET/POST /transfers` · `GET /transfers/{id}` · `POST /transfers/{id}/ship` · `POST /transfers/{id}/receive` · `POST /transfers/{id}/close` · `POST /transfers/{id}/cancel` | `inventory.transfer` (nút nguồn khi gửi, nút đích khi nhận) | nhận một phần được |
 | `GET/POST /counts` · `PUT /counts/{id}/lines` · `POST /counts/{id}/apply` · `POST /counts/{id}/cancel` · `POST /counts/{id}/import` (CSV) | `inventory.count`; áp dụng cần `inventory.adjust` | lệch có `reason_code` |
-| `GET/POST /suppliers` · `PATCH /suppliers/{id}` | `inventory.purchasing.read` · `inventory.purchasing.manage` | `GET` trả `payable` (công nợ) của từng nhà cung cấp qua `Ledger::balances` — một lần gọi cho cả trang; `ledger` chưa cài thì trường vắng mặt (…) |
+| `GET/POST /suppliers` · `PATCH /suppliers/{id}` | `inventory.purchasing.read` · `inventory.purchasing.manage` | `GET` trả `payable` (công nợ) của từng nhà cung cấp qua `Ledger::balances` — một lần gọi cho cả trang; `ledger` chưa cài thì trường vắng mặt |
 | `GET/POST /purchase-orders` · `GET/PATCH /purchase-orders/{id}` · `POST /purchase-orders/{id}/order` · `…/close` · `…/cancel` | purchasing | |
 | `POST /receipts` · `GET /receipts[/{id}]` | `inventory.receive` | `reference` bắt buộc (`submit_once`); theo PO hay nhập thẳng; trả `ledger_status` |
-| `POST /receipts/{id}/retry-ledger` | `inventory.purchasing.manage` | ghi sổ lại phiếu `ledger_status = failed` (…) |
+| `POST /receipts/{id}/retry-ledger` | `inventory.purchasing.manage` | ghi sổ lại phiếu `ledger_status = failed` |
 | `POST /supplier-returns` · `GET /supplier-returns[/{id}]` | `inventory.purchasing.manage` | |
 | `GET/PUT /sources/{selling_org_id}` · `GET/PUT /settings/{org_id}` | `inventory.settings.manage` | |
 | `GET /reports/valuation?org_id&at` | `inventory.read` | tồn × giá vốn bình quân |
@@ -315,7 +313,7 @@ lời gọi trực tiếp lỗi sau khi `orders` đã commit.
   transaction với phiếu; gọi `Ledger` (bước 36, chữ ký theo đặc tả bước đó) với mã tham chiếu
   `inventory.receipt:<id>` — Nợ hàng tồn kho / Có phải trả nhà cung cấp (đảo lại khi trả hàng). Ledger
   chống trùng theo mã tham chiếu nên chạy lại an toàn. Job cập nhật `ledger_status`, `ledger_entry_id`,
-  `ledger_posted_at`, `ledger_error_code` của phiếu; `ledger` chưa cài → `not_applicable` (…).
+  `ledger_posted_at`, `ledger_error_code` của phiếu; `ledger` chưa cài → `not_applicable`.
 - `inventory.allocate_preorders`: chia hàng về cho dòng đặt trước theo thứ tự đặt; khoá theo id biến
   động kho để nhận lại event nhập kho không chia hai lần.
 - Lịch: `inventory.expire_reservations` mỗi phút (mỗi chỗ giữ quá hạn một transaction, đổi trạng thái
@@ -328,7 +326,7 @@ lời gọi trực tiếp lỗi sau khi `orders` đã commit.
 
 `MAX_HOLD_HOURS` (72), `EXPIRE_BATCH` (200), `MAX_LINES_PER_RESERVATION` (200),
 `PUBLIC_LOW_THRESHOLD` (5). Quy tắc theo khách (nguồn, chia kho, tồn tối thiểu) nằm trong bảng,
-không ở biến môi trường. Cài đặt kế thừa theo nút: `inventory.expiring_days` (30,…). Danh sách
+không ở biến môi trường. Cài đặt kế thừa theo nút: `inventory.expiring_days` (30). Danh sách
 lý do: `inventory.adjustment`. Sinh lại `.env.example`.
 
 ### Tính năng và hạn mức

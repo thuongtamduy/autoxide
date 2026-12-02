@@ -96,7 +96,7 @@ pub(crate) struct Checklist {
     /// Items `unknown`.
     pub unknown: usize,
     /// Selling before the procedure is done is shown as "required by law" (`label`), not blocked:
-    /// see `selling_note` (; check with a legal professional).
+    /// see `selling_note` (check with a legal professional).
     #[schema(example = "label")]
     pub selling_before_done: String,
     pub selling_note: String,

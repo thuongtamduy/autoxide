@@ -1,6 +1,6 @@
 # Bước 62 — Sản phẩm bán theo kỳ (`recurring`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 62 · Quyết định: · Đặc tả liên quan: 35 (`plans` — thuê bao của khách
+> Lộ trình: `docs/ROADMAP.md` bước 62 · Đặc tả liên quan: 35 (`plans` — thuê bao của khách
 > với nền tảng, **khác** bước này), 36 (thanh toán định kỳ qua đối tác), 41 (sản phẩm), 45 (đơn hàng)
 
 ## Mục tiêu

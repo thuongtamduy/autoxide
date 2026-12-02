@@ -1,5 +1,5 @@
-//! Danh mục (cây, `category`) và thẻ (phẳng, `tag`) — có hiệu lực ngay, không qua nháp
-//!. Tên, slug, mô tả theo từng ngôn ngữ (`content_term_translations`); thiếu bản dịch
+//! Danh mục (cây, `category`) và thẻ (phẳng, `tag`) — có hiệu lực ngay, không qua nháp.
+//! Tên, slug, mô tả theo từng ngôn ngữ (`content_term_translations`); thiếu bản dịch
 //! thì hiển thị bằng ngôn ngữ mặc định và ghi rõ ngôn ngữ thật đã trả.
 
 use autoxide_kernel::http::Schema;

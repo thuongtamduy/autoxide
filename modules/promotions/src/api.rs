@@ -609,7 +609,7 @@ pub struct Voucher {
 }
 
 // Giá sau giảm tự động của một biến thể (lớp `product`, không điều kiện giỏ) — cho danh sách
-// công khai của `catalog` (…).
+// công khai của `catalog`.
 /// The automatic sale price of a variant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]

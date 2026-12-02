@@ -1,7 +1,7 @@
 # Khảo sát cụm 4–7 (bước 71 G2): kernel còn thiếu gì để chuyển 22 module còn lại
 
 Tài liệu nội bộ cho phiên điều phối (khảo sát ngày 30/11/2026, trên `main` ở `a648c82ba`, sau #686 `organizations`).
-Phạm vi: 18 module còn lại của cụm 4–7 trong (`ledger`, `invoices`, `reporting`,
+Phạm vi: 18 module còn lại của cụm 4–7 (`ledger`, `invoices`, `reporting`,
 `plans`, `content`, `menus`, `newsletter`, `catalog`, `inventory`, `promotions`, `support`, `shipping`, `ghn`, `orders`,
 `customers`, `bookings`, `conversations`, `analytics`, `automations`) cộng `compliance`, `notifications` (cụm 3, chưa ai
 làm) và `tax` (đang làm ở #692, đo để đối chiếu). Không sửa code, không quyết — phiên điều phối quyết dựa trên đây.
@@ -26,7 +26,7 @@ Quy ước: số liệu **đo** bằng lệnh ở phụ lục A; chỗ nào là 
 4. **Ba truy vấn khó** (self-join, `NOT EXISTS` tương quan, tổng hợp trên subquery tổng hợp) ở `catalog`, `content`,
    `analytics`: hoặc kernel thêm subquery tương quan / bí danh bảng (PR kernel số 3, khó), hoặc viết lại thành hai truy
    vấn, hoặc `db.sql` có đo + quyết định. Không chặn module khác.
-5. **Thứ tự giữa module lỏng hơn giả định.** Đo: `api` của mọi module bên cung cấp
+5. **Thứ tự giữa module lỏng hơn kế hoạch ban đầu giả định.** Đo: `api` của mọi module bên cung cấp
    không có kiểu SeaORM / transaction trong chữ ký (chỉ có `#[derive(ToSchema)]` của utoipa — `#[derive(Schema)]` của
    kernel cài cùng trait utoipa nên hai bên lẫn được — và một `&axum::http::HeaderMap` ở trait `Carrier` của `shipping`).
    Không có transaction nào đi xuyên module. Nên module bên dùng chuyển được trước bên cung cấp; ràng buộc thật chỉ còn
@@ -146,7 +146,7 @@ chạy (xem `shipping` ở mục 4).
 
 ## 4. Từng module: kernel thiếu gì, rủi ro, cách chia PR
 
-Cột "kiểm độc lập": (xác thực / phân quyền / bảo mật, tiền, thuế, chứng từ, cách ly
+Cột "kiểm độc lập": theo luật kiểm độc lập (xác thực / phân quyền / bảo mật, tiền, thuế, chứng từ, cách ly
 khách, migration xoá dữ liệu). "Chỗ chạy SeaORM trên handle" lấy từ `docs/ROADMAP.md` G2 (phải chuyển sang `Record` trong
 PR của module trước khi gỡ cầu `ConnectionTrait`).
 

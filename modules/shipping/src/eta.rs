@@ -1,4 +1,4 @@
-//! Ngày giao dự kiến (bước 44 mục 6,…): ngày tuyệt đối theo múi giờ của lịch
+//! Ngày giao dự kiến (bước 44 mục 6): ngày tuyệt đối theo múi giờ của lịch
 //! giao; ngày làm việc trong tuần, ngày nghỉ và giờ chốt riêng là dữ liệu (`shipping_calendars`,
 //! `shipping_calendar_days`), không viết cứng. Hàm ở đây thuần (không chạm database) để test dễ.
 

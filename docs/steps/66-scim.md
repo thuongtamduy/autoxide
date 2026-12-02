@@ -1,6 +1,6 @@
 # Bước 66 — Đồng bộ nhân viên từ hệ thống doanh nghiệp (SCIM 2.0)
 
-> Lộ trình: `docs/ROADMAP.md` bước 66 · Quyết định: (thay mục "để sau" của) · Đặc tả liên quan: 34
+> Lộ trình: `docs/ROADMAP.md` bước 66 · Đặc tả liên quan: 34
 > (tổ chức, membership), 40 P3 (đăng nhập OIDC), 54 (phân quyền)
 
 ## Mục tiêu

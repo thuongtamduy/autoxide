@@ -493,8 +493,8 @@ impl<'a> TestAppBuilder<'a> {
         self
     }
 
-    /// Builds the app WITHOUT the kernel layer that enforces each operation's `x-permissions`
-    ///: only for an audit that compares the documented permissions with what the
+    /// Builds the app WITHOUT the kernel layer that enforces each operation's `x-permissions`:
+    /// only for an audit that compares the documented permissions with what the
     /// services themselves accept.
     pub fn without_permission_gate(mut self) -> Self {
         self.without_permission_gate = true;

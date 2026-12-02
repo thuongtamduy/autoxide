@@ -4,7 +4,7 @@
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
 //! - Item công khai mang kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`): module dùng item đó sẽ phải khai
-//!   thư viện, trái. Chỗ cũ ở [`BASELINE`], chỉ giảm (gỡ hết ở PR 16 của lộ trình G1).
+//!   thư viện, trái luật cách ly thư viện. Chỗ cũ ở [`BASELINE`], chỉ giảm (gỡ hết ở PR 16 của lộ trình G1).
 //! - Item ổn định lộ kiểu của mô-đun thử nghiệm (vd hàm của `StartContext` trả `Blocks`): module không bật feature
 //!   vẫn gọi được, nên kiểu thử nghiệm lọt vào hợp đồng SemVer. Mô-đun thử nghiệm đọc từ các dòng `pub use crate::…`
 //!   của `crates/kernel/src/unstable.rs` (một nguồn duy nhất); kiểu cố ý không gọi tên được (trait "sealed") không bị

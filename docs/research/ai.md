@@ -1,6 +1,6 @@
 # Tính năng AI cho Autoxide: khảo sát, số đo và phân tích
 
-Bản khảo sát làm nền cho và đề bài [`docs/prompts/ai.md`](../prompts/ai.md). Ngày khảo sát:
+Bản khảo sát làm nền cho đề bài [`docs/prompts/ai.md`](../prompts/ai.md). Ngày khảo sát:
 12/11/2026.
 
 **Độ tin của nguồn.** Lúc khảo sát, môi trường không mở được trực tiếp nhiều trang tài liệu chính

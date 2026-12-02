@@ -236,7 +236,7 @@ async fn ky_tra_tay_va_khoan_thieu_di_doi_soat() {
     .unwrap();
 }
 
-///: huỷ kỳ thì lượt thu còn chờ của kỳ thôi chờ (`cancel_payments`); tiền vẫn về cho kỳ
+/// huỷ kỳ thì lượt thu còn chờ của kỳ thôi chờ (`cancel_payments`); tiền vẫn về cho kỳ
 /// đã huỷ (link còn hạn) thì không tính và được hoàn — không nằm im ở tài khoản người bán. Đối tác từ chối hoàn:
 /// không lỗi (mục `refund_failed` của `ledger`), event không thử lại tới dead-letter.
 #[tokio::test]

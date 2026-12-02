@@ -416,8 +416,8 @@ impl Placements {
     }
 
     /// Takes the lock of the placement migrations ([`MigrationLock::acquire_placements`]), waiting up to `wait`
-    /// for another process. Every path that migrates placements holds it
-    ///: the command line, the API run, tenant moves. A registry
+    /// for another process. Every path that migrates placements holds it:
+    /// the command line, the API run, tenant moves. A registry
     /// without the database configuration (single mode, in-memory SQLite) has nothing to share it with.
     pub async fn lock(&self, wait: std::time::Duration) -> Result<MigrationLock, Error> {
         match self.registry.control_config() {

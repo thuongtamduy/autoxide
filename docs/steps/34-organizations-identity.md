@@ -1,13 +1,9 @@
 # Bước 34 — Tổ chức, quyền theo độ sâu, danh tính
 
 > Lộ trình: `docs/ROADMAP.md` bước 34 · Thiết kế: `docs/research/business-foundation.md` trụ 2, mục 7
-> (dòng "nhân sự nền tảng") · Quyết định:; nền cũ (role), /
-> (đặt lại mật khẩu chạy trong job), (token dùng một lần), (`rows`)
-> (`reference`), (hàm mới của `Module` luôn có mặc định).
+> (dòng "nhân sự nền tảng").
 > Nguồn đối chiếu thiết kế: `docs/prompts/ui-trace-roadmap.md` (mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`)
 > và `docs/prompts/ui-phase2-api.md` (đợt 2; màn tương ứng ghi trong `docs/research/ui-traceability.md`).
-> Đã gộp các quyết định:; đối chiếu thiết kế 2 (…) và đợt 2
-> (…).
 
 ## Mục tiêu
 
@@ -362,7 +358,7 @@ trên bảng của chính mình.
 | `POST /phone-signups` `{lookup_token, name?}` | công khai, rate limit theo IP | làm ở bước 45 — mục "Tạo tài khoản từ số đã xác thực" dưới |
 
 **Tính `Principal`** (đường nóng, mặt điều khiển): một câu `auth_user_role ⋈ auth_role ⟕
-auth_role_permission` lọc `user_id`, `tenant_id` (như), cộng một câu cho uỷ quyền (role R
+auth_role_permission` lọc `user_id`, `tenant_id`, cộng một câu cho uỷ quyền (role R
 người đó giữ **ở gốc** khách cha, có `auth_delegation` còn hiệu lực sang khách hiện tại) và một câu
 cho `auth_support_grant` còn hạn — chỉ chạy hai câu sau khi người gọi không có membership trực tiếp
 (hay gộp `UNION ALL`, đo rồi chọn). Không tra cây lúc xác thực: grant mang nút gốc, phần nhánh do
@@ -403,13 +399,13 @@ giờ mở cửa theo thứ trong tuần và ngày nghỉ đặc biệt, `pickup
   Bước 54 (P5, step-up) dùng chính token này.
 - **Ngôn ngữ và múi giờ ưa thích** (A-b4): `auth_user.locale`, `auth_user.time_zone` (IANA), đổi bằng
   `PATCH /api/v1/auth/me`; mail và `notifications` gửi chậm (job) dùng hai giá trị này thay cho ngôn ngữ của
-  request gốc. Thay mục đã hoãn ở.
+  request gốc. Thay mục đã hoãn.
 - **Tự đổi tên hiển thị** (đợt 2): `PATCH /api/v1/auth/me` nhận thêm `name` (1–100 ký tự, bỏ khoảng trắng đầu
   cuối); cập nhật `search_text`; event `auth.user_updated`.
 - **Ưu tiên thấp** (A-b10): chính sách bắt buộc MFA theo role (`auth_role.requires_mfa`);
   `auth_user.last_login_at`.
 
-### Tạo tài khoản từ số đã xác thực (— làm ở bước 45)
+### Tạo tài khoản từ số đã xác thực (làm ở bước 45)
 
 `auth` thêm `POST /api/v1/auth/phone-signups {lookup_token, name?}` (công khai, rate limit theo IP):
 lấy số điện thoại đã qua OTP từ token xem đơn của `orders` (trait `OrderLookups` do `orders` công bố ở bước
@@ -562,7 +558,7 @@ database nào.
   `uy_quyen_cha_vao_con_va_audit_hai_phia`, `uy_quyen_khong_cho_khach_khong_phai_con`,
   `thu_hoi_uy_quyen_co_hieu_luc_request_ke`, `ho_tro_het_han_thi_mat_quyen`,
   `khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen`, `link_dang_nhap_tra_loi_nhu_nhau_du_email_khong_co`
-  (cùng mã, cùng thân, cùng số câu ghi — như test của), `link_dang_nhap_van_hoi_mfa`,
+  (cùng mã, cùng thân, cùng số câu ghi — như test đặt lại mật khẩu), `link_dang_nhap_van_hoi_mfa`,
   `link_gan_thiet_bi_sai_secret_bi_tu_choi`, `loi_moi_het_han_thu_hoi_gui_lai`,
   `nguoi_moi_khong_cap_duoc_quyen_minh_khong_co`, `api_key_ngoai_nhanh_bi_tu_choi`,
   `admin_moi_khach_khong_vao_khach_khac`.
@@ -636,7 +632,7 @@ database nào.
   liệu cho cơ quan có thẩm quyền theo yêu cầu bằng văn bản (lưu số văn bản) — **cần đối chiếu điều
   khoản cụ thể** về trường hợp xử lý không cần đồng ý và nghĩa vụ ghi nhật ký. Khách phải kiểm soát
   được ai đang vào dữ liệu của mình nên tự thu hồi được lần cấp còn hạn, trừ yêu cầu của cơ quan có
-  thẩm quyền (— **cần đối chiếu văn bản gốc**).
+  thẩm quyền (**cần đối chiếu văn bản gốc**).
 - Email mời, link đăng nhập là thư giao dịch, không phải quảng cáo (NĐ 91/2020 không áp cho thư giao
   dịch — cần đối chiếu khi bước 37 dựng `notifications`).
 

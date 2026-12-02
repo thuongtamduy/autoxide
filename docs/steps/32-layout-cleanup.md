@@ -1,10 +1,7 @@
 # Bước 32 — Dọn bố cục và việc để lại
 
 > Lộ trình: `docs/ROADMAP.md` bước 32 · Quy ước bố cục: `docs/MODULE_GUIDE.md` mục "File layout"
-> (bước 28, commit `9e320c3` / `9456450`) · Quyết định: (hợp đồng module, giữ đường dẫn công
-> khai), (đổi email — "báo địa chỉ cũ để sau"), (mail qua job, thu hồi khi đổi mật
-> khẩu), (`autoxide user reset-mfa`), (bình luận chữ thường, "Markdown + sanitizer để
-> sau"), (thứ tự: `media` sau WebP của bước 30; bước 33 chờ nhóm A)
+> (bước 28, commit `9e320c3` / `9456450`)
 
 ## Mục tiêu
 
@@ -162,7 +159,7 @@ Thêm:
   `auth.passkey_not_found` (đã có, dùng lại), `permission_denied`,
   `auth.target_has_more_permissions`.
 - Event: dùng lại `auth.passkey_removed` với actor là quản trị viên và thêm `after.by_administrator: true`
-  (như `auth.mfa_disabled` của). Audit tự ghi.
+  (như `auth.mfa_disabled`). Audit tự ghi.
 - Gỡ passkey không đổi mật khẩu, không đăng xuất phiên khác (giống `reset-mfa`) — ghi trong mô tả.
 - CLI: `autoxide user remove-passkeys --email <email>` (`crates/app/src/commands/user.rs`, cạnh
   `reset-mfa`). Trait `autoxide_auth::api::AccountRecovery` thêm `async fn remove_passkeys(&self, email:

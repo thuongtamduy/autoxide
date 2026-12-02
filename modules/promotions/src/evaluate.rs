@@ -40,7 +40,7 @@ pub(crate) struct Options {
 }
 
 /// Chương trình giảm tự động lớp `product` không phụ thuộc giỏ: giá sau giảm của một đơn vị là
-/// giá công khai được (…).
+/// giá công khai được.
 pub(crate) fn unconditional(program: &Program) -> bool {
     use crate::model::{Kind, Scope};
     program.trigger == Trigger::Automatic

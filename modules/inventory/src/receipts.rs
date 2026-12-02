@@ -1,4 +1,4 @@
-//! Phiếu nhập và trả hàng nhà cung cấp (bước 42 mục 6,…).
+//! Phiếu nhập và trả hàng nhà cung cấp (bước 42 mục 6).
 //!
 //! - Phiếu nhập (`PN-…`): theo đơn đặt hàng (nhận một phần được, không quá số còn lại) hay nhập
 //!   thẳng; `reference` chống trùng vĩnh viễn. Mỗi dòng ghi sổ `receipt` có giá vốn (tính

@@ -1,11 +1,9 @@
 # Bước 37 — Tuân thủ pháp luật Việt Nam (`compliance`) và thông báo (`notifications`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 37 · Thiết kế: `docs/research/business-foundation.md` trụ 5, mục 4
-> (Bộ Công Thương), mục 7, mục 9 · Quyết định:
-> (và của phần đã có)
+> (Bộ Công Thương), mục 7, mục 9
 > Nguồn đối chiếu thiết kế 2: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới
 > `docs/research/ui-trace/`.
-> Đã gộp các quyết định: (mã theo dõi, đồng ý cookie); đối chiếu thiết kế 2 (…).
 
 File này có hai phần: **Phần A — module `compliance`**, **Phần B — module `notifications`**, cộng
 **Phần C — sửa module và kernel có sẵn**. Ba phần dùng chung một danh sách commit, test, tiêu chí xong.
@@ -30,7 +28,7 @@ SaaS (mỗi khách tự lo hồ sơ của họ), sàn (đăng ký, KYC người 
 
 ## Bắt đầu khi
 
-- Bước 34 xong (bảng thứ tự). Cần từ 33: `TenantId`, `TenantContext`, công cụ lọc theo khách,
+- Bước 34 xong. Cần từ 33: `TenantId`, `TenantContext`, công cụ lọc theo khách,
   bảng `kernel_tenants` / `kernel_tenant_domains` / `kernel_placements`, mã hoá AEAD có phiên bản khoá
   của `kernel::secret`, kho secret theo khách. Cần từ 34: `OrgId`, `Principal` mang tenant + `Scope`,
   `dyn OrgDirectory` (loại nút `seller`…), kiểu `Address` và `dyn AdministrativeUnits` của
@@ -38,7 +36,7 @@ SaaS (mỗi khách tự lo hồ sơ của họ), sàn (đăng ký, KYC người 
 - Làm song song với 35 và 36. Mục cấp phát của 35 chờ `KycGate` của bước này; bước 45 chờ
   `dyn Notifier`; 46 và 49 chờ `KycGate`, `AcceptanceGate`, case.
 - Không cần bộ nối đối tác thật (eKYC, SMS brandname, Zalo): bước này chỉ dựng trait + bản giả
-  (: bộ nối là module riêng, làm khi chủ dự án cấp tài khoản thử).
+  (bộ nối là module riêng, làm khi chủ dự án cấp tài khoản thử).
 
 ## Phạm vi
 
@@ -220,7 +218,7 @@ pub enum PostingSurface { Comments, Reviews, Livestream }
     async fn verified_phone(&self, tenant: TenantId, user_id: Uuid) -> Result<Option<PhoneNumber>, Error>;
 }
 pub enum DocumentKind { TermsOfUse, PrivacyPolicy, GeneralConditions, PlatformRules, SellerAgreement,
-    DeveloperAgreement /* bước 65 — thoả thuận nhà phát triển ứng dụng, */ }
+    DeveloperAgreement /* bước 65 — thoả thuận nhà phát triển ứng dụng */ }
 #[async_trait] pub trait AcceptanceGate: Send + Sync {
     /// Subject đã chấp nhận bản hiện hành cần chấp nhận của `kind`; không → `compliance.acceptance_required` (403).
     async fn require_accepted(&self, tenant: TenantId, subject: KycSubject, kind: DocumentKind) -> Result<(), Error>;
@@ -259,7 +257,7 @@ pub trait ComplianceFacts: Send + Sync { fn register(&self, key: &'static str, f
 Quy ước chung: id UUIDv7 sinh trong ứng dụng; thời gian UTC (`timestamp_with_time_zone` như mọi
 module); JSON lưu `TEXT` (như `newsletter_subscriptions.consent`); "enum" lưu `TEXT`, service kiểm;
 mọi unique / index bắt đầu bằng `tenant_id`; không foreign key xuyên module (chỉ giữ id, chuỗi đối
-tượng `<module>.<loại>:<id>` của). Cột tham gia unique **không để NULL** — dùng `''` (NULL khác
+tượng `<module>.<loại>:<id>`). Cột tham gia unique **không để NULL** — dùng `''` (NULL khác
 nhau trong unique trên cả hai database). Ba migration: `m0001_kyc_and_verification`,
 `m0002_legal_and_documents`, `m0003_privacy_and_cases`, mỗi cái có `down`; thêm `outbox_migration`,
 `jobs_migration`, `throttle_migration("compliance_throttle", "compliance")`.
@@ -576,7 +574,7 @@ TikTok Pixel, Zalo) mà không dán mã tự viết, và chỉ chạy khi ngư�
 
 ```rust
 pub enum Category { Security, Transactional, Marketing }   // Security: không tắt được
-pub enum Channel { Email, Sms, Zns, WebPush, InApp, MobilePush /* */ }
+pub enum Channel { Email, Sms, Zns, WebPush, InApp, MobilePush }
 pub struct NotificationKind { pub key: &'static str /* "orders.order_shipped" */, pub category: Category,
     pub channels: &'static [Channel], pub template: NotificationTemplate,
     pub purpose: Option<&'static str> /* Marketing: khoá mục đích trong sổ đồng ý, mặc định "marketing" */ }

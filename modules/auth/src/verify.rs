@@ -43,8 +43,8 @@ fn tokens() -> OneTimeTokens {
     OneTimeTokens::new("auth")
 }
 
-/// Mail tới chủ email đã có tài khoản khi ai đó đăng ký lại bằng email này
-///: `POST /registrations` trả lời như nhau dù email đã có hay chưa.
+/// Mail tới chủ email đã có tài khoản khi ai đó đăng ký lại bằng email này:
+/// `POST /registrations` trả lời như nhau dù email đã có hay chưa.
 const REGISTRATION_EXISTING: MailTemplate = MailTemplate::new(
     "auth.mail.registration_existing",
     "Someone tried to create an account with your email",

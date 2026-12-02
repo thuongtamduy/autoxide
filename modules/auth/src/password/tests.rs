@@ -1,4 +1,4 @@
-//! Test của `password.rs`, ở file riêng (: CodeQL bỏ qua `tests.rs`, nơi mật khẩu mẫu
+//! Test của `password.rs`, ở file riêng (CodeQL bỏ qua `tests.rs`, nơi mật khẩu mẫu
 //! của test không phải lỗ hổng).
 
 use super::*;

@@ -8,7 +8,7 @@
 //! - **Sổ hoạt động xử lý**: mục đích, căn cứ, loại dữ liệu, bên nhận, thời hạn, nơi lưu.
 //! - **Nơi lưu** theo khách: đọc / đặt `data_residency` qua API kernel (chỉ nhân sự nền tảng đặt).
 //! - Dữ liệu cá nhân module giữ về một người dùng: xuất (`PersonalData`) và xoá khi tài khoản bị xoá
-//!   (`auth.user_deleted`) — số điện thoại đã xác thực và mã một lần (phần còn lại từ).
+//!   (`auth.user_deleted`) — số điện thoại đã xác thực và mã một lần.
 
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;

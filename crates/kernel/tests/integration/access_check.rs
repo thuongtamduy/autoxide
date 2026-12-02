@@ -70,7 +70,7 @@ struct World {
     users: Vec<Uuid>,
     /// (id, nút, người sở hữu)
     records: Vec<(Uuid, OrgId, Uuid)>,
-    /// Bản ghi gắn với nút KHÔNG có trong cây (dữ liệu cũ, trước).
+    /// Bản ghi gắn với nút KHÔNG có trong cây (dữ liệu cũ).
     outside: BTreeSet<Uuid>,
 }
 

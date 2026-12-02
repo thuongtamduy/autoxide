@@ -1,6 +1,6 @@
 # Bước 61 — Chat chăm sóc khách (`conversations`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 61 · Quyết định: (trả lời tự động), (gọi điện)
+> Lộ trình: `docs/ROADMAP.md` bước 61
 > Đặc tả liên quan: 40 P5 (SSE), 53 (`support`), 37 (thông báo, xác thực tài khoản), 46 (sàn), 51 (hộp việc),
 > 44 (webhook)
 

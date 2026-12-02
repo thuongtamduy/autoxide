@@ -1,6 +1,6 @@
 //! Proof-of-work challenges following the ALTCHA v2 protocol (MIT), written in-house with the existing `hmac`
-//! / `sha2` — the `altcha` crate is not used because it pulls in older versions of those two libraries
-//!. Off by default (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha` turns it on).
+//! / `sha2` — the `altcha` crate is not used because it pulls in older versions of those two libraries.
+//! Off by default (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha` turns it on).
 //!
 //! Fixed protocol details (the widget, the solver and the verifier must agree):
 //!

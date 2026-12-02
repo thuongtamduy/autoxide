@@ -11,11 +11,11 @@ khuyến mại, gian hàng, cửa hàng. Đặt menu trong `content` là sai ch�
 
 Việc của bạn:
 - Ghi quyết định này vào `docs/DECISIONS.md` bằng skill `record-decision`, lấy **số kế tiếp còn trống** lúc bạn ghi.
- và số ngay sau nó đã dành cho `docs/prompts/ui-api-gaps.md` và `docs/prompts/ui-help-api.md`; xem các file
+ Hai số kế tiếp đã dành cho `docs/prompts/ui-api-gaps.md` và `docs/prompts/ui-help-api.md`; xem các file
   đó.
 - Đánh dấu dòng tiêu đề là "chủ dự án quyết".
-- Ghi rõ quyết định này thay phần menu của `content` (bước 17: cho thiết kế và endpoint
-  menu; cho luật từ chối link `//host`, giữ luật này ở module mới).
+- Ghi rõ quyết định này thay phần menu của `content` (bước 17: thiết kế và endpoint
+  menu; luật từ chối link `//host` giữ nguyên ở module mới).
 - Thêm `menus` vào danh sách module chủ dự án đã giao trong `CLAUDE.md` (mục "Hệ quả cho agent").
 
 **Không nhầm với "sổ điều hướng" của bước 51** (`Module::navigation`). Sổ đó là menu của **trang quản trị** (phân
@@ -118,7 +118,7 @@ Màn quản trị đã vẽ theo đúng đề bài này. Khi vẽ thì lộ ra c
 1. **Tìm đối tượng cho bộ chọn.** `ResourceResolver` cần thêm hàm tìm tuỳ chọn (theo loại, chữ, ngôn ngữ, giới hạn),
    hoặc một endpoint tìm trong sổ đối tượng.
 2. **Danh sách loại đã đăng ký,** kèm cờ "có cây", để giao diện khoá "Tự lấy nhóm con" trước khi lưu.
-3. **Người quản trị xem tên của đối tượng chưa công khai.** đang để resolver trả tiêu đề rỗng khi không công
+3. **Người quản trị xem tên của đối tượng chưa công khai.** Hiện resolver trả tiêu đề rỗng khi không công
    khai. Màn cần hiện "Workshop… · sẽ không hiện". Vì vậy API đọc menu cho người có `menus.read` trả kèm tiêu đề và
    trạng thái của từng đích, hoặc ghi một ngoại lệ có lý do.
 4. **`content.term` có cài `children()` không** (danh mục nội dung có cấp cha con). Màn đang coi là có.

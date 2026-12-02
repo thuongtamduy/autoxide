@@ -1,8 +1,6 @@
 # Bước 55 — Giao diện cửa hàng qua API: banner, bộ sưu tập, thông tin cửa hàng
 
-> Lộ trình: `docs/ROADMAP.md` bước 55 · Luật chung: `docs/steps/README.md` · Quyết định:
-> (core chỉ có API), (module thương mại), (luật chung giữa các bước), (kiểu vị trí, bộ vị
-> trí chuẩn, chọn trang hiện, banner dạng chữ, khối vùng banner)
+> Lộ trình: `docs/ROADMAP.md` bước 55 · Luật chung: `docs/steps/README.md`
 
 ## Mục tiêu
 
@@ -66,7 +64,7 @@ Phác thảo — tra API thật bằng skill `check-library-api` và code của 
 
 ```rust
 // autoxide_content::api — điểm cắm cho module đăng ký SAU content (README, "Điểm cắm")
-pub enum LinkKind { Url, Entry, Term, Product, Collection, Promotion, SellerStore /* */ }
+pub enum LinkKind { Url, Entry, Term, Product, Collection, Promotion, SellerStore }
 
 #[async_trait::async_trait]
 pub trait LinkTarget: Send + Sync {
@@ -273,7 +271,7 @@ Công khai (không cần đăng nhập, `public_cache` như `content`; khách su
   - `content.list_banners`, `content.save_banner`, `content.order_placement`;
   - `catalog.list_collections`, `catalog.save_collection`.
   - Cùng service, cùng permission với REST (luật kiến trúc 8).
-  - Tool không tự đổi `status` sang `active`: chỉ tạo bản nháp. Con người bật lên, như luật AI của.
+  - Tool không tự đổi `status` sang `active`: chỉ tạo bản nháp. Con người bật lên, theo luật AI.
   - Banner gian hàng: người bán dùng `content.save_banner` trong nút của mình; `content.list_banners` lọc
     được `review_status`. Không có tool duyệt / từ chối banner: quyết định của người duyệt ở sàn.
 - **Event:**
@@ -401,7 +399,7 @@ Mọi test chạy trên cả SQLite và Postgres qua `TestDatabase::run` / `Test
 - [ ] Tài liệu EN + VI cho người làm giao diện, cùng commit.
 - [ ] CHANGELOG ở `[Unreleased]`.
 - [ ] Quyết định riêng của bước (vd video trong banner, giới hạn điều kiện của quy tắc bộ sưu tập) ghi DECISIONS;
-      banner gian hàng người bán đã chốt ở.
+      banner gian hàng người bán đã chốt.
 - [ ] Phát hành theo `docs/RELEASING.md`.
 
 ## Chỗ dễ sai
@@ -449,7 +447,7 @@ Mọi test chạy trên cả SQLite và Postgres qua `TestDatabase::run` / `Test
 
 ## Agent làm bước này tự quyết
 
-- **Banner trong gian hàng người bán của sàn:** đã chốt ở, làm ở mục 7 — xem "Banner trong gian hàng người
+- **Banner trong gian hàng người bán của sàn:** đã chốt, làm ở mục 7 — xem "Banner trong gian hàng người
   bán trên sàn". Tự chọn: mặc định của chính sách khi sàn chưa đặt (khuyến nghị duyệt trước, 5 banner).
 - **Có cho video trong banner không:** khuyến nghị chỉ ảnh ở bước này.
 - **Giới hạn số điều kiện của quy tắc bộ sưu tập:** khuyến nghị 10.

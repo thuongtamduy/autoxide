@@ -1,5 +1,5 @@
-//! Đánh giá sau mua (đặc tả 45 mục "Đánh giá…"), đặt ở `orders`
-//!: cần dữ liệu "đã nhận hàng" của chính `orders`, có số sao
+//! Đánh giá sau mua (đặc tả 45 mục "Đánh giá…"), đặt ở `orders`:
+//! cần dữ liệu "đã nhận hàng" của chính `orders`, có số sao
 //! và thống kê, và không được qua bộ tự kiểm duyệt / chặn spam tự ẩn của `comments`.
 //!
 //! - **Ai viết:** chỉ người mua có dòng đơn đã giao (đơn `delivered` / `completed`), mỗi dòng một
@@ -151,8 +151,8 @@ async fn adjust_stats(
 }
 
 /// Tổng hiện tại của sản phẩm `product` (`{"count", "sum"}`) cho event đánh giá: `catalog` ghi đè
-/// điểm trên storefront bằng nó, nên nhận lại hay lệch thứ tự vẫn đúng
-///. Đọc trong transaction vừa đổi thống kê.
+/// điểm trên storefront bằng nó, nên nhận lại hay lệch thứ tự vẫn đúng.
+/// Đọc trong transaction vừa đổi thống kê.
 async fn product_rating(
     connection: &impl ConnectionTrait,
     tenant: &TenantContext,

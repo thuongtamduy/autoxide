@@ -1,6 +1,6 @@
 # Bước 68 — Menu của website (`menus`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 68 · Quyết định: (chủ dự án quyết) · Đề bài: `docs/prompts/menus-module.md`
+> Lộ trình: `docs/ROADMAP.md` bước 68 · Đề bài: `docs/prompts/menus-module.md`
 > · Đặc tả liên quan: `docs/steps/51-ui-contracts.md` (P6 sổ đối tượng; P1 sổ điều hướng của trang quản trị — **khác**
 > module này), `docs/steps/41-catalog.md` (`catalog.category`), `docs/steps/55-storefront.md` (mặt tiền)
 
@@ -20,12 +20,12 @@ Module **không** biết sản phẩm, danh mục hay bài viết là gì: mọi
 |---|---|---|
 | Menu của trang quản trị (phân hệ, quyền, gói) | `Module::navigation`, bước 51 P1 | Không đụng tới. Hai thứ không gộp |
 | Khối "Bán chạy" trong bảng xổ | Danh sách sản phẩm công khai của `catalog` (lọc theo danh mục, sắp `best_selling`, bước 41) | Không làm. Mục trả `ref` (loại, ID) để giao diện gọi `catalog` khi người dùng mở bảng xổ |
-| Đầu trang, chân trang của website | `content_site_regions` (bước 67) | Khai khối `menus.menu {key}` (thay `content.menu` của) để đặt menu vào đầu trang, chân trang |
+| Đầu trang, chân trang của website | `content_site_regions` (bước 67) | Khai khối `menus.menu {key}` (thay `content.menu`) để đặt menu vào đầu trang, chân trang |
 | Menu cũ của `content` (bước 17) | `content_menus`, deprecated | Nhập sang bằng lệnh; không đọc bảng của `content` |
 
 ## Bắt đầu khi
 
-- Kernel: phần sổ đối tượng của (`Resource.image`, `resolve_many`, `children`, `has_children`) — **đã làm**.
+- Kernel: phần sổ đối tượng (`Resource.image`, `resolve_many`, `children`, `has_children`) — **đã làm**.
 - Làm trước bước 33 theo lệnh của chủ dự án (14/11/2026). Phần theo khách và theo website làm cùng bước 33, 34
   (mục "Việc của bước sau").
 - Thứ tự đăng ký: sau `media` (ảnh của ô gợi ý) và `content` (menu cũ). Loại đối tượng của module đăng ký sau
@@ -70,7 +70,7 @@ tự lấy), 200 mục mỗi menu.
 pub struct Resource { …, pub image: Option<Uuid> }        // ID media
 pub struct ResourceRef { pub kind: String, pub id: String }
 trait ResourceResolver {
-    async fn resolve(&self, id) -> Result<Option<Resource>>;                      // có từ
+    async fn resolve(&self, id) -> Result<Option<Resource>>;                      // có từ trước
     async fn resolve_many(&self, ids, locale) -> Result<HashMap<String, Resource>>; // mặc định: gọi resolve từng cái
     fn has_children(&self) -> bool;                                               // mặc định false
     async fn children(&self, id, locale, limit) -> Result<Vec<ResourceRef>>;      // mặc định rỗng
@@ -158,7 +158,7 @@ số mục. Ghi cùng transaction.
 
 ## Thứ tự làm
 
-1.; `menus` vào danh sách module của `CLAUDE.md`.
+1. Ghi quyết định; thêm `menus` vào danh sách module của `CLAUDE.md`.
 2. Kernel: `Resource.image`, `ResourceRef`, `resolve_many`, `has_children`, `children`; test.
 3. `content`: `content.term`, `content.entry` tra theo lô và có ảnh, trait `LegacyMenus`, khai deprecated; test.
 4. `menus`: migration, entity, cấu hình, kiểm mục, service, phần công khai và cache, REST, tool MCP, lệnh nhập, bản
@@ -199,5 +199,5 @@ database.
 
 ## Agent làm bước này tự quyết
 
-Đã quyết trong: bộ biểu tượng, `highlight`, cache theo thời hạn, `resolve_many` / `has_children`, đường dẫn của
+Đã quyết: bộ biểu tượng, `highlight`, cache theo thời hạn, `resolve_many` / `has_children`, đường dẫn của
 `content.term`, sunset sáu tháng, lệnh nhập bỏ qua menu đã có.

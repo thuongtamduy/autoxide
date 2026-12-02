@@ -258,8 +258,8 @@ impl NewsletterService {
 
         // Pha hai: một transaction ngắn, CÙNG một việc cho mọi địa chỉ — xếp job và chèn nonce
         // của token form. Việc tuỳ theo trạng thái của địa chỉ (tạo người, đổi đăng ký, token
-        // xác nhận, mail) chạy trong job, nên thời gian trả lời không lộ địa chỉ đã có hay chưa
-        //. Nonce đã có (gửi lại cùng token) → rollback: không xếp job thứ hai.
+        // xác nhận, mail) chạy trong job, nên thời gian trả lời không lộ địa chỉ đã có hay chưa.
+        // Nonce đã có (gửi lại cùng token) → rollback: không xếp job thứ hai.
         let transaction = tenant.db().begin_write().await?;
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         if let Claim::Replay { .. } = checked.claim(&transaction, tenant, MODULE, None).await? {

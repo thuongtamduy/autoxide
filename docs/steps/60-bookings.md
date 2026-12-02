@@ -1,6 +1,6 @@
 # Bước 60 — Đặt lịch dịch vụ (`bookings`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 60 · Quyết định: · Đặc tả liên quan: 34 (nút, giờ mở cửa), 36 (thanh
+> Lộ trình: `docs/ROADMAP.md` bước 60 · Đặc tả liên quan: 34 (nút, giờ mở cửa), 36 (thanh
 > toán, cọc qua đối tác), 37 (thông báo)
 
 ## Mục tiêu
@@ -57,7 +57,7 @@ Bước 34 (nút, giờ mở cửa, múi giờ) và 36 (thanh toán qua `ledger`
 | Nội dung | Văn bản | Ghi chú |
 |---|---|---|
 | Thông tin dịch vụ, điều kiện huỷ, tiền cọc minh bạch trước khi đặt | Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15; NĐ 55/2024 | Cần đối chiếu văn bản gốc |
-| Tiền cọc qua đối tác thanh toán có giấy phép | NĐ 52/2024/NĐ-CP; | Core không giữ tiền |
+| Tiền cọc qua đối tác thanh toán có giấy phép | NĐ 52/2024/NĐ-CP | Core không giữ tiền |
 | Dịch vụ y tế (phòng khám) có quy định riêng về hồ sơ bệnh án | Luật Khám bệnh, chữa bệnh 15/2023/QH15 | `bookings` không lưu thông tin sức khoẻ; ghi chú chỉ là chữ ngắn |
 
 ## Agent làm bước này tự quyết

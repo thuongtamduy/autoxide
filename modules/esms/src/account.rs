@@ -1,5 +1,5 @@
-//! Tài khoản eSMS của TỪNG KHÁCH: bốn cấu hình theo khách nhóm `connection`
-//!. Khách đặt bằng `PUT /api/v1/kernel/settings/{name}`.
+//! Tài khoản eSMS của TỪNG KHÁCH: bốn cấu hình theo khách nhóm `connection`.
+//! Khách đặt bằng `PUT /api/v1/kernel/settings/{name}`.
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::provider::{Environment, ProviderAccounts};

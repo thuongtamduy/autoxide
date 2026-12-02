@@ -1,6 +1,6 @@
 # Bước 63 — Đa tiền tệ và bán xuyên biên giới
 
-> Lộ trình: `docs/ROADMAP.md` bước 63 · Quyết định: · Đặc tả liên quan: 36 (tiền, sổ cái, thuế,
+> Lộ trình: `docs/ROADMAP.md` bước 63 · Đặc tả liên quan: 36 (tiền, sổ cái, thuế,
 > `PayoutGateway`), 37 (KYC, gói luật), 41 (giá), 44 (vận chuyển quốc tế), 45 (đơn), 46 (sàn, người bán)
 
 ## Mục tiêu
@@ -24,7 +24,7 @@ Phần người bán nước ngoài cần thêm 37 (`compliance`) và 46 (`marke
 
 - **Tiền đã đúng từ đầu:** mọi số tiền là số nguyên đơn vị nhỏ nhất + mã ISO 4217 (`autoxide_kernel::money`); số
   chữ số thập phân theo bảng ISO (VND 0, USD 2, JPY 0, KWD 3) — kiểm lại khi làm.
-- **Tỉ giá** dùng bảng `ledger_fx_rates` và `Ledger::exchange_rate` của bước 36 (đã chốt tỉ giá thuộc `ledger`):
+- **Tỉ giá** dùng bảng `ledger_fx_rates` và `Ledger::exchange_rate` của bước 36 (tỉ giá thuộc `ledger`):
   tỉ giá là số thập phân `rust_decimal` lưu dạng chữ chuẩn hoá, có ngày hiệu lực, nhập tay hay qua trait
   `ExchangeRateSource` của kernel (bộ nối Vietcombank / ngân hàng / dịch vụ tỉ giá là module riêng; bản giả cho test).
   Không dùng số thực; làm tròn theo quy tắc của bước 36 (nửa lên, ở bước cuối, theo số chữ số của tiền tệ).

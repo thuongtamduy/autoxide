@@ -1,6 +1,6 @@
 # Bước 65 — Chợ ứng dụng qua OAuth 2.0 (`apps`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 65 · Quyết định: (thay mục "để sau" của), · Đặc tả liên
+> Lộ trình: `docs/ROADMAP.md` bước 65 · Đặc tả liên
 > quan: 54 (phân quyền), 40 (MCP), 33 (khách), 35 (thuê bao, kỳ thanh toán), 36 (sổ cái, `PayoutGateway`, thuế,
 > hoá đơn), 37 (KYC, văn bản có phiên bản)
 
@@ -26,7 +26,7 @@ trả phí cần thêm 35 (thuê bao, kỳ thanh toán), 36 (`Ledger`, `PayoutGa
   - không có luồng implicit, không password grant;
   - `redirect_uri` khớp chính xác đã đăng ký; `state` bắt buộc;
   - phạm vi (`scope`) = **tên permission** (`orders.read`, `catalog.write`…), kèm độ sâu / nút tối đa (bước 34);
-  - token truy cập ngắn hạn (mặc định 1 giờ), không mang quyền trong token (thu hồi tức thì, P11);
+  - token truy cập ngắn hạn (mặc định 1 giờ), không mang quyền trong token (thu hồi tức thì);
   - endpoint chuẩn: `/oauth/authorize`, `/oauth/token`, thu hồi (RFC 7009), kiểm tra token (RFC 7662), tài liệu
     máy chủ (RFC 8414 `/.well-known/oauth-authorization-server`); chỉ báo tài nguyên (RFC 8707) cho MCP.
 - **Ứng dụng** (`apps_apps`: chủ ứng dụng (nhà phát triển), tên, mô tả, logo, trang chính sách quyền riêng tư,
@@ -35,7 +35,7 @@ trả phí cần thêm 35 (thuê bao, kỳ thanh toán), 36 (`Ledger`, `PayoutGa
   riêng của một khách không cần duyệt.
 - **Cài đặt** (`apps_installations`: khách, ứng dụng, quyền đã đồng ý, nút giới hạn, người đồng ý, thời điểm,
   `revoked_at`). Màn hình đồng ý do giao diện dựng từ `GET /api/v1/apps/consent?client_id&scope`, liệt kê quyền
-  bằng mô tả của permission (đã có trong catalog), đánh dấu quyền rủi ro (`risk` của). Ứng dụng muốn thêm
+  bằng mô tả của permission (đã có trong catalog), đánh dấu quyền rủi ro (`risk`). Ứng dụng muốn thêm
   quyền → khách đồng ý lại.
 - **Webhook theo ứng dụng:** đăng ký qua module `webhooks` sẵn có, chỉ event ứng dụng có quyền đọc.
 - **Chặn lạm dụng:** rate limit theo ứng dụng × khách; audit ghi `actor_kind = app` + `app_id`; khách xem nhật ký
@@ -277,7 +277,7 @@ chiếu văn bản gốc / người có chuyên môn pháp lý); thanh toán tro
 | Chuyển dữ liệu cá nhân cho bên thứ ba (ứng dụng) cần thông báo / đồng ý, ghi nhận | Luật 91/2025/QH15; NĐ 356/2025 | Cần đối chiếu: khách là bên kiểm soát, nhà phát triển là bên xử lý |
 | OAuth 2.0 / 2.1, PKCE, thu hồi, kiểm tra token, siêu dữ liệu máy chủ | RFC 6749, 7636, 7009, 7662, 8414, 8707; bản nháp OAuth 2.1 | Theo bản ổn định tại lúc làm |
 | Nền tảng là bên bán: hoá đơn điện tử cho khách về phí ứng dụng | NĐ 123/2020/NĐ-CP, sửa bởi NĐ 70/2025/NĐ-CP | Cần đối chiếu văn bản gốc |
-| Tiền đi qua đối tác có giấy phép; nền tảng không giữ tiền của khách | NĐ 52/2024/NĐ-CP (thanh toán không dùng tiền mặt); | Cần đối chiếu |
+| Tiền đi qua đối tác có giấy phép; nền tảng không giữ tiền của khách | NĐ 52/2024/NĐ-CP (thanh toán không dùng tiền mặt) | Cần đối chiếu |
 | Khấu trừ thay khi chi cho hộ / cá nhân nhà phát triển | NĐ 117/2025/NĐ-CP; Luật Thuế TNCN | Cần đối chiếu: có áp cho chia doanh thu ứng dụng không |
 | Thuế nhà thầu nước ngoài khi chi cho nhà phát triển ngoài Việt Nam | Luật Quản lý thuế 38/2019/QH14; TT 103/2014/TT-BTC (và văn bản thay thế) | Cần đối chiếu; tới khi đó chỉ mở cho nhà phát triển trong nước |
 | Báo trước khi đổi giá dịch vụ thuê bao, thông tin trung thực cho người mua | Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15 | Số ngày báo trước là cấu hình — cần đối chiếu |

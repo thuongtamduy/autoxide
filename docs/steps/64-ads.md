@@ -1,6 +1,6 @@
 # Bước 64 — Quảng cáo trong sàn (`ads`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 64 · Quyết định: · Đặc tả liên quan: 46 (sàn), 57 (`analytics` — hiển
+> Lộ trình: `docs/ROADMAP.md` bước 64 · Đặc tả liên quan: 46 (sàn), 57 (`analytics` — hiển
 > thị, lượt bấm), 36 (phí, hoá đơn), 41 (tìm kiếm, danh sách)
 
 ## Mục tiêu

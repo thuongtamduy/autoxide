@@ -1,9 +1,7 @@
 # Bước 39 — Vận hành và hiệu năng
 
 > Lộ trình: `docs/ROADMAP.md` bước 39 · Thiết kế: `docs/research/business-foundation.md` mục 7
-> (dòng "Quan sát theo khách") · Quyết định: (định dạng backup), (đo tải qua API thật),
-> (ngưỡng 50 ms của tìm theo ý nghĩa), (khoá ký của kernel), (job queue, event,
-> backup sau rà soát), (WebP), (AVIF đo trước)
+> (dòng "Quan sát theo khách")
 
 ## Mục tiêu
 
@@ -107,7 +105,7 @@ Hai migration mới của module nội bộ `kernel` (chạy trên cả hai data
 | `id` | `pk_uuid` | UUIDv7 |
 | `database_key` | `string_len(64)` | database được backup |
 | `status` | `string_len(16)` | `running` / `succeeded` / `failed` |
-| `active_key` | `string_len_null(80)` | `<database_key>` khi `running`, `NULL` khi xong — unique index chặn hai bản cùng lúc (cách của: nhiều `NULL` được trên cả hai database) |
+| `active_key` | `string_len_null(80)` | `<database_key>` khi `running`, `NULL` khi xong — unique index chặn hai bản cùng lúc (nhiều `NULL` được trên cả hai database) |
 | `storage_prefix` | `string_len(255)` | `kernel/backups/<database_key>/<id>/` |
 | `started_at`, `heartbeat_at` | `timestamp_with_time_zone` | UTC |
 | `finished_at` | `timestamp_with_time_zone_null` | |
@@ -233,7 +231,7 @@ và event theo module, dead-letter, pool, tuổi backup. Biến chọn `database
 **Đo trước** (chưa thêm thư viện vào workspace; đo trong một crate tạm không commit, chỉ commit số đo):
 
 - Bộ ảnh mẫu: ảnh sản phẩm (nền trắng, có ảnh cắt nền trong suốt), ảnh có chữ (ảnh chụp màn hình, banner có
-  chữ), ảnh nền / phong cảnh (ảnh chụp lớn, như `lake.jpg` của) — ảnh CC0 hay tự làm, ghi nguồn và license
+  chữ), ảnh nền / phong cảnh (ảnh chụp lớn, như `lake.jpg`) — ảnh CC0 hay tự làm, ghi nguồn và license
   trong `docs/BENCHMARKS.md`. Mỗi ảnh ở bốn cỡ mặc định của `AUTOXIDE_MEDIA_IMAGE_WIDTHS`.
 - Ứng viên: crate mã hoá AVIF bản ổn định mới nhất, tra bằng skill `check-library-api`; ưu tiên Rust thuần
   (vd `ravif` trên `rav1e`, hay feature `avif` của `image` đang ghim). Bản bọc C (`libavif`) chỉ xét khi không có
@@ -260,7 +258,7 @@ cỡ của một ảnh ≤ 10 s ở một thread trên máy đo, RAM đỉnh ≤
 - Phục vụ theo cách của WebP: địa chỉ riêng `…/content?v=…&w=<rộng>&format=avif`, ETag riêng (`-avif`),
   cache một năm; mỗi mục `variants` thêm `avif_url` (và `avif_size` ở REST của `media`), `MediaVariant` của `api`
   và `PublicVariant` của `content` cũng thêm — `null` khi chưa có. Không chọn loại theo header `Accept` (lý do ở
-: CDN và `Vary`). Xin `format=avif` khi chưa có bản AVIF → trả bản WebP cùng cỡ (không có thì JPEG / PNG),
+CDN và `Vary`). Xin `format=avif` khi chưa có bản AVIF → trả bản WebP cùng cỡ (không có thì JPEG / PNG),
   cache ngắn. WebP vẫn là định dạng mặc định; `url` cũ không đổi hành vi. Thêm thư viện vào `STACK.md`.
 - Khoá nơi lưu: khoá của bản nhỏ thêm `.avif`; job dọn mồ côi (`parse_key`) hiểu thêm đuôi này.
 

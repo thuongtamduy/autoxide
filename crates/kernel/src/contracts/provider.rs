@@ -306,8 +306,8 @@ impl ProviderAccounts {
     }
 
     /// One page of [`webhooks_of`](Self::webhooks_of), by path. The webhooks are declared in code by the
-    /// enabled connectors (a fixed set per build), so the page is cut in memory (
-    /// item 4); the path is unique (it ends with the endpoint's token).
+    /// enabled connectors (a fixed set per build), so the page is cut in memory;
+    /// the path is unique (it ends with the endpoint's token).
     async fn webhook_page(
         &self,
         tenant: &TenantContext,

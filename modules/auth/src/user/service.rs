@@ -386,7 +386,7 @@ impl UserService {
         self.find_by_email_in(tenant, Realm::Staff, email).await
     }
 
-    /// Tài khoản `realm` có email `email` (: cùng email có thể là nhân sự và người mua).
+    /// Tài khoản `realm` có email `email` (cùng email có thể là nhân sự và người mua).
     pub(crate) async fn find_by_email_in(
         &self,
         tenant: &TenantContext,

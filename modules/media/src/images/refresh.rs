@@ -1,6 +1,6 @@
 //! Lệnh `autoxide task media.refresh_variants`: sau khi đổi
 //! `AUTOXIDE_MEDIA_IMAGE_WIDTHS`, ảnh đã tải lên trước đó vẫn giữ bộ ảnh thu nhỏ cũ. Lệnh này tìm
-//! các ảnh có bộ ảnh thu nhỏ không còn khớp cấu hình — hay thiếu bản WebP (ảnh làm trước)
+//! các ảnh có bộ ảnh thu nhỏ không còn khớp cấu hình — hay thiếu bản WebP (ảnh làm trước khi có WebP)
 //! — và xếp job làm lại (job sẵn có).
 //!
 //! Theo khách (bước 33): lệnh duyệt mọi database máy chủ này chạy job cho, và trên mỗi database

@@ -199,7 +199,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 # Để kernel cài provider `ring` cho rustls (reqwest không tự chọn khi không kèm provider).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 # Gửi mail qua SMTP. Bỏ bộ feature mặc định (native-tls kéo OpenSSL); TLS dùng rustls với
-# `ring` — cùng thư viện mật mã sqlx đang dùng, tránh xung đột ở.
+# `ring` — cùng thư viện mật mã sqlx đang dùng, tránh xung đột.
 lettre = { version = "0.11", default-features = false, features = [
   "builder",
   "hostname",
@@ -291,7 +291,7 @@ debug = "line-tables-only"
 
 # Thư viện ngoài (`"*"` không gồm crate của workspace) được tối ưu nhẹ trong bản dev và test: test chạy
 # nhanh gần gấp đôi, còn sửa code của mình thì build lại nhanh như cũ vì crate của workspace vẫn không tối ưu.
-# Hàm băm mật khẩu cố tình chậm nên tối ưu hết cỡ. Số đo ở.
+# Hàm băm mật khẩu cố tình chậm nên tối ưu hết cỡ.
 [profile.dev.package."*"]
 opt-level = 1
 # Không giữ thông tin debug của thư viện ngoài: mỗi chương trình test link toàn bộ thư viện, nên phần
@@ -307,8 +307,7 @@ opt-level = 3
 
 # Bản release vẫn kiểm tràn số nguyên: mặc định của Rust chỉ kiểm ở bản dev, bản release
 # cộng tràn `i64` sẽ âm thầm quay vòng (số dư dương lớn thành âm). Kiểm tràn biến lỗi đó thành
-# panic có log thay vì dữ liệu sai; tiền đi qua `Money` còn trả lỗi trước cả khi tràn. Số đo
-# trước / sau ở.
+# panic có log thay vì dữ liệu sai; tiền đi qua `Money` còn trả lỗi trước cả khi tràn.
 [profile.release]
 overflow-checks = true
 # Cỡ và tốc độ bản release, đo trên cùng máy, build sạch: gốc 377 MB / 25.9

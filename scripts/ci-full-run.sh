@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# In `true` khi lần chạy CI này phải chạy ĐỦ mọi job, `false` khi là pull request thường chạy bản nhanh
-#. Dùng chung cho job `plan` của ci.yml và các job nặng của gate.yml.
+# In `true` khi lần chạy CI này phải chạy ĐỦ mọi job, `false` khi là pull request thường chạy bản nhanh.
+# Dùng chung cho job `plan` của ci.yml và các job nặng của gate.yml.
 #
 #   scripts/ci-full-run.sh <event> <mốc của PR: sha hay ref> [nhãn PR, cách nhau bằng dấu phẩy]
 #

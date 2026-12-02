@@ -188,7 +188,7 @@ pub(crate) fn mask_email(email: &str) -> String {
     }
 }
 
-/// Che số điện thoại: giữ 3 số đầu và 3 số cuối (`090•••567`, như).
+/// Che số điện thoại: giữ 3 số đầu và 3 số cuối (`090•••567`).
 pub(crate) fn mask_phone(phone: &str) -> String {
     let digits: Vec<char> = phone.chars().collect();
     if digits.len() <= 6 {

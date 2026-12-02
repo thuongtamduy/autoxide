@@ -1,8 +1,6 @@
 # Bước 36 — Tiền, sổ cái, thuế, chứng từ
 
 > Lộ trình: `docs/ROADMAP.md` bước 36 · Thiết kế: `docs/research/business-foundation.md` trụ 4, mục 7, mục 9
-> · Quyết định: (Money), (rows), (write_with_retry), (chuỗi băm audit),
-> (reference), (tỉ giá thuộc `ledger`)
 
 ## Mục tiêu
 
@@ -211,7 +209,7 @@ pub struct TaxQuote { pub lines: Vec<TaxedLine> /* net, taxes: Vec<TaxComponent>
     async fn refund(&self, tenant: &TenantContext, actor: Actor, refund: NewRefund) -> Result<Submitted<Refund>, Error>;
     async fn create_payout(&self, tenant: &TenantContext, actor: Actor, payout: NewPayout) -> Result<Submitted<Payout>, Error>;
     async fn journal(&self, tenant: &TenantContext, query: JournalQuery) -> Result<Page<JournalLine>, Error>; // cho xuất kế toán
-    /// Tỉ giá hiệu lực ngày `on` (: tỉ giá thuộc `ledger` — `ledger` đăng ký trước `invoices` nên không gọi
+    /// Tỉ giá hiệu lực ngày `on` (tỉ giá thuộc `ledger` — `ledger` đăng ký trước `invoices` nên không gọi
     /// được `Invoices`; `invoices`, `marketplace`, báo cáo gộp 38 và đa tiền tệ 63 đọc qua đây).
     async fn exchange_rate(&self, tenant: &TenantContext, base: Currency, quote: Currency, on: NaiveDate) -> Result<Option<ExchangeRate>, Error>;
 }
@@ -338,7 +336,7 @@ Kèm outbox, jobs migration. Mẫu in mặc định nằm trong repo: `modules/i
    `autoxide doctor` có bước `ledger.balances` tính lại `SUM` từ dòng và báo tài khoản lệch. Số dư tại
    ngày = số dư cuối kỳ khoá gần nhất + tổng dòng sau đó (`CAST(SUM(…) AS BIGINT)` — Postgres trả
    `numeric` cho `SUM(bigint)`).
-6. **Chuỗi băm** (mượn, `modules/audit/src/chain.rs`): job `ledger.seal_entries` (lịch 10 giây) lấy
+6. **Chuỗi băm** (mượn cách của `modules/audit/src/chain.rs`): job `ledger.seal_entries` (lịch 10 giây) lấy
    bút toán chưa niêm phong của từng sổ theo `id`, khoá `ledger_chain_heads`, gán `sequence`, ghi
    `entry_hash` (SHA-256 của id, sổ, ngày, posted_at, reference, reverses, các dòng — **không gồm
    `tenant_id`**, để tách / gộp khách ở bước 38 không làm gãy chuỗi), `chain_hash`, tiền tố `ledger-v1`.
@@ -736,7 +734,7 @@ Ghi mỗi quyết định vào `docs/DECISIONS.md` (skill `record-decision`).
 - **Ánh xạ tài khoản "vn"** và hồ sơ xuất cho phần mềm kế toán cụ thể: chỉ đưa vào khi đối chiếu được nguồn
   công bố; không thì để hồ sơ chung và cho khách tự ánh xạ.
 
-## Bổ sung theo đối chiếu thiết kế 2 (…)
+## Bổ sung theo đối chiếu thiết kế 2
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 
@@ -759,7 +757,7 @@ Ghi mỗi quyết định vào `docs/DECISIONS.md` (skill `record-decision`).
   hộ và cá nhân kinh doanh, doanh nghiệp tự kê khai (theo `tax_profile.kind`). Căn cứ NĐ 117/2025/NĐ-CP —
   **cần đối chiếu văn bản gốc**.
 
-## Bổ sung theo đối chiếu thiết kế đợt 2 (…)
+## Bổ sung theo đối chiếu thiết kế đợt 2
 
 > Nguồn: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong `docs/research/ui-traceability.md` (đợt 2).
 

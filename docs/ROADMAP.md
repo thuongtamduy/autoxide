@@ -35,7 +35,7 @@ Không dựng module mới trước bản 1.0: các bước 46, 48, 49, 56, 59, 
 . Ba mục cuối của 67 (thử
 A/B, AI tạo ảnh, khối mã tự viết) cũng để sau 1.0. Mục còn mở mà chờ bước tạm
 dừng hay mốc thời gian (P17 của 51, banner người bán của 55, gỡ menu cũ của 68, cache quyền của 54) không chặn 1.0.
-Bảng dưới là thứ tự gốc của, giữ để tra phụ thuộc.
+Bảng dưới là thứ tự gốc, giữ để tra phụ thuộc.
 
 | Giai đoạn | Bước, theo thứ tự | Vì sao ở đây |
 |---|---|---|
@@ -133,7 +133,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `KernelHandle` niêm phong, `#[non_exhaustive]` cho `Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `#[deprecated]`
             tiếng Việt duy nhất (`legacy_default`) đã gỡ
       - [x] Phần còn lại cùng luật `exhaustive` (danh sách ngoại lệ) và `deprecated-note` (PR 6) — #682; enum quyết định
-            quyền, tiền, thuế, chứng từ giữ exhaustive có chủ ý; setter
+            quyền, tiền, thuế, chứng từ giữ exhaustive có chủ ý
 - [ ] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel; file trên 880 dòng tách theo trách nhiệm (phần đa khách
       ~21.700 dòng). Tách phần còn lại của kernel theo lớp: **sau 1.0** — đo 26/11/2026 chỉ rút 6–9% thời gian build lại, dưới
       ngưỡng 20% (mặt tiền giữ đường dẫn nên tách sau không phá vỡ)
@@ -143,7 +143,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Crate `autoxide-host` (chỉ `autoxide` khai, gate `dependency` chặn): `logging`, bộ thu Prometheus + `/metrics`,
             xuất trace; kernel bỏ bốn thư viện
       - [ ] Phần còn bị chính kernel gọi (`backup`, `transfer`, route của kernel `builtin`/`module_catalog`/`user_flags`,
-            `Migrator`): trước hết cho `Modules` nhận module nội bộ từ ngoài, rồi chuyển (bảng chỗ gọi ở)
+            `Migrator`): trước hết cho `Modules` nhận module nội bộ từ ngoài, rồi chuyển
 - [x] Cách ly khách khi chạy, không chỉ lint đọc mã nguồn: lớp kết nối gắn khách (hay row-level security tuỳ chọn trên
       Postgres) chặn truy vấn thiếu `tenant_id`; khách của request chưa xác thực không lấy từ gợi ý chưa kiểm cho việc
       tính hạn mức. **Xong:** chốt chặn lúc chạy trên mọi câu của handle theo khách (bộ dựng, `sql`, cầu SeaORM), cả hai
@@ -167,7 +167,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [x] Sửa `docs/COMPATIBILITY.md`, `docs/MODULE_GUIDE.md` (EN + VI) theo quyết định: bỏ "thư viện đổi bản lớn thì
       Autoxide đổi bản lớn"
 - [x] Quyết định thiết kế lớp của kernel cho: truy vấn và entity, route và schema API, kiểm đầu vào, migration; nêu kiểu nào
-      bọc, kiểu nào để thư viện, đường chuyển (: bảng bốn vùng, thứ tự bảy cụm module)
+      bọc, kiểu nào để thư viện, đường chuyển (bảng bốn vùng, thứ tự bảy cụm module)
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm)
       - [ ] Chặn 1.0: gỡ cầu tạm `ConnectionTrait` trên handle của `db` (các hàm kernel nhận handle thay connection) và
@@ -176,7 +176,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `ConnectionTrait` — `Outbox::record`, `SyncLog`, kiểm quyền, `OneTimeTokens`, `JobQueue::enqueue*`,
             `job::runs::{track, progress, set_result}`, `OrgTree::*`, `DirectUploads::*`, `SearchIndex::enqueue`,
             `Distribution::publish`, `custom_fields::write_index`, `numbering::{next, current}`, `antispam` (`Checked::claim`,
-            `purge_nonces`). Hoãn so với:
+            `purge_nonces`). Hoãn so với kế hoạch ban đầu:
             đưa chỗ dùng cầu về kết nối cũ thì nâng baseline `raw-database` (cấm), chuyển sang `Record` là chuyển một
             phần module mà các phiên khác đang sửa — nên làm ở cụm của từng module. Còn: (a) chỗ module chạy câu
             SeaORM trên handle, chuyển sang `Record` rồi mới gỡ cầu: `auth` `oauth/` (gồm `fetch_page` trên handle ở
@@ -281,7 +281,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của
       `Problem` và `Idempotency-Key` bắt buộc
 - [x] Giao tiếp giữa agent (A2A): đánh giá đặc tả, thêm agent card nếu đặc tả đã ổn định; ghi quyết định — chưa thêm, điều
-      kiện xét lại ở
+      kiện xét lại đã ghi rõ
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool
 - [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript
@@ -321,7 +321,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       mạnh của bản nén (đọc lại như cùng phiên bản); danh sách so với phiên bản mới nhất được nêu
 - [x] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,
       cách xác thực API key riêng — scheme `apiKey` cạnh `bearer` trừ thao tác báo mã từ chối API key; `webhooks.event`
-      (schema `WebhookEvent`, cũng là kiểu dựng thân gửi đi); payload có kiểu theo từng event chờ
+      (schema `WebhookEvent`, cũng là kiểu dựng thân gửi đi); payload có kiểu theo từng event chờ quyết định về phiên bản hợp đồng
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`); còn: `traceparent` qua job / event
@@ -502,7 +502,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
   - [ ] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
-        nội bộ ("") khỏi dữ liệu công khai của `promotions`; sửa `sandbox.md` (số hoá đơn) và README của SDK (import,
+        nội bộ khỏi dữ liệu công khai của `promotions`; sửa `sandbox.md` (số hoá đơn) và README của SDK (import,
         header tenant)
 - [x] Chính sách hỗ trợ dài hạn: bản 1.x nhận vá bảo mật bao lâu, bản lớn trước còn được hỗ trợ bao lâu khi bản lớn mới ra,
       quy trình vá ngược; ghi vào `docs/COMPATIBILITY.md` và `SECURITY.md` (EN + VI) — quy trình vá ngược và bảng ở `COMPATIBILITY.md` / `SECURITY.md`
@@ -731,7 +731,7 @@ thật (P7).
 - [ ] P9 — **Ghi nợ, hoãn ngày 22/11/2026, chủ dự án mở lại ngày 25/11/2026** (làm trước 1.0,
       trừ mục chạy thử bằng tài khoản thật):
   - [x] Chế độ "nghỉ": module tắt vẫn tham gia dữ liệu cá nhân và vòng đời khách (xuất, xoá, dời khách) —
-: hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả bảng của module
+hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả bảng của module
         tắt; `files` tắt vẫn mở kho từ cấu hình để xoá nội dung file, `conversations` tắt xoá ghi âm qua kho và bộ nối
         thoại đang bật
     - [ ] Module tắt: dọn dữ liệu theo thời hạn lưu (job của module chưa chạy khi tắt)
@@ -745,7 +745,7 @@ thật (P7).
 
     - [ ] Xoá khách (`crates/kernel/src/data/tenancy/erasure.rs`) xoá dòng `conversations_calls` và file trong kho mà
           không xoá bản ghi âm còn ở nhà cung cấp thoại (`provider_recording_id`): module chưa có hook chạy trước khi
-          xoá khách. Khoảng hở có từ trước, không do
+          xoá khách. Khoảng hở có từ trước, không do thay đổi gần đây.
     - [ ] `forms` tắt: job dọn file CSV xuất theo `expires_at` không chạy (cần xác minh; thuộc mục dọn theo thời hạn lưu)
     - [ ] Kế hoạch tách / gộp (dry run) đếm cả dòng của module tắt chỉ có bảng ở nguồn (dời đã đếm)
     - [ ] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
@@ -754,7 +754,7 @@ thật (P7).
         `bookings`): cấu hình theo khách nhóm `sms_template`, kiểm `{code}` đúng một lần
   - [x] 139 endpoint GET trả `Data<Vec<T>>` không phân trang: endpoint mới trả `Page<T>`, khai deprecation cho cái cũ —
         chủ dự án quyết sửa tại chỗ cả 140 (đo lại 25/11); làm theo cụm module, mỗi cụm một PR;
-        xong ở:
+        đã xong:
     - [x] Kernel (`NaturalOrderPageQuery`, `SortChoicePageQuery::into_request`, `page_of`) + `support`
     - [x] Các module còn lại (theo cụm) — cụm 1 (12 module, 25 endpoint), cụm 2 (plans, tax, organizations,
           analytics, kernel `/me/*`), cụm 3 (auth, catalog, compliance, orders, promotions, kernel; cuối cùng
@@ -842,7 +842,7 @@ thật (P7).
 
 - [ ] P16 — Nợ còn mở sau khi trả nợ bảo mật mức thấp của rà soát 2026-11 (#505, #508, #512):
   - [ ] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
-        Đã bổ sung: `automations.run_failed`, `compliance.website_*`. Còn lại: danh sách trong
+        Đã bổ sung: `automations.run_failed`, `compliance.website_*`. Còn lại: mọi event có dữ liệu theo đơn vị
         trừ hai mục trên
   - [x] L-11: `return_url` của xác minh danh tính (`compliance`, `POST /api/v1/compliance/kyc`) chưa qua danh sách
         địa chỉ hợp lệ như thanh toán (P-5) — phát hiện khi sửa P-5, để cho lượt rà soát luồng xác minh danh tính.
@@ -895,7 +895,7 @@ thật (P7).
         ở `auth_scim_users` (migration). Xong: `created_by`, thu hồi trước lần cấp
 
   - [x] SCIM: tài khoản do token quyền thấp tạo với email của kẻ tấn công, hệ thống danh tính không bao giờ gửi email
-        (biến thể (i) của, cũng là hậu quả còn lại của R1 ở kiểm độc lập #635): thu
+        (biến thể (i), cũng là hậu quả còn lại của R1 ở kiểm độc lập #635): thu
         hồi cửa vào cũ rồi cấp vẫn để email kẻ tấn công trên tài khoản admin — đặt lại mật khẩu qua email đó được. Mục
         "thu hồi trước lần cấp" ở trên KHÔNG đóng trường hợp này. Xong: luật nhóm chỉ cấp role mà người bảo lãnh tài khoản
         (người tạo / đổi email / duyệt liên kết SCIM) cấp được, còn lại chờ duyệt; duyệt chuyển bảo lãnh và thu hồi cửa
@@ -923,7 +923,7 @@ thật (P7).
         để báo 422 lúc tạo)
   - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
-        Thiết kế đã chọn, chưa làm:
+        Đã chọn thiết kế, chưa làm.
   - [x] `orders.payment_currency_mismatch` bỏ qua kiểm khi `PosPayment.currencies` rỗng (chỉ REST điền) — thêm
         đường gọi mới (tool MCP bán ở quầy) dễ quên; nên bắt buộc tiền tệ trong kiểu dữ liệu của service
         (`PosPayment::new` nhận `Money`, trường riêng tư)
@@ -944,7 +944,7 @@ thật (P7).
 
   - [ ] Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
         động đổi địa chỉ) — cần đổi hợp đồng `PhoneCodes` của `auth` (rủi ro còn lại).
-        Thiết kế đã chọn, chưa làm:
+        Đã chọn thiết kế, chưa làm.
   - [x] PT-13, PT-14: lớp kiểm permission chung của kernel đọc `x-permissions` (403 trước validation / ETag / tra bản
         ghi), 18 `x-permissions` thiếu đã bổ sung, hai test e2e giữ
   - [x] PT-16, PT-17: slug tự sinh tìm theo nhóm ứng viên `slug IN (…)` dùng unique index (content, catalog); bộ
@@ -1084,7 +1084,7 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 - [ ] Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [ ] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: `per_request` mặc định, tối đa 4 giờ,
-      duyệt qua yêu cầu duyệt, `legal_request` như
+      duyệt qua yêu cầu duyệt, `legal_request`
 - [ ] "Xem như" người dùng chỉ đọc thay cho đăng nhập thay: người mua phải cấp phép, không xem người
       quyền cao hơn, mọi lệnh ghi bị chặn kể cả qua MCP, không trả secret, audit hai id
 
@@ -1172,8 +1172,7 @@ Nhóm B — hiệu năng ở quy mô thật (bài đo hiện có chạy trên da
 - [x] Rà index bằng `EXPLAIN` (SQLite `EXPLAIN QUERY PLAN`, Postgres `EXPLAIN ANALYZE`) cho mọi
       truy vấn danh sách, lọc, đếm của các module trên bộ dữ liệu lớn; index thiếu thêm bằng
       migration mới (không sửa migration cũ); ghi bảng truy vấn → kế hoạch trước / sau — xong cho bốn module có dữ liệu cỡ thật (`auth`, `content`, `media`,
-      `comments`): không có index thiếu thật sự, không thêm migration; module khác chưa có bộ dữ liệu mẫu,
-
+      `comments`): không có index thiếu thật sự, không thêm migration; module khác chưa có bộ dữ liệu mẫu.
 - [x] Nén response (gzip, brotli): đo cỡ và thời gian trên JSON thật (danh sách, `openapi.json`
       hơn 1 MB), rồi quyết nén trong app (`tower-http`) hay để reverse proxy làm; không nén lại
       file đã nén (ảnh). Ghi quyết định; sửa `docs/DEPLOY.md` (EN + VI) theo — nén trong app, mức 1
@@ -1181,19 +1180,18 @@ Nhóm B — hiệu năng ở quy mô thật (bài đo hiện có chạy trên da
       địa chỉ mang phiên bản thì cache dài hạn (`immutable`); nội dung riêng tư hay xem trước không
       bao giờ được cache chung; hướng dẫn đặt CDN trước Autoxide trong `docs/DEPLOY.md` (EN + VI) — lớp kernel `http/cache.rs`
 - [x] Tìm theo ý nghĩa khi dữ liệu lớn: đo cách duyệt hết vector hiện tại trên bộ dữ liệu lớn so
-      với ngưỡng 50 ms của (`docs/BENCHMARKS.md`, mục "Tìm theo ý nghĩa"); vượt ngưỡng thì
+      với ngưỡng 50 ms (`docs/BENCHMARKS.md`, mục "Tìm theo ý nghĩa"); vượt ngưỡng thì
       chọn cách giảm (vector nhỏ hơn, chia nhiều nhân, hay index sau một trait) chạy được trên cả
       hai database, ghi quyết định; không vượt thì ghi số đo và giữ nguyên — vượt (137 ms); `dot` SIMD + chia nhân còn
       20 ms
 - [x] Quan sát theo khách: log và trace mang trường `tenant_id`; **không** dùng `tenant_id`
       làm nhãn số đo (trái luật code về nhãn); lượng dùng theo khách lấy từ số đo dùng của bước 35
 - [x] Ảnh AVIF: đo so với WebP trên bộ ảnh mẫu; chỉ thêm (job, tắt mặc định) khi nhẹ hơn ≥ 20% ở chất
-      lượng tương đương, không thì ghi "không làm" kèm số đo — đạt (−34% trung vị), làm: job `media.make_avif`,
-
-- [x] Rút số câu SQL của `GET /auth/me`, `auth.whoami`, `GET /auth/users` (: 3 → 6 câu cho một `GET /auth/me`,
+      lượng tương đương, không thì ghi "không làm" kèm số đo — đạt (−34% trung vị), làm: job `media.make_avif`.
+- [x] Rút số câu SQL của `GET /auth/me`, `auth.whoami`, `GET /auth/users` (3 → 6 câu cho một `GET /auth/me`,
       chậm 35–46%; bước 34 thêm một câu kiểm role bắt buộc MFA): lấy `has_password`, `last_sign_in_at` từ chính
       dòng người dùng đã đọc, gộp cờ MFA, role bắt buộc MFA và email đang chờ đổi vào một câu; đo lại bằng `scripts/loadtest.sh`, mục tiêu trong ±20% của mốc trước bước 33 — xong trước bước 39 theo lời chủ dự án: 7 → 3 câu, +172%
-- [x] Login throttling trên Postgres khi bị dò dồn dập một email (: 8500 → 232 request/s cho lượt bị chặn): bộ
+- [x] Login throttling trên Postgres khi bị dò dồn dập một email (8500 → 232 request/s cho lượt bị chặn): bộ
       đếm cập nhật một dòng bằng một câu thay vì nhiều câu `UPDATE` nối tiếp; trả 429 không cần khoá dòng khi đã bị khoá — xong trước bước 39 theo lời chủ dự án: lượt bị chặn vốn nhanh, số cũ là bài đo lẫn; đếm một câu
 
 ## Giai đoạn D — Module nền dùng chung
@@ -1376,7 +1374,7 @@ bước 35.
       chuyển), nhóm thuế của engine thuế, `warranty_months`; slug và đường dẫn công khai
 - [x] Danh mục dạng cây, thuộc tính theo danh mục; **thuộc tính bắt buộc là dữ liệu** (xuất xứ, hạn dùng, nhãn
       hàng hoá theo NĐ 43/2017, NĐ 111/2021 — cần đối chiếu); hàng cấm / có điều kiện là dữ liệu kèm giấy tờ
-      phải có; `readiness` để lọc và đếm sản phẩm chưa mở bán được (…)
+      phải có; `readiness` để lọc và đếm sản phẩm chưa mở bán được
 - [x] Bảng giá: theo cửa hàng / nhóm khách (B2B), kế thừa theo cây (chuỗi đặt, cửa hàng ghi đè — bước 34), ngày
       hiệu lực, **lịch sử giá** (khuyến mại cần "giá ngay trước khuyến mại"); giá niêm yết bằng Đồng Việt Nam,
       gồm thuế khi bán cho người tiêu dùng (Luật Giá 16/2023 — cần đối chiếu)
@@ -1518,8 +1516,8 @@ tiền qua `PaymentGateway` và sổ cái của bước 36.
 
 - [x] Tạo tài khoản từ số điện thoại đã xác thực qua tra đơn vãng lai (chuyển từ bước 34):
       `POST /api/v1/auth/phone-signups` khi `orders` có token xem đơn, đăng nhập bằng passkey hay OTP, không bắt
-      buộc mật khẩu (đặc tả 34 mục "Tạo tài khoản từ số đã xác thực") — (`StartContext::later`,
-      `autoxide_kernel::sms::VerifiedPhoneTokens`)
+      buộc mật khẩu (đặc tả 34 mục "Tạo tài khoản từ số đã xác thực") — dùng `StartContext::later`,
+      `autoxide_kernel::sms::VerifiedPhoneTokens`
 - [x] Giỏ hàng cho người mua và vãng lai (gộp khi đăng nhập); giá, giảm, thuế, phí giao luôn tính lại ở máy
       chủ, không tin số từ client; `free_shipping_remaining`; coupon và voucher tách nhau, điền dữ liệu
       điều kiện cho `promotions`, chụp khoản giảm kèm ai trả tiền vào đơn; danh sách giỏ bỏ dở
@@ -1562,7 +1560,6 @@ tiền qua `PaymentGateway` và sổ cái của bước 36.
       nhận, trạng thái xử lý, hạn bảo hành
 - [x] Khối `orders.add_to_cart`, `buy_now`, `reviews` cho trang dựng từ khối và `orders.cart_link` cho đầu
       trang; câu trả lời tự động về trạng thái đơn cho `support` (`FactSource`, chỉ cho chủ đơn)
-      — `FactSource`:; khối:
 - [x] Ô người mua nhập lúc đặt hàng: `orders.order` là đích trường tự định nghĩa (P19 của bước 51) có mức
       `buyer_input`; checkout kiểm cùng bộ gom lỗi; mail xác nhận đọc được các trường này
 - [x] Trả trước một phần cho hàng đặt trước: tỉ lệ hay số tiền, phần còn lại thu khi sẵn sàng giao,
@@ -1571,7 +1568,7 @@ tiền qua `PaymentGateway` và sổ cái của bước 36.
 - [x] Website bán hàng (16/11/2026): báo giá giỏ trả thêm số điểm tối đa dùng được, cách trả dùng được cho giỏ
       (COD theo từng người bán), ngày giao dự kiến theo từng nơi bán; đơn có sẵn `return_until`,
       `buyer_cancel_until`; đánh giá: số đếm có ảnh và theo biến thể, "chủ đề người mua hay nhắc" kèm bản tóm tắt AI
-      đã được người duyệt (: AI chỉ là gợi ý)
+      đã được người duyệt (AI chỉ là gợi ý)
       — đã có cách trả, ngày giao dự kiến theo nơi bán, `return_until` / `buyer_cancel_until`, đếm có ảnh và theo
       biến thể, chủ đề kèm tóm tắt đã duyệt; số điểm tối đa: `tender_limits` của
       giỏ qua `Tender::limit`
@@ -1622,7 +1619,7 @@ Bắt đầu SAU bước 45. Người mua là tài khoản theo từng khách (b
       (còn: trả điểm khi hoàn phần đơn trả bằng điểm, đối trừ `buyer.prepayments` với phải thu của đơn)
 - [x] Thẻ quà tặng và số dư cửa hàng: chỉ dùng mua hàng của chính khách đó, không rút ra tiền, không chuyển
       ra ngoài — **tắt mặc định**, chỉ bật sau khi đối chiếu NĐ 52/2024 về ví điện tử / thẻ trả trước
-; số dư là nghĩa vụ trong sổ cái — (còn: bán thẻ qua `orders`,
+; số dư là nghĩa vụ trong sổ cái (còn: bán thẻ qua `orders`,
       hoàn đơn trả bằng thẻ về thẻ, người mua chọn nhận hoàn tiền dạng số dư, giới hạn theo cửa hàng)
 - [x] Danh sách yêu thích (gộp danh sách của trình duyệt vào tài khoản khi đăng nhập), sản phẩm vừa xem;
       nhắc giỏ hàng bỏ dở qua `notifications` — chỉ khi người mua đã đồng ý nhận tin quảng cáo (bước 37);
@@ -1648,7 +1645,7 @@ Facebook / Zalo; một kho, một danh sách sản phẩm, đơn từ mọi nơi
 - [ ] Đồng bộ tồn có phần để dành cho từng kênh, không bán quá khi nhiều kênh cùng bán; số đẩy lên kênh ở
       chế độ `reserved` (phần giữ riêng còn lại + phần chia từ tồn chung)
 - [ ] Đơn từ kênh khác vào `orders` với kênh nguồn, trừ kho chung, không trùng khi kênh gửi lại; trạng
-      thái đơn kênh sau khi xử lý (`resolved` kèm lý do —, `cancelled_by_channel`)
+      thái đơn kênh sau khi xử lý (`resolved` kèm lý do, `cancelled_by_channel`)
 - [ ] Báo cáo theo kênh; đối soát tiền sàn trả với sổ cái
 - [ ] Nguồn cấp sản phẩm cho Google Merchant Center và danh mục của Meta: tệp XML / CSV dựng bằng
       job theo cửa hàng, ngôn ngữ, tiền tệ; link công khai có token; báo lỗi từng sản phẩm (thiếu GTIN,
@@ -1675,7 +1672,7 @@ liên kết (bước 37).
 
 Đặc tả: [`docs/steps/55-storefront.md`](steps/55-storefront.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
-Bắt đầu SAU bước 41. Website và app của khách tự vẽ giao diện (: core chỉ có API); bước này cho
+Bắt đầu SAU bước 41. Website và app của khách tự vẽ giao diện (core chỉ có API); bước này cho
 họ dữ liệu để vẽ trang chủ, trang danh mục, chân trang mà không phải sửa code giao diện mỗi lần đổi.
 
 - [x] Vị trí hiển thị và banner (`content`): vị trí theo khoá (vd `home_hero`), banner có ảnh máy tính
@@ -1843,7 +1840,7 @@ công khai bị đổi, hay tách phần ít đổi của kernel thành crate ri
 Thứ tự ưu tiên chủ dự án đồng ý; mỗi mục khi làm thì ghi quyết định riêng.
 
 - [x] Đăng nhập / tạo tài khoản bằng số điện thoại + OTP (tài khoản không bắt buộc email — thay đổi phá vỡ của
-      `auth`, cần quyết định) — làm cùng bước 47 (chuyển từ bước 45) — (không phá vỡ:
+      `auth`, cần quyết định) — làm cùng bước 47 (chuyển từ bước 45) (không phá vỡ:
       `email = ""`)
 - [ ] Nối nhà cung cấp thật đầu tiên cho luồng bán chính: thanh toán, SMS, vận chuyển, hoá đơn điện tử (mỗi loại một
       đối tác; chủ dự án chọn đối tác và cấp tài khoản thử) — hiện mọi nhà cung cấp chỉ có bộ giả — **chuyển thành P7
@@ -1855,7 +1852,7 @@ Thứ tự ưu tiên chủ dự án đồng ý; mỗi mục khi làm thì ghi qu
 - [ ] Tách kernel (nút thắt build: sửa kernel phải build lại gần hết)
 - [ ] Phát hành thường hơn (1–2 tuần) cho CHANGELOG mỗi bản gọn (phát hành nay tự chạy khi merge PR phát hành); cài `cargo-semver-checks` cho bước phát hành — **chuyển thành P4 của bước 70** (xong)
 - [ ] Đăng SDK TypeScript lên npm (chờ tài khoản của chủ dự án) — **chuyển thành P5 của bước 70**
-- [ ] Quét gitleaks định kỳ MỌI nhánh bằng một job riêng không chặn PR (sau, nhánh chưa có PR không được quét)
+- [ ] Quét gitleaks định kỳ MỌI nhánh bằng một job riêng không chặn PR (nhánh chưa có PR không được quét)
 - [ ] Nợ nhỏ: tách các file `.rs` trên 800 dòng (đang làm); ~~`chrono` không còn bảo trì~~ — đã thay bằng `jiff`
 
 
@@ -1911,7 +1908,7 @@ Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này
 
 - [x] Hai cơ chế cài đặt theo khách song song — cài đặt khách của kernel (`kernel.settings`) và cài đặt theo cây của
       `organizations` — chưa có quy tắc chọn: ghi quy tắc (vd cấu hình kỹ thuật ở kernel, chính sách nghiệp vụ theo
-      cây) hay gộp về một chỗ. **Xong:** một hệ hai phạm vi, quy tắc chọn phạm vi ghi ở
+      cây) hay gộp về một chỗ. **Xong:** một hệ hai phạm vi, quy tắc chọn phạm vi đã ghi rõ
 - [x] Kernel chưa kiểm chéo giữa hai cài đặt lúc lưu (vd ngôn ngữ mặc định phải thuộc danh sách ngôn ngữ): hiện bỏ
       qua lúc dùng thay vì từ chối lúc lưu. **Xong:** `SettingRule`; `menus` và `content` khai luật ngôn ngữ
 - [x] Cài đặt theo cây của `organizations` không có cache: mỗi lần đọc (đăng nhập, làm mới phiên…) là một truy vấn.
@@ -1919,7 +1916,7 @@ Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này
 - [ ] Chỗ đọc cài đặt theo cây chuyển từ `OrgDirectory::setting` sang `SettingSystem::effective` (theo cụm chuyển module),
       rồi đánh dấu `OrgDirectory::setting` là đường cũ; lưu nhiều khoá một lần nếu agent cần đổi bộ ngôn ngữ trong một lệnh
 - [x] Khách của request trước khi xác thực lấy từ gợi ý chưa xác thực (`Autoxide-Tenant`, `Host`) qua cùng một hàm với
-      khách đã xác thực: dễ dùng nhầm cho hạn mức hay chính sách (lỗi đã sửa ở) — tách hai
+      khách đã xác thực: dễ dùng nhầm cho hạn mức hay chính sách (lỗi đã sửa) — tách hai
       hàm rõ tên. **Xong:** `unverified_tenant` cho request chưa đăng nhập, kiểu `SignedInTenant` cho hạn mức
 
 - [ ] Passkey không lưu RP ID của nó: không đổi RP mềm được (cùng mục passkey ở trên)
@@ -1991,4 +1988,4 @@ ngoại tuyến, WebSocket, mua trong ứng dụng, hướng dẫn cho người 
   endpoint cũ qua `Module::deprecations`.
 
 Đã cân nhắc và không làm: API dữ liệu tự
-sinh từ bảng, plugin WASM nạp lúc chạy, trang quản trị dựng sẵn (`docs/research/frameworks.md`). Thư viện số thập phân và module sổ cái: đã quyết ở.
+sinh từ bảng, plugin WASM nạp lúc chạy, trang quản trị dựng sẵn (`docs/research/frameworks.md`). Thư viện số thập phân và module sổ cái: đã quyết.

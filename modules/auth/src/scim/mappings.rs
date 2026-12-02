@@ -113,7 +113,7 @@ impl ScimService {
     }
 
     /// Thêm luật "nhóm `group_id` → role `role_id` ở nút `org_id`", rồi cấp role cho mọi thành
-    /// viên hiện có của nhóm. Trả luật và kết quả đồng bộ từng thành viên (///: thành viên của nhóm chưa có luật có thể do token quyền thấp đưa vào
+    /// viên hiện có của nhóm. Trả luật và kết quả đồng bộ từng thành viên (thành viên của nhóm chưa có luật có thể do token quyền thấp đưa vào
     /// — người đặt luật chịu trách nhiệm cho danh sách này, nên nó được trả về để xem lại).
     pub(crate) async fn create_mapping(
         &self,

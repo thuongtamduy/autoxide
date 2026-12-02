@@ -397,8 +397,8 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Membership bị bỏ (nút, role) cũng phải là thứ người gán gỡ được — kể cả permission cấm của role
-        //; đọc dưới khoá dòng người dùng ở trên.
+        // Membership bị bỏ (nút, role) cũng phải là thứ người gán gỡ được — kể cả permission cấm của role;
+        // đọc dưới khoá dòng người dùng ở trên.
         let held = transaction
             .find::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user_id))

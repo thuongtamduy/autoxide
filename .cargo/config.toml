@@ -2,8 +2,8 @@
 [alias]
 xtask = "run --quiet --package xtask --"
 
-# SQLite đi kèm (libsqlite3-sys, feature `bundled`) build với QPSG — "query planner stability guarantee"
-#: SQLite không lập lại kế hoạch theo giá trị tham số, nên câu đã biên dịch
+# SQLite đi kèm (libsqlite3-sys, feature `bundled`) build với QPSG — "query planner stability guarantee":
+# SQLite không lập lại kế hoạch theo giá trị tham số, nên câu đã biên dịch
 # (`cột = ?`, `LIMIT ?`) được dùng lại thay vì biên dịch lại ở mọi lần chạy (~gấp đôi CPU mỗi request).
 # Kết quả không đổi. Build binary ngoài repo này (workspace riêng) thì chép mục này sang — docs/DEPLOY.md.
 [env]

@@ -1,8 +1,8 @@
 //! Endpoint của máy chủ uỷ quyền OAuth 2.1 cho client MCP (bước 71 G4).
 //!
 //! `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/oauth/register` theo đúng wire format của RFC (query,
-//! form-urlencoded, JSON trần, lỗi `{error, error_description}`) — ngoại lệ có chủ đích với envelope và Problem
-//!. API cho trang consent và quản lý grant theo quy ước chung của Autoxide.
+//! form-urlencoded, JSON trần, lỗi `{error, error_description}`) — ngoại lệ có chủ đích với envelope và Problem.
+//! API cho trang consent và quản lý grant theo quy ước chung của Autoxide.
 
 use std::collections::HashMap;
 use std::sync::Arc;

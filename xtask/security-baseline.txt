@@ -1,5 +1,5 @@
-# Chỗ có sẵn vi phạm luật `tenant-scope` và `mcp-principal` của `cargo xtask check`
-#, ghi lúc luật vào gate — CHỜ SỬA. Mỗi dòng: `<luật> <số chỗ tối đa>
+# Chỗ có sẵn vi phạm luật `tenant-scope` và `mcp-principal` của `cargo xtask check`,
+# ghi lúc luật vào gate — CHỜ SỬA. Mỗi dòng: `<luật> <số chỗ tối đa>
 # <đường dẫn>  # dòng lúc ghi — lý do`. File không được có thêm chỗ; sửa bớt thì hạ số, hết thì xoá
 # dòng (gate chỉ cảnh báo, không đỏ). Không thêm dòng cho code mới: sửa code, hoặc nếu cố ý thì ghi
 # `// tenant-scope: <lý do>` / `// mcp-principal: <lý do>` tại chỗ.
@@ -7,7 +7,7 @@
 # Ba loại lý do:
 # - job: job nền quét mọi khách (dọn dữ liệu cũ, hết hạn…), cố ý không lọc — chỉ cần thêm chú thích.
 # - nghi: truy vấn theo ID không kèm khách — ID thường lấy từ dòng đã lọc nên rủi ro thấp, nhưng
-#   phải thêm `.scoped(tenant)` để chắc (luật).
+#   phải thêm `.scoped(tenant)` để chắc (luật cách ly khách).
 # - nhầm: đã lọc theo cách luật không nhận ra — thêm `.scoped` hay chú thích cho rõ.
 
 

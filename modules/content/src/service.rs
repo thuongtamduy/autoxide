@@ -42,8 +42,8 @@ pub(crate) struct ContentService {
     pub(crate) orgs: Option<Arc<dyn OrgDirectory>>,
     /// Tính năng theo gói (bước 35): gợi ý AI cần `content.ai_suggestions`.
     pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
-    /// Sổ đối tượng của kernel: tên người sửa (`auth.user`) mà không phụ thuộc module `auth`
-    ///. Rỗng (test dựng tay, app không có `auth`): không có tên.
+    /// Sổ đối tượng của kernel: tên người sửa (`auth.user`) mà không phụ thuộc module `auth`.
+    /// Rỗng (test dựng tay, app không có `auth`): không có tên.
     pub(crate) resources: autoxide_kernel::resource::ResourceDirectory,
     /// Trường tự định nghĩa của khách (bước 51 P19). Không có loại nào khai: không nhận trường nào.
     pub(crate) custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,

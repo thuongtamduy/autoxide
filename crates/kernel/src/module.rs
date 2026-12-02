@@ -959,8 +959,8 @@ impl StartContext<'_> {
         self.apis.require(self.module)
     }
 
-    /// A handle to the trait `T` published by any module - including one registered AFTER
-    ///. The kernel fills it after every module has started; read it with
+    /// A handle to the trait `T` published by any module - including one registered AFTER.
+    /// The kernel fills it after every module has started; read it with
     /// [`Later::get`] while serving, not in `start`. No module publishes it (disabled, not installed) ->
     /// `None`. Use it when `require` is not possible because of the registration order, e.g. `auth` asking
     /// `orders`: `let phones = context.later::<dyn VerifiedPhoneTokens>();`

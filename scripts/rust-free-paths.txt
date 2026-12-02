@@ -1,5 +1,5 @@
-# Danh sách CHO PHÉP: file mà đổi thì không thể làm đổi kết quả biên dịch, clippy hay test Rust của workspace
-#. Pull request chỉ đổi file khớp danh sách này thì CI bỏ phần biên dịch và test nặng
+# Danh sách CHO PHÉP: file mà đổi thì không thể làm đổi kết quả biên dịch, clippy hay test Rust của workspace.
+# Pull request chỉ đổi file khớp danh sách này thì CI bỏ phần biên dịch và test nặng
 # (clippy, build tests, các shard test, external module example); kiểm rẻ vẫn chạy (fmt, `cargo xtask check`,
 # api-diff, `cargo xtask sdk --check`, cargo-deny, gitleaks, tsc của SDK, zizmor/actionlint). File KHÔNG khớp dòng nào
 # thì coi là chạm Rust: nghi ngờ thì chạy. Đọc bởi `scripts/rust-changed.sh` và `xtask/src/rust_free.rs`.

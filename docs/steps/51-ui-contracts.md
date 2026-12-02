@@ -1,9 +1,6 @@
 # Bước 51 — Hợp đồng cho khung quản trị và mặt tiền
 
-> Lộ trình: `docs/ROADMAP.md` bước 51 · Thiết kế: `docs/research/ui-design.md` · Quyết định:
-> (hàm mới của `Module` có mặc định), (giao diện là repo riêng), (sổ đối tượng), (sổ
-> module)
-> Đã gộp các quyết định:; P19–P21:.
+> Lộ trình: `docs/ROADMAP.md` bước 51 · Thiết kế: `docs/research/ui-design.md`
 > Mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/` (nguồn: `docs/prompts/ui-trace-roadmap.md`); P18 và
 > `ActorKind` có nguồn `docs/prompts/ui-phase2-api.md`, màn tương ứng ở `docs/research/ui-traceability.md`.
 
@@ -168,7 +165,7 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
 ```
 
 - `GET /api/v1/kernel/summary?group&org_id` → các số liệu của nhóm (hoặc của mọi nhóm khi bỏ `group`,
-  cho trang Tổng quan), mỗi số kèm `note` tuỳ chọn và `definition` (: câu định nghĩa đã dịch theo
+  cho trang Tổng quan), mỗi số kèm `note` tuỳ chọn và `definition` (câu định nghĩa đã dịch theo
   ngôn ngữ của request, `null` khi số liệu không khai; mô tả trường trong OpenAPI). Hạn thời gian mỗi
   số như P2.
 - Gate: `cargo xtask check` hay test của app kiểm mọi `SummaryMetric` của module đang có đều khai
@@ -187,7 +184,7 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
 
 ### P6 — Nhúng bản ghi của module khác trong nội dung
 
-- `Resource` của sổ đối tượng thêm `image: Option<Uuid>` (ID media) — **đã làm cùng** (kèm
+- `Resource` của sổ đối tượng thêm `image: Option<Uuid>` (ID media) — **đã làm cùng bước 68** (kèm
   `resolve_many`, `children`); P6 còn node `embed` của `content`.
 - Thân bài viết của `content` (ProseMirror JSON) có loại node `embed` với `attrs { kind, id }`. Khi lưu,
   `content` kiểm `kind` đã đăng ký và đối tượng tồn tại qua sổ đối tượng; khi đọc công khai, trả kèm
@@ -307,7 +304,7 @@ theo lô) — mặc định rỗng. Thay cho xuất riêng của `forms`, `catal
 ### P17 — Nhập dữ liệu: dùng module `imports` (bước 56), không làm ở kernel
 
 Một cách nhập cho cả dự án: module `imports` của bước 56 (chạy thử trước, ánh xạ cột là dữ liệu có phiên
-bản, chạy lại không trùng, lỗi theo dòng và cột, ghi qua `api` của module đích). mở rộng nó:
+bản, chạy lại không trùng, lỗi theo dòng và cột, ghi qua `api` của module đích). Bước 58 mở rộng nó:
 
 - Thêm nguồn **`autoxide`**: định dạng CSV của chính Autoxide, **cùng cột với xuất chung (P16)** — xuất ở
   khách này nhập được ở khách khác hay sau khi sửa trên bảng tính.

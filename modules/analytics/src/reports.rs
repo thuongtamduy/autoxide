@@ -1,5 +1,5 @@
-//! Báo cáo: CHỈ đọc bảng gộp (`analytics_daily`, `analytics_funnel_daily`) — nhanh trên dữ liệu lớn
-//!, không quét sự kiện thô. Mọi báo cáo là của một website (nút của cây tổ chức; mặc định nút
+//! Báo cáo: CHỈ đọc bảng gộp (`analytics_daily`, `analytics_funnel_daily`) — nhanh trên dữ liệu lớn,
+//! không quét sự kiện thô. Mọi báo cáo là của một website (nút của cây tổ chức; mặc định nút
 //! gốc = website của cả khách) trong một khoảng ngày UTC, tối đa 400 ngày một lần. Người gọi cần
 //! `analytics.read` tại nút của website.
 //!

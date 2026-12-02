@@ -1,5 +1,5 @@
-//! Token SCIM không cấp, giữ hay gỡ thứ gì vượt quá quyền của người tạo token — tính lúc DÙNG token
-//!. Qua REST thật, cả SQLite và Postgres.
+//! Token SCIM không cấp, giữ hay gỡ thứ gì vượt quá quyền của người tạo token — tính lúc DÙNG token.
+//! Qua REST thật, cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
 use autoxide_testkit::http::StatusCode;

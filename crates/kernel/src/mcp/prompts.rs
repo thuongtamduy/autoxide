@@ -6,7 +6,7 @@
 //! calls no tool - the result is only messages for the model; every action still goes through tools with the
 //! caller's permissions.
 //!
-//! User arguments are DATA, not instructions (in the spirit of): insert them with
+//! User arguments are DATA, not instructions: insert them with
 //! [`PromptArguments::fenced`], inside a block with a clear boundary (`<topic>...</topic>`).
 
 use std::collections::BTreeMap;

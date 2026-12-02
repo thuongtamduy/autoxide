@@ -1,5 +1,5 @@
-//! Contributions to the kernel's own extension points through [`StartContext::contribute`]
-//!: one registration call for every "many modules plug in
+//! Contributions to the kernel's own extension points through [`StartContext::contribute`]:
+//! one registration call for every "many modules plug in
 //! an implementation" concept, instead of one function per concept (`work_source`, `personal_data`…).
 //!
 //! | Trait contributed | Old registration function |

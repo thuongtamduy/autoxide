@@ -1,9 +1,7 @@
 # Bước 35 — Gói, quyền dùng tính năng, hạn mức, thuê bao
 
 > Lộ trình: `docs/ROADMAP.md` bước 35 · Thiết kế: `docs/research/business-foundation.md` trụ 3 (mô hình
-> 3 — SaaS bán theo tính năng) · Quyết định:; nền cũ (hàm mới của `Module`
-> có mặc định), (sổ module), (`rows::adjust`), (`write_with_retry`)
-> (`reference`) · Mẫu tham khảo: Stripe Entitlements (`docs.stripe.com/billing/entitlements`).
+> 3 — SaaS bán theo tính năng) · Mẫu tham khảo: Stripe Entitlements (`docs.stripe.com/billing/entitlements`).
 
 ## Mục tiêu
 
@@ -481,7 +479,7 @@ Mọi test chạy trên SQLite và Postgres; test HTTP / MCP dựng bằng `Test
 - **Khách vận hành tự khoá mình:** không bao giờ áp gói / chỉ đọc cho khách vận hành; test riêng.
 - **Một gói mặc định:** hai request đánh dấu `is_default` cùng lúc — khoá bằng `rows::lock_one` trên
   một dòng cố định (vd bảng `plans_settings` một dòng) hay unique có điều kiện tự viết; test đồng thời.
-- **Đăng ký công khai lộ email:** như — request chỉ xếp job, cùng câu trả lời.
+- **Đăng ký công khai lộ email:** như đăng ký tài khoản — request chỉ xếp job, cùng câu trả lời.
 - **Cấp phát chạy lại:** mỗi bước kiểm "đã làm chưa" bằng trạng thái thật (khách đã có? database đã
   migrate tới bản mới nhất?), không chỉ dựa vào cột `step`; tạo khách bằng ID sinh sẵn.
 - **Trait gọi chéo module:** `content` gọi `dyn TextModel` của `ai` khi `ai` bị tắt cho khách → module
@@ -526,7 +524,7 @@ Ghi DECISIONS cho lựa chọn có ảnh hưởng lâu dài (skill `record-decis
    DATABASE` bằng URL quản trị) hay lấy từ danh sách dựng sẵn — theo cách bước 33 làm; Postgres cần quyền
    `CREATEDB`, ghi trong `docs/DEPLOY.md`.
 
-## Bổ sung theo đối chiếu thiết kế 2 (…)
+## Bổ sung theo đối chiếu thiết kế 2
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 

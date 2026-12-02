@@ -1,9 +1,7 @@
 # Bước 40 — Năng lực còn thiếu của core
 
 > Lộ trình: `docs/ROADMAP.md` bước 40 · Thiết kế: `docs/research/business-foundation.md` trụ 1–2,
-> mục 7; `docs/research/frameworks.md` (mục "Không mượn": realtime theo bảng) · Quyết định:
-> (hàm mới của `Module` có mặc định), (JWT tự viết, không `jsonwebtoken`), (MCP)
-> (ngoại lệ `rsa` trong `deny.toml`), (`Throttle`), (SSRF của webhooks)
+> mục 7; `docs/research/frameworks.md` (mục "Không mượn": realtime theo bảng)
 
 ## Mục tiêu
 
@@ -13,7 +11,7 @@ header bảo mật cho mọi response; MCP đủ ba phần (tools, **resources**
 lớn thẳng lên S3; đẩy event theo thời gian thực bằng SSE; rate limit đúng khi nhiều máy chủ. Bốn mục
 sau làm theo khách hàng và tổ chức: mỗi khách tự khai nhà cung cấp đăng nhập của mình, upload tính
 vào hạn mức của khách, stream chỉ có event của khách và nhánh người gọi được xem, rate limit theo API
-key trong khách. Phục vụ mọi mô hình của (chuỗi dùng Microsoft Entra của công ty mẹ; sàn cho
+key trong khách. Phục vụ mọi mô hình (chuỗi dùng Microsoft Entra của công ty mẹ; sàn cho
 người mua đăng nhập Google; SaaS giới hạn request theo gói).
 
 ## Bắt đầu khi
@@ -38,7 +36,7 @@ File mới: `kernel/src/http/security_headers.rs`, `kernel/src/http/llms.rs`, `k
 (lọc địa chỉ public dời từ `webhooks/src/network.rs`), `kernel/src/upload.rs`,
 `kernel/src/event/stream.rs`, `kernel/src/http/stream.rs`, `modules/auth/src/oidc/` (thư mục).
 
-NGOÀI phạm vi: realtime theo bảng (đẩy mọi thay đổi dòng — / frameworks.md); WebSocket; upload
+NGOÀI phạm vi: realtime theo bảng (đẩy mọi thay đổi dòng — xem frameworks.md); WebSocket; upload
 multipart / resumable (S3 một lần PUT ≤ 5 GiB); SAML; làm nhà cung cấp OIDC (Autoxide là bên dùng, không
 cấp `id_token` cho ứng dụng khác); MCP sampling / elicitation / subscribe resource; Redis.
 
@@ -87,7 +85,7 @@ list_resources`, `read_resource`, `list_prompts`, `get_prompt`, `ServerCapabilit
 
 ```rust
 /// Một tài liệu chỉ đọc cho agent. Tên `McpResource` để không lẫn với `autoxide_kernel::resource`
-/// (sổ đối tượng của).
+/// (sổ đối tượng).
 pub struct McpResource { /* uri, name, description, mime_type, permission, handler */ }
 impl McpResource {
     /// `path` ngắn (vd `docs`, `schema/entry`); kernel ghép URI `autoxide://<module>/<path>`.
@@ -142,7 +140,7 @@ Resource và prompt có sẵn:
 | `comments` | prompt | `comments.moderate_queue` (args: `limit`) | uses `queue`, `moderate` | đọc `comments.queue`, quyết từng bình luận, gọi `comments.moderate` kèm lý do |
 
 Đối số người dùng chèn vào prompt nằm trong khối có ranh giới rõ (`<topic>…</topic>`) và được nói là
-dữ liệu, không phải chỉ dẫn (tinh thần: luật ở chỉ dẫn, dữ liệu người dùng tách riêng).
+dữ liệu, không phải chỉ dẫn (luật ở chỉ dẫn, dữ liệu người dùng tách riêng).
 
 `/llms.txt` (`http/llms.rs`, route gốc như `health_routes`, có `#[utoipa::path]`, tag `health`,
 `text/plain; charset=utf-8`, công khai, `Cache-Control: public, max-age=300`): sinh lúc dựng router từ
@@ -171,14 +169,14 @@ giao diện riêng điều khiển):
    `POST /api/v1/auth/login` (cặp token, hoặc `mfa_required` + `mfa_token` → `/login/mfa`). Tiêu thụ
    `state` một lần (`consume`), đổi `code` lấy token (gửi `code_verifier`), kiểm `id_token`.
 
-Kiểm `id_token` (tự viết như, ~150 dòng, `modules/auth/src/oidc/jwt.rs`): chỉ nhận `alg` trong
+Kiểm `id_token` (tự viết, ~150 dòng, `modules/auth/src/oidc/jwt.rs`): chỉ nhận `alg` trong
 `RS256` / `ES256` theo JWKS của issuer (không bao giờ `none`, không HS*); chọn khoá theo `kid`; kiểm
 `iss` (Microsoft đa tenant: `iss` chứa tenant id thật — so với mẫu
 `https://login.microsoftonline.com/{tid}/v2.0` với `tid` lấy từ claim), `aud` chứa `client_id` (có
 `azp` thì phải bằng `client_id`), `exp` / `iat` / `nbf` với lệch giờ ±60 s, `nonce` khớp. RS256 kiểm
 bằng `ring::signature::RsaPublicKeyComponents { n, e }.verify(&RSA_PKCS1_2048_8192_SHA256, …)` (ring đã
 có trong cây qua rustls — **khuyến nghị**, không thêm `rsa` / `jsonwebtoken` / `openidconnect`, tránh
-mở rộng ngoại lệ RUSTSEC của); ES256 bằng `p256` (đã có). Discovery
+mở rộng ngoại lệ RUSTSEC đã có); ES256 bằng `p256` (đã có). Discovery
 `/.well-known/openid-configuration` và JWKS cache trong bộ nhớ theo `Cache-Control` (tối thiểu 5 phút,
 tối đa 24 giờ); gặp `kid` lạ thì tải lại JWKS, tối đa một lần mỗi phút mỗi issuer.
 
@@ -223,7 +221,7 @@ Bảng (migration mới của `auth`, phân loại theo bước 34 — provider 
 `auth_oidc_provider` (tên số ít theo quy ước bảng của `auth`): `id` uuid pk, `tenant_id` uuid, `slug` string(64), `kind` string(16), `name`
 string(100), `issuer` string(255) null (github: null), `client_id` string(255), `client_secret` text
 (mã hoá AEAD + số phiên bản khoá của bước 33), `scopes` string(255) (mặc định `openid email profile`),
-`redirect_uris` text (JSON mảng chuỗi), `allowed_email_domains` text null, `allow_signup` bool, `realm` string(16) (`staff` | `customer`, — sàn cho
+`redirect_uris` text (JSON mảng chuỗi), `allowed_email_domains` text null, `allow_signup` bool, `realm` string(16) (`staff` | `customer`; sàn cho
 người mua đăng nhập Google),
 `default_org_id` uuid null, `default_role_id` uuid null, `enabled` bool, `created_at`, `updated_at`.
 Unique (`tenant_id`, `slug`).
@@ -360,7 +358,7 @@ Permission mới: `auth.oidc.manage` ("Add, change and remove sign-in providers 
 | `auth.oidc_redirect_not_allowed` | 422 | "Địa chỉ quay về `{redirect_uri}` không có trong danh sách của nhà cung cấp này." |
 | `auth.oidc_state_invalid` | 400 | "Lượt đăng nhập đã hết hạn hoặc đã dùng. Hãy bắt đầu lại." |
 | `auth.oidc_token_invalid` | 401 | "Nhà cung cấp trả về thông tin đăng nhập không hợp lệ ({reason}). Hãy thử lại." |
-| `auth.oidc_provider_unavailable` | 503 (: `ErrorKind` không có 502) | "Không liên lạc được với nhà cung cấp đăng nhập. Hãy thử lại sau." |
+| `auth.oidc_provider_unavailable` | 503 (`ErrorKind` không có 502) | "Không liên lạc được với nhà cung cấp đăng nhập. Hãy thử lại sau." |
 | `auth.oidc_email_unverified` | 403 | "Nhà cung cấp chưa xác minh email của bạn, nên không dùng được để đăng nhập." |
 | `auth.oidc_email_domain_not_allowed` | 403 | "Email thuộc tên miền `{domain}` không được đăng nhập bằng nhà cung cấp này." |
 | `auth.oidc_link_required` | 409 | "Đã có tài khoản với email này. Hãy đăng nhập bằng cách cũ rồi liên kết nhà cung cấp trong phần tài khoản." |
@@ -509,7 +507,7 @@ Mọi test chạm database qua `TestDatabase::run` (SQLite và Postgres), qua RE
 - Có thêm `/llms-full.txt` (gộp hướng dẫn các module) hay không — khuyến nghị chưa, tới khi có module
   khai tài liệu riêng cho agent.
 
-## Bổ sung
+## Bổ sung cho bước 58 (`automations`)
 
 ### P7 — Bộ máy tìm kiếm thay được (sau bước 33)
 
@@ -536,7 +534,7 @@ dựng từ grant của người gọi cho permission của loại.
 
 - **Mặc định `DatabaseSearch`** (trong kernel): bảng `kernel_search_docs` (một dòng mỗi tài liệu, khoá
   `(tenant_id, kind, id)`, cột `primary_exact` / `primary_fold` cho trường trọng số cao nhất và `exact_key` /
-  `fold_key` cho mọi trường như) và `kernel_search_filters` (một dòng mỗi bộ lọc, index `(tenant_id, kind,
+  `fold_key` cho mọi trường) và `kernel_search_filters` (một dòng mỗi bộ lọc, index `(tenant_id, kind,
   name, value)` — bộ lọc là cột có index mà không đổi schema theo module); bốn tầng (`fetch_page_tiers`): tiêu đề
   đúng dấu, nội dung đúng dấu, tiêu đề không dấu, nội dung không dấu — chạy như nhau trên hai database.
 - **Bộ cắm ngoài** (Meilisearch, Typesense, OpenSearch) là module riêng làm khi có nhu cầu đo được, đăng ký

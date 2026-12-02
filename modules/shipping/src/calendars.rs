@@ -1,4 +1,4 @@
-//! Lịch giao (bước 44 mục 6,…): múi giờ, ngày làm việc trong tuần, ngày riêng
+//! Lịch giao (bước 44 mục 6): múi giờ, ngày làm việc trong tuần, ngày riêng
 //! (`closed` hay `special_hours` với giờ chốt riêng) — dữ liệu có ngày hiệu lực, khách nhập khi có
 //! thông báo chính thức, không viết cứng ngày lễ. Mỗi lịch thuộc một nút; quản lý cần
 //! `shipping.settings.manage` ở nút đó. Phương thức gắn lịch qua `calendar_id`.

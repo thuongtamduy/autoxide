@@ -73,9 +73,9 @@ impl ContentService {
         // Ảnh đại diện của tác giả cũng tra qua `media`: ảnh riêng tư thì không lộ cả ID.
         let avatars: Vec<Uuid> =
             authors.values().flatten().filter_map(|author| author.avatar_media_id).collect();
-        // Ảnh trong thân bài: website cần kích thước và các bản nhỏ của chúng cho `srcset`
-        //. Ảnh tra theo ngôn ngữ của bài, để `alt` là bản dịch của ngôn ngữ đó nếu có
-        //; ảnh đại diện tra chung với ngôn ngữ mặc định.
+        // Ảnh trong thân bài: website cần kích thước và các bản nhỏ của chúng cho `srcset`.
+        // Ảnh tra theo ngôn ngữ của bài, để `alt` là bản dịch của ngôn ngữ đó nếu có;
+        // ảnh đại diện tra chung với ngôn ngữ mặc định.
         let body_images: Vec<Vec<Uuid>> =
             rows.iter().map(|row| self.body_media_ids(&row.body)).collect();
         let mut wanted: BTreeMap<String, BTreeSet<Uuid>> = BTreeMap::new();

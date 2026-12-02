@@ -304,7 +304,7 @@ impl ShippingService {
         crate::shipments::save_shipment(transaction, &after, None).await?;
         let mut payload =
             serde_json::to_value(crate::shipments::event_of(&after)).map_err(Error::internal)?;
-        //: tiền COD về người bán (hay đối tác thu hộ của người bán), không về nhà vận hành sàn.
+        // tiền COD về người bán (hay đối tác thu hộ của người bán), không về nhà vận hành sàn.
         payload["seller_org_id"] = serde_json::json!(after.org_id);
         payload["paid_to"] = serde_json::json!({"kind": "carrier_account_payee", "carrier_account_id": after.carrier_account_id});
         payload["statement_line_id"] = serde_json::json!(line_id);

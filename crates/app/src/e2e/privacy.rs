@@ -1,7 +1,7 @@
 //! Dữ liệu cá nhân (bước 37) trên chương trình thật, cả SQLite và Postgres:
 //!
 //! - xoá tài khoản (`auth`) thì `compliance` xoá số điện thoại đã xác thực; bản xuất dữ liệu cá nhân có
-//!   phần của `compliance` (phần còn lại từ);
+//!   phần của `compliance`;
 //! - yêu cầu `access` của chủ thể qua kênh khác trả bản xuất của mọi module (`auth`, `compliance`…);
 //! - khách buộc lưu dữ liệu tại Việt Nam: dời sang placement ở nước khác bị chặn
 //!   (`tenant_residency_violation`);
@@ -220,7 +220,7 @@ async fn su_co_qua_moc_gui_mail_toi_nguoi_nhan_canh_bao() {
     .unwrap();
 }
 
-/// Sổ thời hạn lưu trên chương trình thật có cả `audit`, `webhooks`, `newsletter` (phần còn lại của), và không mục nào vượt giới hạn mặc định của quy tắc.
+/// Sổ thời hạn lưu trên chương trình thật có cả `audit`, `webhooks`, `newsletter`, và không mục nào vượt giới hạn mặc định của quy tắc.
 #[tokio::test]
 async fn so_thoi_han_luu_co_audit_webhooks_newsletter() {
     TestDatabase::run(async |test| {

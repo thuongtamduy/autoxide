@@ -294,7 +294,7 @@ pub struct ShippingOption {
     /// The method's free-shipping threshold (so `orders` can say "buy X more for free shipping").
     pub free_over: Option<Money>,
     /// The tax group of the shipping fee in the tax engine (step 36), e.g. `vat.standard`; `orders` records
-    /// the shipping fee's tax line on the invoice under this group (…).
+    /// the shipping fee's tax line on the invoice under this group.
     pub tax_category: String,
     pub carrier_code: Option<String>,
     pub service_code: Option<String>,

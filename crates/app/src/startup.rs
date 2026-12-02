@@ -348,7 +348,7 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
     if generated {
         // Mật khẩu tự sinh không vào log (log hay được gom về hệ thống khác): ghi vào một file chỉ
         // chủ tiến trình đọc được, trong thư mục dữ liệu; log chỉ nói đường dẫn
-        // (thay phần "ghi vào log" của).
+        // (thay phần "ghi vào log").
         let path = admin.password_out.as_path();
         write_private(path, &format!("{}\n{password}\n", user.email)).map_err(|error| {
             format!(

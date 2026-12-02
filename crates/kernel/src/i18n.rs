@@ -87,7 +87,7 @@ fn parse_quality(raw: &str) -> u16 {
 /// `field:must not be empty`.
 pub const FIELD_PREFIX: &str = "field:";
 
-/// The translation-key prefix for a user-facing description (permission and event descriptions -):
+/// The translation-key prefix for a user-facing description (permission and event descriptions):
 /// `text:<English sentence>`.
 pub const TEXT_PREFIX: &str = "text:";
 

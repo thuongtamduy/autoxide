@@ -1,12 +1,10 @@
 # Bước 41 — Sản phẩm (`catalog`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 41 và phần "Giai đoạn module thương mại" · Thiết kế:
-> `docs/research/business-foundation.md` mục 8, 9 · Quyết định: (`Money`)
-> (`reference`), (thuế)
+> `docs/research/business-foundation.md` mục 8, 9
 > Nguồn đối chiếu thiết kế: `docs/prompts/ui-trace-roadmap.md` (mã `A-…` / `B-…` trỏ tới
 > `docs/research/ui-trace/`) và `docs/prompts/ui-phase2-api.md` (màn tương ứng ở
 > `docs/research/ui-traceability.md`, đợt 2).
-> Đã gộp các quyết định:…… ; thêm thẳng vào thân:.
 
 ## Mục tiêu
 
@@ -97,7 +95,7 @@ pub struct VariantSnapshot {
     pub length_mm: Option<i64>, pub width_mm: Option<i64>, pub height_mm: Option<i64>,
     pub requires_shipping: bool,        // false với Digital, Service
     pub track_inventory: bool,          // false với Digital, Service, Bundle (combo trừ thành phần)
-    pub sale_mode: SaleMode,            //
+    pub sale_mode: SaleMode,
     pub preorder_available_on: Option<NaiveDate>, // ngày dự kiến có hàng khi `Preorder`
     pub allow_backorder: bool,          // cờ cũ, còn đọc được tới khi `inventory`, `orders` chuyển hết
                                         // sang `sale_mode`
@@ -186,7 +184,7 @@ pub trait Catalog: Send + Sync {
 `tenant: &TenantContext` ở mọi hàm: bên cài lấy database của khách qua nó (bước 33). Nếu bước 33 chọn
 cách khác để chuyển ngữ cảnh khách qua trait, đổi đồng loạt ở cả bốn `api` của bước 41–44.
 
-**Điểm cắm cho `marketplace`** (B-b4, B-c3;…): `api` công bố
+**Điểm cắm cho `marketplace`** (B-b4, B-c3): `api` công bố
 `CatalogExtensions::set_listing_gate` mà đặc tả 46 đang giả định — `marketplace` gắn `ListingGate` lúc
 `start`; người bán chưa KYC thì sản phẩm không lên danh sách. Không có `marketplace` thì điểm cắm rỗng.
 
@@ -208,14 +206,14 @@ chính) và `m0002…` (bảng phụ), mỗi cái có `down`; thêm `outbox_migr
 
 | Bảng | Cột chính | Khoá / index |
 |---|---|---|
-| `catalog_products` | `id`, `tenant_id`, `org_id`, `kind`, `status`, `tax_category`, `primary_category_id?`, `track_inventory`, `allow_backorder` (cờ cũ, xem `sale_mode` của biến thể), `lot_tracked`, `serial_tracked`, `warranty_months?` (…), `readiness` (dẫn xuất: `ready`/`missing_attributes`/`missing_documents`/`restricted` —…), `default_locale`, `ai_assisted`, `created_by`, `created_at`, `updated_at`, `activated_at?`, `ever_active` | (`tenant_id`,`org_id`,`status`,`id`); (`tenant_id`,`updated_at`,`id`); (`tenant_id`,`org_id`,`readiness`) |
+| `catalog_products` | `id`, `tenant_id`, `org_id`, `kind`, `status`, `tax_category`, `primary_category_id?`, `track_inventory`, `allow_backorder` (cờ cũ, xem `sale_mode` của biến thể), `lot_tracked`, `serial_tracked`, `warranty_months?`, `readiness` (dẫn xuất: `ready`/`missing_attributes`/`missing_documents`/`restricted`), `default_locale`, `ai_assisted`, `created_by`, `created_at`, `updated_at`, `activated_at?`, `ever_active` | (`tenant_id`,`org_id`,`status`,`id`); (`tenant_id`,`updated_at`,`id`); (`tenant_id`,`org_id`,`readiness`) |
 | `catalog_product_translations` | `id`, `tenant_id`, `product_id`, `locale`, `name`, `slug`, `short_description`, `description`, `meta_title`, `meta_description`, `search_key` (= `search::fold` của tên + SKU + mô tả ngắn), `name_key` (= `search::normalize`, để sắp và để xếp khớp đúng dấu trước) | unique (`tenant_id`,`locale`,`slug`); unique (`tenant_id`,`product_id`,`locale`) |
 | `catalog_synonyms` | từ đồng nghĩa theo khách cho tìm và gợi ý tìm, cấp khách hàng | bắt đầu bằng `tenant_id` |
 | `catalog_options` / `catalog_option_values` | `product_id`, `position`, `names` (JSON `{locale: tên}`) / `option_id`, `position`, `labels` (JSON) | (`tenant_id`,`product_id`) |
 | `catalog_variants` | `id`, `tenant_id`, `product_id`, `sku`, `sku_key` (chữ hoa, bỏ khoảng trắng), `barcode?`, `option_key` (ID giá trị tuỳ chọn sắp tăng, nối `,`), `position`, `active`, `sale_mode` (`in_stock` mặc định / `backorder` / `preorder`), `preorder_available_on?` (`date`, theo múi giờ của nút), `preorder_limit?` (tổng suất, NULL = không giới hạn), `preorder_ends_at?` (hết nhận đặt), lời nhắn đặt trước công khai theo ngôn ngữ, `weight_grams?`, `length_mm?`, `width_mm?`, `height_mm?`, `image_media_id?`, `updated_at` | unique (`tenant_id`,`sku_key`); unique (`tenant_id`,`barcode`) (NULL lặp được trên cả hai DB); unique (`tenant_id`,`product_id`,`option_key`) |
 | `catalog_product_media` | `product_id`, `media_id`, `variant_id?`, `position`, `alt` (nghĩa bản ngôn ngữ mặc định của khách) | (`tenant_id`,`product_id`,`position`) |
 | `catalog_product_media_alts` | `alt` theo ngôn ngữ: `tenant_id`, `product_id`, `media_id`, `locale`, `alt`, `updated_at` | khoá (`tenant_id`,`product_id`,`media_id`,`locale`) |
-| `catalog_variant_attributes` | giá trị thuộc tính theo biến thể (website bán hàng, 16/11/2026): `product_id`, `variant_id`, `attribute_id`, cột giá trị như `catalog_product_attributes`, `texts?` (JSON bản dịch cho thuộc tính chữ) — | (`tenant_id`,`variant_id`,`attribute_id`); (`tenant_id`,`product_id`) |
+| `catalog_variant_attributes` | giá trị thuộc tính theo biến thể (website bán hàng, 16/11/2026): `product_id`, `variant_id`, `attribute_id`, cột giá trị như `catalog_product_attributes`, `texts?` (JSON bản dịch cho thuộc tính chữ) | (`tenant_id`,`variant_id`,`attribute_id`); (`tenant_id`,`product_id`) |
 | `catalog_categories` | `id`, `tenant_id`, `parent_id?`, `depth`, `position`, `updated_at` | (`tenant_id`,`parent_id`,`position`) |
 | `catalog_category_paths` | `ancestor_id`, `descendant_id`, `depth` (bảng tổ tiên – con cháu, gồm chính nó) | unique (`tenant_id`,`ancestor_id`,`descendant_id`); (`tenant_id`,`descendant_id`) |
 | `catalog_category_translations` | `category_id`, `locale`, `name`, `slug` | unique (`tenant_id`,`locale`,`slug`) |
@@ -228,17 +226,17 @@ chính) và `m0002…` (bảng phụ), mỗi cái có `down`; thêm `outbox_migr
 | `catalog_category_restrictions` | `category_id`, `rule_code` | unique (`tenant_id`,`category_id`,`rule_code`) |
 | `catalog_product_documents` | `id`, `product_id`, `org_id`, `document_type`, `number`, `issued_by`, `issued_on`, `expires_on?`, `file_key?` (trong `Storage`), `created_at` | (`tenant_id`,`product_id`) |
 | `catalog_bundle_components` | `bundle_variant_id`, `component_variant_id`, `quantity` | unique (`tenant_id`,`bundle_variant_id`,`component_variant_id`) |
-| `catalog_price_lists` | `id`, `tenant_id`, `org_id`, `name`, `currency`, `tax_inclusive`, `audience` (`consumer`/`business`), `company_id?` (bước 59), `customer_group?`, `channel?` (bước 48), `market?` (bước 63), `derived_from?` (bảng gốc, chỉ một tầng), `adjust_bp` (có dấu: −1500 = −15%), `adjust_minor?`, `rounding_rule_id?`, `priority`, `active`, `updated_at` — mọi cột của có ngay trong migration đầu, chưa dùng thì NULL | (`tenant_id`,`org_id`,`active`) |
+| `catalog_price_lists` | `id`, `tenant_id`, `org_id`, `name`, `currency`, `tax_inclusive`, `audience` (`consumer`/`business`), `company_id?` (bước 59), `customer_group?`, `channel?` (bước 48), `market?` (bước 63), `derived_from?` (bảng gốc, chỉ một tầng), `adjust_bp` (có dấu: −1500 = −15%), `adjust_minor?`, `rounding_rule_id?`, `priority`, `active`, `updated_at` — mọi cột đã thiết kế có ngay trong migration đầu, chưa dùng thì NULL | (`tenant_id`,`org_id`,`active`) |
 | `catalog_prices` | **chỉ thêm**: `id`, `tenant_id`, `price_list_id`, `variant_id`, `amount_minor`, `amount_currency`, `compare_at_minor?`, `valid_from`, `valid_to?`, `source` (`manual`/`derived`/`bulk`/`import`), `reference?`, `reference_fingerprint?`, `created_by`, `created_at` | (`tenant_id`,`price_list_id`,`variant_id`,`valid_from`); unique (`tenant_id`,`price_list_id`,`reference`) |
 | `catalog_rounding_rules` | quy tắc làm tròn giá đẹp: `id`, `tenant_id`, `name`, `step_minor` (vd 1.000), `mode` (`up`/`down`/`nearest`), `ending_minor?` (vd 9.000 → 129.000, 199.000) | bắt đầu bằng `tenant_id` |
 | `catalog_price_guards` | sàn giá: `id`, `tenant_id`, `org_id`, `category_id?`, `min_price_minor?`, `min_margin_bp?`, `action` (`warn`/`block`) | bắt đầu bằng `tenant_id` |
 | `catalog_variant_costs` | bảng dẫn xuất giá vốn từ event `inventory.cost_changed`: `tenant_id`, `org_id`, `variant_id`, `unit_cost_minor`, `currency`, `updated_at` | bắt đầu bằng `tenant_id` |
 | `catalog_price_changes` | đổi giá hàng loạt: `id`, `tenant_id`, `price_list_id`, `filter` (JSON: danh mục, thuộc tính / thương hiệu, sản phẩm), `operation` (`set`/`percent`/`amount`), `value`, `rounding_rule_id?`, `valid_from`, `valid_to?` (giá tạm thời), `status` (`draft`/`previewed`/`approved`/`applied`/`cancelled`), `affected`, `created_by`, `approved_by?` | bắt đầu bằng `tenant_id` |
-| `catalog_storefront_entries` | bảng dẫn xuất cho đọc công khai: `tenant_id`, `org_id` (cửa hàng), `product_id`, `visible`, `min_price_minor?`, `max_price_minor?`, `currency`, `sale_price_minor?`, `sale_ends_at?` (giá sau giảm tự động, từ event của `promotions` —…), cột cho `sort=best_selling` / `rating` (cập nhật từ event của `orders` và đánh giá), tóm tắt biến thể ("3 cỡ"), điểm và số đánh giá, đơn giá theo đơn vị cơ sở cho hàng tiêu hao, `published_at`, `refreshed_at` | unique (`tenant_id`,`org_id`,`product_id`); (`tenant_id`,`org_id`,`visible`,`min_price_minor`,`product_id`); (`tenant_id`,`org_id`,`visible`,`published_at`,`product_id`) |
+| `catalog_storefront_entries` | bảng dẫn xuất cho đọc công khai: `tenant_id`, `org_id` (cửa hàng), `product_id`, `visible`, `min_price_minor?`, `max_price_minor?`, `currency`, `sale_price_minor?`, `sale_ends_at?` (giá sau giảm tự động, từ event của `promotions`), cột cho `sort=best_selling` / `rating` (cập nhật từ event của `orders` và đánh giá), tóm tắt biến thể ("3 cỡ"), điểm và số đánh giá, đơn giá theo đơn vị cơ sở cho hàng tiêu hao, `published_at`, `refreshed_at` | unique (`tenant_id`,`org_id`,`product_id`); (`tenant_id`,`org_id`,`visible`,`min_price_minor`,`product_id`); (`tenant_id`,`org_id`,`visible`,`published_at`,`product_id`) |
 | `catalog_store_overrides` | `org_id`, `product_id`, `hidden` (cửa hàng ẩn sản phẩm của chuỗi) | unique (`tenant_id`,`org_id`,`product_id`) |
 | `catalog_sold_products` | (đơn hoàn tất, sản phẩm, số lượng, lúc hoàn tất) từ `orders.order_completed` | unique (`tenant_id`,`order_id`,`product_id`); (`tenant_id`,`product_id`,`completed_at`) |
 | `catalog_product_stats` | số bán trong 90 ngày, số đánh giá, tổng số sao của sản phẩm — nguồn của cột bán chạy / điểm trên storefront | unique (`tenant_id`,`product_id`) |
-| `catalog_co_purchases` | bảng dẫn xuất "thường mua cùng" (B-c14;…): top 20 sản phẩm cùng đơn trong 90 ngày, tính lại từ `catalog_sold_products` | unique (`tenant_id`,`product_id`,`other_product_id`) |
+| `catalog_co_purchases` | bảng dẫn xuất "thường mua cùng" (B-c14): top 20 sản phẩm cùng đơn trong 90 ngày, tính lại từ `catalog_sold_products` | unique (`tenant_id`,`product_id`,`other_product_id`) |
 | `catalog_digital_assets` | `id`, `variant_id`, `file_name`, `content_type`, `size`, `sha256`, `storage_key` (`catalog/digital/<id>`), `download_limit`, `grant_days` | (`tenant_id`,`variant_id`) |
 | `catalog_download_grants` | `id`, `tenant_id`, `order_id`, `order_line_id`, `buyer_id?`, `asset_id`, `token_hash` (SHA-256), `remaining`, `expires_at`, `revoked_at?`, `created_at` | unique (`tenant_id`,`order_line_id`,`asset_id`); unique (`token_hash`); (`tenant_id`,`order_id`) |
 | `catalog_transfers` | việc nhập / xuất: `id`, `tenant_id`, `kind` (`import`/`export`), `status` (`queued`/`running`/`succeeded`/`succeeded_with_errors`/`rejected`/`failed` — xem dưới bảng), `file_key`, `total_rows`, `ok_rows`, `errors` (JSON, tối đa 1.000 lỗi), `created_by`, `created_at`, `finished_at?` | (`tenant_id`,`created_at`,`id`) |
@@ -246,11 +244,11 @@ chính) và `m0002…` (bảng phụ), mỗi cái có `down`; thêm `outbox_migr
 | `catalog_embeddings` | một vector mỗi (sản phẩm, ngôn ngữ) — chữ sản phẩm ngắn, không cắt đoạn: `product_id`, `locale`, `content_hash`, `model`, `dimensions`, `vector` (`binary`) | unique (`tenant_id`,`product_id`,`locale`) |
 | `catalog_similar_products` | 12 sản phẩm tương tự tính sẵn lúc lập index (cosine × 10 000), đọc công khai không duyệt vector | unique (`tenant_id`,`product_id`,`locale`,`other_product_id`); (`tenant_id`,`product_id`,`locale`,`score`) |
 
-Trạng thái của lần nhập / xuất (…): `queued` → `running` → `succeeded` / `succeeded_with_errors` /
+Trạng thái của lần nhập / xuất: `queued` → `running` → `succeeded` / `succeeded_with_errors` /
 `rejected` (tệp sai định dạng, quá giới hạn — không dòng nào được ghi) / `failed` (lỗi hệ thống, chạy lại
 được). Chuyển trạng thái chỉ theo chiều đó.
 
-`readiness` (…): cột dẫn xuất, tính lại khi sản phẩm, thuộc tính bắt buộc của danh mục hay giấy
+`readiness`: cột dẫn xuất, tính lại khi sản phẩm, thuộc tính bắt buộc của danh mục hay giấy
 tờ đổi, và bằng job hằng ngày cho giấy tờ hết hạn. Chuyển sang `active` khi chưa `ready` → lỗi đã có
 (`catalog.required_attributes_missing`, `catalog.documents_required`, `catalog.prohibited_goods`).
 
@@ -361,7 +359,7 @@ Quản trị:
 | Method + path | Permission | Ghi chú |
 |---|---|---|
 | `GET /products` · `POST /products` | `catalog.products.read` · `catalog.products.write` | lọc `status`, `kind`, `category_id`, `org_id`, `readiness`, `q`; tạo giữ hạn mức `catalog.products` |
-| `GET /products/counts?group_by=status,readiness` | `catalog.products.read` | số liệu đầu trang (…) |
+| `GET /products/counts?group_by=status,readiness` | `catalog.products.read` | số liệu đầu trang |
 | `GET/PATCH/DELETE /products/{id}` | read · write | xoá chỉ khi `ever_active = false`, còn lại thì lưu trữ |
 | `POST /products/{id}/status` | `catalog.products.publish` | `{status}`; kiểm chuyển trạng thái, thuộc tính bắt buộc, giấy tờ, file số, nhóm thuế (`readiness`) |
 | `PUT/DELETE /products/{id}/translations/{locale}` | write | slug tự sinh từ tên khi trống (`autoxide_kernel::slug`) |
@@ -375,7 +373,7 @@ Quản trị:
 | `GET/POST /categories` · `PATCH/DELETE /categories/{id}` · `POST /categories/{id}/move` · `PUT /categories/{id}/translations/{locale}` · `PUT /categories/{id}/attributes` · `PUT /categories/{id}/restrictions` | `catalog.categories.manage` (độ sâu `Tenant`); đọc bằng `catalog.products.read` | dời khoá dòng, kiểm vòng lặp |
 | `GET/POST /attributes` · `PATCH /attributes/{id}` · `PUT /attributes/{id}/options` | `catalog.categories.manage` | |
 | `GET /restriction-rules` | `catalog.products.read` | dữ liệu dùng chung, chỉ đọc |
-| `GET/POST /price-lists` · `PATCH /price-lists/{id}` | `catalog.prices.read` · `catalog.prices.write` | tính năng `catalog.price_lists` khi > 1 bảng giá; cột lọc và cột suy ra của |
+| `GET/POST /price-lists` · `PATCH /price-lists/{id}` | `catalog.prices.read` · `catalog.prices.write` | tính năng `catalog.price_lists` khi > 1 bảng giá; cột lọc và cột suy ra |
 | `POST /price-lists/{id}/prices` | `catalog.prices.write` | thêm tối đa 500 dòng giá; `reference` bắt buộc (`submit_once`); dưới sàn: `block` → 422, `warn` → `warnings` |
 | `GET /price-lists/{id}/prices?variant_id=` | `catalog.prices.read` | lịch sử, mới trước |
 | `POST /price-lists/{id}/changes` · `POST /price-lists/{id}/changes/{change}/preview` | `catalog.prices.write` | đổi giá hàng loạt; xem trước không ghi giá |
@@ -395,8 +393,8 @@ câu trả lời như `content::http::public::fingerprint`, 304 khi khớp). C�
 - `GET /public/products?locale&category=<slug>&attr.<code>=<giá trị>&price_min&price_max&q&sort=…` + `PageQuery`
   — chỉ `active`, thấy ở cửa hàng; giá và sắp theo giá đọc `catalog_storefront_entries`
   (`fetch_page_by` trên `min_price_minor`); `q` tối đa 200 ký tự, `search::contains`.
-  `sort=newest|price_asc|price_desc|best_selling|rating` (hai cách sau:). Lọc thêm thương
-  hiệu và số sao tối thiểu; `on_sale=true` lọc theo `sale_price_minor` (…);
+  `sort=newest|price_asc|price_desc|best_selling|rating`. Lọc thêm thương
+  hiệu và số sao tối thiểu; `on_sale=true` lọc theo `sale_price_minor`;
   `seller=` / `sold_by=` cho sản phẩm của người bán trên website của chuỗi (B-b4, B-c3). `facets=true`
   trả số đếm theo từng giá trị lọc (cả người bán), tối đa 50 giá trị mỗi thuộc tính, câu đếm có index,
   chạy cả hai database. Thẻ sản phẩm (`ProductCard`) có tóm tắt biến thể, điểm và số đánh giá,
@@ -414,8 +412,8 @@ câu trả lời như `content::http::public::fingerprint`, 304 khi khớp). C�
 - `GET /public/sitemap?locale` (+ `PageQuery`, tối đa 200 / trang) — đường dẫn, bản dịch, `modified_at`.
 - `GET /public/products/{id}/similar?locale&limit` — từ `catalog_similar_products`; chưa có danh sách
   (embedding tắt, chưa lập) thì cùng danh mục, bán chạy trước. `limit` 1–12, mặc định 8.
-- `GET /public/products/{id}/frequently-bought-together?locale&limit` — từ `catalog_co_purchases` (B-c14,
-…). Hai endpoint trả `Data<[thẻ]>` (danh sách ngắn có giới hạn, không phân trang), 404
+- `GET /public/products/{id}/frequently-bought-together?locale&limit` — từ `catalog_co_purchases` (B-c14).
+Hai endpoint trả `Data<[thẻ]>` (danh sách ngắn có giới hạn, không phân trang), 404
   khi sản phẩm không hiện ở website.
 - `POST /public/downloads/{token}` — trừ một lượt (`rows::adjust` trên `remaining`, `NON_NEGATIVE`),
   trả URL ký sống `AUTOXIDE_CATALOG_DOWNLOAD_LINK_SECONDS`; `GET /public/downloads/{token}/file?exp&sig`
@@ -437,7 +435,7 @@ Cùng permission và service với REST: `catalog.list_products`, `catalog.get_p
 Payload `{"before": …, "after": …}`, không có token tải.
 
 `catalog.product_created` · `catalog.product_updated` · `catalog.product_status_changed` ·
-`catalog.product_archived` (lưu trữ — event vòng đời của) · `catalog.product_deleted` ·
+`catalog.product_archived` (lưu trữ — event vòng đời) · `catalog.product_deleted` ·
 `catalog.variant_created` · `catalog.variant_updated` · `catalog.variant_deleted` ·
 `catalog.preorder_date_changed` (trước / sau — để `orders` báo người mua khi ngày dời) ·
 `catalog.price_changed` (lúc thêm dòng giá: bảng giá, biến thể, giá cũ / mới, `valid_from`) ·
@@ -453,8 +451,8 @@ Nhận:
   dựng lại `catalog_storefront_entries` của nhánh. `privacy::USER_DELETED` → bỏ `created_by`.
 - Module đăng ký sau `catalog` — nhận bằng `Subscription::optional`:
   `inventory.cost_changed` → `catalog_variant_costs`; event của `promotions` → `sale_price_minor`,
-  `sale_ends_at` trên storefront (…); `orders.order_completed` → `catalog_co_purchases`
-  (…); event của `orders` và đánh giá → cột bán chạy / điểm đánh giá trên storefront.
+  `sale_ends_at` trên storefront; `orders.order_completed` → `catalog_co_purchases`
+  (thường mua cùng); event của `orders` và đánh giá → cột bán chạy / điểm đánh giá trên storefront.
   `orders.review_published` / `review_moderated` phải mang `after.product_id` và
   `after.product_rating = {count, sum}` — tổng hiện tại của sản phẩm, không phải phần thay đổi.
 
@@ -470,7 +468,7 @@ Nhận:
 - Lịch: `catalog.apply_scheduled_prices` mỗi phút — dòng giá có `valid_from` / `valid_to` vừa qua
   từ lần chạy trước: dựng lại storefront, phát `catalog.price_effective`; `catalog.refresh_sales` mỗi
   ngày (bỏ dòng bán cũ hơn 90 ngày, tính lại bán chạy và mua cùng); `catalog.cleanup_transfers` mỗi ngày (xoá file xuất cũ hơn 7 ngày); mỗi ngày tính lại
-  `readiness` cho sản phẩm có giấy tờ hết hạn (…).
+  `readiness` cho sản phẩm có giấy tờ hết hạn.
 - Task: `catalog.load_restrictions pack=vn` (nạp `modules/catalog/data/vn/restrictions.json` và bộ
   thuộc tính nhãn hàng hoá mẫu, ghi nguồn và ngày), `catalog.rebuild_storefront`.
 

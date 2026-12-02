@@ -153,7 +153,7 @@ async fn xin_duyet_va_xac_nhan_da_duyet() {
         assert!(!entry.ai_generated);
         let entry = content.restore(&tenant, &ada, entry.id, first.id, None).await.unwrap();
         assert!(entry.ai_generated);
-        // Revision cũ (trước) không có trường: đọc được, coi là `false`.
+        // Revision cũ không có trường: đọc được, coi là `false`.
         let old: Snapshot = serde_json::from_value(json!({
             "title": "t", "slug": "t", "excerpt": "", "body": paragraph("x"),
             "featured_media_id": null, "featured_media_alt": "", "meta_title": "",

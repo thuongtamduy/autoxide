@@ -1,5 +1,5 @@
-//! Bản nháp của bài viết và trang: tạo, đọc, liệt kê, sửa. Mỗi bản dịch là một mục riêng
-//!. Đăng, gỡ, chuyển, xoá ở `publishing.rs`.
+//! Bản nháp của bài viết và trang: tạo, đọc, liệt kê, sửa. Mỗi bản dịch là một mục riêng.
+//! Đăng, gỡ, chuyển, xoá ở `publishing.rs`.
 
 pub(crate) mod body;
 pub(crate) mod edit_lock;

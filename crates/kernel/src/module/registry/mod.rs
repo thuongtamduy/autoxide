@@ -296,7 +296,7 @@ impl Modules {
         problems.extend(crate::sync::module_problems(&modules, &permissions));
         // Bảng control-plane chỉ là bảng của chính module: không khai bảng của module khác để mở đường đọc
         // không lọc theo khách (chốt `global` của `db`). Bảng có `tenant_id` vẫn được là control-plane
-        // (: sổ thuê bao, tên miền của khách), nhưng record `global` trên nó bị `check_records` chặn.
+        // (sổ thuê bao, tên miền của khách), nhưng record `global` trên nó bị `check_records` chặn.
         for module in &modules {
             for table in module.control_plane_tables() {
                 problems.extend(crate::db::control_plane_prefix_problem(module.name(), table));

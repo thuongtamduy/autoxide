@@ -1,4 +1,4 @@
-//! Bản AVIF của ảnh thu nhỏ (bước 39 B8; đo trước ở).
+//! Bản AVIF của ảnh thu nhỏ (bước 39 B8; đo trước khi làm).
 //!
 //! - Chỉ khi `AUTOXIDE_MEDIA_AVIF=true` (mặc định tắt): job `media.make_avif` được xếp ngay sau khi
 //!   `media.make_variants` lưu xong ảnh thu nhỏ — không bao giờ trên đường request tải lên hay trong

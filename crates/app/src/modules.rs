@@ -100,8 +100,8 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // kernel, nên module đăng ký sau vẫn được menu trỏ tới.
         Box::new(autoxide_menus::module()),
         // Sản phẩm (bước 41): cần `dyn Media` (ảnh sản phẩm) và `dyn TaxEngine` (luật giá bán cho
-        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm
-        //. Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
+        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm.
+        // Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
         Box::new(autoxide_catalog::module()),
         // Kho (bước 42): cần `dyn Catalog` (biến thể, combo, chế độ bán) nên đứng sau `catalog`;
         // dùng `dyn OrgDirectory` (loại nút) và `dyn Ledger` (công nợ nhà cung cấp) nếu có. `orders`

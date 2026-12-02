@@ -70,7 +70,7 @@ LOADTEST_BINARY=/path/to/autoxide-before scripts/loadtest.sh            # đo m�
 
 So trước / sau một thay đổi: build bản trước, chép binary ra ngoài, build bản sau, rồi chạy
 xen kẽ hai binary (mỗi bản ít nhất hai lượt, database trống mới mỗi lượt) — máy tạo tải và máy
-chủ chung một máy nên một lượt riêng lẻ lệch tới ~15%. Ví dụ:.
+chủ chung một máy nên một lượt riêng lẻ lệch tới ~15%.
 
 Kịch bản tạo admin, đăng nhập, tạo API key, gieo 120 người dùng (audit log có dữ liệu)
 và một file 16 KiB, rồi bắn tải 10 giây mỗi bài: đọc (`/auth/me` bằng token và bằng API
@@ -293,7 +293,7 @@ Dòng ERROR trong log máy chủ: 0
 
 Đo lại để so với mốc ở trên (đặc tả 33, mục C4). Máy khác mốc cũ nên **đo lại cả bản trước** trên cùng máy: bản
 `b5435c7` (trước phần A) và bản sau phần C kèm index `(tenant_id, id)`, cùng máy 4 CPU, máy tạo tải chạy chung,
-6 giây mỗi bài, **mỗi bài 3 lần, lấy trung vị** (: dao động ±20%). `scripts/loadtest.sh`, chế độ `single`.
+6 giây mỗi bài, **mỗi bài 3 lần, lấy trung vị** (dao động ±20%). `scripts/loadtest.sh`, chế độ `single`.
 
 
 ### SQLite
@@ -343,7 +343,7 @@ Dòng ERROR trong log máy chủ: 0
 - Phần chung mọi request (giải khách ở chế độ `single`, lọc `tenant_id`) nằm trong dao động: kiểm sức khoẻ −12 / −18%,
   tải file −8 / −14%, ghi (`PATCH`, `POST /files`, lượt ghi tăng dần) −0 đến −11%, danh sách audit −7 / −11%.
 - Trước khi thêm index `(tenant_id, id)`, danh sách audit trên SQLite chậm −47%: danh sách của một khách sắp theo `id`
-  không có index nào khớp nên SQLite đọc hết dòng của khách rồi sắp xếp tạm (chậm dần theo cỡ bảng). thêm
+  không có index nào khớp nên SQLite đọc hết dòng của khách rồi sắp xếp tạm (chậm dần theo cỡ bảng). Đã thêm
   index cho 20 bảng có danh sách như vậy.
 - `GET /auth/me`, `auth.whoami` và `GET /auth/users` chậm 35–46%: các endpoint này giờ trả thêm `has_password`,
   `mfa_enabled`, `pending_email`, `last_sign_in_at` (đề bài giao diện, không phải đa khách) — thêm 2–3 câu SQL mỗi
@@ -385,7 +385,7 @@ Khách riêng (database SQLite của riêng nó) chạy ngang khách chung; máy
 ## Sau bước 34 (tổ chức, danh tính) — 16/11/2026
 
 So bản `15a6de4` (đóng bước 33) với bản cuối bước 34, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ
-`single`, 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị (: dao động ±20%). `scripts/loadtest.sh` với
+`single`, 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị (dao động ±20%). `scripts/loadtest.sh` với
 `LOADTEST_BINARY`, `LOADTEST_RAMP=64`.
 
 | Bài đo | Kết nối | Trước bước 34 (req/s) | Sau bước 34 (req/s) | Đổi | p50 trước → sau (ms) |
@@ -508,7 +508,7 @@ CPU — số là cận dưới. SQLite: file trên đĩa, WAL. PostgreSQL 16 cà
 Build release, 64 kết nối, 10 s mỗi bài. Đường dẫn lấy từ chính API: bài thứ 10 của trang đầu, danh
 mục đầu tiên, ảnh đại diện của bài đó, luồng bình luận của bài đó.
 
-### Kết quả (sau)
+### Kết quả
 
 | Bài đo | Ngưỡng p95 | SQLite req/s | SQLite p95 | Postgres req/s | Postgres p95 |
 | ------ | ---------: | -----------: | ---------: | -------------: | -----------: |
@@ -552,7 +552,7 @@ ghi bên dưới — không hạ ngưỡng cho vừa.
 
 ## Nén response (bước 39 B4) — 19/11/2026
 
-Quyết định:. Cùng máy như mục trên (4 nhân Xeon 2,1 GHz dùng chung).
+Cùng máy như mục trên (4 nhân Xeon 2,1 GHz dùng chung).
 
 **Cỡ và thời gian nén** — mẫu JSON thật lấy từ máy chủ chạy bộ `small`, đo bằng chính thư viện
 `tower-http` dùng (`flate2`, `brotli`; một chương trình đo tạm ngoài repo), build release, một thread,
@@ -583,7 +583,7 @@ nóng thì nén sẵn một lần lúc khởi động.
 
 ## Tìm theo ý nghĩa trên cỡ thật (bước 39 B6) — 19/11/2026
 
-Quyết định:. Cùng máy và cách như mục "Tìm theo ý nghĩa: duyệt hết vector" ở trên
+Cùng máy và cách như mục "Tìm theo ý nghĩa: duyệt hết vector" ở trên
 (build release, vector chuẩn hoá ngẫu nhiên, trung vị 7 lần), chương trình đo tạm ngoài repo chép đúng phép tính của
 `vector::dot` và vòng duyệt của `content` (mỗi bài 2 đoạn, giữ đoạn tốt nhất mỗi bài trong `HashMap`). Cỡ thật của bộ
 `full`: 50 000 bài một ngôn ngữ, ~500 từ mỗi bài → 2 đoạn (300 từ, chồng 50) → **100 000 đoạn mỗi ngôn ngữ**.
@@ -596,7 +596,7 @@ Quyết định:. Cùng máy và cách như mục "Tìm theo ý nghĩa: duyệt 
 | 200 000 × 1 024 | 281 ms | 105 ms | —     | 35 ms (chỉ `dot`) | ~819 MB |
 
 (`int8`: 38 ms cho 100 000 × 1 024 một nhân — chỉ nhanh hơn `dot` 8 làn ~30%, không chọn.) 50 kết quả đầu của `dot` 8
-làn giống hệt `dot` cũ ở mọi cỡ. Kết luận: dưới ngưỡng 50 ms của tới ~250 000 đoạn × 1 024 chiều mỗi ngôn ngữ
+làn giống hệt `dot` cũ ở mọi cỡ. Kết luận: dưới ngưỡng 50 ms tới ~250 000 đoạn × 1 024 chiều mỗi ngôn ngữ
 trên máy 4 nhân; vòng duyệt không còn chạy trên thread async. Giới hạn kế tiếp là bộ nhớ (cột cuối, mỗi khách mỗi
 ngôn ngữ mỗi bản), không phải thời gian.
 
@@ -620,7 +620,7 @@ rà được (xem quyết định).
 
 ## Ảnh AVIF so với WebP (bước 39 B8) — 19/11/2026
 
-Quyết định:. Máy như các mục trên (4 nhân Xeon 2,1 GHz dùng chung), build release, một chương
+Máy như các mục trên (4 nhân Xeon 2,1 GHz dùng chung), build release, một chương
 trình đo tạm ngoài repo (`image` 0.25 đổi cỡ bằng CatmullRom như job ảnh thu nhỏ; WebP qua `webp` 0.3 chất lượng 80 như; AVIF qua `ravif` 0.13, tốc độ 6; điểm bằng `dssim-core` 3.5, giải mã AVIF bằng `avifdec` — công cụ chấm điểm
 chạy ngoài repo, không vào workspace). Với mỗi cỡ, chọn chất lượng AVIF thấp nhất (bước 5) có DSSIM không kém bản WebP.
 

@@ -228,7 +228,7 @@ fn existing_modules(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Luật đặt tên của, cộng: số ít khác số nhiều, không đụng module sẵn có.
+/// Luật đặt tên module, cộng: số ít khác số nhiều, không đụng module sẵn có.
 pub fn validate(module: &str, entity: &str, existing: &[String]) -> Result<(), String> {
     for (what, name) in [("module", module), ("entity", entity)] {
         let mut chars = name.chars();

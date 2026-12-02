@@ -192,7 +192,7 @@ cửa hàng, tài khoản, đổi trả, accessibility), web.dev (Core Web Vital
 
 ### Không làm
 
-- **Đối chiếu địa chỉ cũ (ba cấp) sang mới:** trái, do chủ dự án quyết; giữ chỉ danh mục sau sáp
+- **Đối chiếu địa chỉ cũ (ba cấp) sang mới:** trái quyết định của chủ dự án; giữ chỉ danh mục sau sáp
   nhập. Người gõ tên cũ vẫn tìm được phường, xã theo tên mới nhờ tìm không dấu.
 - **Đổi hàng tab ngang của menu con sang thanh bên** như Vercel 2026: giữ hàng tab (mục 2.3); xem lại khi
   có số đo trên giao diện thật.

@@ -1,4 +1,4 @@
-//! Kiểm luật một lần lúc lưu (: mọi lỗi báo một lượt): cấu trúc, event / số liệu có thật, tool
+//! Kiểm luật một lần lúc lưu (mọi lỗi báo một lượt): cấu trúc, event / số liệu có thật, tool
 //! có thật và đang bật cho khách, người tạo có permission của MỌI tool, tham số khớp JSON Schema đầu
 //! vào của tool, mẫu chỉ dùng biến được phép.
 

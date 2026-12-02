@@ -1,8 +1,8 @@
 # Bước 53 — Hỗ trợ khách hàng (`support`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 53 · Quyết định: (trả lời tự động) · Đặc tả liên quan: `docs/steps/37-compliance.md`
-> (vụ việc `consumer_complaint`, `notifications`), `docs/steps/45-orders.md` (nút "mở hỗ trợ" của đơn,
-> mục), `docs/steps/46-marketplace.md` (tranh chấp), `docs/steps/51-ui-contracts.md` (hộp việc)
+> Lộ trình: `docs/ROADMAP.md` bước 53 · Đặc tả liên quan: `docs/steps/37-compliance.md`
+> (vụ việc `consumer_complaint`, `notifications`), `docs/steps/45-orders.md` (nút "mở hỗ trợ" của đơn),
+> `docs/steps/46-marketplace.md` (tranh chấp), `docs/steps/51-ui-contracts.md` (hộp việc)
 
 ## Mục tiêu
 
@@ -28,7 +28,7 @@ nhánh như mọi dữ liệu khác.
 - Bước 37 xong: `notifications` (`Notifier`), `compliance` (`ComplaintIntake` — nếu chưa có thì bước này
   thêm trait đó vào `compliance::api`, gọi chính service tạo vụ việc).
 - Sẵn từ trước: 33 (khách), 34 (nút tổ chức, quyền theo độ sâu, người mua là tài khoản theo khách), 35
-  (tính năng `support` trong gói), 16 (`media` cho tệp đính kèm), (sổ đối tượng để gắn phiếu với
+  (tính năng `support` trong gói), 16 (`media` cho tệp đính kèm), sổ đối tượng (để gắn phiếu với
   đơn / sản phẩm).
 - Song song được với 41–49. Bước 45 đã có thì nút "mở hỗ trợ" của đơn vãng lai gọi `SupportIntake`; bước
   45 làm trước thì nó gọi qua điểm nối tuỳ chọn (không có `support` → ẩn nút, trả 404 `orders.support_unavailable`).
@@ -199,7 +199,7 @@ pub enum AutoSource { Macro(Uuid), Fact { intent: String } }
 | `support_messages` | `id`, `tenant_id`, `ticket_id`, `kind` (`public/internal/system`), `author_kind` (`customer/agent/system`), `author_user_id` NULL, `body`, `media_ids` text, `hidden_at` NULL, `hidden_by` NULL, `hidden_reason` NULL, `ai_assisted` BOOL, `created_at` | index (`tenant_id`, `ticket_id`, `id`) — chỉ thêm |
 | `support_links` | `tenant_id`, `ticket_id`, `target` (`<kind>:<id>`), `created_at` | pk (`tenant_id`, `ticket_id`, `target`); index (`tenant_id`, `target`) |
 | `support_teams` · `support_team_members` | nhóm theo nút; thành viên, cờ `accepting` | unique (`tenant_id`, `org_id`, `name`) |
-| `support_policies` | `tenant_id`, `org_id`, `body` JSON (: loại, phút phản hồi đầu / giải quyết theo ưu tiên, giờ làm, ngày nghỉ, `utc_offset_minutes`, `auto_close_days`, `guest_tickets`, `inbound_email`, `auto_reply` (mặc định tắt), `auto_reply_min_confidence_bp` (9000), `auto_reply_max_per_thread` (2), `auto_reply_blocked_terms`), `updated_at` | pk (`tenant_id`, `org_id`); kế thừa theo cây |
+| `support_policies` | `tenant_id`, `org_id`, `body` JSON (loại, phút phản hồi đầu / giải quyết theo ưu tiên, giờ làm, ngày nghỉ, `utc_offset_minutes`, `auto_close_days`, `guest_tickets`, `inbound_email`, `auto_reply` (mặc định tắt), `auto_reply_min_confidence_bp` (9000), `auto_reply_max_per_thread` (2), `auto_reply_blocked_terms`), `updated_at` | pk (`tenant_id`, `org_id`); kế thừa theo cây |
 | `support_macros` | `id`, `tenant_id`, `org_id`, `name`, `bodies` JSON (theo ngôn ngữ), `auto_reply` BOOL, `questions` JSON (cách hỏi mẫu theo ngôn ngữ), `approved_by` NULL, `approved_at` NULL, `review_due_on` NULL, `created_by`, `updated_at` | index (`tenant_id`, `org_id`), (`tenant_id`, `org_id`, `auto_reply`) |
 | `support_auto_replies` | `id`, `tenant_id`, `org_id`, `thread` (`support.ticket:<id>` / `conversations.thread:<id>`), `message_ref`, `source_kind` (`macro`/`fact`), `macro_id` NULL, `intent` NULL, `confidence_bp`, `feedback` NULL (`helpful`/`wrong`), `created_at` | index (`tenant_id`, `org_id`, `created_at`), (`tenant_id`, `macro_id`, `feedback`) |
 | `support_reply_drafts` | `id`, `tenant_id`, `ticket_id`, `body`, `ai_assisted`, `created_at`, `used_at` NULL | index (`tenant_id`, `ticket_id`) |
@@ -213,7 +213,7 @@ Cộng bảng `support_events` (outbox), `support_jobs`, `support_throttle`, `su
 |---|---|---|
 | `POST /public/tickets` | công khai (chống spam) hay đăng nhập | 201; vãng lai trả `access_token` một lần |
 | `POST /public/tickets/{id}/verify` | token phiếu | OTP email / SMS |
-| `GET /public/tickets/{id}` · `POST /public/tickets/{id}/messages` · `POST /public/tickets/{id}/satisfaction` | token phiếu | không thấy ghi chú nội bộ; email / số che như |
+| `GET /public/tickets/{id}` · `POST /public/tickets/{id}/messages` · `POST /public/tickets/{id}/satisfaction` | token phiếu | không thấy ghi chú nội bộ; email / số được che |
 | `GET /me/tickets` · `GET /me/tickets/{id}` · `POST /me/tickets/{id}/messages` · `POST /me/claim` | đăng nhập (tài khoản người mua không có permission) | chỉ phiếu của chính người gọi |
 | `GET /tickets` | `support.tickets.read` | lọc `status`, `assignee=me/none/<id>`, `team_id`, `org_id`, `category`, `priority`, `breached`, `link`, `q` (không dấu); `fetch_page` / `fetch_page_by` (`sort=due`) |
 | `GET /tickets/{id}` · `POST /tickets/{id}/messages` | `…read` / `…reply` | `kind=internal` cho ghi chú; `Idempotency-Key` |

@@ -22,7 +22,7 @@
 //! `Statement::from_sql_and_values`). Do not write `CAST(? AS timestamptz)` yourself: SQLite reads an unknown
 //! type as a number.
 //!
-//! Spans and the civil calendar have kernel types too (point 3): [`Duration`]
+//! Spans and the civil calendar have kernel types too: [`Duration`]
 //! (signed, microseconds), [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`]. Module code uses these, not
 //! `jiff`: the library stays inside the kernel. The re-export [`SignedDuration`] and the functions [`zone`],
 //! [`from_local`], [`parse_clock`] (which take or return `jiff` types) are the old path, kept until the last

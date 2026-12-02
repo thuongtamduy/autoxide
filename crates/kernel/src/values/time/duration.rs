@@ -1,4 +1,4 @@
-//! [`Duration`]: a signed span of time with microsecond precision (point 3).
+//! [`Duration`]: a signed span of time with microsecond precision.
 
 use std::fmt;
 use std::ops::{Add, Neg, Sub};
@@ -23,8 +23,8 @@ const MICROS_PER_DAY: i64 = 24 * MICROS_PER_HOUR;
 ///   spans that come from user input.
 /// - No `serde`: no API stores or returns a span; configuration reads whole numbers through `Setting`.
 //
-// Kiểu bọc một số `i64` micro giây, không bọc kiểu của `jiff`: hợp đồng công khai không lộ thư viện
-//; đổi qua `jiff::SignedDuration` chỉ ở bên trong kernel.
+// Kiểu bọc một số `i64` micro giây, không bọc kiểu của `jiff`: hợp đồng công khai không lộ thư viện;
+// đổi qua `jiff::SignedDuration` chỉ ở bên trong kernel.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Duration(i64);
 

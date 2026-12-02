@@ -204,7 +204,7 @@ Bổ sung:
 
 Chỉ nội dung và những gì liên quan đến nội dung; không thương mại điện tử. Làm sau `media`
 . Giao diện (trang quản trị, website) là repo riêng — bước này chỉ làm API.
-Thiết kế:; đề bài đầy đủ: [`docs/prompts/step-17-content.md`](prompts/step-17-content.md);
+Đề bài đầy đủ: [`docs/prompts/step-17-content.md`](prompts/step-17-content.md);
 khảo sát: [`docs/research/content.md`](research/content.md).
 
 - [x] Bài viết và trang chung một mô hình: tiêu đề, slug, tóm tắt, thân bài JSON (máy chủ kiểm
@@ -304,7 +304,7 @@ Bổ sung (cho hỏi đáp sản phẩm của thiết kế giao diện 2):
       147/2024), tìm `q` đúng dấu xếp trước (`fetch_page_tiers`), số câu hỏi tách khỏi số bình luận, tool
       MCP `unanswered` / `answer`; test trên cả hai database
 
-## 23. Đóng các giới hạn còn để lại của (chủ dự án giao ngày 12/11/2026)
+## 23. Đóng các giới hạn còn để lại (chủ dự án giao ngày 12/11/2026)
 
 - [x] `comments`: tên viết trọn chữ Kirin / Hy Lạp trông như tên Latin không qua được danh sách
       tên dành riêng và luật không trùng tên (so theo dạng "khung" của chữ)
@@ -328,7 +328,7 @@ Giao diện quản trị ở repo riêng; bước này chỉ làm API trong core
       hiệu năng đường nóng và index)
 - [x] Kiểm lại từng phát hiện với code; sửa kèm test chạy trên cả hai database; ghi quyết định
 
-## 26. Đóng các việc để lại của bước 25 (agent quyết,…)
+## 26. Đóng các việc để lại của bước 25 (agent quyết)
 
 - [x] Lệnh CLI gỡ xác thực hai bước của một tài khoản (admin duy nhất mất thiết bị)
 - [x] `files`: job dọn nội dung mồ côi trong nơi lưu (như `media`)
@@ -349,7 +349,6 @@ Mượn cái hay của framework khác ([`docs/research/frameworks.md`](research
 - [x] Hợp đồng ổn định: danh sách public dependency, `#[non_exhaustive]` cho kiểu sẽ lớn thêm,
       chính sách deprecate API Rust; hướng dẫn viết module ở repo riêng (EN + VI)
 - [x] Hàm tạo / builder cho các kiểu module đang dựng bằng literal, rồi `#[non_exhaustive]`
-      (danh sách ở)
 
 ## 28. Dọn cấu trúc (chủ dự án giao ngày 13/11/2026)
 
@@ -454,7 +453,7 @@ Nhóm C — sản phẩm:
       bản ghim (kiểu nén mất dữ liệu cho ảnh chụp, có alpha cho ảnh trong suốt); website nhận được
       WebP qua API công khai (`PublicMedia`, `body_media`, `srcset`) mà client cũ không hỏng; ảnh đã
       có làm lại bằng `autoxide task media.refresh_variants`; đo dung lượng và thời gian mã hoá
-      trên ảnh thử của, ghi vào quyết định; hướng dẫn `docs/MEDIA.md` (EN + VI)
+      trên ảnh thử, ghi kết quả; hướng dẫn `docs/MEDIA.md` (EN + VI)
 - [x] Deploy không gián đoạn: nhận tín hiệu dừng thì `/health/ready` trả 503 trong một khoảng
       cấu hình được (biến mới qua `Setting`, sinh lại `.env.example`) trước khi ngừng nhận kết nối,
       `/health/live` vẫn 200; rồi mới tới `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`. Test; `docs/DEPLOY.md`
@@ -481,7 +480,7 @@ Nhóm A — hợp đồng và người gọi API:
       giá trị của enum. Endpoint đã khai deprecated và quá ngày `sunset` thì được bỏ. Viết bằng
       Rust trong `xtask` (thêm lệnh), có test cho từng loại thay đổi; thông báo nói rõ chỗ nào
       phá và cách làm đúng (endpoint mới + deprecate endpoint cũ)
-- [x] SDK TypeScript sinh từ `docs/openapi.json` (: trong repo, không đăng npm), đủ kiểu cho
+- [x] SDK TypeScript sinh từ `docs/openapi.json` (trong repo, không đăng npm), đủ kiểu cho
       request, response, lỗi `Problem` và pagination; gate kiểm SDK khớp hợp đồng như cách test
       đang kiểm `openapi.json`. Gate không bắt người lạ cài Node: nếu công cụ sinh cần Node thì chạy
       qua image Docker ghim phiên bản (như gitleaks) hoặc chỉ kiểm trong CI — chọn và ghi quyết định
@@ -497,7 +496,7 @@ Nhóm A — hợp đồng và người gọi API:
 - [x] Hợp đồng tool MCP: `docs/mcp-tools.json` sinh từ code, `api-diff` chặn thay đổi phá vỡ của tool
       (bỏ tool, thêm tham số bắt buộc, `read_only` thành ghi…), tool cũ khai deprecated như endpoint
 - [x] `cargo semver-checks` cho kernel và testkit trong quy trình phát hành: báo cáo khi còn `0.x`, chặn
-      từ `1.0` hay khi công bố framework (giữ lý do)
+      từ `1.0` hay khi công bố framework
 
 Nhóm B — chống hồi quy:
 
@@ -580,7 +579,7 @@ một người làm tuần tự. Mọi mục chạy và có test trên cả SQLi
       bằng chép dữ liệu (mở rộng `autoxide copy`)
 - [x] Đo đường nóng trước và sau (`scripts/loadtest.sh`); hướng dẫn viết module (EN + VI) có quy
       tắc phân loại bảng và lọc theo khách
-- [x] Mã hoá dữ liệu nhạy cảm khi lưu (dời từ bước 37, — kho secret theo khách cần nó):
+- [x] Mã hoá dữ liệu nhạy cảm khi lưu (dời từ bước 37 — kho secret theo khách cần nó):
       secret TOTP của MFA (hiện lưu chữ thường trong `auth`), secret ký webhook và mọi secret module cần đọc lại được — mã hoá bằng khoá nằm ngoài
       database (dẫn xuất từ `AUTOXIDE_SECRET_KEY`), có số phiên bản khoá để xoay khoá; một công cụ
       dùng chung trong `kernel`, thuật toán chuẩn (AEAD) qua thư viện đã kiểm; migration mã hoá dữ
@@ -606,7 +605,7 @@ một người làm tuần tự. Mọi mục chạy và có test trên cả SQLi
 - [x] Đối chiếu thiết kế 2: cấu hình nghiệp vụ của module theo khách (`Module::tenant_settings`
       cho `comments`, `forms`, `content`, `media`); `GET /kernel/tenants` có lọc và `expand`; API job di chuyển
       database chỉ cho nhân sự nền tảng, dry-run mặc định; tách "tạm khoá" (chặn mọi route) khỏi "chỉ đọc"
-- [x] Đối chiếu đợt 2 (…): gắn tên miền với nút; cấu hình kết nối đối tác theo nhóm `connection` với
+- [x] Đối chiếu đợt 2: gắn tên miền với nút; cấu hình kết nối đối tác theo nhóm `connection` với
       tên thống nhất
 
 ## 34. Tổ chức, quyền theo độ sâu, danh tính
@@ -650,7 +649,7 @@ Thiết kế: trụ 2. Bắt đầu SAU bước 33.
 - [x] Uỷ quyền theo cây khách hàng: role ở khách cha có hiệu lực ở các khách con khi được cấp; vào ngữ cảnh
       khách con bằng cùng API; audit ghi ở cả hai phía
 - [x] Đăng nhập bằng link qua email (không cần mật khẩu): token dùng một lần, hết hạn ngắn, gắn thiết bị yêu cầu
-      khi được; MFA vẫn áp dụng; trả lời như nhau về thời gian dù email có hay không (như); tắt mặc
+      khi được; MFA vẫn áp dụng; trả lời như nhau về thời gian dù email có hay không; tắt mặc
       định, bật bằng cấu hình
 - [x] Mời người dùng qua email: quản trị viên mời kèm role định sẵn, người được mời đặt mật khẩu (hay passkey)
       qua link dùng một lần; lời mời hết hạn, thu hồi được, có event cho audit; lệnh CLI tương ứng
@@ -676,7 +675,7 @@ chờ KYC của bước 37 — làm hai mục đó sau cùng. Giá, kỳ thanh t
       xuất dữ liệu) → xoá sau thời hạn lưu; thu hồi module giữ dữ liệu theo chính sách lưu; gia hạn
       và nhắc nợ bằng job
 - [x] Tính tiền thuê bao SaaS: hoá đơn theo kỳ, đánh số tuần tự, thu qua `PaymentGateway` (bước 36)
-      bằng tài khoản của nhà vận hành nền tảng (: kỳ mở → `dyn Invoices`, `POST /billing-periods/{id}/pay`
+      bằng tài khoản của nhà vận hành nền tảng (kỳ mở → `dyn Invoices`, `POST /billing-periods/{id}/pay`
       → `dyn Ledger::create_payment`, nghe `ledger.payment_succeeded` → kỳ đã trả)
 - [x] Cấp phát: khách tự đăng ký (kèm KYC khi gói yêu cầu, bước 37) → tạo khách → chọn vị trí dữ
       liệu theo gói → migrate → dữ liệu mẫu → mời quản trị; lệnh CLI và API tương ứng — phần nhân sự vận
@@ -735,7 +734,7 @@ thanh toán của bước này). Core không bao giờ tự giữ tiền.
       lưu ảnh chụp tỉ giá; báo cáo gộp nhiều tiền tệ (bước 38) dùng bảng này: `ledger_fx_rates`,
       `Ledger::exchange_rate`, `ExchangeRateSource` (chỉ bản giả), bút toán và chứng từ ngoại tệ giữ tỉ giá
 - [x] Mẫu in chứng từ (hoá đơn bán lẻ, phiếu giao hàng, phiếu nhập, phiếu thu): mẫu theo khách và
-      i18n, xuất HTML và PDF — chọn thư viện sau khi kiểm, ghi `STACK.md` — (`minijinja`), (PDF bố
+      i18n, xuất HTML và PDF — chọn thư viện sau khi kiểm, ghi `STACK.md` — chọn `minijinja` (PDF bố
       cục cố định bằng `krilla`, `Invoices::render`)
 - [x] Xuất dữ liệu kế toán: sổ nhật ký chung và chứng từ theo kỳ ra CSV / Excel theo định dạng nhập
       của phần mềm kế toán phổ biến, để kế toán của khách không nhập lại tay: `generic_journal`,
@@ -853,7 +852,7 @@ Thiết kế: trụ 2, phần xuyên database. Bắt đầu SAU bước 34 và 3
       chỉ tới nhân viên, `noindex`, tự hết hạn; đẩy trang / theme / mẫu / luật sang khách thật thành bản nháp
       — xong (19/11): phần nền (18/11: cột `kernel_tenants`, tạo / gia hạn / xoá / hết hạn,
       hạn mức, uỷ quyền vào sandbox, header `Autoxide-Sandbox` + `noindex`); cách ly xong (19/11,
-: kernel bọc hợp đồng đối tác lúc công bố → bộ giả, mail chỉ tới nhân viên,
+kernel bọc hợp đồng đối tác lúc công bố → bộ giả, mail chỉ tới nhân viên,
       webhook theo `kernel.sandbox.webhook_urls`, hộp thư giả `kernel_sandbox_messages` + REST / MCP); sao / đẩy xong
       (19/11: `Module::sandbox_copy` / `promotable`, bảng nối `kernel_sandbox_links`,
       sao cài đặt / role / trang / mẫu thông báo, `POST …/sandboxes/{id}/promote` thành bản nháp); tài liệu

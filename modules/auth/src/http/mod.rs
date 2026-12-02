@@ -328,8 +328,8 @@ pub(crate) mod test_support {
     }
 }
 
-/// Xác nhận chủ tài khoản từ thân request: đúng một trong `current_password` / `reauth_token`
-///; sai thì 422 cho ô `current_password`.
+/// Xác nhận chủ tài khoản từ thân request: đúng một trong `current_password` / `reauth_token`;
+/// sai thì 422 cho ô `current_password`.
 pub(crate) fn confirm<'a>(
     current_password: &'a str,
     reauth_token: Option<&'a str>,

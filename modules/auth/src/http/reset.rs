@@ -117,8 +117,8 @@ mod tests {
             let (status_unknown, _, _) =
                 call(&app, "POST", "/password-reset", None, Some(unknown)).await;
 
-            // Cùng một câu trả lời: không ai biết email nào có tài khoản. Request chỉ xếp job
-            //: mail đi khi worker chạy.
+            // Cùng một câu trả lời: không ai biết email nào có tài khoản. Request chỉ xếp job:
+            // mail đi khi worker chạy.
             assert_eq!(status_known, StatusCode::ACCEPTED);
             assert_eq!(status_unknown, StatusCode::ACCEPTED);
             assert!(services.mails.sent().is_empty());

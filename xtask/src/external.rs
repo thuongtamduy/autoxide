@@ -1,5 +1,5 @@
 //! `cargo xtask check-module <thư mục>`: chạy các luật của `cargo xtask check` áp cho MỘT module trên
-//! một crate nằm NGOÀI workspace này — module ở repo riêng của người khác (bước 70 P2; điều kiện "luật chạy được trong repo của người viết module" của).
+//! một crate nằm NGOÀI workspace này — module ở repo riêng của người khác (bước 70 P2; điều kiện "luật chạy được trong repo của người viết module").
 //!
 //! Chỉ chạy luật đọc mã nguồn của chính module: bề mặt crate, route, handler không chạm database,
 //! lint không bị nới, cấu hình qua `ConfigReader`, câu SQL viết tay, bản dịch, `tenant_id` của

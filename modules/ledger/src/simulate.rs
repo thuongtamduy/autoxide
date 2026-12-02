@@ -7,7 +7,7 @@
 //! toán, event `ledger.payment_succeeded` cho module nguồn). Chỉ bỏ bước kiểm chữ ký — không có đối tác
 //! nào ký.
 //!
-//! (core không giữ tiền): không có tiền thật nào; lệnh chỉ trả lời thay đối tác cho lượt thu chưa
+//! Core không giữ tiền: không có tiền thật nào; lệnh chỉ trả lời thay đối tác cho lượt thu chưa
 //! từng tới đối tác thật. Bốn điều kiện, thiếu một là từ chối:
 //!
 //! 1. Người vận hành bật `AUTOXIDE_LEDGER_SANDBOX_SIMULATION` (mặc định tắt).

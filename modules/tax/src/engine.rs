@@ -9,7 +9,7 @@
 //!   giá chưa thuế một lần; thuế từng tầng tính xuôi trên cơ sở đã làm tròn; phần lệch do làm tròn dồn
 //!   vào tầng chịu thuế cuối khi được, không thì sang tầng khác sao cho mọi thuế ≥ 0 và tầng thuế danh
 //!   nghĩa 0 ra đúng 0 (`settle`); ở dòng, tầng cuối có thuế lấy phần còn lại của dòng, ô âm sửa bằng
-//!   hoán đổi giữ nguyên tổng dòng và tổng cột (`lines`). Thuế theo đơn vị chia về dòng theo số lượng..
+//!   hoán đổi giữ nguyên tổng dòng và tổng cột (`lines`). Thuế theo đơn vị chia về dòng theo số lượng.
 
 use std::collections::BTreeMap;
 

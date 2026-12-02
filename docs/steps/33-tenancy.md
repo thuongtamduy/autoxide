@@ -1,8 +1,6 @@
 # Bước 33 — Nền đa khách: khách hàng, vị trí dữ liệu, mặt điều khiển
 
-> Lộ trình: `docs/ROADMAP.md` bước 33 · Thiết kế: `docs/research/business-foundation.md` trụ 1, mục 6, mục 7 ·
-> Quyết định: (đường nâng cấp), (phần bị thay),
->
+> Lộ trình: `docs/ROADMAP.md` bước 33 · Thiết kế: `docs/research/business-foundation.md` trụ 1, mục 6, mục 7
 
 ## Mục tiêu
 
@@ -561,7 +559,7 @@ từng bảng; nguồn sạch; khách khác không bị đụng) · `ten_mien_xa
 `rate_limit_va_idempotency_key_khong_dung_chung_giua_khach` · `token_ky_cua_khach_a_bi_tu_choi_o_khach_b` ·
 `con_tro_cua_khach_a_o_khach_b_chi_tra_du_lieu_b` · `tenant_context_dong_thoi` (nhiều request song song của
 nhiều khách trên hai placement không lẫn database). · `flag_cua_khach_nay_khong_lo_sang_khach_khac` (bảng
-`kernel_user_flags` của thêm `tenant_id`; cùng `user_id` và `key` ở hai khách là hai dòng).
+`kernel_user_flags` thêm `tenant_id`; cùng `user_id` và `key` ở hai khách là hai dòng).
 
 **Mỗi module (B1–B13):** `khong_ro_ri_giua_khach` (gieo qua REST ở khách A, `leak_check` bằng khách B; một
 khách trên placement chung và một khách `dedicated`) · `trung_ten_o_hai_khach_duoc_phep` (cùng email / slug /
@@ -589,7 +587,7 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
       `AUTOXIDE_SECRET_KEY`.
 - [ ] `MULTI_TENANT_READY = true`; chế độ `single` không cần cấu hình gì thêm.
 - [ ] Số đo trước / sau ghi trong quyết định; đường nóng `single` không chậm hơn ngoài độ dao động đã biết
-      (ghi ±20%: chạy mỗi bài 3 lần, so trung vị).
+      (độ dao động ±20%: chạy mỗi bài 3 lần, so trung vị).
 - [ ] `docs/openapi.json`, `.env.example`, SDK TypeScript sinh lại; `docs/MODULE_GUIDE.md` + `.vi.md` và
       `docs/DEPLOY.md` + `.vi.md` cùng nội dung, sửa cùng commit; `CHANGELOG.md` có **Changed** cho mọi chữ ký đổi.
 - [ ] `docs/DECISIONS.md` có mục: thiết kế đa khách (quyết định nền 1–7), mã hoá secret (thuật toán, thư viện,
@@ -659,7 +657,7 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
 - Giới hạn mặc định của pool / số database mở; TTL cache — đo rồi chỉnh, ghi số.
 - Tên hàm chuyển tiếp trong phần A4 — miễn là `#[doc(hidden)]`, bị `#[deprecated]` ở B14 và xoá đầu bước 34.
 
-## Bổ sung theo đối chiếu thiết kế 2 (…)
+## Bổ sung theo đối chiếu thiết kế 2
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 
@@ -679,7 +677,7 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
 - Test thêm: `cau_hinh_module_theo_khach_ghi_de_bien_moi_truong`, `khach_tam_khoa_khong_doc_duoc`,
   `khach_chi_doc_doc_duoc_khong_ghi_duoc`, `di_chuyen_khach_dry_run_khong_doi_gi`.
 
-## Bổ sung theo đối chiếu thiết kế đợt 2 (…)
+## Bổ sung theo đối chiếu thiết kế đợt 2
 
 > Nguồn: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong `docs/research/ui-traceability.md` (đợt 2).
 

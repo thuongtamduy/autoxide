@@ -1,6 +1,6 @@
 # Nền cho kinh doanh đa mô hình: khách hàng, tổ chức, tiền, thuế, tuân thủ
 
-Thiết kế ngày 13/11/2026 (…). Mục tiêu do chủ dự án đặt: một core phục vụ được **mọi
+Thiết kế ngày 13/11/2026. Mục tiêu do chủ dự án đặt: một core phục vụ được **mọi
 mô hình kinh doanh** dưới đây chỉ bằng **cấu hình cho từng khách hàng**, không phải viết lại khi
 thêm khách hay đổi mô hình, và **tuân thủ pháp luật Việt Nam hiện hành**.
 

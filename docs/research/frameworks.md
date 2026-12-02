@@ -1,6 +1,6 @@
 # Autoxide so với các framework Rust: nên mượn gì
 
-Bản khảo sát làm nền cho và bước 27 của lộ trình. Ngày khảo sát: 13/11/2026.
+Bản khảo sát làm nền cho bước 27 của lộ trình. Ngày khảo sát: 13/11/2026.
 
 **Độ tin của nguồn.** Dữ kiện về phiên bản và tình trạng lấy từ kết quả tìm kiếm (trang chủ dự
 án, docs.rs, bài viết của bên thứ ba), chưa đối chiếu từng tính năng với mã nguồn. Chỗ đánh

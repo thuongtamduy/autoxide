@@ -220,8 +220,7 @@ impl fmt::Display for PlacementId {
 }
 
 /// The default tenant, which is also the platform tenant. A fixed ID in valid UUIDv7 form: a module's
-/// migration assigns old data to it without reading a table of `kernel` (a deliberate exception, item
-/// 3).
+/// migration assigns old data to it without reading a table of `kernel` (a deliberate exception).
 pub const DEFAULT_TENANT: TenantId =
     TenantId(Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0001));
 

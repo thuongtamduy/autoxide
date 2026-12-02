@@ -1,7 +1,6 @@
 # Bước 56 — Chuyển dữ liệu từ nền tảng khác (`imports`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 56 · Luật chung: `docs/steps/README.md` · Quyết định:,
-> (pháp luật), (địa chỉ)
+> Lộ trình: `docs/ROADMAP.md` bước 56 · Luật chung: `docs/steps/README.md`
 
 ## Mục tiêu
 
@@ -127,7 +126,7 @@ Phạm vi cửa hàng theo bước 34.
 ### Tool MCP · Event · Job · Cấu hình · Mã lỗi
 
 - **Tool MCP:** `imports.list_profiles`, `imports.preview`, `imports.status`. Không có tool `start`: chạy
-  thật ghi dữ liệu hàng loạt nên con người bấm, như luật AI của.
+  thật ghi dữ liệu hàng loạt nên con người bấm, theo luật AI.
 - **Event:** `imports.run_finished` (tổng số), `imports.run_failed`.
 - **Job:**
   - `imports.preview`, `imports.batch` (một lô), `imports.fetch_images`, `imports.redirects`,
@@ -240,7 +239,7 @@ Cả SQLite và Postgres.
 - **Có nhập đánh giá sản phẩm cũ không:** chỉ khi giữ được tên người viết và ngày, và ghi rõ "nhập từ
   <nền tảng>". Không được làm như đánh giá mới (Luật 19/2023: đánh giá phải trung thực).
 
-## Bổ sung
+## Bổ sung cho bước 58 (`automations`)
 
 - Nguồn thêm **`autoxide`**: CSV cùng cột với xuất chung của bước 51 (P16), để chuyển dữ liệu giữa hai khách
   hay sửa hàng loạt trên bảng tính rồi nhập lại.

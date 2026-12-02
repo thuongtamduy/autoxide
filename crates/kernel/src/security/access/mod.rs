@@ -968,7 +968,7 @@ pub trait PostingVerifier: Send + Sync {
 /// holder, even when the registering module starts AFTER the asking module.
 ///
 /// If no module has registered, every signed-in account counts as verified — keeping the behavior
-/// before; a guest (no account) is rejected by the asking party itself.
+/// of earlier versions; a guest (no account) is rejected by the asking party itself.
 #[derive(Clone, Default)]
 pub struct PostingVerification {
     // Ghi một lần lúc khởi động; đọc mỗi lần hỏi. Không giữ khoá qua `await`.

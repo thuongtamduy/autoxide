@@ -1,6 +1,6 @@
 //! Endpoint SCIM 2.0 (RFC 7644) dưới `/api/v1/auth/scim/v2`, cho hệ thống danh tính của khách
-//! (Entra ID, Okta, Google Workspace). Khác các endpoint khác của Autoxide có chủ đích
-//!: thân `application/scim+json`, danh sách `ListResponse`, phân trang
+//! (Entra ID, Okta, Google Workspace). Khác các endpoint khác của Autoxide có chủ đích:
+//! thân `application/scim+json`, danh sách `ListResponse`, phân trang
 //! `startIndex` / `count`, lỗi theo lược đồ lỗi SCIM, xác thực bằng token SCIM của khách (không
 //! phải access token / API key). Handler chỉ đọc request, gọi `ScimService`, trả JSON.
 

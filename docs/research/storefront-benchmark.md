@@ -85,7 +85,7 @@ trạng thái bên trong cũng đạt: các bước mua, đánh giá, trạng th
 
 ## Không làm, và vì sao
 
-- **Tự đổi địa chỉ cũ ba cấp sang mới:** trái (chủ dự án quyết). Người gõ tên cũ vẫn tìm được phường, xã theo
+- **Tự đổi địa chỉ cũ ba cấp sang mới:** trái quyết định của chủ dự án. Người gõ tên cũ vẫn tìm được phường, xã theo
   tên mới nhờ tìm không dấu.
 - **Thanh điều hướng dưới đáy cho web điện thoại:** chưa có bằng chứng độc lập cho thấy tốt hơn trên web, và nó dễ
   chồng với thanh mua dính. Để dành cho bản ứng dụng sau này.

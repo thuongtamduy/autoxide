@@ -326,8 +326,8 @@ impl Subscription {
         Subscription { event, handler, optional: false }
     }
 
-    /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed
-    ///: when no module declares `event` the registry only logs at `info`
+    /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed:
+    /// when no module declares `event` the registry only logs at `info`
     /// level instead of failing startup. Used when a module registered earlier listens to a module registered
     /// later (e.g. `catalog` listens to `inventory.cost_changed`).
     pub fn optional(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {

@@ -63,8 +63,8 @@ pub trait ReferenceSource: Send + Sync {
     /// the key that orders it: the ID of the pointing row (UUIDv7, so creation order), newest first unless
     /// `page` asks `asc`. The kernel reads every source with the same `page` (the same cursor key) and merges
     /// them by key, so the key must be unique within the source and the page must hold the first
-    /// `page.limit()` rows after `page.cursor()`, with a `next_cursor` when more follow
-    ///. Returns an empty page for a kind that cannot be pointed at.
+    /// `page.limit()` rows after `page.cursor()`, with a `next_cursor` when more follow.
+    /// Returns an empty page for a kind that cannot be pointed at.
     ///
     /// The default implementation exists only so that sources written before this method keep compiling: it
     /// reads at most [`REFERRERS_PAGE_FALLBACK_LIMIT`] referrers through [`referrers`](Self::referrers), keys

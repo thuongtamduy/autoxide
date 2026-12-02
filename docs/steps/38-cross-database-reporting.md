@@ -1,9 +1,7 @@
 # Bước 38 — Cây khách hàng xuyên database và báo cáo gộp
 
 > Lộ trình: `docs/ROADMAP.md` bước 38 · Thiết kế: `docs/research/business-foundation.md` trụ 2 (đoạn "Cây
-> khách hàng xuyên database"), mục 5 (mô hình 2 và 4) · Quyết định: (bên nhận event
-> chịu nhận lại), (reference), (`autoxide copy`), (chuỗi băm audit), (tách / gộp qua
-> API), (sandbox, nhóm nút)
+> khách hàng xuyên database"), mục 5 (mô hình 2 và 4)
 
 ## Mục tiêu
 
@@ -524,7 +522,7 @@ Sandbox `{id}` không phải sandbox của khách người gọi → `tenancy.sa
 `reporting.kinds`, `reporting.summary`, `reporting.facts` (cùng service, cùng permission với REST; nhận
 `group_ids`). Không có tool cho tách / gộp (việc của người vận hành, không hoàn tác được bằng một lệnh).
 
-: `kernel.sandboxes.list`, `kernel.sandboxes.create`, `kernel.sandboxes.extend`, `kernel.sandboxes.promote`,
+`kernel.sandboxes.list`, `kernel.sandboxes.create`, `kernel.sandboxes.extend`, `kernel.sandboxes.promote`,
 `kernel.sandbox_messages.list` (read-only, gọi trong sandbox) — agent thử cấu hình trong sandbox rồi đẩy sang;
 không có tool xoá sandbox (chỉ REST có người). `organizations.list_groups` (read-only),
 `organizations.create_group`, `organizations.add_group_members`, `organizations.remove_group_member`.
@@ -535,7 +533,7 @@ không có tool xoá sandbox (chỉ REST có người). `organizations.list_grou
 nguồn), `kernel.relocation_finished` (ghi ở khách nhận, kèm khách gốc trước / sau — `reporting` nghe để dời kho), vào
 audit, `tenancy.delegated_access` (nếu bước 34 chưa có).
 
-: kernel `kernel.sandbox_created`, `kernel.sandbox_extended`, `kernel.sandbox_deleted` (ghi ở khách gốc;
+kernel `kernel.sandbox_created`, `kernel.sandbox_extended`, `kernel.sandbox_deleted` (ghi ở khách gốc;
 payload: id sandbox, hạn — `auth` nghe `created` / `deleted` để tạo / thu hồi uỷ quyền), `kernel.sandbox_promoted`
 (ở khách thật). `organizations`: `organizations.group_created`, `organizations.group_updated`,
 `organizations.group_deleted`, `organizations.group_members_changed` (payload: id nhóm, số nút thêm / bỏ).
@@ -546,7 +544,7 @@ payload: id sandbox, hạn — `auth` nghe `created` / `deleted` để tạo / t
 `reporting.rehome` (job, khi nghe `kernel.relocation_finished`); `<module>.distribute` (job của module
 dùng `Distributor`, `unique_key` theo đích). Mọi bộ chạy chịu được chạy lại.
 
-: `kernel.sandbox_copy` (job, `unique_key = "sandbox_copy:{sandbox}"`, chạy lại tiếp từ module / con trỏ
+`kernel.sandbox_copy` (job, `unique_key = "sandbox_copy:{sandbox}"`, chạy lại tiếp từ module / con trỏ
 đã xong), `kernel.expire_sandboxes` (lịch mỗi giờ, database điều khiển, `NO_TENANT`).
 
 ### Cấu hình (Setting)
@@ -571,7 +569,7 @@ Sinh lại `.env.example`.
 `reporting.read` (có phạm vi `unit` / `subtree` / `tenant` như mọi permission của bước 34),
 `reporting.manage`. Tách / gộp dùng permission nhân sự nền tảng của bước 33/34 (không phải permission của khách).
 
-: `kernel.sandboxes.read`, `kernel.sandboxes.manage` (chỉ cấp ở độ sâu `tenant`; role `admin` của khách có);
+`kernel.sandboxes.read`, `kernel.sandboxes.manage` (chỉ cấp ở độ sâu `tenant`; role `admin` của khách có);
 `organizations.groups.manage` (chỉ cấp ở độ sâu `tenant`). Đọc nhóm dùng `organizations.units.read` có sẵn.
 
 ### Mã lỗi (`locales/vi.json`)
@@ -617,7 +615,7 @@ Vượt hạn mức sandbox dùng `limit_exceeded` (403) của bước 35, khôn
    `kernel`…), `xtask` / testkit kiểm mọi bảng cấp khách có chính sách → **mục 3**.
 8. Tách: trạng thái, `--resume`, chuyển mặt điều khiển, dọn, dời kho báo cáo → **mục 3**.
 9. Gộp + test khứ hồi (tách rồi gộp lại, so toàn bộ dữ liệu với trước khi tách) → **mục 3**.
-10. Route mặt điều khiển `relocations` cho nhân sự nền tảng (dry-run mặc định, job) + test → **mục**.
+10. Route mặt điều khiển `relocations` cho nhân sự nền tảng (dry-run mặc định, job) + test → **tách / gộp khách qua API**.
 11. Nhóm nút: bảng, REST, tool MCP, event của `organizations`; `OrgGroups` trong `api`; `reporting` nhận
     `group_ids` / `group_by=group`, giao với phạm vi, `excluded_org_count` → **mục nhóm nút**.
 12. Sandbox, phần nền: cột mới của `kernel_tenants`, `TenantKind`, `is_sandbox`, tạo / gia hạn / xoá / hết hạn,
@@ -680,7 +678,7 @@ database trống cùng loại do testkit cấp.
 
 ## Tiêu chí xong
 
-- [ ] Mọi mục `- [ ]` của bước 38 trong ROADMAP đánh `[x]` (gồm, sandbox và nhóm nút của).
+- [ ] Mọi mục `- [ ]` của bước 38 trong ROADMAP đánh `[x]` (gồm tách / gộp khách, sandbox và nhóm nút).
 - [ ] Mọi trait đối tác có bộ giả trong `Partners`; test chứng minh sandbox không gọi bộ nối thật.
 - [ ] `./gate.sh` đầy đủ xanh trên SQLite và Postgres; `cargo xtask check` xanh.
 - [ ] Mọi bảng cấp khách của mọi module có chính sách tách / gộp (test hay `xtask` chặn bảng thiếu).

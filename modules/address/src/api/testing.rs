@@ -1,5 +1,5 @@
 //! A shared fake administrative catalog for other modules' tests (feature `testing`, declared only in
-//! `[dev-dependencies]`; convention).
+//! `[dev-dependencies]`).
 //!
 //! Keeps a few provinces and communes in memory; `validate` returns errors like the real `address` module
 //! (`address.commune_not_in_province`, `address.unit_expired`, prefixed with `field`). It ignores the effective

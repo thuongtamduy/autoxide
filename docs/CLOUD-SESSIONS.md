@@ -1,7 +1,6 @@
 # Phiên agent trên cloud (Claude Code)
 
 Mỗi phiên trên cloud là một máy mới, repo được clone lại. Mục tiêu: mở phiên là chạy được `./gate.sh --quick` ngay.
-Quyết định:.
 
 ## Thứ gì cần cho gate
 

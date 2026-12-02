@@ -10083,7 +10083,7 @@
             ]
           },
           "selling_before_done": {
-            "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (; check with a legal professional).",
+            "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (check with a legal professional).",
             "example": "label",
             "type": "string"
           },
@@ -22289,7 +22289,7 @@
                 ]
               },
               "selling_before_done": {
-                "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (; check with a legal professional).",
+                "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (check with a legal professional).",
                 "example": "label",
                 "type": "string"
               },
@@ -52673,7 +52673,7 @@
         "type": "object"
       },
       "LedgerFlowMode": {
-        "description": "How money flows for a unit (: the platform never holds buyers' money).",
+        "description": "How money flows for a unit (the platform never holds buyers' money).",
         "enum": [
           "self_collect",
           "partner_collect",

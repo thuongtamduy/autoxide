@@ -1,12 +1,10 @@
 # Bước 44 — Vận chuyển (`shipping`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 44 và phần "Giai đoạn module thương mại" · Thiết kế:
-> `docs/research/business-foundation.md` mục 8 · Quyết định: (không giữ
-> tiền), (secret theo khách), (`address`)
+> `docs/research/business-foundation.md` mục 8
 > Nguồn đối chiếu thiết kế: `docs/prompts/ui-trace-roadmap.md` (mã `A-…` / `B-…` trỏ tới
 > `docs/research/ui-trace/`) và `docs/prompts/ui-phase2-api.md` (màn tương ứng ở
 > `docs/research/ui-traceability.md`, đợt 2).
-> Đã gộp các quyết định:… (gồm),… ; thêm thẳng vào thân:.
 
 ## Mục tiêu
 
@@ -14,8 +12,8 @@ Xong bước này, khách có sổ địa chỉ người mua theo đơn vị hà
 (vùng theo tỉnh, bậc cân nặng / kích thước, miễn phí từ một giá trị đơn, nhận tại cửa hàng), cắm được
 hãng vận chuyển qua trait `ShippingCarrier` (bộ nối thật là module riêng), quản lý vận đơn (nhiều kiện,
 giao một phần, giao thất bại, hoàn hàng) và đối soát tiền thu hộ (COD) với bảng kê của hãng qua sổ cái.
-Báo giá trả ngày giao dự kiến là ngày cụ thể theo lịch giao và giờ chốt của khách (…) và
-dòng thuế GTGT của phí giao (…); trang sản phẩm có ước tính phí giao công khai.
+Báo giá trả ngày giao dự kiến là ngày cụ thể theo lịch giao và giờ chốt của khách và
+dòng thuế GTGT của phí giao; trang sản phẩm có ước tính phí giao công khai.
 `shipping` **không phụ thuộc `orders`**: nhận yêu cầu giao qua event, báo trạng thái qua event; `orders`
 gọi `autoxide_shipping::api` để báo giá.
 
@@ -212,7 +210,7 @@ trả khi vận đơn thuộc đơn của người hỏi, không thì `None`.
 - `Pickup`: các điểm nhận (nút cửa hàng có cờ), phí 0 hay phí đặt.
 - Địa chỉ đích phải hợp lệ theo `AdministrativeUnits` (xã thuộc tỉnh, còn hiệu lực); nước ngoài thì chỉ
   phương thức khai `countries` khác `VN`.
-- **GTGT trên phí giao** (B-b5, B-c9;…): phương thức có `tax_category`; phí trong báo giá đã gồm
+- **GTGT trên phí giao** (B-b5, B-c9): phương thức có `tax_category`; phí trong báo giá đã gồm
   thuế, mỗi lựa chọn mang `tax_category` để `orders` tách dòng thuế của phí giao bằng engine thuế khi lập hoá đơn
 .
 
@@ -223,14 +221,14 @@ trả khi vận đơn thuộc đơn của người hỏi, không thì `None`.
   do (hàng đặt trước, vùng xa).
 - Ngày làm việc, giờ chốt theo phương thức, ngày lễ là dữ liệu có ngày hiệu lực: lịch
   `shipping_calendars` (múi giờ, ngày làm việc trong tuần) và ngày riêng `shipping_calendar_days` (`closed`
-  hay `special_hours` kèm giờ chốt) (…). Ngày nghỉ lễ do khách nhập khi có thông báo chính thức;
+  hay `special_hours` kèm giờ chốt). Ngày nghỉ lễ do khách nhập khi có thông báo chính thức;
   task `shipping.load_holidays pack=vn year=` nạp gói ngày nghỉ dùng chung nếu đã có (dữ liệu, không viết
   cứng).
-- **Giờ chốt "giao trong ngày"** (…): phương thức có `calendar_id?`, `cutoff_minute?` (phút từ 0
+- **Giờ chốt "giao trong ngày"**: phương thức có `calendar_id?`, `cutoff_minute?` (phút từ 0
   giờ theo múi giờ lịch, vd 660 = 11:00), `same_day`; ngày giao dự kiến tính theo lịch và giờ chốt.
 - **Nhận tại cửa hàng**: trả `ready_at` = giờ đặt + `prep_hours` lùi tới giờ mở cửa kế tiếp (hồ sơ
   công khai của nút, bước 34) và `hold_days` — thời hạn giữ hàng chờ nhận, khai trên phương thức nhận tại
-  cửa hàng; bước 45 dùng (…).
+  cửa hàng; bước 45 dùng.
 
 ### Ước tính phí giao công khai
 
@@ -250,12 +248,12 @@ chưa có). Migration có `down`; thêm `outbox_migration`, `jobs_migration`.
 |---|---|---|
 | `shipping_addresses` | sổ địa chỉ người mua: `id`, `tenant_id`, `buyer_id`, `label`, `recipient_name`, `phone`, cột `Address`, `is_default`, `created_at`, `updated_at` | (`tenant_id`,`buyer_id`,`id`) |
 | `shipping_zones` · `shipping_zone_regions` | `id`, `org_id`, `name` / `zone_id`, `country`, `province_code?` (NULL = cả nước) | (`tenant_id`,`org_id`); unique (`tenant_id`,`zone_id`,`country`,`province_code`) |
-| `shipping_methods` | `id`, `tenant_id`, `org_id`, `code`, `kind`, `names` (JSON), `active`, `position`, `carrier_account_id?`, `service_code?`, `free_over_minor?`, `free_over_currency?`, `handling_fee_minor`, `currency`, `tax_category` (…), `volumetric_divisor`, `default_item_weight_grams?`, `countries` (JSON), `estimated_min_days?`, `estimated_max_days?`, `calendar_id?`, `cutoff_minute?`, `same_day`, `hold_days?` (nhận tại cửa hàng) (…), `updated_at` | unique (`tenant_id`,`org_id`,`code`) |
+| `shipping_methods` | `id`, `tenant_id`, `org_id`, `code`, `kind`, `names` (JSON), `active`, `position`, `carrier_account_id?`, `service_code?`, `free_over_minor?`, `free_over_currency?`, `handling_fee_minor`, `currency`, `tax_category`, `volumetric_divisor`, `default_item_weight_grams?`, `countries` (JSON), `estimated_min_days?`, `estimated_max_days?`, `calendar_id?`, `cutoff_minute?`, `same_day`, `hold_days?` (nhận tại cửa hàng), `updated_at` | unique (`tenant_id`,`org_id`,`code`) |
 | `shipping_rates` | `method_id`, `zone_id`, `min_weight_grams`, `max_weight_grams?`, `max_side_mm?`, `amount_minor`, `currency`, `step_grams?`, `step_amount_minor?` | (`tenant_id`,`method_id`,`zone_id`,`min_weight_grams`) |
-| `shipping_calendars` | lịch giao (…): `id`, `tenant_id`, `org_id`, `name`, `time_zone` (mặc định `Asia/Ho_Chi_Minh`), `working_weekdays` (bitmask), `updated_at` | bắt đầu bằng `tenant_id` |
+| `shipping_calendars` | lịch giao: `id`, `tenant_id`, `org_id`, `name`, `time_zone` (mặc định `Asia/Ho_Chi_Minh`), `working_weekdays` (bitmask), `updated_at` | bắt đầu bằng `tenant_id` |
 | `shipping_calendar_days` | `calendar_id`, `date`, `kind` (`closed`/`special_hours`), `cutoff_minute?`, `note` | unique (`tenant_id`,`calendar_id`,`date`) |
 | `shipping_pickup_points` | `method_id`, `org_id` (cửa hàng), `instructions`, `prep_hours` | unique (`tenant_id`,`method_id`,`org_id`) |
-| `shipping_carrier_accounts` | `id`, `tenant_id`, `org_id`, `carrier_code`, `name`, `secret_ref` (khoá trong kho secret theo khách), `webhook_token_hash`, `settings` (JSON), `sandbox`, `active`, `check_status` (`never`/`ok`/`failed`), `checked_at?`, `check_error_code?` (…) | (`tenant_id`,`carrier_code`) |
+| `shipping_carrier_accounts` | `id`, `tenant_id`, `org_id`, `carrier_code`, `name`, `secret_ref` (khoá trong kho secret theo khách), `webhook_token_hash`, `settings` (JSON), `sandbox`, `active`, `check_status` (`never`/`ok`/`failed`), `checked_at?`, `check_error_code?` | (`tenant_id`,`carrier_code`) |
 | `shipping_shipments` | `id`, `tenant_id`, `org_id`, `origin_org_id`, `order_id`, `order_number`, `request_key`, `request_fingerprint`, `direction`, `method_id`, `carrier_account_id?`, `carrier_code?`, `service_code?`, `tracking_number?`, `status`, `status_at`, `recipient_name`, `recipient_phone`, cột `Address`, `declared_value_minor`, `cod_minor?`, `currency`, `quoted_fee_minor?`, `actual_fee_minor?`, `cod_status` (`none`/`pending`/`collected`/`settled`/`mismatch`), `attempts`, `created_at`, `updated_at` | unique (`tenant_id`,`order_id`,`request_key`); unique (`tenant_id`,`carrier_code`,`tracking_number`); (`tenant_id`,`status`,`status_at`); (`tenant_id`,`org_id`,`created_at`,`id`) |
 | `shipping_parcels` | `shipment_id`, `position`, `weight_grams`, `length_mm?`, `width_mm?`, `height_mm?`, `tracking_number?` | (`tenant_id`,`shipment_id`) |
 | `shipping_shipment_items` | `shipment_id`, `parcel_id?`, `order_line_key`, `variant_id`, `sku`, `name`, `quantity` | (`tenant_id`,`shipment_id`) |
@@ -274,8 +272,8 @@ Dưới `/api/v1/shipping`. Dữ liệu theo cửa hàng kiểm quyền theo đ�
 | `GET /buyers/{buyer_id}/addresses` | `shipping.addresses.read` | cho nhân viên chăm sóc khách |
 | `GET/POST /zones` · `PATCH/DELETE /zones/{id}` · `PUT /zones/{id}/regions` | `shipping.settings.manage` | |
 | `GET/POST /methods` · `GET/PATCH/DELETE /methods/{id}` · `PUT /methods/{id}/rates` · `PUT /methods/{id}/pickup-points` | `shipping.settings.manage` | |
-| `GET/POST /calendars` · `PATCH /calendars/{id}` · `PUT/DELETE /calendars/{id}/days/{date}` | `shipping.settings.manage` | lịch giao, ngày nghỉ, giờ chốt (…) |
-| `GET/POST /carrier-accounts` · `PATCH /carrier-accounts/{id}` · `POST /carrier-accounts/{id}/test` | `shipping.carriers.manage` | thông tin đăng nhập ghi vào kho secret, không bao giờ trả lại; `check_status` cập nhật bởi `test` và khi gọi hãng thật nhận `Unauthorized` (…) |
+| `GET/POST /calendars` · `PATCH /calendars/{id}` · `PUT/DELETE /calendars/{id}/days/{date}` | `shipping.settings.manage` | lịch giao, ngày nghỉ, giờ chốt |
+| `GET/POST /carrier-accounts` · `PATCH /carrier-accounts/{id}` · `POST /carrier-accounts/{id}/test` | `shipping.carriers.manage` | thông tin đăng nhập ghi vào kho secret, không bao giờ trả lại; `check_status` cập nhật bởi `test` và khi gọi hãng thật nhận `Unauthorized` |
 | `POST /quote` | `shipping.read` | thân `QuoteRequest`; cùng hàm với `api` (cho agent / nhân viên) |
 | `GET /shipments?order_id&status&org_id&tracking` · `GET /shipments/{id}` | `shipping.shipments.read` | kèm kiện, món, lịch sử trạng thái |
 | `POST /shipments` | `shipping.shipments.manage` | tạo tay (`ShipmentRequest`), dùng cho bán tại quầy giao sau |
@@ -283,8 +281,8 @@ Dưới `/api/v1/shipping`. Dữ liệu theo cửa hàng kiểm quyền theo đ�
 | `POST /shipments/{id}/status` | `shipping.shipments.manage` | cập nhật tay (giao bằng người của cửa hàng, nhận tại cửa hàng) |
 | `GET /shipments/{id}/label` | `shipping.shipments.read` | file nhãn từ hãng, lưu đệm trong `Storage` (`shipping/labels/<id>`) |
 | `POST /webhooks/{carrier_code}/{account_token}` | công khai | chỉ trả 2xx khi đã ghi nguyên văn; chữ ký sai → 401, không lưu thân |
-| `POST /cod/statements` (CSV hay lấy qua API của hãng) · `GET /cod/statements[/{id}]` · `GET /cod/discrepancies` · `POST /cod/discrepancies/{id}/resolve` | `shipping.cod.manage` | `statement_reference` chống trùng; `resolve` nhận `resolution_code` (danh sách `shipping.cod_resolution`) + `note` bắt buộc, ghi audit (…) |
-| `POST /cod/discrepancies/{id}/refresh-tracking` | `shipping.cod.manage` | lấy lại hành trình từ hãng (ngoài transaction ghi), cập nhật vận đơn (…) |
+| `POST /cod/statements` (CSV hay lấy qua API của hãng) · `GET /cod/statements[/{id}]` · `GET /cod/discrepancies` · `POST /cod/discrepancies/{id}/resolve` | `shipping.cod.manage` | `statement_reference` chống trùng; `resolve` nhận `resolution_code` (danh sách `shipping.cod_resolution`) + `note` bắt buộc, ghi audit |
+| `POST /cod/discrepancies/{id}/refresh-tracking` | `shipping.cod.manage` | lấy lại hành trình từ hãng (ngoài transaction ghi), cập nhật vận đơn |
 | `GET /public/shipping/estimate?product_id&variant_id&quantity&province_code` | công khai | ước tính phí giao, `estimate: true` |
 
 Webhook: khách lấy từ `account_token` (token ngẫu nhiên, lưu băm) và cách phân giải khách giống webhook
@@ -326,13 +324,13 @@ Phát (payload có `order_id`, `request_key`, `shipment_id`, `status`, `tracking
   người mua COD" (mã tham chiếu `shipping.cod:<shipment_id>`); khi đối soát khớp — Nợ "tiền đang chuyển
   về" (số thực trả) + Nợ "chi phí vận chuyển" (phí hãng trừ) / Có "phải thu hãng" (mã
   `shipping.cod_settle:<line_id>`). Tài khoản và chữ ký `Ledger` theo đặc tả bước 36 và 45. Dòng lệch
-  COD giải quyết với `resolution_code = written_off` sinh bút toán theo bước 36 (…).
+  COD giải quyết với `resolution_code = written_off` sinh bút toán theo bước 36.
 - `shipping.import_cod_statement`: đọc CSV (`autoxide_kernel::csv`) / API của hãng, khớp theo
   `tracking_number`, sinh chênh lệch.
 - Lịch: `shipping.reconcile_bookings` mỗi 5 phút (vận đơn kẹt ở `booking` quá 10 phút → hỏi
   `find_by_reference`); `shipping.poll_tracking` mỗi 30 phút cho hãng không có webhook; `shipping.cod_aging`
   mỗi ngày (giao xong quá `COD_SETTLEMENT_DAYS` mà chưa có trong bảng kê → chênh lệch `overdue`).
-- Task: `shipping.load_holidays pack=vn year=` — nạp gói ngày nghỉ dùng chung nếu đã có (…).
+- Task: `shipping.load_holidays pack=vn year=` — nạp gói ngày nghỉ dùng chung nếu đã có.
 
 ### Cấu hình (`AUTOXIDE_SHIPPING_`)
 
@@ -452,8 +450,8 @@ hãng bằng `FakeCarrier`.
   dùng `COALESCE` với số lớn; tìm vùng theo `province_code` NULL dùng `IS NULL`, không `= NULL`.
 - **Số điện thoại** người nhận là dữ liệu cá nhân: không đưa vào log, event chỉ mang ID.
 - **Ngày giao dự kiến**: ngày tuyệt đối tính theo múi giờ của khách / của lịch; ngày nghỉ, giờ chốt là
-  dữ liệu, không viết cứng (…).
-- **Lấy lại hành trình** cho dòng lệch COD gọi hãng ngoài transaction ghi (…).
+  dữ liệu, không viết cứng.
+- **Lấy lại hành trình** cho dòng lệch COD gọi hãng ngoài transaction ghi.
 - **Ước tính công khai** chỉ là ước tính (`estimate: true`); phí thật luôn tính lại khi đặt hàng.
 
 ## Căn cứ pháp lý
@@ -471,7 +469,7 @@ hãng bằng `FakeCarrier`.
 - Chứng từ đối soát COD là chứng từ kế toán: lưu theo Luật Kế toán 88/2015 (bước 36).
 - COD không về tài khoản của nhà vận hành sàn — về đối tác thu hộ có giấy phép hoặc thẳng người bán
 ; vì vậy `shipping.cod_settled` mang `seller_org_id` và tài khoản nhận.
-- GTGT trên phí giao: Luật Thuế GTGT 48/2024/QH15 — **cần đối chiếu văn bản gốc** (…).
+- GTGT trên phí giao: Luật Thuế GTGT 48/2024/QH15 — **cần đối chiếu văn bản gốc**.
 - Ngày nghỉ lễ: theo thông báo chính thức — dữ liệu khách nhập hay gói dùng chung, không viết cứng.
 
 ## Agent làm bước này tự quyết

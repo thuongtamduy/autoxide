@@ -1,9 +1,7 @@
 # Bước 47 — Khách hàng và giữ chân khách (`customers`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 47 · Thiết kế: `docs/research/business-foundation.md` mục 3 (trụ 2:
-> người mua là tài khoản theo khách; trụ 4: nghĩa vụ trong sổ cái), mục 9 · Quyết định:,
-> · Đặc tả liên quan: `docs/steps/45-orders.md`
-> Đã gộp các quyết định:….
+> người mua là tài khoản theo khách; trụ 4: nghĩa vụ trong sổ cái), mục 9 · Đặc tả liên quan: `docs/steps/45-orders.md`
 > Nguồn đối chiếu thiết kế: `docs/prompts/ui-trace-roadmap.md` (mã `A-…` / `B-…` trỏ tới
 > `docs/research/ui-trace/`) và `docs/prompts/ui-phase2-api.md` (đợt 2, màn ghi trong
 > `docs/research/ui-traceability.md`).
@@ -152,7 +150,7 @@ thẻ là nhận trước (không xuất hoá đơn bán hàng), xuất hoá đ�
 ### Yêu thích, vừa xem, nhắc giỏ bỏ dở, giới thiệu bạn
 
 - Yêu thích: theo sản phẩm hay biến thể, tối đa `WISHLIST_MAX`. Đăng nhập thì gộp danh sách yêu thích lưu ở
-  trình duyệt vào tài khoản, bỏ trùng (`POST /me/wishlist/merge {items}`,…, B-c13).
+  trình duyệt vào tài khoản, bỏ trùng (`POST /me/wishlist/merge {items}`, B-c13).
 - Vừa xem: tối đa `RECENT_VIEWS_MAX` mỗi hồ sơ, giữ `RECENT_VIEWS_DAYS` ngày (job dọn), chỉ khi người mua
   đăng nhập (vãng lai: client tự giữ).
 - Nhắc giỏ: nghe `orders.cart_abandoned` → hồ sơ có đồng ý nhận tin quảng cáo theo sổ đồng ý của bước
@@ -162,7 +160,7 @@ thẻ là nhận trước (không xuất hoá đơn bán hàng), xuất hoá đ�
   **Marketing** (notifications áp khung giờ, từ chối là dừng ngay). Mỗi tin có link huỷ nhận.
 - Giới thiệu bạn: mỗi hồ sơ một mã; người được giới thiệu nhập mã trong `REFERRAL_APPLY_DAYS` ngày sau
   khi tạo tài khoản và trước đơn đầu tiên; đủ điều kiện khi đơn đầu `completed` với giá trị tối thiểu;
-  thưởng (điểm, hay voucher qua `Promotions::grant_voucher` với `source_ref = referral:<id>` —, hay số
+  thưởng (điểm, hay voucher qua `Promotions::grant_voucher` với `source_ref = referral:<id>`, hay số
   dư nếu đã bật)
   theo `customers_referral_rules` có ngày hiệu lực. Chống gian lận: cùng `phone_key` / email / thiết
   bị với người giới thiệu → `rejected`.
@@ -174,7 +172,7 @@ không báo giảm giá ảo, không làm phiền.
 
 - **Tự bật, mặc định tắt.** Hai loại bật riêng: `back_in_stock`, `price_drop` (`customers_wishlist_alert_settings`).
   Bật cần đồng ý theo mục đích riêng `customers.wishlist_alerts` trong sổ đồng ý của bước 37 (`category`
-  `marketing`, `legal_basis` `consent`; khai vào sổ mục đích như `inventory` khai mục đích báo có hàng của). `PUT /me/wishlist/alerts` gọi `ConsentLedger::grant` (subject `User`, `source_ref` =
+  `marketing`, `legal_basis` `consent`; khai vào sổ mục đích như `inventory` khai mục đích báo có hàng). `PUT /me/wishlist/alerts` gọi `ConsentLedger::grant` (subject `User`, `source_ref` =
   `customers.wishlist_alerts:<profile_id>:<lần>`) **trước** transaction của mình; tắt cả hai loại gọi
   `withdraw`. Nghe `compliance.consent_withdrawn` có `purpose` này (lấy người qua `ConsentLedger::get`) → tắt
   cả hai loại, xoá hàng đợi ngay. Bật mà thiếu `consent` → `customers.wishlist_alert_consent_required`; bật
@@ -244,7 +242,7 @@ pub struct CustomerSummary { pub id: CustomerId, pub user_id: Option<Uuid>, pub 
 Giả định: `orders::api::{OrderExtensions, Tender, BuyerGroups}` (bước 45; `BuyerGroups` có
 `tier_of(tenant, user_id) -> Option<String>` với cài mặc định trả `None`);
 `notifications::api::Notifier::notify` (bước 37) và kiểm đồng ý bằng `ConsentLedger` của `compliance` (bước 37 — đặc
-tả bên cung cấp thắng; sửa tên cũ `send` / `has_marketing_consent`);
+tả bên cung cấp thắng; đã sửa tên cũ `send` / `has_marketing_consent`);
 `promotions::api::Promotions::grant_voucher(tenant, GrantVoucher { promotion_id, user_id, source, source_ref })`
 (bước 43);
 `ledger::api::Ledger::post` (bước 36); event tạo tài khoản người mua của bước 34 (để tạo hồ sơ sớm — không
@@ -517,7 +515,7 @@ Cả SQLite và Postgres, `TestApp` với `orders` và module nền thật; `Not
 
 - Tích điểm khi `completed` (khuyến nghị) hay khi `delivered` — ghi quyết định.
 - Hạn mặc định của điểm trả lại khi hoàn tiền (khuyến nghị như trên).
-- Báo hàng về / giảm giá cho danh sách yêu thích: đã chốt ở, làm ở mục 7 — xem "Báo khi sản phẩm yêu
+- Báo hàng về / giảm giá cho danh sách yêu thích: đã chốt, làm ở mục 7 — xem "Báo khi sản phẩm yêu
   thích có hàng lại hay giảm giá". Tự chọn: số sản phẩm tối đa một tin (khuyến nghị 10), kênh mặc định.
 - Thưởng giới thiệu mặc định: khuyến nghị điểm (không cần thẻ quà tặng đã bật).
 - Nếu bước 45 chưa thêm `contact_key` vào kernel: thêm ở bước này (một hàm, có test hai khách cho hai

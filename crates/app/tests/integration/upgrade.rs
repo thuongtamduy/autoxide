@@ -462,8 +462,8 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let version = docker(&image, directory.path(), &environment, &["--version"], None, None);
         assert!(version.status.success(), "{}", text(&version));
         let old_version = parse_version(String::from_utf8_lossy(&version.stdout).trim());
-        // Từ 0.18 module hạng thử nghiệm phải được bật bằng `AUTOXIDE_MODULES` ngay ở bản cũ
-        //, nếu không bản cũ không phục vụ `newsletter` để ghi dữ liệu
+        // Từ 0.18 module hạng thử nghiệm phải được bật bằng `AUTOXIDE_MODULES` ngay ở bản cũ,
+        // nếu không bản cũ không phục vụ `newsletter` để ghi dữ liệu
         // mẫu. Bản mới bên dưới vẫn chạy thiếu dòng này trước, để kiểm `doctor` chỉ đúng dòng cần thêm.
         let mut old_environment = environment.clone();
         if old_version >= (0, 18, 0) {
@@ -567,8 +567,8 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         }
 
         // --- bản hiện tại, cùng database ---
-        // Không đặt `AUTOXIDE_MODULES` thì module hạng thử nghiệm không chạy nữa
-        //. Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
+        // Không đặt `AUTOXIDE_MODULES` thì module hạng thử nghiệm không chạy nữa.
+        // Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
         // người nâng cấp không được mất chức năng trong im lặng — `doctor` THẤT BẠI ở `modules_turned_off`
         // (`serve` cũng từ chối khởi động), nêu tên module và đúng dòng cấu hình cần
         // thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp, `doctor` xanh.

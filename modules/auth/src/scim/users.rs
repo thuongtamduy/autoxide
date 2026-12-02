@@ -373,8 +373,8 @@ impl ScimService {
         Ok(())
     }
 
-    /// `Ok` nếu người tạo token SCIM của `caller` bao trùm mọi permission của tài khoản `target`
-    ///: token do người quyền thấp tạo không nhận về, khoá hay đổi email tài khoản quyền cao
+    /// `Ok` nếu người tạo token SCIM của `caller` bao trùm mọi permission của tài khoản `target`:
+    /// token do người quyền thấp tạo không nhận về, khoá hay đổi email tài khoản quyền cao
     /// hơn. Người tạo đã bị xoá hay khoá coi như không có permission nào.
     async fn require_creator_covers<H: Handle<Access = InTenant> + Executor>(
         &self,

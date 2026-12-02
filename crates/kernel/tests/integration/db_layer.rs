@@ -1125,7 +1125,7 @@ async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
     .unwrap();
 }
 
-// Cờ tính bằng `case_when` có subquery, chọn trong cùng câu với các cột (: một câu cho cả trang) — và subquery của
+// Cờ tính bằng `case_when` có subquery, chọn trong cùng câu với các cột (một câu cho cả trang) — và subquery của
 // khách khác vẫn bị từ chối khi nằm trong cột chọn.
 #[tokio::test]
 async fn chon_bieu_thuc_co_subquery_trong_mot_cau() {

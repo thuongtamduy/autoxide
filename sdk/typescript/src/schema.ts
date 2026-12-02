@@ -3470,7 +3470,7 @@ export type ComplianceChecklist = {
   rule_version?: number | null;
   /**
    * Selling before the procedure is done is shown as "required by law" (`label`), not blocked:
-   * see `selling_note` (; check with a legal professional).
+   * see `selling_note` (check with a legal professional).
    */
   selling_before_done: string;
   selling_note: string;
@@ -7530,7 +7530,7 @@ export type Data_ComplianceChecklist = {
     rule_version?: number | null;
     /**
      * Selling before the procedure is done is shown as "required by law" (`label`), not blocked:
-     * see `selling_note` (; check with a legal professional).
+     * see `selling_note` (check with a legal professional).
      */
     selling_before_done: string;
     selling_note: string;
@@ -17424,7 +17424,7 @@ export type LedgerExchangeRateRequest = {
   rate: string;
 };
 
-/** How money flows for a unit (: the platform never holds buyers' money). */
+/** How money flows for a unit (the platform never holds buyers' money). */
 export type LedgerFlowMode = "self_collect" | "partner_collect" | "split_at_gateway";
 
 /** The money-flow settings in force for a unit (set on it or inherited from the nearest unit above). */

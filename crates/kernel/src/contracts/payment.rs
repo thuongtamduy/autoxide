@@ -586,8 +586,8 @@ impl BankBatch {
 }
 
 /// A balance-movement source: a bank or a statement-reading service. Money goes straight into the
-/// seller's / tenant's account — the platform only reads movements to match payments and never holds money
-///. Connectors contribute through `context.contribute::<dyn BankFeed>(…)`; tests use `FakeBankFeed`.
+/// seller's / tenant's account — the platform only reads movements to match payments and never holds money.
+/// Connectors contribute through `context.contribute::<dyn BankFeed>(…)`; tests use `FakeBankFeed`.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -723,8 +723,8 @@ pub fn not_supported(provider: &str) -> Error {
 
 /// Verifies a payment partner's webhook for tenant `tenant` from the kernel's [`Headers`](crate::http::Headers)
 /// and the raw body, through the connector's [`PaymentGateway::verify_webhook`]: callers keep going through that
-/// method until it is removed, so a connector that still implements only the old method keeps working
-///, and a module needs no HTTP library type.
+/// method until it is removed, so a connector that still implements only the old method keeps working,
+/// and a module needs no HTTP library type.
 pub async fn verify_payment_webhook(
     gateway: &dyn PaymentGateway,
     tenant: TenantId,

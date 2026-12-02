@@ -1,4 +1,4 @@
-//! Xác thực tài khoản đăng nội dung (NĐ 147/2024/NĐ-CP, — cần đối chiếu văn bản gốc / người có
+//! Xác thực tài khoản đăng nội dung (NĐ 147/2024/NĐ-CP — cần đối chiếu văn bản gốc / người có
 //! chuyên môn pháp lý): số điện thoại di động xác nhận bằng mã một lần qua `dyn SmsSender`, mức
 //! "định danh" đọc từ hồ sơ KYC của chính người dùng. Cổng đăng nội dung so mức đó với chính sách
 //! `posting.<chỗ>` của khách.

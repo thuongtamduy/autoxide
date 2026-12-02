@@ -5,7 +5,7 @@ mở phiên mới ở gốc repo và gửi:
 
 > Làm bước 17 theo `docs/prompts/step-17-content.md`.
 
-Phần dưới là đề bài. Quyết định nền:. Khảo sát và nguồn:
+Phần dưới là đề bài. Khảo sát và nguồn:
 `docs/research/content.md`. Đề bài này mô tả **cái cần có và các ràng buộc**; tên hàm, cách chia
 file, chi tiết migration do agent làm quyết. Chỗ nào đề bài mâu thuẫn với code thật hoặc với
 `CLAUDE.md` thì `CLAUDE.md` thắng — dừng lại, ghi quyết định mới, không lặng lẽ làm khác.
@@ -16,7 +16,7 @@ file, chi tiết migration do agent làm quyết. Chỗ nào đề bài mâu thu
 
 1. Bước 15 (nền chung) và 16 (`media`) phải đã `[x]` trong `docs/ROADMAP.md`. Chưa thì làm
    chúng trước theo thứ tự (skill `next-step`), rồi mới vào bước 17.
-2. Đọc trước: `CLAUDE.md`; `docs/ROADMAP.md` bước 15–17; `docs/DECISIONS.md` từ trở đi;
+2. Đọc trước: `CLAUDE.md`; `docs/ROADMAP.md` bước 15–17;
    mục "Khuyến nghị cho Autoxide `content`" của `docs/research/content.md`;
    `docs/MODULE_GUIDE.vi.md`; module `notes` (khuôn mẫu đầy đủ) và `files` (dọn và xuất dữ liệu
    cá nhân, nhận event).

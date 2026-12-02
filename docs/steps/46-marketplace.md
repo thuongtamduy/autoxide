@@ -1,8 +1,7 @@
 # Bước 46 — Sàn (`marketplace`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 46 · Thiết kế: `docs/research/business-foundation.md` mục 3 (trụ 4,
-> trụ 5), mục 4, mục 5 (dòng "Sàn"), mục 8, mục 9 · Quyết định:,
-> · Đặc tả liên quan: `docs/steps/45-orders.md`
+> trụ 5), mục 4, mục 5 (dòng "Sàn"), mục 8, mục 9 · Đặc tả liên quan: `docs/steps/45-orders.md`
 
 ## Mục tiêu
 
@@ -374,7 +373,7 @@ Cả SQLite và Postgres; `TestApp` với `orders` và các module nền thật,
 - Có cho người bán tự chọn lịch chi trả không: khuyến nghị không — lịch của sàn, giống nhau cho mọi
   người bán.
 
-## Bổ sung theo đối chiếu thiết kế 2 (…)
+## Bổ sung theo đối chiếu thiết kế 2
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 
@@ -393,7 +392,7 @@ Cả SQLite và Postgres; `TestApp` với `orders` và các module nền thật,
 
 - **Quyết toán theo `funding`.** Phần giảm người bán trả trừ vào doanh thu của người bán. Phần sàn trả
   (`platform`): người bán vẫn nhận như không có khoản giảm đó; sàn ghi chi phí khuyến mại (tài khoản
-  `expense.promotion.platform` trong `ledger`, đặt tên). Phần nhãn hàng / đối tác thanh toán trả: khoản
+  `expense.promotion.platform` trong `ledger`, đặt tên theo bảng bút toán sàn). Phần nhãn hàng / đối tác thanh toán trả: khoản
   phải thu của sàn từ bên đó.
 - **Gốc tính phí sàn** là dữ liệu có ngày hiệu lực theo sàn (`fee_base`: `after_seller_discount` mặc định — giá
   sau khoản giảm người bán trả, trước khoản giảm sàn trả); bảng đối soát cho người bán hiện từng phần.

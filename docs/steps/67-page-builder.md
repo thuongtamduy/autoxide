@@ -1,9 +1,6 @@
 # Bước 67 — Trang dựng từ khối, AI tạo trang, bộ giao diện website (`content`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 67 · Luật chung: `docs/steps/README.md` · Quyết định: (thiết kế bước
-> này), (thử A/B, AI tạo ảnh, khối mã tự viết), (chủ đề theo lịch, đầu trang /
-> chân trang của website), (loại nội dung tự định nghĩa), (khối vùng banner, khai ở bước 55), (core chỉ có API), (thân bài từ chối mặc định), (AI chỉ thành nháp), (sổ đối
-> tượng), (nội dung theo website và nút)
+> Lộ trình: `docs/ROADMAP.md` bước 67 · Luật chung: `docs/steps/README.md`
 
 ## Mục tiêu
 
@@ -95,8 +92,8 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 | Nhóm | Khối |
 |---|---|
 | Bố cục | `section` (nền, khoảng cách, chiều rộng), `columns` (2–4 cột, xếp chồng trên điện thoại), `spacer`, `divider` |
-| Chữ | `heading`, `rich_text` (dùng lại bộ kiểm ProseMirror của), `button` (link nội bộ / ngoài, kiểu), `faq` (cặp hỏi–đáp, sinh JSON-LD FAQPage) |
-| Media | `image` (ID `media`), `gallery`, `video` (ID `media` hay nhúng từ host cho phép như), `hero` (ảnh nền + tiêu đề + nút) |
+| Chữ | `heading`, `rich_text` (dùng lại bộ kiểm ProseMirror), `button` (link nội bộ / ngoài, kiểu), `faq` (cặp hỏi–đáp, sinh JSON-LD FAQPage) |
+| Media | `image` (ID `media`), `gallery`, `video` (ID `media` hay nhúng từ host cho phép), `hero` (ảnh nền + tiêu đề + nút) |
 | Thu khách | `announcement_bar`, `countdown` (tới một mốc giờ UTC), `popup` (thu email: luôn kèm ô đồng ý của bước 37, tần suất hiện, không chặn đóng) |
 | Nhúng | `content.embed` (bản ghi qua sổ đối tượng, P6), `content.posts` (danh sách bài theo chuyên mục), `content.logo` (logo hiệu lực của chủ đề, link về trang chủ), `content.search_box` |
 | Banner | `content.placement {key}` (khai ở **bước 55** khi có vị trí banner): vùng banner có lịch, quản lý một chỗ, đặt vào trang hay đầu trang; khác `announcement_bar` / `popup` ở trên là chữ cố định của một trang |
@@ -109,9 +106,9 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 
 - Trang (`content` entry `kind = page`) có `body_kind` ∈ `rich` (như cũ) / `layout`. Thân `layout` là JSON:
   `{"type": "layout", "schema": 1, "sections": [ { "id", "block", "props", "children": [...] } ]}`.
-- Kiểm **từ chối mặc định** như: khối phải có trong sổ và đang bật; props đúng schema của khối (kiểm trong
+- Kiểm **từ chối mặc định**: khối phải có trong sổ và đang bật; props đúng schema của khối (kiểm trong
   Rust bằng thư viện JSON Schema — tra `check-library-api`, ghi `STACK.md`); không HTML, không `style` tự do, không
-  URL `javascript:`; ảnh chỉ ID `media`; link theo luật link của; `id` của khối duy nhất trong trang; giới hạn
+  URL `javascript:`; ảnh chỉ ID `media`; link theo luật link của `content`; `id` của khối duy nhất trong trang; giới hạn
   `MAX_BLOCKS` (500), độ sâu 6, kích thước JSON 256 KB. Mọi lỗi báo một lần, kèm đường dẫn JSON.
 - **Theo cỡ màn hình:** props nào schema đánh dấu `responsive` thì nhận `{base, md?, lg?}`; ẩn khối theo cỡ màn
   hình bằng `visibility`.
@@ -305,7 +302,7 @@ Mỗi mục có `fix` gợi ý (endpoint sẵn có để sửa); AI chỉ gợi 
 ### 10. AI tạo ảnh
 
 - Kernel thêm trait `ImageModel` (`generate(prompt, size, count) -> Vec<GeneratedImage>`), module `ai` công bố
-  adapter (OpenAI Images; nhà cung cấp tương thích khác thì thêm adapter như). **Mặc định tắt**; người cài chọn
+  adapter (OpenAI Images; nhà cung cấp tương thích khác thì thêm adapter). **Mặc định tắt**; người cài chọn
   nhà cung cấp và đặt key (secret, không vào git). `Capabilities` thêm `image_generation`.
 - `POST /media/ai-images` (module `media`, `media.ai_generate`, job): mô tả + mục đích (`banner` / `background` /
   `illustration`) + tỉ lệ khung → ảnh lưu vào `media` với `ai_generated = true`, `ai_prompt` (để rà), luôn là ảnh
@@ -354,7 +351,7 @@ Ba mức, chọn theo cài đặt; **mức mặc định là tắt** cho tới k
 | `content_custom_code_settings` | `tenant_id`, `org_id` (website), `mode` (`off`/`sandboxed`/`unrestricted`), `allowed_hosts` (JSON), `enabled_by`, `enabled_at` | pk (`tenant_id`,`org_id`) |
 | `content_not_found_paths` | `tenant_id`, `org_id`, `path_hash`, `path`, `day`, `hits` | unique (`tenant_id`,`org_id`,`path_hash`,`day`) — cộng bằng `rows::adjust`, giữ 30 ngày |
 
-`content_page_templates` dòng `tenant_id` NULL là dữ liệu dùng chung (mặt điều khiển, như) — ghi tên bảng
+`content_page_templates` dòng `tenant_id` NULL là dữ liệu dùng chung (mặt điều khiển) — ghi tên bảng
 vào danh sách ở `docs/steps/README.md`.
 
 ### API REST (dưới `/api/v1/content`, trừ khi ghi khác)
@@ -512,7 +509,7 @@ Tính năng: `content.page_builder`, `content.ai_pages`, `content.shared_section
 ## Chỗ dễ sai
 
 - **AI viết code / HTML:** không có đường nào để chữ của mô hình thành HTML hay script. Kết quả AI là bố cục khối,
-  qua cùng bộ kiểm với người. Chữ trong khối `rich_text` đi qua bộ kiểm ProseMirror của.
+  qua cùng bộ kiểm với người. Chữ trong khối `rich_text` đi qua bộ kiểm ProseMirror của `content`.
 - **Số liệu trong chữ:** AI không được viết giá, phần trăm giảm, số suất vào chữ tĩnh — dữ liệu đổi mà chữ không
   đổi là thông tin sai cho người tiêu dùng (Luật 19/2023). Hướng dẫn trong `instructions` và kiểm: khối chữ chứa
   số tiền khớp giá đang có thì cảnh báo trong bản nháp.

@@ -1,5 +1,5 @@
 //! Shared fake notification sender for other modules' tests (feature `testing`, declared only in
-//! `[dev-dependencies]`; convention).
+//! `[dev-dependencies]`).
 //!
 //! Behaves like the real `notifications` in the way other modules rely on: the same `dedupe_key` does not
 //! create a second message. It sends nothing and does not validate declared kinds: it only remembers, so

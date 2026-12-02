@@ -235,7 +235,7 @@ impl MigrationTrait for CreateInvoices {
     }
 }
 
-/// Bước 36 mục 7, 10, 11, 12 (…): ảnh chụp tỉ giá trên chứng từ ngoại tệ, ẩn danh người mua
+/// Bước 36 mục 7, 10, 11, 12: ảnh chụp tỉ giá trên chứng từ ngoại tệ, ẩn danh người mua
 /// khi hết hạn lưu, mẫu in theo khách, bản xuất kế toán, bản lưu trữ.
 struct AddPrintExportArchive;
 

@@ -1,5 +1,5 @@
-//! The civil calendar: [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`] (
-//! point 3). They replace `jiff::tz::TimeZone`, `jiff::civil::{Time, Weekday, DateTime}` in module code.
+//! The civil calendar: [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`].
+//! They replace `jiff::tz::TimeZone`, `jiff::civil::{Time, Weekday, DateTime}` in module code.
 
 use std::fmt;
 

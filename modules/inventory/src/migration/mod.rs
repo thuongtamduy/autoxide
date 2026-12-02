@@ -568,7 +568,7 @@ const PURCHASING_TABLES: [&str; 7] = [
     "inventory_supplier_return_lines",
 ];
 
-/// Cột ghi sổ cái của phiếu (…).
+/// Cột ghi sổ cái của phiếu.
 fn ledger_columns(table: &mut TableCreateStatement) {
     table
         .col(schema::string_len("ledger_status", 16))

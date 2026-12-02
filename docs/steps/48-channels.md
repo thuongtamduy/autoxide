@@ -1,9 +1,8 @@
 # Bước 48 — Bán đa kênh (`channels`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 48 · Thiết kế: `docs/research/business-foundation.md` mục 8 (bộ nối
-> đối tác là module riêng), mục 9 · Quyết định: · Đặc tả liên quan:
+> đối tác là module riêng), mục 9 · Đặc tả liên quan:
 > `docs/steps/45-orders.md` (`OrderIntake`), `docs/steps/42-…` (`inventory`)
-> Đã gộp các quyết định:….
 > Nguồn đối chiếu thiết kế đợt 2: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong
 > `docs/research/ui-traceability.md`.
 
@@ -114,7 +113,7 @@ Mỗi (tài khoản, biến thể) — hay mặc định của tài khoản — 
   và `consume_allocation(tenant, reference, order_reference, quantity) -> Result<u64, Error>` (chuyển
   phần giữ sang giữ chỗ của đơn trong một transaction của `inventory`). Đơn từ kênh đó tiêu phần cứng
   trước, phần thiếu lấy từ tồn chung. Số đẩy lên kênh = phần giữ riêng còn lại + phần chia theo tỉ lệ từ
-  tồn chung (`share_bp`, mặc định 0 với `reserved`) − `buffer_qty`, không âm (…, đợt 2).
+  tồn chung (`share_bp`, mặc định 0 với `reserved`) − `buffer_qty`, không âm (đợt 2).
 
 **Không bán quá** trong Autoxide được bảo đảm bởi `inventory`: mọi đơn (web, POS, kênh) đều giữ chỗ
 nguyên tử. Rủi ro còn lại là độ trễ của kênh — hai kênh cùng bán cái cuối trong khoảng chưa đồng bộ:
@@ -185,7 +184,7 @@ nhận đơn, không cần tài khoản API, chỉ công bố dữ liệu công 
 
 - **Dựng tệp bằng job** `channels.build_feed` (lịch theo cấu hình của nguồn, mặc định mỗi 6 giờ, và khi
   có event giá / tồn / trạng thái sản phẩm thì gom lại dựng một lần sau 15 phút): đọc qua `api` của
-  `catalog` (tên, mô tả, ảnh, GTIN, thương hiệu, biến thể, đường dẫn — dữ liệu JSON-LD của),
+  `catalog` (tên, mô tả, ảnh, GTIN, thương hiệu, biến thể, đường dẫn — dữ liệu JSON-LD),
   `inventory` (mức công khai `in_stock` / `out` / `preorder` — không lộ số tồn), `promotions` (giá khuyến
   mại không cần mã và hạn của nó). Ghi theo lô, không giữ cả danh mục trong bộ nhớ. Chỉ sản phẩm
   `active`, công khai ở cửa hàng đó. Tệp đã dựng lưu qua `media` riêng tư hay `files` (`media_id`); lỗi từng
@@ -195,7 +194,7 @@ nhận đơn, không cần tài khoản API, chỉ công bố dữ liệu công 
   tệp.
 - **Đúng chuẩn.** Trường bắt buộc theo đặc tả của Google Merchant Center và Meta Commerce tại thời điểm làm
   (tra tài liệu chính thức, ghi phiên bản trong DECISIONS); giá kèm mã tiền tệ, tiền là số nguyên đơn vị
-  nhỏ nhất đổi sang chuỗi đúng định dạng; giá gạch là giá ngay trước khuyến mại (Luật Giá, — cần
+  nhỏ nhất đổi sang chuỗi đúng định dạng; giá gạch là giá ngay trước khuyến mại (Luật Giá — cần
   đối chiếu).
 
 ### Bảng dữ liệu

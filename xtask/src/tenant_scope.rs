@@ -15,7 +15,7 @@
 //!
 //! Giới hạn (cố ý, để ít báo nhầm): không theo dõi truy vấn truyền qua hàm khác, không thấy entity
 //! gọi qua tham số generic (`E::find()`), không kiểm `Entity::update(model)` / `Entity::delete`
-//! (một dòng, đã `.validate?.scoped(…)`). Chỗ cố ý không lọc (đọc mọi khách trong job
+//! (một dòng, đã `.validate()?.scoped(…)`). Chỗ cố ý không lọc (đọc mọi khách trong job
 //! nền của mặt điều khiển…) ghi `// tenant-scope: <lý do>` ngay trên câu lệnh.
 
 use std::collections::BTreeMap;

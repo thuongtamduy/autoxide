@@ -50,8 +50,8 @@ impl Principal {
     }
 
     /// Requires re-confirmation for ONE specific action even though its `permission` is not high-risk, e.g.
-    /// setting a provider account (changes where money goes) under `kernel.settings.manage`
-    ///. A caller without [`StepUp`] attached (API key, job) is not asked,
+    /// setting a provider account (changes where money goes) under `kernel.settings.manage`.
+    /// A caller without [`StepUp`] attached (API key, job) is not asked,
     /// like [`require`](Self::require).
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
         let Some(step_up) = self.step_up else { return Ok(()) };

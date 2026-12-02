@@ -1,7 +1,7 @@
 # Thiết kế GraphQL (mục G7 của bước 71)
 
 Tài liệu nội bộ, viết ngày 29/11/2026, cho bước thiết kế mà quyết định "GraphQL làm trước 1.0" của chủ dự án (PR #669)
-để lại. Quyết định kèm theo:. Chưa có dòng code nào; PR code đầu tiên làm theo §12.
+để lại. Chưa có dòng code nào; PR code đầu tiên làm theo §12.
 
 Ràng buộc đã có, không bàn lại ở đây: REST + OpenAPI là hợp đồng chính; GraphQL là lớp thứ hai gọi cùng service layer như
 MCP; luật kiến trúc 8 áp nguyên cho GraphQL (không logic riêng, không làm được điều REST cùng permission không làm được);
@@ -149,7 +149,7 @@ Request con được ghi log như một span con của request `/graphql` (cùng
 
 ### 4.6 Phần module khai thêm (tuỳ chọn)
 
-Theo: một hàm builder mới trên `Manifest`, module cũ không phải sửa.
+Theo luật khai báo module: một hàm builder mới trên `Manifest`, module cũ không phải sửa.
 
 ```rust
 // Phác thảo — tên chốt ở PR code. Mọi kiểu là của kernel (`autoxide_kernel::graphql`), không lộ async-graphql.
@@ -300,13 +300,13 @@ GraphQL không thành đường né rate limit. Header `RateLimit-*` của respo
 
 ## 12. Kế hoạch PR và ước lượng
 
-Theo kiểu chia của, nhưng nhẹ hơn nhiều vì module không phải viết resolver.
+Theo kiểu chia của kế hoạch lớp thư viện, nhưng nhẹ hơn nhiều vì module không phải viết resolver.
 
 | PR | Nội dung | Ước lượng |
 | --- | --- | --- |
 | 1. Kernel + `notes` | Feature trong kernel (`autoxide_kernel::graphql`, chỉ kernel khai `async-graphql`): bộ chuyển OpenAPI → schema động, endpoint `/api/v1/graphql`, dispatch nội bộ mang `Principal`, lỗi §6, giới hạn §7, connection §5 (kể cả con trỏ từng dòng), idempotency/approval §8, `Setting`, bản dịch, `autoxide graphql-schema`, `docs/schema.graphql` + test khớp + `regen`, đo hiệu năng. Test với `notes` (đủ list/get/create/update/delete, lỗi, permission, khách khác, agent + approval) trên SQLite và Postgres. `STACK.md`, `README` + `README.vi`, hướng dẫn `docs/guides/graphql.md` (+ `.vi`), changelog. **Chạm kernel và bảo mật ⇒ kiểm độc lập**. | Lớn: ~2.000–3.000 dòng gồm test; 2–3 phiên |
 | 2. api-diff SDL + quan hệ | `Manifest::graphql`, `Relation`, DataLoader theo lô, kiểm lúc khởi động, test N+1 hai database; api-diff cho SDL; quan hệ mẫu trong `notes` (hoặc `kernel` record notes). | Vừa: ~1.000–1.500 dòng; 1–2 phiên |
-| 3…n. Quan hệ theo cụm module | Theo thứ tự cụm của §7: với mỗi cụm, thêm endpoint lọc nhiều ID còn thiếu và khai quan hệ có giá trị (vd `Order.customer`, `Order.items.product`, `Comment.author`), rà danh sách operation bị bỏ qua. Mỗi cụm một PR nhỏ. | Nhỏ: 200–500 dòng mỗi cụm; 7 cụm, làm song song được từ cụm 1–2 |
+| 3…n. Quan hệ theo cụm module | Theo thứ tự cụm module của kế hoạch lớp thư viện: với mỗi cụm, thêm endpoint lọc nhiều ID còn thiếu và khai quan hệ có giá trị (vd `Order.customer`, `Order.items.product`, `Comment.author`), rà danh sách operation bị bỏ qua. Mỗi cụm một PR nhỏ. | Nhỏ: 200–500 dòng mỗi cụm; 7 cụm, làm song song được từ cụm 1–2 |
 
 Sau PR 1, **mọi module đã có GraphQL** (đọc và ghi) — đủ điều kiện "endpoint GraphQL đọc được và ghi được" của mục G7.
 PR 2–n làm GraphQL đáng dùng hơn REST ở chỗ nó mạnh (lấy dữ liệu lồng trong một lượt), không phải điều kiện để G7 xanh.

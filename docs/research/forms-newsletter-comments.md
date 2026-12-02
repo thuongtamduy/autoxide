@@ -156,7 +156,7 @@ Phần này đụng `crates/kernel`, file `Cargo.toml` gốc, `.env.example` và
 | # | Thay đổi trong core | Quyết định | Lý do ngắn |
 |---|---|---|---|
 | 0.1 | **Secret của kernel**: `AUTOXIDE_SECRET_KEY` + hàm `secret::derive(label)` (HMAC trên secret với nhãn mục đích, ví dụ `autoxide/antispam/form-token/v1`) | Làm ngay | Module nghiệp vụ không được đọc secret của `auth`. Để trống thì sinh khoá ngẫu nhiên lúc khởi động và ghi cảnh báo, giống `AUTOXIDE_AUTH_TOKEN_SECRET`. Không thứ gì sống lâu được phụ thuộc khoá này |
-| 0.2 | **Extractor `ClientInfo`** (IP đã giải, user agent, `Origin`, `Referer`) dùng chung cho rate limiting toàn cục, `auth` và chống spam; thêm `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` | Làm ngay | Hàm lấy IP đang private; chuỗi CDN → Next.js → API cần đếm hơn một proxy (MDN). Mặc định 1 giữ đúng hành vi. Danh sách CIDR proxy tin cậy để sau |
+| 0.2 | **Extractor `ClientInfo`** (IP đã giải, user agent, `Origin`, `Referer`) dùng chung cho rate limiting toàn cục, `auth` và chống spam; thêm `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` | Làm ngay | Hàm lấy IP đang private; chuỗi CDN → Next.js → API cần đếm hơn một proxy (MDN). Mặc định 1 giữ đúng hành vi cũ. Danh sách CIDR proxy tin cậy để sau |
 | 0.3 | **Băm IP** `ip_hash`: gộp theo tiền tố (/24 cho IPv4, /64 cho IPv6, khớp cách rate limiter đang gộp), rồi HMAC. Hai dạng: `bucket` (khoá đổi theo ngày, dùng cho bộ đếm) và `fingerprint` (khoá ổn định theo secret, lưu cùng bản ghi, có hạn xoá) | Làm ngay | Không lưu IP thô (Remark42 băm, Isso cắt). Khoá đổi theo ngày làm bộ đếm cũ không còn nối được với nhau |
 | 0.4 | **`Throttle` lưu trong database**, tổng quát hoá từ `LoginThrottle`: `hit(conn, key, limit, window) → Allowed / Limited{retry_after}`; `throttle_migration(name, module)` → bảng `<module>_throttle(key, window_start, count)`; job dọn | Làm ngay | Rate limiting hiện chỉ trong bộ nhớ, mất khi khởi động lại, không chia sẻ giữa các process. Đếm bằng một lệnh UPDATE có điều kiện chạy được trên cả hai database. `auth` chuyển sang dùng ở commit sau, bằng migration mới |
 | 0.5 | **Token dùng một lần** trong kernel: chuyển `random_token`, `sha256` từ `auth`; `OneTimeTokens::issue(purpose, subject, ttl, cooldown)` / `consume(token)`; `tokens_migration(name, module)` → `<module>_tokens(id, purpose, subject, token_hash UNIQUE, expires_at, used_at, last_sent_at, created_at)` | Làm ngay | Newsletter (double opt-in), comments (xác minh email khách), forms (sau này) đều cần. Tiêu thụ token bằng `UPDATE … WHERE token_hash=? AND used_at IS NULL AND expires_at > now`: chạy trên cả hai database, an toàn khi đua (OWASP) |
@@ -188,7 +188,7 @@ Phần này đụng `crates/kernel`, file `Cargo.toml` gốc, `.env.example` và
 
 **Test bắt buộc** (mọi test chạm database chạy qua `TestDatabase::run` trên cả hai database): đọc `X-Forwarded-For` (nhiều header, đếm proxy, giá trị giả không phải IP, có port); gộp tiền tố IPv4/IPv6; khoá băm đổi theo ngày. **Đồng thời**: N lệnh `consume` cùng một token thì đúng một lệnh thắng; N lệnh `hit` song song thì bộ đếm đúng bằng N và không vượt giới hạn; hai request cùng nonce thì đúng một bản ghi. ALTCHA khớp vector fixture, và từ chối khi hết hạn, sai chữ ký hoặc sai lời giải. Mail: chặn CR/LF trong header; Mailer giả ghi đủ header; lỗi 5xx được phân loại `Permanent`.
 
-**Rủi ro và điểm còn mở**: (a) đổi `Mail` chạm mọi module gửi mail; (b) đặt sai số proxy thì rate limiting sai hoàn toàn, nên tài liệu cài đặt phải có sơ đồ CDN → Next.js → API; (c) secret ngẫu nhiên lúc khởi động làm token form và challenge **không dùng được giữa nhiều server**, phải ghi rõ trong mô tả biến; (d) chưa kiểm widget `altcha@3.x` mặc định nói v1 hay v2, nên phải ghim phiên bản widget trong tài liệu; (e) các quyết định cần ghi: secret của kernel, đếm proxy (bổ sung), hai pha chống spam, ALTCHA tự viết, mở rộng Mailer, `ResourceDirectory`, ngoại lệ form-urlencoded cho one-click unsubscribe.
+**Rủi ro và điểm còn mở**: (a) đổi `Mail` chạm mọi module gửi mail; (b) đặt sai số proxy thì rate limiting sai hoàn toàn, nên tài liệu cài đặt phải có sơ đồ CDN → Next.js → API; (c) secret ngẫu nhiên lúc khởi động làm token form và challenge **không dùng được giữa nhiều server**, phải ghi rõ trong mô tả biến; (d) chưa kiểm widget `altcha@3.x` mặc định nói v1 hay v2, nên phải ghim phiên bản widget trong tài liệu; (e) các quyết định cần ghi: secret của kernel, đếm proxy, hai pha chống spam, ALTCHA tự viết, mở rộng Mailer, `ResourceDirectory`, ngoại lệ form-urlencoded cho one-click unsubscribe.
 
 **Sau phần (0)**, ba module là ba crate độc lập (`modules/forms`, `modules/newsletter`, `modules/comments`), làm song song ở ba git worktree theo skill `split-work`. Agent chính giữ `Cargo.toml` gốc, `crates/app/src/modules.rs`, lộ trình và nhật ký quyết định.
 
@@ -198,7 +198,7 @@ Phần này đụng `crates/kernel`, file `Cargo.toml` gốc, `.env.example` và
 |---|---|---|
 | Định nghĩa form là một tài liệu JSON có thứ tự; tập kiểu trường đóng: `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent`, `message` (khối chỉ để hiển thị) | Làm ngay | Mẫu Payload; đủ cho liên hệ, đăng ký tư vấn, khảo sát đơn giản |
 | Nhãn, placeholder, trợ giúp, thông điệp thành công theo `{vi, en}` | Làm ngay | Đa ngôn ngữ như phần còn lại của Autoxide |
-| Kiểm từng kiểu trường ở service, gom mọi lỗi báo một lần | Làm ngay | Payload bỏ ngỏ (có TODO); |
+| Kiểm từng kiểu trường ở service, gom mọi lỗi báo một lần | Làm ngay | Payload bỏ ngỏ (có TODO) |
 | Phiên bản bất biến khi publish; `key` của trường không đổi được khi đã có bài gửi; trường bỏ đi thì ẩn, không xoá câu trả lời cũ | Làm ngay | Bài gửi cũ vẫn đọc được (Typeform `definition`, Tally) |
 | Trường `consent`: không được tích sẵn; lưu nội dung đã hiển thị, phiên bản, thời điểm | Làm ngay | CF7 `acceptance_missing`; ICO; Luật 91/2025 (độ chắc thấp) |
 | Trạng thái `inbox / spam / archived` + `read_at`; spam được lưu để lấy lại được | Làm ngay | Gravity Forms, Netlify |
@@ -232,7 +232,7 @@ Phần này đụng `crates/kernel`, file `Cargo.toml` gốc, `.env.example` và
 | `PATCH /submissions/{id}` | Đổi trạng thái (đã đọc, spam, không phải spam, lưu trữ) | `forms.submissions.write` |
 | `DELETE /submissions/{id}` · `POST /erasures` `{email}` | Xoá một bài · xoá mọi bài của một email | `forms.submissions.delete` |
 
-Công khai, không cần đăng nhập (OpenAPI khai `security(, ("bearer" = []))` như): `GET /api/v1/forms/public/{key}?locale=` trả định nghĩa đã dịch, không kèm cài đặt chỉ admin được xem; `POST /api/v1/forms/public/{key}/submissions` nhận JSON gồm `answers`, `form_token`, honeypot và `challenge` (nếu bật), trả **201** `Data{id, status, message, redirect_url}`. Bài bị giữ lại (quarantine) vẫn nhận 201, kèm `status: "pending_review"`. Bài trúng honeypot nhận 201 giả. Giới hạn thân request bằng `Module::body_limits`.
+Công khai, không cần đăng nhập (OpenAPI khai `security((), ("bearer" = []))`): `GET /api/v1/forms/public/{key}?locale=` trả định nghĩa đã dịch, không kèm cài đặt chỉ admin được xem; `POST /api/v1/forms/public/{key}/submissions` nhận JSON gồm `answers`, `form_token`, honeypot và `challenge` (nếu bật), trả **201** `Data{id, status, message, redirect_url}`. Bài bị giữ lại (quarantine) vẫn nhận 201, kèm `status: "pending_review"`. Bài trúng honeypot nhận 201 giả. Giới hạn thân request bằng `Module::body_limits`.
 
 **MCP tools** (cùng service, cùng permission): `forms_list`, `forms_get`, `forms_create`, `forms_update`, `forms_publish`, `forms_submissions_list`, `forms_submission_get`, `forms_submission_set_status`. Không có tool gửi form ẩn danh, vì MCP luôn cần `Principal`.
 
@@ -323,7 +323,7 @@ Công khai: `GET /api/v1/newsletter/public/lists?locale=` (chỉ danh sách `pub
 | Việc | Quyết định | Lý do ngắn |
 |---|---|---|
 | Gắn vào `(target_type, target_id)`, kiểm qua `ResourceDirectory` của kernel | Làm ngay | Remark42/Isso; luật 4; tránh "remap" URL |
-| Hai loại tác giả: `user` (từ `Principal`, tên lấy ở bảng hồ sơ của module) và `guest` (tên + email tuỳ chọn, chưa xác minh, có nhãn "khách") | Làm ngay | Isso, WordPress; cấm phụ thuộc `auth` |
+| Hai loại tác giả: `user` (từ `Principal`, tên lấy ở bảng hồ sơ của module) và `guest` (tên + email tuỳ chọn, chưa xác minh, có nhãn "khách") | Làm ngay | Isso, WordPress; luật kiến trúc cấm phụ thuộc `auth` |
 | Threading `parent_id` + `root_id` + `reply_to_id` + `depth`, tối đa 2 tầng; trả lời sâu hơn gắn vào tổ tiên sâu nhất được phép | Làm ngay | Ghost; không cần CTE đệ quy trên đường nóng |
 | Pagination bằng `fetch_page` theo UUIDv7 cho bình luận gốc; endpoint riêng cho câu trả lời; kèm sẵn N câu trả lời đầu + `reply_count` | Làm ngay | Isso `nested_limit`; UUIDv7 đã theo thứ tự thời gian |
 | Trạng thái `pending / published / rejected / spam / deleted` + `held_reasons` (mã i18n) | Làm ngay | Coral flag, WordPress |
@@ -389,7 +389,7 @@ Trước khi viết code, nên ghi các mục mới sau (thêm ở cuối, khôn
 
 1. Chủ dự án mở phạm vi cho ba module. Đây là mục **chủ dự án quyết**, agent phải dừng lại hỏi.
 2. Secret của kernel và cách dẫn khoá theo mục đích.
-3. Đếm proxy tin cậy, bổ sung cho.
+3. Đếm proxy tin cậy.
 4. Hai pha chống spam và ba kết luận accept / quarantine / reject; nonce của token form làm idempotency cho người lạ.
 5. ALTCHA v2 tự viết, phiên bản giao thức được ghim.
 6. Chuyển throttle và token dùng một lần từ `auth` vào kernel.

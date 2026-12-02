@@ -70,7 +70,7 @@ Ký hiệu loại giống đề bài trước: **thiếu** là không có ở đ
 
 | Mục | Loại | Nội dung | Màn |
 |---|---|---|---|
-| Lịch giao | hở | `shipping_calendars` có ở nhưng chưa có cột và endpoint. Ngày nghỉ (ví dụ Tết) là dữ liệu nhập khi có thông báo chính thức. | Vận chuyển › Lịch giao |
+| Lịch giao | hở | `shipping_calendars` có trong thiết kế nhưng chưa có cột và endpoint. Ngày nghỉ (ví dụ Tết) là dữ liệu nhập khi có thông báo chính thức. | Vận chuyển › Lịch giao |
 | Giờ chốt của "giao trong ngày" | thiếu | Phương thức cần trường giờ chốt đơn (ví dụ 11:00) theo giờ Việt Nam. | Vận chuyển › Phí vận chuyển |
 | Trạng thái tài khoản hãng | thiếu | "Đã kiểm tra" / "lỗi kết nối" và lần kiểm gần nhất. | Vận chuyển › Hãng vận chuyển |
 | Khớp dòng lệch COD | thiếu | Lấy lại hành trình từ hãng rồi đánh dấu một dòng lệch là đã khớp, có lý do và audit. | Vận chuyển › Đối soát COD |
@@ -83,7 +83,7 @@ Ký hiệu loại giống đề bài trước: **thiếu** là không có ở đ
 | Đóng ca có chênh lệch | hở | Thiếu trường lý do chênh lệch. Chưa rõ chênh lệch tiền két có ghi bút toán không, vào tài khoản nào. | Cửa hàng › Ca thu ngân |
 | Danh sách lý do | hở | Lý do ẩn đánh giá (bước 37 mới nói có "gói vn"), lý do từ chối trả hàng, giá trị của `allowed_return_reasons`. Cả ba là dữ liệu theo khách có bộ mặc định. | Cửa hàng › Đổi trả, Đánh giá |
 | Đánh giá mới, chưa xem | thiếu | Không có trạng thái đã xem, nên không đếm được "4 đánh giá mới". | Cửa hàng › Đánh giá |
-| Bản nháp tóm tắt đánh giá bằng AI | thiếu | nhắc ý nhưng chưa có bảng, endpoint và bước duyệt. Theo: kết quả chỉ là bản nháp, người duyệt mới hiện. | Cửa hàng › Đánh giá |
+| Bản nháp tóm tắt đánh giá bằng AI | thiếu | Thiết kế nhắc ý nhưng chưa có bảng, endpoint và bước duyệt. Theo luật AI: kết quả chỉ là bản nháp, người duyệt mới hiện. | Cửa hàng › Đánh giá |
 
 ### Khách hàng, kênh bán, tiếp thị liên kết (47, 48, 49)
 
