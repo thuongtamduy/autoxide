@@ -330,7 +330,8 @@ pub(crate) async fn execute_with(
 /// làm từng việc một (chỉ `--parallel` placement chạy cùng lúc, mỗi placement pool riêng, mỗi lần ghi lên database
 /// chính là một câu lệnh). Pool lớn không làm nhanh hơn mà còn phình ra khi máy bận: sqlx trả kết nối về pool bằng
 /// một task nền, câu lệnh kế tiếp chưa thấy kết nối rảnh thì mở kết nối mới. Lệnh dựng tới ba chương trình (chính
-/// nó, bản sao lưu, `doctor`), nên pool cỡ máy chủ làm một Postgres bận hết chỗ (`too many clients`).
+/// nó, bản sao lưu, `doctor`), nên pool cỡ máy chủ làm một Postgres bận hết chỗ (`too many clients`). (`doctor` khởi
+/// động module ở chế độ `single`: giới hạn tới được database chính của nó; nó không mở pool placement.)
 fn command_pools(mut settings: Settings) -> Settings {
     for size in [
         &mut settings.config.database.write_connections,

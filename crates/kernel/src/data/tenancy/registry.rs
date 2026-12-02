@@ -593,8 +593,12 @@ impl DatabaseRegistry {
     /// waits for their connections to close. Call it when done with the registry, before closing the control
     /// database: dropping the registry is not enough, since module services may keep it alive until the process
     /// ends, and with it every connection to every placement. The registry stays usable: a later
-    /// [`placement_database`](Self::placement_database) opens a new pool.
+    /// [`placement_database`](Self::placement_database) opens a new pool. Not for a server that is serving
+    /// requests: a request holding a clone of a closed pool gets an error.
     pub async fn close_placements(&self) {
+        // Giữ khoá `opening` trong lúc dọn sổ: một lời gọi `placement_database` đang mở pool cùng lúc không chèn được
+        // pool mới vào sổ vừa dọn (pool đó sẽ không bao giờ được đóng).
+        let _opening = self.0.opening.lock().await;
         // Lấy pool ra khỏi sổ (và xoá bộ nhớ đệm khách đang giữ bản clone của chúng) TRƯỚC khi chờ đóng: không giữ
         // `Mutex` thường qua `.await`.
         let open: Vec<(PlacementId, Database)> = {

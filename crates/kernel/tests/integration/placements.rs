@@ -429,9 +429,10 @@ async fn doctor_bao_placement_chua_san_sang() {
     .unwrap();
 }
 
-/// Số kết nối đang mở tới database tên `name` (Postgres; đọc qua database điều khiển).
+/// Số kết nối của client tới database tên `name` (Postgres; đọc qua database điều khiển). Không đếm tiến trình nền
+/// của Postgres (autovacuum).
 async fn connections_to(control: &Database, name: &str) -> i64 {
-    let sql = "SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = $1";
+    let sql = "SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend'";
     let row = control
         .read()
         .query_one_raw(autoxide_kernel::database::statement(
@@ -474,7 +475,17 @@ async fn dong_pool_placement_tra_ket_noi() {
         setup.registry.close_placements().await;
         assert_eq!(setup.registry.open_databases(), 0);
         if postgres {
-            assert_eq!(connections_to(setup.registry.control(), &name).await, 0);
+            // Tiến trình phục vụ của Postgres thoát ngay sau khi kết nối đóng, nhưng không đồng bộ với lời gọi đóng:
+            // đếm lại tới khi về 0 (trước khi sửa, kết nối còn tới hết tiến trình test).
+            let mut left = connections_to(setup.registry.control(), &name).await;
+            for _ in 0..50 {
+                if left == 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                left = connections_to(setup.registry.control(), &name).await;
+            }
+            assert_eq!(left, 0);
         }
         // Bản clone cũ thuộc pool đã đóng: báo lỗi, không mở lại kết nối ngầm.
         assert!(p1.read().query_one(&select).await.is_err());
