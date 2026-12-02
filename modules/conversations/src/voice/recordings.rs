@@ -7,13 +7,12 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
 use autoxide_kernel::storage::{Storage, StoredFile, TenantStorage};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, TenantId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -57,18 +56,22 @@ pub(crate) struct Purger(pub Arc<ConversationsService>, pub DatabaseRegistry);
 impl JobHandler for Purger {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let at = now();
-        let tenants: Vec<Uuid> = call::Entity::find()
-            .select_only()
-            .column(call::Column::TenantId)
-            .distinct()
-            .filter(call::Column::RecordingExpiresAt.lt(at))
-            .into_tuple()
-            .all(job.database.read())
+        // tenant-scope: lịch chạy một lần cho cả database, tìm khách có bản ghi quá hạn; mỗi khách sau đó xử lý qua
+        // `TenantContext` của đúng khách.
+        let tenants: Vec<(TenantKey,)> = job
+            .all_tenants("tenants with expired call recordings")
+            .read()
+            .find::<Call>()
+            .filter(call::Model::RECORDING_EXPIRES_AT.lt(Some(at)))
+            .select((call::Model::TENANT_ID,))
+            .group_by(call::Model::TENANT_ID)
+            .all()
             .await?;
         // Một khách lỗi (vd bộ nối nhà cung cấp đang tắt) không chặn các khách sau trên cùng database; báo lỗi đầu
         // tiên ở cuối để job được thử lại.
         let mut failed = None;
-        for id in tenants {
+        for (id,) in tenants {
+            let id = id.as_uuid();
             let tenant = match self.1.tenant(TenantId::from_uuid(id)).await {
                 Ok(tenant) => tenant,
                 Err(error) => {
@@ -129,24 +132,27 @@ impl ConversationsService {
                 + SignedDuration::from_hours(
                     24 * (i64::from(self.config.recording_retention_days)),
                 );
-            call::Entity::update_many()
-                .col_expr(call::Column::RecordingRef, Expr::value(Some(key)))
-                .col_expr(call::Column::RecordingExpiresAt, Expr::value(Some(expires)))
-                .col_expr(call::Column::UpdatedAt, Expr::value(now()))
-                .filter(call::Column::Id.eq(call_id))
-                .scoped(tenant)
-                .exec(tenant.database().write())
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<Call>()
+                .set(call::Model::RECORDING_REF, Some(key))
+                .set(call::Model::RECORDING_EXPIRES_AT, Some(expires))
+                .set(call::Model::UPDATED_AT, now())
+                .filter(call::Model::ID.eq(call_id))
+                .exec()
                 .await?;
+            transaction.commit().await?;
         }
         // Đã lưu về: xoá ở nhà cung cấp (xoá lại cái đã xoá vẫn thành công).
         provider.delete_recording(tenant.id(), &provider_id).await?;
-        call::Entity::update_many()
-            .col_expr(call::Column::ProviderRecordingId, Expr::value(Option::<String>::None))
-            .filter(call::Column::Id.eq(call_id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Call>()
+            .set(call::Model::PROVIDER_RECORDING_ID, None)
+            .filter(call::Model::ID.eq(call_id))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Mở bản ghi của cuộc gọi `call_id` (`conversations.recordings.read`); ghi event mỗi lần mở.
@@ -160,7 +166,7 @@ impl ConversationsService {
         let key = row.recording_ref.clone().ok_or_else(|| recording_not_found(call_id))?;
         let file =
             self.store(tenant)?.get(&key).await?.ok_or_else(|| recording_not_found(call_id))?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let event = events::RecordingOpened(Change {
             before: None,
             after: Some(json!({"call_id": call_id, "thread_id": row.thread_id})),
@@ -196,11 +202,9 @@ impl ConversationsService {
     ) -> Result<Call, Error> {
         let row = self.call(tenant, call_id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), row.agent_user_id);
-        principal.require_at(tenant.database().read(), permission, target).await.map_err(
-            |error| {
-                if error.code() == "org_out_of_scope" { call_not_found(call_id) } else { error }
-            },
-        )?;
+        principal.require_at(&tenant.db().read(), permission, target).await.map_err(|error| {
+            if error.code() == "org_out_of_scope" { call_not_found(call_id) } else { error }
+        })?;
         Ok(row)
     }
 
@@ -232,16 +236,8 @@ impl ConversationsService {
         if let Some((id, provider)) = provider {
             provider.delete_recording(tenant.id(), id).await?;
         }
-        let transaction = tenant.database().begin_write().await?;
-        call::Entity::update_many()
-            .col_expr(call::Column::RecordingRef, Expr::value(Option::<String>::None))
-            .col_expr(call::Column::ProviderRecordingId, Expr::value(Option::<String>::None))
-            .col_expr(call::Column::RecordingExpiresAt, Expr::value(Option::<Timestamp>::None))
-            .col_expr(call::Column::UpdatedAt, Expr::value(now()))
-            .filter(call::Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        clear_recording(&transaction, row.id).await?;
         let event = events::RecordingDeleted(Change {
             before: None,
             after: Some(json!({"call_id": row.id, "thread_id": row.thread_id, "reason": reason})),
@@ -259,10 +255,12 @@ impl ConversationsService {
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let expired = call::Entity::find()
-            .filter(call::Column::RecordingExpiresAt.lt(at))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let expired = tenant
+            .db()
+            .read()
+            .find::<Call>()
+            .filter(call::Model::RECORDING_EXPIRES_AT.lt(Some(at)))
+            .all()
             .await?;
         // Một bản ghi không xoá được (vd bộ nối nhà cung cấp đang tắt) không chặn các bản ghi khác; báo lỗi đầu tiên
         // ở cuối để job được thử lại.
@@ -356,21 +354,9 @@ impl RecordingEraser<'_> {
                     provider.delete_recording(tenant.id(), id).await?;
                 }
                 // Không ghi event `recording_deleted`: không ai giao event của module đang tắt.
-                call::Entity::update_many()
-                    .col_expr(call::Column::RecordingRef, Expr::value(Option::<String>::None))
-                    .col_expr(
-                        call::Column::ProviderRecordingId,
-                        Expr::value(Option::<String>::None),
-                    )
-                    .col_expr(
-                        call::Column::RecordingExpiresAt,
-                        Expr::value(Option::<Timestamp>::None),
-                    )
-                    .col_expr(call::Column::UpdatedAt, Expr::value(now()))
-                    .filter(call::Column::Id.eq(row.id))
-                    .scoped(tenant)
-                    .exec(tenant.database().write())
-                    .await?;
+                let transaction = tenant.db().begin_write().await?;
+                clear_recording(&transaction, row.id).await?;
+                transaction.commit().await?;
             }
         }
         Ok(())
@@ -392,13 +378,13 @@ async fn defer_provider_copy(
     let at = now();
     let expires = row.recording_expires_at.map_or(at, |expires| expires.min(at));
     let transaction = tenant.db().begin_write().await?;
-    call::Entity::update_many()
-        .col_expr(call::Column::RecordingRef, Expr::value(Option::<String>::None))
-        .col_expr(call::Column::RecordingExpiresAt, Expr::value(Some(expires)))
-        .col_expr(call::Column::UpdatedAt, Expr::value(at))
-        .filter(call::Column::Id.eq(row.id))
-        .scoped(tenant)
-        .exec(&transaction)
+    transaction
+        .update::<Call>()
+        .set(call::Model::RECORDING_REF, None)
+        .set(call::Model::RECORDING_EXPIRES_AT, Some(expires))
+        .set(call::Model::UPDATED_AT, at)
+        .filter(call::Model::ID.eq(row.id))
+        .exec()
         .await?;
     transaction.commit().await?;
     tracing::warn!(
@@ -420,42 +406,62 @@ pub(crate) async fn forget_calls(
     user: Uuid,
     threads: &[Uuid],
 ) -> Result<(), Error> {
-    let calls = call::Entity::find()
+    let calls = tenant
+        .db()
+        .read()
+        .find::<Call>()
         .filter(
-            sea_orm::Condition::any()
-                .add(call::Column::CallerUserId.eq(user))
-                .add(call::Column::ThreadId.is_in(threads.to_vec())),
+            Cond::any()
+                .with(call::Model::CALLER_USER_ID.eq(Some(user)))
+                .with(call::Model::THREAD_ID.is_in(threads.to_vec())),
         )
-        .scoped(tenant)
-        .all(tenant.database().read())
+        .all()
         .await?;
     for row in calls {
         eraser.erase(tenant, &row).await?;
     }
     let at = now();
+    let transaction = tenant.db().begin_write().await?;
     // Yêu cầu còn mở của người đó: huỷ (không ai gọi tới số đã xoá).
-    callback::Entity::update_many()
-        .col_expr(callback::Column::Status, Expr::value("cancelled"))
-        .filter(callback::Column::RequesterUserId.eq(user))
-        .filter(callback::Column::Status.is_in(["open", "calling"]))
-        .scoped(tenant)
-        .exec(tenant.database().write())
+    transaction
+        .update::<callback::Model>()
+        .set(callback::Model::STATUS, "cancelled".to_owned())
+        .filter(callback::Model::REQUESTER_USER_ID.eq(Some(user)))
+        .filter(callback::Model::STATUS.is_in(["open".to_owned(), "calling".to_owned()]))
+        .exec()
         .await?;
-    callback::Entity::update_many()
-        .col_expr(callback::Column::PhoneSealed, Expr::value(Option::<String>::None))
-        .col_expr(callback::Column::PhoneMasked, Expr::value(""))
-        .col_expr(callback::Column::RequesterUserId, Expr::value(Option::<Uuid>::None))
-        .col_expr(callback::Column::OpenKey, Expr::value(Option::<String>::None))
-        .col_expr(callback::Column::UpdatedAt, Expr::value(at))
-        .filter(callback::Column::RequesterUserId.eq(user))
-        .scoped(tenant)
-        .exec(tenant.database().write())
+    transaction
+        .update::<callback::Model>()
+        .set(callback::Model::PHONE_SEALED, None)
+        .set(callback::Model::PHONE_MASKED, String::new())
+        .set(callback::Model::REQUESTER_USER_ID, None)
+        .set(callback::Model::OPEN_KEY, None)
+        .set(callback::Model::UPDATED_AT, at)
+        .filter(callback::Model::REQUESTER_USER_ID.eq(Some(user)))
+        .exec()
         .await?;
-    call::Entity::update_many()
-        .col_expr(call::Column::CallerUserId, Expr::value(Option::<Uuid>::None))
-        .filter(call::Column::CallerUserId.eq(user))
-        .scoped(tenant)
-        .exec(tenant.database().write())
+    transaction
+        .update::<Call>()
+        .set(call::Model::CALLER_USER_ID, None)
+        .filter(call::Model::CALLER_USER_ID.eq(Some(user)))
+        .exec()
+        .await?;
+    transaction.commit().await
+}
+
+/// Bỏ mọi dấu vết bản ghi của cuộc gọi `id` (nơi lưu, nhà cung cấp, hạn lưu) trong `transaction`.
+async fn clear_recording(
+    transaction: &autoxide_kernel::db::TenantTx,
+    id: Uuid,
+) -> Result<(), Error> {
+    transaction
+        .update::<Call>()
+        .set(call::Model::RECORDING_REF, None)
+        .set(call::Model::PROVIDER_RECORDING_ID, None)
+        .set(call::Model::RECORDING_EXPIRES_AT, None)
+        .set(call::Model::UPDATED_AT, now())
+        .filter(call::Model::ID.eq(id))
+        .exec()
         .await?;
     Ok(())
 }

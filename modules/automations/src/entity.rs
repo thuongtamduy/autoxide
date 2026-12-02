@@ -1,27 +1,16 @@
 //! Bảng của module `automations` — mọi bảng là cấp khách hàng (`tenant_id`).
 
-/// `impl TenantScoped` cho entity có cột `tenant_id`.
-macro_rules! tenant_scoped {
-    () => {
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    };
-}
-
 pub(crate) mod rule {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "automations_rules")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "automations_rules", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         pub name: String,
         pub description: Option<String>,
@@ -58,22 +47,19 @@ pub(crate) mod rule {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod run {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "automations_runs")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "automations_runs", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         pub rule_id: Uuid,
         pub rule_version: i32,
@@ -106,76 +92,66 @@ pub(crate) mod run {
         pub updated_at: Timestamp,
         pub finished_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod run_key {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "automations_run_keys")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "automations_run_keys", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub rule_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub trigger_key: String,
         pub run_id: Uuid,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod metric_hour {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "automations_metric_hours")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "automations_metric_hours", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `fact:<loại>` hay `summary:<id>`.
-        #[sea_orm(primary_key, auto_increment = false)]
         pub source: String,
         /// Đầu giờ UTC.
-        #[sea_orm(primary_key, auto_increment = false)]
         pub hour: Timestamp,
         /// Mã tiền; rỗng khi không phải tiền.
-        #[sea_orm(primary_key, auto_increment = false)]
         pub currency: String,
         /// Tổng (số liệu báo cáo) hay mẫu đọc gần nhất (số liệu tóm tắt).
         pub value: i64,
         pub samples: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod metric_seen {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "automations_metric_seen")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "automations_metric_seen", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub event_id: Uuid,
         pub created_at: Timestamp,
     }
+}
 
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
+/// Mọi bản ghi của module, khai cho kernel kiểm với schema thật lúc khởi động.
+pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    use autoxide_kernel::db::RecordInfo;
+    vec![
+        RecordInfo::of::<rule::Model>(),
+        RecordInfo::of::<run::Model>(),
+        RecordInfo::of::<run_key::Model>(),
+        RecordInfo::of::<metric_hour::Model>(),
+        RecordInfo::of::<metric_seen::Model>(),
+    ]
 }

@@ -19,16 +19,13 @@ mod steps;
 pub(crate) mod triggers;
 
 use autoxide_kernel::access::{AccessPath, Principal};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -127,25 +124,22 @@ impl Automations {
     ) -> Result<Option<run::Model>, Error> {
         let now = now();
         let id = Uuid::now_v7();
-        let transaction = tenant.database().begin_write().await?;
-        let key = run_key::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            rule_id: Set(rule.id),
-            trigger_key: Set(start.trigger_key.clone()),
-            run_id: Set(id),
-            created_at: Set(now),
+        let transaction = tenant.db().begin_write().await?;
+        let key = run_key::Model {
+            tenant_id: TenantKey::new(tenant.id()),
+            rule_id: rule.id,
+            trigger_key: start.trigger_key.clone(),
+            run_id: id,
+            created_at: now,
         };
-        let inserted = run_key::Entity::insert(key)
-            .on_conflict(
-                OnConflict::columns([
-                    run_key::Column::TenantId,
-                    run_key::Column::RuleId,
-                    run_key::Column::TriggerKey,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
+        let inserted = transaction
+            .insert(key)
+            .on_conflict_do_nothing([
+                run_key::Model::TENANT_ID.key(),
+                run_key::Model::RULE_ID.key(),
+                run_key::Model::TRIGGER_KEY.key(),
+            ])
+            .exec()
             .await?;
         if inserted == 0 {
             transaction.rollback().await?;
@@ -154,11 +148,12 @@ impl Automations {
         // Giới hạn số lần chạy mỗi giờ của một luật (đếm trên index `(tenant, rule, created_at)`).
         // Khoá dòng luật trước khi đếm: nhiều kích hoạt cùng lúc từng cùng đếm thiếu trên
         // Postgres và vượt `max_runs_per_hour`.
-        let locked = autoxide_kernel::rows::lock_one(
-            &transaction,
-            rule::Entity::find_by_id(rule.id).scoped(tenant),
-        )
-        .await?;
+        let locked = transaction
+            .find::<rule::Model>()
+            .for_update()
+            .filter(rule::Model::ID.eq(rule.id))
+            .one()
+            .await?;
         // Bên gọi lọc luật qua kết nối đọc (có thể trễ): xem lại dưới khoá — luật vừa rời `active` không nhận lần chạy
         // mới, và lần chạy chụp đúng bản luật đang có.
         let Some(locked) = locked.filter(|row| row.status == crate::service::rules::ACTIVE) else {
@@ -166,14 +161,15 @@ impl Automations {
             return Ok(None);
         };
         let rule = &locked;
-        let recent = run::Entity::find()
-            .filter(run::Column::RuleId.eq(rule.id))
-            .filter(run::Column::CreatedAt.gt(now - SignedDuration::from_hours(1)))
-            .filter(run::Column::Status.ne(SKIPPED))
-            .scoped(tenant)
-            .count(&transaction)
+        let recent = transaction
+            .find::<run::Model>()
+            .filter(run::Model::RULE_ID.eq(rule.id))
+            .filter(run::Model::CREATED_AT.gt(now - SignedDuration::from_hours(1)))
+            .filter(run::Model::STATUS.ne(SKIPPED.to_owned()))
+            .count()
             .await?;
-        let over_limit = start.skip.is_none() && recent >= self.config.max_runs_per_hour;
+        let over_limit = start.skip.is_none()
+            && u64::try_from(recent).unwrap_or(0) >= self.config.max_runs_per_hour;
         if over_limit {
             self.pause(&transaction, tenant, rule, "rate_limit").await?;
             transaction.commit().await?;
@@ -188,33 +184,32 @@ impl Automations {
             Some((code, message)) => (SKIPPED, Some((code, message))),
             None => (QUEUED, None),
         };
-        let row = run::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(rule.org_id),
-            rule_id: Set(rule.id),
-            rule_version: Set(rule.version),
-            trigger_key: Set(start.trigger_key),
-            event_id: Set(start.event.as_ref().map(|(id, _)| *id)),
-            event_name: Set(start.event.map(|(_, name)| name)),
-            depth: Set(start.depth),
-            status: Set(status.to_owned()),
-            cursor: Set(0),
-            context: Set(start.context.to_string()),
-            definition: Set(definition.to_string()),
-            steps: Set("[]".to_owned()),
-            error_code: Set(error.map(|(code, _)| code.to_owned())),
-            error_message: Set(error.map(|(_, message)| message.to_owned())),
-            approval_step: Set(None),
-            decided_by: Set(None),
-            triggered_by: Set(start.triggered_by),
-            resume_at: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
-            finished_at: Set(error.map(|_| now)),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = run::Model {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: rule.org_id,
+            rule_id: rule.id,
+            rule_version: rule.version,
+            trigger_key: start.trigger_key,
+            event_id: start.event.as_ref().map(|(id, _)| *id),
+            event_name: start.event.map(|(_, name)| name),
+            depth: start.depth,
+            status: status.to_owned(),
+            cursor: 0,
+            context: start.context.to_string(),
+            definition: definition.to_string(),
+            steps: "[]".to_owned(),
+            error_code: error.map(|(code, _)| code.to_owned()),
+            error_message: error.map(|(_, message)| message.to_owned()),
+            approval_step: None,
+            decided_by: None,
+            triggered_by: start.triggered_by,
+            resume_at: None,
+            created_at: now,
+            updated_at: now,
+            finished_at: error.map(|_| now),
+        };
+        transaction.insert(row.clone()).exec().await?;
         if status == QUEUED {
             self.jobs
                 .enqueue(&transaction, tenant, &RunJob { run_id: id }, EnqueueOptions::default())
@@ -232,12 +227,7 @@ impl Automations {
         tenant: &TenantContext,
         key: Uuid,
     ) -> Result<(), Error> {
-        let rules = rule::Entity::find()
-            .filter(rule::Column::RunAsApiKey.eq(key))
-            .filter(rule::Column::Status.eq(ACTIVE))
-            .scoped(tenant)
-            .all(tenant.database().write())
-            .await?;
+        let rules = active_rules(tenant, rule::Model::RUN_AS_API_KEY.eq(Some(key))).await?;
         for rule in &rules {
             self.pause_now(tenant, rule, "credential_revoked").await?;
         }
@@ -252,12 +242,7 @@ impl Automations {
         tenant: &TenantContext,
         user: Uuid,
     ) -> Result<(), Error> {
-        let rules = rule::Entity::find()
-            .filter(rule::Column::RunAs.eq(user))
-            .filter(rule::Column::Status.eq(ACTIVE))
-            .scoped(tenant)
-            .all(tenant.database().write())
-            .await?;
+        let rules = active_rules(tenant, rule::Model::RUN_AS.eq(user)).await?;
         for rule in &rules {
             self.pause_now(tenant, rule, "owner_access_revoked").await?;
         }
@@ -274,7 +259,7 @@ impl Automations {
         rule: &Rule,
         reason: &str,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.pause(&transaction, tenant, rule, reason).await?;
         transaction.commit().await?;
         Ok(())
@@ -283,9 +268,9 @@ impl Automations {
     /// Kết thúc mọi lần chạy đang chờ (`queued`, `waiting`, `awaiting_approval`) của luật `rule_id` vừa rời
     /// trạng thái `active` (sang `status`), với `automations.rule_not_active` và event `automations.run_failed`
     /// như lần chạy hỏng khác. Chạy trong `connection` của thay đổi trạng thái (thường là transaction đang mở).
-    pub(crate) async fn close_pending_runs<C: sea_orm::ConnectionTrait>(
+    pub(crate) async fn close_pending_runs(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         rule_id: Uuid,
         status: &str,
@@ -294,15 +279,14 @@ impl Automations {
         // database) rồi đóng bằng câu UPDATE theo lô (`CLOSE_BATCH` id mỗi câu). Worker nhận lần chạy (`claim`) cùng lúc phải chờ khoá, rồi thấy trạng
         // thái đã đổi và bỏ qua; lần chạy worker nhận trước thì không còn ở trạng thái chờ nên không bị khoá, không bị
         // ghi đè — runner tự dừng nó trước bước kế tiếp. Mỗi lần chạy bị đóng đúng một event `RunFailed`.
-        let pending = autoxide_kernel::rows::lock(
-            connection,
-            run::Entity::find()
-                .filter(run::Column::RuleId.eq(rule_id))
-                .filter(run::Column::Status.is_in([QUEUED, WAITING, AWAITING_APPROVAL]))
-                .scoped(tenant),
-            run::Column::Id,
-        )
-        .await?;
+        let pending = connection
+            .find::<run::Model>()
+            .for_update()
+            .filter(run::Model::RULE_ID.eq(rule_id))
+            .filter(run::Model::STATUS.is_in(pending_statuses()))
+            .order_asc(run::Model::ID)
+            .all()
+            .await?;
         if pending.is_empty() {
             return Ok(());
         }
@@ -311,17 +295,17 @@ impl Automations {
         // Chia lô: mỗi id là một tham số của câu lệnh; SQLite nhận tối đa 32766, Postgres 65535 tham số — luật có
         // hàng chục nghìn lần chạy chờ vẫn đóng được, trong cùng transaction.
         for batch in pending.chunks(CLOSE_BATCH) {
-            run::Entity::update_many()
-                .col_expr(run::Column::Status, Expr::value(FAILED))
-                .col_expr(run::Column::ErrorCode, Expr::value(error.code()))
-                .col_expr(run::Column::ErrorMessage, Expr::value(error.message()))
-                .col_expr(run::Column::FinishedAt, Expr::value(Some(at)))
-                .col_expr(run::Column::ResumeAt, Expr::value(Option::<Timestamp>::None))
-                .col_expr(run::Column::UpdatedAt, Expr::value(at))
-                .filter(run::Column::Id.is_in(batch.iter().map(|run| run.id)))
-                .filter(run::Column::Status.is_in([QUEUED, WAITING, AWAITING_APPROVAL]))
-                .scoped(tenant)
-                .exec(connection)
+            connection
+                .update::<run::Model>()
+                .set(run::Model::STATUS, FAILED.to_owned())
+                .set(run::Model::ERROR_CODE, Some(error.code().to_owned()))
+                .set(run::Model::ERROR_MESSAGE, Some(error.message()))
+                .set(run::Model::FINISHED_AT, Some(at))
+                .set(run::Model::RESUME_AT, None)
+                .set(run::Model::UPDATED_AT, at)
+                .filter(run::Model::ID.is_in(batch.iter().map(|run| run.id)))
+                .filter(run::Model::STATUS.is_in(pending_statuses()))
+                .exec()
                 .await?;
         }
         for run in pending {
@@ -346,24 +330,24 @@ impl Automations {
         Ok(())
     }
 
-    pub(crate) async fn pause<C: sea_orm::ConnectionTrait>(
+    pub(crate) async fn pause(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         rule: &Rule,
         reason: &str,
     ) -> Result<(), Error> {
-        let updated = rule::Entity::update_many()
-            .col_expr(rule::Column::Status, Expr::value(PAUSED))
-            .col_expr(rule::Column::StatusReason, Expr::value(reason))
-            .col_expr(rule::Column::NextRunAt, Expr::value(Option::<Timestamp>::None))
-            .col_expr(rule::Column::UpdatedAt, Expr::value(now()))
-            .filter(rule::Column::Id.eq(rule.id))
-            .filter(rule::Column::Status.eq(ACTIVE))
-            .scoped(tenant)
-            .exec(connection)
+        let updated = connection
+            .update::<rule::Model>()
+            .set(rule::Model::STATUS, PAUSED.to_owned())
+            .set(rule::Model::STATUS_REASON, Some(reason.to_owned()))
+            .set(rule::Model::NEXT_RUN_AT, None)
+            .set(rule::Model::UPDATED_AT, now())
+            .filter(rule::Model::ID.eq(rule.id))
+            .filter(rule::Model::STATUS.eq(ACTIVE.to_owned()))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Ok(());
         }
         // Luật rời `active`: lần chạy đang chờ của nó kết thúc cùng lúc — không ai chạy tiếp chúng bằng quyền của
@@ -444,24 +428,25 @@ impl Automations {
     async fn claim(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<run::Model>, Error> {
         let now = now();
         let stale = now - SignedDuration::from_mins(RUNNING_LEASE_MINUTES);
-        let claimed = run::Entity::update_many()
-            .col_expr(run::Column::Status, Expr::value(RUNNING))
-            .col_expr(run::Column::UpdatedAt, Expr::value(now))
-            .filter(run::Column::Id.eq(id))
+        let transaction = tenant.db().begin_write().await?;
+        let claimed = transaction
+            .update::<run::Model>()
+            .set(run::Model::STATUS, RUNNING.to_owned())
+            .set(run::Model::UPDATED_AT, now)
+            .filter(run::Model::ID.eq(id))
             .filter(
-                Condition::any().add(run::Column::Status.is_in([QUEUED, WAITING])).add(
-                    Condition::all()
-                        .add(run::Column::Status.eq(RUNNING))
-                        .add(run::Column::UpdatedAt.lt(stale)),
-                ),
+                Cond::any()
+                    .with(run::Model::STATUS.is_in([QUEUED.to_owned(), WAITING.to_owned()]))
+                    .with(
+                        Cond::all()
+                            .with(run::Model::STATUS.eq(RUNNING.to_owned()))
+                            .with(run::Model::UPDATED_AT.lt(stale)),
+                    ),
             )
-            .scoped(tenant)
-            .exec(tenant.database().write())
+            .returning()
             .await?;
-        if claimed.rows_affected == 0 {
-            return Ok(None);
-        }
-        Ok(run::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?)
+        transaction.commit().await?;
+        Ok(claimed.into_iter().next())
     }
 
     /// Người chạy hành động: quyền HIỆN TẠI của `run_as`. Không còn tài khoản hay thiếu permission
@@ -503,10 +488,10 @@ impl Automations {
         tenant: &TenantContext,
         run: &run::Model,
     ) -> Result<Result<Rule, Error>, Error> {
-        let rule = rule::Entity::find_by_id(run.rule_id)
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let rule =
+            transaction.find::<rule::Model>().filter(rule::Model::ID.eq(run.rule_id)).one().await?;
+        transaction.rollback().await?;
         let Some(rule) = rule else { return Ok(Err(crate::service::rule_not_found(run.rule_id))) };
         if rule.status != crate::service::rules::ACTIVE {
             return Ok(Err(rule_not_active(&rule.status)));
@@ -538,8 +523,8 @@ impl Automations {
     ) -> Result<(), Error> {
         run.steps = serde_json::to_string(steps).map_err(Error::internal)?;
         run.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
-        save(&transaction, tenant, run).await?;
+        let transaction = tenant.db().begin_write().await?;
+        save(&transaction, run).await?;
         if let Some(resume_at) = run.resume_at.filter(|_| run.status == WAITING) {
             let options = EnqueueOptions::default().run_at(resume_at);
             self.jobs.enqueue(&transaction, tenant, &RunJob { run_id: run.id }, options).await?;
@@ -561,16 +546,16 @@ impl Automations {
             Some(error) if error.kind() == ErrorKind::Internal => return Err(error),
             other => other,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.finish_in(&transaction, tenant, run, status, error).await?;
         transaction.commit().await?;
         Ok(())
     }
 
     /// Phần ghi của [`finish`](Self::finish) trong `connection` (transaction của bên gọi).
-    async fn finish_in<C: sea_orm::ConnectionTrait>(
+    async fn finish_in(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         run: &mut run::Model,
         status: &str,
@@ -583,7 +568,7 @@ impl Automations {
         run.finished_at = Some(now);
         run.resume_at = None;
         run.updated_at = now;
-        save(connection, tenant, run).await?;
+        save(connection, run).await?;
         if status == FAILED {
             let failure = json!({
                 "run_id": run.id,
@@ -607,7 +592,9 @@ impl Automations {
     }
 
     async fn save_run(&self, tenant: &TenantContext, run: &run::Model) -> Result<(), Error> {
-        save(tenant.database().write(), tenant, run).await
+        let transaction = tenant.db().begin_write().await?;
+        save(&transaction, run).await?;
+        transaction.commit().await
     }
 
     /// Điều kiện của luật có đúng với dữ liệu kích hoạt `context` không.
@@ -616,15 +603,56 @@ impl Automations {
     }
 }
 
-async fn save<C: sea_orm::ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    run: &run::Model,
-) -> Result<(), Error> {
-    let row: run::ActiveModel = run.clone().into();
-    let row = row.reset_all();
-    run::Entity::update(row).validate()?.scoped(tenant).exec(connection).await?;
+/// Ghi mọi cột đổi được của lần chạy `run` (`id`, `tenant_id`, `created_at` giữ nguyên).
+async fn save(transaction: &TenantTx, run: &run::Model) -> Result<(), Error> {
+    transaction
+        .update::<run::Model>()
+        .set(run::Model::ORG_ID, run.org_id)
+        .set(run::Model::RULE_ID, run.rule_id)
+        .set(run::Model::RULE_VERSION, run.rule_version)
+        .set(run::Model::TRIGGER_KEY, run.trigger_key.clone())
+        .set(run::Model::EVENT_ID, run.event_id)
+        .set(run::Model::EVENT_NAME, run.event_name.clone())
+        .set(run::Model::DEPTH, run.depth)
+        .set(run::Model::STATUS, run.status.clone())
+        .set(run::Model::CURSOR, run.cursor)
+        .set(run::Model::CONTEXT, run.context.clone())
+        .set(run::Model::DEFINITION, run.definition.clone())
+        .set(run::Model::STEPS, run.steps.clone())
+        .set(run::Model::ERROR_CODE, run.error_code.clone())
+        .set(run::Model::ERROR_MESSAGE, run.error_message.clone())
+        .set(run::Model::APPROVAL_STEP, run.approval_step)
+        .set(run::Model::DECIDED_BY, run.decided_by)
+        .set(run::Model::TRIGGERED_BY, run.triggered_by)
+        .set(run::Model::RESUME_AT, run.resume_at)
+        .set(run::Model::UPDATED_AT, run.updated_at)
+        .set(run::Model::FINISHED_AT, run.finished_at)
+        .filter(run::Model::ID.eq(run.id))
+        .exec()
+        .await?;
     Ok(())
+}
+
+/// Trạng thái "đang chờ" của lần chạy: đóng lại khi luật rời `active`.
+fn pending_statuses() -> [String; 3] {
+    [QUEUED.to_owned(), WAITING.to_owned(), AWAITING_APPROVAL.to_owned()]
+}
+
+/// Luật đang bật của khách khớp `condition`. Đọc trong transaction ghi ngắn (kết nối ghi, như trước): lệnh tạm dừng
+/// vừa ghi đã thấy ngay, không qua bản sao đọc có thể trễ.
+async fn active_rules(
+    tenant: &TenantContext,
+    condition: Cond<rule::Model>,
+) -> Result<Vec<Rule>, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let rules = transaction
+        .find::<rule::Model>()
+        .filter(condition)
+        .filter(rule::Model::STATUS.eq(ACTIVE.to_owned()))
+        .all()
+        .await?;
+    transaction.rollback().await?;
+    Ok(rules)
 }
 
 /// Đặt nhật ký của bước `log.index` (thay bản cũ của cùng bước, vd lúc chờ duyệt).

@@ -7,15 +7,12 @@ use jiff::SignedDuration;
 use std::collections::{BTreeMap, HashSet};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -258,26 +255,24 @@ impl BookingsService {
     // ---- Dịch vụ -----------------------------------------------------------------------------
 
     /// Liên kết tài nguyên của các dịch vụ `ids`.
-    async fn links<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn links<H: Handle<Access = InTenant>>(
+        connection: &H,
         ids: &[Uuid],
     ) -> Result<Vec<service_resource::Model>, Error> {
-        Ok(service_resource::Entity::find()
-            .filter(service_resource::Column::ServiceId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .order_by_asc(service_resource::Column::ResourceId)
-            .all(connection)
-            .await?)
+        connection
+            .find::<service_resource::Model>()
+            .filter(service_resource::Model::SERVICE_ID.is_in(ids.iter().copied()))
+            .order_asc(service_resource::Model::RESOURCE_ID)
+            .all()
+            .await
     }
 
-    async fn views<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn views<H: Handle<Access = InTenant>>(
+        connection: &H,
         rows: Vec<service::Model>,
     ) -> Result<Vec<ServiceView>, Error> {
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let links = Self::links(connection, tenant, &ids).await?;
+        let links = Self::links(connection, &ids).await?;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -294,23 +289,22 @@ impl BookingsService {
     }
 
     /// Dịch vụ `id` (mọi trạng thái), không kiểm quyền — cho đường công khai và đặt chỗ.
-    pub(crate) async fn service_view<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn service_view<H: Handle<Access = InTenant>>(
+        connection: &H,
         id: Uuid,
     ) -> Result<ServiceView, Error> {
-        let row = service::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        let row = connection
+            .find::<service::Model>()
+            .filter(service::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| service_not_found(id))?;
-        Self::views(connection, tenant, vec![row]).await?.pop().ok_or_else(|| service_not_found(id))
+        Self::views(connection, vec![row]).await?.pop().ok_or_else(|| service_not_found(id))
     }
 
     /// Kiểm danh sách tài nguyên của dịch vụ: có thật, không trùng, không vừa làm vừa cần.
-    async fn check_links<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn check_links<H: Handle<Access = InTenant>>(
+        connection: &H,
         performers: &[Uuid],
         required: &[Uuid],
         problems: &mut Vec<FieldError>,
@@ -342,10 +336,10 @@ impl BookingsService {
             }
         }
         let all: Vec<Uuid> = performers.iter().chain(required).copied().collect();
-        let found: HashSet<Uuid> = resource::Entity::find()
-            .filter(resource::Column::Id.is_in(all.iter().copied()))
-            .scoped(tenant)
-            .all(connection)
+        let found: HashSet<Uuid> = connection
+            .find::<resource::Model>()
+            .filter(resource::Model::ID.is_in(all.iter().copied()))
+            .all()
             .await?
             .into_iter()
             .map(|row| row.id)
@@ -364,32 +358,32 @@ impl BookingsService {
         Ok(())
     }
 
-    async fn save_links<C: ConnectionTrait>(
-        connection: &C,
+    async fn save_links(
+        connection: &TenantTx,
         tenant: &TenantContext,
         service_id: Uuid,
         performers: &[Uuid],
         required: &[Uuid],
     ) -> Result<(), Error> {
-        service_resource::Entity::delete_many()
-            .filter(service_resource::Column::ServiceId.eq(service_id))
-            .scoped(tenant)
-            .exec(connection)
+        connection
+            .delete::<service_resource::Model>()
+            .filter(service_resource::Model::SERVICE_ID.eq(service_id))
+            .exec()
             .await?;
-        let rows: Vec<service_resource::ActiveModel> = performers
+        let rows: Vec<service_resource::Model> = performers
             .iter()
             .map(|id| (id, PERFORMER))
             .chain(required.iter().map(|id| (id, REQUIRED)))
-            .map(|(id, role)| service_resource::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                service_id: Set(service_id),
-                resource_id: Set(*id),
-                role: Set(role.to_owned()),
+            .map(|(id, role)| service_resource::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                service_id,
+                resource_id: *id,
+                role: role.to_owned(),
             })
             .collect();
         if !rows.is_empty() {
-            service_resource::Entity::insert_many(rows).exec(connection).await?;
+            connection.insert_many(rows).exec().await?;
         }
         Ok(())
     }
@@ -418,33 +412,31 @@ impl BookingsService {
             Some(org) => OrgId::from_uuid(org),
             None => default_org(tenant, principal, &SERVICES_MANAGE)?,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(org.as_uuid())).await?;
-        Self::check_links(&transaction, tenant, &input.performers, &input.required, &mut problems)
-            .await?;
+        Self::check_links(&transaction, &input.performers, &input.required, &mut problems).await?;
         finish(problems)?;
         let at_now = now();
-        let row = service::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            name: Set(input.name.trim().to_owned()),
-            names: Set(serde_json::to_string(&input.names).map_err(Error::internal)?),
-            description: Set(input.description.trim().to_owned()),
-            duration_minutes: Set(input.duration_minutes),
-            buffer_before_minutes: Set(input.buffer_before_minutes),
-            buffer_after_minutes: Set(input.buffer_after_minutes),
-            price_minor: Set(input.price.minor()),
-            currency: Set(input.price.currency().code().to_owned()),
-            deposit_kind: Set(input.deposit.kind().to_owned()),
-            deposit_value: Set(input.deposit.value()),
-            capacity: Set(input.capacity),
-            active: Set(true),
-            created_at: Set(at_now),
-            updated_at: Set(at_now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = service::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            name: input.name.trim().to_owned(),
+            names: serde_json::to_string(&input.names).map_err(Error::internal)?,
+            description: input.description.trim().to_owned(),
+            duration_minutes: input.duration_minutes,
+            buffer_before_minutes: input.buffer_before_minutes,
+            buffer_after_minutes: input.buffer_after_minutes,
+            price_minor: input.price.minor(),
+            currency: input.price.currency().code().to_owned(),
+            deposit_kind: input.deposit.kind().to_owned(),
+            deposit_value: input.deposit.value(),
+            capacity: input.capacity,
+            active: true,
+            created_at: at_now,
+            updated_at: at_now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         Self::save_links(&transaction, tenant, row.id, &input.performers, &input.required).await?;
         let view = ServiceView { row, performers: input.performers, required: input.required };
         let event =
@@ -470,8 +462,8 @@ impl BookingsService {
         changes: ServiceChanges,
     ) -> Result<ServiceView, Error> {
         principal.require(&SERVICES_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = Self::service_view(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = Self::service_view(&transaction, id).await?;
         hidden(
             principal.require_at(&transaction, &SERVICES_MANAGE, at(before.row.org_id)).await,
             || service_not_found(id),
@@ -509,40 +501,48 @@ impl BookingsService {
         let performers = changes.performers.clone().unwrap_or_else(|| before.performers.clone());
         let required = changes.required.clone().unwrap_or_else(|| before.required.clone());
         if changes.performers.is_some() || changes.required.is_some() {
-            Self::check_links(&transaction, tenant, &performers, &required, &mut problems).await?;
+            Self::check_links(&transaction, &performers, &required, &mut problems).await?;
         }
         finish(problems)?;
-        let mut active = row.clone().into_active_model();
+        // Chỉ ghi cột được đổi (như `ActiveModel` trước đây).
+        let mut update = transaction.update::<service::Model>().filter(service::Model::ID.eq(id));
         if let Some(name) = changes.name {
-            active.name = Set(name.trim().to_owned());
+            update = update.set(service::Model::NAME, name.trim().to_owned());
         }
         if let Some(names) = changes.names {
-            active.names = Set(serde_json::to_string(&names).map_err(Error::internal)?);
+            update = update.set(
+                service::Model::NAMES,
+                serde_json::to_string(&names).map_err(Error::internal)?,
+            );
         }
         if let Some(description) = changes.description {
-            active.description = Set(description.trim().to_owned());
+            update = update.set(service::Model::DESCRIPTION, description.trim().to_owned());
         }
         if let Some(value) = changes.duration_minutes {
-            active.duration_minutes = Set(value);
+            update = update.set(service::Model::DURATION_MINUTES, value);
         }
         if let Some(value) = changes.buffer_before_minutes {
-            active.buffer_before_minutes = Set(value);
+            update = update.set(service::Model::BUFFER_BEFORE_MINUTES, value);
         }
         if let Some(value) = changes.buffer_after_minutes {
-            active.buffer_after_minutes = Set(value);
+            update = update.set(service::Model::BUFFER_AFTER_MINUTES, value);
         }
         if let Some(value) = changes.capacity {
-            active.capacity = Set(value);
+            update = update.set(service::Model::CAPACITY, value);
         }
         if let Some(value) = changes.active {
-            active.active = Set(value);
+            update = update.set(service::Model::ACTIVE, value);
         }
-        active.price_minor = Set(price.minor());
-        active.deposit_kind = Set(deposit.kind().to_owned());
-        active.deposit_value = Set(deposit.value());
-        active.updated_at = Set(now());
-        let saved =
-            service::Entity::update(active).validate()?.scoped(tenant).exec(&transaction).await?;
+        let saved = update
+            .set(service::Model::PRICE_MINOR, price.minor())
+            .set(service::Model::DEPOSIT_KIND, deposit.kind().to_owned())
+            .set(service::Model::DEPOSIT_VALUE, deposit.value())
+            .set(service::Model::UPDATED_AT, now())
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| service_not_found(id))?;
         if changes.performers.is_some() || changes.required.is_some() {
             Self::save_links(&transaction, tenant, id, &performers, &required).await?;
         }
@@ -571,9 +571,9 @@ impl BookingsService {
         id: Uuid,
     ) -> Result<ServiceView, Error> {
         principal.require(&SERVICES_MANAGE)?;
-        let read = tenant.database().read();
-        let view = Self::service_view(read, tenant, id).await?;
-        hidden(principal.require_at(read, &SERVICES_MANAGE, at(view.row.org_id)).await, || {
+        let read = tenant.db().read();
+        let view = Self::service_view(&read, id).await?;
+        hidden(principal.require_at(&read, &SERVICES_MANAGE, at(view.row.org_id)).await, || {
             service_not_found(id)
         })?;
         Ok(view)
@@ -585,11 +585,15 @@ impl BookingsService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<ServiceView>, Error> {
-        let scope = principal.scope_condition(&SERVICES_MANAGE, service::Column::OrgId, None)?;
-        let read = tenant.database().read();
-        let select = service::Entity::find().filter(scope).scoped(tenant);
-        let page = fetch_page(select, service::Column::Id, |row| row.id, page, read).await?;
-        let views = Self::views(read, tenant, page.data).await?;
+        let scope = principal.scope(
+            &SERVICES_MANAGE,
+            service::Model::ORG_ID,
+            None::<Col<service::Model, Uuid>>,
+        )?;
+        let read = tenant.db().read();
+        let page =
+            read.find::<service::Model>().filter(scope).page(service::Model::ID, page).await?;
+        let views = Self::views(&read, page.data).await?;
         Ok(autoxide_kernel::pagination::Page { data: views, pagination: page.pagination })
     }
 
@@ -600,38 +604,30 @@ impl BookingsService {
         org: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<ServiceView>, Error> {
-        let read = tenant.database().read();
-        let mut select =
-            service::Entity::find().filter(service::Column::Active.eq(true)).scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<service::Model>().filter(service::Model::ACTIVE.eq(true));
         if let Some(org) = org {
-            select = select.filter(service::Column::OrgId.eq(org));
+            select = select.filter(service::Model::ORG_ID.eq(org));
         }
         // Theo tên rồi id, keyset trong database (index `bookings_services_public_page_idx` /
         // `bookings_services_public_org_page_idx`, m0009).
-        let rows = fetch_page_by(
-            select,
-            service::Column::Name,
-            |row| SortValue::Text(row.name.clone()),
-            service::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await?;
-        let data = Self::views(read, tenant, rows.data).await?;
+        let rows = select
+            .page_by(service::Model::NAME, |row| row.name.clone(), service::Model::ID, page)
+            .await?;
+        let data = Self::views(&read, rows.data).await?;
         Ok(Page { data, pagination: rows.pagination })
     }
 
     // ---- Tài nguyên --------------------------------------------------------------------------
 
-    pub(crate) async fn resource_row<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn resource_row<H: Handle<Access = InTenant>>(
+        connection: &H,
         id: Uuid,
     ) -> Result<resource::Model, Error> {
-        resource::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        connection
+            .find::<resource::Model>()
+            .filter(resource::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| resource_not_found(id))
     }
@@ -664,22 +660,21 @@ impl BookingsService {
             Some(org) => OrgId::from_uuid(org),
             None => default_org(tenant, principal, &SERVICES_MANAGE)?,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(org.as_uuid())).await?;
         let at_now = now();
-        let row = resource::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            kind: Set(input.kind),
-            name: Set(input.name.trim().to_owned()),
-            user_id: Set(input.user_id),
-            active: Set(true),
-            created_at: Set(at_now),
-            updated_at: Set(at_now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = resource::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            kind: input.kind,
+            name: input.name.trim().to_owned(),
+            user_id: input.user_id,
+            active: true,
+            created_at: at_now,
+            updated_at: at_now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let event =
             events::ResourceCreated(Change { before: None, after: Some(resource_snapshot(&row)) });
         self.outbox
@@ -707,8 +702,8 @@ impl BookingsService {
         if let Some(name) = &changes.name {
             check_text(&mut problems, "name", name, 1, 200);
         }
-        let transaction = tenant.database().begin_write().await?;
-        let before = Self::resource_row(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = Self::resource_row(&transaction, id).await?;
         hidden(
             principal.require_at(&transaction, &SERVICES_MANAGE, at(before.org_id)).await,
             || resource_not_found(id),
@@ -722,19 +717,24 @@ impl BookingsService {
             ));
         }
         finish(problems)?;
-        let mut active = before.clone().into_active_model();
+        // Chỉ ghi cột được đổi (như `ActiveModel` trước đây).
+        let mut update = transaction.update::<resource::Model>().filter(resource::Model::ID.eq(id));
         if let Some(name) = changes.name {
-            active.name = Set(name.trim().to_owned());
+            update = update.set(resource::Model::NAME, name.trim().to_owned());
         }
         if let Some(user) = changes.user_id {
-            active.user_id = Set(user);
+            update = update.set(resource::Model::USER_ID, user);
         }
         if let Some(value) = changes.active {
-            active.active = Set(value);
+            update = update.set(resource::Model::ACTIVE, value);
         }
-        active.updated_at = Set(now());
-        let after =
-            resource::Entity::update(active).validate()?.scoped(tenant).exec(&transaction).await?;
+        let after = update
+            .set(resource::Model::UPDATED_AT, now())
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| resource_not_found(id))?;
         let event = events::ResourceUpdated(Change {
             before: Some(resource_snapshot(&before)),
             after: Some(resource_snapshot(&after)),
@@ -759,9 +759,9 @@ impl BookingsService {
         id: Uuid,
     ) -> Result<resource::Model, Error> {
         principal.require(&SERVICES_MANAGE)?;
-        let read = tenant.database().read();
-        let row = Self::resource_row(read, tenant, id).await?;
-        hidden(principal.require_at(read, &SERVICES_MANAGE, at(row.org_id)).await, || {
+        let read = tenant.db().read();
+        let row = Self::resource_row(&read, id).await?;
+        hidden(principal.require_at(&read, &SERVICES_MANAGE, at(row.org_id)).await, || {
             resource_not_found(id)
         })?;
         Ok(row)
@@ -773,9 +773,18 @@ impl BookingsService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<resource::Model>, Error> {
-        let scope = principal.scope_condition(&SERVICES_MANAGE, resource::Column::OrgId, None)?;
-        let select = resource::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, resource::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let scope = principal.scope(
+            &SERVICES_MANAGE,
+            resource::Model::ORG_ID,
+            None::<Col<resource::Model, Uuid>>,
+        )?;
+        tenant
+            .db()
+            .read()
+            .find::<resource::Model>()
+            .filter(scope)
+            .page(resource::Model::ID, page)
+            .await
     }
 
     // ---- Lịch làm việc ------------------------------------------------------------------------
@@ -787,21 +796,20 @@ impl BookingsService {
         resource_id: Uuid,
     ) -> Result<Vec<schedule::Model>, Error> {
         self.get_resource(tenant, principal, resource_id).await?;
-        Self::schedule_rows(tenant.database().read(), tenant, &[resource_id]).await
+        Self::schedule_rows(&tenant.db().read(), &[resource_id]).await
     }
 
-    pub(crate) async fn schedule_rows<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn schedule_rows<H: Handle<Access = InTenant>>(
+        connection: &H,
         resources: &[Uuid],
     ) -> Result<Vec<schedule::Model>, Error> {
-        Ok(schedule::Entity::find()
-            .filter(schedule::Column::ResourceId.is_in(resources.iter().copied()))
-            .scoped(tenant)
-            .order_by_asc(schedule::Column::Weekday)
-            .order_by_asc(schedule::Column::StartMinute)
-            .all(connection)
-            .await?)
+        connection
+            .find::<schedule::Model>()
+            .filter(schedule::Model::RESOURCE_ID.is_in(resources.iter().copied()))
+            .order_asc(schedule::Model::WEEKDAY)
+            .order_asc(schedule::Model::START_MINUTE)
+            .all()
+            .await
     }
 
     /// Thay cả lịch tuần của tài nguyên. Khung trong cùng một ngày không chồng nhau.
@@ -855,33 +863,33 @@ impl BookingsService {
             ));
         }
         finish(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = Self::resource_row(&transaction, tenant, resource_id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = Self::resource_row(&transaction, resource_id).await?;
         hidden(principal.require_at(&transaction, &SERVICES_MANAGE, at(row.org_id)).await, || {
             resource_not_found(resource_id)
         })?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(row.org_id)).await?;
-        let before = Self::schedule_rows(&transaction, tenant, &[resource_id]).await?;
-        schedule::Entity::delete_many()
-            .filter(schedule::Column::ResourceId.eq(resource_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let before = Self::schedule_rows(&transaction, &[resource_id]).await?;
+        transaction
+            .delete::<schedule::Model>()
+            .filter(schedule::Model::RESOURCE_ID.eq(resource_id))
+            .exec()
             .await?;
-        let rows: Vec<schedule::ActiveModel> = sorted
+        let rows: Vec<schedule::Model> = sorted
             .iter()
-            .map(|range| schedule::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                resource_id: Set(resource_id),
-                weekday: Set(range.weekday),
-                start_minute: Set(range.start_minute),
-                end_minute: Set(range.end_minute),
+            .map(|range| schedule::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                resource_id,
+                weekday: range.weekday,
+                start_minute: range.start_minute,
+                end_minute: range.end_minute,
             })
             .collect();
         if !rows.is_empty() {
-            schedule::Entity::insert_many(rows).exec(&transaction).await?;
+            transaction.insert_many(rows).exec().await?;
         }
-        let after = Self::schedule_rows(&transaction, tenant, &[resource_id]).await?;
+        let after = Self::schedule_rows(&transaction, &[resource_id]).await?;
         let snapshot = |rows: &[schedule::Model]| {
             Value::from(
                 rows.iter()
@@ -934,25 +942,24 @@ impl BookingsService {
         }
         check_text(&mut problems, "reason", &input.reason, 0, 200);
         finish(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let resource = Self::resource_row(&transaction, tenant, input.resource_id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let resource = Self::resource_row(&transaction, input.resource_id).await?;
         hidden(
             principal.require_at(&transaction, &SERVICES_MANAGE, at(resource.org_id)).await,
             || resource_not_found(input.resource_id),
         )?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(resource.org_id)).await?;
-        let row = exception::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            resource_id: Set(input.resource_id),
-            kind: Set(input.kind),
-            starts_at: Set(input.starts_at),
-            ends_at: Set(input.ends_at),
-            reason: Set(input.reason.trim().to_owned()),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = exception::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            resource_id: input.resource_id,
+            kind: input.kind,
+            starts_at: input.starts_at,
+            ends_at: input.ends_at,
+            reason: input.reason.trim().to_owned(),
+            created_at: now(),
+        };
+        transaction.insert(row.clone()).exec().await?;
         let event = events::ExceptionCreated(Change {
             before: None,
             after: Some(exception_snapshot(&row)),
@@ -977,24 +984,25 @@ impl BookingsService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&SERVICES_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = exception::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<exception::Model>()
+            .filter(exception::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| exception_not_found(id))?;
-        let resource = Self::resource_row(&transaction, tenant, row.resource_id).await?;
+        let resource = Self::resource_row(&transaction, row.resource_id).await?;
         hidden(
             principal.require_at(&transaction, &SERVICES_MANAGE, at(resource.org_id)).await,
             || exception_not_found(id),
         )?;
         principal.require_write_at(&transaction, &SERVICES_MANAGE, at(resource.org_id)).await?;
-        let deleted = exception::Entity::delete_many()
-            .filter(exception::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let deleted = transaction
+            .delete::<exception::Model>()
+            .filter(exception::Model::ID.eq(id))
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(exception_not_found(id));
         }
@@ -1027,53 +1035,35 @@ impl BookingsService {
     ) -> Result<Page<exception::Model>, Error> {
         self.get_resource(tenant, principal, resource_id).await?;
         // Một trang theo giờ bắt đầu rồi id, keyset trong database (index `bookings_exceptions_page_idx`).
-        let select = exception::Entity::find()
-            .filter(exception::Column::ResourceId.eq(resource_id))
-            .filter(exception::Column::StartsAt.lt(to))
-            .filter(exception::Column::EndsAt.gt(from))
-            .scoped(tenant);
-        fetch_page_by(
-            select,
-            exception::Column::StartsAt,
-            |row| SortValue::Time(row.starts_at),
-            exception::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<exception::Model>()
+            .filter(exception::Model::RESOURCE_ID.eq(resource_id))
+            .filter(exception::Model::STARTS_AT.lt(to))
+            .filter(exception::Model::ENDS_AT.gt(from))
+            .page_by(exception::Model::STARTS_AT, |row| row.starts_at, exception::Model::ID, page)
+            .await
     }
 
-    pub(crate) async fn exception_rows<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn exception_rows<H: Handle<Access = InTenant>>(
+        connection: &H,
         resources: &[Uuid],
         from: Timestamp,
         to: Timestamp,
     ) -> Result<Vec<exception::Model>, Error> {
-        Ok(exception::Entity::find()
-            .filter(exception::Column::ResourceId.is_in(resources.iter().copied()))
-            .filter(exception::Column::StartsAt.lt(to))
-            .filter(exception::Column::EndsAt.gt(from))
-            .scoped(tenant)
-            .order_by_asc(exception::Column::StartsAt)
-            .limit_rows(2000)
-            .all(connection)
-            .await?)
+        connection
+            .find::<exception::Model>()
+            .filter(exception::Model::RESOURCE_ID.is_in(resources.iter().copied()))
+            .filter(exception::Model::STARTS_AT.lt(to))
+            .filter(exception::Model::ENDS_AT.gt(from))
+            .order_asc(exception::Model::STARTS_AT)
+            .limit(2000)
+            .all()
+            .await
     }
 }
 
 fn exception_snapshot(row: &exception::Model) -> Value {
     json!({"id": row.id, "kind": row.kind, "starts_at": row.starts_at, "ends_at": row.ends_at, "reason": row.reason})
-}
-
-/// `.limit(n)` cho truy vấn trả nhiều dòng (tên riêng để không lẫn với giới hạn của trang).
-trait LimitRows: Sized {
-    fn limit_rows(self, limit: u64) -> Self;
-}
-
-impl<E: EntityTrait> LimitRows for sea_orm::Select<E> {
-    fn limit_rows(self, limit: u64) -> Self {
-        sea_orm::QuerySelect::limit(self, limit)
-    }
 }

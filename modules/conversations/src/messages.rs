@@ -5,14 +5,13 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::time::Duration;
 
+use autoxide_kernel::db::{Cond, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::EnqueueOptions;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::{Condition, Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -93,7 +92,7 @@ impl ConversationsService {
     ) -> Result<(Message, bool), Error> {
         let thread = self.get(tenant, viewer, thread_id).await?;
         if let Viewer::Staff(principal) = viewer {
-            principal.require_at(tenant.database().read(), &REPLY, target(&thread)).await?;
+            principal.require_at(&tenant.db().read(), &REPLY, target(&thread)).await?;
         }
         let mut problems = Vec::new();
         let new = self.check_message(&new, &mut problems);
@@ -118,7 +117,7 @@ impl ConversationsService {
         let policy = self.parts.settings.policy(tenant, OrgId::from_uuid(thread.org_id)).await?;
         let body = self.prepare_body(&policy, &new.body);
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let author = Some(viewer.user_id());
         let inserted = self
             .insert_message(&transaction, tenant, &thread, kind, author, body, &new, at)
@@ -142,20 +141,22 @@ impl ConversationsService {
         thread_id: Uuid,
         client_id: &str,
     ) -> Result<Option<Message>, Error> {
-        Ok(message::Entity::find()
-            .filter(message::Column::ThreadId.eq(thread_id))
-            .filter(message::Column::ClientId.eq(client_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<Message>()
+            .filter(message::Model::THREAD_ID.eq(thread_id))
+            .filter(message::Model::CLIENT_ID.eq(client_id.to_owned()))
+            .one()
+            .await
     }
 
     /// Ghi tin và cập nhật cuộc trò chuyện (thời điểm, bộ đếm chưa đọc của phía bên kia) trong
     /// `connection`. Bộ đếm cộng bằng biểu thức trong câu `UPDATE`: hai tin cùng lúc không mất lượt.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn insert_message<C: ConnectionTrait>(
+    pub(crate) async fn insert_message(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         thread: &Thread,
         kind: AuthorKind,
@@ -168,9 +169,9 @@ impl ConversationsService {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn insert_row<C: ConnectionTrait>(
+    pub(crate) async fn insert_row(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         thread: &Thread,
         kind: AuthorKind,
@@ -183,7 +184,7 @@ impl ConversationsService {
     ) -> Result<Option<Message>, Error> {
         let row = message::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             thread_id: thread.id,
             author_kind: kind.as_str().to_owned(),
             author_user_id: author,
@@ -197,53 +198,52 @@ impl ConversationsService {
         };
         // Trùng `client_id` thì không chèn — `ON CONFLICT DO NOTHING`, không để lệnh lỗi trong
         // transaction (Postgres huỷ cả transaction sau một lệnh lỗi).
-        let inserted = message::Entity::insert(row.clone().into_active_model())
-            .on_conflict(
-                OnConflict::columns([
-                    message::Column::TenantId,
-                    message::Column::ThreadId,
-                    message::Column::ClientId,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(connection)
+        let inserted = connection
+            .insert(row.clone())
+            .on_conflict_do_nothing([
+                message::Model::TENANT_ID.key(),
+                message::Model::THREAD_ID.key(),
+                message::Model::CLIENT_ID.key(),
+            ])
+            .exec()
             .await?;
         if inserted == 0 {
             return Ok(None);
         }
-        let mut update = thread::Entity::update_many()
-            .col_expr(thread::Column::LastMessageAt, Expr::value(at))
-            .col_expr(thread::Column::UpdatedAt, Expr::value(at));
+        let plus_one = |column| column + Expr::value(1);
+        let mut update = connection
+            .update::<Thread>()
+            .set(thread::Model::LAST_MESSAGE_AT, at)
+            .set(thread::Model::UPDATED_AT, at);
         update = match kind {
-            AuthorKind::Customer => update.col_expr(
-                thread::Column::UnreadStaff,
-                Expr::col(thread::Column::UnreadStaff).add(1),
+            AuthorKind::Customer => update.set_expr(
+                thread::Model::UNREAD_STAFF,
+                plus_one(thread::Model::UNREAD_STAFF.expr()),
             ),
             AuthorKind::Agent => update
-                .col_expr(
-                    thread::Column::UnreadCustomer,
-                    Expr::col(thread::Column::UnreadCustomer).add(1),
+                .set_expr(
+                    thread::Model::UNREAD_CUSTOMER,
+                    plus_one(thread::Model::UNREAD_CUSTOMER.expr()),
                 )
                 // Nhân viên đã trả lời: đếm lại trả lời tự động, không còn chờ người, bỏ bản nháp cũ.
-                .col_expr(thread::Column::AutoRepliesInRow, Expr::value(0))
-                .col_expr(thread::Column::NeedsAgent, Expr::value(false))
-                .col_expr(thread::Column::DraftReply, Expr::value(Option::<String>::None))
-                .col_expr(thread::Column::DraftFor, Expr::value(Option::<Uuid>::None)),
-            AuthorKind::System => update.col_expr(
-                thread::Column::UnreadCustomer,
-                Expr::col(thread::Column::UnreadCustomer).add(1),
+                .set(thread::Model::AUTO_REPLIES_IN_ROW, 0)
+                .set(thread::Model::NEEDS_AGENT, false)
+                .set(thread::Model::DRAFT_REPLY, None)
+                .set(thread::Model::DRAFT_FOR, None),
+            AuthorKind::System => update.set_expr(
+                thread::Model::UNREAD_CUSTOMER,
+                plus_one(thread::Model::UNREAD_CUSTOMER.expr()),
             ),
         };
-        update.filter(thread::Column::Id.eq(thread.id)).scoped(tenant).exec(connection).await?;
+        update.filter(thread::Model::ID.eq(thread.id)).exec().await?;
         Ok(Some(row))
     }
 
     /// Việc đi kèm một tin mới, cùng transaction: event, job trả lời tự động (tin của người mua),
     /// job báo tin chưa đọc cho phía bên kia.
-    pub(crate) async fn after_message<C: ConnectionTrait>(
+    pub(crate) async fn after_message(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         thread: &Thread,
@@ -266,23 +266,23 @@ impl ConversationsService {
         // đầu khung của cuộc (khoá dòng cuộc như mọi lệnh ghi khác trên nó), nên hai tin cùng lúc chỉ
         // một tin mở khung; tin rơi vào khung đang mở thì job của khung đó báo chung.
         let (side, window_column) = if customer_wrote {
-            ("staff", thread::Column::NotifyStaffFrom)
+            ("staff", thread::Model::NOTIFY_STAFF_FROM)
         } else {
-            ("customer", thread::Column::NotifyCustomerFrom)
+            ("customer", thread::Model::NOTIFY_CUSTOMER_FROM)
         };
         let window = SignedDuration::from_mins(i64::from(self.config.notify_after_minutes));
-        let opened = thread::Entity::update_many()
-            .col_expr(window_column, Expr::value(message.created_at))
-            .filter(thread::Column::Id.eq(thread.id))
+        let opened = connection
+            .update::<Thread>()
+            .set(window_column, Some(message.created_at))
+            .filter(thread::Model::ID.eq(thread.id))
             .filter(
-                Condition::any()
-                    .add(window_column.is_null())
-                    .add(window_column.lte(message.created_at - window)),
+                Cond::any()
+                    .with(window_column.is_null())
+                    .with(window_column.lte(Some(message.created_at - window))),
             )
-            .scoped(tenant)
-            .exec(connection)
+            .exec()
             .await?;
-        if opened.rows_affected == 0 {
+        if opened == 0 {
             return Ok(());
         }
         let job = NotifyJob { thread_id: thread.id, side: side.to_owned(), message_id: message.id };
@@ -310,13 +310,15 @@ impl ConversationsService {
         customer: Uuid,
         org: OrgId,
     ) -> Result<(), Error> {
-        let blocked = block::Entity::find()
-            .filter(block::Column::OrgId.eq(org.as_uuid()))
-            .filter(block::Column::UserId.eq(customer))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let blocked = tenant
+            .db()
+            .read()
+            .find::<block::Model>()
+            .filter(block::Model::ORG_ID.eq(org.as_uuid()))
+            .filter(block::Model::USER_ID.eq(customer))
+            .exists()
             .await?;
-        if blocked.is_some() {
+        if blocked {
             return Err(Error::new(
                 ErrorKind::Forbidden,
                 "conversations.blocked",
@@ -384,11 +386,13 @@ impl ConversationsService {
         page: &PageRequest,
     ) -> Result<(Thread, Page<Message>), Error> {
         let thread = self.get(tenant, viewer, thread_id).await?;
-        let select =
-            message::Entity::find().filter(message::Column::ThreadId.eq(thread_id)).scoped(tenant);
-        let page =
-            fetch_page(select, message::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        let page = tenant
+            .db()
+            .read()
+            .find::<Message>()
+            .filter(message::Model::THREAD_ID.eq(thread_id))
+            .page(message::Model::ID, page)
+            .await?;
         Ok((thread, page))
     }
 
@@ -402,10 +406,13 @@ impl ConversationsService {
         message_id: Uuid,
     ) -> Result<Message, Error> {
         let thread = self.get(tenant, viewer, thread_id).await?;
-        let found = message::Entity::find_by_id(message_id)
-            .filter(message::Column::ThreadId.eq(thread_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<Message>()
+            .filter(message::Model::ID.eq(message_id))
+            .filter(message::Model::THREAD_ID.eq(thread_id))
+            .one()
             .await?;
         let Some(before) = found.filter(|row| row.author_user_id == Some(viewer.user_id())) else {
             return Err(Error::not_found(
@@ -426,19 +433,20 @@ impl ConversationsService {
             )
             .with_param("minutes", RECALL_WINDOW.as_mins()));
         }
-        let transaction = tenant.database().begin_write().await?;
-        message::Entity::update_many()
-            .col_expr(message::Column::Body, Expr::value(""))
-            .col_expr(message::Column::MediaIds, Expr::value("[]"))
-            .col_expr(message::Column::RecalledAt, Expr::value(Some(at)))
-            .filter(message::Column::Id.eq(message_id))
-            .filter(message::Column::RecalledAt.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Message>()
+            .set(message::Model::BODY, String::new())
+            .set(message::Model::MEDIA_IDS, "[]".to_owned())
+            .set(message::Model::RECALLED_AT, Some(at))
+            .filter(message::Model::ID.eq(message_id))
+            .filter(message::Model::RECALLED_AT.is_null())
+            .exec()
             .await?;
-        let after = message::Entity::find_by_id(message_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let after = transaction
+            .find::<Message>()
+            .filter(message::Model::ID.eq(message_id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a recalled message disappeared"))?;
         let event = events::MessageRecalled(Change {
@@ -477,7 +485,7 @@ impl ConversationsService {
             ),
             audience: audience(&thread),
         });
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let subject = events::thread_subject(thread_id);
         self.parts.outbox.record(&transaction, tenant, actor_of(viewer), subject, &event).await?;
         transaction.commit().await?;

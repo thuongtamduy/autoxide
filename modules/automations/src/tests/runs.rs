@@ -79,21 +79,12 @@ async fn nhan_lai_event_khong_chay_hai_lan() {
 async fn luat_cua_nut_con_chi_nhan_event_cua_nut_do() {
     TestDatabase::run(async |test| {
         use autoxide_kernel::event::EventHandler;
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
         let harness = Harness::new(test).await;
         let root_rule = harness.rule(on_order(), json!(null), tag_action()).await;
         let branch_rule = harness.rule(on_order(), json!(null), tag_action()).await;
         let branch = Uuid::now_v7();
-        crate::entity::rule::Entity::update_many()
-            .col_expr(crate::entity::rule::Column::OrgId, Expr::value(branch))
-            .filter(crate::entity::rule::Column::Id.eq(branch_rule.id))
-            .scoped(&harness.tenant)
-            .exec(harness.tenant.database().write())
-            .await
-            .unwrap();
+        set_rule_org(&harness, branch_rule.id, branch).await;
 
         let trigger = EventTrigger(harness.service.clone());
         let other = Uuid::now_v7().to_string();
@@ -124,9 +115,7 @@ async fn luat_cua_nut_con_chi_nhan_event_cua_nut_do() {
 async fn luat_cua_nut_con_theo_cay_to_chuc() {
     TestDatabase::run(async |test| {
         use autoxide_kernel::event::EventHandler;
-        use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt};
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use autoxide_kernel::tenancy::{OrgId, OrgTree};
 
         let harness = Harness::with_orgs(test).await;
         let tenant = harness.tenant.id();
@@ -141,13 +130,7 @@ async fn luat_cua_nut_con_theo_cay_to_chuc() {
         write.commit().await.unwrap();
 
         let rule = harness.rule(on_order(), json!(null), tag_action()).await;
-        crate::entity::rule::Entity::update_many()
-            .col_expr(crate::entity::rule::Column::OrgId, Expr::value(north))
-            .filter(crate::entity::rule::Column::Id.eq(rule.id))
-            .scoped(&harness.tenant)
-            .exec(harness.tenant.database().write())
-            .await
-            .unwrap();
+        set_rule_org(&harness, rule.id, north).await;
         let trigger = EventTrigger(harness.service.clone());
         for (code, org) in
             [("north", north), ("shop", north_shop), ("south", south), ("root", root.as_uuid())]
@@ -290,18 +273,18 @@ async fn chay_lai_sau_loi_khong_lam_hai_lan() {
         // Máy chủ chết sau khi tool chạy xong mà chưa kịp ghi bước: lần chạy lại lấy kết quả đã lưu
         // theo `Idempotency-Key` của bước, không gọi tool lần hai.
         {
-            use autoxide_kernel::tenancy::ScopeExt;
-            use sea_orm::sea_query::Expr;
-            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-            crate::entity::run::Entity::update_many()
-                .col_expr(crate::entity::run::Column::Status, Expr::value("queued"))
-                .col_expr(crate::entity::run::Column::Cursor, Expr::value(0))
-                .col_expr(crate::entity::run::Column::Steps, Expr::value("[]"))
-                .filter(crate::entity::run::Column::Id.eq(run.id))
-                .scoped(&harness.tenant)
-                .exec(harness.tenant.database().write())
+            use crate::entity::run::Model as Run;
+            let transaction = harness.tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<Run>()
+                .set(Run::STATUS, "queued".to_owned())
+                .set(Run::CURSOR, 0)
+                .set(Run::STEPS, "[]".to_owned())
+                .filter(Run::ID.eq(run.id))
+                .exec()
                 .await
                 .unwrap();
+            transaction.commit().await.unwrap();
         }
         harness.service.execute(&harness.tenant, run.id).await.unwrap();
         let replayed =
@@ -641,9 +624,7 @@ async fn nguoi_tao_mat_quyen_thi_luat_tu_tat() {
 #[tokio::test]
 async fn lich_chay_dung_moc_mot_lan() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use crate::entity::rule::Model as Rule;
         let harness = Harness::new(test).await;
         let schedule =
             json!({"type": "schedule", "every": "day", "hour": 9, "timezone": "Asia/Ho_Chi_Minh"});
@@ -651,15 +632,18 @@ async fn lich_chay_dung_moc_mot_lan() {
         assert!(rule.next_run_at.is_some());
         // Đưa mốc về quá khứ: lần quét chạy luật một lần và dời mốc sang ngày sau.
         let past = Timestamp::now() - SignedDuration::from_mins(5);
-        crate::entity::rule::Entity::update_many()
-            .col_expr(crate::entity::rule::Column::NextRunAt, Expr::value(past))
-            .filter(crate::entity::rule::Column::Id.eq(rule.id))
-            .scoped(&harness.tenant)
-            .exec(harness.tenant.database().write())
+        let transaction = harness.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Rule>()
+            .set(Rule::NEXT_RUN_AT, Some(past))
+            .filter(Rule::ID.eq(rule.id))
+            .exec()
             .await
             .unwrap();
-        harness.service.tick(harness.tenant.database()).await.unwrap();
-        harness.service.tick(harness.tenant.database()).await.unwrap();
+        transaction.commit().await.unwrap();
+        let all = autoxide_testkit::all_tenants(harness.tenant.database());
+        harness.service.tick(&all).await.unwrap();
+        harness.service.tick(&all).await.unwrap();
         harness.settle().await;
         let runs = harness.runs(rule.id).await;
         assert_eq!(runs.len(), 1);
@@ -724,19 +708,30 @@ async fn duyet_buoc_nhay_cam_doi_xac_nhan_lai() {
 
 /// Số event `automations.run_failed` trong outbox.
 async fn run_failed_events(harness: &Harness) -> i64 {
-    use sea_orm::ConnectionTrait;
-    let read = harness.tenant.database().read();
-    let backend = read.get_database_backend();
-    let sql = match backend {
-        sea_orm::DatabaseBackend::Postgres => {
-            "SELECT COUNT(*) AS n FROM automations_events WHERE name = $1"
-        }
-        _ => "SELECT COUNT(*) AS n FROM automations_events WHERE name = ?",
-    };
-    let statement =
-        autoxide_kernel::database::statement(backend, sql, ["automations.run_failed".into()]);
-    let row = read.query_one_raw(statement).await.unwrap().unwrap();
-    row.try_get::<i64>("", "n").unwrap()
+    use autoxide_kernel::db::Queries as _;
+    let sql = "SELECT COUNT(*) AS n FROM automations_events WHERE name = :name";
+    let rows = autoxide_testkit::all_tenants(harness.tenant.database())
+        .read()
+        .sql(sql)
+        .bind("name", "automations.run_failed".to_owned())
+        .all::<(i64,)>()
+        .await
+        .unwrap();
+    rows.first().map_or(0, |(count,)| *count)
+}
+
+/// Chuyển luật `id` sang nút `org` (như luật được tạo ở nút đó).
+async fn set_rule_org(harness: &Harness, id: Uuid, org: Uuid) {
+    use crate::entity::rule::Model as Rule;
+    let transaction = harness.tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<Rule>()
+        .set(Rule::ORG_ID, org)
+        .filter(Rule::ID.eq(id))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Đóng lần chạy đang chờ (luật tạm dừng) cùng lúc worker nhận nó: lần chạy kết thúc đúng một lần — hoặc worker chạy
@@ -786,8 +781,7 @@ async fn dong_lan_chay_cung_luc_worker_nhan() {
 /// lần chạy một event.
 #[tokio::test]
 async fn tam_dung_dong_nhieu_lan_chay_hon_mot_lo() {
-    use autoxide_kernel::tenancy::ScopeExt as _;
-    use sea_orm::{ActiveModelTrait as _, EntityTrait as _, IntoActiveModel as _};
+    use autoxide_kernel::db::Queries as _;
 
     use crate::entity::run;
     TestDatabase::run(async |test| {
@@ -803,9 +797,13 @@ async fn tam_dung_dong_nhieu_lan_chay_hon_mot_lo() {
             .await
             .unwrap();
         harness.settle().await;
-        let model = run::Entity::find_by_id(first.id)
-            .scoped(&harness.tenant)
-            .one(harness.tenant.database().read())
+        let model = harness
+            .tenant
+            .db()
+            .read()
+            .find::<run::Model>()
+            .filter(run::Model::ID.eq(first.id))
+            .one()
             .await
             .unwrap()
             .unwrap();
@@ -818,10 +816,11 @@ async fn tam_dung_dong_nhieu_lan_chay_hon_mot_lo() {
                 ..model.clone()
             })
             .collect();
+        let transaction = harness.tenant.db().begin_write().await.unwrap();
         for batch in copies.chunks(200) {
-            let rows = batch.iter().cloned().map(|copy| copy.into_active_model().reset_all());
-            run::Entity::insert_many(rows).exec(harness.tenant.database().write()).await.unwrap();
+            transaction.insert_many(batch.iter().cloned()).exec().await.unwrap();
         }
+        transaction.commit().await.unwrap();
         let failed_before = run_failed_events(&harness).await;
         harness
             .service

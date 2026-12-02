@@ -1,7 +1,7 @@
 //! Service của module `bookings`: MỌI logic nằm ở đây và ở các file con (`setup`, `openings`,
 //! `booking`…). Handler REST và tool MCP chỉ lấy dữ liệu vào, gọi service, trả envelope.
 //!
-//! Dữ liệu theo khách (bước 33) và theo nút (bước 34): mọi truy vấn lọc `.scoped(tenant)`; lệnh ghi
+//! Dữ liệu theo khách (bước 33) và theo nút (bước 34): mọi truy vấn đi qua `tenant.db()` (lớp `db` tự lọc khách); lệnh ghi
 //! kiểm `require_write_at` TRONG transaction ghi; bản ghi ngoài phạm vi đọc báo như không có (404).
 
 use autoxide_kernel::access::{OrgTarget, Principal, Scope};

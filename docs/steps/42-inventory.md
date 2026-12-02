@@ -192,8 +192,7 @@ dùng savepoint — xem "Chỗ dễ sai"). Hai cờ `prefer_nearby`, `allow_spli
 ### Tình trạng hàng công khai
 
 `GET /public/availability?variant_ids&store_id` trả cho mỗi biến thể × cửa hàng một mức: `in_stock`,
-`low` (kèm `quantity` khi tồn khả dụng dưới `AUTOXIDE_INVENTORY_PUBLIC_LOW_THRESHOLD`), `out`, `preorder`
-; bỏ `store_id` thì trả mọi cửa hàng có `pickup` (bước 34). Không bao giờ trả số tồn trên ngưỡng.
+`low` (kèm `quantity` khi tồn khả dụng dưới `AUTOXIDE_INVENTORY_PUBLIC_LOW_THRESHOLD`), `out`, `preorder`; bỏ `store_id` thì trả mọi cửa hàng có `pickup` (bước 34). Không bao giờ trả số tồn trên ngưỡng.
 Cache ngắn (vài giây) và ETag theo phiên bản sổ biến động.
 
 ### Báo khi có hàng lại

@@ -17,8 +17,7 @@ giá sau mua đúng Luật 19/2023, chống bom hàng COD, trả góp qua đối
 
 Cùng bước này: mua không cần tài khoản trọn vẹn — trạng thái thanh toán công khai, tra đơn bằng OTP, thao
 tác trên đơn vãng lai, gắn đơn vào tài khoản; nhận tại cửa hàng có người nhận hộ và hạn giữ
-hàng; hàng đặt trước, có trả trước một phần; coupon và voucher kèm phần ai trả tiền giảm
-; trả hàng kèm ảnh và xem trước tiền hoàn; đánh giá có phiếu "hữu ích" và bản nháp tóm tắt AI
+hàng; hàng đặt trước, có trả trước một phần; coupon và voucher kèm phần ai trả tiền giảm; trả hàng kèm ảnh và xem trước tiền hoàn; đánh giá có phiếu "hữu ích" và bản nháp tóm tắt AI
 chờ duyệt.
 
 `orders` là module nghiệp vụ (không vào `kernel`). Bước 46–49 (`marketplace`, `customers`, `channels`,
@@ -913,8 +912,7 @@ cổng thanh toán, hoá đơn điện tử, `Notifier` là bộ giả của tes
 - **Trả trước một phần**: không gọi là "cọc", không áp chế tài đặt cọc; `balance` tính bằng phép trừ
   (`total − upfront`), không nhân tỉ lệ hai lần — lệch một đồng là lỗi; điều kiện huỷ đọc từ `terms` đã chụp,
   không đọc chính sách hiện tại; phần giữ lại không vượt phần trả trước của dòng; `balance_due_at` là hạn của
-  nghĩa vụ trả phần còn lại, **không** phải hạn thanh toán thứ hai — mỗi link vẫn sống bằng hạn của `ledger`
-; core không giữ tiền, kể cả phần giữ lại.
+  nghĩa vụ trả phần còn lại, **không** phải hạn thanh toán thứ hai — mỗi link vẫn sống bằng hạn của `ledger`; core không giữ tiền, kể cả phần giữ lại.
 - **Unique có NULL**: dùng cột khoá "đang hoạt động" thay vì index một phần.
 - **SQLite một người ghi**: saga gồm nhiều transaction ngắn — không mở transaction dài bao cả saga.
 - **Đánh giá**: không có đường ẩn đánh giá nào ngoài `moderation` với lý do trong danh sách

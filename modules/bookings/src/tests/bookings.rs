@@ -7,7 +7,6 @@ use std::sync::Arc;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
-use sea_orm::{ConnectionTrait, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -85,9 +84,10 @@ async fn expire_now(app: &TestApp) {
 }
 
 async fn sql(app: &TestApp, statement: &str) {
-    let write = app.database().write();
-    let backend = write.get_database_backend();
-    write.execute_raw(Statement::from_string(backend, statement.to_owned())).await.unwrap();
+    use autoxide_kernel::db::Queries as _;
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.sql(statement).execute().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// `ledger` báo đã thu cọc của lịch `booking` (event `ledger.payment_succeeded`), rồi giao event.
@@ -704,8 +704,9 @@ async fn hai_lan_doi_gio_cung_luc_khong_ro_cho() {
 /// xoá thì lịch còn (chứng từ cọc) nhưng không còn tên, số, email và mối nối tới tài khoản.
 #[tokio::test]
 async fn du_lieu_ca_nhan_xuat_va_xoa_theo_tai_khoan() {
+    use crate::entity::booking::Model as Booking;
+    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::event::{Delivered, EventHandler as _};
-    use sea_orm::EntityTrait as _;
 
     TestDatabase::run(async |test| {
         let (shop, _) = shop(test).await;
@@ -734,13 +735,69 @@ async fn du_lieu_ca_nhan_xuat_va_xoa_theo_tai_khoan() {
         crate::privacy::BookingPrivacy.handle(&deleted).await.unwrap();
         let exported = shop.modules().personal_data().export(&tenant, ben).await.unwrap();
         assert_eq!(exported["bookings"]["bookings"], json!([]));
-        let row = crate::entity::booking::Entity::find_by_id(uuid::Uuid::parse_str(&id).unwrap())
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Booking>()
+            .filter(Booking::ID.eq(uuid::Uuid::parse_str(&id).unwrap()))
+            .one()
             .await
             .unwrap()
             .unwrap();
         assert_eq!((row.customer_name.as_str(), row.customer_phone), ("", None));
         assert_eq!(row.customer_user_id, None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Người chỉ có `bookings.manage` / `bookings.read` ở một nút con chỉ thấy lịch của nút đó — có hay không có bộ lọc
+/// (phạm vi và bộ lọc nối bằng AND, không bằng OR).
+#[tokio::test]
+async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_lich_nut_khac() {
+    use autoxide_kernel::access::Scope;
+    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+
+    TestDatabase::run(async |test| {
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let ledger = Arc::new(FakeLedger::new());
+        let module = ledger.module();
+        let shop = app_with(test, |mut builder| {
+            for (token, id) in CUSTOMERS {
+                builder = builder.user(token, id, &[]);
+            }
+            builder
+                .member(
+                    "branch",
+                    0xb7,
+                    branch,
+                    &[("bookings.manage", Scope::Unit), ("bookings.read", Scope::Unit)],
+                )
+                .module(module)
+        })
+        .await;
+        set_setting(&shop, "organizations.timezone", json!("Asia/Ho_Chi_Minh"));
+        let write = shop.database().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Lịch ở nút gốc (nhân viên và dịch vụ của nút gốc).
+        let lan = staff(&shop, "Lan").await;
+        let haircut = service(&shop, 60, 15, json!({}), &[&lan]).await;
+        let (status, body) = book(&shop, "ben", &haircut, at(next_monday(), 9, 0), json!({})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let booked = body["data"]["booking"]["status"].as_str().unwrap().to_owned();
+        for uri in [
+            "/bookings/bookings".to_owned(),
+            format!("/bookings/bookings?status={booked}"),
+            format!("/bookings/bookings?resource_id={lan}"),
+        ] {
+            let (status, page) = call(&shop, "GET", &uri, Some("branch"), None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {page}");
+            assert_eq!(page["data"], json!([]), "{uri}: the unit sees no booking of the root");
+            let all = admin(&shop, "GET", &uri, None, StatusCode::OK).await;
+            assert_eq!(all["data"].as_array().map(Vec::len), Some(1), "{uri}: {all}");
+        }
     })
     .await
     .unwrap();

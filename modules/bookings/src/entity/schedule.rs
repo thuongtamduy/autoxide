@@ -1,24 +1,16 @@
 //! Bảng `bookings_schedules`.
 
-use sea_orm::entity::prelude::*;
+use autoxide_kernel::db::{Record, TenantKey};
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "bookings_schedules")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "bookings_schedules", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub resource_id: Uuid,
     pub weekday: i16,
     pub start_minute: i32,
     pub end_minute: i32,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

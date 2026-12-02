@@ -210,8 +210,7 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.
   handler (`handler-database`), không đọc biến môi trường (`env-access`).
 - Module sở hữu bảng của mình (`<module>_…`), không foreign key xuyên module, không join bảng của module khác (luật 1
   và 4).
-- **Module ngoài là code được tin.** Nó được biên dịch vào cùng tiến trình, dùng cùng kết nối database và khoá
-. Luật gate của repo không chạy trên code ngoài repo.
+- **Module ngoài là code được tin.** Nó được biên dịch vào cùng tiến trình, dùng cùng kết nối database và khoá. Luật gate của repo không chạy trên code ngoài repo.
 
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |

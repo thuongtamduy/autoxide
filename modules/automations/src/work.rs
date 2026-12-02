@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Order, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use uuid::Uuid;
 
 use crate::entity::{rule, run};
 use crate::permissions::{AUTOMATIONS_MANAGE, AUTOMATIONS_RUN};
@@ -36,13 +37,9 @@ impl WorkSource for Approvals {
         principal: &Principal,
         _: OrgTarget,
     ) -> Result<u64, Error> {
-        let scope = principal.scope_condition(&AUTOMATIONS_RUN, run::Column::OrgId, None)?;
-        Ok(run::Entity::find()
-            .filter(scope)
-            .filter(run::Column::Status.eq(AWAITING_APPROVAL))
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?)
+        let count =
+            tenant.db().read().find::<run::Model>().filter(awaiting(principal)?).count().await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     async fn items(
@@ -52,17 +49,16 @@ impl WorkSource for Approvals {
         _: OrgTarget,
         limit: u16,
     ) -> Result<Vec<WorkItem>, Error> {
-        let scope = principal.scope_condition(&AUTOMATIONS_RUN, run::Column::OrgId, None)?;
-        let select = run::Entity::find()
-            .filter(scope)
-            .filter(run::Column::Status.eq(AWAITING_APPROVAL))
-            .scoped(tenant);
         // Cũ nhất trước: chờ lâu nhất.
         let page = PageRequest::first(u32::from(limit), Order::Asc);
-        let rows =
-            fetch_page(select, run::Column::Id, |row| row.id, &page, tenant.database().read())
-                .await?
-                .data;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<run::Model>()
+            .filter(awaiting(principal)?)
+            .page(run::Model::ID, &page)
+            .await?
+            .data;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -96,13 +92,9 @@ impl WorkSource for Paused {
         principal: &Principal,
         _: OrgTarget,
     ) -> Result<u64, Error> {
-        let scope = principal.scope_condition(&AUTOMATIONS_MANAGE, rule::Column::OrgId, None)?;
-        Ok(rule::Entity::find()
-            .filter(scope)
-            .filter(rule::Column::Status.eq(PAUSED))
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?)
+        let count =
+            tenant.db().read().find::<rule::Model>().filter(paused(principal)?).count().await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     async fn items(
@@ -112,16 +104,15 @@ impl WorkSource for Paused {
         _: OrgTarget,
         limit: u16,
     ) -> Result<Vec<WorkItem>, Error> {
-        let scope = principal.scope_condition(&AUTOMATIONS_MANAGE, rule::Column::OrgId, None)?;
-        let select = rule::Entity::find()
-            .filter(scope)
-            .filter(rule::Column::Status.eq(PAUSED))
-            .scoped(tenant);
         let page = PageRequest::first(u32::from(limit), Order::Asc);
-        let rows =
-            fetch_page(select, rule::Column::Id, |row| row.id, &page, tenant.database().read())
-                .await?
-                .data;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<rule::Model>()
+            .filter(paused(principal)?)
+            .page(rule::Model::ID, &page)
+            .await?
+            .data;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -135,6 +126,23 @@ impl WorkSource for Paused {
             })
             .collect())
     }
+}
+
+/// Lần chạy chờ duyệt trong phạm vi `automations.run` của người gọi.
+fn awaiting(principal: &Principal) -> Result<autoxide_kernel::db::Cond<run::Model>, Error> {
+    let scope =
+        principal.scope(&AUTOMATIONS_RUN, run::Model::ORG_ID, None::<Col<run::Model, Uuid>>)?;
+    Ok(scope.with(run::Model::STATUS.eq(AWAITING_APPROVAL.to_owned())))
+}
+
+/// Luật tự tạm dừng trong phạm vi `automations.manage` của người gọi.
+fn paused(principal: &Principal) -> Result<autoxide_kernel::db::Cond<rule::Model>, Error> {
+    let scope = principal.scope(
+        &AUTOMATIONS_MANAGE,
+        rule::Model::ORG_ID,
+        None::<Col<rule::Model, Uuid>>,
+    )?;
+    Ok(scope.with(rule::Model::STATUS.eq(PAUSED.to_owned())))
 }
 
 pub(crate) fn sources() -> Vec<Arc<dyn WorkSource>> {

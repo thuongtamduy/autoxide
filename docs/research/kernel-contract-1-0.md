@@ -139,8 +139,7 @@ Hai hệ quả phải làm cùng PR chuyển hạng (PR 6):
 
 ### 2.2 `#[non_exhaustive]` và `#[deprecated]`
 
-- Mọi `pub enum` và `pub struct` có trường công khai của hạng ổn định mà sẽ còn lớn thêm: `#[non_exhaustive]`, kèm hàm dựng
-. Ngoại lệ phải liệt kê trong `xtask/exhaustive-allow.txt` với lý do một dòng (vd `Order { Asc, Desc }` — đóng
+- Mọi `pub enum` và `pub struct` có trường công khai của hạng ổn định mà sẽ còn lớn thêm: `#[non_exhaustive]`, kèm hàm dựng. Ngoại lệ phải liệt kê trong `xtask/exhaustive-allow.txt` với lý do một dòng (vd `Order { Asc, Desc }` — đóng
   theo bản chất). Gate kiểm: enum/struct công khai mới thiếu cả hai thì đỏ.
 - `#[deprecated(since = "0.x.0", note = "use `…` instead; removed in …")]` viết tiếng Anh, luôn nêu cái thay thế. Gate kiểm
   `note` có chữ "use".

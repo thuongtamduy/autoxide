@@ -9,19 +9,18 @@ use std::sync::Arc;
 
 use autoxide_compliance::api::{AccountVerification, VerificationLevel};
 use autoxide_kernel::access::{OrgTarget, Principal, Scope};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::storage::{Storage, TenantStorage};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::voice::{CallStatus, VoiceProvider};
 use autoxide_kernel::unstable::work::WorkSource;
 use autoxide_testkit::{
     FAKE_RECORDING, FakeVoiceProvider, MemoryStorage, TestApp, TestAppBuilder, TestDatabase,
 };
 use axum::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -304,8 +303,10 @@ async fn webhook_sai_chu_ky_401_khong_luu_va_sai_thu_tu_khong_lui() {
         let (headers, mut body) = v.fake.emit(call_id, CallStatus::Completed, Some(10), false);
         body.push(b' ');
         assert_eq!(post_webhook(&v, (headers, body)).await, StatusCode::UNAUTHORIZED);
-        let stored = crate::entity::voice_event::Entity::find()
-            .all(v.h.app.database().read())
+        let stored = autoxide_testkit::all_tenants(v.h.app.database())
+            .read()
+            .find::<crate::entity::voice_event::Model>()
+            .all()
             .await
             .unwrap();
         assert!(stored.is_empty());
@@ -413,20 +414,18 @@ async fn nhan_vien_nhanh_khac_khong_thay_so_nguoi_mua() {
         assert!(!format!("{got:?}").contains(&cb), "{got:?}");
         client.cancel().await.unwrap();
         // Event (cũng là nội dung SSE): không bao giờ có số đầy đủ.
-        let db = v.h.app.database().read();
-        let rows = db
-            .query_all_raw(sea_orm::Statement::from_string(
-                db.get_database_backend(),
-                "SELECT payload FROM conversations_events".to_owned(),
-            ))
+        let all = autoxide_testkit::all_tenants(v.h.app.database());
+        let rows = all
+            .read()
+            .sql("SELECT payload FROM conversations_events")
+            .all::<(String,)>()
             .await
             .unwrap();
-        for row in rows {
-            let payload: String = row.try_get("", "payload").unwrap();
+        for (payload,) in rows {
             assert!(!payload.contains("901234567"), "{payload}");
         }
         // Cột lưu số đã mã hoá.
-        let stored = callback::Entity::find().all(db).await.unwrap();
+        let stored = all.read().find::<callback::Model>().all().await.unwrap();
         assert!(
             stored[0].phone_sealed.as_deref().is_some_and(|sealed| !sealed.contains("901234567"))
         );
@@ -513,16 +512,18 @@ async fn ban_ghi_het_han_thi_xoa() {
         // Chưa hết hạn: không xoá.
         let storage_service = with_storage(&v);
         assert_eq!(storage_service.purge_recordings(&tenant, Timestamp::now()).await.unwrap(), 0);
-        call_entity::Entity::update_many()
-            .col_expr(
-                call_entity::Column::RecordingExpiresAt,
-                Expr::value(Some(Timestamp::now() - SignedDuration::from_hours(24))),
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<call_entity::Model>()
+            .set(
+                call_entity::Model::RECORDING_EXPIRES_AT,
+                Some(Timestamp::now() - SignedDuration::from_hours(24)),
             )
-            .filter(call_entity::Column::Id.eq(call_id))
-            .scoped(&tenant)
-            .exec(tenant.database().write())
+            .filter(call_entity::Model::ID.eq(call_id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         assert_eq!(storage_service.purge_recordings(&tenant, Timestamp::now()).await.unwrap(), 1);
         assert!(recordings(&v).await.is_empty());
     })
@@ -540,12 +541,12 @@ async fn ban_ghi_o_nha_cung_cap_tat_thi_bao_loi_va_giu_dau_vet() {
         let tenant = v.h.app.default_tenant();
         let past = Timestamp::now() - SignedDuration::from_hours(24);
         let transaction = tenant.db().begin_write().await.unwrap();
-        call_entity::Entity::update_many()
-            .col_expr(call_entity::Column::RecordingExpiresAt, Expr::value(Some(past)))
-            .col_expr(call_entity::Column::ProviderRecordingId, Expr::value(Some("rec-left")))
-            .filter(call_entity::Column::Id.eq(call_id))
-            .scoped(&tenant)
-            .exec(&transaction)
+        transaction
+            .update::<call_entity::Model>()
+            .set(call_entity::Model::RECORDING_EXPIRES_AT, Some(past))
+            .set(call_entity::Model::PROVIDER_RECORDING_ID, Some("rec-left".to_owned()))
+            .filter(call_entity::Model::ID.eq(call_id))
+            .exec()
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -593,7 +594,7 @@ async fn job_don_ban_ghi_mot_khach_loi_khong_chan_khach_khac() {
         let mut good = Vec::new();
         let mut bad = Vec::new();
         for tenant in &tenants {
-            let tenant_id = tenant.id().as_uuid();
+            let tenant_id = TenantKey::new(tenant.id());
             let id = copy_call(&v.h.app, tenant, call_id, |row| {
                 row.tenant_id = tenant_id;
                 row.recording_ref = None;
@@ -647,12 +648,12 @@ async fn xoa_ban_ghi_qua_rest_khi_bo_noi_tat_tra_503() {
         let (_, call_id) = recorded_call(&v).await;
         let tenant = v.h.app.default_tenant();
         let transaction = tenant.db().begin_write().await.unwrap();
-        call_entity::Entity::update_many()
-            .col_expr(call_entity::Column::Provider, Expr::value("absent"))
-            .col_expr(call_entity::Column::ProviderRecordingId, Expr::value(Some("rec-left")))
-            .filter(call_entity::Column::Id.eq(call_id))
-            .scoped(&tenant)
-            .exec(&transaction)
+        transaction
+            .update::<call_entity::Model>()
+            .set(call_entity::Model::PROVIDER, "absent".to_owned())
+            .set(call_entity::Model::PROVIDER_RECORDING_ID, Some("rec-left".to_owned()))
+            .filter(call_entity::Model::ID.eq(call_id))
+            .exec()
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -681,14 +682,11 @@ async fn xoa_tai_khoan_khi_bo_noi_tat_van_an_danh_va_de_job_don() {
         v.fake.emit(call_id, CallStatus::Completed, Some(40), true);
         let provider_id = format!("rec-{call_id}");
         let transaction = tenant.db().begin_write().await.unwrap();
-        call_entity::Entity::update_many()
-            .col_expr(
-                call_entity::Column::ProviderRecordingId,
-                Expr::value(Some(provider_id.clone())),
-            )
-            .filter(call_entity::Column::Id.eq(call_id))
-            .scoped(&tenant)
-            .exec(&transaction)
+        transaction
+            .update::<call_entity::Model>()
+            .set(call_entity::Model::PROVIDER_RECORDING_ID, Some(provider_id.clone()))
+            .filter(call_entity::Model::ID.eq(call_id))
+            .exec()
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -709,7 +707,7 @@ async fn xoa_tai_khoan_khi_bo_noi_tat_van_an_danh_va_de_job_don() {
         assert_eq!(row.provider_recording_id.as_deref(), Some(provider_id.as_str()));
         assert!(row.recording_expires_at.is_some_and(|at| at <= Timestamp::now()));
         assert_eq!(row.caller_user_id, None);
-        let rows = callback::Entity::find().scoped(&tenant).all(&tenant.db().read()).await.unwrap();
+        let rows = tenant.db().read().find::<callback::Model>().all().await.unwrap();
         assert!(
             rows.iter().all(|row| row.phone_sealed.is_none() && row.requester_user_id.is_none())
         );
@@ -746,9 +744,12 @@ fn provider_off(v: &Voice) -> crate::service::ConversationsService {
 
 /// Dòng cuộc gọi `id` của khách `tenant`.
 async fn call_row(tenant: &TenantContext, id: Uuid) -> call_entity::Model {
-    call_entity::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(&tenant.db().read())
+    tenant
+        .db()
+        .read()
+        .find::<call_entity::Model>()
+        .filter(call_entity::Model::ID.eq(id))
+        .one()
         .await
         .unwrap()
         .unwrap()
@@ -769,9 +770,7 @@ async fn copy_call(
     edit(&mut row);
     let id = row.id;
     let transaction = tenant.db().begin_write().await.unwrap();
-    sea_orm::ActiveModelTrait::insert(call_entity::ActiveModel::from(row), &transaction)
-        .await
-        .unwrap();
+    transaction.insert(row).exec().await.unwrap();
     transaction.commit().await.unwrap();
     id
 }
@@ -806,7 +805,12 @@ async fn xoa_tai_khoan_xoa_ban_ghi_va_so() {
         service.handle(&event).await.unwrap();
         service.handle(&event).await.unwrap();
         assert!(recordings(&v).await.is_empty());
-        let rows = callback::Entity::find().all(v.h.app.database().read()).await.unwrap();
+        let rows = autoxide_testkit::all_tenants(v.h.app.database())
+            .read()
+            .find::<callback::Model>()
+            .all()
+            .await
+            .unwrap();
         assert!(rows.iter().all(|row| row.phone_sealed.is_none() && row.phone_masked.is_empty()));
         assert_eq!(calls_of(&v.h.app, &id).await[0]["recorded"], false);
     })
@@ -829,12 +833,7 @@ async fn cuoc_goi_phan_trang_va_tool_nhu_rest() {
         // Thêm bốn cuộc gọi cùng cuộc trò chuyện (chép dòng có sẵn, id mới).
         let tenant = v.h.app.default_tenant();
         let first: Uuid = placed["data"]["id"].as_str().unwrap().parse().unwrap();
-        let row = call_entity::Entity::find_by_id(first)
-            .scoped(&tenant)
-            .one(tenant.database().read())
-            .await
-            .unwrap()
-            .unwrap();
+        let row = call_row(&tenant, first).await;
         let mut ids = vec![first.to_string()];
         for index in 0..4 {
             let mut copy = row.clone();
@@ -842,12 +841,9 @@ async fn cuoc_goi_phan_trang_va_tool_nhu_rest() {
             copy.callback_id = None;
             copy.provider_call_id = Some(format!("copy-{index}"));
             ids.push(copy.id.to_string());
-            sea_orm::ActiveModelTrait::insert(
-                call_entity::ActiveModel::from(copy),
-                tenant.database().write(),
-            )
-            .await
-            .unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction.insert(copy).exec().await.unwrap();
+            transaction.commit().await.unwrap();
         }
         let walk = async |order: &str| {
             let mut seen = Vec::new();

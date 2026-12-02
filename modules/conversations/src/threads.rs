@@ -3,16 +3,13 @@
 //! dấu đã đọc.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{
+    Cond, Queries as _, TenantKey, TenantRead, TenantTx, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::{Condition, Expr};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder, Set, SqlErr,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use uuid::Uuid;
 
 use crate::entity::{message, read, thread};
@@ -96,35 +93,35 @@ impl ConversationsService {
         let body = self.prepare_body(&policy, &message.body);
         let at = now();
         let id = Uuid::now_v7();
-        let row = thread::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            customer_user_id: Set(Some(customer)),
-            subject: Set(subject),
-            status: Set(OPEN.to_owned()),
-            assignee_user_id: Set(None),
-            open_key: Set(Some(open_key.clone())),
-            unread_customer: Set(0),
-            unread_staff: Set(0),
-            notify_customer_from: Set(None),
-            notify_staff_from: Set(None),
-            auto_reply_paused: Set(false),
-            auto_replies_in_row: Set(0),
-            needs_agent: Set(false),
-            ticket_id: Set(None),
-            draft_reply: Set(None),
-            draft_for: Set(None),
-            locale: Set(new.locale.clone()),
-            last_message_at: Set(at),
-            closed_at: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let row = Thread {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            customer_user_id: Some(customer),
+            subject,
+            status: OPEN.to_owned(),
+            assignee_user_id: None,
+            open_key: Some(open_key.clone()),
+            unread_customer: 0,
+            unread_staff: 0,
+            notify_customer_from: None,
+            notify_staff_from: None,
+            auto_reply_paused: false,
+            auto_replies_in_row: 0,
+            needs_agent: false,
+            ticket_id: None,
+            draft_reply: None,
+            draft_for: None,
+            locale: new.locale.clone(),
+            last_message_at: at,
+            closed_at: None,
+            created_at: at,
+            updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let inserted = match row.insert(&transaction).await {
-            Ok(inserted) => inserted,
-            Err(error) if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {
+        let transaction = tenant.db().begin_write().await?;
+        let inserted = match transaction.insert(row.clone()).exec().await {
+            Ok(_) => row,
+            Err(error) if is_unique_violation(&error) => {
                 // Hai lời gọi cùng lúc mở cùng một cuộc: bên thua viết vào cuộc của bên thắng.
                 transaction.rollback().await?;
                 let existing =
@@ -134,7 +131,7 @@ impl ConversationsService {
                 let thread = self.reload(tenant, existing.id).await?;
                 return Ok(Started { thread, message, created: false });
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         let first = self
             .insert_message(
@@ -197,17 +194,22 @@ impl ConversationsService {
         tenant: &TenantContext,
         open_key: &str,
     ) -> Result<Option<Thread>, Error> {
-        Ok(thread::Entity::find()
-            .filter(thread::Column::OpenKey.eq(open_key))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<Thread>()
+            .filter(thread::Model::OPEN_KEY.eq(Some(open_key.to_owned())))
+            .one()
+            .await
     }
 
     pub(crate) async fn reload(&self, tenant: &TenantContext, id: Uuid) -> Result<Thread, Error> {
-        thread::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Thread>()
+            .filter(thread::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))
     }
@@ -219,15 +221,16 @@ impl ConversationsService {
         viewer: Viewer<'_>,
         id: Uuid,
     ) -> Result<Thread, Error> {
-        let read = tenant.database().read();
-        let row = thread::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let row = read
+            .find::<Thread>()
+            .filter(thread::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         match viewer {
             Viewer::Staff(principal) => {
-                hidden(principal.require_at(read, &READ, target(&row)).await, id)?;
+                hidden(principal.require_at(&read, &READ, target(&row)).await, id)?;
             }
             Viewer::Customer(user) if row.customer_user_id == Some(user) => {}
             Viewer::Customer(_) => return Err(not_found(id)),
@@ -244,36 +247,34 @@ impl ConversationsService {
         filter: &ThreadFilter,
         page: &PageRequest,
     ) -> Result<Page<Thread>, Error> {
-        let scope = principal.scope_condition(
-            &READ,
-            thread::Column::OrgId,
-            Some(thread::Column::AssigneeUserId),
-        )?;
-        let mut condition = Condition::all().add(scope);
+        let scope =
+            principal.scope(&READ, thread::Model::ORG_ID, Some(thread::Model::ASSIGNEE_USER_ID))?;
+        let mut condition = Cond::all().with(scope);
         if let Some(status) = &filter.status {
-            condition = condition.add(thread::Column::Status.eq(status.as_str()));
+            condition = condition.with(thread::Model::STATUS.eq(status.clone()));
         }
         match filter.assignee {
-            Some(None) => condition = condition.add(thread::Column::AssigneeUserId.is_null()),
-            Some(Some(id)) => condition = condition.add(thread::Column::AssigneeUserId.eq(id)),
+            Some(None) => condition = condition.with(thread::Model::ASSIGNEE_USER_ID.is_null()),
+            Some(Some(id)) => {
+                condition = condition.with(thread::Model::ASSIGNEE_USER_ID.eq(Some(id)));
+            }
             None => {}
         }
         match filter.unread {
-            Some(true) => condition = condition.add(thread::Column::UnreadStaff.gt(0)),
-            Some(false) => condition = condition.add(thread::Column::UnreadStaff.eq(0)),
+            Some(true) => condition = condition.with(thread::Model::UNREAD_STAFF.gt(0)),
+            Some(false) => condition = condition.with(thread::Model::UNREAD_STAFF.eq(0)),
             None => {}
         }
         if let Some(needs) = filter.needs_agent {
-            condition = condition.add(thread::Column::NeedsAgent.eq(needs));
+            condition = condition.with(thread::Model::NEEDS_AGENT.eq(needs));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(thread::Column::OrgId.eq(org));
+            condition = condition.with(thread::Model::ORG_ID.eq(org));
         }
         if let Some(subject) = &filter.subject {
-            condition = condition.add(thread::Column::Subject.eq(subject.as_str()));
+            condition = condition.with(thread::Model::SUBJECT.eq(Some(subject.clone())));
         }
-        let select = thread::Entity::find().filter(condition).scoped(tenant);
-        self.page_by_activity(tenant, select, page).await
+        page_by_activity(&tenant.db().read(), condition, page).await
     }
 
     /// Một trang cuộc trò chuyện của người mua `customer`, tin mới nhất trước (mặc định).
@@ -283,28 +284,8 @@ impl ConversationsService {
         customer: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Thread>, Error> {
-        let select = thread::Entity::find()
-            .filter(thread::Column::CustomerUserId.eq(customer))
-            .scoped(tenant);
-        self.page_by_activity(tenant, select, page).await
-    }
-
-    async fn page_by_activity(
-        &self,
-        tenant: &TenantContext,
-        select: sea_orm::Select<thread::Entity>,
-        page: &PageRequest,
-    ) -> Result<Page<Thread>, Error> {
-        fetch_page_by(
-            select,
-            thread::Column::LastMessageAt,
-            |row| SortValue::Time(row.last_message_at),
-            thread::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        let condition = thread::Model::CUSTOMER_USER_ID.eq(Some(customer));
+        page_by_activity(&tenant.db().read(), condition, page).await
     }
 
     /// Giao cuộc trò chuyện `id` cho `assignee` (`None`: bỏ giao). Tự nhận (`assignee` = mình) cần
@@ -317,11 +298,11 @@ impl ConversationsService {
         assignee: Option<Uuid>,
     ) -> Result<Thread, Error> {
         let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let own = assignee == Some(principal.user_id())
             || (assignee.is_none() && before.assignee_user_id == Some(principal.user_id()));
         let permission = if own { &REPLY } else { &MANAGE };
-        principal.require_at(read, permission, target(&before)).await?;
+        principal.require_at(&read, permission, target(&before)).await?;
         if let Some(assignee) = assignee
             && assignee != principal.user_id()
         {
@@ -330,12 +311,18 @@ impl ConversationsService {
         if before.assignee_user_id == assignee {
             return Ok(before);
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, permission, target(&before)).await?;
-        let mut row = before.clone().into_active_model();
-        row.assignee_user_id = Set(assignee);
-        row.updated_at = Set(now());
-        let after = row.update(&transaction).await?;
+        let after = transaction
+            .update::<Thread>()
+            .set(thread::Model::ASSIGNEE_USER_ID, assignee)
+            .set(thread::Model::UPDATED_AT, now())
+            .filter(thread::Model::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| not_found(id))?;
         let mut people = audience(&after);
         people.extend(before.assignee_user_id);
         let event = events::ThreadAssigned(Change {
@@ -371,7 +358,7 @@ impl ConversationsService {
             Some(assignee),
         );
         other
-            .require_at(tenant.database().read(), &REPLY, target)
+            .require_at(&tenant.db().read(), &REPLY, target)
             .await
             .map_err(|_| assignee_out_of_scope(assignee))
     }
@@ -386,34 +373,28 @@ impl ConversationsService {
     ) -> Result<Thread, Error> {
         let before = self.get(tenant, viewer, id).await?;
         if let Viewer::Staff(principal) = viewer {
-            principal.require_at(tenant.database().read(), &REPLY, target(&before)).await?;
+            principal.require_at(&tenant.db().read(), &REPLY, target(&before)).await?;
         }
         if before.status == CLOSED {
             return Ok(before);
         }
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Chỉ đóng khi còn mở: hai lời gọi cùng lúc thì một bên đổi, một bên thấy đã đóng.
-        let changed = thread::Entity::update_many()
-            .col_expr(thread::Column::Status, Expr::value(CLOSED))
-            .col_expr(thread::Column::OpenKey, Expr::value(Option::<String>::None))
-            .col_expr(thread::Column::ClosedAt, Expr::value(Some(at)))
-            .col_expr(thread::Column::UpdatedAt, Expr::value(at))
-            .filter(thread::Column::Id.eq(id))
-            .filter(thread::Column::Status.eq(OPEN))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
-        if changed == 0 {
+        let changed = transaction
+            .update::<Thread>()
+            .set(thread::Model::STATUS, CLOSED.to_owned())
+            .set(thread::Model::OPEN_KEY, None)
+            .set(thread::Model::CLOSED_AT, Some(at))
+            .set(thread::Model::UPDATED_AT, at)
+            .filter(thread::Model::ID.eq(id))
+            .filter(thread::Model::STATUS.eq(OPEN.to_owned()))
+            .returning()
+            .await?;
+        let Some(after) = changed.into_iter().next() else {
             transaction.rollback().await?;
             return self.reload(tenant, id).await;
-        }
-        let after = thread::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| not_found(id))?;
+        };
         let actor = actor_of(viewer);
         let event = events::ThreadClosed(Change {
             before: Some(snapshot(&before)),
@@ -438,21 +419,23 @@ impl ConversationsService {
         upto: Option<Uuid>,
     ) -> Result<Thread, Error> {
         let before = self.get(tenant, viewer, id).await?;
-        let latest = message::Entity::find()
-            .filter(message::Column::ThreadId.eq(id))
-            .scoped(tenant)
-            .order_by_desc(message::Column::Id)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let latest = read
+            .find::<message::Model>()
+            .filter(message::Model::THREAD_ID.eq(id))
+            .order_desc(message::Model::ID)
+            .one()
             .await?;
         let Some(latest) = latest else {
             return Ok(before);
         };
         let upto = match upto {
             Some(message_id) => {
-                let known = message::Entity::find_by_id(message_id)
-                    .filter(message::Column::ThreadId.eq(id))
-                    .scoped(tenant)
-                    .one(tenant.database().read())
+                let known = read
+                    .find::<message::Model>()
+                    .filter(message::Model::ID.eq(message_id))
+                    .filter(message::Model::THREAD_ID.eq(id))
+                    .one()
                     .await?;
                 if known.is_none() {
                     return Err(Error::validation(vec![FieldError::new(
@@ -467,45 +450,46 @@ impl ConversationsService {
         };
         let user = viewer.user_id();
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Con trỏ chỉ tiến: chèn nếu chưa có, rồi đổi có điều kiện "con trỏ cũ nhỏ hơn".
         // Trước đây đọc rồi ghi tuyệt đối: hai thiết bị đánh dấu cùng lúc làm con trỏ lùi.
-        let row = read::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            thread_id: Set(id),
-            user_id: Set(user),
-            last_read_message_id: Set(upto),
-            read_at: Set(at),
+        let row = read::Model {
+            tenant_id: TenantKey::new(tenant.id()),
+            thread_id: id,
+            user_id: user,
+            last_read_message_id: upto,
+            read_at: at,
         };
         insert_ignoring_duplicate(&transaction, row).await?;
-        read::Entity::update_many()
-            .col_expr(read::Column::LastReadMessageId, Expr::value(upto))
-            .col_expr(read::Column::ReadAt, Expr::value(at))
-            .filter(read::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(read::Column::ThreadId.eq(id))
-            .filter(read::Column::UserId.eq(user))
-            .filter(read::Column::LastReadMessageId.lt(upto))
-            .exec(&transaction)
+        transaction
+            .update::<read::Model>()
+            .set(read::Model::LAST_READ_MESSAGE_ID, upto)
+            .set(read::Model::READ_AT, at)
+            .filter(read::Model::THREAD_ID.eq(id))
+            .filter(read::Model::USER_ID.eq(user))
+            .filter(read::Model::LAST_READ_MESSAGE_ID.lt(upto))
+            .exec()
             .await?;
         if upto >= latest.id {
             let (column, window) = if viewer.is_staff() {
-                (thread::Column::UnreadStaff, thread::Column::NotifyStaffFrom)
+                (thread::Model::UNREAD_STAFF, thread::Model::NOTIFY_STAFF_FROM)
             } else {
-                (thread::Column::UnreadCustomer, thread::Column::NotifyCustomerFrom)
+                (thread::Model::UNREAD_CUSTOMER, thread::Model::NOTIFY_CUSTOMER_FROM)
             };
             // Đọc hết thì đóng khung báo: tin sau đó mở khung mới (và một thông báo mới).
-            thread::Entity::update_many()
-                .col_expr(column, Expr::value(0))
-                .col_expr(window, Expr::value(Option::<Timestamp>::None))
-                .filter(thread::Column::Id.eq(id))
-                .filter(message_newer_than(id, latest.id).not())
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<Thread>()
+                .set(column, 0)
+                .set(window, None)
+                .filter(thread::Model::ID.eq(id))
+                .filter(!message_newer_than(&transaction, id, latest.id))
+                .exec()
                 .await?;
         }
-        let after = thread::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let after = transaction
+            .find::<Thread>()
+            .filter(thread::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         if after != before {
@@ -530,40 +514,51 @@ impl ConversationsService {
         tenant: &TenantContext,
         thread: &Thread,
     ) -> Result<Vec<read::Model>, Error> {
-        Ok(read::Entity::find()
-            .filter(read::Column::ThreadId.eq(thread.id))
-            .scoped(tenant)
-            .order_by_asc(read::Column::ReadAt)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<read::Model>()
+            .filter(read::Model::THREAD_ID.eq(thread.id))
+            .order_asc(read::Model::READ_AT)
+            .all()
+            .await
     }
 }
 
 /// Điều kiện "cuộc `thread` có tin mới hơn `latest`" — tin tới giữa lúc đọc thì không xoá bộ đếm.
-fn message_newer_than(thread: Uuid, latest: Uuid) -> Condition {
-    let newer = sea_orm::sea_query::Query::select()
-        .column(message::Column::Id)
-        .from(message::Entity)
-        .and_where(message::Column::ThreadId.eq(thread))
-        .and_where(message::Column::Id.gt(latest))
-        .to_owned();
-    Condition::all().add(Expr::exists(newer))
+fn message_newer_than(transaction: &TenantTx, thread: Uuid, latest: Uuid) -> Cond<Thread> {
+    // `id IN (tin của cuộc này mới hơn latest)` thay cho `EXISTS`: cột `thread_id` NOT NULL nên `NOT IN` an toàn.
+    let newer = transaction
+        .sub(message::Model::THREAD_ID)
+        .filter(message::Model::THREAD_ID.eq(thread))
+        .filter(message::Model::ID.gt(latest));
+    thread::Model::ID.in_sub(newer)
+}
+
+/// Một trang cuộc trò chuyện khớp `condition`, tin mới nhất trước (mặc định): theo `last_message_at` rồi `id`.
+async fn page_by_activity(
+    read: &TenantRead<'_>,
+    condition: Cond<Thread>,
+    page: &PageRequest,
+) -> Result<Page<Thread>, Error> {
+    read.find::<Thread>()
+        .filter(condition)
+        .page_by(thread::Model::LAST_MESSAGE_AT, |row| row.last_message_at, thread::Model::ID, page)
+        .await
 }
 
 /// Chèn dòng con trỏ đọc; hai lời gọi cùng lúc thì bên sau bỏ qua (`ON CONFLICT DO NOTHING`, không để
 /// lệnh lỗi trong transaction — Postgres huỷ cả transaction sau một lệnh lỗi).
-async fn insert_ignoring_duplicate<C: ConnectionTrait>(
-    connection: &C,
-    row: read::ActiveModel,
-) -> Result<(), Error> {
-    let conflict = sea_orm::sea_query::OnConflict::columns([
-        read::Column::TenantId,
-        read::Column::ThreadId,
-        read::Column::UserId,
-    ])
-    .do_nothing()
-    .to_owned();
-    read::Entity::insert(row).on_conflict(conflict).exec_without_returning(connection).await?;
+async fn insert_ignoring_duplicate(transaction: &TenantTx, row: read::Model) -> Result<(), Error> {
+    transaction
+        .insert(row)
+        .on_conflict_do_nothing([
+            read::Model::TENANT_ID.key(),
+            read::Model::THREAD_ID.key(),
+            read::Model::USER_ID.key(),
+        ])
+        .exec()
+        .await?;
     Ok(())
 }
 

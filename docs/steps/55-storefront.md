@@ -327,8 +327,7 @@ Công khai (không cần đăng nhập, `public_cache` như `content`; khách su
 3. `organizations`: khai cài đặt `storefront.*` (thương hiệu), endpoint quản trị và công khai ghép hồ sơ địa điểm của
    bước 34, "đang mở cửa". → mục 4.
 4. `catalog`: bộ sưu tập chọn tay, rồi theo quy tắc, rồi số bán và kiểu sắp `best_selling`; gắn
-   `LinkTarget` cho sản phẩm và bộ sưu tập; đăng ký `catalog.category`, `catalog.collection` vào sổ đối tượng
-. → mục 3 và 5.
+   `LinkTarget` cho sản phẩm và bộ sưu tập; đăng ký `catalog.category`, `catalog.collection` vào sổ đối tượng. → mục 3 và 5.
 5. `promotions`: gắn `LinkTarget` cho chương trình. → mục 5.
 6. Tool MCP, tài liệu cho người làm giao diện: thêm mục vào `docs/CONTENT.md` / `.vi.md` và tài liệu của
    `catalog`, có ví dụ trang chủ; CHANGELOG. → mục 6.

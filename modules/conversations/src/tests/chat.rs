@@ -5,12 +5,10 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
-use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::db::Queries as _;
 use autoxide_support::api::{NewTicket, Requester, SupportIntake, TicketRef};
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -143,16 +141,15 @@ async fn thu_hoi_qua_hai_phut_bi_tu_choi() {
             call(&h.app, "POST", &format!("/me/threads/{id}/messages"), "buyer", Some(input)).await;
         let old_id: Uuid = old["data"]["id"].as_str().unwrap().parse().unwrap();
         let tenant = h.app.default_tenant();
-        message::Entity::update_many()
-            .col_expr(
-                message::Column::CreatedAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_secs(121)),
-            )
-            .filter(message::Column::Id.eq(old_id))
-            .scoped(&tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<message::Model>()
+            .set(message::Model::CREATED_AT, Timestamp::now() - SignedDuration::from_secs(121))
+            .filter(message::Model::ID.eq(old_id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let uri = format!("/me/threads/{id}/messages/{old_id}/recall");
         let (status, body) = call(&h.app, "POST", &uri, "buyer", None).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
@@ -295,13 +292,15 @@ async fn tin_chua_doc_gui_thong_bao_mot_lan() {
 async fn window_started(h: &super::Harness, id: &str, ago: SignedDuration) {
     use crate::entity::thread;
     let tenant = h.app.default_tenant();
-    thread::Entity::update_many()
-        .col_expr(thread::Column::NotifyCustomerFrom, Expr::value(Timestamp::now() - ago))
-        .filter(thread::Column::Id.eq(id.parse::<Uuid>().unwrap()))
-        .scoped(&tenant)
-        .exec(h.app.database().write())
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<thread::Model>()
+        .set(thread::Model::NOTIFY_CUSTOMER_FROM, Some(Timestamp::now() - ago))
+        .filter(thread::Model::ID.eq(id.parse::<Uuid>().unwrap()))
+        .exec()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 fn shop_replied(h: &super::Harness) -> usize {
@@ -457,10 +456,16 @@ async fn danh_dau_da_doc_cung_luc_con_tro_khong_lui() {
                 call(&h.app, "POST", &read, "agent", Some(json!({"message_id": newest}))),
             );
             assert_eq!((old.0, new.0), (StatusCode::OK, StatusCode::OK));
-            let cursor = crate::entity::read::Entity::find()
-                .filter(crate::entity::read::Column::ThreadId.eq(id.parse::<Uuid>().unwrap()))
-                .filter(crate::entity::read::Column::UserId.eq(Uuid::from_u128(AGENT)))
-                .one(h.app.database().read())
+            use crate::entity::read::Model as Read;
+            let cursor = h
+                .app
+                .default_tenant()
+                .db()
+                .read()
+                .find::<Read>()
+                .filter(Read::THREAD_ID.eq(id.parse::<Uuid>().unwrap()))
+                .filter(Read::USER_ID.eq(Uuid::from_u128(AGENT)))
+                .one()
                 .await
                 .unwrap()
                 .unwrap();

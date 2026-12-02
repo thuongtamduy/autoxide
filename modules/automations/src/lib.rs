@@ -94,6 +94,10 @@ impl Module for AutomationsModule {
         migration::all()
     }
 
+    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
+        entity::records()
+    }
+
     fn permissions(&self) -> Vec<Permission> {
         permissions::all()
     }

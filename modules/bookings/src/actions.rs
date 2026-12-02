@@ -6,16 +6,13 @@
 //! cùng transaction; job gọi `dyn Ledger::refund` với `reference` cố định.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Executor, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Event};
 use autoxide_kernel::job::EnqueueOptions;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    IntoActiveModel, QueryFilter, Set,
-};
 use uuid::Uuid;
 
 use crate::booking::{
@@ -110,8 +107,8 @@ fn refund_of(deposit: i64, retain_percent: i64) -> i64 {
 
 impl BookingsService {
     /// Vai của `caller` với lịch `row`; không có vai nào → báo như không có lịch.
-    pub(crate) async fn role<C: ConnectionTrait>(
-        connection: &C,
+    pub(crate) async fn role<H: Handle<Access = InTenant> + Executor>(
+        connection: &H,
         caller: Caller<'_>,
         row: &Booking,
     ) -> Result<Role, Error> {
@@ -130,11 +127,10 @@ impl BookingsService {
                     return Ok(Role::Viewer);
                 }
                 if principal.require_at(connection, &BOOKINGS_STAFF, at(row.org_id)).await.is_ok() {
-                    // tenant-scope: hàm không có `TenantContext`; lọc theo `tenant_id` của lịch
-                    // (lịch đã đọc qua `.scoped`).
-                    let mine = resource::Entity::find_by_id(row.resource_id)
-                        .filter(resource::Column::TenantId.eq(row.tenant_id))
-                        .one(connection)
+                    let mine = connection
+                        .find::<resource::Model>()
+                        .filter(resource::Model::ID.eq(row.resource_id))
+                        .one()
                         .await?
                         .is_some_and(|found| found.user_id == Some(principal.user_id()));
                     if mine {
@@ -149,14 +145,14 @@ impl BookingsService {
         Err(booking_not_found(row.id))
     }
 
-    pub(crate) async fn booking_row<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn booking_row<H: Handle<Access = InTenant>>(
+        connection: &H,
         id: Uuid,
     ) -> Result<Booking, Error> {
-        booking::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        connection
+            .find::<booking::Model>()
+            .filter(booking::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| booking_not_found(id))
     }
@@ -164,12 +160,12 @@ impl BookingsService {
     /// Đọc và khoá lịch `id` tới hết `transaction` ghi: mọi đường đổi lịch (huỷ, đổi giờ,
     /// xác nhận…) đọc qua đây, nên hai thay đổi cùng lúc nối đuôi nhau trên Postgres — bên sau thấy
     /// giờ / chỗ bên trước vừa ghi, không cùng trả chỗ cũ hai lần. SQLite vốn một bên ghi mỗi lúc.
-    pub(crate) async fn lock_booking(
-        transaction: &DatabaseTransaction,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<Booking, Error> {
-        autoxide_kernel::rows::lock_one(transaction, booking::Entity::find_by_id(id).scoped(tenant))
+    pub(crate) async fn lock_booking(transaction: &TenantTx, id: Uuid) -> Result<Booking, Error> {
+        transaction
+            .find::<booking::Model>()
+            .for_update()
+            .filter(booking::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| booking_not_found(id))
     }
@@ -181,35 +177,28 @@ impl BookingsService {
         caller: Caller<'_>,
         id: Uuid,
     ) -> Result<Booking, Error> {
-        let read = tenant.database().read();
-        let row = Self::booking_row(read, tenant, id).await?;
-        Self::role(read, caller, &row).await?;
+        let read = tenant.db().read();
+        let row = Self::booking_row(&read, id).await?;
+        Self::role(&read, caller, &row).await?;
         Ok(row)
     }
 
     /// Ghi trạng thái mới của lịch nếu trạng thái vẫn là `before.status`; ghi event `E`.
     async fn save<E: Event>(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         caller: Caller<'_>,
         before: &Booking,
         after: Booking,
         event: fn(Change) -> E,
     ) -> Result<Booking, Error> {
-        // `reset_all`: mọi cột thành `Set` — `into_active_model` để chúng `Unchanged` và câu UPDATE bỏ qua.
-        let mut active = after.into_active_model().reset_all();
-        active.updated_at = Set(now());
-        let saved = booking::Entity::update(active)
-            .validate()?
-            .filter(booking::Column::Status.eq(before.status.clone()))
-            .scoped(tenant)
-            .exec(transaction)
-            .await
-            .map_err(|error| match error {
-                sea_orm::DbErr::RecordNotUpdated => invalid_status("changed"),
-                error => Error::from(error),
-            })?;
+        let mut after = after;
+        after.updated_at = now();
+        let saved =
+            booking::save(transaction, &after, booking::Model::STATUS.eq(before.status.clone()))
+                .await?
+                .ok_or_else(|| invalid_status("changed"))?;
         let change = Change { before: Some(snapshot(before)), after: Some(snapshot(&saved)) };
         self.outbox
             .record(
@@ -238,10 +227,10 @@ impl BookingsService {
             _ => principal.require(&BOOKINGS_MANAGE)?,
         }
         let caller = Caller::Principal(principal);
-        let row = Self::booking_row(tenant.database().read(), tenant, id).await?;
+        let row = Self::booking_row(&tenant.db().read(), id).await?;
         let policy = self.settings.policy(tenant, OrgId::from_uuid(row.org_id)).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = Self::lock_booking(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = Self::lock_booking(&transaction, id).await?;
         let role = Self::role(&transaction, caller, &before).await?;
         let allowed = match action {
             Action::Confirm => role == Role::Shop,
@@ -313,7 +302,7 @@ impl BookingsService {
     /// Có tiền chờ hoàn: job hoàn cọc, cùng transaction với thay đổi.
     pub(crate) async fn queue_refund(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         row: &Booking,
     ) -> Result<(), Error> {
@@ -340,10 +329,10 @@ impl BookingsService {
             check_text(&mut problems, "reason", reason, 0, 200);
         }
         finish(problems)?;
-        let row = Self::booking_row(tenant.database().read(), tenant, id).await?;
+        let row = Self::booking_row(&tenant.db().read(), id).await?;
         let policy = self.settings.policy(tenant, OrgId::from_uuid(row.org_id)).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = Self::lock_booking(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = Self::lock_booking(&transaction, id).await?;
         let role = Self::role(&transaction, caller, &before).await?;
         if matches!(role, Role::Staff | Role::Viewer) {
             return Err(forbidden());
@@ -375,7 +364,7 @@ impl BookingsService {
         let saved = self
             .save(&transaction, tenant, caller, &before, after, events::BookingCancelled)
             .await?;
-        release(&transaction, tenant, &before).await?;
+        release(&transaction, &before).await?;
         self.queue_refund(&transaction, tenant, &saved).await?;
         transaction.commit().await?;
         tracing::info!(booking_id = %id, refund_minor = saved.refund_minor, "booking cancelled");
@@ -395,9 +384,9 @@ impl BookingsService {
         let mut problems: Vec<FieldError> = Vec::new();
         check_start(&mut problems, "starts_at", starts_at);
         finish(problems)?;
-        let read = tenant.database().read();
-        let row = Self::booking_row(read, tenant, id).await?;
-        let role = Self::role(read, caller, &row).await?;
+        let read = tenant.db().read();
+        let row = Self::booking_row(&read, id).await?;
+        let role = Self::role(&read, caller, &row).await?;
         if matches!(role, Role::Staff | Role::Viewer) {
             return Err(forbidden());
         }
@@ -407,12 +396,12 @@ impl BookingsService {
         {
             return Err(too_late_to_change().with_param("hours", policy.free_cancel_hours));
         }
-        let service = Self::service_view(read, tenant, row.service_id).await?;
+        let service = Self::service_view(&read, row.service_id).await?;
         let wanted = resource_id.unwrap_or(row.resource_id);
-        let candidates = self.candidates(read, tenant, &service, Some(wanted), starts_at).await?;
+        let candidates = self.candidates(&read, tenant, &service, Some(wanted), starts_at).await?;
         let performer = candidates.first().ok_or_else(crate::booking::outside_hours)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = Self::lock_booking(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = Self::lock_booking(&transaction, id).await?;
         if let (Caller::Principal(principal), Role::Shop) = (caller, role) {
             principal.require_write_at(&transaction, &BOOKINGS_MANAGE, at(before.org_id)).await?;
             principal
@@ -423,7 +412,7 @@ impl BookingsService {
             return Err(invalid_status(&before.status));
         }
         // Trả chỗ cũ rồi giữ chỗ mới trong cùng transaction: giờ mới bị chiếm thì cả hai cùng huỷ.
-        release(&transaction, tenant, &before).await?;
+        release(&transaction, &before).await?;
         let session_id =
             reserve(&transaction, tenant, &service, performer.id, starts_at, before.seats, id)
                 .await?;

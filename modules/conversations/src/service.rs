@@ -136,7 +136,7 @@ pub(crate) async fn org_exists(tenant: &TenantContext, org: OrgId) -> Result<boo
     if org == root_of(tenant.id()) {
         return Ok(true);
     }
-    Ok(!OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?.is_empty())
+    Ok(!OrgTree::ancestors(&tenant.db().read(), tenant.id(), org).await?.is_empty())
 }
 
 pub(crate) fn not_found(id: Uuid) -> Error {

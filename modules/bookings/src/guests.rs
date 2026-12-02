@@ -4,10 +4,11 @@
 //!
 //! Mã không bao giờ nằm trong job hay log: gửi SMS đồng bộ NGOÀI transaction.
 
+use autoxide_kernel::db::{Expr, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantSetting};
+use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
 use autoxide_kernel::throttle::{Outcome, Throttle, address_key};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::sms::{
@@ -15,8 +16,6 @@ use autoxide_kernel::unstable::sms::{
     sms_disabled, tenant_sms_text,
 };
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 use std::net::IpAddr;
 use uuid::Uuid;
 
@@ -139,32 +138,35 @@ impl BookingsService {
             }
         }
         let at = now();
-        let recent = guest_challenge::Entity::find()
-            .filter(guest_challenge::Column::Phone.eq(phone.as_str()))
-            .filter(guest_challenge::Column::CreatedAt.gt(at - SignedDuration::from_hours(1)))
-            .scoped(tenant)
-            .count(tenant.database().read())
+        let recent = tenant
+            .db()
+            .read()
+            .find::<guest_challenge::Model>()
+            .filter(guest_challenge::Model::PHONE.eq(phone.as_str().to_owned()))
+            .filter(guest_challenge::Model::CREATED_AT.gt(at - SignedDuration::from_hours(1)))
+            .count()
             .await?;
-        if recent >= PER_PHONE_PER_HOUR {
+        if u64::try_from(recent).unwrap_or(0) >= PER_PHONE_PER_HOUR {
             return Err(too_many_codes(3600));
         }
         let code = random_code()?;
         let id = Uuid::now_v7();
         let pepper = self.pepper(tenant).await?;
         let expires_at = at + SignedDuration::from_mins(TTL_MINUTES);
-        let transaction = tenant.database().begin_write().await?;
-        guest_challenge::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            phone: Set(phone.as_str().to_owned()),
-            code_hash: Set(code_hash(&pepper, id, &code)),
-            attempts: Set(0),
-            expires_at: Set(expires_at),
-            consumed_at: Set(None),
-            created_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(guest_challenge::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                phone: phone.as_str().to_owned(),
+                code_hash: code_hash(&pepper, id, &code),
+                attempts: 0,
+                expires_at,
+                consumed_at: None,
+                created_at: at,
+            })
+            .exec()
+            .await?;
         transaction.commit().await?;
         let minutes = TTL_MINUTES.to_string();
         let values = [("code", code.as_str()), ("minutes", minutes.as_str())];
@@ -201,14 +203,15 @@ impl BookingsService {
         code: &str,
     ) -> Result<String, Error> {
         let pepper = self.pepper(tenant).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá lần gửi mã: N lần đoán cùng lúc nối đuôi nhau, mỗi lần thấy số lần thử của
         // lần trước — không thì Postgres cho cả N cùng thấy dưới giới hạn và cùng được so mã.
-        let Some(row) = autoxide_kernel::rows::lock_one(
-            &transaction,
-            guest_challenge::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
+        let Some(row) = transaction
+            .find::<guest_challenge::Model>()
+            .for_update()
+            .filter(guest_challenge::Model::ID.eq(id))
+            .one()
+            .await?
         else {
             return Err(code_invalid());
         };
@@ -217,27 +220,27 @@ impl BookingsService {
             return Err(code_invalid());
         }
         if !same(&row.code_hash, &code_hash(&pepper, id, code.trim())) {
-            guest_challenge::Entity::update_many()
-                .col_expr(
-                    guest_challenge::Column::Attempts,
-                    Expr::col(guest_challenge::Column::Attempts).add(1),
+            transaction
+                .update::<guest_challenge::Model>()
+                .set_expr(
+                    guest_challenge::Model::ATTEMPTS,
+                    guest_challenge::Model::ATTEMPTS.expr() + Expr::value(1),
                 )
-                .filter(guest_challenge::Column::Id.eq(id))
-                .scoped(tenant)
-                .exec(&transaction)
+                .filter(guest_challenge::Model::ID.eq(id))
+                .exec()
                 .await?;
             transaction.commit().await?;
             return Err(code_invalid());
         }
         // Dùng một lần: hai request cùng mã thì chỉ một bên được.
-        let used = guest_challenge::Entity::update_many()
-            .col_expr(guest_challenge::Column::ConsumedAt, Expr::value(at))
-            .filter(guest_challenge::Column::Id.eq(id))
-            .filter(guest_challenge::Column::ConsumedAt.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        let used = transaction
+            .update::<guest_challenge::Model>()
+            .set(guest_challenge::Model::CONSUMED_AT, Some(at))
+            .filter(guest_challenge::Model::ID.eq(id))
+            .filter(guest_challenge::Model::CONSUMED_AT.is_null())
+            .exec()
             .await?;
-        if used.rows_affected == 0 {
+        if used == 0 {
             return Err(code_invalid());
         }
         transaction.commit().await?;

@@ -18,13 +18,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::OrgTarget;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::report::{FactSource, Measure};
 use autoxide_kernel::unstable::summary::{MetricValue, SummaryMetric, SummaryMetrics};
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
 use crate::definition::{MetricOperator, MetricTrigger};
@@ -241,11 +241,13 @@ impl Automations {
         let rows = self.hours(tenant, &source, currency, from, to).await?;
         // Ghi bắt đầu từ lúc có luật dùng loại này: phải có số liệu từ ngày nền đầu tiên trở về trước,
         // không thì ngày "0" của mức nền có thể chỉ là chưa ghi.
-        let first = metric_hour::Entity::find()
-            .filter(metric_hour::Column::Source.eq(source.as_str()))
-            .scoped(tenant)
-            .order_by_asc(metric_hour::Column::Hour)
-            .one(tenant.database().read())
+        let first = tenant
+            .db()
+            .read()
+            .find::<metric_hour::Model>()
+            .filter(metric_hour::Model::SOURCE.eq(source.clone()))
+            .order_asc(metric_hour::Model::HOUR)
+            .one()
             .await?;
         let tracked = first.is_some_and(|first| first.hour < first_day_end);
         let sum = |day: Date| {
@@ -327,15 +329,16 @@ impl Automations {
         from: Timestamp,
         to: Timestamp,
     ) -> Result<Vec<metric_hour::Model>, Error> {
-        let mut select = metric_hour::Entity::find()
-            .filter(metric_hour::Column::Source.eq(source))
-            .filter(metric_hour::Column::Hour.gte(from))
-            .filter(metric_hour::Column::Hour.lt(to))
-            .scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read
+            .find::<metric_hour::Model>()
+            .filter(metric_hour::Model::SOURCE.eq(source.to_owned()))
+            .filter(metric_hour::Model::HOUR.gte(from))
+            .filter(metric_hour::Model::HOUR.lt(to));
         if let Some(currency) = currency {
-            select = select.filter(metric_hour::Column::Currency.eq(currency));
+            select = select.filter(metric_hour::Model::CURRENCY.eq(currency.to_owned()));
         }
-        Ok(select.all(tenant.database().read()).await?)
+        select.all().await
     }
 }
 

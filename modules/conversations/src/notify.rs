@@ -8,13 +8,13 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -104,9 +104,11 @@ impl ConversationsService {
         let Some(notifier) = &self.parts.notifier else {
             return Ok(false);
         };
-        let Some(row) = thread::Entity::find_by_id(job.thread_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let reader = tenant.db().read();
+        let Some(row) = reader
+            .find::<thread::Model>()
+            .filter(thread::Model::ID.eq(job.thread_id))
+            .one()
             .await?
         else {
             return Ok(false);
@@ -132,14 +134,14 @@ impl ConversationsService {
             return Ok(false);
         }
         // Đã đọc tới (hay qua) tin của khung: không báo.
-        let seen = read::Entity::find()
-            .filter(read::Column::ThreadId.eq(row.id))
-            .filter(read::Column::UserId.eq(recipient))
-            .filter(read::Column::LastReadMessageId.gte(job.message_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let seen = reader
+            .find::<read::Model>()
+            .filter(read::Model::THREAD_ID.eq(row.id))
+            .filter(read::Model::USER_ID.eq(recipient))
+            .filter(read::Model::LAST_READ_MESSAGE_ID.gte(job.message_id))
+            .exists()
             .await?;
-        if seen.is_some() {
+        if seen {
             return Ok(false);
         }
         let mut notification = Notification::new(
