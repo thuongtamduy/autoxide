@@ -127,10 +127,9 @@ impl Automations {
     ) -> Result<Option<uuid::Uuid>, Error> {
         use crate::entity::rule::Model as Rule;
         use autoxide_kernel::db::Queries as _;
-        // Đọc trên kết nối ghi (transaction ngắn), như trước.
-        let transaction = tenant.db().begin_write().await?;
-        let rule = transaction.find::<Rule>().filter(Rule::ID.eq(run.rule_id)).one().await?;
-        transaction.rollback().await?;
+        // Bản commit mới nhất (`read_latest()`): luật vừa sửa, read replica có thể chưa thấy.
+        let rule =
+            tenant.db().read_latest().find::<Rule>().filter(Rule::ID.eq(run.rule_id)).one().await?;
         Ok(rule.map(|rule| rule.run_as))
     }
 

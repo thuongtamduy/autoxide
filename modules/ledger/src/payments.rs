@@ -439,7 +439,7 @@ impl LedgerService {
         handle.find::<PaymentRow>().filter(PaymentRow::ID.eq(id)).one().await
     }
 
-    /// Thanh toán `id` đọc qua đường ghi (bản vừa ghi; read replica có thể chưa thấy).
+    /// Thanh toán `id` đọc bản commit mới nhất (bản vừa ghi; read replica có thể chưa thấy).
     pub(crate) async fn fresh_payment(
         tenant: &TenantContext,
         id: Uuid,
@@ -1011,8 +1011,8 @@ pub(crate) fn collected(row: &PaymentRow) -> i64 {
     row.captured_minor.unwrap_or(row.amount_minor)
 }
 
-/// Bản ghi khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read replica
-/// có thể chưa thấy (như đọc qua kết nối ghi trước đây). Không khoá dòng.
+/// Bản ghi khớp `condition` đọc bản commit mới nhất (`read_latest()`): thấy bản vừa commit mà read replica có thể chưa
+/// thấy, không mở transaction ghi. Không khoá dòng.
 pub(crate) async fn fresh<R: Record>(
     tenant: &TenantContext,
     condition: Cond<R>,
@@ -1020,8 +1020,5 @@ pub(crate) async fn fresh<R: Record>(
 where
     R::Scope: AcceptedBy<InTenant>,
 {
-    let transaction = tenant.db().begin_write().await?;
-    let found = transaction.find::<R>().filter(condition).one().await?;
-    transaction.rollback().await?;
-    Ok(found)
+    tenant.db().read_latest().find::<R>().filter(condition).one().await
 }

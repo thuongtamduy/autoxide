@@ -245,7 +245,7 @@ impl LedgerService {
         self.reload_refund(tenant, row.id).await
     }
 
-    /// Lượt hoàn `id` như vừa ghi (đọc qua đường ghi, handle `tenant.db()`).
+    /// Lượt hoàn `id` như vừa ghi (bản commit mới nhất, `read_latest()`).
     pub(crate) async fn reload_refund(
         &self,
         tenant: &TenantContext,
@@ -256,7 +256,7 @@ impl LedgerService {
             .ok_or_else(|| Error::internal("a refund vanished"))
     }
 
-    /// `dyn Ledger::refund_by_reference`: lượt hoàn `reference` của thanh toán `payment`. Đọc qua đường ghi: bên gọi
+    /// `dyn Ledger::refund_by_reference`: lượt hoàn `reference` của thanh toán `payment`. Đọc bản commit mới nhất: bên gọi
     /// quyết gửi lại hay không theo trạng thái vừa ghi.
     pub(crate) async fn refund_by_reference(
         &self,
