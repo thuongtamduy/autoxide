@@ -20,7 +20,7 @@ use sea_orm::sea_query::{Alias, ExprTrait as _, Query};
 use uuid::Uuid;
 
 /// Database điều khiển đã migrate (module `kernel`), cùng cấu hình của nó.
-async fn control(test: &TestDatabase) -> (Database, DatabaseConfig) {
+pub(crate) async fn control(test: &TestDatabase) -> (Database, DatabaseConfig) {
     let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
     let mut reader = ConfigReader::new(&source);
     let config = Config::read(&mut reader);
@@ -74,7 +74,12 @@ async fn placement(database: &Database, name: &str, dir: &std::path::Path) -> Uu
     id
 }
 
-async fn tenant(database: &Database, slug: &str, status: &str, placement: Uuid) -> TenantId {
+pub(crate) async fn tenant(
+    database: &Database,
+    slug: &str,
+    status: &str,
+    placement: Uuid,
+) -> TenantId {
     let id = Uuid::now_v7();
     let now = Timestamp::now();
     insert(

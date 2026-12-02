@@ -40,6 +40,7 @@ mod filter_parse;
 mod find_limits;
 mod health;
 mod http;
+mod idempotency_auth;
 mod identity_callback;
 mod index_conds;
 mod job;

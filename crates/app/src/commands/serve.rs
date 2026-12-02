@@ -207,6 +207,11 @@ where
     // Tách `runtime` thành từng phần: router được chuyển hẳn (move) cho máy chủ,
     // còn database phải giữ lại để đóng sau khi máy chủ dừng.
     let Runtime { config, database, modules, api, dispatcher, worker, draining, metrics } = runtime;
+    // Chỉ giữ router. Tài liệu OpenAPI dạng cấu trúc (`api.openapi`) đã được đổi sẵn thành JSON lúc dựng router; giữ
+    // nó (Rust chỉ giải phóng phần còn lại của `api` khi hàm này kết thúc, tức lúc tắt máy) tốn ~70 MiB heap suốt đời
+    // tiến trình (đo bằng valgrind massif lúc rảnh).
+    let router = api.router;
+    drop(api.openapi);
     let address = listener.local_addr().map_err(|error| format!("http: {error}"))?;
     let role = config.process.role;
     tracing::info!(%address, modules = ?modules.names(), ?role, "listening");
@@ -324,7 +329,7 @@ where
     };
     let outcome = http::serve_with_limit(
         listener,
-        api.router,
+        router,
         shutdown,
         config.http.shutdown_grace,
         config.http.max_connections,

@@ -12,12 +12,15 @@ data and traffic decide. Measure your own with `scripts/loadtest.sh` before goin
 
 | Work (4 cores, 64 connections)               | SQLite            | PostgreSQL        |
 | -------------------------------------------- | ----------------- | ----------------- |
-| Reads with an access token (`GET /auth/me`)  | ~7,000 requests/s | ~6,000 requests/s |
-| A page of 50 rows (`GET /auth/users`)        | ~2,600 requests/s | ~4,100 requests/s |
-| A write with its event, same row             | ~1,250 requests/s | ~1,500 requests/s |
-| A write of new rows (`POST /files`, 4 KiB)   | ~1,700 requests/s | ~2,600 requests/s |
-| Log in (Argon2id, by design slow)            | ~150 requests/s   | ~160 requests/s   |
+| Reads with an access token (`GET /auth/me`)  | ~4,500 requests/s | ~4,000 requests/s |
+| A page of 50 rows (`GET /auth/users`)        | ~1,750 requests/s | ~3,000 requests/s |
+| A write with its event, same row             | ~1,500 requests/s | ~1,000 requests/s |
+| A write of new rows (`POST /files`, 4 KiB)   | ~1,400 requests/s | ~1,900 requests/s |
+| Log in (Argon2id, by design slow)            | ~150 requests/s   | ~150 requests/s   |
 
+- Measured on 2 December 2026 (the official binary, with jemalloc). The server's own CPU time per request is about
+  0.5–0.8 ms for an authenticated read and 1–1.5 ms for a write; `scripts/loadtest.sh` prints it for your machine.
+- At idle the server uses about 170 MB of resident memory, half of it the program itself.
 - Past saturation the server queues: latency grows with the number of connections, requests do not fail (tested up to
   1,024 concurrent connections, no errors).
 - Log-in is slow on purpose (password hashing resists guessing). Machines and AI agents should use API keys instead
