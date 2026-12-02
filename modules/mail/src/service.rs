@@ -2,8 +2,7 @@
 //!
 //! Theo khách (bước 33): mail xếp hàng trên database của khách gửi nó; job gửi qua máy chủ SMTP và
 //! địa chỉ người gửi của khách đó khi khách đã đặt (`mail.connection.smtp.url`,
-//! `mail.connection.smtp.from` — D-274; tên theo quy ước kết nối đối tác, tên cũ `mail.smtp_url` /
-//! `mail.from` vẫn được nhận), không thì qua cấu hình chung của máy chủ.
+//! `mail.connection.smtp.from` — D-274; tên theo quy ước kết nối đối tác), không thì qua cấu hình chung của máy chủ.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,7 +70,6 @@ pub(crate) const TENANT_SMTP_URL: TenantSetting = TenantSetting::new(
 )
 .secret()
 .group(CONNECTION_GROUP)
-.formerly("mail.smtp_url")
 .checked(check_smtp_url);
 
 /// `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS` cho bộ kiểm LÚC LƯU: bộ kiểm cấu hình của khách là con trỏ
@@ -105,8 +103,7 @@ pub(crate) const TENANT_FROM: TenantSetting = TenantSetting::new(
     "Sender of this tenant's mail, like `Shop <no-reply@shop.example>`; unset: the server's own \
      (`AUTOXIDE_MAIL_FROM`). Its domain must be allowed to send through the SMTP server.",
 )
-.group(CONNECTION_GROUP)
-.formerly("mail.from");
+.group(CONNECTION_GROUP);
 
 pub(crate) struct MailService {
     queue: JobQueue,

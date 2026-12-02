@@ -4,7 +4,7 @@
 //! Theo khách (bước 33, D-275): hạn mức đếm theo khách; khách đặt khoá
 //! (`ai.connection.text.api_key`) hay mô hình (`ai.connection.text.model`) riêng thì lời gọi sinh
 //! chữ của khách đi bằng khoá / mô hình đó, cùng nhà cung cấp và địa chỉ máy chủ đã cấu hình. Tên
-//! theo quy ước kết nối đối tác; tên cũ `ai.api_key` / `ai.model` vẫn được nhận.
+//! theo quy ước kết nối đối tác.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -31,8 +31,7 @@ pub(crate) const TENANT_API_KEY: TenantSetting = TenantSetting::new(
      set up for); unset: the server's key.",
 )
 .secret()
-.group(CONNECTION_GROUP)
-.formerly("ai.api_key");
+.group(CONNECTION_GROUP);
 
 /// Mô hình riêng của khách. Cùng nhóm kết nối: mô hình là thứ chọn ở tài khoản của nhà cung cấp.
 pub(crate) const TENANT_MODEL: TenantSetting = TenantSetting::new(
@@ -40,8 +39,7 @@ pub(crate) const TENANT_MODEL: TenantSetting = TenantSetting::new(
     "Model this tenant's AI requests use, from the provider the server is set up for; unset: the \
      server's model.",
 )
-.group(CONNECTION_GROUP)
-.formerly("ai.model");
+.group(CONNECTION_GROUP);
 
 /// Khoá / mô hình riêng của khách đè lên cấu hình chung.
 pub(crate) struct TenantOverride {
