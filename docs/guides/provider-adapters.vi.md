@@ -115,6 +115,7 @@ Mỗi khách có địa chỉ webhook riêng. Đoạn cuối của nó định d
 tìm khách từ đó trước, rồi bộ nối kiểm thông báo bằng secret của **đúng khách đó**.
 
 ```rust
+use autoxide_kernel::http::Headers;
 use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, hex, hmac_sha256};
 
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
@@ -125,12 +126,12 @@ accounts.register_webhook(WebhookEndpoint::new(
 ));
 
 // In the trait:
-async fn verify_webhook(&self, tenant: TenantId, headers: &HeaderMap, body: &[u8])
+async fn verify_signed(&self, tenant: TenantId, headers: &Headers, body: &[u8])
     -> Result<GatewayNotification, Error> {
     let tenant = self.accounts.tenant(tenant).await?;
     let secret = self.accounts.require(&tenant, &WEBHOOK_SECRET).await?;
     let wanted = hex(&hmac_sha256(secret.as_str().as_bytes(), body)); // on the RAW body
-    let given = headers.get("x-acme-signature").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let given = headers.get("x-acme-signature").unwrap_or("");
     if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
         return Err(payment::signature_invalid());
     }

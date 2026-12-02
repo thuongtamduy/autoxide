@@ -505,14 +505,7 @@ impl LedgerService {
         body: &[u8],
     ) -> Result<u64, Error> {
         let feed = self.bank_feed(provider)?;
-        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được (D-20261129-webhook-headers).
-        let verified = autoxide_kernel::unstable::payment::verify_bank_feed_webhook(
-            feed.as_ref(),
-            tenant.id(),
-            headers,
-            body,
-        );
-        let transactions = match verified.await {
+        let transactions = match feed.verify_signed(tenant.id(), headers, body).await {
             Ok(found) => found,
             Err(error) => {
                 metrics::counter!("ledger_bank_feed_rejected_total", "provider" => feed.provider())

@@ -527,14 +527,7 @@ impl LedgerService {
         body: &[u8],
     ) -> Result<(), Error> {
         let gateway = self.gateway(Some(provider))?;
-        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được (D-20261129-webhook-headers).
-        let verified = autoxide_kernel::unstable::payment::verify_payment_webhook(
-            gateway.as_ref(),
-            tenant.id(),
-            headers,
-            body,
-        );
-        let notification = match verified.await {
+        let notification = match gateway.verify_signed(tenant.id(), headers, body).await {
             Ok(notification) => notification,
             Err(error) => {
                 metrics::counter!("ledger_webhook_rejected_total", "provider" => gateway.provider())
