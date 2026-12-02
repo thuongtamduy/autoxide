@@ -66,10 +66,10 @@ pub async fn leak_check(
         for uri in substitutions(path, ids) {
             // Không kiểm hợp đồng: ID lạ có thể cho câu trả lời mà bài khác đã kiểm.
             let answer = app.get(&uri).token(token).unchecked().send().await?;
-            if answer.status().is_success() && leaked(&answer.text()) {
+            if answer.status_code().is_success() && leaked(&answer.text()) {
                 violations.push(format!(
                     "GET {uri} → {}: shows data the caller must not see",
-                    answer.status()
+                    answer.status_code()
                 ));
             }
         }
@@ -145,7 +145,7 @@ pub async fn cursor_leak_check(
                     .unchecked()
                     .send()
                     .await?;
-                if !first.status().is_success() {
+                if !first.status_code().is_success() {
                     continue;
                 }
                 let Some(cursor) =
@@ -156,10 +156,10 @@ pub async fn cursor_leak_check(
                 tried += 1;
                 let next = format!("{uri}?limit=200{sort}&cursor={cursor}");
                 let answer = app.get(&next).token(other).unchecked().send().await?;
-                if answer.status().is_success() && leaked(&answer.text()) {
+                if answer.status_code().is_success() && leaked(&answer.text()) {
                     violations.push(format!(
                         "GET {next} → {}: a cursor of the other tenant shows its data",
-                        answer.status()
+                        answer.status_code()
                     ));
                 }
             }

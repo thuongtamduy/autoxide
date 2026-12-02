@@ -38,7 +38,7 @@ async fn send(app: &TestApp, token: Option<&str>, events: Value) -> Value {
         request = request.token(token);
     }
     let answer = request.send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::ACCEPTED, "{}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.text());
     answer.json()["data"].clone()
 }
 
@@ -100,7 +100,7 @@ async fn website_gui_su_kien_bao_cao_doc_so_gop_dong_y_that() {
         // Job theo lịch gộp; báo cáo đọc số gộp.
         settle(&app).await;
         let answer = app.get("/api/v1/analytics/overview").token("ops").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let overview = answer.json()["data"].clone();
         assert_eq!(overview["views"], 3);
         // Hai nguồn, mỗi nguồn một lượt (bằng nhau thì xếp theo tên): vào thẳng và từ Google.

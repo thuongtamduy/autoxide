@@ -257,7 +257,7 @@ async fn hang_so_can_file_truoc_khi_mo_ban_va_phat_quyen_tai_goi_lai_khong_phat_
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert_eq!(answer.body(), CONTENT);
         // `Range`: tải tiếp phần còn lại, không trừ lượt.
         let answer = shop
@@ -268,7 +268,7 @@ async fn hang_so_can_file_truoc_khi_mo_ban_va_phat_quyen_tai_goi_lai_khong_phat_
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(answer.status_code(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(answer.body(), &CONTENT[11..]);
         // Đoạn ngoài file: 416 kèm cỡ thật (`Content-Range: bytes */<cỡ>`).
         let answer = shop
@@ -279,7 +279,7 @@ async fn hang_so_can_file_truoc_khi_mo_ban_va_phat_quyen_tai_goi_lai_khong_phat_
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(answer.status_code(), StatusCode::RANGE_NOT_SATISFIABLE);
         let expected = format!("bytes */{}", CONTENT.len());
         assert_eq!(answer.header("content-range"), expected.as_str());
         let (status, _) =
@@ -339,7 +339,7 @@ async fn token_het_han_hay_thu_hoi() {
         // Chữ ký hay hạn bị sửa: như link sai.
         let forged = url.replace("exp=", "exp=1");
         let answer = shop.app.get(&forged).host("a.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(answer.json()["code"], "catalog.download_not_found");
         // Token cũ hết dùng sau khi cấp lại.
         let fresh = token_of(&shop, order).await;
@@ -357,7 +357,7 @@ async fn token_het_han_hay_thu_hoi() {
             (StatusCode::NOT_FOUND, Some("catalog.download_not_found"))
         );
         let answer = shop.app.get(&url).host("a.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
         let (_, grants) =
             call(&shop.app, "GET", &format!("/orders/{order}/downloads"), "boss", None).await;
         assert!(grants["data"][0]["revoked_at"].is_string(), "{grants}");
@@ -382,10 +382,10 @@ async fn url_ky_cua_khach_a_bi_tu_choi_o_khach_b() {
         assert_eq!(status, StatusCode::OK, "{link}");
         let url = link["data"]["url"].as_str().unwrap();
         let answer = shop.app.get(url).host("b.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(answer.json()["code"], "catalog.download_not_found");
         let answer = shop.app.get(url).host("a.example").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
     })
     .await
     .unwrap();

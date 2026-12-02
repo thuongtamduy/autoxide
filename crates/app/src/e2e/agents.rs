@@ -49,7 +49,7 @@ async fn llms_txt_co_moi_module_va_link() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let response = app.get("/llms.txt").send().await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status_code(), StatusCode::OK);
         let text = response.text();
         for (name, description) in app.modules().descriptions() {
             let line = format!("- [{name}](/api/v1/kernel/modules/{name}): {description}");
@@ -95,9 +95,9 @@ async fn moi_link_trong_llms_txt_khong_404() {
             // Không kiểm hợp đồng: `/mcp` trả 401 kiểu Problem nhưng `GET` không có trong OpenAPI.
             let response = app.get(&link).unchecked().send().await.unwrap();
             assert!(
-                matches!(response.status().as_u16(), 200 | 401),
+                matches!(response.status_code().as_u16(), 200 | 401),
                 "{link}: {}",
-                response.status()
+                response.status_code()
             );
         }
     })
@@ -121,10 +121,10 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
                 .collect();
             let response = app.get(&format!("/api/v1/openapi/{name}.json")).send().await.unwrap();
             if expected.is_empty() {
-                assert_eq!(response.status(), StatusCode::NOT_FOUND, "{name}");
+                assert_eq!(response.status_code(), StatusCode::NOT_FOUND, "{name}");
                 continue;
             }
-            assert_eq!(response.status(), StatusCode::OK, "{name}");
+            assert_eq!(response.status_code(), StatusCode::OK, "{name}");
             let document = response.json();
             let paths: Vec<&String> = document["paths"].as_object().unwrap().keys().collect();
             assert_eq!(paths, expected, "{name}");
@@ -149,10 +149,10 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
         assert!(documented > 15, "only {documented} modules have a document");
 
         let missing = app.get("/api/v1/openapi/marketplace.json").send().await.unwrap();
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(missing.json()["code"], "openapi_module_not_found");
         let no_suffix = app.get("/api/v1/openapi/content").send().await.unwrap();
-        assert_eq!(no_suffix.status(), StatusCode::NOT_FOUND);
+        assert_eq!(no_suffix.status_code(), StatusCode::NOT_FOUND);
 
         // Endpoint MCP riêng: chỉ tool, resource, prompt của module đó, vẫn theo permission.
         let agent = app.mcp_at("agent", "/mcp/content").await.unwrap();
@@ -292,7 +292,7 @@ async fn llms_full_va_api_catalog() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let full = app.get("/llms-full.txt").send().await.unwrap();
-        assert_eq!(full.status(), StatusCode::OK);
+        assert_eq!(full.status_code(), StatusCode::OK);
         let full = full.text();
         let overview = app.get("/llms.txt").send().await.unwrap().text();
         assert!(full.starts_with(&overview));
@@ -305,7 +305,7 @@ async fn llms_full_va_api_catalog() {
         assert!(full.contains("- `orders.refund_order`: "), "{full}");
 
         let catalog = app.get("/.well-known/api-catalog").send().await.unwrap();
-        assert_eq!(catalog.status(), StatusCode::OK);
+        assert_eq!(catalog.status_code(), StatusCode::OK);
         assert!(catalog.header("content-type").starts_with("application/linkset+json"));
         let catalog: Value = serde_json::from_slice(catalog.body()).unwrap();
         let entries = catalog["linkset"].as_array().unwrap();
@@ -317,7 +317,7 @@ async fn llms_full_va_api_catalog() {
                     continue;
                 }
                 let href = links[0]["href"].as_str().unwrap();
-                let status = app.get(href).send().await.unwrap().status();
+                let status = app.get(href).send().await.unwrap().status_code();
                 assert_eq!(status, StatusCode::OK, "{relation} {href}");
             }
         }

@@ -170,7 +170,12 @@ impl StreamedDownload {
             // Khoảng rỗng hay vượt cỡ file: header `Content-Range` sẽ sai (vd `bytes 5-4/10`), client đọc
             // nhầm. Trả 416 như RFC 9110 §15.5.17 thay vì gửi 206 hỏng. Module tự phân tích `Range` thì không bao
             // giờ tới đây: tới là lỗi của module, ghi log để thấy.
-            tracing::warn!(start, end, size, "StreamedDownload::range got a range outside the content");
+            tracing::warn!(
+                start,
+                end,
+                size,
+                "StreamedDownload::range got a range outside the content"
+            );
             let error = Error::new(
                 ErrorKind::RangeNotSatisfiable,
                 "range_not_satisfiable",

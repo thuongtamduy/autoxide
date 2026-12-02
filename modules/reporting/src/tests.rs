@@ -183,7 +183,7 @@ async fn child_on_other_database_appears_within_forward_interval() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), 200, "{}", response.text());
+        assert_eq!(response.status_code(), 200, "{}", response.text());
         let body = response.json();
         assert_eq!(body["data"]["groups"][0]["key"], shop_a.id().to_string());
         assert_eq!(body["data"]["totals"]["by_currency"][0]["amount"], "1200");

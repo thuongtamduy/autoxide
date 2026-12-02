@@ -26,14 +26,14 @@ async fn nguoi_mua_khong_doc_duoc_nhan_noi_bo() {
             .send()
             .await
             .unwrap();
-        assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
 
         let staff = app.get("/api/v1/kernel/tags").token("clerk").send().await.unwrap();
-        assert_eq!(staff.status(), StatusCode::OK);
+        assert_eq!(staff.status_code(), StatusCode::OK);
         assert_eq!(staff.json()["data"][0]["name"], "Fraud suspect");
 
         let buyer = app.get("/api/v1/kernel/tags").token("buyer").send().await.unwrap();
-        assert_eq!(buyer.status(), StatusCode::FORBIDDEN);
+        assert_eq!(buyer.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(buyer.json()["code"], "kernel.tags_staff_only");
         assert!(!buyer.text().contains("Fraud suspect"));
     })
@@ -56,7 +56,7 @@ async fn danh_sach_nhan_phan_trang_theo_ten() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+            assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
         }
         let walk = async |order: &str| -> Vec<String> {
             let mut names = Vec::new();
@@ -86,7 +86,7 @@ async fn danh_sach_nhan_phan_trang_theo_ten() {
         descending.reverse();
         assert_eq!(descending, ascending);
         let broken = app.get("/api/v1/kernel/tags?cursor=abc").token("boss").send().await.unwrap();
-        assert_eq!(broken.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(broken.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(broken.json()["errors"][0]["field"], "cursor");
     })
     .await

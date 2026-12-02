@@ -115,8 +115,16 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `seed_tenant`/`sample_data`/`sandbox_copy`, hook của `relocation` — **làm trước khi chuyển cụm module đầu
             tiên**; đăng ký có khoá (`resource_type`, `badge_source`…) giữ lệnh riêng,
             getter và hàm đăng ký cũ đếm bằng luật `start-context-legacy`
-      - [ ] Chuyển 38 module theo cụm (PR 7–12); baseline rỗng thì gắn `#[deprecated]` cho hàm cũ và getter cũ của
-            `StartContext`, bản sau gỡ
+      - [ ] Gỡ hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` (trước 1.0 gỡ thẳng, không
+            `#[deprecated]`). Mọi module đã chuyển (baseline `module-contract-legacy` / `start-context-legacy` rỗng);
+            đo 02/12/2026 còn: 127 `impl Module` cài 387 hàm cũ trong 88 file — gần hết là test của kernel / app /
+            testkit, cộng module nội bộ của kernel (`ops/builtin.rs` 19 hàm, `module/started.rs`); ~276 chỗ kernel /
+            app / testkit gọi `module.<hàm cũ>()` thay `manifest()`. Thứ tự: (1) kernel đọc `manifest()` và phần đăng
+            ký trong `start` ở mọi chỗ gọi; (2) chuyển module nội bộ (cùng mục "Phần còn bị chính kernel gọi" dưới
+            đây) và test theo cụm file; (3) gỡ hàm cũ, `Manifest::legacy`, trường `declared`. Đụng
+            `module/registry/runtime.rs` — làm sau khi phiên phá vòng `Arc` / `runtime.close()` gộp. Luật
+            `module-contract-legacy`, `module-contract-mixed`, `start-context-legacy` GIỮ (baseline rỗng, chặn tái phát
+            khi còn hàm cũ); gỡ cùng bước (3) vì khi đó trình biên dịch chặn thay
 - [ ] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel; file trên 880 dòng tách theo trách nhiệm (phần đa khách
       ~21.700 dòng). Tách phần còn lại của kernel theo lớp: **sau 1.0** — đo 26/11/2026 chỉ rút 6–9% thời gian build lại, dưới
       ngưỡng 20% (mặt tiền giữ đường dẫn nên tách sau không phá vỡ)
@@ -143,15 +151,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
-      - [ ] Testkit bọc kiểu `http` (`StatusCode`, `Method`, `Request`) để test của module bỏ `axum` ở
-            `[dev-dependencies]`; baseline `wrapped-libraries-dev` về rỗng. Đã có: `autoxide_testkit::http`
-            (`StatusCode`, `Method`, `Client` cho bench), `status_code()`; `notes`, `esms`, `einvoice_sepay` bỏ `axum`
-            khỏi `[dev-dependencies]`; `examples/external-module` dùng `autoxide_testkit::http`; `idempotency` (cụm 1:
-            handler giả viết bằng `#[endpoint]`, lỗi của kernel và `http::NoStore`). Còn:
-            `http::Client::new(axum::Router)` và `TestApp::router()` lộ `axum` — đổi khi `autoxide_kernel::http::build`
-            thôi trả `axum::Router`; `TestResponse::status()` / `headers()` / `body(Body)` và trường
-            `McpClientError::status` (kiểu `http`) gắn `#[deprecated]` khi không test nào trong repo còn gọi, gỡ bản minor
-            sau; `status_code()` là hàm ở lại sau 1.0 (không đổi kiểu trả về của `status()`)
+      - [ ] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
+            `autoxide_kernel::http::build` thôi trả `axum::Router` (phần `TestResponse` / `TestRequest` /
+            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`)
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)

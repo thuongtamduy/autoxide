@@ -15,8 +15,8 @@ use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent};
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, FakeSmsSender, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     let body = if response.body().is_empty() { Value::Null } else { response.json() };
     (status, body)
 }
@@ -224,16 +224,16 @@ async fn sandbox_dung_quyen_cua_khach_goc_va_huy_hieu_ban_thu() {
         let body = json!({"code": "small", "name": "Small", "status": "active",
             "modules": ["forms"], "limits": {"kernel.sandboxes": 1}});
         let plan = app.post("/api/v1/plans/plans").token("ops").json(body).send().await.unwrap();
-        assert_eq!(plan.status(), StatusCode::CREATED);
+        assert_eq!(plan.status_code(), StatusCode::CREATED);
         let body = json!({"plan_id": plan.json()["data"]["id"], "trial": false});
         let uri = format!("/api/v1/plans/tenants/{}/subscription", shop.id());
         let subscribed = app.put(&uri).token("ops").json(body).send().await.unwrap();
-        assert_eq!(subscribed.status(), StatusCode::OK);
+        assert_eq!(subscribed.status_code(), StatusCode::OK);
 
         let path = format!("/api/v1/kernel/tenants/{}/sandboxes", shop.id());
         let created =
             app.post(&path).token("owner").json(json!({"name": "Try"})).send().await.unwrap();
-        assert_eq!(created.status(), StatusCode::CREATED);
+        assert_eq!(created.status_code(), StatusCode::CREATED);
         let id: uuid::Uuid = created.json()["data"]["id"].as_str().unwrap().parse().unwrap();
         settle(&app).await;
         let sandbox = TenantId::from_uuid(id);
@@ -252,7 +252,7 @@ async fn sandbox_dung_quyen_cua_khach_goc_va_huy_hieu_ban_thu() {
             .send()
             .await
             .unwrap();
-        assert_eq!(badge.status(), StatusCode::OK);
+        assert_eq!(badge.status_code(), StatusCode::OK);
         let badge: Value = badge.json();
         assert_eq!(badge["data"]["kind"], "sandbox", "{badge}");
         assert_eq!(badge["data"]["link_url"], "");

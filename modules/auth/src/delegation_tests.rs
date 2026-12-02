@@ -48,7 +48,7 @@ async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "{}", response.json());
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 

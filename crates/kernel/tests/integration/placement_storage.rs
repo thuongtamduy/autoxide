@@ -119,7 +119,7 @@ async fn noi_luu_rieng_luu_ma_hoa_va_khong_bao_gio_lo_khoa() {
         assert!(!sealed.contains("SECRET") && !sealed.contains("spare-files"));
         let answer = world.app.get("/api/v1/kernel/placements").token("platform").send().await;
         let answer = answer.unwrap();
-        assert_eq!(answer.status(), 200);
+        assert_eq!(answer.status_code(), 200);
         let text = answer.text();
         assert!(!text.contains("SECRET-VALUE-5678") && !text.contains("KEY-ID-1234"), "{text}");
         let listed = answer.json()["data"].as_array().unwrap().clone();

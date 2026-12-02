@@ -4,8 +4,8 @@
 //! vụ trên bình luận ẩn rồi hiện lại; người báo tra cứu bằng mã. `compliance` không đọc bảng của
 //! `content` / `comments`. Chạy trên cả SQLite và Postgres.
 
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 async fn app(test: &TestDatabase) -> TestApp {
@@ -53,7 +53,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Chạy job và phát event tới khi hết việc.
@@ -103,7 +103,7 @@ async fn bao_hang_gia_an_trang_roi_hien_lai_khi_bac() {
             .send()
             .await
             .unwrap();
-        assert!(published.status().is_success(), "{}", published.text());
+        assert!(published.status_code().is_success(), "{}", published.text());
         assert_eq!(page_status(&app).await, StatusCode::OK);
         let (status, _) = call(
             &app,

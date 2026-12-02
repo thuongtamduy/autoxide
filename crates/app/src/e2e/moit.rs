@@ -4,8 +4,8 @@
 //! bộ hồ sơ có URL trang → ghi trạng thái "đã thông báo" kèm logo → logo công khai theo tên miền.
 //! Chạy trên cả SQLite và Postgres.
 
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 async fn app(test: &TestDatabase) -> TestApp {
@@ -43,7 +43,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 fn status_of(checklist: &Value, key: &str) -> String {
@@ -122,7 +122,7 @@ async fn trang_tu_mau_gan_website_roi_logo_cong_khai() {
             .send()
             .await
             .unwrap();
-        assert!(published.status().is_success(), "{}", published.text());
+        assert!(published.status_code().is_success(), "{}", published.text());
         let (_, checklist) =
             call(&app, Method::GET, &format!("/compliance/websites/{id}/checklist"), None).await;
         assert_eq!(status_of(&checklist, "page.return_policy"), "met");
@@ -143,7 +143,7 @@ async fn trang_tu_mau_gan_website_roi_logo_cong_khai() {
         assert_eq!(status, StatusCode::OK, "{done}");
         let badge =
             app.get("/api/v1/compliance/public/badge").host("shop.example").send().await.unwrap();
-        assert_eq!(badge.status(), StatusCode::OK, "{}", badge.text());
+        assert_eq!(badge.status_code(), StatusCode::OK, "{}", badge.text());
         assert_eq!(badge.json()["data"]["color"], "blue");
         let owner = app.get("/api/v1/compliance/public/owner").send().await.unwrap();
         assert_eq!(owner.json()["data"]["tax_code"], "0101234567");

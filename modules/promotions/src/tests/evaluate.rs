@@ -224,7 +224,7 @@ async fn ma_cong_khai_cho_trang_san_pham() {
             )
         };
         let answer = setup.app.request(autoxide_testkit::http::Method::GET, &uri(product)).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
         let rows = found["data"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{found}");
@@ -235,7 +235,7 @@ async fn ma_cong_khai_cho_trang_san_pham() {
         // Biến thể không thuộc sản phẩm: 404.
         let answer =
             setup.app.request(autoxide_testkit::http::Method::GET, &uri(Uuid::now_v7())).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();

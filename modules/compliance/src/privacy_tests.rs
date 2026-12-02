@@ -94,7 +94,7 @@ async fn muc_dich_mac_dinh_khach_ghi_de_va_cong_khai() {
         assert_eq!(status, StatusCode::NOT_FOUND);
 
         let public = app.get("/api/v1/compliance/public/purposes").send().await.unwrap();
-        assert_eq!(public.status(), StatusCode::OK);
+        assert_eq!(public.status_code(), StatusCode::OK);
         let public = public.json();
         let keys: Vec<&str> = public["data"]
             .as_array()

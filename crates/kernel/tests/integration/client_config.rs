@@ -56,7 +56,7 @@ async fn cau_hinh_cho_giao_dien_gom_phan_cua_tung_module() {
             .await
             .unwrap();
         let answer = app.request(Method::GET, "/api/v1/kernel/client-config").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         let data = &answer.json()["data"];
         assert_eq!(data["shop"], json!({"currencies": ["VND", "USD"], "max_items": 50}));
         assert_eq!(data["kernel"]["public_url"], "https://api.example.com");

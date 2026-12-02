@@ -16,7 +16,7 @@
 //!     .await
 //!     .unwrap();
 //! let answer = app.post("/api/v1/notes").token("ada").json(serde_json::json!({})).send().await.unwrap();
-//! assert_eq!(answer.status(), 422);
+//! assert_eq!(answer.status_code().as_u16(), 422);
 //! # }
 //! ```
 //!
@@ -58,7 +58,7 @@ use autoxide_kernel::tenancy::{
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 use axum::Router;
 use axum::body::Body;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Request, header};
 use serde_json::Value;
 use tower::ServiceExt as _;
 use utoipa::openapi::OpenApi;
@@ -804,13 +804,6 @@ impl TestRequest<'_> {
         self
     }
 
-    /// Any body, e.g. `Body::from_stream(…)` to send in chunks, with no
-    /// `Content-Length` (set `Content-Type` yourself with [`TestRequest::header`]).
-    pub fn body(mut self, body: Body) -> Self {
-        self.body = Some(body);
-        self
-    }
-
     /// Does not check the response against the OpenAPI contract — only for tests that deliberately produce an
     /// answer outside the contract. A contract mismatch is usually a real bug (in the docs or the code): fix
     /// it instead of calling this.
@@ -853,7 +846,11 @@ impl TestRequest<'_> {
             )
             .map_err(|e| fail("response does not match docs/openapi.json", e))?;
         }
-        Ok(TestResponse { status, headers, body: body.to_vec() })
+        Ok(TestResponse {
+            status: crate::http::StatusCode::from(status),
+            headers,
+            body: body.to_vec(),
+        })
     }
 
     /// Sends through the router and returns the answer while its body is still coming: the status now, the body
@@ -902,38 +899,48 @@ impl fmt::Debug for TestStream {
 /// An answer whose body has been fully read.
 #[derive(Debug)]
 pub struct TestResponse {
-    status: StatusCode,
+    status: crate::http::StatusCode,
+    // Kiểu `http` chỉ ở bên trong: test đọc header qua `header` / `header_all` / `has_header` (tên là chuỗi), nên
+    // không phải khai `axum` / `http`.
     headers: HeaderMap,
     body: Vec<u8>,
 }
 
 impl TestResponse {
-    /// The status as the `http` crate's type. Old path: tests use [`status_code`](Self::status_code), so they do
-    /// not depend on `http` / `axum`. `status()` is deprecated once no test in the repository calls it, and
-    /// removed in the following minor release.
-    pub fn status(&self) -> StatusCode {
+    /// The status (`assert_eq!(response.status_code(), StatusCode::CREATED)` with
+    /// [`autoxide_testkit::http::StatusCode`](crate::http::StatusCode)).
+    pub fn status_code(&self) -> crate::http::StatusCode {
         self.status
     }
 
-    /// The status (`assert_eq!(response.status_code(), StatusCode::CREATED)` with
-    /// [`autoxide_testkit::http::StatusCode`](crate::http::StatusCode)). The accessor that stays.
-    pub fn status_code(&self) -> crate::http::StatusCode {
-        crate::http::StatusCode::from(self.status)
-    }
-
-    pub fn headers(&self) -> &HeaderMap {
-        &self.headers
-    }
-
-    /// Header value as a string; `""` when absent or not ASCII.
-    pub fn header(&self, name: impl TryInto<HeaderName>) -> &str {
-        name.try_into()
-            .ok()
-            .and_then(|name| self.headers.get(name))
+    /// Header value as a string (name in any case); `""` when absent or not ASCII. The first value when the
+    /// header is repeated ([`header_all`](Self::header_all) gives every one).
+    pub fn header(&self, name: impl AsRef<str>) -> &str {
+        self.headers
+            .get(name.as_ref())
             .and_then(|value: &HeaderValue| value.to_str().ok())
             .unwrap_or("")
     }
 
+    /// Every value of a repeated header (`Vary`, `Set-Cookie`), in order; values that are not ASCII are skipped.
+    pub fn header_all(&self, name: impl AsRef<str>) -> Vec<&str> {
+        self.headers.get_all(name.as_ref()).iter().filter_map(|value| value.to_str().ok()).collect()
+    }
+
+    /// Every header as `(name, value)`, names in lower case, in order; values that are not ASCII are skipped.
+    pub fn header_pairs(&self) -> Vec<(&str, &str)> {
+        self.headers
+            .iter()
+            .filter_map(|(name, value)| Some((name.as_str(), value.to_str().ok()?)))
+            .collect()
+    }
+
+    /// Whether the response has header `name`.
+    pub fn has_header(&self, name: impl AsRef<str>) -> bool {
+        self.headers.contains_key(name.as_ref())
+    }
+
+    /// The body as bytes.
     pub fn body(&self) -> &[u8] {
         &self.body
     }

@@ -10,8 +10,8 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_ledger::api::{Ledger, NewPayment, Payment};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
@@ -64,12 +64,10 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let replayed = response
-        .headers()
-        .get("idempotent-replayed")
-        .map(|value| value.to_str().unwrap().to_owned());
+    let replayed =
+        Some(response.header("idempotent-replayed").to_owned()).filter(|value| !value.is_empty());
     let body = if response.body().is_empty() { Value::Null } else { response.json() };
-    (response.status(), replayed, body)
+    (response.status_code(), replayed, body)
 }
 
 /// Chủ khách `shop` (admin, email đã xác minh), đã đăng nhập; trả access token.
@@ -544,7 +542,7 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(uploaded.status(), StatusCode::CREATED, "{}", uploaded.text());
+        assert_eq!(uploaded.status_code(), StatusCode::CREATED, "{}", uploaded.text());
         let file = json!({"file_id": uploaded.json()["data"]["id"]});
         let uri = format!("/catalog/variants/{variant}/digital-assets");
         let (status, _, attached) = staff(Method::POST, &uri, Some(file)).await;
@@ -558,7 +556,7 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(active.status(), StatusCode::OK, "{}", active.text());
+        assert_eq!(active.status_code(), StatusCode::OK, "{}", active.text());
 
         // Người mua vãng lai trong sandbox: giỏ, đặt hàng trả bằng thẻ.
         let guest = |method: Method, path: &str, cart: Option<&str>, body: Value| {
@@ -570,14 +568,14 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             request.json(body)
         };
         let cart = guest(Method::POST, "/orders/carts", None, json!({})).send().await.unwrap();
-        assert_eq!(cart.status(), StatusCode::CREATED, "{}", cart.text());
+        assert_eq!(cart.status_code(), StatusCode::CREATED, "{}", cart.text());
         let cart = cart.json();
         let cart_id = cart["data"]["id"].as_str().unwrap().to_owned();
         let cart_token = cart["data"]["cart_token"].as_str().unwrap().to_owned();
         let uri = format!("/orders/carts/{cart_id}/lines/{variant}");
         let line = guest(Method::PUT, &uri, Some(&cart_token), json!({"quantity": 1}));
         let line = line.send().await.unwrap();
-        assert_eq!(line.status(), StatusCode::OK, "{}", line.text());
+        assert_eq!(line.status_code(), StatusCode::OK, "{}", line.text());
         let quote = line.json()["data"]["quote_token"].as_str().unwrap().to_owned();
         let body = json!({"cart_id": cart_id, "quote_token": quote, "payment_method": "card",
             "contact": {"name": "An", "phone": "0901234567"}});
@@ -586,7 +584,7 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(placed.status(), StatusCode::CREATED, "{}", placed.text());
+        assert_eq!(placed.status_code(), StatusCode::CREATED, "{}", placed.text());
         let order = placed.json()["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
 
         // Lượt thu của đơn theo `source_id`, rồi đóng vai đối tác.

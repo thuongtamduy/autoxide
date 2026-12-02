@@ -5,7 +5,7 @@
 //! ```no_run
 //! # async fn example(app: &autoxide_testkit::TestApp) {
 //! let (answer, statements) = app.statements(app.get("/api/v1/notes").token("ada").send()).await;
-//! assert_eq!(answer.unwrap().status(), 200);
+//! assert_eq!(answer.unwrap().status_code(), 200);
 //! assert!(statements.len() <= 2, "{statements:#?}");
 //! # }
 //! ```

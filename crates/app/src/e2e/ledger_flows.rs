@@ -12,8 +12,8 @@ use autoxide_kernel::unstable::payment::{PaymentGateway, PayoutGateway};
 use autoxide_ledger::api::{
     AccountKey, Collection, Counterparty, FlowEvent, Ledger, SaleAmounts, Settlement,
 };
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, FakePayoutGateway, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -26,14 +26,14 @@ const PERMISSIONS: [&str; 5] = [
 ];
 
 async fn call(app: &TestApp, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}")).token("ops");
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 fn vnd(minor: i64) -> Money {

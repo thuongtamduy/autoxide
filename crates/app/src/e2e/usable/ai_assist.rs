@@ -95,7 +95,7 @@ async fn if_match(
     }
     let answer = request.send().await.unwrap();
     let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert_eq!(answer.status().as_u16(), expected, "{method} {path}: {json}");
+    assert_eq!(answer.status_code().as_u16(), expected, "{method} {path}: {json}");
     json
 }
 
@@ -136,7 +136,7 @@ async fn goi_y_seo_dich_bai_tim_theo_nghia_va_alt_anh() {
         // Gợi ý alt cho ảnh.
         let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guides/files/photo.png")).unwrap();
         let uploaded = app.post("/api/v1/media?name=photo.png").token(ADMIN).header("content-type", "image/png").bytes(png).send().await.unwrap();
-        assert_eq!(uploaded.status(), 201, "{}", uploaded.text());
+        assert_eq!(uploaded.status_code(), 201, "{}", uploaded.text());
         let item = uploaded.json()["data"]["id"].as_str().unwrap().to_owned();
         // Máy chủ không gửi ảnh riêng tư cho nhà cung cấp AI: ảnh dùng trên website thì công khai.
         if_match(&app, "PATCH", &format!("/api/v1/media/{item}"), Some(json!({"visibility": "public"})), 200).await;

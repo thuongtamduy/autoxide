@@ -965,6 +965,10 @@ cả SQLite và Postgres.
       `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors> for Error`; kiểu của kernel derive bằng
       `#[derive(Validate)]` của kernel; email / URL kiểm bằng hàm của kernel (test so từng ca với `validator`);
       `validator` chỉ còn là dev-dependency của kernel cho các test so đó
+- [x] Testkit bọc kiểu `http` của câu trả lời (02/12/2026): gỡ `TestResponse::status()` / `headers()` và
+      `TestRequest::body(Body)`; thêm `header_all`, `has_header`, `header_pairs` (tên là chuỗi); `McpClientError::status`
+      thành `autoxide_testkit::http::StatusCode`; mọi test trong repo chuyển sang `status_code()`; baseline
+      `wrapped-libraries-dev` rỗng
 
 ### G3 — Nâng cấp một nút
 

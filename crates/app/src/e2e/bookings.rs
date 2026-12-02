@@ -11,8 +11,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_ledger::api::Ledger;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::{ConnectionTrait, Statement};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -24,14 +24,14 @@ async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn ok(app: &TestApp, method: &str, uri: &str, body: Value, expected: StatusCode) -> Value {
@@ -130,7 +130,7 @@ async fn coc_qua_ledger_huy_muon_hoan_theo_chinh_sach() {
         for (name, value) in &headers {
             request = request.header(name, value);
         }
-        assert!(request.send().await.unwrap().status().is_success());
+        assert!(request.send().await.unwrap().status_code().is_success());
         drain(&app).await;
         let (_, got) = call(&app, "GET", &format!("/bookings/bookings/{id}"), "ann", None).await;
         assert_eq!((got["data"]["status"].as_str(), got["data"]["deposit"]["status"].as_str()), (Some("confirmed"), Some("paid")));

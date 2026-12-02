@@ -117,7 +117,7 @@ async fn ma_sandbox_o_khach_that_khong_ra_verified_gia() {
             .send()
             .await
             .unwrap();
-        assert_eq!(created.status(), StatusCode::CREATED, "{:?}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{:?}", created.json());
         let id: uuid::Uuid = created.json()["data"]["id"].as_str().unwrap().parse().unwrap();
         let worker = app.modules().worker(4).unwrap();
         while worker.run_once().await.unwrap() > 0 {}

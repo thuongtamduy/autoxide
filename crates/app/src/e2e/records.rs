@@ -22,7 +22,7 @@ async fn loai_doi_tuong_kem_co_cay_theo_quyen_doc() {
         // Mọi loại trong một trang (`limit` tối đa): kiểm cả danh sách.
         let answer =
             app.get("/api/v1/kernel/records/types?limit=200").token("editor").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         let types: Vec<Value> = answer.json()["data"].as_array().unwrap().clone();
         let find = |kind: &str| types.iter().find(|row| row["kind"] == kind).cloned();
         assert_eq!(find("content.term").unwrap()["has_children"], true);
@@ -36,7 +36,7 @@ async fn loai_doi_tuong_kem_co_cay_theo_quyen_doc() {
         assert_eq!(kinds, sorted);
 
         let answer = app.get("/api/v1/kernel/records/types").token("nobody").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert!(answer.json()["data"].as_array().unwrap().is_empty());
     })
     .await

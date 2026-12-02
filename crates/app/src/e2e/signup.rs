@@ -9,8 +9,8 @@ use std::sync::Arc;
 use autoxide_compliance::api::{AcceptanceGate, Subject};
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
@@ -63,7 +63,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn ok(
@@ -138,7 +138,7 @@ async fn finish_kyc(app: &TestApp, verifier: &FakeIdentityVerifier, verified: bo
     for (name, value) in &headers {
         request = request.header(name, value);
     }
-    assert_eq!(request.send().await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(request.send().await.unwrap().status_code(), StatusCode::NO_CONTENT);
     settle(app).await;
 }
 

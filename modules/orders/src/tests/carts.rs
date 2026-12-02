@@ -140,7 +140,7 @@ async fn cart_token_from_other_tenant_is_rejected() {
             .send()
             .await
             .unwrap();
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.text());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.text());
         let body = created.json();
         let (id, token) =
             (body["data"]["id"].as_str().unwrap(), body["data"]["cart_token"].as_str().unwrap());
@@ -149,8 +149,8 @@ async fn cart_token_from_other_tenant_is_rejected() {
                 .header("Autoxide-Tenant", tenant)
                 .header("Cart-Token", token)
         };
-        assert_eq!(read("a").send().await.unwrap().status(), StatusCode::OK);
-        assert_eq!(read("b").send().await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(read("a").send().await.unwrap().status_code(), StatusCode::OK);
+        assert_eq!(read("b").send().await.unwrap().status_code(), StatusCode::NOT_FOUND);
         // Sai token ở đúng khách: 401.
         let wrong = app
             .get(&format!("/api/v1/orders/carts/{id}"))
@@ -159,7 +159,7 @@ async fn cart_token_from_other_tenant_is_rejected() {
             .send()
             .await
             .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(wrong.status_code(), StatusCode::UNAUTHORIZED);
         assert_eq!(wrong.json()["code"], "orders.cart_token_invalid");
     })
     .await

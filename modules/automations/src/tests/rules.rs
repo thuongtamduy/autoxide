@@ -380,7 +380,7 @@ async fn mau_luat_phan_trang_theo_id() {
             loop {
                 let answer = harness.app.get(&uri).token("1").send().await.unwrap();
                 assert_eq!(
-                    answer.status(),
+                    answer.status_code(),
                     autoxide_testkit::http::StatusCode::OK,
                     "{}",
                     answer.json()
@@ -398,7 +398,7 @@ async fn mau_luat_phan_trang_theo_id() {
         }
         let wrong = harness.app.get("/api/v1/automations/templates?cursor=x").token("1");
         let wrong = wrong.send().await.unwrap();
-        assert_eq!(wrong.status(), autoxide_testkit::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), autoxide_testkit::http::StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();

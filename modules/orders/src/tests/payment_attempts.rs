@@ -28,7 +28,7 @@ async fn send(
     }
     let answer = request.json(body).send().await.unwrap();
     let replayed =
-        answer.headers().get("idempotent-replayed").map(|value| value.to_str().unwrap().to_owned());
+        Some(answer.header("idempotent-replayed").to_owned()).filter(|value| !value.is_empty());
     let json = if answer.body().is_empty() { Value::Null } else { answer.json() };
     (answer.status_code(), replayed, json)
 }

@@ -118,7 +118,7 @@ async fn dinh_danh_qua_nha_cung_cap_roi_cong_kyc_mo() {
             .send()
             .await
             .unwrap();
-        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(bad.status_code(), StatusCode::UNAUTHORIZED);
 
         verifier.complete(&reference, true, "NGUYEN VAN A", "001099012345");
         assert_eq!(callback(&app, &reference).await, StatusCode::NO_CONTENT);
@@ -198,9 +198,9 @@ async fn nhan_vien_dinh_danh_to_chuc_qua_dang_ky_kinh_doanh() {
                 .json(json!({"value": value}))
         };
         let answer = setting("https://shop.example/kyc").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "an origin has no path");
+        assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "an origin has no path");
         let answer = setting("https://shop.example, http://localhost:3000").send().await.unwrap();
-        assert!(answer.status().is_success(), "{}", answer.json());
+        assert!(answer.status_code().is_success(), "{}", answer.json());
         let (status, session) = call(&app, "POST", &uri, "admin", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{session}");
         assert_eq!(session["data"]["profile_id"], profile.as_str());
@@ -412,7 +412,7 @@ async fn van_ban_co_phien_ban_va_phai_chap_nhan_lai() {
 
         // Trang công khai: bản hiện hành, không cần đăng nhập.
         let public = app.get("/api/v1/compliance/public/documents/terms_of_use?locale=vi").send().await.unwrap();
-        assert_eq!(public.status(), StatusCode::OK);
+        assert_eq!(public.status_code(), StatusCode::OK);
         assert_eq!(public.json()["data"]["version"], 3);
 
         let (_, stats) = call(&app, "GET", &format!("/documents/{id}/acceptance-stats"), "admin", None).await;

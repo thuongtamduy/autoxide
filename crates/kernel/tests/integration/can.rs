@@ -148,10 +148,10 @@ async fn ly_do_khop_loi_that_cua_endpoint() {
         };
 
         let clerk = ask("clerk").await;
-        assert_eq!(clerk.status(), StatusCode::OK, "{}", clerk.json());
+        assert_eq!(clerk.status_code(), StatusCode::OK, "{}", clerk.json());
         let answers = clerk.json()["data"].clone();
         assert_eq!(answers[0]["allowed"], true);
-        assert_eq!(call("clerk", "/api/v1/shop").await.status(), StatusCode::OK);
+        assert_eq!(call("clerk", "/api/v1/shop").await.status_code(), StatusCode::OK);
         assert_eq!(
             (answers[1]["reason"].as_str(), answers[1]["required_module"].as_str()),
             (Some("module_not_enabled"), Some("off"))
@@ -173,7 +173,7 @@ async fn ly_do_khop_loi_that_cua_endpoint() {
             .send()
             .await
             .unwrap();
-        assert_eq!(empty.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(empty.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
