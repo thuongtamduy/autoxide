@@ -470,7 +470,11 @@ impl LedgerService {
                     && current.claimed_payment_id == Some(payment)
             });
             if same {
-                return self.finish_claim(tenant, current, Actor::from(principal)).await;
+                let done = self.finish_claim(tenant, current, Actor::from(principal)).await?;
+                if done.status == "open" {
+                    return Err(crate::payments::payment_state("succeeded"));
+                }
+                return Ok(done);
             }
             return Ok(current);
         }
@@ -506,7 +510,15 @@ impl LedgerService {
                 // toán khác nhau từng cùng thấy `open` và cùng ghi thu — một khoản tiền trả cho hai đơn. Chỉ một
                 // bên đổi được `open` → `resolving`; bên kia trả mục như hiện có.
                 return match self.claim_exception(tenant, id, &claim).await? {
-                    Ok(claimed) => self.finish_claim(tenant, claimed, Actor::from(principal)).await,
+                    Ok(claimed) => {
+                        let done =
+                            self.finish_claim(tenant, claimed, Actor::from(principal)).await?;
+                        // Thanh toán vừa được thu bằng đường khác: mục về `open`, nói rõ cho người gọi.
+                        if done.status == "open" {
+                            return Err(crate::payments::payment_state("succeeded"));
+                        }
+                        Ok(done)
+                    }
                     Err(current) => Ok(current),
                 };
             }

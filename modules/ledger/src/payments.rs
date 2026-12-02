@@ -839,6 +839,10 @@ impl LedgerService {
                     .update::<crate::entity::Exception>()
                     .set(crate::entity::Exception::CLAIM_CAPTURED, true)
                     .filter(crate::entity::Exception::ID.eq(claim))
+                    .filter(
+                        crate::entity::Exception::STATUS.eq(crate::reconcile::RESOLVING.to_owned()),
+                    )
+                    .filter(crate::entity::Exception::CLAIMED_PAYMENT_ID.eq(Some(id)))
                     .exec()
                     .await?;
             }
