@@ -32,7 +32,7 @@ fn root() -> Uuid {
 async fn config(app: &TestApp, granted: &str) -> Value {
     let uri = format!("/api/v1/compliance/public/consent-config?granted={granted}&locale=vi");
     let answer = app.get(&uri).send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(answer.status_code(), StatusCode::OK);
     answer.json()
 }
 

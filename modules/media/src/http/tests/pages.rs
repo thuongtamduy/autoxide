@@ -26,11 +26,11 @@ async fn mac_dinh_cua_order_theo_sort() {
             let uri = format!("?name={name}&tags=t{name}");
             let upload_headers = [("authorization", admin.as_str()), ("content-type", "image/png")];
             let answer = send(&app, "POST", &uri, &upload_headers, samples::png(size, size)).await;
-            assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
         }
         let list = async |uri: &str| {
             let answer = send(&app, "GET", uri, &headers, Vec::new()).await;
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             answer.json()
         };
         assert_eq!(names(&list("?sort=name").await), ["a.png", "b.png", "c.png"]);

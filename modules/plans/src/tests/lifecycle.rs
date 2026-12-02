@@ -271,14 +271,14 @@ async fn ha_goi_doi_het_ky_nang_goi_lap_ky_ti_le() {
         let max = priced(&app, "max", 900_000, 0).await;
         assign(&app, &pro, false).await;
         // Hạ gói: hẹn tới hết kỳ.
-        let body = json!({"plan_id": basic.0, "reference": "down-1"});
+        let body = json!({"plan_id": basic.0});
         let sub = ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
         assert_eq!(
             (sub["data"]["plan_id"].clone(), sub["data"]["scheduled_plan_id"].clone()),
             (json!(pro.0), json!(basic.0))
         );
         // Nâng gói: ngay, kèm kỳ tỉ lệ (chênh 600 000, gần trọn kỳ còn lại).
-        let body = json!({"plan_id": max.0, "price_id": max.1, "reference": "up-1"});
+        let body = json!({"plan_id": max.0, "price_id": max.1});
         let sub = ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
         assert_eq!(
             (sub["data"]["plan_id"].clone(), sub["data"]["scheduled_plan_id"].clone()),
@@ -295,7 +295,7 @@ async fn ha_goi_doi_het_ky_nang_goi_lap_ky_ti_le() {
         let amount: i64 = proration["amount"]["amount"].as_str().unwrap().parse().unwrap();
         assert!((590_000..=600_000).contains(&amount), "{amount}");
         // Hạ gói lần nữa, rồi hết kỳ (gói rẻ không giá: không phải trả): áp gói mới.
-        let body = json!({"plan_id": basic.0, "reference": "down-2"});
+        let body = json!({"plan_id": basic.0});
         ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
         let id = proration["id"].as_str().unwrap();
         ok(&app, Method::POST, &format!("/plans/billing-periods/{id}/void"), "ops", None).await;
@@ -311,6 +311,55 @@ async fn ha_goi_doi_het_ky_nang_goi_lap_ky_ti_le() {
     .unwrap();
 }
 
+/// Gọi lại cùng lệnh đổi gói (mất phản hồi): không đổi gì thêm — không event, không kỳ tỉ lệ mới.
+#[tokio::test]
+async fn doi_goi_goi_lai_khong_doi_gi_them() {
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 300_000, 0).await;
+        let max = priced(&app, "max", 900_000, 0).await;
+        let basic = priced(&app, "basic", 0, 0).await;
+        assign(&app, &pro, false).await;
+        let changed = || super::store::events(&app, "plans.subscription_plan_changed");
+        let up = json!({"plan_id": max.0, "price_id": max.1});
+        let first =
+            ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(up.clone())).await;
+        let after_first = changed().await;
+        let again = ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(up)).await;
+        assert_eq!(again["data"], first["data"]);
+        assert_eq!(changed().await, after_first, "gọi lại không ghi event");
+        let periods = ok(&app, Method::GET, "/plans/billing-periods", "owner", None).await;
+        let prorations =
+            periods["data"].as_array().unwrap().iter().filter(|p| p["kind"] == "proration").count();
+        assert_eq!(prorations, 1);
+        // Hai lần gọi lại cùng lúc: vẫn một kỳ tỉ lệ, không event mới.
+        let top = priced(&app, "top", 1_500_000, 0).await;
+        let up = json!({"plan_id": top.0, "price_id": top.1});
+        let path = "/plans/subscription/change";
+        let before = changed().await;
+        let (one, two) = tokio::join!(
+            ok(&app, Method::POST, path, "owner", Some(up.clone())),
+            ok(&app, Method::POST, path, "owner", Some(up)),
+        );
+        assert_eq!(one["data"]["plan_id"], two["data"]["plan_id"]);
+        assert_eq!(changed().await, before + 1, "một lần đổi thật, lần kia không ghi gì");
+        let periods = ok(&app, Method::GET, "/plans/billing-periods", "owner", None).await;
+        let prorations =
+            periods["data"].as_array().unwrap().iter().filter(|p| p["kind"] == "proration").count();
+        // Lần đổi thật này lập đúng một kỳ (kể cả khi trùng giây với lần nâng trên), lần gọi lại không lập thêm.
+        assert_eq!(prorations, 2, "{periods}");
+        // Hạ gói hẹn hết kỳ: gọi lại cũng không đổi gì.
+        let down = json!({"plan_id": basic.0});
+        ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(down.clone())).await;
+        let scheduled = changed().await;
+        ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(down)).await;
+        assert_eq!(changed().await, scheduled);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn mail_nhac_khong_gui_trung() {
     TestDatabase::run(async |test| {
@@ -318,12 +367,17 @@ async fn mail_nhac_khong_gui_trung() {
         let app = app(test, &mails).await;
         let pro = priced(&app, "pro", 199_000, 0).await;
         assign(&app, &pro, false).await;
-        let body = json!({"plan_id": pro.0, "price_id": pro.1, "billing_email": "billing@acme.example", "reference": "email"});
+        let body =
+            json!({"plan_id": pro.0, "price_id": pro.1, "billing_email": "billing@acme.example"});
         ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
         // Kỳ hết sau 12 giờ: job lập kỳ kế và nhắc "còn 1 ngày" đúng một lần.
         sql(&app, "UPDATE plans_subscription SET current_period_end = CURRENT_TIMESTAMP").await;
         let soon = Timestamp::now() + Duration::from_hours(12);
-        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{}'", soon.to_rfc3339())).await;
+        sql(
+            &app,
+            &format!("UPDATE plans_subscription SET current_period_end = '{}'", soon.to_rfc3339()),
+        )
+        .await;
         tick(&app).await;
         tick(&app).await;
         let sent = mails.sent();

@@ -115,8 +115,16 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `seed_tenant`/`sample_data`/`sandbox_copy`, hook của `relocation` — **làm trước khi chuyển cụm module đầu
             tiên**; đăng ký có khoá (`resource_type`, `badge_source`…) giữ lệnh riêng,
             getter và hàm đăng ký cũ đếm bằng luật `start-context-legacy`
-      - [ ] Chuyển 38 module theo cụm (PR 7–12); baseline rỗng thì gắn `#[deprecated]` cho hàm cũ và getter cũ của
-            `StartContext`, bản sau gỡ
+      - [ ] Gỡ hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` (trước 1.0 gỡ thẳng, không
+            `#[deprecated]`). Mọi module đã chuyển (baseline `module-contract-legacy` / `start-context-legacy` rỗng);
+            đo 02/12/2026 còn: 127 `impl Module` cài 387 hàm cũ trong 88 file — gần hết là test của kernel / app /
+            testkit, cộng module nội bộ của kernel (`ops/builtin.rs` 19 hàm, `module/started.rs`); ~276 chỗ kernel /
+            app / testkit gọi `module.<hàm cũ>()` thay `manifest()`. Thứ tự: (1) kernel đọc `manifest()` và phần đăng
+            ký trong `start` ở mọi chỗ gọi; (2) chuyển module nội bộ (cùng mục "Phần còn bị chính kernel gọi" dưới
+            đây) và test theo cụm file; (3) gỡ hàm cũ, `Manifest::legacy`, trường `declared`. Đụng
+            `module/registry/runtime.rs` — làm sau khi phiên phá vòng `Arc` / `runtime.close()` gộp. Luật
+            `module-contract-legacy`, `module-contract-mixed`, `start-context-legacy` GIỮ (baseline rỗng, chặn tái phát
+            khi còn hàm cũ); gỡ cùng bước (3) vì khi đó trình biên dịch chặn thay
 - [ ] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel; file trên 880 dòng tách theo trách nhiệm (phần đa khách
       ~21.700 dòng). Tách phần còn lại của kernel theo lớp: **sau 1.0** — đo 26/11/2026 chỉ rút 6–9% thời gian build lại, dưới
       ngưỡng 20% (mặt tiền giữ đường dẫn nên tách sau không phá vỡ)
@@ -143,15 +151,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
-      - [ ] Testkit bọc kiểu `http` (`StatusCode`, `Method`, `Request`) để test của module bỏ `axum` ở
-            `[dev-dependencies]`; baseline `wrapped-libraries-dev` về rỗng. Đã có: `autoxide_testkit::http`
-            (`StatusCode`, `Method`, `Client` cho bench), `status_code()`; `notes`, `esms`, `einvoice_sepay` bỏ `axum`
-            khỏi `[dev-dependencies]`; `examples/external-module` dùng `autoxide_testkit::http`; `idempotency` (cụm 1:
-            handler giả viết bằng `#[endpoint]`, lỗi của kernel và `http::NoStore`). Còn:
-            `http::Client::new(axum::Router)` và `TestApp::router()` lộ `axum` — đổi khi `autoxide_kernel::http::build`
-            thôi trả `axum::Router`; `TestResponse::status()` / `headers()` / `body(Body)` và trường
-            `McpClientError::status` (kiểu `http`) gắn `#[deprecated]` khi không test nào trong repo còn gọi, gỡ bản minor
-            sau; `status_code()` là hàm ở lại sau 1.0 (không đổi kiểu trả về của `status()`)
+      - [ ] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
+            `autoxide_kernel::http::build` thôi trả `axum::Router` (phần `TestResponse` / `TestRequest` /
+            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`)
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
@@ -223,11 +225,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         không còn gì để xoá); dời khách chỉ huỷ được trước `switched` như `TenantMoves::abort`, rồi gắn
         `cancel_with`; migrate placement dừng giữa hai migration, không giữa một migration; nhập sản phẩm dừng giữa hai
         lô, lô đã ghi giữ nguyên); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
-        `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
-        lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
-        gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
-        và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
-        code / name / status (cân nhắc `destructive`).
+        `conversations`, `ledger`, `plans` (`plans.update_plan` là `destructive`, lý do ở `docs/DECISIONS.md`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_requested` mất nếu ghi event lỗi sau khi lượt đã
         tạo (xin lại trả lượt đang chạy mà không ghi bù — sửa như huỷ: id event cố định + `Outbox::record_once`); cờ
@@ -239,8 +237,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         mua huỷ muộn (`post_retention`, bút toán) lỗi sau khi huỷ thì gọi lại không ghi lại (lượt hoàn vẫn đúng, chỉ thiếu
         bút toán thu nhập); mục `ledger` kẹt `resolving` từ trước khi mục nhớ thanh toán đã nhận (`claimed_payment_id`
         trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
-        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`); còn: `bookings.cancel_booking`,
-        `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`), `bookings.cancel_booking`
+        và `ledger.simulate_payment` gọi lại trả bản hiện có, `plans.change_subscription` gọi lại không đổi gì (bỏ
+        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id); lỗi tiền có từ trước
+        thấy khi kiểm `plans` (ngoài phạm vi "gọi lại", chưa sửa): kỳ tỉ lệ khi đổi giữa giá khác chu kỳ (tháng ↔ năm)
+        lấy `amount_minor` thô, không quy cùng chu kỳ — thu quá hay thu thiếu (mã kỳ tỉ lệ trùng giây đã sửa: thêm giá
+        đích); lượt cấp phát tạo bằng CLI (`tenant create`, không qua job) kẹt `pending` / `running` khi tiến trình chết
+        giữa chừng thì không đường nào chạy tiếp (`retry` chỉ nhận `failed`). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [x] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
@@ -464,7 +467,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         vào nó, chưa kiểm quyền kho khoá lúc khởi động; `DataKeys` (hạng `unstable`) mở `bytes()` / `provider()` cho
         mọi module — §14.2 l muốn bộ khoá nội bộ kernel; khách mới chưa tự có tenant key (chạy lại `keys init`);
         `autoxide migrate down kernel N` lùi riêng `k0003` khi `audit` còn `v2` thì mất khoá chuỗi (rollback theo phiên
-        bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"
+        bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"; kẻ ghi database xoá cả dòng khoá chuỗi + chữ ký
+        đầu chuỗi + dòng lịch sử `u0001` thì `migrate up` ký lại chuỗi đã sửa (chờ neo ra ngoài); `migrate up` bị ngắt
+        ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
+        60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
+        hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
 - [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
       loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
       (chạm thuế, không tự sửa)
@@ -487,10 +494,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
         lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
         settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
-  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: Postgres chậm hơn với cụm toàn âm tiết rất phổ biến (bộ đo 24
-        âm tiết, 100k dòng: "dầu ăn nước" 32 → ~140 ms; trigram lossy, Postgres tự chọn GIN vì ước sai) — đo lại trên
-        dữ liệu thật, cân nhắc `pg_trgm` `word_similarity` hay cột `tsvector` cho cụm nhiều từ; ô tìm của module trên
-        bảng lớn (`support` tickets, `forms` submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`
+  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: ô tìm của module trên bảng lớn (`support` tickets, `forms`
+        submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`; chữ phổ biến tốn thêm ~1 ms cho câu
+        lấy mẫu chọn đường (`search/text_index.rs`) — đo lại trên dữ liệu thật
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
         từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)

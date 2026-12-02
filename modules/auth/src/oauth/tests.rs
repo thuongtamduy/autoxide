@@ -139,7 +139,7 @@ async fn approved_code_for(
         encode(resource),
     );
     let answer = app.get(&authorize).send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::FOUND);
+    assert_eq!(answer.status_code(), StatusCode::FOUND);
     let location = answer.header("location").to_owned();
     assert!(location.starts_with("https://app.example.test/connect?request="), "{location}");
     let token = query_of(&location)["request"].clone();
@@ -323,9 +323,9 @@ async fn token_endpoint_khong_cho_luu_cache() {
                 .await
                 .unwrap();
             assert_eq!(answer.header("cache-control"), "no-store", "{verifier}");
-            let pragma = if answer.status() == StatusCode::OK { "no-cache" } else { "" };
+            let pragma = if answer.status_code() == StatusCode::OK { "no-cache" } else { "" };
             assert_eq!(answer.header("pragma"), pragma, "{verifier}");
-            statuses.push(answer.status());
+            statuses.push(answer.status_code());
         }
         assert_eq!(statuses, [StatusCode::BAD_REQUEST, StatusCode::OK]);
     })
@@ -358,19 +358,19 @@ async fn nguoi_dung_thu_hoi_grant_va_redirect_la_khong_chuyen_huong() {
             encode("https://evil.example/cb"),
         );
         let answer = app.get(&authorize).unchecked().send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(answer.status_code(), StatusCode::BAD_REQUEST);
         // Thiếu PKCE: 400 tại chỗ, không chuyển hướng lỗi về client tự đăng ký (RFC 9700 §4.11.2).
         let authorize = format!(
             "/api/v1/auth/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri={}&state=s",
             encode(REDIRECT),
         );
         let answer = app.get(&authorize).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(answer.status_code(), StatusCode::BAD_REQUEST);
         assert_eq!(answer.json()["code"], "auth.oauth_request_invalid");
         // `client_id` quá dài: 400.
         let long = format!("https://client.example/{}", "a".repeat(2100));
         let authorize = format!("/api/v1/auth/oauth/authorize?client_id={}", encode(&long));
-        assert_eq!(app.get(&authorize).send().await.unwrap().status(), StatusCode::BAD_REQUEST);
+        assert_eq!(app.get(&authorize).send().await.unwrap().status_code(), StatusCode::BAD_REQUEST);
     })
     .await
     .unwrap();
@@ -537,7 +537,7 @@ async fn request_token(app: &TestApp, client_id: &str, redirect: &str) -> String
         encode(redirect),
     );
     let answer = app.get(&authorize).send().await.unwrap();
-    assert_eq!(answer.status(), StatusCode::FOUND, "{}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::FOUND, "{}", answer.text());
     query_of(answer.header("location"))["request"].clone()
 }
 

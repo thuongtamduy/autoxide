@@ -104,25 +104,25 @@ async fn signed_in_bi_ep_dang_nhap_du_handler_khong_nhan_principal() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).user("ada", 1, &[]).module(Probe).build().await.unwrap();
         let anonymous = app.get("/api/v1/probe/me").send().await.unwrap();
-        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(anonymous.status_code(), StatusCode::UNAUTHORIZED);
         let signed_in = app.get("/api/v1/probe/me").token("ada").send().await.unwrap();
-        assert_eq!(signed_in.status(), StatusCode::OK);
+        assert_eq!(signed_in.status_code(), StatusCode::OK);
         let public = app.get("/api/v1/probe/ping").send().await.unwrap();
-        assert_eq!(public.status(), StatusCode::OK);
+        assert_eq!(public.status_code(), StatusCode::OK);
         // Gate phủ mọi method mà tài liệu khai, kể cả `TRACE`: không token thì 401.
         let trace =
             app.request(axum::http::Method::TRACE, "/api/v1/probe/opts").send().await.unwrap();
-        assert_eq!(trace.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(trace.status_code(), StatusCode::UNAUTHORIZED);
         let trace = app
             .request(axum::http::Method::TRACE, "/api/v1/probe/opts")
             .token("ada")
             .send()
             .await
             .unwrap();
-        assert_eq!(trace.status(), StatusCode::OK);
+        assert_eq!(trace.status_code(), StatusCode::OK);
         // Đăng nhập mà thiếu permission: 403 trước khi tới handler.
         let denied = app.get("/api/v1/probe/read").token("ada").send().await.unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();
@@ -178,12 +178,12 @@ async fn nest_len_path_da_co_giu_ca_hai_operation() {
                 request
             };
             assert_eq!(
-                request(None).send().await.unwrap().status(),
+                request(None).send().await.unwrap().status_code(),
                 StatusCode::UNAUTHORIZED,
                 "{method}"
             );
             assert_eq!(
-                request(Some("ada")).send().await.unwrap().status(),
+                request(Some("ada")).send().await.unwrap().status_code(),
                 StatusCode::FORBIDDEN,
                 "{method}"
             );
@@ -245,17 +245,14 @@ async fn no_store_danh_dau_moi_response_ke_ca_loi() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(Secrets).build().await.unwrap();
         let ok = app.get("/api/v1/secrets/ping").send().await.unwrap();
-        assert_eq!(ok.status(), StatusCode::OK);
-        assert_eq!(ok.headers()["cache-control"], "no-store");
+        assert_eq!(ok.status_code(), StatusCode::OK);
+        assert_eq!(ok.header("cache-control"), "no-store");
         let error = app.get("/api/v1/secrets/secret-error").send().await.unwrap();
-        assert_eq!(error.status(), StatusCode::NOT_FOUND);
-        assert_eq!(error.headers()["cache-control"], "no-store");
+        assert_eq!(error.status_code(), StatusCode::NOT_FOUND);
+        assert_eq!(error.header("cache-control"), "no-store");
         let other = app.get("/api/v1/secrets").send().await.unwrap();
-        assert_eq!(other.status(), StatusCode::OK);
-        assert_ne!(
-            other.headers().get("cache-control").and_then(|value| value.to_str().ok()),
-            Some("no-store")
-        );
+        assert_eq!(other.status_code(), StatusCode::OK);
+        assert_ne!(other.header("cache-control"), "no-store");
     })
     .await
     .unwrap();
@@ -292,15 +289,15 @@ async fn body_tho_va_chuyen_huong() {
         let answer = app
             .request(axum::http::Method::POST, "/api/v1/raw/echo")
             .header("content-type", "application/x-www-form-urlencoded")
-            .body(axum::body::Body::from("a=1&b=2"))
+            .bytes("a=1&b=2")
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.status_code(), StatusCode::OK);
         assert_eq!(answer.text(), "7");
         let moved = app.get("/api/v1/raw/go").send().await.unwrap();
-        assert_eq!(moved.status(), StatusCode::FOUND);
-        assert_eq!(moved.headers()["location"], "https://example.com/next?a=1");
+        assert_eq!(moved.status_code(), StatusCode::FOUND);
+        assert_eq!(moved.header("location"), "https://example.com/next?a=1");
     })
     .await
     .unwrap();

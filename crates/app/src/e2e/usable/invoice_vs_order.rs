@@ -112,7 +112,7 @@ async fn invoiced_order(app: &TestApp, key: &str, lines: &[(&str, i64)]) -> (Val
         .await
         .unwrap();
     let placed = answer.json();
-    assert_eq!(answer.status(), 201, "{placed}");
+    assert_eq!(answer.status_code(), 201, "{placed}");
     let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
     for to in ["preparing", "shipping", "delivered"] {
         call_tool(app, ADMIN, "orders.transition_order", json!({"id": order, "to": to})).await;

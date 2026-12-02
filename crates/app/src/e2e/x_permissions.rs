@@ -82,7 +82,7 @@ async fn x_permissions_khop_cho_service_kiem() {
                 .send()
                 .await
                 .unwrap();
-            assert!(assigned.status().is_success(), "{}", assigned.json());
+            assert!(assigned.status_code().is_success(), "{}", assigned.json());
             tokens.insert(name.clone(), token);
         }
 

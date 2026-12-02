@@ -87,11 +87,11 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
         services.roles.set_memberships(tenant, &everything, clerk, wanted).await.unwrap();
         let body = json!({"email": "clerk@example.com", "password": PASSWORD});
         let login = app.post("/api/v1/auth/login").json(body).send().await.unwrap();
-        assert_eq!(login.status(), StatusCode::OK, "{}", login.text());
+        assert_eq!(login.status_code(), StatusCode::OK, "{}", login.text());
         let token = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
 
         let mine = app.get("/api/v1/auth/me/memberships").token(&token).send().await.unwrap();
-        assert_eq!(mine.status(), StatusCode::OK, "{}", mine.text());
+        assert_eq!(mine.status_code(), StatusCode::OK, "{}", mine.text());
         assert_eq!(mine.json()["data"][0]["org_name"], "Store 1", "{}", mine.text());
         assert_eq!(mine.json()["data"][0]["org_unit_type"], "store");
 
@@ -165,7 +165,12 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::ACCEPTED, "{method} {path}: {}", answer.text());
+            assert_eq!(
+                answer.status_code(),
+                StatusCode::ACCEPTED,
+                "{method} {path}: {}",
+                answer.text()
+            );
         }
         let agent = app.mcp("robot").await.unwrap();
         for (tool, arguments) in [

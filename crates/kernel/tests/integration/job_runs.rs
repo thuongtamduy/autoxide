@@ -13,8 +13,8 @@ use autoxide_kernel::job::{
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -95,7 +95,12 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
         while worker.run_once().await.unwrap() > 0 {}
         let failed =
             app.get(&format!("/api/v1/kernel/jobs/{id}")).token("clerk").send().await.unwrap();
-        assert_eq!(failed.status(), StatusCode::OK, "người yêu cầu xem được: {}", failed.json());
+        assert_eq!(
+            failed.status_code(),
+            StatusCode::OK,
+            "người yêu cầu xem được: {}",
+            failed.json()
+        );
         assert_eq!(failed.json()["data"]["status"], "failed");
         assert!(failed.json()["data"]["error"].as_str().unwrap().contains("partner"));
 
@@ -105,15 +110,15 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
             .send()
             .await
             .unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         let retried =
             app.post(&format!("/api/v1/kernel/jobs/{id}/retry")).token("ops").send().await.unwrap();
-        assert_eq!(retried.status(), StatusCode::OK, "{}", retried.json());
+        assert_eq!(retried.status_code(), StatusCode::OK, "{}", retried.json());
         assert_eq!(retried.json()["data"]["status"], "queued");
         let again =
             app.post(&format!("/api/v1/kernel/jobs/{id}/retry")).token("ops").send().await.unwrap();
         assert_eq!(
-            (again.status(), again.json()["code"].as_str()),
+            (again.status_code(), again.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("kernel.job_not_failed"))
         );
         let all =
@@ -213,7 +218,7 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
 
         let wrong =
             app.get("/api/v1/kernel/jobs?status=done&limit=0").token("ops").send().await.unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let fields: Vec<String> = wrong.json()["errors"]
             .as_array()
             .unwrap()

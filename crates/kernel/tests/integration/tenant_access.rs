@@ -9,8 +9,8 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, allowed_while_read_only};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -27,8 +27,8 @@ struct Demo;
     security(("bearer" = [])),
     responses((status = 204, description = "Exported."))
 )]
-async fn export(_tenant: TenantContext, _principal: Principal) -> StatusCode {
-    StatusCode::NO_CONTENT
+async fn export(_tenant: TenantContext, _principal: Principal) -> axum::http::StatusCode {
+    axum::http::StatusCode::NO_CONTENT
 }
 
 /// Change something (test).
@@ -39,8 +39,8 @@ async fn export(_tenant: TenantContext, _principal: Principal) -> StatusCode {
     security(("bearer" = [])),
     responses((status = 204, description = "Changed."))
 )]
-async fn change(_tenant: TenantContext, _principal: Principal) -> StatusCode {
-    StatusCode::NO_CONTENT
+async fn change(_tenant: TenantContext, _principal: Principal) -> axum::http::StatusCode {
+    axum::http::StatusCode::NO_CONTENT
 }
 
 impl Module for Demo {
@@ -132,7 +132,7 @@ async fn change_tenant(app: &TestApp, slug: &str, changes: Value) -> (StatusCode
         .send()
         .await
         .unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 async fn call(app: &TestApp, method: &str, path: &str, token: &str) -> (StatusCode, Value) {
@@ -143,7 +143,7 @@ async fn call(app: &TestApp, method: &str, path: &str, token: &str) -> (StatusCo
         _ => unreachable!(),
     };
     let answer = request.token(token).send().await.unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 fn code(answer: &(StatusCode, Value)) -> (StatusCode, Option<&str>) {
@@ -209,7 +209,7 @@ async fn khach_chi_doc_doc_duoc_khong_ghi_duoc() {
             .send()
             .await
             .unwrap();
-        assert_eq!(platform.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", platform.json());
+        assert_eq!(platform.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", platform.json());
         // Gỡ chỉ đọc: ghi lại được.
         let (status, _) = change_tenant(&app, "acme", json!({"read_only": false})).await;
         assert_eq!(status, StatusCode::OK);
@@ -257,7 +257,7 @@ async fn slugs(app: &TestApp, query: &str) -> Vec<String> {
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), StatusCode::OK, "{query}: {}", answer.json());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{query}: {}", answer.json());
     let body = answer.json();
     body["data"]
         .as_array()
@@ -313,7 +313,7 @@ async fn danh_sach_khach_loc_va_expand() {
             .send()
             .await
             .unwrap();
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let fields: Vec<String> = refused.json()["errors"]
             .as_array()
             .unwrap()
@@ -377,7 +377,7 @@ async fn nhan_su_nen_tang_dat_cau_hinh_cua_khach() {
 
         // Bỏ: về cấu hình chung.
         let removed = app.delete(path).token("platform").send().await.unwrap();
-        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+        assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
         let listed = call(&app, "GET", "/api/v1/kernel/tenants/acme/settings", "platform").await;
         assert_eq!(public_url(&listed.1), Value::Null);
     })

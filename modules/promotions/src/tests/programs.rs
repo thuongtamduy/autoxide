@@ -427,7 +427,7 @@ async fn danh_sach_cong_khai_kem_thong_bao_va_tran_theo_luat() {
         );
         let answer =
             setup.app.request(autoxide_testkit::http::Method::GET, &uri).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let etag = answer.header("etag").to_owned();
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
         let rows = found["data"].as_array().unwrap();
@@ -447,7 +447,7 @@ async fn danh_sach_cong_khai_kem_thong_bao_va_tran_theo_luat() {
             .send()
             .await
             .unwrap();
-        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(again.status_code(), StatusCode::NOT_MODIFIED);
     })
     .await
     .unwrap();
@@ -485,7 +485,7 @@ async fn flash_sale_cong_khai_voi_suat_con_that() {
             setup.tree.a.as_uuid()
         );
         let answer = setup.app.request(autoxide_testkit::http::Method::GET, &uri).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
         let sale = &found["data"][0];
         assert_eq!(sale["state"], "running");

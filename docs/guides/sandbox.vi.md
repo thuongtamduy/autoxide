@@ -90,8 +90,9 @@ Lệnh đi đúng đường của thông báo từ đối tác: khoản thành `
 `amount` bị từ chối với `422`); `amount` khác số phải thu
 (`{"outcome": "succeeded", "amount": {"amount": "100000", "currency": "VND"}}`) đưa khoản vào
 `needs_review`, để tập gỡ chênh lệch. Chỉ giả lập được khoản `pending` tạo trong sandbox, mỗi khoản một
-lần: hai yêu cầu gửi cùng lúc thì yêu cầu sau trả `409` (`ledger.payment_already_simulated` hay
-`ledger.payment_state`) và không đổi gì. Chưa hỗ trợ thanh toán chuyển khoản (VietQR). AI agent dùng tool MCP
+kết quả: gửi lại đúng kết quả đó (gọi lại sau khi mất phản hồi) trả khoản như hiện có; kết quả khác trả `409`
+`ledger.payment_already_simulated` và không đổi gì. Khoản đã hết `pending` mà chưa từng được giả lập (vd đơn đã
+huỷ) trả `409` `ledger.payment_state`. Chưa hỗ trợ thanh toán chuyển khoản (VietQR). AI agent dùng tool MCP
 `ledger.simulate_payment`.
 
 ## Đem thay đổi về

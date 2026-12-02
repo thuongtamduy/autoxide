@@ -141,7 +141,7 @@ async fn call(app: &TestApp, method: Method, uri: &str, body: Option<Value>) -> 
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     let text = answer.text();
     assert!(status.is_success(), "{uri}: {status} {text}");
     if status == StatusCode::NO_CONTENT || text.is_empty() {

@@ -652,7 +652,7 @@ async fn khach_tu_sua_mau_sms_ma_tra_don() {
         };
         // Mẫu thiếu chỗ đặt mã: bị từ chối.
         let answer = set("orders.sms_template.order_lookup", "[SHOP] Don {number}").await.unwrap();
-        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "{:?}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{:?}", answer.text());
         assert_eq!(answer.json()["errors"][0]["code"], "placeholder_code");
         let answer = set(
             "orders.sms_template.order_lookup",
@@ -660,7 +660,7 @@ async fn khach_tu_sua_mau_sms_ma_tra_don() {
         )
         .await
         .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{:?}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{:?}", answer.text());
 
         let body = json!({"number": number, "phone": "0901234567"});
         let (status, sent) =

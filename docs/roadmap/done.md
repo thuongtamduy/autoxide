@@ -965,6 +965,10 @@ cả SQLite và Postgres.
       `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors> for Error`; kiểu của kernel derive bằng
       `#[derive(Validate)]` của kernel; email / URL kiểm bằng hàm của kernel (test so từng ca với `validator`);
       `validator` chỉ còn là dev-dependency của kernel cho các test so đó
+- [x] Testkit bọc kiểu `http` của câu trả lời (02/12/2026): gỡ `TestResponse::status()` / `headers()` và
+      `TestRequest::body(Body)`; thêm `header_all`, `has_header`, `header_pairs` (tên là chuỗi); `McpClientError::status`
+      thành `autoxide_testkit::http::StatusCode`; mọi test trong repo chuyển sang `status_code()`; baseline
+      `wrapped-libraries-dev` rỗng
 
 ### G3 — Nâng cấp một nút
 
@@ -1188,9 +1192,11 @@ cả SQLite và Postgres.
 - [x] G9: `docs/quality/load-baseline.json` điền từ hai lần `load.yml` trên bec6e1c8 (lấy số tệ hơn; runner dao động tới 2×;
       chạy cùng lúc `main` d3c12943 chậm hơn: Postgres `auth/me` 1 187 so với 2 693 req/s), kèm `cpu_ms_per_request`
 - [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
-      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
-      dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,
-      Postgres 151 → 3 ms; chữ ngắn / phổ biến như cũ
+      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi; chọn đường
+      theo mẫu 1 000 dòng của chính khách. Đo 100k dòng (bản debug, sau `VACUUM ANALYZE`, có khởi động), trước → sau:
+      chữ hiếm SQLite 120–140 → 2 ms, Postgres 160–200 → 3–4; không khớp SQLite 120–210 → 1, Postgres 160–330 → 2–4;
+      cụm phổ biến (âm tiết Zipf ~3 000): như cũ trong nhiễu ±20% (`pho bo` Postgres 107–121 → 54–71); chữ phổ biến
+      ngắn thêm ~1 ms (câu lấy mẫu, vd `đút` 0,5 → 1,2–1,7 ms). Kiểm độc lập ba lượt
 - [x] List `content` (`GET /entries`, tool MCP `content.list`, xuất danh sách) trả `EntrySummaryResponse` không có
       `body`; thân bài ở `GET /entries/{id}` (phá vỡ)
 

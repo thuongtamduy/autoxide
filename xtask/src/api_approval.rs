@@ -30,6 +30,8 @@ const RULES: &[&str] = &["api-approval", "mcp-approval"];
 /// Lệnh rủi ro mà đoạn cuối đường dẫn không nói lên được: (method, đường dẫn đầy đủ). Mọi lệnh cấp quyền (role,
 /// permission, trần quyền, nhà cung cấp đăng nhập) nằm ở đây hay ở [`RISKY`].
 const RISKY_OPERATIONS: &[(&str, &str)] = &[
+    // Thay toàn bộ nội dung một gói: module / tính năng / hạn mức của mọi khách trên gói đổi theo, bản cũ không giữ.
+    ("put", "/api/v1/plans/plans/{id}"),
     // Sửa permission của một role = đổi quyền của mọi người giữ role đó.
     ("put", "/api/v1/auth/roles/{id}"),
     // Mời người lạ kèm role.

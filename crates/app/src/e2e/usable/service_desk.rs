@@ -30,7 +30,7 @@ async fn desk(test: &TestDatabase) -> Desk {
         .await
         .unwrap();
     let signed_in = answer.json();
-    assert_eq!(answer.status(), 200, "{signed_in}");
+    assert_eq!(answer.status_code(), 200, "{signed_in}");
     let buyer = signed_in["data"]["access_token"].as_str().unwrap().to_owned();
     Desk { real, buyer }
 }
@@ -54,7 +54,7 @@ async fn write(
     }
     let answer = request.send().await.unwrap();
     let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert_eq!(answer.status().as_u16(), expected, "{method} {path}: {json}");
+    assert_eq!(answer.status_code().as_u16(), expected, "{method} {path}: {json}");
     json
 }
 
@@ -187,7 +187,7 @@ async fn dich_vu_nguoi_lam_ngay_nghi_lich_va_dat_lich_bang_tool() {
         let booked = call_tool(app, admin, "bookings.create_booking", booking).await;
         let booking = booked["booking"]["id"].as_str().unwrap_or_else(|| panic!("{booked}")).to_owned();
         let ics = app.get(&format!("/api/v1/bookings/bookings/{booking}/calendar.ics")).token(admin).send().await.unwrap();
-        assert_eq!(ics.status(), 200, "{}", ics.text());
+        assert_eq!(ics.status_code(), 200, "{}", ics.text());
         assert!(ics.text().contains("BEGIN:VCALENDAR"));
     })
     .await

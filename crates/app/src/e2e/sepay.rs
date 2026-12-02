@@ -4,8 +4,8 @@
 
 use autoxide_kernel::provider::{hex, hmac_sha256};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 const ALL: [&str; 5] = [
@@ -44,7 +44,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Khách `token` đặt một trường của tài khoản SePay qua API cài đặt.
@@ -121,7 +121,7 @@ async fn push(
     }
     // Câu trả lời thành công là dạng SePay yêu cầu, không phải envelope chuẩn.
     let answer = request.unchecked().send().await.unwrap();
-    (answer.status(), answer.text())
+    (answer.status_code(), answer.text())
 }
 
 fn now() -> i64 {

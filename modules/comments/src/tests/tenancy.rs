@@ -179,7 +179,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(response.status(), 200, "{}", response.text());
+            assert_eq!(response.status_code(), 200, "{}", response.text());
         }
         // Giá trị sai bị từ chối lúc đặt, lỗi ở ô `value`.
         let refused = app
@@ -189,7 +189,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
             .send()
             .await
             .unwrap();
-        assert_eq!(refused.status(), 422);
+        assert_eq!(refused.status_code(), 422);
         assert_eq!(refused.json()["errors"][0]["field"], "value");
 
         let ada = user(&["post"]);
@@ -226,7 +226,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         // Bỏ cấu hình: về biến môi trường.
         let removed =
             app.delete(&format!("{base}/comments.banned_words")).token("platform").send().await;
-        assert_eq!(removed.unwrap().status(), 204);
+        assert_eq!(removed.unwrap().status_code(), 204);
         let again = o.service.post(&o.tenant, Some(&ada), &client, signed("Chơi casino"));
         assert!(again.await.is_ok());
     })

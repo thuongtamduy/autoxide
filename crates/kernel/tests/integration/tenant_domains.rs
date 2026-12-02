@@ -16,8 +16,8 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{OrgId, OrgNodes, TenantContext};
 use autoxide_kernel::unstable::tenancy::TenantDomains;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
@@ -73,13 +73,13 @@ async fn add(app: &TestApp, token: &str, domain: &str) -> (StatusCode, Value) {
         .send()
         .await
         .unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 async fn verify(app: &TestApp, token: &str, id: &str) -> (StatusCode, Value) {
     let answer =
         app.post(&format!("/api/v1/kernel/domains/{id}/verify")).token(token).send().await.unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 async fn allowed(app: &TestApp, domain: &str) -> StatusCode {
@@ -87,7 +87,7 @@ async fn allowed(app: &TestApp, domain: &str) -> StatusCode {
         .send()
         .await
         .unwrap()
-        .status()
+        .status_code()
 }
 
 /// Tên các event tên miền đã ghi trong database của khách `tenant`.
@@ -161,7 +161,7 @@ async fn them_xac_minh_cho_phep_va_thu_hoi() {
         assert_eq!(events(&a).await, ["kernel.domain_added", "kernel.domain_verified"]);
 
         let list = app.get("/api/v1/kernel/domains").token("admin-a").send().await.unwrap();
-        assert_eq!(list.status(), StatusCode::OK);
+        assert_eq!(list.status_code(), StatusCode::OK);
         assert_eq!(list.json()["data"].as_array().unwrap().len(), 1);
 
         // Thu hồi: không còn được phép, không còn trong danh sách; thu hồi lại không đổi gì.
@@ -171,7 +171,7 @@ async fn them_xac_minh_cho_phep_va_thu_hoi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+        assert_eq!(gone.status_code(), StatusCode::NO_CONTENT);
         assert_eq!(allowed(&app, "shop-a.test").await, StatusCode::NOT_FOUND);
         let list = app.get("/api/v1/kernel/domains").token("admin-a").send().await.unwrap();
         assert_eq!(list.json()["data"], json!([]));
@@ -181,7 +181,7 @@ async fn them_xac_minh_cho_phep_va_thu_hoi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(again.status(), StatusCode::NO_CONTENT);
+        assert_eq!(again.status_code(), StatusCode::NO_CONTENT);
         let (status, _) = verify(&app, "admin-a", &id).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(
@@ -249,7 +249,7 @@ async fn ten_mien_sai_hay_cua_khach_khac() {
             .send()
             .await
             .unwrap();
-        assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+        assert_eq!(gone.status_code(), StatusCode::NOT_FOUND);
         let list = app.get("/api/v1/kernel/domains").token("admin-a").send().await.unwrap();
         assert_eq!(list.json()["data"].as_array().unwrap().len(), 1);
 
@@ -281,7 +281,7 @@ async fn ten_mien_sai_hay_cua_khach_khac() {
             .send()
             .await
             .unwrap();
-        assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+        assert_eq!(gone.status_code(), StatusCode::NO_CONTENT);
         let (status, body) = add(&app, "admin-b", "shared.test").await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["data"]["status"], "pending");
@@ -310,7 +310,7 @@ async fn request_theo_ten_mien_da_xac_minh() {
             .unwrap();
         // Không đăng nhập: tên miền chọn khách.
         let answer = app.get("/api/v1/probe").host("shop-a.test").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         assert_eq!(answer.json()["data"]["tenant"], "a");
         let answer = app.get("/api/v1/probe").host("Shop-A.test:443").send().await.unwrap();
         assert_eq!(answer.json()["data"]["tenant"], "a");
@@ -322,7 +322,7 @@ async fn request_theo_ten_mien_da_xac_minh() {
         let answer =
             app.get("/api/v1/probe").host("shop-a.test").token("user-b").send().await.unwrap();
         assert_eq!(
-            (answer.status(), answer.json()["code"].as_str()),
+            (answer.status_code(), answer.json()["code"].as_str()),
             (StatusCode::FORBIDDEN, Some("tenant_mismatch"))
         );
         // Tên miền lạ: không xác định được khách.
@@ -603,7 +603,7 @@ async fn attach(app: &TestApp, token: &str, id: &str, body: Value) -> (StatusCod
         .send()
         .await
         .unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 #[tokio::test]
@@ -727,7 +727,7 @@ async fn gan_ten_mien_voi_nut_cua_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+        assert_eq!(gone.status_code(), StatusCode::NO_CONTENT);
         for body in [json!({"org_id": null}), json!({"org_id": store_a})] {
             let (status, answer) = attach(&app, "admin-a", &id, body).await;
             assert_eq!(

@@ -44,7 +44,7 @@ async fn write(
     }
     let answer = request.send().await.unwrap();
     let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert_eq!(answer.status().as_u16(), expected, "{method} {path}: {json}");
+    assert_eq!(answer.status_code().as_u16(), expected, "{method} {path}: {json}");
     json
 }
 
@@ -157,7 +157,7 @@ async fn mo_ta_san_pham_va_tom_tat_danh_gia_bi_tu_choi() {
                           "contact": {"name": "An", "phone": "0901234567"}});
         let answer = app.post("/api/v1/orders/checkout").token(BUYER).header("idempotency-key", "review-1").json(body).send().await.unwrap();
         let placed = answer.json();
-        assert_eq!(answer.status(), 201, "{placed}");
+        assert_eq!(answer.status_code(), 201, "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
         let line = placed["data"]["orders"][0]["lines"][0]["id"].as_str().unwrap().to_owned();
         for to in ["preparing", "shipping", "delivered"] {

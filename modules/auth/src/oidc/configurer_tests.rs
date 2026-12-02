@@ -185,7 +185,7 @@ async fn sua_nha_cung_cap_co_role_mac_dinh_phai_trao_duoc_role_do() {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{}", response.json());
+        assert_eq!(response.status_code(), StatusCode::FORBIDDEN, "{}", response.json());
         assert_eq!(response.json()["code"], "auth.role_beyond_you", "{}", response.json());
         assert_eq!(
             response.json()["errors"][0]["code"],
@@ -351,7 +351,7 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
 
         let query = start(&app, "staff", Some("alpha")).await;
         let code = approve(&fake, &query, claims(&fake, "staff", "s-1", "new@alpha.example", true));

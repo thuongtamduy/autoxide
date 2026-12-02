@@ -30,7 +30,7 @@ pub const LEGACY_VERSION: &str = "2025-11-25";
 #[non_exhaustive]
 pub struct McpClientError {
     /// HTTP status code of the response.
-    pub status: StatusCode,
+    pub status: crate::http::StatusCode,
     /// JSON-RPC error (`code`, `message`, `data`), if any.
     pub error: Option<Value>,
     /// Response body (text), printed when a test fails.
@@ -38,10 +38,9 @@ pub struct McpClientError {
 }
 
 impl McpClientError {
-    /// The HTTP status of the response, as the test kit's type. The field `status` (the `http` crate's type) is the
-    /// old path and goes away with [`TestResponse::status`](crate::TestResponse::status).
+    /// The HTTP status of the response (the field `status`).
     pub fn status_code(&self) -> crate::http::StatusCode {
-        crate::http::StatusCode::from(self.status)
+        self.status
     }
 }
 
@@ -70,7 +69,7 @@ impl fmt::Display for McpClientError {
 impl std::error::Error for McpClientError {}
 
 fn broken(status: StatusCode, body: impl Into<String>) -> McpClientError {
-    McpClientError { status, error: None, body: body.into() }
+    McpClientError { status: status.into(), error: None, body: body.into() }
 }
 
 /// MCP client attached to `path` (`/mcp`, `/mcp/<module>`) of a router.
@@ -208,7 +207,11 @@ impl McpClient {
         let message: Value =
             serde_json::from_str(&text).map_err(|_| broken(status, format!("not JSON: {text}")))?;
         if let Some(error) = message.get("error") {
-            return Err(McpClientError { status, error: Some(error.clone()), body: text });
+            return Err(McpClientError {
+                status: status.into(),
+                error: Some(error.clone()),
+                body: text,
+            });
         }
         if status != StatusCode::OK || message["id"] != json!(id) || message["jsonrpc"] != "2.0" {
             return Err(broken(status, text));

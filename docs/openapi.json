@@ -8778,16 +8778,10 @@
               "string",
               "null"
             ]
-          },
-          "reference": {
-            "description": "Your reference for this change (1 to 200 characters), kept in the audit trail; sending the\nsame change again changes nothing more.",
-            "type": "string",
-            "x-autoxide-untrusted": true
           }
         },
         "required": [
-          "plan_id",
-          "reference"
+          "plan_id"
         ],
         "type": "object"
       },
@@ -131797,7 +131791,7 @@
                 }
               }
             },
-            "description": "The booking, now `cancelled`."
+            "description": "The booking, now `cancelled`. Cancelling an already cancelled booking again returns it as it is (nothing more is refunded)."
           },
           "202": {
             "content": {
@@ -131847,7 +131841,7 @@
                 }
               }
             },
-            "description": "Already over or cancelled (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`)."
+            "description": "Already over (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`)."
           },
           "422": {
             "content": {
@@ -133547,7 +133541,7 @@
                 }
               }
             },
-            "description": "The booking, now `cancelled`."
+            "description": "The booking, now `cancelled`. Cancelling an already cancelled booking again returns it as it is (nothing more is refunded)."
           },
           "403": {
             "content": {
@@ -133577,7 +133571,7 @@
                 }
               }
             },
-            "description": "Already over or cancelled (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`)."
+            "description": "Already over (`bookings.invalid_status`), or started (`bookings.too_late_to_cancel`)."
           },
           "422": {
             "content": {
@@ -222269,7 +222263,7 @@
                 }
               }
             },
-            "description": "The payment after the simulated notification."
+            "description": "The payment after the simulated notification. Sending the same result again (same `outcome` and `amount`) returns the payment as it is now (it may still be being processed)."
           },
           "401": {
             "content": {
@@ -222309,7 +222303,7 @@
                 }
               }
             },
-            "description": "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or a simulated result for it was already received, by a request running at the same time or one still being processed (`ledger.payment_already_simulated`; this request changed nothing)."
+            "description": "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or another simulated result for it was already received, by a request running at the same time or an earlier one (`ledger.payment_already_simulated`; this request changed nothing)."
           },
           "422": {
             "content": {
@@ -254496,7 +254490,7 @@
         ]
       },
       "put": {
-        "description": "Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new\nmodules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.",
+        "description": "Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new\nmodules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_replace_plan",
         "parameters": [
           {
@@ -254575,6 +254569,16 @@
                 }
               }
             }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -254655,6 +254659,7 @@
         "tags": [
           "plans"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "plans.plans.manage"
         ]
@@ -255210,6 +255215,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ProvisioningResponse"
+                }
+              }
+            },
+            "description": "The same request again (a retry after a lost answer): the provisioning already made for this slug, as it is now."
+          },
           "201": {
             "content": {
               "application/json": {
@@ -255266,7 +255281,7 @@
                 }
               }
             },
-            "description": "The plan is not sold (`plans.plan_not_active`) or requires identity checks (`plans.kyc_required`)."
+            "description": "The plan is not sold (`plans.plan_not_active`), requires identity checks (`plans.kyc_required`), or the slug is used by another tenant or another provisioning (`tenant_slug_taken`)."
           },
           "422": {
             "content": {
@@ -256868,7 +256883,7 @@
     },
     "/api/v1/plans/subscription/change": {
       "post": {
-        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use. Sending the same change again (a retry after a lost answer) changes\nnothing more: no new charge, no new event.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_change_own_subscription",
         "parameters": [
           {

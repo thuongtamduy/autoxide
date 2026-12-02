@@ -93,7 +93,8 @@ pub(crate) mod filter {
 /// The full-text column with a "contains" index ([`AddSearchTextIndex`]). Only the folded one: a match with
 /// exact diacritics is also a folded match, and `pg_trgm` splits words at letters with diacritics under a
 /// non-UTF-8-aware `LC_CTYPE`, which makes an index of `exact_key` nearly useless (measured: 58% of rows).
-const FOLD_TEXT: TextColumn = TextColumn { table: "kernel_search_docs", column: "fold_key" };
+const FOLD_TEXT: TextColumn =
+    TextColumn { table: "kernel_search_docs", column: "fold_key", order: "id" };
 
 /// Longest filter value (the column is indexed).
 const MAX_FILTER_VALUE: usize = 200;
@@ -281,31 +282,29 @@ impl SearchBackend for DatabaseSearch {
             vec![Condition::all()]
         } else {
             // Chỉ mục "chứa" của toàn văn không dấu thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định.
-            // Phạm vi của câu đếm: đúng khách và loại đang tìm.
+            // Phạm vi của câu chọn đường (mẫu, đếm): đúng khách và loại đang tìm.
             let scope = Condition::all()
                 .add(doc::Column::TenantId.eq(tenant.id().as_uuid()))
                 .add(doc::Column::Kind.eq(kind.kind));
-            let indexed = text_index(read.get_database_backend())
-                .narrow(
-                    read,
-                    sea_orm::QueryTrait::query(&mut select),
-                    FOLD_TEXT,
-                    &crate::search::fold(text),
-                    scope,
-                )
+            let index = text_index(read.get_database_backend());
+            let folded = crate::search::fold(text);
+            let indexed = index
+                .narrow(read, sea_orm::QueryTrait::query(&mut select), FOLD_TEXT, &folded, scope)
                 .await?;
-            // Điều kiện index phục vụ (Postgres) đúng sẵn với mọi hạng: khớp có dấu thì khớp không dấu (bỏ dấu là đổi
-            // từng ký tự), tên nằm trong toàn văn.
+            // "Toàn văn không dấu chứa", dạng index phục vụ được khi `narrow` chọn chỉ mục, dạng không đụng index
+            // khi không. Khi có index nó vào mọi hạng: đúng sẵn (khớp có dấu thì khớp không dấu — bỏ dấu là đổi từng
+            // ký tự; tên nằm trong toàn văn).
+            let fold_contains = index.contains(FOLD_TEXT, &folded, indexed);
             let base = if indexed {
-                Condition::all().add(crate::search::contains(doc::Column::FoldKey, text))
+                Condition::all().add(fold_contains.clone())
             } else {
                 Condition::all()
             };
             vec![
                 base.clone().add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
                 base.clone().add(crate::search::contains_exact(doc::Column::ExactKey, text)),
-                base.clone().add(crate::search::contains(doc::Column::PrimaryFold, text)),
-                Condition::all().add(crate::search::contains(doc::Column::FoldKey, text)),
+                base.add(crate::search::contains(doc::Column::PrimaryFold, text)),
+                Condition::all().add(fold_contains),
             ]
         };
         let page =

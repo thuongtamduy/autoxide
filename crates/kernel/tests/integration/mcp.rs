@@ -592,7 +592,7 @@ async fn ban_moi_discover_va_loi_theo_dac_ta() {
         let ping = modern.request("ping", json!({})).await.unwrap_err();
         assert_eq!(
             (ping.status, ping.error.unwrap()["code"].clone()),
-            (StatusCode::NOT_FOUND, json!(-32601))
+            (autoxide_testkit::http::StatusCode::NOT_FOUND, json!(-32601))
         );
         let headers = |method: &'static str| {
             let mut headers = JSON_HEADERS.to_vec();

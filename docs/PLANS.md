@@ -125,7 +125,8 @@ Changes take effect at once on the server that made them and within
   `429 quota_exhausted` (only when the plan sets a maximum).
 - With `plans.billing.read` / `plans.billing.manage`: `GET /subscription`, `GET /usage`,
   `GET /billing-periods`, `POST /subscription/change` (an upgrade applies at once and bills the
-  rest of the period; a downgrade applies when the period ends), `POST /subscription/cancel`,
+  rest of the period; a downgrade applies when the period ends; sending the same change again changes
+  nothing more), `POST /subscription/cancel`,
   `POST /subscription/resume`.
 
 ## Lifecycle

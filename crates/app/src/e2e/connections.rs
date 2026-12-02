@@ -2,8 +2,8 @@
 //! riêng của khách phải là `smtp://` / `smtps://` trên Internet công cộng — địa chỉ mạng riêng hay
 //! máy này bị từ chối ngay lúc lưu (người vận hành chưa bật `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS`).
 
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 async fn put(app: &TestApp, value: &str) -> (StatusCode, Value) {
@@ -14,7 +14,7 @@ async fn put(app: &TestApp, value: &str) -> (StatusCode, Value) {
         .send()
         .await
         .unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 #[tokio::test]

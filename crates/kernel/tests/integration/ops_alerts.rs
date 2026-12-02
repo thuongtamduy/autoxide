@@ -60,7 +60,7 @@ async fn canh_bao_van_hanh_chi_lieu_buoc_chua_dat() {
         let get = async |uri: &str, who: &str| app.get(uri).token(who).send().await.unwrap();
 
         let answer = get("/api/v1/kernel/ops/alerts", "platform").await;
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         let body = answer.json();
         let alerts = body["data"]["alerts"].as_array().unwrap();
         let names: Vec<&str> = alerts.iter().map(|alert| alert["name"].as_str().unwrap()).collect();
@@ -82,7 +82,7 @@ async fn canh_bao_van_hanh_chi_lieu_buoc_chua_dat() {
         assert!(runs.load(Ordering::SeqCst) > first_runs);
 
         assert_eq!(
-            get("/api/v1/kernel/ops/alerts", "nobody").await.status(),
+            get("/api/v1/kernel/ops/alerts", "nobody").await.status_code(),
             StatusCode::FORBIDDEN
         );
         let shop = app
@@ -93,7 +93,7 @@ async fn canh_bao_van_hanh_chi_lieu_buoc_chua_dat() {
             .await
             .unwrap();
         assert_eq!(
-            shop.status(),
+            shop.status_code(),
             StatusCode::FORBIDDEN,
             "chỉ nhân sự khách nền tảng: {}",
             shop.json()
@@ -108,7 +108,7 @@ async fn co_gi_moi_doc_tu_changelog() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).build().await.unwrap();
         let all = app.get("/api/v1/kernel/whats-new?limit=5").send().await.unwrap();
-        assert_eq!(all.status(), StatusCode::OK, "{}", all.json());
+        assert_eq!(all.status_code(), StatusCode::OK, "{}", all.json());
         let releases = all.json()["data"].as_array().unwrap().clone();
         assert!(!releases.is_empty() && releases.len() <= 5);
         assert_eq!(all.json()["pagination"]["limit"], 5);
@@ -126,7 +126,7 @@ async fn co_gi_moi_doc_tu_changelog() {
         );
         // Lọc sai và tham số trang sai: một lỗi 422 nêu cả hai.
         let bad = app.get("/api/v1/kernel/whats-new?since=latest&limit=0").send().await.unwrap();
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let fields: Vec<String> = bad.json()["errors"]
             .as_array()
             .unwrap()

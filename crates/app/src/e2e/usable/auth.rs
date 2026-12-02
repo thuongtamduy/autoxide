@@ -38,7 +38,7 @@ async fn scim(app: &TestApp, method: &str, path: &str, token: &str, body: Value)
         .await
         .unwrap();
     let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert!(answer.status().is_success(), "{path}: {} {json}", answer.status());
+    assert!(answer.status_code().is_success(), "{path}: {} {json}", answer.status_code());
     json
 }
 

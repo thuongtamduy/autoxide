@@ -403,7 +403,7 @@ async fn quang_cao_can_dong_y_kiem_lai_truoc_khi_gui_va_link_huy_nhan() {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(problem["code"], "notifications.link_invalid");
         let answer = fx.app.post("/api/v1/notifications/public/unsubscribe").json(json!({"token": token})).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT);
         let ledger: &dyn ConsentLedger = fx.ledger.as_ref();
         let key = ConsentKey::new("marketing", "", "email");
         assert!(!ledger.is_granted(DEFAULT_TENANT, &subject, &key).await.unwrap());

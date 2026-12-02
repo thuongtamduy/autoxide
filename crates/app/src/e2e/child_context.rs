@@ -5,8 +5,8 @@
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
@@ -43,7 +43,7 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 

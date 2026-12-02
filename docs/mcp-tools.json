@@ -57974,7 +57974,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -57982,7 +57982,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends.",
+      "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends. Sending the same change again changes nothing more.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -58005,15 +58005,10 @@
               "string",
               "null"
             ]
-          },
-          "reference": {
-            "description": "Your reference for this change, 1 to 200 characters.",
-            "type": "string"
           }
         },
         "required": [
-          "plan_id",
-          "reference"
+          "plan_id"
         ],
         "type": "object"
       },
@@ -60136,7 +60131,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data when asked, and an email invitation of its administrator with the role `admin`. Runs in the background; follow it with `get_provisioning`.",
+      "description": "Platform staff: create a tenant on a plan — the tenant, its subscription, sample data when asked, and an email invitation of its administrator with the role `admin`. Runs in the background; follow it with `get_provisioning`. Sending the same request again returns the provisioning already made for that slug.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A tenant to create on a plan.",
@@ -60802,11 +60797,11 @@
     },
     {
       "annotations": {
-        "destructive": false,
+        "destructive": true,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,

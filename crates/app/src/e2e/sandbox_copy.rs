@@ -4,8 +4,8 @@
 //! trùng slug → `conflict`, loại lạ → 422. Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -44,7 +44,7 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     let body = if response.body().is_empty() { Value::Null } else { response.json() };
     (status, body)
 }
@@ -75,7 +75,7 @@ async fn page(app: &TestApp, slug: &str, parent: Option<&str>) -> String {
         .send()
         .await
         .unwrap();
-    assert!(published.status().is_success(), "{}", published.text());
+    assert!(published.status_code().is_success(), "{}", published.text());
     id
 }
 
