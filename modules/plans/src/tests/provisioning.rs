@@ -386,8 +386,11 @@ async fn cap_phat_cli_bo_do_chay_lai_lenh_thi_chay_tiep() {
         // Lần chạy đầu hỏng ở bước mời, rồi giả như tiến trình chết khi đang chạy (kẹt `running`).
         setup.invitations.fail.store(true, Ordering::SeqCst);
         let _ = provisioning.provision(request()).await;
-        sql(app, "UPDATE plans_provisioning SET status = 'running', error_code = NULL, error = NULL")
-            .await;
+        sql(
+            app,
+            "UPDATE plans_provisioning SET status = 'running', error_code = NULL, error = NULL",
+        )
+        .await;
         let stuck = provisioning.provision(request()).await.unwrap();
         assert_eq!(stuck.status, "running", "còn mới: trả như hiện có");
         assert!(setup.invitations.sent.lock().unwrap().is_empty());
