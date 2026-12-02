@@ -82,7 +82,7 @@
   "ledger.payment_not_found": "Không tìm thấy thanh toán này.",
   "ledger.refund_unknown_needs_settlement": "Kết quả lượt hoàn này chưa rõ: kiểm ở phía đối tác rồi ghi kết quả bằng `POST /api/v1/ledger/exceptions/{id}/settle-refund` (`partner_refunded` hay `partner_not_refunded`). Không thể bỏ qua hay ghi đã hoàn ngoài khi số tiền vẫn đang được giữ chỗ.",
   "ledger.exception_not_unknown_refund": "Chỉ mục `refund_unknown` mới ghi được kết quả từ đối tác; xử lý mục này bằng `POST /api/v1/ledger/exceptions/{id}/resolve`.",
-  "ledger.payment_already_simulated": "Một kết quả giả lập cho thanh toán này đã được nhận trước (có thể vẫn đang xử lý); yêu cầu này không thay đổi gì. Xem lại thanh toán để biết kết quả.",
+  "ledger.payment_already_simulated": "Một kết quả giả lập khác cho thanh toán này đã được nhận trước (có thể vẫn đang xử lý); yêu cầu này không thay đổi gì. Xem lại thanh toán để biết kết quả.",
   "ledger.payment_not_simulated": "Thanh toán này không do đối tác giả của sandbox tạo (chưa hỗ trợ thanh toán chuyển khoản) nên không giả lập được kết quả.",
   "ledger.payment_state": "Thanh toán đang ở trạng thái `{status}`, không làm được việc này.",
   "ledger.payout_not_configured": "Đối tác chi hộ `{provider}` chưa được cấu hình cho nút này hoặc trên máy chủ này.",

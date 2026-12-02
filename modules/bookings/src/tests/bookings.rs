@@ -434,8 +434,8 @@ async fn huy_muon_giu_coc_theo_chinh_sach() {
         let (_, got) =
             call(&shop, "GET", &format!("/bookings/bookings/{id}"), Some("ann"), None).await;
         assert_eq!(got["data"]["deposit"]["status"], "refunded");
-        // Huỷ lần hai: không hoàn thêm.
-        let (status, _) = call(
+        // Huỷ lần hai (gọi lại sau khi mất phản hồi): trả lịch như hiện có, không hoàn thêm.
+        let (status, again) = call(
             &shop,
             "POST",
             &format!("/bookings/bookings/{id}/cancel"),
@@ -443,8 +443,21 @@ async fn huy_muon_giu_coc_theo_chinh_sach() {
             Some(json!({})),
         )
         .await;
-        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(status, StatusCode::OK, "{again}");
+        assert_eq!(again["data"]["status"], "cancelled");
+        assert_eq!(again["data"]["deposit"]["refund"]["amount"], "60000");
+        drain(&shop).await;
         assert_eq!(ledger.refunded(payment), 60_000);
+        // Người khác vẫn không thấy lịch đã huỷ của ann.
+        let (status, _) = call(
+            &shop,
+            "POST",
+            &format!("/bookings/bookings/{id}/cancel"),
+            Some("ben"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
 
         // Cửa hàng huỷ: hoàn đủ. Cửa hàng đổi giờ: được, lịch theo giờ mới.
         let (_, body) = book(&shop, "ben", &haircut, at(day, 9, 0), json!({})).await;

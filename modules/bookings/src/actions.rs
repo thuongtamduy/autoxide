@@ -339,6 +339,11 @@ impl BookingsService {
         if let (Caller::Principal(principal), Role::Shop) = (caller, role) {
             principal.require_write_at(&transaction, &BOOKINGS_MANAGE, at(before.org_id)).await?;
         }
+        // Gọi lại sau khi mất phản hồi: lịch đã huỷ trả như hiện có (không hoàn thêm — lượt hoàn đã xếp lúc huỷ).
+        if before.status == CANCELLED {
+            transaction.rollback().await?;
+            return Ok(before);
+        }
         if ![HELD, PENDING, CONFIRMED].contains(&before.status.as_str()) {
             return Err(invalid_status(&before.status));
         }

@@ -269,12 +269,18 @@ async fn gia_lap_chi_trong_sandbox_va_di_duong_cua_webhook() {
         assert_eq!(status, StatusCode::OK, "{again}");
         assert_eq!(replayed.as_deref(), Some("true"));
         assert_eq!(again, paid);
-        // Khoá khác: lượt thu không còn `pending`.
-        let (status, _, refused) =
+        // Khoá khác (hay không khoá), cùng kết quả: gọi lại sau khi mất phản hồi — trả lượt thu như hiện có.
+        let (status, _, same) =
             call(&app, Method::POST, &path, &token, &id, Some("sim-2"), succeeded.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{same}");
+        assert_eq!(same["data"]["status"], "succeeded", "{same}");
+        // Kết quả khác: 409, không đổi gì.
+        let failed = Some(json!({"outcome": "failed"}));
+        let (status, _, refused) =
+            call(&app, Method::POST, &path, &token, &id, Some("sim-3"), failed).await;
         assert_eq!(
             (status, refused["code"].as_str()),
-            (StatusCode::CONFLICT, Some("ledger.payment_state")),
+            (StatusCode::CONFLICT, Some("ledger.payment_already_simulated")),
             "{refused}"
         );
         settle(&app).await;
