@@ -4,10 +4,10 @@
 //! sổ đồng ý chung, nhà cung cấp đang bật hiện trong danh sách bên nhận dữ liệu, câu `legal` không đổi
 //! được, `csp_hosts` chỉ gồm nhà cung cấp đang bật.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::EntityTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -212,7 +212,12 @@ async fn bang_chung_dong_y_khong_luu_ip_tho_va_nguoi_dang_nhap_ghi_so_chung() {
         );
 
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let rows = cookie_consent::Entity::find().all(app.database().read()).await.unwrap();
+        let rows = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .find::<cookie_consent::Model>()
+            .all()
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 2);
         for row in &rows {
             // Không có IP thô (trong test không có địa chỉ; nếu có thì chỉ là bản băm 22 ký tự).

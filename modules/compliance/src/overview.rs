@@ -7,12 +7,12 @@ use autoxide_kernel::routes;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::entity::{case, incident, kyc_profile, subject_request, website};
 use crate::permissions::{CASES_READ, INCIDENTS_MANAGE, KYC_READ, LEGAL_READ, PRIVACY_MANAGE};
@@ -92,14 +92,15 @@ impl ComplianceService {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<Overview, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let at = now();
         let may = |permission: &Permission| principal.has(permission);
+        let strings =
+            |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
 
         let kyc = if may(&KYC_READ) {
-            let db_read = tenant.db().read();
             let count = async |status: &str| -> Result<u64, Error> {
-                let found = db_read
+                let found = read
                     .find::<kyc_profile::Model>()
                     .filter(kyc_profile::Model::STATUS.eq(status.to_owned()))
                     .count()
@@ -114,13 +115,17 @@ impl ComplianceService {
             None
         };
         let websites = if may(&LEGAL_READ) {
-            let scope = principal.scope_condition(&LEGAL_READ, website::Column::OrgId, None)?;
-            let count = |statuses: &'static [&'static str]| {
-                website::Entity::find()
-                    .scoped(tenant)
+            let no_owner = None::<Col<website::Model, Uuid>>;
+            let scope = principal.scope(&LEGAL_READ, website::Model::ORG_ID, no_owner)?;
+            // Hai `filter` nối bằng AND: phạm vi của người gọi VÀ trạng thái.
+            let count = async |statuses: &[&str]| -> Result<u64, Error> {
+                let found = read
+                    .find::<website::Model>()
                     .filter(scope.clone())
-                    .filter(website::Column::MoitStatus.is_in(statuses.iter().copied()))
-                    .count(read)
+                    .filter(website::Model::MOIT_STATUS.is_in(strings(statuses)))
+                    .count()
+                    .await?;
+                Ok(found.unsigned_abs())
             };
             Some(WebsiteCounts {
                 to_submit: count(&["not_submitted", "needs_supplement"]).await?,
@@ -130,37 +135,43 @@ impl ComplianceService {
             None
         };
         let incidents = if may(&INCIDENTS_MANAGE) {
-            let open = incident::Entity::find()
-                .scoped(tenant)
-                .filter(incident::Column::Status.ne("closed"))
-                .count(read)
-                .await?;
-            let report_overdue = incident::Entity::find()
-                .scoped(tenant)
-                .filter(incident::Column::Status.is_in(["open", "contained"]))
-                .filter(incident::Column::ReportDueAt.lt(at))
-                .count(read)
-                .await?;
+            let open = read
+                .find::<incident::Model>()
+                .filter(incident::Model::STATUS.ne("closed".to_owned()))
+                .count()
+                .await?
+                .unsigned_abs();
+            let report_overdue = read
+                .find::<incident::Model>()
+                .filter(incident::Model::STATUS.is_in(strings(&["open", "contained"])))
+                .filter(incident::Model::REPORT_DUE_AT.lt(at))
+                .count()
+                .await?
+                .unsigned_abs();
             Some(IncidentCounts { open, report_overdue })
         } else {
             None
         };
         let cases = if may(&CASES_READ) {
             let open = || {
-                case::Entity::find()
-                    .scoped(tenant)
-                    .filter(case::Column::Status.is_not_in(["decided", "closed", "withdrawn"]))
-                    .filter(case::Column::SpamReason.is_null())
+                read.find::<case::Model>()
+                    .filter(!case::Model::STATUS.is_in(strings(&[
+                        "decided",
+                        "closed",
+                        "withdrawn",
+                    ])))
+                    .filter(case::Model::SPAM_REASON.is_null())
             };
-            let held = case::Entity::find()
-                .scoped(tenant)
-                .filter(case::Column::Status.eq("received"))
-                .filter(case::Column::SpamReason.is_not_null())
-                .count(read)
-                .await?;
+            let held = read
+                .find::<case::Model>()
+                .filter(case::Model::STATUS.eq("received".to_owned()))
+                .filter(case::Model::SPAM_REASON.is_not_null())
+                .count()
+                .await?
+                .unsigned_abs();
             Some(CaseCounts {
-                open: open().count(read).await?,
-                overdue: open().filter(case::Column::DecideBy.lt(at)).count(read).await?,
+                open: open().count().await?.unsigned_abs(),
+                overdue: open().filter(case::Model::DECIDE_BY.lt(at)).count().await?.unsigned_abs(),
                 held,
             })
         } else {
@@ -168,16 +179,17 @@ impl ComplianceService {
         };
         let subject_requests = if may(&PRIVACY_MANAGE) {
             let open = || {
-                subject_request::Entity::find()
-                    .scoped(tenant)
-                    .filter(subject_request::Column::Status.is_in(["received", "in_progress"]))
+                read.find::<subject_request::Model>().filter(
+                    subject_request::Model::STATUS.is_in(strings(&["received", "in_progress"])),
+                )
             };
             Some(SubjectRequestCounts {
-                open: open().count(read).await?,
+                open: open().count().await?.unsigned_abs(),
                 overdue: open()
                     .filter(crate::subject_requests::overdue_condition(at))
-                    .count(read)
-                    .await?,
+                    .count()
+                    .await?
+                    .unsigned_abs(),
             })
         } else {
             None

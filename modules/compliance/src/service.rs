@@ -6,14 +6,13 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{ControlPlane, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -32,6 +31,8 @@ pub(crate) const BUNDLED_VN: &str = include_str!("../rules/vn.json");
 
 pub(crate) struct ComplianceService {
     pub databases: DatabaseRegistry,
+    /// Handle mặt điều khiển của module (bảng `compliance_rules`).
+    pub control: ControlPlane,
     pub outbox: Outbox,
     pub jobs: JobQueue,
     /// Nhà cung cấp xác thực danh tính; `None` thì chỉ duyệt tay.
@@ -88,11 +89,6 @@ pub(crate) fn require_session(principal: &Principal) -> Result<(), Error> {
         ));
     }
     Ok(())
-}
-
-/// Lỗi vi phạm unique của database (hai bên báo khác nhau; SeaORM gom về một loại).
-pub(crate) fn is_unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_)))
 }
 
 pub(crate) fn rules_invalid(detail: impl ToString) -> Error {
@@ -228,35 +224,31 @@ impl ComplianceService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let control = self.databases.control();
-        let transaction = control.begin_write().await?;
+        let transaction = self.control.begin_write().await?;
         let at = now();
         let mut inserted = 0;
         for item in &pack.rules {
-            inserted += rule::Entity::insert(rule::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(pack.jurisdiction.clone()),
-                key: Set(item.key.clone()),
-                version: Set(item.version),
-                effective_from: Set(item.effective_from),
-                effective_to: Set(item.effective_to),
-                body: Set(item.body.to_string()),
-                legal_basis: Set(item.legal_basis.clone()),
-                needs_legal_review: Set(item.needs_legal_review),
-                source: Set(source.to_owned()),
-                imported_at: Set(at),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    rule::Column::Jurisdiction,
-                    rule::Column::Key,
-                    rule::Column::Version,
+            inserted += transaction
+                .insert(rule::Model {
+                    id: Uuid::now_v7(),
+                    jurisdiction: pack.jurisdiction.clone(),
+                    key: item.key.clone(),
+                    version: item.version,
+                    effective_from: item.effective_from,
+                    effective_to: item.effective_to,
+                    body: item.body.to_string(),
+                    legal_basis: item.legal_basis.clone(),
+                    needs_legal_review: item.needs_legal_review,
+                    source: source.to_owned(),
+                    imported_at: at,
+                })
+                .on_conflict_do_nothing([
+                    rule::Model::JURISDICTION.key(),
+                    rule::Model::KEY.key(),
+                    rule::Model::VERSION.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
+                .exec()
+                .await?;
         }
         if inserted > 0 {
             let platform = self.databases.default_tenant();
@@ -293,13 +285,16 @@ impl ComplianceService {
         key: &str,
         at: Timestamp,
     ) -> Result<Option<rule::Model>, Error> {
-        let rows = rule::Entity::find()
-            .filter(rule::Column::Jurisdiction.eq(jurisdiction))
-            .filter(rule::Column::Key.eq(key))
-            .filter(rule::Column::EffectiveFrom.lte(at))
-            .order_by_desc(rule::Column::EffectiveFrom)
-            .order_by_desc(rule::Column::Version)
-            .all(self.databases.control().read())
+        let rows = self
+            .control
+            .read()
+            .find::<rule::Model>()
+            .filter(rule::Model::JURISDICTION.eq(jurisdiction.to_owned()))
+            .filter(rule::Model::KEY.eq(key.to_owned()))
+            .filter(rule::Model::EFFECTIVE_FROM.lte(at))
+            .order_desc(rule::Model::EFFECTIVE_FROM)
+            .order_desc(rule::Model::VERSION)
+            .all()
             .await?;
         // Gói đi kèm có hiệu lực ngay khi máy chủ chạy bản mới, không chờ job nhập hằng giờ: bản nào
         // database chưa có thì lấy từ gói.
@@ -344,22 +339,23 @@ impl ComplianceService {
         page: &PageRequest,
     ) -> Result<Page<rule::Model>, Error> {
         principal.require(&crate::permissions::RULES_READ)?;
-        let mut select = rule::Entity::find();
+        let read = self.control.read();
+        let mut select = read.find::<rule::Model>();
         if let Some(jurisdiction) = filter.jurisdiction {
-            select = select.filter(rule::Column::Jurisdiction.eq(jurisdiction));
+            select = select.filter(rule::Model::JURISDICTION.eq(jurisdiction));
         }
         if let Some(key) = filter.key {
-            select = select.filter(rule::Column::Key.eq(key));
+            select = select.filter(rule::Model::KEY.eq(key));
         }
         if let Some(at) = filter.as_of {
-            select = select.filter(rule::Column::EffectiveFrom.lte(at));
+            select = select.filter(rule::Model::EFFECTIVE_FROM.lte(at));
         }
         let rows = select
-            .order_by_asc(rule::Column::Jurisdiction)
-            .order_by_asc(rule::Column::Key)
-            .order_by_desc(rule::Column::EffectiveFrom)
-            .order_by_desc(rule::Column::Version)
-            .all(self.databases.control().read())
+            .order_asc(rule::Model::JURISDICTION)
+            .order_asc(rule::Model::KEY)
+            .order_desc(rule::Model::EFFECTIVE_FROM)
+            .order_desc(rule::Model::VERSION)
+            .all()
             .await?;
         let Some(at) = filter.as_of else {
             return page_of(rows, rule_key, page);
@@ -389,8 +385,12 @@ impl ComplianceService {
         tenant: &TenantContext,
         key: &str,
     ) -> Result<Option<Value>, Error> {
-        let found = policy::Entity::find_by_id((tenant.id().as_uuid(), key.to_owned()))
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<policy::Model>()
+            .filter(policy::Model::KEY.eq(key.to_owned()))
+            .one()
             .await?;
         Ok(found.and_then(|row| serde_json::from_str(&row.value).ok()))
     }
@@ -404,7 +404,7 @@ impl ComplianceService {
         principal.require(&POLICIES_MANAGE)?;
         // Một trang (`page_of`): khoá chính sách là tập cố định trong code (`set_policy`), nên mỗi khách có tối đa
         // vài dòng — bị chặn theo cấu trúc. Theo khoá.
-        let rows = policy::Entity::find().scoped(tenant).all(tenant.database().read()).await?;
+        let rows = tenant.db().read().find::<policy::Model>().all().await?;
         page_of(rows, |row| row.key.clone(), page)
     }
 
@@ -447,25 +447,25 @@ impl ComplianceService {
                 "is not a valid value for this policy",
             )]));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let row = policy::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            key: Set(key.to_owned()),
-            value: Set(value.to_string()),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now()),
+        let transaction = tenant.db().begin_write().await?;
+        let row = policy::Model {
+            tenant_id: TenantKey::new(tenant.id()),
+            key: key.to_owned(),
+            value: value.to_string(),
+            updated_by: Some(principal.user_id()),
+            updated_at: now(),
         };
-        policy::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([policy::Column::TenantId, policy::Column::Key])
-                    .update_columns([
-                        policy::Column::Value,
-                        policy::Column::UpdatedBy,
-                        policy::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [policy::Model::TENANT_ID.key(), policy::Model::KEY.key()],
+                [
+                    policy::Model::VALUE.updated(),
+                    policy::Model::UPDATED_BY.updated(),
+                    policy::Model::UPDATED_AT.updated(),
+                ],
             )
-            .exec_without_returning(&transaction)
+            .exec()
             .await?;
         let event = events::PolicyUpdated(json!({"key": key}));
         self.outbox
@@ -477,8 +477,10 @@ impl ComplianceService {
                 &event,
             )
             .await?;
-        let saved = policy::Entity::find_by_id((tenant.id().as_uuid(), key.to_owned()))
-            .one(&transaction)
+        let saved = transaction
+            .find::<policy::Model>()
+            .filter(policy::Model::KEY.eq(key.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a policy vanished"))?;
         transaction.commit().await?;

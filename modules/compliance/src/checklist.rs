@@ -19,7 +19,6 @@ use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::template::Output;
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, TenantId};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -474,12 +473,14 @@ impl ComplianceService {
         kind: &str,
     ) -> Result<bool, Error> {
         use crate::entity::document;
-        use autoxide_kernel::tenancy::ScopeExt;
-        Ok(document::Entity::find()
-            .scoped(tenant)
-            .filter(document::Column::OrgKey.eq(""))
-            .filter(document::Column::Kind.eq(kind))
-            .one(tenant.database().read())
+        use autoxide_kernel::db::Queries as _;
+        Ok(tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::ORG_KEY.eq(String::new()))
+            .filter(document::Model::KIND.eq(kind.to_owned()))
+            .one()
             .await?
             .is_some_and(|row| row.current_version.is_some()))
     }
@@ -617,9 +618,13 @@ impl Probe for ReadinessProbe {
         let (mut total, mut lacking) = (0usize, Vec::new());
         for (_, name, database) in databases {
             // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-            let rows = match website::Entity::find()
-                .order_by_asc(website::Column::Id)
-                .all(database.read())
+            let all_tenants =
+                self.service.control.all_tenants_in(&database, "websites for the readiness check");
+            let rows = match all_tenants
+                .read()
+                .find::<website::Model>()
+                .order_asc(website::Model::ID)
+                .all()
                 .await
             {
                 Ok(rows) => rows,
@@ -631,11 +636,13 @@ impl Probe for ReadinessProbe {
             for row in rows.into_iter().filter(|row| {
                 matches!(row.moit_status.as_str(), "not_submitted" | "needs_supplement")
             }) {
-                let tenant = match self.databases.tenant(TenantId::from_uuid(row.tenant_id)).await {
-                    Ok(tenant) => tenant,
-                    // Khách đã xoá / dời: không phải việc của bước này.
-                    Err(_) => continue,
-                };
+                let tenant =
+                    match self.databases.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await
+                    {
+                        Ok(tenant) => tenant,
+                        // Khách đã xoá / dời: không phải việc của bước này.
+                        Err(_) => continue,
+                    };
                 match self.service.checklist_of(&tenant, &row, Timestamp::now()).await {
                     Ok(checklist) if checklist.missing > 0 => lacking.push(format!(
                         "{} ({} missing; GET /api/v1/compliance/websites/{}/checklist)",

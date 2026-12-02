@@ -1,12 +1,12 @@
 //! Định danh người bán theo NĐ 248/2026 Điều 18 (LG-3c) và cổng KYC không mở khi quy tắc hỏng (cả SQLite và
 //! Postgres).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::identity::{OutcomeStatus, VerificationOutcome};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::{Date, Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use sea_orm::{EntityTrait, Set};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -24,22 +24,26 @@ async fn quy_tac_kyc_hong_thi_cong_bao_loi() {
     TestDatabase::run(async |test| {
         let (app, _) = app(test).await;
         let at = Timestamp::now();
-        crate::entity::rule::Entity::insert(crate::entity::rule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            jurisdiction: Set("vn".to_owned()),
-            key: Set("kyc.required_activities".to_owned()),
-            version: Set(90),
-            effective_from: Set(at - Duration::from_hours(1)),
-            effective_to: Set(None),
-            body: Set("{not json".to_owned()),
-            legal_basis: Set("Thử quy tắc hỏng.".to_owned()),
-            needs_legal_review: Set(true),
-            source: Set("import".to_owned()),
-            imported_at: Set(at),
-        })
-        .exec_without_returning(app.database().write())
-        .await
-        .unwrap();
+        let control = autoxide_testkit::control_plane(app.database(), "compliance");
+        let transaction = control.begin_write().await.unwrap();
+        transaction
+            .insert(crate::entity::rule::Model {
+                id: Uuid::now_v7(),
+                jurisdiction: "vn".to_owned(),
+                key: "kyc.required_activities".to_owned(),
+                version: 90,
+                effective_from: at - Duration::from_hours(1),
+                effective_to: None,
+                body: "{not json".to_owned(),
+                legal_basis: "Thử quy tắc hỏng.".to_owned(),
+                needs_legal_review: true,
+                source: "import".to_owned(),
+                imported_at: at,
+            })
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
         let gate = app.api::<dyn KycGate>().unwrap();
         let alice = Subject::User(Uuid::from_u128(2));
         let error = gate.require_verified(DEFAULT_TENANT, alice, Activity::Sell).await.unwrap_err();
@@ -119,14 +123,12 @@ async fn ban_hang_can_du_muc_dieu_18() {
         assert_eq!(status, StatusCode::OK, "{done}");
         gate.require_verified(DEFAULT_TENANT, alice(), Activity::Sell).await.unwrap();
         // Mỗi lần ghi mục là một event audit, chỉ có tên mục, không có giá trị.
-        use sea_orm::ConnectionTrait as _;
-        let read = app.database().read();
         let sql =
             "SELECT payload FROM compliance_events WHERE name = 'compliance.kyc_details_recorded'";
-        let statement = sea_orm::Statement::from_string(read.get_database_backend(), sql);
-        let rows = read.query_all_raw(statement).await.unwrap();
+        let rows: Vec<(String,)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
         assert_eq!(rows.len(), 2);
-        let payload: String = rows[0].try_get("", "payload").unwrap();
+        let (payload,) = rows[0].clone();
         assert!(payload.contains("document_country") && !payload.contains("\"US\""), "{payload}");
     })
     .await
