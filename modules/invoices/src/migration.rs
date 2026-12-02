@@ -61,7 +61,7 @@ impl MigrationName for CreateInvoices {
 const TABLES: [&str; 4] =
     ["invoices_mandates", "invoices_lines", "invoices_documents", "invoices_series"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateInvoices {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -257,7 +257,7 @@ impl MigrationName for AddPrintExportArchive {
 const DOCUMENT_COLUMNS: [&str; 5] =
     ["exchange_rate", "exchange_rate_id", "base_currency", "base_total_minor", "buyer_purged_at"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddPrintExportArchive {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
@@ -403,7 +403,7 @@ impl MigrationName for AddBookedBySource {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddBookedBySource {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -439,7 +439,7 @@ impl MigrationName for AddLinePriceMode {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddLinePriceMode {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

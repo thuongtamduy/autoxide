@@ -9,8 +9,8 @@ use std::sync::Arc;
 use autoxide_auth::api::Invitations;
 use autoxide_kernel::mail::Mailer;
 use autoxide_testkit::FakeMailer;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::lifecycle::{call, ok};
@@ -75,7 +75,7 @@ async fn sign_up(app: &TestApp, mut body: Value) -> (StatusCode, Value) {
         .send()
         .await
         .unwrap();
-    assert_eq!(issued.status(), StatusCode::OK, "{}", issued.text());
+    assert_eq!(issued.status_code(), StatusCode::OK, "{}", issued.text());
     body["form_token"] = issued.json()["data"]["token"].clone();
     let answer = app
         .post("/api/v1/plans/signups")
@@ -84,7 +84,7 @@ async fn sign_up(app: &TestApp, mut body: Value) -> (StatusCode, Value) {
         .send()
         .await
         .unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -103,7 +103,7 @@ async fn public(
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
