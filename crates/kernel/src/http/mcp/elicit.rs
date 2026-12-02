@@ -67,6 +67,9 @@ impl McpServer {
                     }
                 }
                 "decline" | "cancel" => {
+                    if let Err(error) = self.admit_form_turn(caller).await {
+                        return Ok(Next::Refused(error));
+                    }
                     return Ok(Next::Refused(
                         Error::bad_request(
                             "input_declined",
@@ -82,18 +85,15 @@ impl McpServer {
         if missing.is_empty() {
             return Ok(Next::Run);
         }
+        // Lượt này không chạy tool nên không qua `invoke`: đếm vào giới hạn theo khách ở đây, trước mọi kiểm khác như
+        // `invoke` (lời gọi bị từ chối cũng đếm).
+        if let Err(error) = self.admit_form_turn(caller).await {
+            return Ok(Next::Refused(error));
+        }
         // Lời gọi đằng nào cũng bị từ chối (permission, step-up, gói, khách chỉ đọc, cần người duyệt): báo ngay,
         // không bắt người dùng điền form vô ích.
         if let Err(error) =
             super::precheck(&self.entitlements, tool, &caller.tenant, &caller.principal).await
-        {
-            return Ok(Next::Refused(error));
-        }
-        // Lượt trả form cũng là một request của khách: qua cùng giới hạn tốc độ theo khách như `tools/call` (không
-        // tiêu hạn mức `kernel.api_requests` — tool chưa chạy).
-        let budget = crate::http::tenant_rate_limit::budget_tenant(&caller.principal);
-        if let (Some(limiter), Some(tenant)) = (&self.tenant_limiter, budget)
-            && let Err(error) = limiter.admit(tenant).await
         {
             return Ok(Next::Refused(error));
         }
@@ -113,5 +113,16 @@ impl McpServer {
             }}),
         );
         Ok(Next::Ask(result))
+    }
+
+    /// A call that ends here without running the tool (the form returned, the answer declined) is still a request
+    /// of the tenant: the same per-tenant rate limit as `tools/call`, without using the `kernel.api_requests` quota.
+    /// The call that runs the tool is counted once, by `invoke`.
+    async fn admit_form_turn(&self, caller: &Caller) -> Result<(), Error> {
+        let budget = crate::http::tenant_rate_limit::budget_tenant(&caller.principal);
+        match (&self.tenant_limiter, budget) {
+            (Some(limiter), Some(tenant)) => limiter.admit(tenant).await,
+            _ => Ok(()),
+        }
     }
 }

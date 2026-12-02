@@ -236,8 +236,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết lượt thử lại để
         task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo `module_not_enabled` /
         `tenant_read_only` trước `quota_exhausted` (REST ngược lại; `call_tool` dùng chung với `automations`, đổi thứ tự
-        là quyết định riêng). Đã sửa: lọc trường nhạy cảm của elicitation tách cả camelCase và `-`; trả form
-        `input_required` qua rate limit theo khách
+        là quyết định riêng); có sẵn từ trước, cả REST: huỷ đơn đã trả tiền mà bước hoàn (`refund_cancelled`) lỗi tạm thì
+        gọi huỷ lại trả `Already`, không hoàn lại, không job nào quét lượt hoàn `pending` của `orders` (cần job quét, hay
+        gọi lại hoàn khi `Already` nhưng giữ đúng phần `keep` của người mua huỷ); `ledger.resolve_exception` hỏng ở
+        transaction cuối để mục kẹt `resolving`, gọi lại trả như đã xong (cần job quét); `bookings.cancel_booking`,
+        `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key`; lượt trả form `input_required` và lượt từ
+        chối form qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của

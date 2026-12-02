@@ -150,7 +150,8 @@ pub(crate) fn all(service: &Arc<BookingsService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(BOOKINGS_MANAGE),
+        .requires(BOOKINGS_MANAGE)
+        .open_world(),
         Tool::new(
             "reschedule_booking",
             "Move a booking to another free time (and optionally another staff member). If the new time was \
@@ -164,7 +165,8 @@ pub(crate) fn all(service: &Arc<BookingsService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(BOOKINGS_MANAGE),
+        .requires(BOOKINGS_MANAGE)
+        .open_world(),
         Tool::new(
             "cancel_booking",
             "Cancel a booking for the shop: the place is freed and any deposit paid is refunded in full \

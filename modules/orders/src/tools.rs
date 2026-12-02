@@ -233,7 +233,6 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             },
         )
         .requires(MANAGE)
-        .idempotent()
         .open_world()
         .destructive(),
         Tool::new(
@@ -255,6 +254,7 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             },
         )
         .requires(MANAGE)
+        .open_world()
         .idempotent(),
         Tool::new(
             "refund_order",

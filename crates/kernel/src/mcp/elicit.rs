@@ -35,27 +35,48 @@ const KEPT: [&str; 9] = [
     "default",
 ];
 const FORMATS: [&str; 4] = ["email", "uri", "date", "date-time"];
-// Từ trong tên trường (tách theo `_`, `-` và chữ hoa của camelCase) cho thấy đó là bí mật hay dữ liệu thanh toán.
-// So cả từ (và cặp từ liền nhau, cho `api_key` / `apiKey`), không so chuỗi con: `shipping` chứa `pin`, `discard`
-// chứa `card`.
-const SENSITIVE: [&str; 8] =
-    ["password", "passcode", "secret", "token", "apikey", "card", "cvv", "pin"];
+// Từ trong tên trường cho thấy đó là bí mật hay dữ liệu thanh toán. Tách từ ở `_`, `-`, chỗ chữ thường → chữ hoa
+// (`apiKey`), chỗ cuối một cụm viết hoa (`APIToken` → `API` + `Token`) và chỗ chữ ↔ số (`cvv2`). So cả từ (và cặp từ
+// liền nhau, cho `api_key` / `apiKey` / `private_key`), không so chuỗi con: `shipping` chứa `pin`, `discard` chứa `card`.
+const SENSITIVE: [&str; 11] = [
+    "password",
+    "passcode",
+    "secret",
+    "token",
+    "apikey",
+    "privatekey",
+    "card",
+    "cvv",
+    "cvc",
+    "pin",
+    "otp",
+];
 
-/// Whether the field name `field` holds a word of [`SENSITIVE`] (`new_password`, `cardNumber`, `api-key`).
+/// Whether the field name `field` holds a word of [`SENSITIVE`] (`new_password`, `cardNumber`, `APIToken`).
 fn sensitive_name(field: &str) -> bool {
+    let characters: Vec<char> = field.chars().collect();
     let mut words: Vec<String> = Vec::new();
     let mut current = String::new();
-    let mut previous_lower = false;
-    for character in field.chars() {
-        let boundary = !character.is_ascii_alphanumeric()
-            || (character.is_ascii_uppercase() && previous_lower);
-        if boundary && !current.is_empty() {
-            words.push(std::mem::take(&mut current));
+    for (index, &character) in characters.iter().enumerate() {
+        if !character.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            continue;
         }
-        if character.is_ascii_alphanumeric() {
-            current.push(character.to_ascii_lowercase());
+        if let Some(&previous) = index.checked_sub(1).and_then(|at| characters.get(at)) {
+            let next = characters.get(index + 1).copied();
+            let boundary = (previous.is_ascii_lowercase() && character.is_ascii_uppercase())
+                || (previous.is_ascii_uppercase()
+                    && character.is_ascii_uppercase()
+                    && next.is_some_and(|next| next.is_ascii_lowercase()))
+                || (previous.is_ascii_alphanumeric()
+                    && previous.is_ascii_digit() != character.is_ascii_digit());
+            if boundary && !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
         }
-        previous_lower = character.is_ascii_lowercase() || character.is_ascii_digit();
+        current.push(character.to_ascii_lowercase());
     }
     if !current.is_empty() {
         words.push(current);
@@ -238,10 +259,30 @@ mod tests {
             "PIN",
             "accessToken",
             "client_secret",
+            "APIToken",
+            "APISecret",
+            "PINCode",
+            "CVVCode",
+            "cvv2",
+            "pin1",
+            "otp",
+            "otpCode",
+            "cvc",
+            "private_key",
+            "privateKey",
         ] {
             assert!(sensitive_name(name), "{name}");
         }
-        for name in ["shipping_note", "shippingNote", "discard", "title", "opinion", "keyword"] {
+        for name in [
+            "shipping_note",
+            "shippingNote",
+            "discard",
+            "title",
+            "opinion",
+            "keyword",
+            "HTMLTitle",
+            "line2",
+        ] {
             assert!(!sensitive_name(name), "{name}");
         }
     }

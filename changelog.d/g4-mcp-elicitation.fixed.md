@@ -1,2 +1,3 @@
-- MCP: a form asking the user for missing input counts against the tenant's rate limit like any tool call,
-  and a field named in camelCase (`apiKey`, `cardNumber`) is refused as sensitive like its snake_case form.
+- MCP: a form asking the user for missing input, and a declined form, count against the tenant's rate limit like
+  any tool call; field names are split on camelCase, acronyms and digits (`apiKey`, `APIToken`, `cvv2`) and
+  `otp`, `cvc` and `private_key` are refused as sensitive too.

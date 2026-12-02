@@ -225,6 +225,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(RECONCILE)
+        .open_world()
         .idempotent(),
         Tool::new(
             "payment",
@@ -288,7 +289,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(RECONCILE)
-        .idempotent(),
+        .open_world(),
         Tool::new(
             "settle_refund",
             "Settle a refund whose result is unknown (a `refund_unknown` item: the partner may have taken it \

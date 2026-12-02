@@ -178,8 +178,8 @@ impl autoxide_kernel::module::Module for Asking {
     }
 }
 
-/// Lượt trả form hỏi lại (`input_required`) cũng là một request của khách: qua cùng bộ đếm, hết lượt thì không hỏi
-/// nữa mà trả `tenant_rate_limited`.
+/// Lượt trả form hỏi lại (`input_required`) cũng là một request của khách: qua cùng bộ đếm, lượt trả lời chạy tool
+/// chỉ đếm một lần; hết lượt thì không hỏi nữa mà trả `tenant_rate_limited`.
 #[tokio::test]
 async fn form_hoi_lai_cung_tinh_vao_gioi_han() {
     TestDatabase::run(async |test| {
@@ -196,10 +196,17 @@ async fn form_hoi_lai_cung_tinh_vao_gioi_han() {
         let mcp =
             app.mcp("owner-a").await.unwrap().with_client_capabilities(json!({"elicitation": {}}));
         let call = json!({"name": "ask.greet", "arguments": {}});
-        for _ in 0..2 {
-            let asked = mcp.request("tools/call", call.clone()).await.unwrap();
-            assert_eq!(asked["resultType"], "input_required", "{asked}");
-        }
+        // Lượt 1: trả form (đếm một lần).
+        let asked = mcp.request("tools/call", call.clone()).await.unwrap();
+        assert_eq!(asked["resultType"], "input_required", "{asked}");
+        // Lượt 2: trả lời form, tool chạy — đếm đúng một lần nữa (đếm hai lần thì lượt này đã bị chặn).
+        let answer = json!({
+            "name": "ask.greet",
+            "arguments": {},
+            "inputResponses": {"missing_input": {"action": "accept", "content": {"name": "Ada"}}},
+        });
+        let greeted = mcp.request("tools/call", answer).await.unwrap();
+        assert_eq!(greeted["structuredContent"]["data"]["text"], "Hello, Ada", "{greeted}");
         let limited = mcp.request("tools/call", call).await.unwrap();
         assert_eq!(limited["isError"], true, "{limited}");
         let body: serde_json::Value =
