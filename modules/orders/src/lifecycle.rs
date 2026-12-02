@@ -358,47 +358,163 @@ mod tests {
         assert!(!allowed(PendingPayment, Shipping));
     }
 
-    /// Các cách ghi cột `status` của `orders_orders` bằng câu UPDATE / upsert (record `Order`, hay đường dẫn đầy
-    /// đủ `order::Model`).
-    const ORDER_STATUS_WRITES: [&str; 8] = [
-        "set(Order::STATUS",
-        "set_expr(Order::STATUS",
-        "Order::STATUS.updated()",
-        "Order::STATUS.set_to(",
-        "set(order::Model::STATUS",
-        "set_expr(order::Model::STATUS",
-        "order::Model::STATUS.updated()",
-        "order::Model::STATUS.set_to(",
-    ];
-
-    /// Dòng `status` của dòng đơn mới dựng ở chỗ khác: để trống, [`create`] ghi trạng thái đầu.
-    const UNPLACED_STATUS: &str = "status: String::new(),";
-
-    /// Có khối dựng dòng đơn mới (`Order { … }`) nào đặt `status` khác chỗ trống mà [`create`] ghi đè không.
-    fn literal_sets_status(text: &str) -> bool {
-        ["Order {", "order::Model {"].iter().any(|open| literal_with_status(text, open))
+    /// Tên mà file dùng cho record `entity::order::Model`: đường dẫn `order::Model`, và mọi tên đặt trong
+    /// `use …entity::order::…` (`Model as Order`, `Model as OrderRow`, hay `Model` trần). `text` đã bỏ khoảng trắng.
+    fn order_names(text: &str) -> Vec<String> {
+        let mut names = vec!["order::Model".to_owned()];
+        for (start, found) in text.match_indices("entity::order::") {
+            let rest = &text[start + found.len()..];
+            let statement = &rest[..rest.find(';').unwrap_or(rest.len())];
+            let items = statement.trim_start_matches('{').trim_end_matches('}');
+            for item in items.split(',') {
+                match item.strip_prefix("Modelas") {
+                    Some(alias) => names.push(alias.to_owned()),
+                    None if item == "Model" => names.push("Model".to_owned()),
+                    None => {}
+                }
+            }
+        }
+        names
     }
 
-    fn literal_with_status(text: &str, open: &str) -> bool {
-        text.match_indices(open).any(|(start, found)| {
-            let body = &text[start + found.len()..];
-            let mut depth = 1;
-            let end = body
-                .char_indices()
-                .find(|(_, c)| {
-                    match c {
-                        '{' => depth += 1,
-                        '}' => depth -= 1,
-                        _ => {}
-                    }
-                    depth == 0
-                })
-                .map_or(body.len(), |(index, _)| index);
-            body[..end].lines().any(|line| {
-                let line = line.trim_start();
-                line.starts_with("status:") && line != UNPLACED_STATUS
+    /// Có câu ghi cột `status` của đơn (UPDATE / upsert) qua một trong các tên `names` không.
+    fn writes_status(text: &str, names: &[String]) -> bool {
+        names.iter().any(|name| {
+            [
+                format!("set({name}::STATUS"),
+                format!("set_expr({name}::STATUS"),
+                format!("{name}::STATUS.updated()"),
+                format!("{name}::STATUS.set_to("),
+            ]
+            .iter()
+            .any(|write| text.contains(write.as_str()))
+        })
+    }
+
+    /// Phần sau `{` mở tới `}` khớp với nó (không gồm hai dấu).
+    fn braced(body: &str) -> &str {
+        let mut depth = 1;
+        let end = body
+            .char_indices()
+            .find(|(_, c)| {
+                match c {
+                    '{' | '(' | '[' => depth += 1,
+                    '}' | ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map_or(body.len(), |(index, _)| index);
+        &body[..end]
+    }
+
+    /// Các trường cấp ngoài cùng của một khối `{ … }` (tách ở dấu phẩy không nằm trong ngoặc).
+    fn fields(body: &str) -> Vec<&str> {
+        let (mut fields, mut depth, mut from) = (Vec::new(), 0, 0);
+        for (index, c) in body.char_indices() {
+            match c {
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' => depth -= 1,
+                ',' if depth == 0 => {
+                    fields.push(&body[from..index]);
+                    from = index + 1;
+                }
+                _ => {}
+            }
+        }
+        fields.push(&body[from..]);
+        fields
+    }
+
+    /// Có khối dựng dòng đơn mới (`Order { … }` dưới một trong các tên `names`) nào đặt `status` khác chỗ trống
+    /// mà [`create`] ghi đè không (kể cả viết tắt `status,`). `text` đã bỏ khoảng trắng.
+    fn literal_sets_status(text: &str, names: &[String]) -> bool {
+        names.iter().any(|name| {
+            let open = format!("{name}{{");
+            text.match_indices(open.as_str()).any(|(start, found)| {
+                // Đúng tên này, không phải đuôi của tên khác (`SubOrder {`).
+                let alone = text[..start]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+                alone
+                    && fields(braced(&text[start + found.len()..])).iter().any(|field| {
+                        (*field == "status" || field.starts_with("status:"))
+                            && *field != UNPLACED_STATUS
+                    })
             })
         })
+    }
+
+    /// Trường `status` của dòng đơn mới dựng ở chỗ khác (đã bỏ khoảng trắng): để trống, [`create`] ghi trạng
+    /// thái đầu.
+    const UNPLACED_STATUS: &str = "status:String::new()";
+
+    /// Nguồn bỏ comment `//` và mọi khoảng trắng: một câu viết xuống dòng (`.set(\n Order::STATUS`), hay một
+    /// trường đứng sau dòng comment, vẫn bị bắt. Comment là `//` ở đầu dòng hay sau khoảng trắng (không cắt
+    /// `https://` trong chuỗi).
+    fn compact(text: &str) -> String {
+        text.lines()
+            .map(|line| {
+                let start =
+                    if line.trim_start().starts_with("//") { Some(0) } else { line.find(" //") };
+                start.map_or(line, |start| &line[..start])
+            })
+            .flat_map(str::chars)
+            .filter(|c| !c.is_whitespace())
+            .collect()
+    }
+
+    /// Một file nguồn có ghi `status` của đơn ngoài `lifecycle.rs` không. `in_tests`: file trong `tests/` — dòng
+    /// đơn dựng trong bộ nhớ cho unit test (ở đó, hay sau `#[cfg(test)]`) không ghi database, nên chỉ xét câu
+    /// UPDATE / upsert; dòng đơn dựng ở mã chạy thật thì xét cả literal.
+    fn assigns_status(text: &str, in_tests: bool) -> bool {
+        let text = compact(text);
+        let names = order_names(&text);
+        let code =
+            if in_tests { "" } else { text.split("#[cfg(test)]").next().unwrap_or_default() };
+        writes_status(&text, &names) || literal_sets_status(code, &names)
+    }
+
+    #[test]
+    fn bai_kiem_trang_thai_bat_moi_cach_viet() {
+        let cases = [
+            ("use crate::entity::order::Model as Order;\nx.set(Order::STATUS, s)", true),
+            ("use crate::entity::order::Model as Order;\nx.set(\n    Order::STATUS,\n s)", true),
+            ("use crate::entity::order::Model as OrderRow;\nx.set_expr(OrderRow::STATUS, e)", true),
+            ("use crate::entity::order::{self, Model as O};\nO::STATUS.updated()", true),
+            ("x.set(order::Model::STATUS, s)", true),
+            ("use crate::entity::order::Model as OrderRow;\nOrderRow { id, status: s, x }", true),
+            ("use crate::entity::order::Model as Order;\nOrder {\n id,\n status,\n}", true),
+            (
+                "use crate::entity::order::Model as Order;\nOrder {\n id: 1,\n // x\n status: s,\n}",
+                true,
+            ),
+            (
+                "use crate::entity::order::Model as Order;\nOrder { url: \"https://a\", status: s }",
+                true,
+            ),
+            (
+                "use crate::entity::order::Model as Order;\nOrder { status: String::new(), x: f(a, b) }",
+                false,
+            ),
+            ("use crate::entity::order::Model as OrderRow;\nOrderRow::STATUS.is_in(v)", false),
+            ("use crate::entity::review::Model as Review;\nx.set(Review::STATUS, s)", false),
+            ("use crate::entity::order::Model as Order;\nSubOrder { status: s }", false),
+            ("use crate::entity::order::Model as Order;\n#[cfg(test)]\nOrder { status: s }", false),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(assigns_status(text, false), expected, "{text}");
+        }
+        // Trong `tests/`: chỉ câu ghi, không xét literal.
+        assert!(!assigns_status(
+            "use crate::entity::order::Model as Order;\nOrder { status: s }",
+            true
+        ));
+        assert!(assigns_status(
+            "use crate::entity::order::Model as Order;\nx.set(Order::STATUS, s)",
+            true
+        ));
     }
 
     #[test]
@@ -416,19 +532,8 @@ mod tests {
                     && !path.ends_with("lifecycle.rs")
                 {
                     let text = std::fs::read_to_string(&path).unwrap();
-                    // Dòng đơn dựng trong bộ nhớ cho unit test (thư mục `tests/`, phần sau `#[cfg(test)]`)
-                    // không ghi database: chỉ xét dòng đơn dựng ở mã chạy thật.
                     let in_tests = path.components().any(|part| part.as_os_str() == "tests");
-                    let code = if in_tests {
-                        ""
-                    } else {
-                        text.split("#[cfg(test)]").next().unwrap_or_default()
-                    };
-                    // Đổi cột `status` của `orders_orders` bằng câu UPDATE (mọi file), hay dựng dòng đơn
-                    // với `status`.
-                    let assigns = ORDER_STATUS_WRITES.iter().any(|write| text.contains(write))
-                        || literal_sets_status(code);
-                    if assigns {
+                    if assigns_status(&text, in_tests) {
                         offenders.push(path.display().to_string());
                     }
                 }
