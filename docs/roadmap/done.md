@@ -204,8 +204,8 @@ Bổ sung:
 
 Chỉ nội dung và những gì liên quan đến nội dung; không thương mại điện tử. Làm sau `media`
 . Giao diện (trang quản trị, website) là repo riêng — bước này chỉ làm API.
-Đề bài đầy đủ: [`docs/prompts/step-17-content.md`](prompts/step-17-content.md);
-khảo sát: [`docs/research/content.md`](research/content.md).
+Đề bài đầy đủ: `docs/prompts/step-17-content.md`;
+khảo sát: `docs/research/content.md`.
 
 - [x] Bài viết và trang chung một mô hình: tiêu đề, slug, tóm tắt, thân bài JSON (máy chủ kiểm
       theo danh sách node được phép, chặn link độc), ảnh đại diện và ảnh trong bài (ID của
@@ -248,8 +248,8 @@ alt text, dịch bài, tìm theo ý nghĩa. Đề bài: [`docs/prompts/ai.md`](p
 
 ## 19. Nền chung cho dữ liệu người đọc gửi lên (core, chủ dự án giao ngày 12/11/2026)
 
-Đề bài: [`docs/prompts/forms-newsletter-comments.md`](prompts/forms-newsletter-comments.md),
-giai đoạn 0; khảo sát: [`docs/research/forms-newsletter-comments.md`](research/forms-newsletter-comments.md).
+Đề bài: `docs/prompts/forms-newsletter-comments.md`,
+giai đoạn 0; khảo sát: `docs/research/forms-newsletter-comments.md`.
 Mỗi mục một commit, gate xanh trên cả hai database.
 
 - [x] Khoá ký của kernel (`AUTOXIDE_SECRET_KEY`, dẫn khoá theo mục đích; không cấu hình thì sinh
@@ -412,7 +412,7 @@ Chờ chủ dự án quyết — KHÔNG làm khi chưa có quyết định ghi t
 
 ## 30. Ra mắt công khai (chủ dự án giao ngày 13/11/2026)
 
-Đặc tả: [`docs/steps/30-public-launch.md`](steps/30-public-launch.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/30-public-launch.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Đưa Autoxide tới tay người lạ: repo công khai, CI và phát hành tự động, image Docker có chứng
 thực, file của một dự án mã nguồn mở, ảnh nhẹ, deploy không gián đoạn, cài được chỉ bằng README.
@@ -522,7 +522,7 @@ Nhóm B — chống hồi quy:
 
 ## 32. Dọn bố cục và việc để lại (agent đề xuất ngày 13/11/2026)
 
-Đặc tả: [`docs/steps/32-layout-cleanup.md`](../steps/32-layout-cleanup.md) — đọc cùng [`docs/steps/README.md`](../steps/README.md).
+Đặc tả: `docs/steps/32-layout-cleanup.md` — đọc cùng [`docs/steps/README.md`](../steps/README.md).
 
 Bước 29 đã merge — làm được ngay; riêng dời file của `media` làm sau khi WebP (bước 30) merge vì
 cùng sửa module đó. Làm nhóm A trước: nhóm B sửa đúng
@@ -554,7 +554,7 @@ AVIF cho ảnh thu nhỏ: đã chuyển sang bước 39, đo trước rồi mớ
 
 ## 33. Nền đa khách: khách hàng, vị trí dữ liệu, mặt điều khiển
 
-Đặc tả: [`docs/steps/33-tenancy.md`](steps/33-tenancy.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/33-tenancy.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Thiết kế: `docs/research/business-foundation.md`, trụ 1. Bắt đầu SAU bước 31 và nhóm A của bước 32.
 Làm theo ba nhóm A (nền kernel), B (chuyển 13 module, mỗi module một commit), C (vận hành) của đặc tả;
@@ -610,7 +610,7 @@ một người làm tuần tự. Mọi mục chạy và có test trên cả SQLi
 
 ## 34. Tổ chức, quyền theo độ sâu, danh tính
 
-Đặc tả: [`docs/steps/34-organizations-identity.md`](steps/34-organizations-identity.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/34-organizations-identity.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Thiết kế: trụ 2. Bắt đầu SAU bước 33.
 
@@ -660,7 +660,7 @@ Thiết kế: trụ 2. Bắt đầu SAU bước 33.
 
 ## 35. Gói, quyền dùng tính năng, hạn mức, thuê bao
 
-Đặc tả: [`docs/steps/35-plans-subscriptions.md`](steps/35-plans-subscriptions.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/35-plans-subscriptions.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Thiết kế: trụ 3. Bắt đầu SAU bước 34; mục tính tiền chờ `PaymentGateway` của bước 36, mục cấp phát
 chờ KYC của bước 37 — làm hai mục đó sau cùng. Giá, kỳ thanh toán, hạn mức là dữ liệu, không phải code.
@@ -692,7 +692,7 @@ chờ KYC của bước 37 — làm hai mục đó sau cùng. Giá, kỳ thanh t
 
 ## 36. Tiền, sổ cái, thuế, chứng từ
 
-Đặc tả: [`docs/steps/36-money-ledger-tax.md`](steps/36-money-ledger-tax.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/36-money-ledger-tax.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Thiết kế: trụ 4. Bắt đầu SAU bước 34 (làm song song với 35 được; mục tính tiền của 35 dùng cổng
 thanh toán của bước này). Core không bao giờ tự giữ tiền.
@@ -748,7 +748,7 @@ thanh toán của bước này). Core không bao giờ tự giữ tiền.
 
 ## 37. Tuân thủ pháp luật Việt Nam
 
-Đặc tả: [`docs/steps/37-compliance.md`](steps/37-compliance.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/37-compliance.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Thiết kế: trụ 5 và mục 4 (đăng ký Bộ Công Thương). Bắt đầu SAU bước 34. Mỗi mục ghi căn cứ pháp lý
 trong quyết định của nó; quy định hay đổi để dạng dữ liệu có ngày hiệu lực.
@@ -827,7 +827,7 @@ trong quyết định của nó; quy định hay đổi để dạng dữ liệu
 
 ## 38. Cây khách hàng xuyên database và báo cáo gộp
 
-Đặc tả: [`docs/steps/38-cross-database-reporting.md`](steps/38-cross-database-reporting.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/38-cross-database-reporting.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Thiết kế: trụ 2, phần xuyên database. Bắt đầu SAU bước 34 và 36 (báo cáo gộp cần số liệu tiền).
 
@@ -862,7 +862,7 @@ kernel bọc hợp đồng đối tác lúc công bố → bộ giả, mail ch�
 
 ## 40. Năng lực còn thiếu của core (agent đề xuất; số cũ 34)
 
-Đặc tả: [`docs/steps/40-core-capabilities.md`](steps/40-core-capabilities.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/40-core-capabilities.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 So với những gì một lõi backend hiện đại thường có sẵn, core còn thiếu sáu năng lực chung, không
 gắn với ngành nào. Header bảo mật và MCP đầy đủ hơn không phụ thuộc nền đa khách: làm được ngay.
@@ -1322,7 +1322,7 @@ cả SQLite và Postgres.
 
 ### 39. Vận hành và hiệu năng (chủ dự án giao ngày 13/11/2026; số cũ 33)
 
-Đặc tả: [`docs/steps/39-operations-performance.md`](steps/39-operations-performance.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/39-operations-performance.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Khi đã có người dùng thật: biết sớm khi hệ thống kẹt, không mất dữ liệu, xử lý sự cố không phải
 đoán, và chịu được dữ liệu cỡ thật. Bắt đầu SAU bước 38: backup, số đo, cảnh báo
@@ -1393,7 +1393,7 @@ Nhóm B — hiệu năng ở quy mô thật (bài đo hiện có chạy trên da
 
 ### 53. Hỗ trợ khách hàng (`support`) (chủ dự án giao ngày 13/11/2026)
 
-Đặc tả: [`docs/steps/53-support.md`](steps/53-support.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/53-support.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Bắt đầu SAU bước 37; song song được với 41–49. Phiếu hỗ trợ; chat thời gian thực là bước 61
 . Khiếu nại có hạn luật định vẫn ở `compliance` (bước 37), tranh chấp ở `marketplace` (bước 46):
@@ -1419,7 +1419,7 @@ Bắt đầu SAU bước 37; song song được với 41–49. Phiếu hỗ tr�
 
 ### 57. Phân tích truy cập và hành vi (`analytics`) (chủ dự án giao ngày 14/11/2026)
 
-Đặc tả: [`docs/steps/57-analytics.md`](steps/57-analytics.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/57-analytics.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Bắt đầu SAU bước 37. Số liệu truy cập ngay trong Autoxide, không gửi dữ liệu người đọc cho bên thứ ba.
 
@@ -1432,7 +1432,7 @@ Bắt đầu SAU bước 37. Số liệu truy cập ngay trong Autoxide, không 
 
 ### 58. Tự động hoá quy trình (`automations`) (chủ dự án giao ngày 14/11/2026)
 
-Đặc tả: [`docs/steps/58-automations.md`](steps/58-automations.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/58-automations.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Bắt đầu SAU bước 51 (lệnh chờ duyệt, job API). Luật "khi … thì …" như Shopify Flow; mỗi hành động là một tool
 MCP đã có, chạy với quyền của người tạo luật.
@@ -1488,7 +1488,7 @@ MCP đã có, chạy với quyền của người tạo luật.
 
 ### 66. Đồng bộ nhân viên qua SCIM 2.0 (chủ dự án giao ngày 14/11/2026)
 
-Đặc tả: [`docs/steps/66-scim.md`](steps/66-scim.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/66-scim.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Bắt đầu SAU bước 34 và 40 (đăng nhập OIDC).
 
@@ -1771,7 +1771,7 @@ Bắt đầu SAU bước 45. Người mua là tài khoản theo từng khách (b
 
 ### 60. Đặt lịch dịch vụ (`bookings`) (chủ dự án giao ngày 14/11/2026)
 
-Đặc tả: [`docs/steps/60-bookings.md`](steps/60-bookings.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/60-bookings.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Bắt đầu SAU bước 34 và 36; không cần phần bán hàng. Spa, salon, phòng khám, lớp học, sân thể thao.
 
@@ -1784,7 +1784,7 @@ Bắt đầu SAU bước 34 và 36; không cần phần bán hàng. Spa, salon, 
 
 ### 61. Chat chăm sóc khách (`conversations`) (chủ dự án giao ngày 14/11/2026)
 
-Đặc tả: [`docs/steps/61-conversations.md`](steps/61-conversations.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/61-conversations.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Bắt đầu SAU bước 40 (SSE) và 53 (`support`).
 
@@ -1872,7 +1872,7 @@ công khai bị đổi, hay tách phần ít đổi của kernel thành crate ri
 
 ### 69. Nền cho ứng dụng đa nền tảng: di động, ngoại tuyến, thời gian thực hai chiều (chủ dự án giao ngày 19/11/2026)
 
-Đặc tả: [`docs/steps/69-multiplatform.md`](steps/69-multiplatform.md) — đọc cùng [`docs/steps/README.md`](steps/README.md).
+Đặc tả: `docs/steps/69-multiplatform.md` — đọc cùng [`docs/steps/README.md`](steps/README.md).
 
 Core chỉ có API nên app điện thoại, app máy tính, máy bán hàng tại quầy đã dùng được phần lớn; bước này lấp phần còn
 thiếu. Các bước nền đã xong: bắt đầu được ngay, song song với 41–49.
