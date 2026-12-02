@@ -15,10 +15,10 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::AccessPath;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde_json::{Value, json};
 
 use super::Start;
@@ -65,12 +65,13 @@ impl EventHandler for EventTrigger {
         if let Some(user) = autoxide_kernel::accounts::revoked_user(event) {
             self.0.owner_revoked(tenant, user).await?;
         }
-        let rules = rule::Entity::find()
-            .filter(rule::Column::TriggerType.eq("event"))
-            .filter(rule::Column::TriggerRef.eq(event.name.as_str()))
-            .filter(rule::Column::Status.eq(ACTIVE))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let read = tenant.db().read();
+        let rules = read
+            .find::<rule::Model>()
+            .filter(rule::Model::TRIGGER_TYPE.eq("event".to_owned()))
+            .filter(rule::Model::TRIGGER_REF.eq(Some(event.name.clone())))
+            .filter(rule::Model::STATUS.eq(ACTIVE.to_owned()))
+            .all()
             .await?;
         if rules.is_empty() {
             return Ok(());
@@ -78,7 +79,7 @@ impl EventHandler for EventTrigger {
         // Lần chạy đã gây ra event này (nếu có).
         let parent = match event.actor.access {
             AccessPath::Automation(run_id) => {
-                run::Entity::find_by_id(run_id).scoped(tenant).one(tenant.database().read()).await?
+                read.find::<run::Model>().filter(run::Model::ID.eq(run_id)).one().await?
             }
             _ => None,
         };

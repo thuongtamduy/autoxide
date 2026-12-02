@@ -1,15 +1,13 @@
 //! Ghi số liệu: cộng số liệu báo cáo của event theo giờ UTC (chỉ loại có luật dùng), ghi mẫu của số
 //! liệu tóm tắt, dọn số liệu cũ.
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::report::FactSource;
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
 use super::hour_of;
 use crate::entity::{metric_hour, metric_seen, rule};
@@ -31,14 +29,14 @@ impl EventHandler for FactHandler {
         let tenant = &event.tenant;
         // Chỉ cộng loại mà khách có luật `metric` dùng (một câu trên index của kích hoạt).
         let mut wanted = Vec::new();
+        let read = tenant.db().read();
         for kind in self.source.kinds() {
-            let used = rule::Entity::find()
-                .filter(rule::Column::TriggerType.eq("metric"))
-                .filter(rule::Column::TriggerRef.eq(format!("fact:{}", kind.kind)))
-                .scoped(tenant)
-                .one(tenant.database().read())
-                .await?
-                .is_some();
+            let used = read
+                .find::<rule::Model>()
+                .filter(rule::Model::TRIGGER_TYPE.eq("metric".to_owned()))
+                .filter(rule::Model::TRIGGER_REF.eq(Some(format!("fact:{}", kind.kind))))
+                .exists()
+                .await?;
             if used {
                 wanted.push(kind.kind);
             }
@@ -55,20 +53,20 @@ impl EventHandler for FactHandler {
         if facts.is_empty() {
             return Ok(());
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Nhận lại event không cộng hai lần.
-        let seen = metric_seen::Entity::insert(metric_seen::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            event_id: Set(event.id),
-            created_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([metric_seen::Column::TenantId, metric_seen::Column::EventId])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        let seen = transaction
+            .insert(metric_seen::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                event_id: event.id,
+                created_at: now(),
+            })
+            .on_conflict_do_nothing([
+                metric_seen::Model::TENANT_ID.key(),
+                metric_seen::Model::EVENT_ID.key(),
+            ])
+            .exec()
+            .await?;
         if seen == 0 {
             transaction.rollback().await?;
             return Ok(());
@@ -89,54 +87,53 @@ impl EventHandler for FactHandler {
 
 /// Cộng `value` vào giờ `hour` của `source`: tạo dòng 0 nếu chưa có, rồi cộng — chạy giống nhau trên
 /// SQLite và Postgres, hai lần ghi đồng thời không mất số.
-async fn add<C: ConnectionTrait>(
-    connection: &C,
+async fn add(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     source: &str,
     hour: Timestamp,
     currency: &str,
     value: i64,
 ) -> Result<(), Error> {
-    ensure_row(connection, tenant, source, hour, currency).await?;
-    metric_hour::Entity::update_many()
-        .col_expr(metric_hour::Column::Value, Expr::col(metric_hour::Column::Value).add(value))
-        .col_expr(metric_hour::Column::Samples, Expr::col(metric_hour::Column::Samples).add(1i64))
-        .filter(metric_hour::Column::Source.eq(source))
-        .filter(metric_hour::Column::Hour.eq(hour))
-        .filter(metric_hour::Column::Currency.eq(currency))
-        .scoped(tenant)
-        .exec(connection)
+    use metric_hour::Model as Hour;
+    ensure_row(transaction, tenant, source, hour, currency).await?;
+    transaction
+        .update::<Hour>()
+        .set_expr(Hour::VALUE, Hour::VALUE.expr() + autoxide_kernel::db::Expr::value(value))
+        .set_expr(Hour::SAMPLES, Hour::SAMPLES.expr() + autoxide_kernel::db::Expr::value(1))
+        .filter(Hour::SOURCE.eq(source.to_owned()))
+        .filter(Hour::HOUR.eq(hour))
+        .filter(Hour::CURRENCY.eq(currency.to_owned()))
+        .exec()
         .await?;
     Ok(())
 }
 
-async fn ensure_row<C: ConnectionTrait>(
-    connection: &C,
+async fn ensure_row(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     source: &str,
     hour: Timestamp,
     currency: &str,
 ) -> Result<(), Error> {
-    metric_hour::Entity::insert(metric_hour::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        source: Set(source.to_owned()),
-        hour: Set(hour),
-        currency: Set(currency.to_owned()),
-        value: Set(0),
-        samples: Set(0),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            metric_hour::Column::TenantId,
-            metric_hour::Column::Source,
-            metric_hour::Column::Hour,
-            metric_hour::Column::Currency,
+    use metric_hour::Model as Hour;
+    transaction
+        .insert(Hour {
+            tenant_id: TenantKey::new(tenant.id()),
+            source: source.to_owned(),
+            hour,
+            currency: currency.to_owned(),
+            value: 0,
+            samples: 0,
+        })
+        .on_conflict_do_nothing([
+            Hour::TENANT_ID.key(),
+            Hour::SOURCE.key(),
+            Hour::HOUR.key(),
+            Hour::CURRENCY.key(),
         ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(connection)
-    .await?;
+        .exec()
+        .await?;
     Ok(())
 }
 
@@ -151,35 +148,38 @@ impl Automations {
         currency: &str,
         value: i64,
     ) -> Result<(), Error> {
-        let write = tenant.database().write();
-        ensure_row(write, tenant, source, hour, currency).await?;
-        metric_hour::Entity::update_many()
-            .col_expr(metric_hour::Column::Value, Expr::value(value))
-            .col_expr(metric_hour::Column::Samples, Expr::value(1i64))
-            .filter(metric_hour::Column::Source.eq(source))
-            .filter(metric_hour::Column::Hour.eq(hour))
-            .filter(metric_hour::Column::Currency.eq(currency))
-            .scoped(tenant)
-            .exec(write)
+        use metric_hour::Model as Hour;
+        let transaction = tenant.db().begin_write().await?;
+        ensure_row(&transaction, tenant, source, hour, currency).await?;
+        transaction
+            .update::<Hour>()
+            .set(Hour::VALUE, value)
+            .set(Hour::SAMPLES, 1)
+            .filter(Hour::SOURCE.eq(source.to_owned()))
+            .filter(Hour::HOUR.eq(hour))
+            .filter(Hour::CURRENCY.eq(currency.to_owned()))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Dọn số liệu theo giờ và dấu event đã cộng quá hạn của `database`.
-    pub(crate) async fn prune_metrics(&self, database: &Database) -> Result<(), Error> {
+    pub(crate) async fn prune_metrics(&self, database: &AllTenants<'_>) -> Result<(), Error> {
         let now = now();
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        metric_hour::Entity::delete_many()
-            .filter(metric_hour::Column::Hour.lt(now - SignedDuration::from_hours(24 * KEEP_DAYS)))
-            .exec(database.write())
+        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
+        let transaction = database.begin_write().await?;
+        transaction
+            .delete::<metric_hour::Model>()
+            .filter(metric_hour::Model::HOUR.lt(now - SignedDuration::from_hours(24 * KEEP_DAYS)))
+            .exec()
             .await?;
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        metric_seen::Entity::delete_many()
+        transaction
+            .delete::<metric_seen::Model>()
             .filter(
-                metric_seen::Column::CreatedAt.lt(now - SignedDuration::from_hours(24 * SEEN_DAYS)),
+                metric_seen::Model::CREATED_AT.lt(now - SignedDuration::from_hours(24 * SEEN_DAYS)),
             )
-            .exec(database.write())
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 }

@@ -180,23 +180,26 @@ impl Harness {
     }
 
     pub(crate) async fn runs(&self, rule_id: Uuid) -> Vec<run::Model> {
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-        run::Entity::find()
-            .filter(run::Column::RuleId.eq(rule_id))
-            .scoped(&self.tenant)
-            .order_by_asc(run::Column::Id)
-            .all(self.tenant.database().read())
+        use autoxide_kernel::db::Queries as _;
+        self.tenant
+            .db()
+            .read()
+            .find::<run::Model>()
+            .filter(run::Model::RULE_ID.eq(rule_id))
+            .order_asc(run::Model::ID)
+            .all()
             .await
             .unwrap()
     }
 
     pub(crate) async fn reload(&self, rule_id: Uuid) -> Rule {
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::EntityTrait;
-        rule::Entity::find_by_id(rule_id)
-            .scoped(&self.tenant)
-            .one(self.tenant.database().read())
+        use autoxide_kernel::db::Queries as _;
+        self.tenant
+            .db()
+            .read()
+            .find::<rule::Model>()
+            .filter(rule::Model::ID.eq(rule_id))
+            .one()
             .await
             .unwrap()
             .unwrap()
@@ -380,30 +383,26 @@ mod fixtures {
                             // Nhãn `reenable-rules`: như có người tạm dừng rồi bật lại luật (phiên bản tăng, `run_as`
                             // đổi) ngay giữa lần chạy.
                             if input.tag == "reenable-rules" {
-                                use crate::entity::rule::Column;
-                                use autoxide_kernel::tenancy::ScopeExt as _;
-                                use sea_orm::{
-                                    EntityTrait as _,
-                                    sea_query::{Expr, ExprTrait as _},
-                                };
-                                crate::entity::rule::Entity::update_many()
-                                    .col_expr(Column::Version, Expr::col(Column::Version).add(1))
-                                    .col_expr(Column::RunAs, Expr::value(uuid::Uuid::from_u128(9)))
-                                    .scoped(&tenant)
-                                    .exec(tenant.database().write())
+                                use crate::entity::rule::Model as Rule;
+                                use autoxide_kernel::db::Expr;
+                                let transaction = tenant.db().begin_write().await?;
+                                transaction
+                                    .update::<Rule>()
+                                    .set_expr(Rule::VERSION, Rule::VERSION.expr() + Expr::value(1))
+                                    .set(Rule::RUN_AS, uuid::Uuid::from_u128(9))
+                                    .exec()
                                     .await?;
+                                transaction.commit().await?;
                             }
                             if input.tag == "pause-rules" {
-                                use autoxide_kernel::tenancy::ScopeExt as _;
-                                use sea_orm::{EntityTrait as _, sea_query::Expr};
-                                crate::entity::rule::Entity::update_many()
-                                    .col_expr(
-                                        crate::entity::rule::Column::Status,
-                                        Expr::value("paused"),
-                                    )
-                                    .scoped(&tenant)
-                                    .exec(tenant.database().write())
+                                use crate::entity::rule::Model as Rule;
+                                let transaction = tenant.db().begin_write().await?;
+                                transaction
+                                    .update::<Rule>()
+                                    .set(Rule::STATUS, "paused".to_owned())
+                                    .exec()
                                     .await?;
+                                transaction.commit().await?;
                             }
                             Ok::<_, Error>(json!({"order_id": input.order_id, "tag": input.tag}))
                         }

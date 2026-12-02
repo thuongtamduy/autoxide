@@ -1,12 +1,12 @@
 //! Cảnh báo bất thường: số liệu so với mức nền 4 tuần hay ngưỡng, một lần mỗi kỳ, thiếu dữ
 //! liệu nền thì không báo.
 
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use jiff::SignedDuration;
 use jiff::tz::TimeZone;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Value, json};
 
 use super::Harness;
@@ -24,17 +24,20 @@ async fn revenue(tenant: &TenantContext, days_before: i64, value: i64) {
     // 12:00 giờ Việt Nam = 05:00 UTC.
     let hour = Timestamp::parse_rfc3339("2026-11-15T05:00:00Z").unwrap()
         - SignedDuration::from_hours(24 * days_before);
-    metric_hour::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        source: Set("fact:shop.revenue".to_owned()),
-        hour: Set(hour),
-        currency: Set("VND".to_owned()),
-        value: Set(value),
-        samples: Set(1),
-    }
-    .insert(tenant.database().write())
-    .await
-    .unwrap();
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .insert(metric_hour::Model {
+            tenant_id: TenantKey::new(tenant.id()),
+            source: "fact:shop.revenue".to_owned(),
+            hour,
+            currency: "VND".to_owned(),
+            value,
+            samples: 1,
+        })
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 async fn drop_rule(harness: &Harness) -> Rule {
@@ -93,13 +96,15 @@ async fn so_lieu_tut_so_voi_muc_nen_thi_bao() {
         );
         // Chỉ giảm 20% (chưa tới 30%): không báo.
         let calm = drop_rule(&harness).await;
-        metric_hour::Entity::update_many()
-            .col_expr(metric_hour::Column::Value, sea_orm::sea_query::Expr::value(800_000i64))
-            .filter(metric_hour::Column::Value.eq(500_000i64))
-            .scoped(&harness.tenant)
-            .exec(harness.tenant.database().write())
+        let transaction = harness.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<metric_hour::Model>()
+            .set(metric_hour::Model::VALUE, 800_000)
+            .filter(metric_hour::Model::VALUE.eq(500_000))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         check(&harness, &calm).await;
         assert!(harness.runs(calm.id).await.is_empty());
     })
@@ -152,10 +157,13 @@ async fn so_lieu_bao_cao_duoc_cong_tu_event() {
         harness.shop.place(&harness.tenant, 100).await;
         harness.settle().await;
         let total = async || -> i64 {
-            metric_hour::Entity::find()
-                .filter(metric_hour::Column::Source.eq("fact:shop.revenue"))
-                .scoped(&harness.tenant)
-                .all(harness.tenant.database().read())
+            harness
+                .tenant
+                .db()
+                .read()
+                .find::<metric_hour::Model>()
+                .filter(metric_hour::Model::SOURCE.eq("fact:shop.revenue".to_owned()))
+                .all()
                 .await
                 .unwrap()
                 .iter()

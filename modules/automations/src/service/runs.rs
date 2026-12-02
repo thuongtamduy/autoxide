@@ -1,20 +1,18 @@
 //! Lần chạy: xem nhật ký, chạy tay, chạy lại lần hỏng, duyệt / từ chối bước rủi ro.
 
 use autoxide_kernel::access::{ActorKind, Principal};
+use autoxide_kernel::db::{Col, InTenant, Queries as _, Update};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::EnqueueOptions;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::rules::{ACTIVE, target};
 use super::{Automations, human_required, now, run_not_found};
 use crate::definition::Action;
-use crate::entity::run::{self, Column, Entity};
+use crate::entity::run;
 use crate::permissions::{AUTOMATIONS_READ, AUTOMATIONS_RUN};
 use crate::runner::{AWAITING_APPROVAL, FAILED, QUEUED, RunJob, Start, StepLog};
 use crate::service::rules::parse_json;
@@ -37,15 +35,16 @@ impl Automations {
         filter: &RunFilter,
         page: &PageRequest,
     ) -> Result<Page<Run>, Error> {
-        let scope = principal.scope_condition(&AUTOMATIONS_READ, Column::OrgId, None)?;
-        let mut select = Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(&AUTOMATIONS_READ, Run::ORG_ID, None::<Col<Run, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<Run>().filter(scope);
         if let Some(rule_id) = filter.rule_id {
-            select = select.filter(Column::RuleId.eq(rule_id));
+            select = select.filter(Run::RULE_ID.eq(rule_id));
         }
         if let Some(status) = &filter.status {
-            select = select.filter(Column::Status.eq(status.as_str()));
+            select = select.filter(Run::STATUS.eq(status.clone()));
         }
-        fetch_page(select, Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Run::ID, page).await
     }
 
     /// Lần chạy `id`; ngoài phạm vi `automations.read` báo như không có.
@@ -55,17 +54,18 @@ impl Automations {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Run, Error> {
-        let read = tenant.database().read();
-        let run = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let run = read
+            .find::<Run>()
+            .filter(Run::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| run_not_found(id))?;
         let target = autoxide_kernel::access::OrgTarget::new(
             autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
             None,
         );
-        principal.require_at(read, &AUTOMATIONS_READ, target).await.map_err(|error| {
+        principal.require_at(&read, &AUTOMATIONS_READ, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { run_not_found(id) } else { error }
         })?;
         Ok(run)
@@ -81,7 +81,7 @@ impl Automations {
     ) -> Result<Run, Error> {
         principal.require(&AUTOMATIONS_RUN)?;
         let rule = self.get_rule(tenant, principal, rule_id).await?;
-        principal.require_at(tenant.database().read(), &AUTOMATIONS_RUN, target(&rule)).await?;
+        principal.require_at(&tenant.db().read(), &AUTOMATIONS_RUN, target(&rule)).await?;
         if rule.status != ACTIVE {
             return Err(rule_paused(&rule.status));
         }
@@ -117,10 +117,10 @@ impl Automations {
             &run,
             |update| {
                 update
-                    .col_expr(Column::ErrorCode, Expr::value(Option::<String>::None))
-                    .col_expr(Column::ErrorMessage, Expr::value(Option::<String>::None))
-                    .col_expr(Column::FinishedAt, Expr::value(Option::<Timestamp>::None))
-                    .col_expr(Column::TriggeredBy, Expr::value(principal.user_id()))
+                    .set(Run::ERROR_CODE, None)
+                    .set(Run::ERROR_MESSAGE, None)
+                    .set(Run::FINISHED_AT, None)
+                    .set(Run::TRIGGERED_BY, Some(principal.user_id()))
             },
             FAILED,
         )
@@ -140,7 +140,7 @@ impl Automations {
         self.requeue(
             tenant,
             &run,
-            |update| update.col_expr(Column::DecidedBy, Expr::value(decider)),
+            |update| update.set(Run::DECIDED_BY, Some(decider)),
             AWAITING_APPROVAL,
         )
         .await
@@ -182,7 +182,7 @@ impl Automations {
             autoxide_kernel::tenancy::OrgId::from_uuid(run.org_id),
             None,
         );
-        principal.require_at(tenant.database().read(), &AUTOMATIONS_RUN, target).await?;
+        principal.require_at(&tenant.db().read(), &AUTOMATIONS_RUN, target).await?;
         Ok(run)
     }
 
@@ -223,17 +223,17 @@ impl Automations {
         &self,
         tenant: &TenantContext,
         run: &Run,
-        extra: impl FnOnce(sea_orm::UpdateMany<Entity>) -> sea_orm::UpdateMany<Entity>,
+        extra: impl FnOnce(Update<'_, InTenant, Run>) -> Update<'_, InTenant, Run>,
         from: &str,
     ) -> Result<Run, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let update = Entity::update_many()
-            .col_expr(Column::Status, Expr::value(QUEUED))
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
-            .filter(Column::Id.eq(run.id))
-            .filter(Column::Status.eq(from))
-            .scoped(tenant);
-        if extra(update).exec(&transaction).await?.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        let update = transaction
+            .update::<Run>()
+            .set(Run::STATUS, QUEUED.to_owned())
+            .set(Run::UPDATED_AT, now())
+            .filter(Run::ID.eq(run.id))
+            .filter(Run::STATUS.eq(from.to_owned()));
+        if extra(update).exec().await? == 0 {
             transaction.rollback().await?;
             return Err(run_state("changed", from));
         }
@@ -241,9 +241,12 @@ impl Automations {
             .enqueue(&transaction, tenant, &RunJob { run_id: run.id }, EnqueueOptions::default())
             .await?;
         transaction.commit().await?;
-        Entity::find_by_id(run.id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Run>()
+            .filter(Run::ID.eq(run.id))
+            .one()
             .await?
             .ok_or_else(|| run_not_found(run.id))
     }

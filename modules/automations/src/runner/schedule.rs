@@ -11,18 +11,16 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::json;
 
 use super::{FAILED, SKIPPED, SUCCEEDED, Start};
 use crate::definition::Trigger;
-use crate::entity::{rule, run, run_key};
+use crate::entity::{run, run_key};
 use crate::service::rules::{ACTIVE, Rule, parse_json};
 use crate::service::{Automations, now};
 
@@ -38,7 +36,7 @@ pub(crate) struct TickJob(pub Arc<Automations>);
 #[async_trait::async_trait]
 impl JobHandler for TickJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.tick(&job.database).await
+        self.0.tick(&job.all_tenants("automation rules due on a schedule")).await
     }
 }
 
@@ -47,24 +45,28 @@ pub(crate) struct PruneJob(pub Arc<Automations>);
 #[async_trait::async_trait]
 impl JobHandler for PruneJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.prune(&job.database).await
+        self.0.prune(&job.all_tenants("old automation runs and figures")).await
     }
 }
 
 impl Automations {
     /// Chạy các luật tới hạn của `database` (mọi khách ở database đó).
-    pub(crate) async fn tick(&self, database: &Database) -> Result<(), Error> {
+    pub(crate) async fn tick(&self, database: &AllTenants<'_>) -> Result<(), Error> {
         let now = now();
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let due = rule::Entity::find()
-            .filter(rule::Column::Status.eq(ACTIVE))
-            .filter(rule::Column::NextRunAt.lte(now))
-            .order_by_asc(rule::Column::NextRunAt)
+        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách; mỗi luật sau đó chạy qua
+        // `TenantContext` của đúng khách.
+        let due = database
+            .read()
+            .find::<Rule>()
+            .filter(Rule::STATUS.eq(ACTIVE.to_owned()))
+            .filter(Rule::NEXT_RUN_AT.lte(Some(now)))
+            .order_asc(Rule::NEXT_RUN_AT)
             .limit(TICK_BATCH)
-            .all(database.read())
+            .all()
             .await?;
         for rule in due {
-            let tenant = match self.databases.tenant(TenantId::from_uuid(rule.tenant_id)).await {
+            let tenant_id = TenantId::from_uuid(rule.tenant_id.as_uuid());
+            let tenant = match self.databases.tenant(tenant_id).await {
                 Ok(tenant) => tenant,
                 Err(error) => {
                     tracing::info!(rule_id = %rule.id, %error, "tenant not available; the rule waits");
@@ -90,14 +92,16 @@ impl Automations {
         let zone = time::zone(&rule.timezone).unwrap_or(jiff::tz::TimeZone::UTC);
         let next = trigger.next_run(now, &zone);
         // Chỉ một worker dời được mốc này.
-        let moved = rule::Entity::update_many()
-            .col_expr(rule::Column::NextRunAt, Expr::value(next))
-            .filter(rule::Column::Id.eq(rule.id))
-            .filter(rule::Column::TenantId.eq(rule.tenant_id))
-            .filter(rule::Column::NextRunAt.eq(slot))
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let moved = transaction
+            .update::<Rule>()
+            .set(Rule::NEXT_RUN_AT, next)
+            .filter(Rule::ID.eq(rule.id))
+            .filter(Rule::NEXT_RUN_AT.eq(Some(slot)))
+            .exec()
             .await?;
-        if moved.rows_affected == 0 {
+        transaction.commit().await?;
+        if moved == 0 {
             return Ok(());
         }
         match trigger {
@@ -124,21 +128,28 @@ impl Automations {
     }
 
     /// Xoá nhật ký lần chạy đã xong quá hạn lưu của `database`.
-    pub(crate) async fn prune(&self, database: &Database) -> Result<(), Error> {
+    pub(crate) async fn prune(&self, database: &AllTenants<'_>) -> Result<(), Error> {
         let before = now() - SignedDuration::from_hours(24 * self.config.run_retention_days);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let deleted = run::Entity::delete_many()
-            .filter(run::Column::CreatedAt.lt(before))
-            .filter(run::Column::Status.is_in([SUCCEEDED, FAILED, SKIPPED]))
-            .exec(database.write())
+        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
+        let transaction = database.begin_write().await?;
+        let deleted = transaction
+            .delete::<run::Model>()
+            .filter(run::Model::CREATED_AT.lt(before))
+            .filter(run::Model::STATUS.is_in([
+                SUCCEEDED.to_owned(),
+                FAILED.to_owned(),
+                SKIPPED.to_owned(),
+            ]))
+            .exec()
             .await?;
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        run_key::Entity::delete_many()
-            .filter(run_key::Column::CreatedAt.lt(before))
-            .exec(database.write())
+        transaction
+            .delete::<run_key::Model>()
+            .filter(run_key::Model::CREATED_AT.lt(before))
+            .exec()
             .await?;
+        transaction.commit().await?;
         self.prune_metrics(database).await?;
-        tracing::info!(runs = deleted.rows_affected, "old automation runs removed");
+        tracing::info!(runs = deleted, "old automation runs removed");
         Ok(())
     }
 }

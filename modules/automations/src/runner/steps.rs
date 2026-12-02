@@ -126,12 +126,12 @@ impl Automations {
         tenant: &TenantContext,
         run: &run::Model,
     ) -> Result<Option<uuid::Uuid>, Error> {
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::EntityTrait;
-        let rule = crate::entity::rule::Entity::find_by_id(run.rule_id)
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?;
+        use crate::entity::rule::Model as Rule;
+        use autoxide_kernel::db::Queries as _;
+        // Đọc trên kết nối ghi (transaction ngắn), như trước.
+        let transaction = tenant.db().begin_write().await?;
+        let rule = transaction.find::<Rule>().filter(Rule::ID.eq(run.rule_id)).one().await?;
+        transaction.rollback().await?;
         Ok(rule.map(|rule| rule.run_as))
     }
 
