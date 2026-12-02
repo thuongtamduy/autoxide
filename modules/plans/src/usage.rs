@@ -1,28 +1,26 @@
 //! Hạn mức (bước 35 phần D): giữ chỗ / xác nhận / trả lại nguyên tử, ghi lượng dùng theo kỳ.
 //!
 //! Giữ chỗ là một transaction ghi trên mặt điều khiển: thêm dòng `plans_reservation` (`held`, có
-//! hạn), bảo đảm có dòng `plans_usage`, rồi cộng `used` bằng `rows::adjust` với trần là hạn mức —
+//! hạn), bảo đảm có dòng `plans_usage`, rồi cộng `used` bằng `Update::adjust` với trần là hạn mức —
 //! điều kiện nằm ở `WHERE`, không "đọc, kiểm, ghi", nên N request cùng lúc không vượt được
 //! hạn mức. `max` đọc từ quyền dùng (có thể từ bộ nhớ đệm); phần nguyên tử ở `adjust`.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
+use autoxide_kernel::db::{
+    AllTenantsTx, Bounds, Cond, EveryTenant, Handle, Queries as _, TenantKey, count,
+    is_unique_violation,
+};
 use autoxide_kernel::entitlement::{
     Limit, LimitKind, UsageCounter, limit_exceeded, quota_exhausted, reference_reused,
 };
 use autoxide_kernel::error::Error;
-use autoxide_kernel::rows::{self, Bounds};
 use autoxide_kernel::tenancy::TenantId;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
-    SqlErr,
-};
 use uuid::Uuid;
 
 use crate::entity::{reservation, usage, usage_record};
-use crate::service::{PlansService, now};
+use crate::service::{PlansService, key as tenant_key, now};
 
 /// `period_start` của hạn mức `count` / `amount` (không có kỳ).
 pub(crate) const NO_PERIOD: &str = "0000-00-00";
@@ -89,40 +87,47 @@ impl PlansService {
         }
         let max = if part { entitlements.part_limit(key) } else { entitlements.limit(key) };
         let at = now();
-        let id = tenant.as_uuid();
-        let transaction = self.databases.control().begin_write().await?;
-        let held = reservation::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(id),
-            limit_key: Set(key.to_owned()),
-            reference: Set(reference.to_owned()),
-            amount: Set(amount),
-            status: Set("held".to_owned()),
-            expires_at: Set(at + self.hold),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await;
+        let id = tenant_key(tenant);
+        let every = self.every("hold a limit of a tenant");
+        let transaction = every.begin_write().await?;
+        let held = transaction
+            .insert(reservation::Model {
+                id: Uuid::now_v7(),
+                tenant_id: id,
+                limit_key: key.to_owned(),
+                reference: reference.to_owned(),
+                amount,
+                status: "held".to_owned(),
+                expires_at: at + self.hold,
+                created_at: at,
+                updated_at: at,
+            })
+            .exec()
+            .await;
         if let Err(error) = held {
-            if !matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
-                return Err(error.into());
+            if !is_unique_violation(&error) {
+                return Err(error);
             }
-            // Gọi lại cùng `reference`: cùng lượng và còn giữ → không giữ thêm.
+            // Gọi lại cùng `reference`: cùng lượng và còn giữ → không giữ thêm. Transaction hỏng sau lỗi (Postgres):
+            // bỏ, đọc lại qua đường ghi trong transaction ngắn mới.
             drop(transaction);
-            let existing = reservation::Entity::find()
-                .filter(reservation::Column::TenantId.eq(id))
-                .filter(reservation::Column::LimitKey.eq(key))
-                .filter(reservation::Column::Reference.eq(reference))
-                .one(self.databases.control().write())
+            let transaction = every.begin_write().await?;
+            let existing = transaction
+                .find::<reservation::Model>()
+                .filter(hold_of(id, key, reference))
+                .one()
                 .await?;
             return match existing {
                 Some(row) if row.amount == amount && row.status != "released" => Ok(()),
                 Some(row) if row.status == "released" => {
                     // Đã trả lại rồi giữ lại cùng `reference` (vd khôi phục bản ghi): giữ như mới.
-                    reservation::Entity::delete_by_id(row.id)
-                        .exec(self.databases.control().write())
+                    transaction
+                        .delete::<reservation::Model>()
+                        .filter(reservation::Model::ID.eq(row.id))
+                        .filter(reservation::Model::TENANT_ID.eq(id))
+                        .exec()
                         .await?;
+                    transaction.commit().await?;
                     Box::pin(self.reserve_key(tenant, key, part, amount, reference)).await
                 }
                 _ => Err(reference_reused(reference, key)),
@@ -130,14 +135,12 @@ impl PlansService {
         }
         ensure_usage(&transaction, id, key, NO_PERIOD).await?;
         let ceiling = max.unwrap_or(i64::MAX);
-        let changed = rows::adjust::<usage::Entity, _>(
-            &transaction,
-            usage::Column::Used,
-            usage_filter(id, key, NO_PERIOD),
-            amount,
-            Bounds::new(0, ceiling),
-        )
-        .await?;
+        let changed = transaction
+            .update::<usage::Model>()
+            .adjust(usage::Model::USED, amount, Bounds::new(0, ceiling))
+            .filter(usage_filter(id, key, NO_PERIOD))
+            .exec()
+            .await?;
         if changed == 0 {
             drop(transaction);
             let used = self.used(tenant, key, NO_PERIOD).await?;
@@ -172,25 +175,28 @@ impl PlansService {
 
     async fn confirm_key(&self, tenant: TenantId, key: &str, reference: &str) -> Result<(), Error> {
         let at = now();
-        let changed = reservation::Entity::update_many()
-            .col_expr(reservation::Column::Status, sea_orm::sea_query::Expr::value("confirmed"))
-            .col_expr(reservation::Column::UpdatedAt, sea_orm::sea_query::Expr::value(at))
-            .filter(reservation::Column::TenantId.eq(tenant.as_uuid()))
-            .filter(reservation::Column::LimitKey.eq(key))
-            .filter(reservation::Column::Reference.eq(reference))
-            .filter(reservation::Column::Status.eq("held"))
-            .exec(self.databases.control().write())
-            .await?
-            .rows_affected;
+        let id = tenant_key(tenant);
+        // Một transaction ghi ngắn (trước đây hai câu autocommit): đổi `held` → `confirmed` có điều kiện trong câu
+        // `UPDATE`; không đổi được thì đọc lại chỗ giữ trong cùng transaction.
+        let transaction = self.every("confirm a limit hold of a tenant").begin_write().await?;
+        let changed = transaction
+            .update::<reservation::Model>()
+            .set(reservation::Model::STATUS, "confirmed".to_owned())
+            .set(reservation::Model::UPDATED_AT, at)
+            .filter(hold_of(id, key, reference))
+            .filter(reservation::Model::STATUS.eq("held".to_owned()))
+            .exec()
+            .await?;
         if changed > 0 {
+            transaction.commit().await?;
             return Ok(());
         }
-        let existing = reservation::Entity::find()
-            .filter(reservation::Column::TenantId.eq(tenant.as_uuid()))
-            .filter(reservation::Column::LimitKey.eq(key))
-            .filter(reservation::Column::Reference.eq(reference))
-            .one(self.databases.control().write())
+        let existing = transaction
+            .find::<reservation::Model>()
+            .filter(hold_of(id, key, reference))
+            .one()
             .await?;
+        transaction.rollback().await?;
         match existing {
             Some(row) if row.status == "confirmed" => Ok(()),
             // Khách không giới hạn không ghi chỗ giữ (xem `reserve`).
@@ -229,16 +235,14 @@ impl PlansService {
         reference: &str,
         only_held: bool,
     ) -> Result<(), Error> {
-        let id = tenant.as_uuid();
-        let transaction = self.databases.control().begin_write().await?;
-        let Some(row) = rows::lock_one(
-            &transaction,
-            reservation::Entity::find()
-                .filter(reservation::Column::TenantId.eq(id))
-                .filter(reservation::Column::LimitKey.eq(key))
-                .filter(reservation::Column::Reference.eq(reference)),
-        )
-        .await?
+        let id = tenant_key(tenant);
+        let transaction = self.every("release a limit hold of a tenant").begin_write().await?;
+        let Some(row) = transaction
+            .find::<reservation::Model>()
+            .for_update()
+            .filter(hold_of(id, key, reference))
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -246,18 +250,20 @@ impl PlansService {
             return Ok(());
         }
         let amount = row.amount;
-        let mut active: reservation::ActiveModel = row.into();
-        active.status = Set("released".to_owned());
-        active.updated_at = Set(now());
-        active.update(&transaction).await?;
-        let changed = rows::adjust::<usage::Entity, _>(
-            &transaction,
-            usage::Column::Used,
-            usage_filter(id, key, NO_PERIOD),
-            -amount,
-            Bounds::NON_NEGATIVE,
-        )
-        .await?;
+        transaction
+            .update::<reservation::Model>()
+            .set(reservation::Model::STATUS, "released".to_owned())
+            .set(reservation::Model::UPDATED_AT, now())
+            .filter(reservation::Model::ID.eq(row.id))
+            .filter(reservation::Model::TENANT_ID.eq(id))
+            .exec()
+            .await?;
+        let changed = transaction
+            .update::<usage::Model>()
+            .adjust(usage::Model::USED, -amount, Bounds::NON_NEGATIVE)
+            .filter(usage_filter(id, key, NO_PERIOD))
+            .exec()
+            .await?;
         if changed == 0 {
             // Số đang dùng đã lệch (nhỏ hơn chỗ trả): job đối soát đặt lại.
             tracing::warn!(tenant_id = %tenant, limit = key, "usage below a released hold; reconcile will fix it");
@@ -285,41 +291,36 @@ impl PlansService {
         let entitlements = self.snapshot(tenant).await?;
         let at = now();
         let period = month_start(at);
-        let id = tenant.as_uuid();
-        let transaction = self.databases.control().begin_write().await?;
-        let inserted = usage_record::Entity::insert(usage_record::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(id),
-            limit_key: Set(limit.key().to_owned()),
-            period_start: Set(period.clone()),
-            quantity: Set(quantity),
-            reference: Set(reference.to_owned()),
-            recorded_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                usage_record::Column::TenantId,
-                usage_record::Column::LimitKey,
-                usage_record::Column::Reference,
+        let id = tenant_key(tenant);
+        let transaction = self.every("record metered usage of a tenant").begin_write().await?;
+        let inserted = transaction
+            .insert(usage_record::Model {
+                id: Uuid::now_v7(),
+                tenant_id: id,
+                limit_key: limit.key().to_owned(),
+                period_start: period.clone(),
+                quantity,
+                reference: reference.to_owned(),
+                recorded_at: at,
+            })
+            .on_conflict_do_nothing([
+                usage_record::Model::TENANT_ID.key(),
+                usage_record::Model::LIMIT_KEY.key(),
+                usage_record::Model::REFERENCE.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+            .exec()
+            .await?;
         if inserted == 0 {
             return Ok(());
         }
         ensure_usage(&transaction, id, limit.key(), &period).await?;
         let ceiling = entitlements.limit(limit.key()).unwrap_or(i64::MAX);
-        let changed = rows::adjust::<usage::Entity, _>(
-            &transaction,
-            usage::Column::Used,
-            usage_filter(id, limit.key(), &period),
-            quantity,
-            Bounds::new(0, ceiling),
-        )
-        .await?;
+        let changed = transaction
+            .update::<usage::Model>()
+            .adjust(usage::Model::USED, quantity, Bounds::new(0, ceiling))
+            .filter(usage_filter(id, limit.key(), &period))
+            .exec()
+            .await?;
         if changed == 0 {
             drop(transaction);
             return Err(quota_exhausted(limit.key(), seconds_to_next_month(at)));
@@ -331,16 +332,18 @@ impl PlansService {
     /// Trả các chỗ `held` đã quá hạn (tiến trình giữ chỗ chết, hay module quên xác nhận), tối đa
     /// `batch` chỗ một lượt. Trả số chỗ đã trả.
     pub(crate) async fn expire_holds(&self, at: Timestamp, batch: u64) -> Result<usize, Error> {
-        use sea_orm::{QueryOrder, QuerySelect};
-        let due = reservation::Entity::find()
-            .filter(reservation::Column::Status.eq("held"))
-            .filter(reservation::Column::ExpiresAt.lt(at))
-            .order_by_asc(reservation::Column::ExpiresAt)
+        let due = self
+            .every("expire limit holds of every tenant")
+            .read()
+            .find::<reservation::Model>()
+            .filter(reservation::Model::STATUS.eq("held".to_owned()))
+            .filter(reservation::Model::EXPIRES_AT.lt(at))
+            .order_asc(reservation::Model::EXPIRES_AT)
             .limit(batch)
-            .all(self.databases.control().read())
+            .all()
             .await?;
         for row in &due {
-            let tenant = TenantId::from_uuid(row.tenant_id);
+            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
             self.release_key(tenant, &row.limit_key, &row.reference, true).await?;
         }
         if !due.is_empty() {
@@ -373,20 +376,26 @@ impl PlansService {
         if limits.is_empty() {
             return Ok(0);
         }
-        let tenants = crate::entity::subscription::Entity::find()
-            .filter(crate::entity::subscription::Column::Status.ne("deleted"))
-            .all(self.databases.control().read())
+        let every = self.every("reconcile the usage of every tenant");
+        let tenants = every
+            .read()
+            .find::<crate::entity::subscription::Model>()
+            .filter(crate::entity::subscription::Model::STATUS.ne("deleted".to_owned()))
+            .all()
             .await?;
         let mut fixed = 0;
         for row in tenants {
-            let tenant = TenantId::from_uuid(row.tenant_id);
+            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
             // Khách không còn (đã xoá ở sổ khách): bỏ qua.
             let Ok(context) = self.databases.tenant(tenant).await else {
                 continue;
             };
             for (key, parts, counter) in &limits {
                 for _ in 0..RECONCILE_ATTEMPTS {
-                    let before = marks(self.databases.control().write(), tenant, key).await?;
+                    // Qua đường ghi (transaction ngắn chỉ đọc), như `reconcile_one` đọc lại dưới khoá.
+                    let fresh = every.begin_write().await?;
+                    let before = marks(&fresh, tenant, key).await?;
+                    fresh.rollback().await?;
                     let mut targets = vec![((*key).to_owned(), counter.count(&context).await?)];
                     if *parts {
                         // Mỗi phần đang có bản ghi, cộng mọi phần đã có trong sổ (phần không còn bản
@@ -428,16 +437,17 @@ impl PlansService {
         real: i64,
         seen: &Mark,
     ) -> Result<Reconciled, Error> {
-        let id = tenant.as_uuid();
-        let transaction = self.databases.control().begin_write().await?;
+        let id = tenant_key(tenant);
+        let transaction = self.every("reconcile the usage of a tenant").begin_write().await?;
         ensure_usage(&transaction, id, key, NO_PERIOD).await?;
         // Khoá dòng lượng dùng: lần giữ / trả đang chờ cộng trừ dòng này phải đợi tới khi ghi xong
         // (chúng cộng trừ tương đối sau đó, nên vẫn đúng); chụp sổ dưới khoá là ảnh nhất quán.
-        rows::lock_one(
-            &transaction,
-            usage::Entity::find().filter(usage_filter(id, key, NO_PERIOD)),
-        )
-        .await?;
+        transaction
+            .find::<usage::Model>()
+            .for_update()
+            .filter(usage_filter(id, key, NO_PERIOD))
+            .one()
+            .await?;
         let now_mark = marks(&transaction, tenant, key).await?.remove(key).unwrap_or_default();
         if now_mark != *seen {
             return Ok(Reconciled::Busy);
@@ -446,11 +456,12 @@ impl PlansService {
         if now_mark.used == target {
             return Ok(Reconciled::Same);
         }
-        usage::Entity::update_many()
-            .col_expr(usage::Column::Used, sea_orm::sea_query::Expr::value(target))
-            .col_expr(usage::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
+        transaction
+            .update::<usage::Model>()
+            .set(usage::Model::USED, target)
+            .set(usage::Model::UPDATED_AT, now())
             .filter(usage_filter(id, key, NO_PERIOD))
-            .exec(&transaction)
+            .exec()
             .await?;
         transaction.commit().await?;
         metrics::counter!("plans_usage_reconciled_total").increment(1);
@@ -460,26 +471,31 @@ impl PlansService {
 
     /// Khách có thuê bao ở trạng thái `status`.
     pub(crate) async fn tenants_with_status(&self, status: &str) -> Result<Vec<TenantId>, Error> {
-        let ids: Vec<Uuid> = crate::entity::subscription::Entity::find()
-            .select_only()
-            .column(crate::entity::subscription::Column::TenantId)
-            .filter(crate::entity::subscription::Column::Status.eq(status))
-            .into_tuple()
-            .all(self.databases.control().read())
+        use crate::entity::subscription;
+        let ids: Vec<(TenantKey,)> = self
+            .every("find tenants by subscription status")
+            .read()
+            .find::<subscription::Model>()
+            .filter(subscription::Model::STATUS.eq(status.to_owned()))
+            .select((subscription::Model::TENANT_ID,))
+            .all()
             .await?;
-        Ok(ids.into_iter().map(TenantId::from_uuid).collect())
+        Ok(ids.into_iter().map(|(id,)| TenantId::from_uuid(id.as_uuid())).collect())
     }
 
     /// Khách đã dùng từ 80% một hạn mức (đếm hay lượng) trở lên.
     pub(crate) async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
-        let rows = usage::Entity::find()
-            .filter(usage::Column::PeriodStart.eq(NO_PERIOD))
-            .filter(usage::Column::Used.gt(0))
-            .all(self.databases.control().read())
+        let rows = self
+            .every("find tenants near a limit")
+            .read()
+            .find::<usage::Model>()
+            .filter(usage::Model::PERIOD_START.eq(NO_PERIOD.to_owned()))
+            .filter(usage::Model::USED.gt(0))
+            .all()
             .await?;
         let mut found = Vec::new();
         for row in rows {
-            let tenant = TenantId::from_uuid(row.tenant_id);
+            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
             if found.contains(&tenant) {
                 continue;
             }
@@ -493,20 +509,27 @@ impl PlansService {
 
     /// Lượng đang dùng của hạn mức `key` ở kỳ `period`.
     async fn used(&self, tenant: TenantId, key: &str, period: &str) -> Result<i64, Error> {
-        Ok(usage::Entity::find()
-            .filter(usage_filter(tenant.as_uuid(), key, period))
-            .one(self.databases.control().write())
-            .await?
-            .map_or(0, |row| row.used))
+        // Qua đường ghi (transaction ngắn chỉ đọc): số vừa ghi, read replica có thể chưa thấy.
+        let transaction = self.every("read the usage of a tenant").begin_write().await?;
+        let found = transaction
+            .find::<usage::Model>()
+            .filter(usage_filter(tenant_key(tenant), key, period))
+            .one()
+            .await?;
+        transaction.rollback().await?;
+        Ok(found.map_or(0, |row| row.used))
     }
 
     /// Lượng đang dùng của mọi hạn mức của khách `tenant` (hạn mức `metered`: kỳ chứa `at`).
     pub(crate) async fn usage(&self, tenant: TenantId, at: Timestamp) -> Result<Usage, Error> {
         let period = month_start(at);
-        let rows = usage::Entity::find()
-            .filter(usage::Column::TenantId.eq(tenant.as_uuid()))
-            .filter(usage::Column::PeriodStart.is_in([NO_PERIOD.to_owned(), period]))
-            .all(self.databases.control().read())
+        let rows = self
+            .every("read the usage of a tenant")
+            .read()
+            .find::<usage::Model>()
+            .filter(usage::Model::TENANT_ID.eq(tenant_key(tenant)))
+            .filter(usage::Model::PERIOD_START.is_in([NO_PERIOD.to_owned(), period]))
+            .all()
             .await?;
         Ok(rows.into_iter().map(|row| (row.limit_key, row.used)).collect())
     }
@@ -523,14 +546,17 @@ impl PlansService {
         if tenants.is_empty() {
             return Ok(found);
         }
-        let rows = usage::Entity::find()
-            .filter(usage::Column::TenantId.is_in(tenants.iter().map(|id| id.as_uuid())))
-            .filter(usage::Column::PeriodStart.is_in([NO_PERIOD.to_owned(), month_start(at)]))
-            .all(self.databases.control().read())
+        let rows = self
+            .every("read the usage of several tenants")
+            .read()
+            .find::<usage::Model>()
+            .filter(usage::Model::TENANT_ID.is_in(tenants.iter().map(|id| tenant_key(*id))))
+            .filter(usage::Model::PERIOD_START.is_in([NO_PERIOD.to_owned(), month_start(at)]))
+            .all()
             .await?;
         for row in rows {
             found
-                .entry(TenantId::from_uuid(row.tenant_id))
+                .entry(TenantId::from_uuid(row.tenant_id.as_uuid()))
                 .or_default()
                 .insert(row.limit_key, row.used);
         }
@@ -561,52 +587,45 @@ struct Mark {
 }
 
 /// Ảnh sổ của khoá `key` và mọi phần `key.<phần>` của khách `tenant` (lượng dùng không theo kỳ).
-async fn marks<C: ConnectionTrait>(
-    connection: &C,
+async fn marks<H: Handle<Access = EveryTenant>>(
+    connection: &H,
     tenant: TenantId,
     key: &str,
 ) -> Result<BTreeMap<String, Mark>, Error> {
-    let id = tenant.as_uuid();
+    let id = tenant_key(tenant);
     let prefix = format!("{key}.");
     let ours = |found: &str| found == key || found.starts_with(&prefix);
     let mut found: BTreeMap<String, Mark> = BTreeMap::new();
-    let used: Vec<(String, i64)> = usage::Entity::find()
-        .select_only()
-        .column(usage::Column::LimitKey)
-        .column(usage::Column::Used)
-        .filter(usage::Column::TenantId.eq(id))
-        .filter(usage::Column::PeriodStart.eq(NO_PERIOD))
-        .into_tuple()
-        .all(connection)
+    let used: Vec<(String, i64)> = connection
+        .find::<usage::Model>()
+        .filter(usage::Model::TENANT_ID.eq(id))
+        .filter(usage::Model::PERIOD_START.eq(NO_PERIOD.to_owned()))
+        .select((usage::Model::LIMIT_KEY, usage::Model::USED))
+        .all()
         .await?;
     for (limit_key, value) in used.into_iter().filter(|(limit_key, _)| ours(limit_key)) {
         found.entry(limit_key).or_default().used = value;
     }
-    // Chỗ đang giữ ít (có hạn, job trả khi quá hạn): đọc từng chỗ, cộng ở đây — `SUM` của Postgres
-    // trả kiểu `numeric`, không đọc thẳng thành `i64` được.
-    let held: Vec<(String, i64)> = reservation::Entity::find()
-        .select_only()
-        .column(reservation::Column::LimitKey)
-        .column(reservation::Column::Amount)
-        .filter(reservation::Column::TenantId.eq(id))
-        .filter(reservation::Column::Status.eq("held"))
-        .into_tuple()
-        .all(connection)
+    // Chỗ đang giữ ít (có hạn, job trả khi quá hạn): đọc từng chỗ, cộng ở đây.
+    let held: Vec<(String, i64)> = connection
+        .find::<reservation::Model>()
+        .filter(reservation::Model::TENANT_ID.eq(id))
+        .filter(reservation::Model::STATUS.eq("held".to_owned()))
+        .select((reservation::Model::LIMIT_KEY, reservation::Model::AMOUNT))
+        .all()
         .await?;
     for (limit_key, amount) in held.into_iter().filter(|(limit_key, _)| ours(limit_key)) {
         let mark = found.entry(limit_key).or_default();
         mark.held = mark.held.saturating_add(amount);
         mark.held_count += 1;
     }
-    let confirmed: Vec<(String, i64)> = reservation::Entity::find()
-        .select_only()
-        .column(reservation::Column::LimitKey)
-        .column_as(reservation::Column::Id.count(), "confirmed")
-        .filter(reservation::Column::TenantId.eq(id))
-        .filter(reservation::Column::Status.eq("confirmed"))
-        .group_by(reservation::Column::LimitKey)
-        .into_tuple()
-        .all(connection)
+    let confirmed: Vec<(String, i64)> = connection
+        .find::<reservation::Model>()
+        .filter(reservation::Model::TENANT_ID.eq(id))
+        .filter(reservation::Model::STATUS.eq("confirmed".to_owned()))
+        .select((reservation::Model::LIMIT_KEY, count()))
+        .group_by(reservation::Model::LIMIT_KEY)
+        .all()
         .await?;
     for (limit_key, count) in confirmed.into_iter().filter(|(limit_key, _)| ours(limit_key)) {
         found.entry(limit_key).or_default().confirmed = count;
@@ -614,39 +633,45 @@ async fn marks<C: ConnectionTrait>(
     Ok(found)
 }
 
-fn usage_filter(tenant: Uuid, key: &str, period: &str) -> sea_orm::Condition {
-    sea_orm::Condition::all()
-        .add(usage::Column::TenantId.eq(tenant))
-        .add(usage::Column::LimitKey.eq(key))
-        .add(usage::Column::PeriodStart.eq(period))
+/// Dòng lượng dùng `key` / `period` của khách `tenant` (AND cả ba điều kiện).
+fn usage_filter(tenant: TenantKey, key: &str, period: &str) -> Cond<usage::Model> {
+    Cond::all()
+        .with(usage::Model::TENANT_ID.eq(tenant))
+        .with(usage::Model::LIMIT_KEY.eq(key.to_owned()))
+        .with(usage::Model::PERIOD_START.eq(period.to_owned()))
+}
+
+/// Chỗ giữ `reference` của hạn mức `key` của khách `tenant` (AND cả ba điều kiện).
+fn hold_of(tenant: TenantKey, key: &str, reference: &str) -> Cond<reservation::Model> {
+    Cond::all()
+        .with(reservation::Model::TENANT_ID.eq(tenant))
+        .with(reservation::Model::LIMIT_KEY.eq(key.to_owned()))
+        .with(reservation::Model::REFERENCE.eq(reference.to_owned()))
 }
 
 /// Bảo đảm có dòng `plans_usage` (chèn với 0, đã có thì thôi) — cả hai database có `ON CONFLICT
 /// DO NOTHING`.
-async fn ensure_usage<C: ConnectionTrait>(
-    connection: &C,
-    tenant: Uuid,
+async fn ensure_usage(
+    transaction: &AllTenantsTx,
+    tenant: TenantKey,
     key: &str,
     period: &str,
 ) -> Result<(), Error> {
-    usage::Entity::insert(usage::ActiveModel {
-        tenant_id: Set(tenant),
-        limit_key: Set(key.to_owned()),
-        period_start: Set(period.to_owned()),
-        used: Set(0),
-        updated_at: Set(now()),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            usage::Column::TenantId,
-            usage::Column::LimitKey,
-            usage::Column::PeriodStart,
+    transaction
+        .insert(usage::Model {
+            tenant_id: tenant,
+            limit_key: key.to_owned(),
+            period_start: period.to_owned(),
+            used: 0,
+            updated_at: now(),
+        })
+        .on_conflict_do_nothing([
+            usage::Model::TENANT_ID.key(),
+            usage::Model::LIMIT_KEY.key(),
+            usage::Model::PERIOD_START.key(),
         ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(connection)
-    .await?;
+        .exec()
+        .await?;
     Ok(())
 }
 

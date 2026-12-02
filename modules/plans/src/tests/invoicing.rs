@@ -461,20 +461,19 @@ async fn huy_ky_co_hoa_don_khi_invoices_tat_thi_tu_choi_truoc_khi_ghi() {
         let app = app_without_invoices(test).await;
         let id = open_period_without_invoices(&app).await;
         // Như một kỳ được lập hoá đơn lúc `invoices` còn bật.
-        let control = app.registry().control().write();
-        let backend = sea_orm::ConnectionTrait::get_database_backend(control);
+        use autoxide_kernel::db::Queries as _;
         let period: Uuid = id.parse().unwrap();
-        let changed = sea_orm::ConnectionTrait::execute_raw(
-            control,
-            autoxide_kernel::database::statement(
-                backend,
-                "UPDATE plans_billing_period SET invoice_id = $1 WHERE id = $2",
-                [Uuid::now_v7().into(), period.into()],
-            ),
-        )
-        .await
-        .unwrap();
-        assert_eq!(changed.rows_affected(), 1);
+        let transaction =
+            autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
+        let changed = transaction
+            .sql("UPDATE plans_billing_period SET invoice_id = :invoice WHERE id = :id")
+            .bind("invoice", Some(Uuid::now_v7()))
+            .bind("id", period)
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        assert_eq!(changed, 1);
         let uri = format!("/plans/billing-periods/{id}/void");
         let (status, answer) = super::lifecycle::call(&app, Method::POST, &uri, "ops", None).await;
         assert_eq!(status, axum::http::StatusCode::CONFLICT, "{answer}");
@@ -494,31 +493,30 @@ async fn job_hoa_don_khi_invoices_tat_thi_loi_khong_coi_la_xong() {
     TestDatabase::run(async |test| {
         let app = app_without_invoices(test).await;
         let id: Uuid = open_period_without_invoices(&app).await.parse().unwrap();
-        let control = app.registry().control().write();
+        use autoxide_kernel::db::Queries as _;
+        let all = autoxide_testkit::all_tenants(app.registry().control());
+        let transaction = all.begin_write().await.unwrap();
         autoxide_kernel::job::JobQueue::new("plans")
             .enqueue_database(
-                control,
+                &transaction,
                 &crate::billing::InvoicePeriod { period_id: id },
                 autoxide_kernel::job::EnqueueOptions::default(),
             )
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let worker = app.modules().worker(4).unwrap();
         assert_eq!(worker.run_once().await.unwrap(), 1);
-        let backend = sea_orm::ConnectionTrait::get_database_backend(control);
-        let row = sea_orm::ConnectionTrait::query_one_raw(
-            control,
-            autoxide_kernel::database::statement(
-                backend,
+        let rows: Vec<(i64,)> = all
+            .read()
+            .sql(
                 "SELECT COUNT(*) AS n FROM plans_jobs WHERE kind = 'plans.invoice_period' \
                  AND completed_at IS NULL AND attempts > 0",
-                [],
-            ),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let waiting: i64 = row.try_get("", "n").unwrap();
+            )
+            .all()
+            .await
+            .unwrap();
+        let waiting = rows[0].0;
         assert_eq!(waiting, 1, "the job must stay open to be retried");
     })
     .await

@@ -319,10 +319,9 @@ async fn hai_nguoi_cung_slug_nguoi_den_sau_bi_tu_choi() {
 }
 
 async fn sql(app: &TestApp, text: &str) {
-    use sea_orm::{ConnectionTrait, Statement};
-    let control = app.registry().control().write();
-    control
-        .execute_raw(Statement::from_string(control.get_database_backend(), text))
-        .await
-        .unwrap();
+    use autoxide_kernel::db::Queries as _;
+    let transaction =
+        autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
+    transaction.sql(text).execute().await.unwrap();
+    transaction.commit().await.unwrap();
 }

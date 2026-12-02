@@ -18,6 +18,7 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ValidJson;
@@ -203,9 +204,11 @@ impl PlansService {
                 "must be 1 to 200 characters long",
             ));
         }
-        let read = self.databases.control().read();
-        let plan = plan::Entity::find_by_id(request.plan_id)
-            .one(read)
+        let read = self.control.read();
+        let plan = read
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(request.plan_id))
+            .one()
             .await?
             .ok_or_else(|| plan_not_found(request.plan_id))?;
         if plan.status != "active" || plan.kind != "base" {
@@ -215,7 +218,8 @@ impl PlansService {
             return Err(kyc_required(&plan.code));
         }
         if let Some(price_id) = request.price_id {
-            let found = price::Entity::find_by_id(price_id).one(read).await?;
+            let found =
+                read.find::<price::Model>().filter(price::Model::ID.eq(price_id)).one().await?;
             if !found
                 .is_some_and(|row| row.plan_id == plan.id && row.active && row.kind == "recurring")
             {
@@ -456,9 +460,12 @@ impl PlansService {
             }
             "subscribed" => {
                 let tenant = tenant()?;
-                let current = subscription::Entity::find()
-                    .filter(subscription::Column::TenantId.eq(tenant.as_uuid()))
-                    .one(self.databases.control().read())
+                let current = self
+                    .every("read the subscription of a provisioned tenant")
+                    .read()
+                    .find::<subscription::Model>()
+                    .filter(subscription::Model::TENANT_ID.eq(crate::service::key(tenant)))
+                    .one()
                     .await?;
                 // Đã gán đúng gói (lần chạy trước) thì thôi.
                 if current.is_none_or(|sub| sub.plan_id != row.plan_id) {

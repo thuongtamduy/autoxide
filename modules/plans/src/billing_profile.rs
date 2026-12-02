@@ -9,14 +9,13 @@ use std::sync::Arc;
 
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use axum::extract::{Path, State};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{EntityTrait, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -31,15 +30,15 @@ use crate::permissions::{BILLING_MANAGE, BILLING_READ, SUBSCRIPTIONS_READ};
 use crate::service::{PlansService, now};
 
 pub(crate) mod entity {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "plans_billing_profile")]
+    /// Bảng `plans_billing_profile` (mặt điều khiển, có `tenant_id`: đọc / ghi qua `PlansService::every`).
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "plans_billing_profile", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub legal_name: String,
         pub tax_code: Option<String>,
         pub email: String,
@@ -53,8 +52,6 @@ pub(crate) mod entity {
         pub updated_by: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) fn routes() -> OpenApiRouter<Arc<PlansService>> {
@@ -82,7 +79,7 @@ impl From<entity::Model> for BillingProfileResponse {
     fn from(row: entity::Model) -> Self {
         let address = address_of(&row);
         BillingProfileResponse {
-            tenant_id: row.tenant_id,
+            tenant_id: row.tenant_id.as_uuid(),
             legal_name: row.legal_name,
             tax_code: row.tax_code,
             email: row.email,
@@ -179,9 +176,12 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<entity::Model>, Error> {
-        Ok(entity::Entity::find_by_id(tenant.as_uuid())
-            .one(self.databases.control().read())
-            .await?)
+        self.every("read the billing profile of a tenant")
+            .read()
+            .find::<entity::Model>()
+            .filter(entity::Model::TENANT_ID.eq(crate::service::key(tenant)))
+            .one()
+            .await
     }
 
     /// Đặt (thay) hồ sơ xuất hoá đơn của khách `tenant`; gom mọi lỗi của đầu vào báo một lần.
@@ -240,42 +240,42 @@ impl PlansService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let row = entity::ActiveModel {
-            tenant_id: Set(tenant.as_uuid()),
-            legal_name: Set(legal_name),
-            tax_code: Set(tax_code),
-            email: Set(email),
-            phone: Set(phone),
-            address_country: Set(address.as_ref().map(|a| a.country.clone())),
-            address_province_code: Set(address.as_ref().map(|a| a.province_code.clone())),
-            address_province_name: Set(address.as_ref().map(|a| a.province_name.clone())),
-            address_commune_code: Set(address.as_ref().map(|a| a.commune_code.clone())),
-            address_commune_name: Set(address.as_ref().map(|a| a.commune_name.clone())),
-            address_line: Set(address.as_ref().map(|a| a.line.clone())),
-            updated_by: Set(actor.user_id),
-            updated_at: Set(now()),
+        let row = entity::Model {
+            tenant_id: crate::service::key(tenant),
+            legal_name,
+            tax_code,
+            email,
+            phone,
+            address_country: address.as_ref().map(|a| a.country.clone()),
+            address_province_code: address.as_ref().map(|a| a.province_code.clone()),
+            address_province_name: address.as_ref().map(|a| a.province_name.clone()),
+            address_commune_code: address.as_ref().map(|a| a.commune_code.clone()),
+            address_commune_name: address.as_ref().map(|a| a.commune_name.clone()),
+            address_line: address.as_ref().map(|a| a.line.clone()),
+            updated_by: actor.user_id,
+            updated_at: now(),
         };
-        let transaction = self.databases.control().begin_write().await?;
-        entity::Entity::insert(row)
-            .on_conflict(
-                OnConflict::column(entity::Column::TenantId)
-                    .update_columns([
-                        entity::Column::LegalName,
-                        entity::Column::TaxCode,
-                        entity::Column::Email,
-                        entity::Column::Phone,
-                        entity::Column::AddressCountry,
-                        entity::Column::AddressProvinceCode,
-                        entity::Column::AddressProvinceName,
-                        entity::Column::AddressCommuneCode,
-                        entity::Column::AddressCommuneName,
-                        entity::Column::AddressLine,
-                        entity::Column::UpdatedBy,
-                        entity::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
+        let transaction = self.every("set the billing profile of a tenant").begin_write().await?;
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [entity::Model::TENANT_ID.key()],
+                [
+                    entity::Model::LEGAL_NAME.updated(),
+                    entity::Model::TAX_CODE.updated(),
+                    entity::Model::EMAIL.updated(),
+                    entity::Model::PHONE.updated(),
+                    entity::Model::ADDRESS_COUNTRY.updated(),
+                    entity::Model::ADDRESS_PROVINCE_CODE.updated(),
+                    entity::Model::ADDRESS_PROVINCE_NAME.updated(),
+                    entity::Model::ADDRESS_COMMUNE_CODE.updated(),
+                    entity::Model::ADDRESS_COMMUNE_NAME.updated(),
+                    entity::Model::ADDRESS_LINE.updated(),
+                    entity::Model::UPDATED_BY.updated(),
+                    entity::Model::UPDATED_AT.updated(),
+                ],
             )
-            .exec_without_returning(&transaction)
+            .exec()
             .await?;
         // Event không mang dữ liệu cá nhân (email, số điện thoại): chỉ khách bị đổi.
         let event = events::BillingProfileUpdated(json!({ "tenant_id": tenant.as_uuid() }));

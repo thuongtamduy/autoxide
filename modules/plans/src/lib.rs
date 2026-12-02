@@ -125,6 +125,10 @@ impl Module for PlansModule {
         migration::all()
     }
 
+    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
+        entity::records()
+    }
+
     fn control_plane_tables(&self) -> Vec<&'static str> {
         vec![
             "plans_plan",
@@ -173,6 +177,7 @@ impl Module for PlansModule {
             .ok_or_else(|| Error::internal("module `plans` started before `configure`"))?;
         let service = Arc::new(PlansService {
             databases: context.tenancy(),
+            control: context.control_plane(),
             outbox: context.outbox()?,
             entitlements: context.entitlements(),
             cache: Cache::new(config.cache),

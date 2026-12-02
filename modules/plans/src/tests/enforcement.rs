@@ -318,13 +318,12 @@ async fn chi_doc_chan_ghi_cho_doc_va_tool_read_only_van_chay() {
         put_on(&app, "full", &["gated"]).await;
         // Thuê bao tạm khoá (vòng đời ở phần E): sửa thẳng trạng thái.
         {
-            use sea_orm::{ConnectionTrait, Statement};
-            let control = app.registry().control().write();
+            use autoxide_kernel::db::Queries as _;
+            let all = autoxide_testkit::all_tenants(app.registry().control());
+            let transaction = all.begin_write().await.unwrap();
             let sql = "UPDATE plans_subscription SET status = 'suspended'";
-            control
-                .execute_raw(Statement::from_string(control.get_database_backend(), sql))
-                .await
-                .unwrap();
+            transaction.sql(sql).execute().await.unwrap();
+            transaction.commit().await.unwrap();
         }
         assert_eq!(call(&app, "GET", "/gated/items", "owner", None).await.0, StatusCode::OK);
         let (status, body) = call(&app, "POST", "/gated/items", "owner", Some(json!({}))).await;
@@ -355,13 +354,11 @@ async fn doi_quyen_dung_co_hieu_luc_sau_cache() {
         assert_eq!(call(&app, "GET", "/gated/items", "owner", None).await.0, StatusCode::OK);
         // Máy chủ khác tắt module (sửa thẳng database, máy chủ này không biết).
         {
-            use sea_orm::{ConnectionTrait, Statement};
-            let control = app.registry().control().write();
-            let sql = "DELETE FROM plans_plan_module";
-            control
-                .execute_raw(Statement::from_string(control.get_database_backend(), sql))
-                .await
-                .unwrap();
+            use autoxide_kernel::db::Queries as _;
+            let all = autoxide_testkit::all_tenants(app.registry().control());
+            let transaction = all.begin_write().await.unwrap();
+            transaction.sql("DELETE FROM plans_plan_module").execute().await.unwrap();
+            transaction.commit().await.unwrap();
         }
         assert_eq!(
             call(&app, "GET", "/gated/items", "owner", None).await.0,

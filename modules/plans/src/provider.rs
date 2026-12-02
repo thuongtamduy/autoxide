@@ -122,7 +122,7 @@ impl Entitlements for Provider {
         let mut subscriptions = BTreeMap::new();
         if subscription {
             for row in service.subscriptions_of(tenants).await? {
-                let tenant = TenantId::from_uuid(row.subscription.tenant_id);
+                let tenant = TenantId::from_uuid(row.subscription.tenant_id.as_uuid());
                 let value = serde_json::to_value(crate::http::SubscriptionResponse::from(row))
                     .map_err(|error| Error::internal(format!("subscription to JSON: {error}")))?;
                 subscriptions.insert(tenant, value);

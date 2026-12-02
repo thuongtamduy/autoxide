@@ -17,33 +17,32 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{AllTenantsTx, Executor, Handle, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::rows;
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
 use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{plan, subscription};
 use crate::events;
 use crate::service::{
-    PlansService, invalid_transition, now, plan_not_active, plan_not_found, subscription_json,
+    PlansService, invalid_transition, key, now, plan_not_active, plan_not_found,
+    saved_subscription, subscription_json,
 };
 
 pub(crate) mod entity {
     pub(crate) mod product {
+        use autoxide_kernel::db::Record;
         use autoxide_kernel::time::Timestamp;
-        use sea_orm::entity::prelude::*;
+        use uuid::Uuid;
 
-        #[sea_orm::model]
-        #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-        #[sea_orm(table_name = "plans_store_product")]
+        #[derive(Record, Clone, Debug, PartialEq, Eq)]
+        #[record(table = "plans_store_product", scope = global)]
         pub struct Model {
-            #[sea_orm(primary_key, auto_increment = false)]
+            #[record(primary_key)]
             pub id: Uuid,
             /// `app_store` hay `google_play`.
             pub store: String,
@@ -52,21 +51,19 @@ pub(crate) mod entity {
             pub created_at: Timestamp,
             pub updated_at: Timestamp,
         }
-
-        impl ActiveModelBehavior for ActiveModel {}
     }
 
     pub(crate) mod purchase {
+        use autoxide_kernel::db::{Record, TenantKey};
         use autoxide_kernel::time::Timestamp;
-        use sea_orm::entity::prelude::*;
+        use uuid::Uuid;
 
-        #[sea_orm::model]
-        #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-        #[sea_orm(table_name = "plans_store_purchase")]
+        #[derive(Record, Clone, Debug, PartialEq, Eq)]
+        #[record(table = "plans_store_purchase", scope = tenant)]
         pub struct Model {
-            #[sea_orm(primary_key, auto_increment = false)]
+            #[record(primary_key)]
             pub id: Uuid,
-            pub tenant_id: Uuid,
+            pub tenant_id: TenantKey,
             pub store: String,
             /// Mã gốc của chuỗi thuê bao ở cửa hàng: một chuỗi chỉ gắn với một khách.
             pub original_transaction_id: String,
@@ -79,26 +76,22 @@ pub(crate) mod entity {
             pub created_at: Timestamp,
             pub updated_at: Timestamp,
         }
-
-        impl ActiveModelBehavior for ActiveModel {}
     }
 
     pub(crate) mod notification {
+        use autoxide_kernel::db::Record;
         use autoxide_kernel::time::Timestamp;
-        use sea_orm::entity::prelude::*;
+        use uuid::Uuid;
 
-        #[sea_orm::model]
-        #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-        #[sea_orm(table_name = "plans_store_notification")]
+        #[derive(Record, Clone, Debug, PartialEq, Eq)]
+        #[record(table = "plans_store_notification", scope = global)]
         pub struct Model {
-            #[sea_orm(primary_key, auto_increment = false)]
+            #[record(primary_key)]
             pub id: Uuid,
             pub store: String,
             pub notification_id: String,
             pub received_at: Timestamp,
         }
-
-        impl ActiveModelBehavior for ActiveModel {}
     }
 }
 
@@ -189,46 +182,35 @@ impl PlansService {
                 "must be 1 to 200 characters",
             )]));
         }
-        let transaction = self.databases.control().begin_write().await?;
-        let chosen = plan::Entity::find_by_id(plan_id)
-            .one(&transaction)
+        let transaction = self.control.begin_write().await?;
+        let chosen = transaction
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(plan_id))
+            .one()
             .await?
             .ok_or_else(|| plan_not_found(plan_id))?;
         if chosen.kind != "base" {
             return Err(crate::service::addon_not_allowed(&chosen.code));
         }
         let at = now();
-        product::Entity::insert(product::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            store: Set(store.as_str().to_owned()),
-            product_id: Set(product_id.to_owned()),
-            plan_id: Set(plan_id),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([product::Column::Store, product::Column::ProductId])
-                .update_columns([product::Column::PlanId, product::Column::UpdatedAt])
-                .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
-        let row = self.find_product(&transaction, store, product_id).await?;
+        transaction
+            .insert(product::Model {
+                id: Uuid::now_v7(),
+                store: store.as_str().to_owned(),
+                product_id: product_id.to_owned(),
+                plan_id,
+                created_at: at,
+                updated_at: at,
+            })
+            .on_conflict_update(
+                [product::Model::STORE.key(), product::Model::PRODUCT_ID.key()],
+                [product::Model::PLAN_ID.updated(), product::Model::UPDATED_AT.updated()],
+            )
+            .exec()
+            .await?;
+        let row = find_product(&transaction, store, product_id).await?;
         transaction.commit().await?;
         row.ok_or_else(|| Error::internal("store product vanished"))
-    }
-
-    async fn find_product<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        store: AppStore,
-        product_id: &str,
-    ) -> Result<Option<product::Model>, Error> {
-        Ok(product::Entity::find()
-            .filter(product::Column::Store.eq(store.as_str()))
-            .filter(product::Column::ProductId.eq(product_id))
-            .one(connection)
-            .await?)
     }
 
     /// Mọi sản phẩm đã nối, theo cửa hàng và mã.
@@ -238,16 +220,16 @@ impl PlansService {
         &self,
         page: &PageRequest,
     ) -> Result<Page<product::Model>, Error> {
-        fetch_page_by(
-            product::Entity::find(),
-            product::Column::ProductId,
-            |row| SortValue::Text(row.product_id.clone()),
-            product::Column::Id,
-            |row| row.id,
-            page,
-            self.databases.control().read(),
-        )
-        .await
+        self.control
+            .read()
+            .find::<product::Model>()
+            .page_by(
+                product::Model::PRODUCT_ID,
+                |row| row.product_id.clone(),
+                product::Model::ID,
+                page,
+            )
+            .await
     }
 
     /// Bỏ nối sản phẩm (thuê bao đang chạy giữ gói cũ tới hết kỳ).
@@ -256,12 +238,15 @@ impl PlansService {
         store: AppStore,
         product_id: &str,
     ) -> Result<(), Error> {
-        product::Entity::delete_many()
-            .filter(product::Column::Store.eq(store.as_str()))
-            .filter(product::Column::ProductId.eq(product_id))
-            .exec(self.databases.control().write())
+        // Transaction ghi ngắn (trước đây câu autocommit).
+        let transaction = self.control.begin_write().await?;
+        transaction
+            .delete::<product::Model>()
+            .filter(product::Model::STORE.eq(store.as_str().to_owned()))
+            .filter(product::Model::PRODUCT_ID.eq(product_id.to_owned()))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Khách `tenant` gửi bằng chứng mua `proof` của cửa hàng `store`: kiểm với cửa hàng rồi đặt
@@ -298,22 +283,22 @@ impl PlansService {
         if notification.purchase.store != store {
             return Err(autoxide_kernel::unstable::store::signature_invalid());
         }
-        let fresh = notification::Entity::insert(notification::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            store: Set(store.as_str().to_owned()),
-            notification_id: Set(notification.id.clone()),
-            received_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                notification::Column::Store,
-                notification::Column::NotificationId,
+        // Đánh dấu đã nhận trong transaction ghi ngắn (trước đây câu autocommit), commit trước khi xử lý.
+        let transaction = self.control.begin_write().await?;
+        let fresh = transaction
+            .insert(notification::Model {
+                id: Uuid::now_v7(),
+                store: store.as_str().to_owned(),
+                notification_id: notification.id.clone(),
+                received_at: now(),
+            })
+            .on_conflict_do_nothing([
+                notification::Model::STORE.key(),
+                notification::Model::NOTIFICATION_ID.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(self.databases.control().write())
-        .await?;
+            .exec()
+            .await?;
+        transaction.commit().await?;
         if fresh == 0 {
             tracing::info!(store = store.as_str(), "store notification received again; skipped");
             return Ok(());
@@ -322,11 +307,14 @@ impl PlansService {
             self.apply_store_purchase(Actor::system(), None, &notification.purchase).await;
         if applied.is_err() {
             // Xử lý hỏng: quên thông báo để cửa hàng gửi lại thì làm lại.
-            notification::Entity::delete_many()
-                .filter(notification::Column::Store.eq(store.as_str()))
-                .filter(notification::Column::NotificationId.eq(notification.id))
-                .exec(self.databases.control().write())
+            let transaction = self.control.begin_write().await?;
+            transaction
+                .delete::<notification::Model>()
+                .filter(notification::Model::STORE.eq(store.as_str().to_owned()))
+                .filter(notification::Model::NOTIFICATION_ID.eq(notification.id))
+                .exec()
                 .await?;
+            transaction.commit().await?;
         }
         applied
     }
@@ -340,21 +328,22 @@ impl PlansService {
         bought: &StorePurchase,
     ) -> Result<(), Error> {
         let at = now();
-        let transaction = self.databases.control().begin_write().await?;
-        let existing = rows::lock_one(
-            &transaction,
-            purchase::Entity::find()
-                .filter(purchase::Column::Store.eq(bought.store.as_str()))
-                .filter(
-                    purchase::Column::OriginalTransactionId.eq(&bought.original_transaction_id),
-                ),
-        )
-        .await?;
+        // Chuỗi thuê bao của cửa hàng có thể đã gắn với khách khác: tìm trên mọi khách.
+        let transaction = self.every("apply a store purchase").begin_write().await?;
+        let existing = transaction
+            .find::<purchase::Model>()
+            .for_update()
+            .filter(purchase::Model::STORE.eq(bought.store.as_str().to_owned()))
+            .filter(
+                purchase::Model::ORIGINAL_TRANSACTION_ID.eq(bought.original_transaction_id.clone()),
+            )
+            .one()
+            .await?;
         let owner = match (&existing, tenant) {
-            (Some(row), Some(tenant)) if row.tenant_id != tenant.as_uuid() => {
+            (Some(row), Some(tenant)) if row.tenant_id != key(tenant) => {
                 return Err(purchase_taken());
             }
-            (Some(row), _) => TenantId::from_uuid(row.tenant_id),
+            (Some(row), _) => TenantId::from_uuid(row.tenant_id.as_uuid()),
             (None, Some(tenant)) => tenant,
             (None, None) => {
                 tracing::info!(
@@ -364,7 +353,7 @@ impl PlansService {
                 return Ok(());
             }
         };
-        let linked = self.find_product(&transaction, bought.store, &bought.product_id).await?;
+        let linked = find_product(&transaction, bought.store, &bought.product_id).await?;
         let plan_id = match (&linked, bought.state) {
             (Some(row), _) => Some(row.plan_id),
             (None, PurchaseState::Active) => {
@@ -372,23 +361,46 @@ impl PlansService {
             }
             (None, _) => None,
         };
-        let row = purchase::ActiveModel {
-            id: Set(existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id)),
-            tenant_id: Set(owner.as_uuid()),
-            store: Set(bought.store.as_str().to_owned()),
-            original_transaction_id: Set(bought.original_transaction_id.clone()),
-            transaction_id: Set(bought.transaction_id.clone()),
-            product_id: Set(bought.product_id.clone()),
-            state: Set(state_name(bought.state).to_owned()),
-            expires_at: Set(bought.expires_at),
-            sandbox: Set(bought.sandbox),
-            created_at: Set(existing.as_ref().map_or(at, |row| row.created_at)),
-            updated_at: Set(at),
-        };
-        if existing.is_some() {
-            row.update(&transaction).await?;
-        } else {
-            row.insert(&transaction).await?;
+        match &existing {
+            // Ghi mọi cột đổi được (như `ActiveModel` cũ đặt đủ cột); `tenant_id` không đổi (chuỗi đã gắn khách này).
+            Some(row) => {
+                transaction
+                    .update::<purchase::Model>()
+                    .set(purchase::Model::STORE, bought.store.as_str().to_owned())
+                    .set(
+                        purchase::Model::ORIGINAL_TRANSACTION_ID,
+                        bought.original_transaction_id.clone(),
+                    )
+                    .set(purchase::Model::TRANSACTION_ID, bought.transaction_id.clone())
+                    .set(purchase::Model::PRODUCT_ID, bought.product_id.clone())
+                    .set(purchase::Model::STATE, state_name(bought.state).to_owned())
+                    .set(purchase::Model::EXPIRES_AT, bought.expires_at)
+                    .set(purchase::Model::SANDBOX, bought.sandbox)
+                    .set(purchase::Model::CREATED_AT, row.created_at)
+                    .set(purchase::Model::UPDATED_AT, at)
+                    .filter(purchase::Model::ID.eq(row.id))
+                    .filter(purchase::Model::TENANT_ID.eq(key(owner)))
+                    .exec()
+                    .await?;
+            }
+            None => {
+                transaction
+                    .insert(purchase::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: key(owner),
+                        store: bought.store.as_str().to_owned(),
+                        original_transaction_id: bought.original_transaction_id.clone(),
+                        transaction_id: bought.transaction_id.clone(),
+                        product_id: bought.product_id.clone(),
+                        state: state_name(bought.state).to_owned(),
+                        expires_at: bought.expires_at,
+                        sandbox: bought.sandbox,
+                        created_at: at,
+                        updated_at: at,
+                    })
+                    .exec()
+                    .await?;
+            }
         }
         self.set_store_subscription(&transaction, actor, owner, bought, plan_id, at).await?;
         transaction.commit().await?;
@@ -398,9 +410,9 @@ impl PlansService {
     }
 
     /// Đặt thuê bao của `tenant` theo giao dịch `bought` (trong transaction của bên gọi).
-    async fn set_store_subscription<C: ConnectionTrait>(
+    async fn set_store_subscription(
         &self,
-        connection: &C,
+        connection: &AllTenantsTx,
         actor: Actor,
         tenant: TenantId,
         bought: &StorePurchase,
@@ -408,12 +420,7 @@ impl PlansService {
         at: Timestamp,
     ) -> Result<(), Error> {
         let subject = format!("plans.subscription:{tenant}");
-        let current = rows::lock_one(
-            connection,
-            subscription::Entity::find()
-                .filter(subscription::Column::TenantId.eq(tenant.as_uuid())),
-        )
-        .await?;
+        let current = crate::lifecycle::lock_subscription(connection, tenant).await?;
         let active = bought.state == PurchaseState::Active;
         let end = bought.expires_at.unwrap_or(at + Duration::from_hours(24 * 36500));
         match (current, active) {
@@ -421,30 +428,29 @@ impl PlansService {
             (None, true) => {
                 let plan_id =
                     plan_id.ok_or_else(|| Error::internal("active purchase without a plan"))?;
-                self.check_store_plan(connection, plan_id).await?;
-                let row = subscription::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.as_uuid()),
-                    plan_id: Set(plan_id),
-                    price_id: Set(None),
-                    status: Set("active".to_owned()),
-                    current_period_start: Set(at),
-                    current_period_end: Set(end),
-                    trial_ends_at: Set(None),
-                    grace_ends_at: Set(None),
-                    suspended_at: Set(None),
-                    canceled_at: Set(None),
-                    delete_after: Set(None),
-                    cancel_at_period_end: Set(true),
-                    scheduled_plan_id: Set(None),
-                    scheduled_price_id: Set(None),
-                    trial_used: Set(false),
-                    billing_email: Set(None),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                }
-                .insert(connection)
-                .await?;
+                check_store_plan(connection, plan_id).await?;
+                let row = subscription::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: key(tenant),
+                    plan_id,
+                    price_id: None,
+                    status: "active".to_owned(),
+                    current_period_start: at,
+                    current_period_end: end,
+                    trial_ends_at: None,
+                    grace_ends_at: None,
+                    suspended_at: None,
+                    canceled_at: None,
+                    delete_after: None,
+                    cancel_at_period_end: true,
+                    scheduled_plan_id: None,
+                    scheduled_price_id: None,
+                    trial_used: false,
+                    billing_email: None,
+                    created_at: at,
+                    updated_at: at,
+                };
+                connection.insert(row.clone()).exec().await?;
                 let event = events::SubscriptionCreated(json!({
                     "tenant_id": tenant, "subscription": subscription_json(&row), "store": bought.store.as_str(),
                 }));
@@ -457,29 +463,35 @@ impl PlansService {
                 let plan_id =
                     plan_id.ok_or_else(|| Error::internal("active purchase without a plan"))?;
                 if plan_id != sub.plan_id {
-                    self.check_store_plan(connection, plan_id).await?;
+                    check_store_plan(connection, plan_id).await?;
                 }
                 let before = subscription_json(&sub);
                 let from = sub.status.clone();
                 let renewing =
                     sub.status == "active" && sub.price_id.is_none() && sub.cancel_at_period_end;
-                let mut row: subscription::ActiveModel = sub.into();
-                row.plan_id = Set(plan_id);
-                row.price_id = Set(None);
-                row.status = Set("active".to_owned());
+                let mut row = connection
+                    .update::<subscription::Model>()
+                    .set(subscription::Model::PLAN_ID, plan_id)
+                    .set(subscription::Model::PRICE_ID, None)
+                    .set(subscription::Model::STATUS, "active".to_owned());
                 if !renewing {
-                    row.current_period_start = Set(at);
+                    row = row.set(subscription::Model::CURRENT_PERIOD_START, at);
                 }
-                row.current_period_end = Set(end);
-                row.cancel_at_period_end = Set(true);
-                row.scheduled_plan_id = Set(None);
-                row.scheduled_price_id = Set(None);
-                row.grace_ends_at = Set(None);
-                row.suspended_at = Set(None);
-                row.canceled_at = Set(None);
-                row.delete_after = Set(None);
-                row.updated_at = Set(at);
-                let row = row.update(connection).await?;
+                let row = saved_subscription(
+                    row.set(subscription::Model::CURRENT_PERIOD_END, end)
+                        .set(subscription::Model::CANCEL_AT_PERIOD_END, true)
+                        .set(subscription::Model::SCHEDULED_PLAN_ID, None)
+                        .set(subscription::Model::SCHEDULED_PRICE_ID, None)
+                        .set(subscription::Model::GRACE_ENDS_AT, None)
+                        .set(subscription::Model::SUSPENDED_AT, None)
+                        .set(subscription::Model::CANCELED_AT, None)
+                        .set(subscription::Model::DELETE_AFTER, None)
+                        .set(subscription::Model::UPDATED_AT, at)
+                        .filter(subscription::Model::ID.eq(sub.id))
+                        .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+                        .returning()
+                        .await?,
+                )?;
                 let event = events::SubscriptionPlanChanged(json!({
                     "tenant_id": tenant, "before": before, "after": subscription_json(&row), "store": bought.store.as_str(),
                 }));
@@ -493,24 +505,35 @@ impl PlansService {
                 if from == "canceled" || !(revoke || sub.price_id.is_none()) {
                     return Ok(());
                 }
-                let retention = plan::Entity::find_by_id(sub.plan_id)
-                    .one(connection)
+                let retention = connection
+                    .find::<plan::Model>()
+                    .filter(plan::Model::ID.eq(sub.plan_id))
+                    .one()
                     .await?
                     .map_or(30, |row| row.retention_days);
-                let mut row: subscription::ActiveModel = sub.into();
+                let mut row = connection.update::<subscription::Model>();
                 if revoke {
                     // Hoàn tiền / thu hồi: thôi quyền dùng ngay (chỉ đọc, giữ dữ liệu).
-                    row.status = Set("canceled".to_owned());
-                    row.canceled_at = Set(Some(at));
-                    row.delete_after =
-                        Set(Some(at + Duration::from_hours(24 * (i64::from(retention)))));
+                    row = row
+                        .set(subscription::Model::STATUS, "canceled".to_owned())
+                        .set(subscription::Model::CANCELED_AT, Some(at))
+                        .set(
+                            subscription::Model::DELETE_AFTER,
+                            Some(at + Duration::from_hours(24 * (i64::from(retention)))),
+                        );
                 } else {
                     // Hết hạn, không gia hạn: vòng đời huỷ khi hết kỳ.
-                    row.cancel_at_period_end = Set(true);
-                    row.current_period_end = Set(end.min(at));
+                    row = row
+                        .set(subscription::Model::CANCEL_AT_PERIOD_END, true)
+                        .set(subscription::Model::CURRENT_PERIOD_END, end.min(at));
                 }
-                row.updated_at = Set(at);
-                let row = row.update(connection).await?;
+                let row = saved_subscription(
+                    row.set(subscription::Model::UPDATED_AT, at)
+                        .filter(subscription::Model::ID.eq(sub.id))
+                        .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+                        .returning()
+                        .await?,
+                )?;
                 self.status_event(connection, actor, &subject, tenant, &from, &row.status).await?;
             }
         }
@@ -518,22 +541,7 @@ impl PlansService {
         self.record(connection, actor, subject, &event).await
     }
 
-    async fn check_store_plan<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        plan_id: Uuid,
-    ) -> Result<(), Error> {
-        let chosen = plan::Entity::find_by_id(plan_id)
-            .one(connection)
-            .await?
-            .ok_or_else(|| plan_not_found(plan_id))?;
-        if chosen.status != "active" {
-            return Err(plan_not_active(&chosen.code));
-        }
-        Ok(())
-    }
-
-    async fn status_event<C: ConnectionTrait>(
+    async fn status_event<C: Executor>(
         &self,
         connection: &C,
         actor: Actor,
@@ -553,19 +561,21 @@ impl PlansService {
     /// Khách tự đổi / huỷ / tiếp tục thuê bao: thuê bao đang do cửa hàng thu tiền thì phải làm trong
     /// cửa hàng (`plans.store_billed`) — không thì "tiếp tục" thành gói không ai thu tiền.
     pub(crate) async fn ensure_not_store_billed(&self, tenant: TenantId) -> Result<(), Error> {
-        let read = self.databases.control().read();
-        let bought = purchase::Entity::find()
-            .filter(purchase::Column::TenantId.eq(tenant.as_uuid()))
-            .one(read)
+        let read = self.every("check whether a tenant is billed by an app store").read();
+        let bought = read
+            .find::<purchase::Model>()
+            .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
+            .one()
             .await?;
         if bought.is_none() {
             return Ok(());
         }
         // Thuê bao không có giá của nhà vận hành mà khách từng mua qua cửa hàng: kể cả khi giao
         // dịch đã hết hạn / hoàn tiền, "tiếp tục" ở đây sẽ thành gói miễn phí — mua lại trong cửa hàng.
-        let sub = subscription::Entity::find()
-            .filter(subscription::Column::TenantId.eq(tenant.as_uuid()))
-            .one(read)
+        let sub = read
+            .find::<subscription::Model>()
+            .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
+            .one()
             .await?;
         match sub {
             Some(sub) if sub.price_id.is_none() => Err(store_billed()),
@@ -582,17 +592,41 @@ impl PlansService {
         tenant: TenantId,
         page: &PageRequest,
     ) -> Result<Page<purchase::Model>, Error> {
-        fetch_page_by(
-            purchase::Entity::find().filter(purchase::Column::TenantId.eq(tenant.as_uuid())),
-            purchase::Column::UpdatedAt,
-            |row| SortValue::Time(row.updated_at),
-            purchase::Column::Id,
-            |row| row.id,
-            page,
-            self.databases.control().read(),
-        )
-        .await
+        self.every("list the store purchases of a tenant")
+            .read()
+            .find::<purchase::Model>()
+            .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
+            .page_by(purchase::Model::UPDATED_AT, |row| row.updated_at, purchase::Model::ID, page)
+            .await
     }
+}
+
+/// Sản phẩm `product_id` của cửa hàng `store` đã nối, nếu có.
+async fn find_product<H: Handle>(
+    connection: &H,
+    store: AppStore,
+    product_id: &str,
+) -> Result<Option<product::Model>, Error> {
+    connection
+        .find::<product::Model>()
+        .filter(product::Model::STORE.eq(store.as_str().to_owned()))
+        .filter(product::Model::PRODUCT_ID.eq(product_id.to_owned()))
+        .one()
+        .await
+}
+
+/// Gói `plan_id` phải còn bán.
+async fn check_store_plan<H: Handle>(connection: &H, plan_id: Uuid) -> Result<(), Error> {
+    let chosen = connection
+        .find::<plan::Model>()
+        .filter(plan::Model::ID.eq(plan_id))
+        .one()
+        .await?
+        .ok_or_else(|| plan_not_found(plan_id))?;
+    if chosen.status != "active" {
+        return Err(plan_not_active(&chosen.code));
+    }
+    Ok(())
 }
 
 /// Migration của phần mua trong ứng dụng.

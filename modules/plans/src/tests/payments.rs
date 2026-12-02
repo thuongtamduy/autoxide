@@ -55,23 +55,28 @@ async fn renewal(app: &TestApp) -> Value {
 
 /// Câu SQL không tham số trên database của khách vận hành (bảng hàng đợi của kernel).
 async fn sql_tenant(app: &TestApp, text: &str) {
-    use sea_orm::ConnectionTrait;
-    let write = app.database().write();
-    let statement = autoxide_kernel::database::statement(write.get_database_backend(), text, []);
-    write.execute_raw(statement).await.unwrap();
+    use autoxide_kernel::db::Queries as _;
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.sql(text).execute().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Lượt giao event chưa thành công (chờ thử lại hay đã vào dead-letter) của module `plans` ở khách vận hành.
 async fn failed_deliveries(app: &TestApp) -> i64 {
-    use sea_orm::ConnectionTrait;
-    let read = app.database().write();
-    let statement = autoxide_kernel::database::statement(
-        read.get_database_backend(),
-        "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE subscriber = $1 AND delivered_at IS NULL",
-        ["plans".into()],
-    );
-    let row = read.query_one_raw(statement).await.unwrap().unwrap();
-    row.try_get::<i64>("", "n").unwrap()
+    use autoxide_kernel::db::Queries as _;
+    // Qua đường ghi (transaction ngắn chỉ đọc), như trước.
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let rows: Vec<(i64,)> = transaction
+        .sql(
+            "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE subscriber = :subscriber \
+             AND delivered_at IS NULL",
+        )
+        .bind("subscriber", "plans".to_owned())
+        .all()
+        .await
+        .unwrap();
+    transaction.rollback().await.unwrap();
+    rows[0].0
 }
 
 async fn deliver(app: &TestApp) {

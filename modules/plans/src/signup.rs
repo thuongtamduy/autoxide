@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use autoxide_compliance::api::Subject;
 use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::http::ClientInfo;
@@ -313,10 +314,11 @@ impl PlansService {
                 "must be `true`: the terms of use and privacy policy must be accepted",
             ));
         }
-        let read = self.databases.control().read();
-        let plan = plan::Entity::find()
-            .filter(plan::Column::Code.eq(input.plan_code.trim()))
-            .one(read)
+        let read = self.control.read();
+        let plan = read
+            .find::<plan::Model>()
+            .filter(plan::Model::CODE.eq(input.plan_code.trim().to_owned()))
+            .one()
             .await?
             .filter(|plan| plan.status == "active" && plan.kind == "base" && plan.self_signup);
         match &plan {
@@ -334,7 +336,11 @@ impl PlansService {
             }
             Some(plan) => {
                 if let Some(price_id) = input.price_id {
-                    let found = price::Entity::find_by_id(price_id).one(read).await?;
+                    let found = read
+                        .find::<price::Model>()
+                        .filter(price::Model::ID.eq(price_id))
+                        .one()
+                        .await?;
                     if !found.is_some_and(|row| {
                         row.plan_id == plan.id && row.active && row.kind == "recurring"
                     }) {
@@ -426,8 +432,13 @@ impl PlansService {
     /// dùng, mail mới đi.
     async fn apply_signup(&self, job: &SignupJob) -> Result<(), Error> {
         let mailer = self.mailer.clone().ok_or_else(signup_disabled)?;
-        let Some(plan) =
-            plan::Entity::find_by_id(job.plan_id).one(self.databases.control().read()).await?
+        let Some(plan) = self
+            .control
+            .read()
+            .find::<plan::Model>()
+            .filter(plan::Model::ID.eq(job.plan_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -548,8 +559,12 @@ impl PlansService {
             "expired" => Err(token_invalid("expired")),
             "pending_email" => {
                 let terms = self.accept_terms(&row.email).await?;
-                let plan = plan::Entity::find_by_id(row.plan_id)
-                    .one(self.databases.control().read())
+                let plan = self
+                    .control
+                    .read()
+                    .find::<plan::Model>()
+                    .filter(plan::Model::ID.eq(row.plan_id))
+                    .one()
                     .await?;
                 if self.slug_taken(&row.slug).await? {
                     let row = self.reject_signup(row, "tenant_slug_taken").await?;

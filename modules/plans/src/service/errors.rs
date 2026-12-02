@@ -2,12 +2,12 @@
 
 use super::*;
 
-pub(super) fn code_taken(error: sea_orm::DbErr, code: &str) -> Error {
-    if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
+pub(super) fn code_taken(error: Error, code: &str) -> Error {
+    if is_unique_violation(&error) {
         Error::conflict("plans.plan_code_taken", "The plan code `{code}` is already used.")
             .with_param("code", code.to_owned())
     } else {
-        error.into()
+        error
     }
 }
 
