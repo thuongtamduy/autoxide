@@ -183,10 +183,12 @@ jobs:
               echo "signatures=false"
             } >> "$GITHUB_OUTPUT"
           fi
-          echo "semver=$semver" >> "$GITHUB_OUTPUT"
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "msrv=$msrv" >> "$GITHUB_OUTPUT"
-          echo "full=$full" >> "$GITHUB_OUTPUT"
+          {
+            echo "semver=$semver"
+            echo "release=$release"
+            echo "msrv=$msrv"
+            echo "full=$full"
+          } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   # Gate chia nhiều máy, định nghĩa ở gate.yml (dùng chung với release.yml). Tên job gọi `gate` nên các
