@@ -226,7 +226,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
   - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
         trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
         thái; `ttlMs` của task là `null` dù lượt xuất có hạn lưu; chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng
-        kiểm 2 giây); có sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`
+        kiểm 2 giây); có sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết
+        lượt thử lại để task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo
+        `module_not_enabled` / `tenant_read_only` trước `quota_exhausted` (REST ngược lại); lọc trường nhạy cảm của
+        elicitation chỉ tách theo `_` (tên camelCase lọt); trả form `input_required` không qua rate limit theo khách
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`; còn `type` URI của
