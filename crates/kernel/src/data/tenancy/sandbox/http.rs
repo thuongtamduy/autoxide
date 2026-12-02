@@ -1,4 +1,4 @@
-//! REST of the sandbox (D-232), under `/api/v1/kernel`. A handler only: takes input → calls the service →
+//! REST of the sandbox, under `/api/v1/kernel`. A handler only: takes input → calls the service →
 //! returns the envelope; the service checks permission and scope.
 
 use std::sync::Arc;
@@ -56,7 +56,7 @@ async fn list_sandboxes(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<Sandbox>, Error> {
-    // Quyền trước tham số trang: người không có quyền nhận 403, không phải 422 (D-20261126-list-pages-cluster-2).
+    // Quyền trước tham số trang: người không có quyền nhận 403, không phải 422.
     principal.require(&super::SANDBOXES_READ)?;
     service.list(&tenant, &principal, id, &PageRequest::try_from(page)?).await
 }
@@ -228,7 +228,7 @@ async fn list_promotable(
 }
 
 /// One page of the promotable kinds, by kind. The kinds are declared in code by the modules (a fixed set per
-/// build), so the page is cut in memory (D-20261125-list-pages item 4).
+/// build), so the page is cut in memory.
 pub(super) fn promotable_page(
     service: &TenantSandboxes,
     principal: &Principal,

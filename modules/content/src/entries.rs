@@ -1,5 +1,5 @@
 //! Bản nháp của bài viết và trang: tạo, đọc, liệt kê, sửa. Mỗi bản dịch là một mục riêng
-//! (D-102). Đăng, gỡ, chuyển, xoá ở `publishing.rs`.
+//!. Đăng, gỡ, chuyển, xoá ở `publishing.rs`.
 
 pub(crate) mod body;
 pub(crate) mod edit_lock;
@@ -128,9 +128,9 @@ pub(crate) struct EntryFields {
     pub og_media_id: Option<Option<Uuid>>,
     pub canonical_url: Option<String>,
     pub noindex: Option<bool>,
-    /// Nội dung do AI tạo (D-109). Agent nên luôn đặt `true`.
+    /// Nội dung do AI tạo. Agent nên luôn đặt `true`.
     pub ai_generated: Option<bool>,
-    /// Viết hay sửa từ gợi ý của AI (Luật 134/2025/QH15, D-362). Bỏ (`false` khi đang `true`) cần
+    /// Viết hay sửa từ gợi ý của AI (Luật 134/2025/QH15). Bỏ (`false` khi đang `true`) cần
     /// `content.publish`.
     pub ai_assisted: Option<bool>,
     /// Chỉ máy chủ đặt (khi tự dịch): revision của bản gốc đã dịch. Không có trong API.
@@ -187,7 +187,7 @@ pub(crate) enum EntrySort {
 }
 
 impl EntrySort {
-    // Thứ tự khi client không gửi `order` (D-20261125-list-pages): cả hai cột là thời gian — mới nhất trước.
+    // Thứ tự khi client không gửi `order`: cả hai cột là thời gian — mới nhất trước.
     pub(crate) fn default_order(self) -> autoxide_kernel::pagination::Order {
         match self {
             EntrySort::CreatedAt | EntrySort::UpdatedAt => autoxide_kernel::pagination::Order::Desc,
@@ -239,7 +239,7 @@ fn ai_label_locked() -> Error {
 }
 
 /// Người chỉ có `content.write_own` (thường là AI agent) không tự khai được `ai_generated`: máy
-/// chủ luôn đặt `true`, để người đọc không bị giấu nội dung do máy viết (D-109).
+/// chủ luôn đặt `true`, để người đọc không bị giấu nội dung do máy viết.
 fn mark_agent_written(principal: &Principal, candidate: &mut Entry) {
     if permissions::write_own_only(principal) {
         candidate.ai_generated = true;
@@ -376,7 +376,7 @@ pub(crate) fn summary(entry: &Entry) -> Value {
     })
 }
 
-/// Khoá dòng mục `id` tới hết transaction (`FOR UPDATE`, D-181). `false`: không còn.
+/// Khoá dòng mục `id` tới hết transaction (`FOR UPDATE`). `false`: không còn.
 pub(crate) async fn lock(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
     Ok(transaction.find::<Entry>().for_update().filter(Entry::ID.eq(id)).one().await?.is_some())
 }
@@ -446,7 +446,7 @@ pub(crate) async fn subtree_height(
     }
 }
 
-/// Cùng nút (website) với `candidate`: mỗi website một bộ slug, một bộ đường dẫn (D-307).
+/// Cùng nút (website) với `candidate`: mỗi website một bộ slug, một bộ đường dẫn.
 fn same_site(candidate: &Entry) -> Cond<Entry> {
     match candidate.org_id {
         Some(org) => Entry::ORG_ID.eq(Some(org)),

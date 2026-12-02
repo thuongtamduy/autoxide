@@ -25,7 +25,7 @@ orders tables). `GET /api/v1/customers/{id}/orders` lists them.
 
 - **Total spent** = what the buyer paid for goods of **completed** orders, minus refunds: after all
   discounts (coupons and vouchers included), with tax, without shipping, without the part paid with
-  points or gift cards. The definition is fixed (decision D-226).
+  points or gift cards. The definition is fixed.
 - **Orders count** = orders placed and not cancelled.
 - Events delivered twice never count twice.
 

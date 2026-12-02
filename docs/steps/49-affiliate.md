@@ -1,7 +1,7 @@
 # Bước 49 — Tiếp thị liên kết và bán qua livestream (`affiliate`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 49 · Thiết kế: `docs/research/business-foundation.md` mục 3 (trụ 4,
-> trụ 5), mục 9 · Quyết định: D-186, D-187, D-188, D-190, D-194 · Đặc tả liên quan:
+> trụ 5), mục 9 · Quyết định: · Đặc tả liên quan:
 > `docs/steps/45-orders.md` (giỏ mang `attribution`, event `orders.*`)
 
 ## Mục tiêu
@@ -16,7 +16,7 @@ liệu của `tax`) và chứng từ khấu trừ cho người nhận; phiên li
 phẩm gắn trong phiên, đơn ghi nhận theo phiên, lưu vết phiên.
 
 Tiền hoa hồng là tiền của chính khách (người bán) trả cho người tiếp thị — không phải tiền của người
-mua giữ hộ; vẫn chỉ đi qua `PayoutGateway` hay chuyển khoản do khách tự làm rồi ghi nhận (D-187).
+mua giữ hộ; vẫn chỉ đi qua `PayoutGateway` hay chuyển khoản do khách tự làm rồi ghi nhận.
 
 ## Bắt đầu khi
 
@@ -113,7 +113,7 @@ has_commitment }, gross, date: ngày chi })` — `tax` (gói dữ liệu "vn") q
 cư trú không ký hợp đồng lao động, 20% với cá nhân không cư trú) và ngưỡng mỗi lần chi; `affiliate`
 **không viết số nào trong code**. Doanh nghiệp / hộ kinh doanh có hoá đơn: không khấu trừ TNCN, ghi số
 hoá đơn người nhận xuất. Gộp nhiều lần chi nhỏ trong cùng ngày để né ngưỡng là trái luật — job gom
-**một lệnh mỗi kỳ** cho mỗi người, không tách nhỏ (D-186: không làm tính năng giúp né luật).
+**một lệnh mỗi kỳ** cho mỗi người, không tách nhỏ (: không làm tính năng giúp né luật).
 
 Chi: `PayoutGateway::payout(reference = affiliate:payout:<id>)` ngoài transaction, hoặc chế độ `manual`
 (khách tự chuyển khoản rồi ghi `bank_reference`). Thành công → chứng từ khấu trừ thuế TNCN điện tử qua
@@ -186,7 +186,7 @@ migration có `down`; `outbox_migration`, `jobs_migration`).
 | `GET /partners` · `GET /partners/{id}` · `POST /partners/{id}/transitions` | `affiliate.read` / `affiliate.manage` | duyệt / tạm khoá / chấm dứt có lý do, `If-Match` |
 | `GET/PUT /programs/{org_id}` | `affiliate.manage` | cấu hình chương trình |
 | `GET /commission-rules` · `POST /commission-rules` · `POST /commission-rules/{id}/close` · `GET /commission-rules/preview` | `affiliate.manage` | dữ liệu có ngày hiệu lực; xem trước hoa hồng cho một dòng giả định |
-| `GET /commissions` · `GET /payouts` · `POST /payouts/{id}/mark-paid` · `POST /payouts/{id}/retry` | `affiliate.finance` | `mark-paid` cho chế độ `manual`, có `bank_reference` (D-184) |
+| `GET /commissions` · `GET /payouts` · `POST /payouts/{id}/mark-paid` · `POST /payouts/{id}/retry` | `affiliate.finance` | `mark-paid` cho chế độ `manual`, có `bank_reference` |
 | `POST /public/clicks` | công khai (rate limit) | `{code}` → `{click_id, expires_at}`; mã sai → 404 |
 | `GET /public/live-sessions/{id}` | công khai | phiên + sản phẩm đang gắn (giá hiển thị lấy lại từ `catalog` lúc đọc) |
 | `POST /live-sessions` · `PUT /live-sessions/{id}` · `POST /live-sessions/{id}/start` · `/end` | `affiliate.live.host` (người phát) / `affiliate.live.manage` | `start` qua `PartnerGate(livestream)` |
@@ -327,7 +327,7 @@ Cả SQLite và Postgres; `TestApp` với `orders` và module nền thật; `Ide
   từ 2.000.000 đồng trở lên (Thông tư 111/2013/TT-BTC, Điều 25) — các nguồn đang nêu NĐ 253/2026 đổi
   ngưỡng lên 5.000.000 đồng / lần; cá nhân không cư trú 20%; cam kết thu nhập dưới ngưỡng cả năm thì
   không khấu trừ — **tất cả là dữ liệu có ngày hiệu lực trong `tax`, cần đối chiếu văn bản gốc trước
-  khi chạy thật** (D-186, D-194).
+  khi chạy thật**.
 - Chứng từ khấu trừ thuế TNCN điện tử: NĐ 123/2020 sửa bởi NĐ 70/2025 — cần đối chiếu mẫu.
 - Luật BVDLCN 91/2025 + NĐ 356/2025: theo dõi lượt bấm, hồ sơ thuế của người tiếp thị là xử lý dữ liệu
   cá nhân — căn cứ xử lý ghi trong sổ của `compliance`, thời hạn lưu.
@@ -343,7 +343,7 @@ Cả SQLite và Postgres; `TestApp` với `orders` và module nền thật; `Ide
   đối chiếu").
 - Có cho người tiếp thị tự đặt mã riêng không: khuyến nghị có, kiểm trùng và từ cấm (dữ liệu).
 
-## Bổ sung theo đối chiếu thiết kế đợt 2 (D-223…D-227)
+## Bổ sung theo đối chiếu thiết kế đợt 2 (…)
 
 > Nguồn: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong `docs/research/ui-traceability.md` (đợt 2).
 

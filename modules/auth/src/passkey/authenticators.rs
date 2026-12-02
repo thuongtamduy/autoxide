@@ -1,4 +1,4 @@
-//! Tên loại authenticator theo AAGUID (D-272). Dữ liệu ở `data/passkey-authenticators.json`: chỉ
+//! Tên loại authenticator theo AAGUID. Dữ liệu ở `data/passkey-authenticators.json`: chỉ
 //! cặp "mã → tên sản phẩm" do từng hãng công bố, đối chiếu với danh sách cộng đồng
 //! `passkeydeveloper/passkey-authenticator-aaguids` (không lấy biểu tượng). Mã không có trong bảng:
 //! không có tên — giao diện hiện tên người dùng đặt.

@@ -337,7 +337,7 @@ pub enum EInvoiceStatus {
         /// Invoice number assigned by the provider, when the provider assigns numbers itself and only learns
         /// the number once accepted (`None`: none, or already returned in [`IssuedEInvoice::number`]). This
         /// is the legally valid number for tax purposes; `invoices` stores it and returns it together with
-        /// the tax authority code (D-20261122-einvoice-provider-number).
+        /// the tax authority code.
         number: Option<i64>,
     },
     Rejected {

@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::format::{self, UtcSuffix};
 use super::{Date, DateTime, Duration, ParseError, Precision, Zone};
 
-/// An instant (UTC). Replaces `chrono::DateTime<Utc>` / `sea_orm::prelude::DateTimeUtc` (D-20261121-time-library).
+/// An instant (UTC). Replaces `chrono::DateTime<Utc>` / `sea_orm::prelude::DateTimeUtc`.
 ///
 /// - JSON: an RFC 3339 UTC string (`"2026-11-21T10:00:00.123456Z"`); accepts any offset (`+07:00`).
 /// - Database column: `schema::timestamp_with_time_zone` — the storage form `chrono` wrote (see `time.rs`).

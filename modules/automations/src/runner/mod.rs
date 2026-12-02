@@ -152,7 +152,7 @@ impl Automations {
             return Ok(None);
         }
         // Giới hạn số lần chạy mỗi giờ của một luật (đếm trên index `(tenant, rule, created_at)`).
-        // Khoá dòng luật trước khi đếm (D-181): nhiều kích hoạt cùng lúc từng cùng đếm thiếu trên
+        // Khoá dòng luật trước khi đếm: nhiều kích hoạt cùng lúc từng cùng đếm thiếu trên
         // Postgres và vượt `max_runs_per_hour`.
         let locked = autoxide_kernel::rows::lock_one(
             &transaction,
@@ -160,7 +160,7 @@ impl Automations {
         )
         .await?;
         // Bên gọi lọc luật qua kết nối đọc (có thể trễ): xem lại dưới khoá — luật vừa rời `active` không nhận lần chạy
-        // mới, và lần chạy chụp đúng bản luật đang có (D-20261126-automation-owner-revoked).
+        // mới, và lần chạy chụp đúng bản luật đang có.
         let Some(locked) = locked.filter(|row| row.status == crate::service::rules::ACTIVE) else {
             transaction.rollback().await?;
             return Ok(None);
@@ -367,7 +367,7 @@ impl Automations {
             return Ok(());
         }
         // Luật rời `active`: lần chạy đang chờ của nó kết thúc cùng lúc — không ai chạy tiếp chúng bằng quyền của
-        // người bật lại sau này (D-20261126-automation-owner-revoked).
+        // người bật lại sau này.
         self.close_pending_runs(connection, tenant, rule.id, PAUSED).await?;
         let mut after = snapshot(rule);
         after["status"] = Value::from(PAUSED);
@@ -496,7 +496,7 @@ impl Automations {
 
     /// Luật của lần chạy `run`, nếu lần chạy còn được chạy: luật còn `active` VÀ đúng phiên bản lúc tạo lần chạy.
     /// Sửa luật hay bật lại luật tăng `version` — bật lại đổi `run_as` sang người bật — nên lần chạy cũ (định nghĩa
-    /// cũ, người chịu trách nhiệm cũ) không chạy bằng quyền của người mới (D-20261126-automation-owner-revoked).
+    /// cũ, người chịu trách nhiệm cũ) không chạy bằng quyền của người mới.
     /// Đọc qua kết nối GHI: bản đọc có thể trễ sau lệnh tạm dừng vừa ghi.
     async fn current_rule(
         &self,

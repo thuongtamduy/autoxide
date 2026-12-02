@@ -1,4 +1,4 @@
-//! Module `ai`: tầng kết nối AI cho mọi module (D-109).
+//! Module `ai`: tầng kết nối AI cho mọi module.
 //!
 //! Công bố `dyn TextModel` (sinh kết quả có cấu trúc) và `dyn Embedder` (embedding) của
 //! `autoxide_kernel::ai`. Hai adapter sinh chữ: `anthropic` (Messages API) và `openai` (Chat
@@ -45,7 +45,7 @@ struct AiModule {
     config: Option<AiConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for AiModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(
@@ -59,7 +59,7 @@ impl Module for AiModule {
         .limits([usage::DAILY_TOKENS])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([Schedule::new(usage::PRUNE, usage::PRUNE, Duration::from_secs(24 * 3600))])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation): số đếm là dữ liệu tạm, không chép.
+        // Tách / gộp khách (bước 38): số đếm là dữ liệu tạm, không chép.
         .relocation(Relocation::new().ephemeral(&["ai_usage"]))
     }
 

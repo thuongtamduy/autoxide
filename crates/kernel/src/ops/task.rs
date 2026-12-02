@@ -1,5 +1,5 @@
-//! Admin commands declared by modules: `autoxide task <module>.<name> [key=value …]` (D-169, borrowing
-//! Loco's tasks and Django's management commands — D-164).
+//! Admin commands declared by modules: `autoxide task <module>.<name> [key=value …]` (borrowing
+//! Loco's tasks and Django's management commands).
 //!
 //! For things an operator runs by hand, occasionally: rebuilding derived data after a configuration change, a
 //! one-off cleanup, checking figures… Adding a command does not require editing the binary: a module declares

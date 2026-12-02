@@ -457,7 +457,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Cấu hình mẫu bật cùng một bộ module với demo (D-20261130-module-tiers-1-0): người mới không mất tính năng
+    /// Cấu hình mẫu bật cùng một bộ module với demo: người mới không mất tính năng
     /// vì thuế, sổ, chứng từ và module thương mại là module thử nghiệm.
     #[test]
     fn cau_hinh_mau_bat_cung_bo_module_voi_demo() {

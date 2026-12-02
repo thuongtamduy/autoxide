@@ -1,4 +1,4 @@
-//! Việc nền khi rảnh (D-20261126-idle-polling): mỗi giây bộ phát event và worker job hỏi mọi bảng `<module>_events` /
+//! Việc nền khi rảnh: mỗi giây bộ phát event và worker job hỏi mọi bảng `<module>_events` /
 //! `<module>_jobs`. Một câu `SELECT EXISTS(…), EXISTS(…)…` hỏi trước bảng nào có việc, nên một lượt rảnh chỉ còn một câu
 //! mỗi database (trước đây một câu mỗi module có bảng — hàng chục câu mỗi giây khi máy không làm gì).
 

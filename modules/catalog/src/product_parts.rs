@@ -178,7 +178,7 @@ impl CatalogService {
             .filter(ProductMediaRow::PRODUCT_ID.eq(id))
             .exec()
             .await?;
-        // Ảnh bị bỏ khỏi sản phẩm: bỏ luôn `alt` theo ngôn ngữ của nó (D-202).
+        // Ảnh bị bỏ khỏi sản phẩm: bỏ luôn `alt` theo ngôn ngữ của nó.
         let mut removed =
             transaction.delete::<MediaAltRow>().filter(MediaAltRow::PRODUCT_ID.eq(id));
         if !ids.is_empty() {

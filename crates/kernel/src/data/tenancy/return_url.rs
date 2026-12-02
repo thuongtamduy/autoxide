@@ -1,7 +1,6 @@
 //! Addresses a person's browser is sent back to after a step at an outside provider (`return_url` of a payment,
 //! of an identity check): only addresses that belong to the tenant, so a real link of a shop cannot land the
-//! person on a stranger's page (open redirect; P-5 and L-11 of the 2026-11 security review,
-//! D-20261125-return-url-allowlist, D-20261128-return-url-kernel).
+//! person on a stranger's page (open redirect; P-5 and L-11 of the 2026-11 security review).
 //!
 //! An address is allowed when its origin (scheme + host + port, read like a browser reads it — `user@host`,
 //! `\` or upper case cannot trick the comparison) is `https://` on one of the tenant's verified domains

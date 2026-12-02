@@ -288,7 +288,7 @@ async fn combo_khong_long_combo() {
     .unwrap();
 }
 
-/// Đặt trước (D-204): ngày có hàng phải sau hôm nay, suất > 0, gom lỗi một lần; ảnh chụp mang
+/// Đặt trước: ngày có hàng phải sau hôm nay, suất > 0, gom lỗi một lần; ảnh chụp mang
 /// `sale_mode` và `allow_backorder` cho bên chưa chuyển.
 #[tokio::test]
 async fn dat_truoc_phai_co_ngay_sau_hom_nay() {

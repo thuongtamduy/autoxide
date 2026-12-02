@@ -140,7 +140,7 @@ SDK chạy thẳng bằng Node 22, không cần `npm install`.
 | 9 | nhỏ | shop.md | Giỏ liệt kê `payment_methods` không có `cod` / `wallet`, nhưng cả hai đều được nhận. | Làm hai danh sách khớp nhau. |
 | 10 | nhỏ | checkout | `bank_transfer` khi chưa có tài khoản ngân hàng: `ledger.bank_account_not_found` không nói phải tạo (`POST /ledger/bank-accounts`). | Thông báo rõ hơn. |
 | 11 | nhỏ | sandbox.md | Ghi số hoá đơn bắt đầu bằng `SANDBOX-`; thực tế `number` là `1`, chỉ `provider_ref` / `lookup_code` / `authority_code` mới thế. | Sửa câu. |
-| 12 | nhỏ | `GET /promotions/notice-rules` | Trường `note` chứa ID quyết định nội bộ "(D-225)". | Bỏ khỏi dữ liệu pack. |
+| 12 | nhỏ | `GET /promotions/notice-rules` | Trường `note` chứa ID quyết định nội bộ "". | Bỏ khỏi dữ liệu pack. |
 | 13 | nhỏ | sdk/typescript README | Import `@autoxide/sdk`, nhưng chép thư mục `src` không tạo ra tên đó; không có ví dụ header tenant. | Import tương đối; ví dụ bọc `fetch`. |
 | 14 | nhỏ | `…/issue` | Khi có hai dãy cùng loại thì lỗi `series_id: is required`; việc tự phát hành lúc giao hàng chỉ ghi log `validation_failed` không nêu lý do. | Thông báo nêu cách sửa (PATCH), log nêu lý do. |
 

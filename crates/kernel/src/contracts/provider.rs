@@ -1,4 +1,4 @@
-//! Shared foundation for connectors to real providers (step 70 P7, D-20261121-provider-accounts): one way
+//! Shared foundation for connectors to real providers (step 70 P7): one way
 //! to build every payment, shipping, SMS and e-invoice connector…
 //!
 //! - **A provider account belongs to each tenant.** A connector declares each account field as a
@@ -16,7 +16,7 @@
 //!   verifies the signature with that tenant's secret. A tenant sees its URLs at
 //!   `GET /api/v1/kernel/connections/webhooks`.
 //! - **Outgoing calls** use [`http_client`] (no redirects, with a timeout; a tenant-chosen address
-//!   may only be a public IP — D-20261121-ssrf-targets) and [`send`] (logs contain no secrets, plus metrics).
+//!   may only be a public IP) and [`send`] (logs contain no secrets, plus metrics).
 //!   Not to be called inside a write transaction. A response body larger than
 //!   `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` is not read ([`read_body`]); the call counts as unreachable.
 //! - **Signatures**: [`hmac_sha256`], [`hex`], [`constant_time_eq`].
@@ -306,7 +306,7 @@ impl ProviderAccounts {
     }
 
     /// One page of [`webhooks_of`](Self::webhooks_of), by path. The webhooks are declared in code by the
-    /// enabled connectors (a fixed set per build), so the page is cut in memory (D-20261125-list-pages
+    /// enabled connectors (a fixed set per build), so the page is cut in memory (
     /// item 4); the path is unique (it ends with the endpoint's token).
     async fn webhook_page(
         &self,
@@ -319,7 +319,7 @@ impl ProviderAccounts {
 
 // ---- Môi trường thử theo khách ----------------------------------------------------------------------
 
-/// Environment of a tenant's provider account (D-20261122-provider-environments): a test account only runs
+/// Environment of a tenant's provider account: a test account only runs
 /// against the provider's sandbox host. A connector with a sandbox host declares the tenant setting
 /// `<module>.connection.<kind>.environment` with `.checked(Environment::check)`, reads it with
 /// [`Environment::parse`], then chooses between TWO fixed operator-set addresses (`AUTOXIDE_<NAME>_API_URL`,
@@ -817,7 +817,7 @@ mod tests {
     }
 }
 
-// Thử phá hàm so chữ ký (D-20261123-property-fuzzing).
+// Thử phá hàm so chữ ký.
 #[cfg(test)]
 mod properties {
     use super::*;

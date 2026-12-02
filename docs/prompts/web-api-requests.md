@@ -16,7 +16,7 @@ sau (33–49, 51) ghi ở mục E: chỉ cần đọc khi làm tới bước đ�
 
 1. Ghi quyết định bằng skill `record-decision` (lấy số kế tiếp chưa dùng). Xếp các mục vào lộ trình:
    thêm một bước mới hay gộp vào bước sẵn có (vd 51, 52) — agent tự quyết, ghi lý do.
-2. **Chỉ thêm, không phá vỡ** (D-059): thêm trường, tham số, endpoint mới; không đổi `code` lỗi đang có,
+2. **Chỉ thêm, không phá vỡ**: thêm trường, tham số, endpoint mới; không đổi `code` lỗi đang có,
    không đổi hành vi endpoint cũ. Chỗ nào bắt buộc phải đổi thì làm endpoint mới và khai deprecation.
 3. Mỗi mục có test, chạy trên cả hai database; sinh lại `docs/openapi.json`; thêm bản dịch
    `locales/vi.json` cho mọi i18n key mới. Gate đầy đủ (`./gate.sh`) xanh.
@@ -92,14 +92,14 @@ thay vì cả danh sách. Đây là việc của tiêu chí "Nhanh".
      người gửi chưa;
    - `GET /campaigns/{id}/preview`: thư đúng như khi gửi, kèm chân thư;
    - số huỷ đăng ký và bounce của mỗi chiến dịch; lọc người đăng ký `blocked`.
-8. **`comments`:** `CommentDetail` kèm tiêu đề và link của đích (qua sổ đối tượng D-123);
+8. **`comments`:** `CommentDetail` kèm tiêu đề và link của đích (qua sổ đối tượng);
    `GET /comments/targets`: danh sách đích có số đếm, lọc theo trạng thái.
 
 ## C. Cấu hình cho giao diện
 
 Giao diện đang phải đoán các giá trị mặc định của core, nên lệch ngay khi người vận hành đổi cấu hình.
 Đề xuất **một** endpoint chỉ đọc, chỉ gồm giá trị không phải secret, vd `GET /api/v1/kernel/client-config`.
-Mỗi module khai phần của mình qua một hàm mới của `Module`, có mặc định rỗng (D-038):
+Mỗi module khai phần của mình qua một hàm mới của `Module`, có mặc định rỗng:
 
 - `content`: ngôn ngữ, tiền tố đường dẫn bài viết, host được nhúng;
 - `media`: ngôn ngữ alt (`AUTOXIDE_MEDIA_ALT_LOCALES`), dung lượng tối đa, loại tệp cho phép;

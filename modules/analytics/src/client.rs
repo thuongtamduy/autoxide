@@ -3,7 +3,7 @@
 //! tay trình duyệt (fingerprinting — cấm): chỉ ba nhãn thô, không phiên bản, không độ phân giải.
 
 /// Mẩu chữ (chữ thường) có trong user agent của bot, trình thu thập, công cụ dòng lệnh và trình
-/// duyệt không giao diện đã biết (D-20261118-step57-analytics).
+/// duyệt không giao diện đã biết.
 const BOT_MARKERS: &[&str] = &[
     "bot",
     "crawl",

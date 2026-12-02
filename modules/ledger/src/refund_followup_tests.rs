@@ -1,4 +1,4 @@
-//! Test của các lượt hoàn module nguồn không tính và lượt hoàn treo (D-20261130-unclaimed-payments), với `ledger` thật,
+//! Test của các lượt hoàn module nguồn không tính và lượt hoàn treo, với `ledger` thật,
 //! cả SQLite và Postgres: huỷ lượt thu của một nguồn, `refund_unclaimed` / `report_unclaimed`, lịch gửi lại lượt hoàn treo,
 //! kết quả hoàn mơ hồ (`unknown`), kiểm loại tiền trước khả năng hoàn của cổng. Tách khỏi `payments_tests.rs` theo trách
 //! nhiệm (chỉ di chuyển code).
@@ -17,7 +17,7 @@ use crate::api::{NewPayment, NewRefund};
 use crate::entity::Refund as RefundRow;
 use crate::payments_tests::{app, drain, exceptions, ledger, pay, status, vnd, webhook};
 
-/// D-20261130-unclaimed-payments: `cancel_payments` đưa mọi lượt thu `pending` của một nguồn về `failed` (lượt của
+///: `cancel_payments` đưa mọi lượt thu `pending` của một nguồn về `failed` (lượt của
 /// nguồn khác, lượt đã thu giữ nguyên; gọi lại vô hại); tiền vẫn về cho lượt đã huỷ thì là tiền về muộn — mục
 /// `late_payment` mở, như thông báo hỏng đến trước.
 #[tokio::test]
@@ -73,7 +73,7 @@ async fn huy_luot_thu_cua_nguon_tien_ve_sau_la_ve_muon() {
     .unwrap();
 }
 
-/// D-20261130-unclaimed-payments, với `ledger` thật: `refund_unclaimed` hoàn đúng số đã thu, mã cố định (gọi lại không
+///, với `ledger` thật: `refund_unclaimed` hoàn đúng số đã thu, mã cố định (gọi lại không
 /// hoàn lần hai), không vượt phần còn lại (đã hoàn tay một phần), đóng mục `late_payment` khi hoàn đủ; lỗi của chính
 /// yêu cầu (khác loại tiền) trả lỗi để event thử lại. `report_unclaimed` mở mục `late_payment` một lần.
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! Nhân sự nền tảng vào dữ liệu của khách để hỗ trợ (bước 34 mục 13, D-190, D-211, D-313).
+//! Nhân sự nền tảng vào dữ liệu của khách để hỗ trợ (bước 34 mục 13).
 //!
 //! Chỉ khi có **lần cấp có thời hạn** (`auth_support_grant`): người có `auth.support.grant` ở khách
 //! nền tảng cấp cho một nhân sự nền tảng, một role của khách nền tảng, ở một khách, trong tối đa
@@ -48,7 +48,7 @@ pub(crate) struct SupportGrantRow {
     pub first_used_at: Option<Timestamp>,
     pub revoked_at: Option<Timestamp>,
     pub revoked_by: Option<Uuid>,
-    /// Khách tự thu hồi (D-211).
+    /// Khách tự thu hồi.
     pub revoked_by_tenant: bool,
     pub created_at: Timestamp,
 }
@@ -283,7 +283,7 @@ impl SupportService {
     }
 
     /// Thu hồi lần cấp `id` của khách `target`. `by_tenant`: khách tự thu hồi — lần cấp
-    /// `legal_request` thì không được (D-211). Đã thu hồi: giữ nguyên.
+    /// `legal_request` thì không được. Đã thu hồi: giữ nguyên.
     pub(crate) async fn revoke(
         &self,
         target: TenantId,

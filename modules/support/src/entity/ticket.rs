@@ -55,7 +55,7 @@ pub struct Model {
 }
 
 /// Ghi mọi cột đổi được của phiếu `row` (`id`, `tenant_id`, `number`, `created_at` giữ nguyên), chỉ khi dòng còn
-/// khớp `guard` (vd `UPDATED_AT.eq(…)`: kiểm phiên bản trong chính câu `UPDATE`, D-084). Trả số dòng đã ghi (0 / 1).
+/// khớp `guard` (vd `UPDATED_AT.eq(…)`: kiểm phiên bản trong chính câu `UPDATE`). Trả số dòng đã ghi (0 / 1).
 pub(crate) async fn save(
     transaction: &TenantTx,
     row: &Model,

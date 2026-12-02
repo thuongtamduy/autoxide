@@ -3,8 +3,8 @@
 //!
 //! Không module nào gọi audit trực tiếp: mọi module phát event về thay đổi của mình
 //! (`autoxide_kernel::event`), audit đăng ký nhận MỌI event và ghi mỗi event thành
-//! một dòng. Thêm module mới không phải sửa audit (D-055). Các dòng nối thành chuỗi băm;
-//! `autoxide doctor` báo dòng đầu tiên bị sửa (D-183).
+//! một dòng. Thêm module mới không phải sửa audit. Các dòng nối thành chuỗi băm;
+//! `autoxide doctor` báo dòng đầu tiên bị sửa.
 
 pub mod api;
 mod chain;
@@ -37,14 +37,14 @@ pub fn module() -> impl Module {
 
 struct AuditModule;
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for AuditModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(
             "audit",
             "Append-only audit log: who changed what, on which record, when, before and after.",
         )
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::AuditEntry>(), RecordInfo::of::<entity::ChainHead>()])
@@ -56,7 +56,7 @@ impl Module for AuditModule {
                     .permissions(&[crate::http::AUDIT_READ]),
             ),
         )
-        // Audit log nối chuỗi băm (D-183) nên không cắt bớt từng dòng theo tuổi: giữ tới khi xoá hẳn
+        // Audit log nối chuỗi băm nên không cắt bớt từng dòng theo tuổi: giữ tới khi xoá hẳn
         // khách. Phần dữ liệu cá nhân (`before` / `after` / `details`) bị xoá khi tài khoản bị xoá.
         .retention([RetentionPolicy::new(
             "audit.entries",
@@ -77,7 +77,7 @@ impl Module for AuditModule {
         );
         // Lịch sử theo bản ghi cho dòng hoạt động của kernel (bước 51 P13).
         context.provide::<dyn RecordHistory>(service.clone())?;
-        // Gieo đầu chuỗi băm trống cho khách mới (bước 33, D-276).
+        // Gieo đầu chuỗi băm trống cho khách mới (bước 33).
         context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed))?;
         let databases: DatabaseRegistry = context.kernel()?;
         let control: ControlPlane = context.kernel()?;
@@ -85,7 +85,7 @@ impl Module for AuditModule {
             autoxide_kernel::doctor::Check::new(
                 "chain",
                 "No audit log entry was changed, removed or inserted after it was written \
-                 (hash chain, D-183).",
+                 (hash chain).",
                 Arc::new(chain::ChainProbe { databases, control }),
             )
             // Đọc cả audit log: lâu hơn bước kiểm thường.
@@ -97,7 +97,7 @@ impl Module for AuditModule {
     }
 }
 
-/// Gieo đầu chuỗi băm trống cho khách mới (bước 33, D-276).
+/// Gieo đầu chuỗi băm trống cho khách mới (bước 33).
 struct HeadSeed;
 
 #[autoxide_kernel::async_trait]

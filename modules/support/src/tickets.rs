@@ -518,7 +518,7 @@ impl SupportService {
             row.team_id = team;
         }
         row.updated_at = at;
-        // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+        // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
         let guard = expected.map_or_else(Cond::all, |expected| Ticket::UPDATED_AT.eq(expected));
         if ticket::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());

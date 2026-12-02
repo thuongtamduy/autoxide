@@ -1,5 +1,5 @@
 //! Cột `ai_reviewed_by` của `content_schedules`: người (đăng nhập, không phải API key) xác nhận
-//! đã duyệt nội dung do AI tạo lúc đặt lịch đăng (đề bài giao diện B4, D-266). Lịch có sẵn để
+//! đã duyệt nội dung do AI tạo lúc đặt lịch đăng (đề bài giao diện B4). Lịch có sẵn để
 //! `NULL` (không xác nhận) — như đăng mà không gửi `ai_reviewed`.
 
 use autoxide_kernel::migration::prelude::*;

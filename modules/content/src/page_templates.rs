@@ -1,4 +1,4 @@
-//! Trang mẫu (bước 67, D-229, D-20261122-page-templates): bố cục khối dựng sẵn theo ngành (bán lẻ,
+//! Trang mẫu (bước 67): bố cục khối dựng sẵn theo ngành (bán lẻ,
 //! ăn uống, dịch vụ, sự kiện, tuyển dụng — file `templates/pages/*.json` nhúng vào binary) và trang
 //! của khách lưu thành mẫu. Bộ mẫu dựng sẵn vào bảng của khách bằng `POST /page-templates/presets`
 //! (như bộ vị trí banner): danh sách là một bảng thường, phân trang như mọi danh sách. Tạo trang từ

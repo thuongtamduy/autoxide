@@ -14,7 +14,7 @@ use autoxide_kernel::migration::prelude::MigrationTrait;
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
         Box::new(m0001_create_support::Migration),
-        // Bảng phụ trợ của kernel: outbox event, job, throttle, nonce chống spam (D-253).
+        // Bảng phụ trợ của kernel: outbox event, job, throttle, nonce chống spam.
         autoxide_kernel::event::outbox_migration("m0002_create_events", "support"),
         autoxide_kernel::event::outbox_actor_migration("m0003_add_event_actor", "support"),
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "support"),
@@ -38,7 +38,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0010_macros::Migration),
         // Bản nháp trả lời của AI (mục 5).
         Box::new(m0011_drafts::Migration),
-        // Nhật ký trả lời tự động (mục 6, D-230).
+        // Nhật ký trả lời tự động (mục 6).
         Box::new(m0012_auto_replies::Migration),
         // Index của danh sách có phân trang (bước 70 P9 mục 3).
         Box::new(m0013_list_indexes::Migration),

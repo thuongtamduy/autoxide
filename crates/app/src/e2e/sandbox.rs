@@ -1,4 +1,4 @@
-//! Khách thử nghiệm (sandbox, bước 38, D-232), phần nền: tạo (cùng placement với khách gốc), job sao
+//! Khách thử nghiệm (sandbox, bước 38), phần nền: tạo (cùng placement với khách gốc), job sao
 //! cấu hình kích hoạt, nhân viên vào bằng uỷ quyền, header `Autoxide-Sandbox` + `noindex`, hạn mức
 //! (gói không đặt thì 1), không tạo sandbox từ sandbox, gia hạn, xoá, hết hạn tự xoá. Mỗi bài chạy với
 //! khách gốc ở database chung và ở database riêng, trên cả SQLite và Postgres.

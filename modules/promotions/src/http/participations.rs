@@ -1,4 +1,4 @@
-//! Người bán tham gia chương trình của sàn (D-222).
+//! Người bán tham gia chương trình của sàn.
 
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
         .with_state(service)
 }
 
-// Service kiểm mọi trường và gom lỗi một lần (D-083).
+// Service kiểm mọi trường và gom lỗi một lần.
 impl Validate for ParticipationRequest {
     fn check(&self) -> Result<(), Error> {
         Ok(())

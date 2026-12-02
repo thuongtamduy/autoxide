@@ -325,7 +325,7 @@ impl NotificationsService {
             )
             .exec()
             .await?;
-        // Dòng thật của endpoint này (D-181). Hai lần đăng ký cùng trình duyệt chạy cùng lúc đều
+        // Dòng thật của endpoint này. Hai lần đăng ký cùng trình duyệt chạy cùng lúc đều
         // thấy "chưa có", mỗi bên sinh một ID; trên Postgres bên sau rơi vào nhánh cập nhật của dòng
         // bên trước — dòng giữ ID bên trước nhưng bản mã gắn ID bên sau, gửi push hỏng mãi. Bản mã
         // gắn ID nên niêm lại theo ID của dòng.

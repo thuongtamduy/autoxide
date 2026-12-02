@@ -1,4 +1,4 @@
-//! Bước 53 mục 4: gắn phiếu với bản ghi khác (sổ đối tượng, D-123), câu trả lời mẫu có biến, chuyển
+//! Bước 53 mục 4: gắn phiếu với bản ghi khác (sổ đối tượng), câu trả lời mẫu có biến, chuyển
 //! phiếu thành khiếu nại người tiêu dùng của `compliance` hay lên sàn, mức hài lòng sau khi xử lý.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -333,7 +333,7 @@ impl SupportService {
         principal.require_at(&read, &TICKETS_READ, OrgTarget::new(node, None)).await?;
         let lineage = self.replies_lineage(tenant, org).await?;
         // Thứ tự theo tên do database quyết (collation); khoá phụ ID giữ thứ tự ổn định, không trùng / sót khi
-        // duyệt (D-20261125-list-pages).
+        // duyệt.
         read.find::<SavedReply>()
             .filter(lineage)
             .page_by(SavedReply::NAME, |row| row.name.clone(), SavedReply::ID, page)

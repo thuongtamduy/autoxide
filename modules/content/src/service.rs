@@ -26,7 +26,7 @@ pub(crate) struct ContentService {
     pub(crate) outbox: Outbox,
     pub(crate) jobs: JobQueue,
     pub(crate) media: Arc<dyn Media>,
-    /// Mô hình AI của module `ai` (bản "đã tắt" khi chưa cấu hình): gợi ý SEO, dịch (D-109).
+    /// Mô hình AI của module `ai` (bản "đã tắt" khi chưa cấu hình): gợi ý SEO, dịch.
     pub(crate) ai: Arc<dyn TextModel>,
     /// Embedding của module `ai`: tìm theo ý nghĩa.
     pub(crate) embedder: Arc<dyn Embedder>,
@@ -35,19 +35,19 @@ pub(crate) struct ContentService {
     pub(crate) settings: Arc<dyn TenantSettings>,
     /// Vector và câu tìm giữ trong bộ nhớ của tiến trình (tìm theo ý nghĩa).
     pub(crate) search_cache: crate::ai::semantic::SearchCache,
-    /// Bản dịch của chương trình: câu kết quả kiểm SEO theo `Accept-Language` (D-264).
+    /// Bản dịch của chương trình: câu kết quả kiểm SEO theo `Accept-Language`.
     pub(crate) translations: autoxide_kernel::i18n::Translations,
-    /// Cây tổ chức (module `organizations`): ngôn ngữ của từng website (D-307). `None` khi app
+    /// Cây tổ chức (module `organizations`): ngôn ngữ của từng website. `None` khi app
     /// không đăng ký `organizations` (test của riêng module): mọi website dùng ngôn ngữ của khách.
     pub(crate) orgs: Option<Arc<dyn OrgDirectory>>,
     /// Tính năng theo gói (bước 35): gợi ý AI cần `content.ai_suggestions`.
     pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
     /// Sổ đối tượng của kernel: tên người sửa (`auth.user`) mà không phụ thuộc module `auth`
-    /// (D-046). Rỗng (test dựng tay, app không có `auth`): không có tên.
+    ///. Rỗng (test dựng tay, app không có `auth`): không có tên.
     pub(crate) resources: autoxide_kernel::resource::ResourceDirectory,
     /// Trường tự định nghĩa của khách (bước 51 P19). Không có loại nào khai: không nhận trường nào.
     pub(crate) custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
-    /// Bộ dựng mẫu của kernel (D-351): điền biến của mẫu trang bắt buộc.
+    /// Bộ dựng mẫu của kernel: điền biến của mẫu trang bắt buộc.
     pub(crate) templates: autoxide_kernel::template::TemplateEngine,
     /// Hồ sơ pháp lý (module `compliance`) làm biến của mẫu trang bắt buộc; `None` khi app không
     /// đăng ký `compliance` (test của riêng module): người gọi tự gửi mọi biến.
@@ -188,7 +188,7 @@ impl ContentService {
         self
     }
 
-    /// Ngôn ngữ website `site` đưa ra (D-307): cài đặt `organizations.languages` của nút website
+    /// Ngôn ngữ website `site` đưa ra: cài đặt `organizations.languages` của nút website
     /// (kế thừa theo cây), chỉ giữ ngôn ngữ khách viết được, ngôn ngữ đầu là mặc định. Không đặt,
     /// hay website của cả khách: ngôn ngữ của khách.
     pub(crate) async fn site_languages(
@@ -279,7 +279,7 @@ impl ContentService {
 
 /// Lỗi kiểm dữ liệu với mã phù hợp: chỉ lỗi thân bài → `content.invalid_body`; chỉ ảnh
 /// không có → `content.media_not_found`; chỉ ảnh không công khai → `content.media_not_public`;
-/// lẫn nhiều loại → `validation_failed`. Mọi lỗi luôn nằm trong `errors` (D-083).
+/// lẫn nhiều loại → `validation_failed`. Mọi lỗi luôn nằm trong `errors`.
 pub(crate) fn invalid(problems: Vec<FieldError>) -> Error {
     let all = |test: &dyn Fn(&FieldError) -> bool| problems.iter().all(test);
     // `ErrorKind` đứng ngay trước mã để `cargo xtask check` nhận ra đây là chỗ tạo lỗi.

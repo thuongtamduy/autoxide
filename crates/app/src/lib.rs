@@ -3,7 +3,7 @@
 //! This is the ONLY place that wires the kernel together with the modules into one program. The official binary
 //! (`main.rs`) only calls [`Autoxide::new`] and then [`Autoxide::run`]. Authors of modules in their own repo
 //! write their binary the same way, adding `.module(…)` for each of their modules — no need to fork
-//! this repo (step 70 P2, D-20261121-external-modules). Guide: `docs/guides/writing-a-module.md`.
+//! this repo (step 70 P2). Guide: `docs/guides/writing-a-module.md`.
 //!
 //! The public surface of this crate is ONLY [`Autoxide`]: everything else (commands, configuration, startup) is
 //! private, so it can change without breaking anyone else's binary.

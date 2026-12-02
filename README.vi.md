@@ -553,8 +553,7 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 
 - [`STACK.md`](STACK.md) — dùng thư viện nào và vì sao
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — dựng gì, theo thứ tự nào
-- `docs/decisions/` — nhật ký quyết định (mục cũ ở [`docs/DECISIONS.md`](docs/DECISIONS.md), mục mới mỗi mục
-  một file ở đây); `cargo xtask decisions` sinh mục lục theo chủ đề `INDEX.md`, file này không commit
+- [`docs/DECISIONS.md`](docs/DECISIONS.md) — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)
 - [`CLAUDE.md`](CLAUDE.md) — luật cho người đóng góp, là người hay AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — thay đổi của từng bản phát hành (tiếng Anh); image
   Docker đã phát hành ở `ghcr.io/<owner>/autoxide`

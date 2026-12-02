@@ -3,7 +3,7 @@
 //!
 //! `CREATE DATABASE` / `DROP DATABASE` are admin commands that only Postgres has and
 //! that SeaORM's query builder cannot express, so those two commands are hand-written
-//! SQL — only in test helpers, recorded in docs/DECISIONS.md D-031.
+//! SQL — only in test helpers, recorded in docs/DECISIONS.md.
 
 use std::time::SystemTime;
 

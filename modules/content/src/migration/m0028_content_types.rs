@@ -1,4 +1,4 @@
-//! Loại nội dung tự định nghĩa (bước 67, D-235, D-20261122-content-types): `content_types` (đội ngũ, dự
+//! Loại nội dung tự định nghĩa (bước 67): `content_types` (đội ngũ, dự
 //! án, chi nhánh…) và cột `type_id` trên mục / bản công khai (mục của loại là `kind = custom`). Trường
 //! riêng của loại là trường tự định nghĩa của kernel (đích `content.type.<key>`), không bảng riêng.
 

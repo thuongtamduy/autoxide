@@ -1,7 +1,7 @@
-//! Mua không cần tài khoản (D-201, D-202): mã một lần gửi qua SMS (`orders_lookup_codes`), token xem
+//! Mua không cần tài khoản: mã một lần gửi qua SMS (`orders_lookup_codes`), token xem
 //! đơn (`orders_lookup_tokens`), chống trùng thao tác vãng lai theo `Idempotency-Key`
 //! (`orders_guest_requests`) và bảng đếm của `Throttle` (`orders_throttle`). Chỉ lưu bản băm của mã
-//! và token. Mọi index có `tenant_id` đứng đầu (D-185).
+//! và token. Mọi index có `tenant_id` đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
 

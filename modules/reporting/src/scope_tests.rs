@@ -247,7 +247,7 @@ async fn mcp_tools_same_visibility_as_rest() {
     .unwrap();
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): độ trễ là một trang mỗi khách trong cây (theo id khách), loại số liệu một
+/// Bước 70 P9: độ trễ là một trang mỗi khách trong cây (theo id khách), loại số liệu một
 /// trang theo tên; theo `next_cursor` tới hết không trùng không sót, hai chiều; tool `reporting.kinds` cùng tham
 /// số trả đúng trang REST trả.
 #[tokio::test]

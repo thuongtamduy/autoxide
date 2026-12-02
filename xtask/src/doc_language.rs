@@ -1,4 +1,4 @@
-//! Luật `doc-language` (D-20261123-english-rustdoc): doc comment (`///`, `//!`) của phần code là hợp
+//! Luật `doc-language`: doc comment (`///`, `//!`) của phần code là hợp
 //! đồng với người viết module ở repo riêng viết bằng tiếng Anh — người lạ đọc docs.rs / `cargo doc`
 //! phải hiểu được. Comment `//` thường (giải thích VÌ SAO cho chủ dự án) vẫn viết tiếng Việt được.
 //!
@@ -69,7 +69,7 @@ fn check_text(file: &str, text: &str) -> Vec<Violation> {
                 message: "doc comment (`///`, `//!`) in Vietnamese: write it in English — this \
                           file is part of the public contract read on docs.rs; an explanation \
                           for maintainers can stay Vietnamese as a plain `//` comment \
-                          (D-20261123-english-rustdoc)"
+"
                     .to_owned(),
             });
         }

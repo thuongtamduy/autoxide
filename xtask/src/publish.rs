@@ -1,4 +1,4 @@
-//! Sẵn sàng cho crates.io (D-20261121-external-modules, giai đoạn 2). Hai phần:
+//! Sẵn sàng cho crates.io (giai đoạn 2). Hai phần:
 //!
 //! - Luật `publish-ready` của `cargo xtask check` ([`check`]): rẻ, đọc manifest — mỗi crate sẽ đăng có đủ
 //!   metadata crates.io đòi, và phụ thuộc nội bộ ở `[workspace.dependencies]` ghim đúng phiên bản của

@@ -1,4 +1,4 @@
-//! Máy chủ uỷ quyền OAuth 2.1 cho client MCP (bước 71 G4, D-20261126-mcp-oauth).
+//! Máy chủ uỷ quyền OAuth 2.1 cho client MCP (bước 71 G4).
 //!
 //! Luồng: client MCP gặp 401 ở `/mcp` → đọc Protected Resource Metadata (kernel) → metadata của máy chủ này
 //! ([`OAuthService::metadata`]) → nhận diện bằng tài liệu metadata của nó (CIMD, `client_id` là URL https) hay đăng

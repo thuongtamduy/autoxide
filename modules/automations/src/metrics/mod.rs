@@ -1,4 +1,4 @@
-//! Số liệu cho kích hoạt `metric` — cảnh báo bất thường (D-229): thống kê đơn giản, tất định, giải
+//! Số liệu cho kích hoạt `metric` — cảnh báo bất thường: thống kê đơn giản, tất định, giải
 //! thích được; không học máy.
 //!
 //! - `fact:<loại>`: số liệu báo cáo mà module khai cho event của mình (`Module::facts`, bước 38). Module

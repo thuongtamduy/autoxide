@@ -1,4 +1,4 @@
-//! Nhập menu cũ của `content` (bước 17) sang module này (D-238):
+//! Nhập menu cũ của `content` (bước 17) sang module này:
 //! `autoxide task menus.import_content_menus`, hay `POST /api/v1/menus/import-content` (có chạy thử).
 //!
 //! - Đọc qua trait `autoxide_content::api::LegacyMenus`, không đọc bảng của `content`.

@@ -1,4 +1,4 @@
-//! Nhóm nút cho báo cáo (bước 38, D-232), dưới `/api/v1/organizations/groups`. Handler chỉ: lấy dữ
+//! Nhóm nút cho báo cáo (bước 38), dưới `/api/v1/organizations/groups`. Handler chỉ: lấy dữ
 //! liệu vào → kiểm permission → gọi service → trả envelope.
 
 use autoxide_kernel::time::Timestamp;

@@ -1,4 +1,4 @@
-//! Luồng OAuth đầu-cuối qua REST và MCP (D-20261126-mcp-oauth), cả SQLite và Postgres: đăng ký client, `/authorize`,
+//! Luồng OAuth đầu-cuối qua REST và MCP, cả SQLite và Postgres: đăng ký client, `/authorize`,
 //! consent của người dùng, đổi mã lấy token, gọi MCP, xoay refresh token, mã dùng lại thu hồi grant.
 
 use autoxide_kernel::event::Actor;
@@ -704,7 +704,7 @@ async fn client_nhan_dien_bang_tai_lieu_metadata() {
 }
 
 /// Token OAuth thật (cấp cho REST) không quản lý được API key hay passkey của người dùng: không thấy key nào, thu hồi
-/// thì 404, xoay thì 403, passkey cần phiên đăng nhập (#572, D-20261126-mcp-oauth).
+/// thì 404, xoay thì 403, passkey cần phiên đăng nhập (#572).
 #[tokio::test]
 async fn token_oauth_that_khong_quan_ly_duoc_api_key_va_passkey() {
     TestDatabase::run(async |test| {
@@ -750,7 +750,7 @@ async fn token_oauth_that_khong_quan_ly_duoc_api_key_va_passkey() {
     .unwrap();
 }
 
-/// Đổi token cho agent (RFC 8693, D-20261128-agent-token-exchange): token con hẹp quyền, sống ngắn, không refresh, không
+/// Đổi token cho agent (RFC 8693): token con hẹp quyền, sống ngắn, không refresh, không
 /// đổi tiếp; xin quyền ngoài grant cha bị từ chối; thu hồi grant cha thì token con chết theo.
 #[tokio::test]
 async fn doi_token_cho_agent_hep_quyen_va_chet_theo_grant_cha() {
@@ -884,7 +884,7 @@ async fn token_exchange(
     .await
 }
 
-/// Đổi token đua với thu hồi grant cha (D-20261128-agent-token-exchange), cả SQLite và Postgres: lượt đổi nào thắng
+/// Đổi token đua với thu hồi grant cha, cả SQLite và Postgres: lượt đổi nào thắng
 /// cũng không để lại grant con sống của một grant cha đã thu hồi, và token con đã trả không dùng được.
 #[tokio::test]
 async fn doi_token_dong_thoi_voi_thu_hoi_khong_de_lai_token_con_song() {

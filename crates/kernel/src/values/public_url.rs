@@ -1,4 +1,4 @@
-//! The API's public URL (`AUTOXIDE_HTTP_PUBLIC_URL`, D-124): needed for absolute links that point back to the
+//! The API's public URL (`AUTOXIDE_HTTP_PUBLIC_URL`): needed for absolute links that point back to the
 //! API and that the recipient opens from elsewhere — e.g. the newsletter's `List-Unsubscribe` header (RFC
 //! 8058 requires an absolute `https` URL). Modules obtain it with `context.require::<PublicUrl>()`.
 

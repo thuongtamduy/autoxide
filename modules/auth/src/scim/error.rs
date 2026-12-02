@@ -1,7 +1,7 @@
 //! Lỗi của endpoint SCIM theo RFC 7644 §3.12: thân `urn:ietf:params:scim:api:messages:2.0:Error`
 //! (`status` là CHUỖI, `scimType` khi có), content-type `application/scim+json`. Khác envelope
 //! Problem của Autoxide có chủ đích: client SCIM (Entra ID, Okta) chỉ đọc dạng này
-//! (D-20261121-scim). Response mang `StandardErrorBody` để lớp chuẩn hoá lỗi của kernel không đổi
+//!. Response mang `StandardErrorBody` để lớp chuẩn hoá lỗi của kernel không đổi
 //! nó thành Problem.
 
 use autoxide_kernel::error::{Error, ErrorKind};

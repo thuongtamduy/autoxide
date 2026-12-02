@@ -1,4 +1,4 @@
-//! One-time tokens (D-117): password reset, email verification, newsletter sign-up confirmation…
+//! One-time tokens: password reset, email verification, newsletter sign-up confirmation…
 //!
 //! - A module adds `tokens_migration("m00xx_create_tokens", "<module>")` (table `<module>_tokens`).
 //! - A token is 32 random bytes (base64url, 43 characters) sent to the user; the database keeps only
@@ -341,7 +341,7 @@ impl OneTimeTokens {
 
     /// Deletes tokens (all tenants) that expired before `before` (the module's cleanup job) — used tokens go
     /// away when they expire (a few minutes to a day). One condition on an indexed column instead of `OR`
-    /// with `used_at` (not indexed, forcing a full table scan — D-158). Returns the number of rows deleted.
+    /// with `used_at` (not indexed, forcing a full table scan). Returns the number of rows deleted.
     pub async fn purge<C: crate::db::Executor>(
         &self,
         connection: &C,

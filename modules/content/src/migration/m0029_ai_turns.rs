@@ -1,4 +1,4 @@
-//! AI tạo và sửa trang (bước 67, D-109, D-229, D-20261122-ai-pages): mỗi yêu cầu là một lượt của lịch sử
+//! AI tạo và sửa trang (bước 67): mỗi yêu cầu là một lượt của lịch sử
 //! trò chuyện của trang — lời yêu cầu, ai yêu cầu, kết quả (revision nháp) và revision trước đó (để hoàn
 //! tác). Chạy bằng job: gọi mô hình ngoài transaction.
 

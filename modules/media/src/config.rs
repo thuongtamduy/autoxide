@@ -92,13 +92,13 @@ pub(crate) const ALT_LOCALES: Setting = Setting::new(
 pub(crate) struct MediaConfig {
     pub limits: Limits,
     pub trash_days: u32,
-    /// Chiều rộng các ảnh thu nhỏ, tăng dần; rỗng: không tạo (D-093).
+    /// Chiều rộng các ảnh thu nhỏ, tăng dần; rỗng: không tạo.
     pub image_widths: Vec<u32>,
-    /// Được gửi ảnh riêng tư cho nhà cung cấp AI để gợi ý alt text (D-109).
+    /// Được gửi ảnh riêng tư cho nhà cung cấp AI để gợi ý alt text.
     pub ai_send_private: bool,
-    /// Làm bản AVIF bằng job nền (bước 39 B8, D-20261119-step39-avif).
+    /// Làm bản AVIF bằng job nền (bước 39 B8).
     pub avif: bool,
-    /// Ngôn ngữ được dịch `alt` (D-202), đúng dạng đã khai.
+    /// Ngôn ngữ được dịch `alt`, đúng dạng đã khai.
     pub alt_locales: Vec<String>,
     /// Tải thẳng lên S3 (bước 40 P4).
     pub direct: Direct,
@@ -196,7 +196,7 @@ impl MediaConfig {
             }
         });
         let avif = reader.get_with(&AVIF, |raw| match raw.trim() {
-            // Bộ mã hoá AVIF (`rav1e`) chỉ có trong bản build bật feature `avif` (D-20261121-avif-feature):
+            // Bộ mã hoá AVIF (`rav1e`) chỉ có trong bản build bật feature `avif`:
             // bật cấu hình trên bản không có thì báo ngay lúc khởi động, không để job hỏng âm thầm.
             "true" if !cfg!(feature = "avif") => Err(
                 "is `true`, but this server was built without the `avif` feature; build it with \

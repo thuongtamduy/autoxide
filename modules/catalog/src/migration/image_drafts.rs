@@ -1,4 +1,4 @@
-//! m0020: lần tạo sản phẩm nháp từ ảnh bằng AI (`catalog_image_drafts`, D-229). Trạng thái một chiều:
+//! m0020: lần tạo sản phẩm nháp từ ảnh bằng AI (`catalog_image_drafts`). Trạng thái một chiều:
 //! `queued` → `running` → `succeeded` (có `product_id`) / `failed` (có `error_code`).
 
 use autoxide_kernel::migration::prelude::*;

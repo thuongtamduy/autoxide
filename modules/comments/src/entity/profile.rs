@@ -1,5 +1,5 @@
 //! Bảng `comments_profiles`: tên hiển thị người dùng tự đặt. `Principal` không có tên và module
-//! không đọc `auth` (D-046), nên tên nằm ở đây; `user_id` không có foreign key. Khoá chính
+//! không đọc `auth`, nên tên nằm ở đây; `user_id` không có foreign key. Khoá chính
 //! (`tenant_id`, `user_id`).
 
 use autoxide_kernel::db::{Record, TenantKey};

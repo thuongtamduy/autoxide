@@ -1,4 +1,4 @@
-//! Số liệu gộp của thư viện cho trang quản trị (đề bài giao diện B5, D-267): tóm tắt cả thư viện,
+//! Số liệu gộp của thư viện cho trang quản trị (đề bài giao diện B5): tóm tắt cả thư viện,
 //! số item trong từng thư mục, tên người tải lên. Mỗi thứ là một câu truy vấn cho cả trang —
 //! không gọi lặp theo từng dòng.
 
@@ -15,7 +15,7 @@ use crate::permissions::MEDIA_READ;
 use crate::service::MediaService;
 
 /// Loại đối tượng "tài khoản người dùng" trong sổ đối tượng của kernel (module `auth` đăng ký;
-/// chương trình không có `auth` thì không có tên). `media` không phụ thuộc `auth` (D-046).
+/// chương trình không có `auth` thì không có tên). `media` không phụ thuộc `auth`.
 const USER_KIND: &str = "auth.user";
 
 /// Tóm tắt thư viện (item ngoài thùng rác).

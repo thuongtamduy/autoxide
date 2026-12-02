@@ -1,5 +1,5 @@
 //! A shared fake consent ledger for other modules' tests (feature `testing`, declared only in
-//! `[dev-dependencies]`; convention D-20261122-module-test-fakes).
+//! `[dev-dependencies]`; convention).
 //!
 //! Like the real `compliance` in the ways other modules rely on:
 //! - one row per (person, key), state `granted` / `withdrawn`; calling `grant` again with the same `source_ref`

@@ -4,7 +4,7 @@ pub(crate) mod transfer {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_transfers` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_transfers` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_transfers", scope = tenant)]
     pub(crate) struct TransferRow {
@@ -34,7 +34,7 @@ pub(crate) mod suggestion {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_suggestions` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_suggestions` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_suggestions", scope = tenant)]
     pub(crate) struct SuggestionRow {
@@ -54,12 +54,12 @@ pub(crate) mod suggestion {
     }
 }
 
-/// `alt` của một ảnh sản phẩm ở một ngôn ngữ (m0017, D-202).
+/// `alt` của một ảnh sản phẩm ở một ngôn ngữ (m0017).
 pub(crate) mod media_alt {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_media_alts` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_media_alts` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_media_alts", scope = tenant)]
     pub(crate) struct MediaAltRow {
@@ -79,7 +79,7 @@ pub(crate) mod variant_attribute {
     use autoxide_kernel::time::Date;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_variant_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_variant_attributes` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_variant_attributes", scope = tenant)]
     pub(crate) struct VariantAttributeRow {

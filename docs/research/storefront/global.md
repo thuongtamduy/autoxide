@@ -499,7 +499,7 @@ dùng placeholder làm nhãn. Đúng bàn phím (`inputmode="tel"`, `type="email
 gõ đủ độ dài; **không báo lỗi khi đang gõ dở**; lỗi biến mất ngay khi sửa đúng (kiểm theo từng phím
 khi ô đang lỗi); dấu ✓ cho ô đúng. Thông báo lỗi nói **cụ thể phải sửa gì** ("Số điện thoại cần 10
 số, bắt đầu bằng 0"), không "Không hợp lệ". Vẫn giữ kiểm lỗi khi bấm gửi, gom mọi lỗi một lần (khớp
-D-083 của Autoxide).
+ của Autoxide).
 
 **Bằng chứng.** Baymard 09/01/2024: **31%** site không có kiểm lỗi trực tiếp; 6 quy tắc trên.
 https://baymard.com/blog/inline-form-validation . Baymard (2015): 92% site mobile dùng một câu lỗi
@@ -509,7 +509,7 @@ chung chung [số liệu cũ]. https://baymard.com/blog/mobile-ecommerce-checkou
 
 **Khuyến nghị.** Khối thanh toán **đóng khung riêng** (nền/viền khác phần địa chỉ) + 1–2 icon khoá/
 logo đối tác thanh toán bên trong khung; câu ngắn "Bếp Mộc không lưu số thẻ — thanh toán qua [đối
-tác có giấy phép]" (đúng D-187). Dưới nút đặt hàng: một dòng tóm tắt đổi trả ("Đổi trả 30 ngày ·
+tác có giấy phép]" (đúng). Dưới nút đặt hàng: một dòng tóm tắt đổi trả ("Đổi trả 30 ngày ·
 miễn phí lần đầu") có link chính sách viết lời thường. Hiện đủ phương thức nhận (giao tận nơi, nhận
 tại cửa hàng) ngay ở bộ chọn vận chuyển, ghi **ngày giao** (đã nghiên cứu 13/11).
 
@@ -738,7 +738,7 @@ Mỗi dòng: đề xuất — lý do. Không chép thiết kế hay tên thươn
 25. **Đổi trả tự phục vụ ghi rõ hạn còn lại, không ẩn nút khi hết hạn, hiện đủ cách hoàn tiền** —
     đổi trả là luồng nhiều lỗi nhất (Baymard 2024–2026).
 26. **Khung thanh toán đóng khung riêng + câu "không lưu số thẻ, thanh toán qua đối tác có giấy
-    phép"** — 19% bỏ giỏ vì không tin site; khớp D-187.
+    phép"** — 19% bỏ giỏ vì không tin site; khớp.
 27. **Giá theo đơn vị cho hàng bán theo bộ/dung tích (vd "/món", "/lít")** — 67–81% site không có,
     giúp so bộ nồi với nồi lẻ.
 28. **Công thức nấu ăn có khối "dụng cụ dùng trong món", trang sản phẩm hiện 3 công thức liên quan**

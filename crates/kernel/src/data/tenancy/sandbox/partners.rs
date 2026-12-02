@@ -1,8 +1,8 @@
-//! Partners forced onto fake implementations in a sandbox (step 38, D-232, D-20261119-step38-sandbox-isolation).
+//! Partners forced onto fake implementations in a sandbox (step 38).
 //!
 //! The kernel wraps EVERY implementation of a partner contract as soon as a module publishes it
 //! (`StartContext::provide` / `contribute`): payments, payouts, balance movements, SMS, ZNS, push
-//! notifications, e-invoices, eKYC, mail and voice providers (step 61, D-232). A call for a sandbox tenant
+//! notifications, e-invoices, eKYC, mail and voice providers (step 61). A call for a sandbox tenant
 //! does not reach the partner: the wrapper returns a deterministic fake result (successful payment, invoice
 //! number `SANDBOX-…`, eKYC approved) and records it in the fake mailbox ([`super::mailbox`]); a real tenant
 //! goes straight to the original implementation. Business modules do not branch.
@@ -287,7 +287,7 @@ impl PaymentGateway for GuardedPayments {
         self.inner.verify_webhook(tenant, headers, body).await
     }
 
-    // Chuyển tiếp cả hàm mới (D-20261129-webhook-headers): bên gọi nào gọi `verify_signed` cũng tới kiểm thật của bên trong.
+    // Chuyển tiếp cả hàm mới: bên gọi nào gọi `verify_signed` cũng tới kiểm thật của bên trong.
     async fn verify_signed(
         &self,
         tenant: TenantId,

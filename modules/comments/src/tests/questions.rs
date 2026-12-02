@@ -1,4 +1,4 @@
-//! Hỏi đáp trên `comments` (D-202): câu hỏi là bình luận gốc, câu trả lời là trả lời trong luồng.
+//! Hỏi đáp trên `comments`: câu hỏi là bình luận gốc, câu trả lời là trả lời trong luồng.
 //! Đích giả `catalog.product` (module `catalog` chưa có, bước 41): bộ tra, bộ tính nhãn và event
 //! vòng đời đăng ký vào sổ của kernel như module thật sẽ làm.
 
@@ -470,7 +470,7 @@ async fn tai_khoan_chua_xac_thuc_khong_hoi_duoc() {
 }
 
 /// Chưa module nào giữ trạng thái xác thực (trước bước 37): tài khoản đăng nhập hỏi được như
-/// trước D-202, khách thì không.
+/// trước, khách thì không.
 #[tokio::test]
 async fn chua_co_bo_xac_thuc_thi_tai_khoan_dang_nhap_hoi_duoc() {
     TestDatabase::run(async |test| {

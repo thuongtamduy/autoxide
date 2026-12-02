@@ -736,7 +736,7 @@ impl PaymentActionResponse {
 #[schema(as = OrdersCheckoutResult)]
 pub(crate) struct CheckoutResponse {
     pub orders: Vec<OrderResponse>,
-    /// One per amount to pay (D-216).
+    /// One per amount to pay.
     pub payment_actions: Vec<PaymentActionResponse>,
 }
 

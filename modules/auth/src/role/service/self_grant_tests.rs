@@ -1,4 +1,4 @@
-//! PT-9 (D-20261126-no-self-grant, chủ dự án quyết): người có `auth.roles.manage` chỉ cấp, gỡ, hay thêm vào role thứ
+//! PT-9 (chủ dự án quyết): người có `auth.roles.manage` chỉ cấp, gỡ, hay thêm vào role thứ
 //! mình đang có — kể cả cho chính mình; quản trị viên (role `admin`) vẫn làm được mọi việc. Cả SQLite và Postgres.
 
 use super::*;
@@ -222,7 +222,7 @@ async fn role_chi_co_lenh_cam() {
     .unwrap();
 }
 
-/// P16 (iv) (D-20261128-role-narrow-rule): sửa role mà BỎ, THU HẸP hay CẤM thêm một permission là gỡ nó khỏi mọi người
+/// P16 (iv): sửa role mà BỎ, THU HẸP hay CẤM thêm một permission là gỡ nó khỏi mọi người
 /// giữ role — người sửa phải có permission đó đủ rộng, như khi gỡ role. Permission mình có thì bỏ được.
 #[tokio::test]
 async fn thu_hep_role_nguoi_khac_doi_co_permission_do() {
@@ -273,7 +273,7 @@ async fn thu_hep_role_nguoi_khac_doi_co_permission_do() {
     .unwrap();
 }
 
-/// Khách có guardrail (D-20261128-ban-lift-guardrail): role cấm một permission nằm ngoài rào — không ai trong khách có
+/// Khách có guardrail: role cấm một permission nằm ngoài rào — không ai trong khách có
 /// được permission đó, kể cả quản trị viên. Bỏ cấm ấy không mở thêm gì, nên quản trị viên trong rào gỡ được role (trước
 /// đây không ai gỡ được). Permission trong rào mà người gỡ không có thì vẫn bị chặn.
 #[tokio::test]

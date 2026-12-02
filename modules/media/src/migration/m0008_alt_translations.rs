@@ -1,4 +1,4 @@
-//! Bảng `media_alt_translations` (D-202): `alt` theo ngôn ngữ. Khoá chính (`media_id`, `locale`);
+//! Bảng `media_alt_translations`: `alt` theo ngôn ngữ. Khoá chính (`media_id`, `locale`);
 //! không foreign key (như mọi bảng của module) — xoá hẳn item thì service xoá bản dịch cùng
 //! transaction. Chưa có `tenant_id`: bảng `media_item` chưa theo khách (bước 33 thêm cho cả hai).
 

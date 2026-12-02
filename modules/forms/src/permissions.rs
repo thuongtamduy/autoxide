@@ -3,7 +3,7 @@
 //! mail báo (mail chứa câu trả lời) cần thêm `forms.read`. Gửi bài mà không qua lớp chống spam
 //! cho người lạ cần `forms.submit` — chỉ đăng nhập thôi là chưa đủ.
 
-// Theo nút (bước 34, D-208): đọc, quản lý, duyệt, xuất áp theo độ sâu — người của một cửa hàng chỉ
+// Theo nút (bước 34): đọc, quản lý, duyệt, xuất áp theo độ sâu — người của một cửa hàng chỉ
 // thấy form của cửa hàng mình. Xuất / xoá theo email chạm mọi form nên cần độ sâu `tenant`.
 use autoxide_kernel::access::{Permission, Risk};
 

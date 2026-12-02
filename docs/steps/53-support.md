@@ -1,17 +1,17 @@
 # Bước 53 — Hỗ trợ khách hàng (`support`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 53 · Quyết định: D-204, D-222, D-230 (trả lời tự động) · Đặc tả liên quan: `docs/steps/37-compliance.md`
+> Lộ trình: `docs/ROADMAP.md` bước 53 · Quyết định: (trả lời tự động) · Đặc tả liên quan: `docs/steps/37-compliance.md`
 > (vụ việc `consumer_complaint`, `notifications`), `docs/steps/45-orders.md` (nút "mở hỗ trợ" của đơn,
-> mục D-202), `docs/steps/46-marketplace.md` (tranh chấp), `docs/steps/51-ui-contracts.md` (hộp việc)
+> mục), `docs/steps/46-marketplace.md` (tranh chấp), `docs/steps/51-ui-contracts.md` (hộp việc)
 
 ## Mục tiêu
 
 Người mua (có tài khoản hay vãng lai) gửi được yêu cầu hỗ trợ — hỏi về đơn, sản phẩm, tài khoản, thanh
 toán — và nhân viên của cửa hàng nhận, phân công, trả lời, theo dõi hạn trả lời cho tới khi xong. Mỗi yêu
-cầu là một **phiếu** (ticket) gồm các tin nhắn qua lại. Chat thời gian thực là bước 61 (`conversations`, D-221), dùng chung bộ trả lời tự động của bước này.
+cầu là một **phiếu** (ticket) gồm các tin nhắn qua lại. Chat thời gian thực là bước 61 (`conversations`), dùng chung bộ trả lời tự động của bước này.
 
 Phiếu thuộc về một nút tổ chức (cửa hàng, gian hàng của người bán trên sàn) để chuỗi và sàn chia việc theo
-nhánh như mọi dữ liệu khác (D-185).
+nhánh như mọi dữ liệu khác.
 
 ## Ranh giới với module khác — không làm trùng
 
@@ -28,7 +28,7 @@ nhánh như mọi dữ liệu khác (D-185).
 - Bước 37 xong: `notifications` (`Notifier`), `compliance` (`ComplaintIntake` — nếu chưa có thì bước này
   thêm trait đó vào `compliance::api`, gọi chính service tạo vụ việc).
 - Sẵn từ trước: 33 (khách), 34 (nút tổ chức, quyền theo độ sâu, người mua là tài khoản theo khách), 35
-  (tính năng `support` trong gói), 16 (`media` cho tệp đính kèm), D-123 (sổ đối tượng để gắn phiếu với
+  (tính năng `support` trong gói), 16 (`media` cho tệp đính kèm), (sổ đối tượng để gắn phiếu với
   đơn / sản phẩm).
 - Song song được với 41–49. Bước 45 đã có thì nút "mở hỗ trợ" của đơn vãng lai gọi `SupportIntake`; bước
   45 làm trước thì nó gọi qua điểm nối tuỳ chọn (không có `support` → ẩn nút, trả 404 `orders.support_unavailable`).
@@ -41,11 +41,11 @@ từ token xem đơn của bước 45), từ nhân viên (ghi hộ cuộc gọi)
 phân loại, mức ưu tiên, phân công người / nhóm; trạng thái và hạn trả lời (SLA) theo chính sách của nút;
 câu trả lời mẫu; ghi chú nội bộ; tệp đính kèm qua `media`; gắn phiếu với bản ghi khác (đơn, sản phẩm…);
 chuyển thành khiếu nại; đánh giá mức hài lòng sau khi đóng; tìm và lọc; tool MCP; gợi ý trả lời bằng AI
-(bản nháp, D-109); **trả lời tự động câu hỏi đơn giản đã có câu trả lời chính xác** (D-230) — câu hỏi phức tạp
+(bản nháp); **trả lời tự động câu hỏi đơn giản đã có câu trả lời chính xác** — câu hỏi phức tạp
 hay mơ hồ thì AI soạn nháp cho nhân viên. Bộ trả lời tự động này cũng phục vụ chat của bước 61.
 
 Không làm: chat thời gian thực (bước 61), gọi điện, tổng đài; AI tự viết câu trả lời mới gửi thẳng người mua
-(chỉ gửi câu trả lời đã duyệt hay câu trả lời dựng từ dữ liệu chính xác — D-230); cơ sở tri thức / trang câu
+(chỉ gửi câu trả lời đã duyệt hay câu trả lời dựng từ dữ liệu chính xác); cơ sở tri thức / trang câu
 hỏi thường gặp công khai (dùng `content`).
 
 ## Thiết kế
@@ -63,8 +63,7 @@ hàm của service (máy trạng thái, như `orders`).
 - **Ưu tiên:** `low` / `normal` / `high` / `urgent`. **Loại** (`category`): danh sách do khách cấu hình
   (mã + nhãn i18n), mặc định `order`, `product`, `payment`, `account`, `other`.
 - **Hạn trả lời (SLA):** chính sách theo nút, kế thừa theo cây (khuôn cài đặt bước 34): thời gian phản hồi
-  đầu tiên và thời gian giải quyết theo ưu tiên, tính theo **giờ làm việc** của nút (giờ làm và ngày nghỉ khai trong chính sách hỗ trợ của nút,
-  D-20261118-step53-sla). Phiếu lưu `first_response_due_at`, `resolve_due_at`
+  đầu tiên và thời gian giải quyết theo ưu tiên, tính theo **giờ làm việc** của nút (giờ làm và ngày nghỉ khai trong chính sách hỗ trợ của nút). Phiếu lưu `first_response_due_at`, `resolve_due_at`
   tính sẵn lúc tạo / đổi ưu tiên; đồng hồ dừng khi chờ người mua. Job đánh dấu quá hạn và phát event.
 - **Phân công:** `assignee_user_id` (người) và / hoặc `team_id` (nhóm nhân viên của nút). Quy tắc tự phân
   công là dữ liệu: theo loại / nút / kênh → nhóm; trong nhóm chia vòng (round-robin) cho người đang bật
@@ -81,7 +80,7 @@ hàm của service (máy trạng thái, như `orders`).
 - **Nhân viên:** permission `support.tickets.read` / `support.tickets.reply` / `support.tickets.manage`
   theo phạm vi nút (bước 34): thấy phiếu của nút mình và nhánh dưới. Người bán trên sàn chỉ thấy phiếu của
   gian hàng mình; nhân viên sàn thấy phiếu được chuyển lên sàn (`escalated_to_platform`).
-- Chống spam form công khai qua `SpamGuard` (D-119) và throttle theo IP băm, email, số điện thoại.
+- Chống spam form công khai qua `SpamGuard` và throttle theo IP băm, email, số điện thoại.
 
 ### Tin nhắn, đính kèm, ghi chú
 
@@ -90,17 +89,17 @@ hàm của service (máy trạng thái, như `orders`).
 - `kind`: `public` (người mua thấy) / `internal` (ghi chú nội bộ, nhắc tên đồng nghiệp bằng `@` → thông
   báo) / `system` (đổi trạng thái, phân công — sinh tự động, i18n key).
 - Đính kèm: `media_ids` (tối đa 5 / tin), ảnh riêng tư, kiểm chủ sở hữu qua trait của `media` (như trả
-  hàng, D-202); người mua tải qua endpoint tải lên dành cho người mua của `media`.
+  hàng); người mua tải qua endpoint tải lên dành cho người mua của `media`.
 - **Câu trả lời mẫu** (macro): theo nút, kế thừa, có biến (`{customer_name}`, `{order_number}`…) điền lúc
   chèn; ngôn ngữ theo người mua.
 
 ### Gắn với bản ghi khác
 
 `links`: danh sách `<kind>:<id>` (vd `orders.order:…`, `catalog.product:…`), kiểm qua sổ đối tượng
-(D-123) lúc gắn — chỉ gắn bản ghi người gọi được xem. Trang đơn của nhân viên hiện "phiếu liên quan"
+ lúc gắn — chỉ gắn bản ghi người gọi được xem. Trang đơn của nhân viên hiện "phiếu liên quan"
 qua `GET /tickets?link=orders.order:<id>`. Module khác không đọc bảng của `support`.
 
-Tặng voucher bù lỗi (D-222): `support` đăng ký trước `promotions` nên không gọi nó. Giao diện gọi
+Tặng voucher bù lỗi: `support` đăng ký trước `promotions` nên không gọi nó. Giao diện gọi
 `POST /api/v1/promotions/{id}/vouchers` (`source = compensation`, `source_ref = ticket:<id>`, permission
 `promotions.vouchers.grant`) rồi gắn voucher vào phiếu như một liên kết (`promotions.voucher:<id>`); không có
 `promotions` thì không có hành động này.
@@ -109,7 +108,7 @@ Tặng voucher bù lỗi (D-222): `support` đăng ký trước `promotions` nê
 
 Trả lời thư thông báo của phiếu thì vào lại phiếu: địa chỉ `Reply-To` mang token phiếu
 (`support+<token>@…`); bộ nhận thư là trait `InboundMail` (bộ cài đặt thật — webhook của nhà cung cấp
-email — là module riêng, làm khi có tài khoản; D-191). Thư không khớp phiếu nào thì bỏ, không tạo phiếu
+email — là module riêng, làm khi có tài khoản). Thư không khớp phiếu nào thì bỏ, không tạo phiếu
 mới (chống spam). Cắt phần trích dẫn thư cũ bằng quy tắc đơn giản; giữ bản gốc trong `raw_media_id`.
 
 ### Chuyển thành khiếu nại
@@ -120,7 +119,7 @@ mới (chống spam). Cắt phần trích dẫn thư cũ bằng quy tắc đơn 
 không tạo hai vụ việc (`compliance` nhận `source_ref = "support.ticket:<id>"` duy nhất). Người mua chọn loại
 "khiếu nại" trên form công khai thì đi thẳng sang `compliance` (không tạo phiếu).
 
-### AI: bản nháp và trả lời tự động (D-109, D-230)
+### AI: bản nháp và trả lời tự động
 
 **Bản nháp cho nhân viên.** `POST /tickets/{id}/reply-suggestions` gọi `TextModel` với lịch sử phiếu (bỏ email,
 số điện thoại) và câu trả lời mẫu liên quan; kết quả là **bản nháp** nhân viên sửa rồi gửi, tin nhắn mang
@@ -128,7 +127,7 @@ số điện thoại) và câu trả lời mẫu liên quan; kết quả là **b
 sẵn bản nháp này cho phiếu (`support_reply_drafts`) để nhân viên mở là thấy. Không gọi AI trong transaction ghi.
 Tắt khi module `ai` chưa cấu hình.
 
-**Trả lời tự động (D-230) — tắt mặc định, khách bật theo nút** (`support_policies.auto_reply`). Chỉ hai nguồn
+**Trả lời tự động — tắt mặc định, khách bật theo nút** (`support_policies.auto_reply`). Chỉ hai nguồn
 câu trả lời, **không có chữ do mô hình tự viết** được gửi cho người mua:
 
 1. **Câu trả lời đã duyệt:** câu trả lời mẫu (`support_macros`) được đánh dấu `auto_reply` bởi người có
@@ -171,7 +170,7 @@ pub struct NewTicket { pub org_id: Uuid, pub requester: Requester, pub category:
 pub enum Requester { User(Uuid), VerifiedPhone(PhoneNumber), VerifiedEmail(String) }
 pub struct TicketRef { pub id: Uuid, pub number: String, pub access_token: Option<String> }
 
-/// Trả lời tự động (D-230) — `conversations` (bước 61) gọi cho tin chat.
+/// Trả lời tự động — `conversations` (bước 61) gọi cho tin chat.
 #[async_trait] pub trait AutoResponder: Send + Sync {
     async fn decide(&self, tenant: &TenantContext, question: InboundQuestion) -> Result<ReplyDecision, Error>;
 }
@@ -192,19 +191,19 @@ pub enum AutoSource { Macro(Uuid), Fact { intent: String } }
 
 `compliance::api` thêm (nếu chưa có) `ComplaintIntake::open(tenant, ComplaintFromTicket) -> CaseRef`.
 
-### Bảng dữ liệu (mọi bảng có `tenant_id`, D-185)
+### Bảng dữ liệu (mọi bảng có `tenant_id`)
 
 | Bảng | Cột chính | Index / ràng buộc |
 |---|---|---|
-| `support_tickets` | `id`, `tenant_id`, `org_id`, `number` (đánh số của kernel, tiền tố theo nút), `requester_user_id` NULL, `requester_email` NULL, `requester_phone` NULL (E.164, D-20261118-step53-support), `requester_name`, `verified_at` NULL, `token_hash` NULL, `category`, `priority`, `status`, `resolution` NULL, `subject`, `channel` (`web/guest/order_lookup/staff/email`), `assignee_user_id` NULL, `team_id` NULL, `first_response_due_at` NULL, `resolve_due_at` NULL, `first_responded_at` NULL, `solved_at` NULL, `closed_at` NULL, `breached` BOOL, `case_id` NULL, `dispute_id` NULL, `follow_up_of` NULL, `escalated_to_platform` BOOL, `satisfaction` SMALLINT NULL (1–5), `satisfaction_note` NULL, `last_message_at`, `reference` NULL, `search_key`, `created_at`, `updated_at` | unique (`tenant_id`, `number`); unique (`tenant_id`, `reference`); index (`tenant_id`, `org_id`, `status`, `id`), (`tenant_id`, `assignee_user_id`, `status`, `id`), (`tenant_id`, `requester_user_id`, `id`), (`tenant_id`, `status`, `resolve_due_at`) |
+| `support_tickets` | `id`, `tenant_id`, `org_id`, `number` (đánh số của kernel, tiền tố theo nút), `requester_user_id` NULL, `requester_email` NULL, `requester_phone` NULL (E.164), `requester_name`, `verified_at` NULL, `token_hash` NULL, `category`, `priority`, `status`, `resolution` NULL, `subject`, `channel` (`web/guest/order_lookup/staff/email`), `assignee_user_id` NULL, `team_id` NULL, `first_response_due_at` NULL, `resolve_due_at` NULL, `first_responded_at` NULL, `solved_at` NULL, `closed_at` NULL, `breached` BOOL, `case_id` NULL, `dispute_id` NULL, `follow_up_of` NULL, `escalated_to_platform` BOOL, `satisfaction` SMALLINT NULL (1–5), `satisfaction_note` NULL, `last_message_at`, `reference` NULL, `search_key`, `created_at`, `updated_at` | unique (`tenant_id`, `number`); unique (`tenant_id`, `reference`); index (`tenant_id`, `org_id`, `status`, `id`), (`tenant_id`, `assignee_user_id`, `status`, `id`), (`tenant_id`, `requester_user_id`, `id`), (`tenant_id`, `status`, `resolve_due_at`) |
 | `support_messages` | `id`, `tenant_id`, `ticket_id`, `kind` (`public/internal/system`), `author_kind` (`customer/agent/system`), `author_user_id` NULL, `body`, `media_ids` text, `hidden_at` NULL, `hidden_by` NULL, `hidden_reason` NULL, `ai_assisted` BOOL, `created_at` | index (`tenant_id`, `ticket_id`, `id`) — chỉ thêm |
 | `support_links` | `tenant_id`, `ticket_id`, `target` (`<kind>:<id>`), `created_at` | pk (`tenant_id`, `ticket_id`, `target`); index (`tenant_id`, `target`) |
 | `support_teams` · `support_team_members` | nhóm theo nút; thành viên, cờ `accepting` | unique (`tenant_id`, `org_id`, `name`) |
-| `support_policies` | `tenant_id`, `org_id`, `body` JSON (D-20261118-step53-sla: loại, phút phản hồi đầu / giải quyết theo ưu tiên, giờ làm, ngày nghỉ, `utc_offset_minutes`, `auto_close_days`, `guest_tickets`, `inbound_email`, `auto_reply` (mặc định tắt), `auto_reply_min_confidence_bp` (9000), `auto_reply_max_per_thread` (2), `auto_reply_blocked_terms`), `updated_at` | pk (`tenant_id`, `org_id`); kế thừa theo cây |
+| `support_policies` | `tenant_id`, `org_id`, `body` JSON (: loại, phút phản hồi đầu / giải quyết theo ưu tiên, giờ làm, ngày nghỉ, `utc_offset_minutes`, `auto_close_days`, `guest_tickets`, `inbound_email`, `auto_reply` (mặc định tắt), `auto_reply_min_confidence_bp` (9000), `auto_reply_max_per_thread` (2), `auto_reply_blocked_terms`), `updated_at` | pk (`tenant_id`, `org_id`); kế thừa theo cây |
 | `support_macros` | `id`, `tenant_id`, `org_id`, `name`, `bodies` JSON (theo ngôn ngữ), `auto_reply` BOOL, `questions` JSON (cách hỏi mẫu theo ngôn ngữ), `approved_by` NULL, `approved_at` NULL, `review_due_on` NULL, `created_by`, `updated_at` | index (`tenant_id`, `org_id`), (`tenant_id`, `org_id`, `auto_reply`) |
 | `support_auto_replies` | `id`, `tenant_id`, `org_id`, `thread` (`support.ticket:<id>` / `conversations.thread:<id>`), `message_ref`, `source_kind` (`macro`/`fact`), `macro_id` NULL, `intent` NULL, `confidence_bp`, `feedback` NULL (`helpful`/`wrong`), `created_at` | index (`tenant_id`, `org_id`, `created_at`), (`tenant_id`, `macro_id`, `feedback`) |
 | `support_reply_drafts` | `id`, `tenant_id`, `ticket_id`, `body`, `ai_assisted`, `created_at`, `used_at` NULL | index (`tenant_id`, `ticket_id`) |
-| `support_routing_rules` | `id`, `tenant_id`, `org_id`, `category` NULL, `channel` NULL (D-20261118-step53-teams), `team_id`, `position` | index (`tenant_id`, `org_id`, `position`) |
+| `support_routing_rules` | `id`, `tenant_id`, `org_id`, `category` NULL, `channel` NULL, `team_id`, `position` | index (`tenant_id`, `org_id`, `position`) |
 
 Cộng bảng `support_events` (outbox), `support_jobs`, `support_throttle`, `support_tokens` của kernel.
 
@@ -214,9 +213,9 @@ Cộng bảng `support_events` (outbox), `support_jobs`, `support_throttle`, `su
 |---|---|---|
 | `POST /public/tickets` | công khai (chống spam) hay đăng nhập | 201; vãng lai trả `access_token` một lần |
 | `POST /public/tickets/{id}/verify` | token phiếu | OTP email / SMS |
-| `GET /public/tickets/{id}` · `POST /public/tickets/{id}/messages` · `POST /public/tickets/{id}/satisfaction` | token phiếu | không thấy ghi chú nội bộ; email / số che như D-202 |
-| `GET /me/tickets` · `GET /me/tickets/{id}` · `POST /me/tickets/{id}/messages` · `POST /me/claim` | đăng nhập (tài khoản người mua không có permission — D-20261118-step53-support) | chỉ phiếu của chính người gọi |
-| `GET /tickets` | `support.tickets.read` | lọc `status`, `assignee=me/none/<id>`, `team_id`, `org_id`, `category`, `priority`, `breached`, `link`, `q` (không dấu, D-202); `fetch_page` / `fetch_page_by` (`sort=due`) |
+| `GET /public/tickets/{id}` · `POST /public/tickets/{id}/messages` · `POST /public/tickets/{id}/satisfaction` | token phiếu | không thấy ghi chú nội bộ; email / số che như |
+| `GET /me/tickets` · `GET /me/tickets/{id}` · `POST /me/tickets/{id}/messages` · `POST /me/claim` | đăng nhập (tài khoản người mua không có permission) | chỉ phiếu của chính người gọi |
+| `GET /tickets` | `support.tickets.read` | lọc `status`, `assignee=me/none/<id>`, `team_id`, `org_id`, `category`, `priority`, `breached`, `link`, `q` (không dấu); `fetch_page` / `fetch_page_by` (`sort=due`) |
 | `GET /tickets/{id}` · `POST /tickets/{id}/messages` | `…read` / `…reply` | `kind=internal` cho ghi chú; `Idempotency-Key` |
 | `PATCH /tickets/{id}` | `support.tickets.reply` | trạng thái, ưu tiên, loại, phân công; `If-Match` |
 | `POST /tickets/{id}/links` · `DELETE …/links/{target}` | `…reply` | kiểm qua sổ đối tượng |
@@ -279,7 +278,7 @@ câu trả lời chưa có người duyệt).
 3. SLA theo giờ làm, phân công, nhóm, quy tắc; job; hộp việc (bước 51).
 4. Đính kèm, liên kết bản ghi, câu trả lời mẫu, chuyển thành khiếu nại, hài lòng.
 5. Tool MCP, AI gợi ý, báo cáo; email vào (trait + bộ giả); tài liệu `docs/SUPPORT.md` (EN + VI).
-6. Trả lời tự động (D-230): duyệt câu trả lời, điểm cắm `SupportFacts`, job phân loại, luật quyết trong Rust,
+6. Trả lời tự động: duyệt câu trả lời, điểm cắm `SupportFacts`, job phân loại, luật quyết trong Rust,
    nhãn và "gặp nhân viên", phản hồi, xem thử; `AutoResponder` cho bước 61.
 
 ## Test bắt buộc (cả hai database)

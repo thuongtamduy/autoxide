@@ -1,10 +1,10 @@
 //! Module `comments`: bình luận hai cấp gắn vào đích bất kỳ (`target_type`, `target_id`), của
 //! người dùng đăng nhập hoặc khách; pipeline kiểm duyệt có thứ tự qua bộ chống spam chung của
-//! kernel (hai pha, D-119); báo cáo vi phạm, cấm, sửa trong thời hạn, xoá mềm giữ luồng; số đếm
+//! kernel (hai pha); báo cáo vi phạm, cấm, sửa trong thời hạn, xoá mềm giữ luồng; số đếm
 //! theo đích; mở / đóng / ẩn đích; mail báo trả lời (chọn nhận, email đã xác minh).
 //!
 //! Chỉ API: website hiển thị khung bình luận (repo giao diện riêng). Mail đi qua `dyn Mailer` nên
-//! module đăng ký SAU module `mail`; đích được kiểm qua sổ đối tượng của kernel (D-123) nên đăng
+//! module đăng ký SAU module `mail`; đích được kiểm qua sổ đối tượng của kernel nên đăng
 //! ký SAU module sở hữu đích (`content`). Hướng dẫn dùng: `docs/COMMENTS.md`.
 
 #[cfg(any(test, feature = "bench-seed"))]
@@ -65,7 +65,7 @@ struct CommentsModule {
     config: Option<CommentsConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên
 // thời hạn lưu lấy được từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for CommentsModule {
     fn manifest(&self) -> Manifest {
@@ -92,7 +92,7 @@ impl Module for CommentsModule {
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["mail"])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 .stay(&[
@@ -164,7 +164,7 @@ impl Module for CommentsModule {
                 .unwrap_or_default(),
         };
         let service = Arc::new(CommentsService::new(parts, config));
-        // Vụ việc của `compliance` kiểm đích và bên bị phản ánh qua sổ đối tượng (D-363).
+        // Vụ việc của `compliance` kiểm đích và bên bị phản ánh qua sổ đối tượng.
         context.resource_type(restriction::COMMENT, Arc::new(restriction::CommentResolver))?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
@@ -186,7 +186,7 @@ impl Module for CommentsModule {
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
         ))?;
-        // Vụ việc của `compliance` ẩn / hiện lại bình luận (D-363, `restriction.rs`).
+        // Vụ việc của `compliance` ẩn / hiện lại bình luận (`restriction.rs`).
         for event in [
             autoxide_kernel::unstable::moderation::TARGET_RESTRICTED,
             autoxide_kernel::unstable::moderation::TARGET_RESTORED,
@@ -232,7 +232,7 @@ impl Module for CommentsModule {
 }
 
 impl CommentsModule {
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {

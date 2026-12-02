@@ -1,5 +1,5 @@
 //! Danh mục (cây, `category`) và thẻ (phẳng, `tag`) — có hiệu lực ngay, không qua nháp
-//! (D-102). Tên, slug, mô tả theo từng ngôn ngữ (`content_term_translations`); thiếu bản dịch
+//!. Tên, slug, mô tả theo từng ngôn ngữ (`content_term_translations`); thiếu bản dịch
 //! thì hiển thị bằng ngôn ngữ mặc định và ghi rõ ngôn ngữ thật đã trả.
 
 use autoxide_kernel::http::Schema;
@@ -455,7 +455,7 @@ impl ContentService {
 
     /// Thay bộ term của mục `entry_id` (theo thứ tự; term đầu là chính). Có hiệu lực ngay, cả
     /// với bản công khai. Cần `content.write` (hay `content.write_own` trên mục của mình; không
-    /// cần `content.read`, như mọi thao tác sửa mục — D-111), và quyền đăng khi mục đang công
+    /// cần `content.read`, như mọi thao tác sửa mục), và quyền đăng khi mục đang công
     /// khai.
     pub(crate) async fn set_entry_terms(
         &self,
@@ -579,7 +579,7 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        // Chỉ bài người đọc thấy được (PT-11): không bị ẩn (D-363), hiện trên website này (D-307) — thuật ngữ chỉ gắn
+        // Chỉ bài người đọc thấy được (PT-11): không bị ẩn, hiện trên website này — thuật ngữ chỉ gắn
         // với bài bị ẩn hay bài của website khác không lộ ra.
         let db = tenant.db();
         let read = db.read();

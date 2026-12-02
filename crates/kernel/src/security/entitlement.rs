@@ -1,4 +1,4 @@
-//! Per-tenant entitlements (step 35, D-323): modules declare **features** ([`Feature`]) and **limits**
+//! Per-tenant entitlements (step 35): modules declare **features** ([`Feature`]) and **limits**
 //! ([`Limit`]); one module (`plans`) publishes [`Entitlements`], the current entitlements of each tenant (plan,
 //! add-on plans, overrides); every module asks through [`EntitlementsHandle`].
 //!

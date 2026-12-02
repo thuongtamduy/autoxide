@@ -1,5 +1,5 @@
 //! `cargo xtask new-module <module> <entity>`: sinh một module mới từ khuôn `modules/notes`
-//! (D-165, mượn generator của Loco / Rails — D-164).
+//! (mượn generator của Loco / Rails).
 //!
 //! Vì sao chép `notes` rồi đổi tên thay vì giữ một bộ template riêng: `notes` đã dùng đủ mọi
 //! phần của hợp đồng module và đi qua gate mỗi lần chạy, nên khuôn không bao giờ cũ hay hỏng
@@ -15,10 +15,10 @@ const TEMPLATE: &str = "modules/notes";
 const TEMPLATE_MODULE: &str = "notes";
 const TEMPLATE_ENTITY: &str = "note";
 
-/// Thư mục của khuôn không chép sang (bộ đo hiệu năng của core chỉ có ở `notes`, D-071).
+/// Thư mục của khuôn không chép sang (bộ đo hiệu năng của core chỉ có ở `notes`).
 const SKIPPED_DIRS: [&str; 1] = ["benches"];
 
-/// Tên không dùng được: tiền tố bảng hệ thống của database (D-038), crate sẵn có, từ khoá Rust.
+/// Tên không dùng được: tiền tố bảng hệ thống của database, crate sẵn có, từ khoá Rust.
 const RESERVED: [&str; 12] = [
     "sqlite", "pg", "kernel", "testkit", "app", "xtask", "api", "crate", "self", "super", "mod",
     "type",
@@ -106,7 +106,7 @@ pub fn generate_minimal(
     Ok(written)
 }
 
-/// Khuôn của module ở repo riêng (D-20261121-external-modules): workspace Cargo riêng gồm module
+/// Khuôn của module ở repo riêng: workspace Cargo riêng gồm module
 /// `bookmarks` và binary ghép nó với module chính thức; CI build và test nó ở mỗi thay đổi.
 const EXTERNAL_TEMPLATE: &str = "examples/external-module";
 const EXTERNAL_MODULE: &str = "bookmarks";
@@ -119,14 +119,14 @@ pub enum CoreSource<'a> {
     /// Git tag `v<version>` của repo công khai (mặc định: người lạ dùng ngay).
     Tag(&'a str),
     /// Thư mục gốc của một bản checkout (`--core-path`): thử khung với code core đang sửa — gate
-    /// sinh khung rồi build + test nó theo cách này (D-20261122-external-template).
+    /// sinh khung rồi build + test nó theo cách này.
     Path(&'a Path),
 }
 
 /// `cargo xtask new-module --external <dir> <module> <entity> [--core-path <dir>]`: sinh vào
 /// `target` (chưa có) một workspace Cargo riêng từ `examples/external-module` — module `<module>`,
 /// binary `acme`, README EN + VI, `AGENTS.md` (+ `CLAUDE.md` liên kết tới nó), CI mẫu — phụ thuộc
-/// core theo `core` thay cho đường dẫn trong repo (D-20261122-module-helpers). Trả về các file đã ghi.
+/// core theo `core` thay cho đường dẫn trong repo. Trả về các file đã ghi.
 pub fn new_external(
     root: &Path,
     target: &Path,
@@ -228,7 +228,7 @@ fn existing_modules(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Luật đặt tên của D-038, cộng: số ít khác số nhiều, không đụng module sẵn có.
+/// Luật đặt tên của, cộng: số ít khác số nhiều, không đụng module sẵn có.
 pub fn validate(module: &str, entity: &str, existing: &[String]) -> Result<(), String> {
     for (what, name) in [("module", module), ("entity", entity)] {
         let mut chars = name.chars();
@@ -257,7 +257,7 @@ pub fn validate(module: &str, entity: &str, existing: &[String]) -> Result<(), S
         if other == module {
             return Err(format!("module `{module}` already exists in modules/{module}"));
         }
-        // Tên module là tiền tố bảng: `a` và `a_b` sẽ giẫm bảng của nhau (D-038).
+        // Tên module là tiền tố bảng: `a` và `a_b` sẽ giẫm bảng của nhau.
         if other.starts_with(&format!("{module}_")) || module.starts_with(&format!("{other}_")) {
             return Err(format!(
                 "module `{module}` and existing module `{other}` would share a table prefix; \
@@ -435,7 +435,7 @@ fn crate_doc(text: &str, module: &str) -> Result<String, String> {
     }
     let rest: Vec<&str> = text.lines().skip(start).collect();
     Ok(format!(
-        "//! Module `{module}`.\n//!\n//! Sinh bằng `cargo xtask new-module` (D-165). Việc còn lại: viết lại\n//! bảng, service, mô tả, câu thông báo và bản dịch `locales/vi.json` cho đúng nghiệp vụ —\n//! xem `docs/MODULE_GUIDE.md`.\n{}\n",
+        "//! Module `{module}`.\n//!\n//! Sinh bằng `cargo xtask new-module`. Việc còn lại: viết lại\n//! bảng, service, mô tả, câu thông báo và bản dịch `locales/vi.json` cho đúng nghiệp vụ —\n//! xem `docs/MODULE_GUIDE.md`.\n{}\n",
         rest.join("\n")
     ))
 }

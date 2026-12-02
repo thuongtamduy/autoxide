@@ -1,5 +1,5 @@
 //! Báo cáo: CHỈ đọc bảng gộp (`analytics_daily`, `analytics_funnel_daily`) — nhanh trên dữ liệu lớn
-//! (D-190), không quét sự kiện thô. Mọi báo cáo là của một website (nút của cây tổ chức; mặc định nút
+//!, không quét sự kiện thô. Mọi báo cáo là của một website (nút của cây tổ chức; mặc định nút
 //! gốc = website của cả khách) trong một khoảng ngày UTC, tối đa 400 ngày một lần. Người gọi cần
 //! `analytics.read` tại nút của website.
 //!
@@ -219,7 +219,7 @@ impl AnalyticsService {
 
     /// Một trang của bảng xếp hạng theo một chiều (REST và tool): mọi giá trị trong khoảng ngày, nhiều nhất
     /// trước (`order=asc`, mặc định), cùng số thì theo giá trị; `order=desc` đảo lại. Keyset trên tổng của nhóm
-    /// (`page_ranked` của kernel, D-20261130-grouped-aggregates): database chỉ trả `limit + 1` nhóm, không kéo mọi
+    /// (`page_ranked` của kernel): database chỉ trả `limit + 1` nhóm, không kéo mọi
     /// nhóm của khoảng ngày về bộ nhớ; `total` là số giá trị. Số được cộng thêm mỗi giờ: một giá trị đổi hạng
     /// trong lúc duyệt có thể lặp hay sót — chấp nhận, như mọi danh sách sắp theo giá trị đổi được.
     pub(crate) async fn ranking_page(

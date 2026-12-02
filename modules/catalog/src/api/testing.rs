@@ -1,5 +1,5 @@
 //! Shared fake catalog for other modules' tests (feature `testing`, declared only in
-//! `[dev-dependencies]`; convention D-20261122-module-test-fakes).
+//! `[dev-dependencies]`; convention).
 //!
 //! Keeps variants, price history, price floors and combos in memory. Prices follow history like the real
 //! `catalog`: `prices` takes the most recent price in effect up to `at` (inclusive), `reference_prices` takes

@@ -1,6 +1,6 @@
-//! Permission của module `media` (D-086).
+//! Permission của module `media`.
 
-// Theo nút (bước 34, D-208): người của một cửa hàng / người bán chỉ thấy và sửa media của nhánh
+// Theo nút (bước 34): người của một cửa hàng / người bán chỉ thấy và sửa media của nhánh
 // mình; độ sâu `own` = media mình tải lên.
 use autoxide_kernel::access::{Permission, Risk};
 

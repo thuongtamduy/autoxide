@@ -1,7 +1,7 @@
 //! Lớp bọc chung quanh mọi nhà cung cấp — mỗi adapter không tự làm những việc này: tắt / bật,
 //! hạn mức, kiểm kết quả theo schema (thử lại một lần), cộng token, log, metrics.
 //!
-//! Theo khách (bước 33, D-275): hạn mức đếm theo khách; khách đặt khoá
+//! Theo khách (bước 33): hạn mức đếm theo khách; khách đặt khoá
 //! (`ai.connection.text.api_key`) hay mô hình (`ai.connection.text.model`) riêng thì lời gọi sinh
 //! chữ của khách đi bằng khoá / mô hình đó, cùng nhà cung cấp và địa chỉ máy chủ đã cấu hình. Tên
 //! theo quy ước kết nối đối tác; tên cũ `ai.api_key` / `ai.model` vẫn được nhận.

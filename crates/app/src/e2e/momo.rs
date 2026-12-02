@@ -78,7 +78,7 @@ async fn configure(app: &TestApp, token: &str, keys: Keys) {
     allow_return(app, token).await;
 }
 
-/// Trang quay về sau khi trả phải thuộc cửa hàng (P-5, D-20261125-return-url-allowlist): khách có token
+/// Trang quay về sau khi trả phải thuộc cửa hàng (P-5): khách có token
 /// `token` khai `https://shop.example`.
 async fn allow_return(app: &TestApp, token: &str) {
     let path = "/api/v1/kernel/settings/ledger.payments.return_origins";
@@ -597,8 +597,7 @@ async fn hoan_tien_hoi_ma_giao_dich_roi_gui_lenh_hoan() {
         assert_eq!(sent["signature"], sign(ONE.2, &raw));
 
         // MoMo trả 1081 (đã hoàn / vượt số được hoàn): có thể chính một lần gửi trước đã hoàn (phản hồi bị mất) — không
-        // phải từ chối dứt khoát: lượt hoàn `unknown`, số tiền vẫn giữ chỗ, người vận hành kiểm ở MoMo
-        // (D-20261130-unclaimed-payments).
+        // phải từ chối dứt khoát: lượt hoàn `unknown`, số tiền vẫn giữ chỗ, người vận hành kiểm ở MoMo.
         let again = NewRefund::new(payment.id, vnd(10_000), "Again", "R-2");
         // Lượt hoàn MỚI (mã khác) nhưng MoMo trả "đã hoàn" ngay ở lần gửi đầu: vẫn `unknown` — an toàn tiền, vì không
         // phân biệt được với lần gửi trước của chính nó đã tới MoMo; người vận hành kiểm ở MoMo rồi ghi kết quả.

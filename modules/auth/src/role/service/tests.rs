@@ -164,7 +164,7 @@ async fn quyen_cua_nguoi_dung_la_hop_cac_role() {
     .unwrap();
 }
 
-// Câu gộp của đường nóng (D-319) cho cùng quyền với `principal`, kèm đúng dòng người dùng.
+// Câu gộp của đường nóng cho cùng quyền với `principal`, kèm đúng dòng người dùng.
 #[tokio::test]
 async fn nguoi_dung_kem_quyen_trong_mot_cau_khop_principal() {
     TestDatabase::run(async |test| {

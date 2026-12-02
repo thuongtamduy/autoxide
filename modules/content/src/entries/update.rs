@@ -48,7 +48,7 @@ impl ContentService {
         let mut problems = Vec::new();
         let mut candidate = before.clone();
         let slug_changed = fields.slug.as_ref().is_some_and(|slug| slug.trim() != before.slug);
-        // Bỏ nhãn "viết từ gợi ý của AI" là quyết định biên tập: chỉ người được đăng (D-362).
+        // Bỏ nhãn "viết từ gợi ý của AI" là quyết định biên tập: chỉ người được đăng.
         if before.ai_assisted && fields.ai_assisted == Some(false) {
             principal.require(&permissions::CONTENT_PUBLISH).map_err(|_| ai_label_locked())?;
         }
@@ -162,7 +162,7 @@ impl ContentService {
         }
     }
 
-    /// Kiểm thân bài theo loại của nó: thân `rich` (ProseMirror, D-102) hay thân `layout` (cây
+    /// Kiểm thân bài theo loại của nó: thân `rich` (ProseMirror) hay thân `layout` (cây
     /// khối, bước 67 — chỉ trang). Lỗi vào `problems`; trả chữ và ID `media` trích được.
     pub(crate) async fn check_body(
         &self,

@@ -1,4 +1,4 @@
-//! Khách tự đăng ký (bước 35 mục 5, D-349) trên chương trình thật: đăng ký công khai → xác nhận email
+//! Khách tự đăng ký (bước 35 mục 5) trên chương trình thật: đăng ký công khai → xác nhận email
 //! (ghi chấp nhận điều khoản ở `compliance`) → định danh qua nhà cung cấp giả (callback có chữ ký →
 //! job của `compliance` → event `compliance.kyc_verified` / `kyc_rejected`) → `plans` cấp phát bằng
 //! đường của nhân sự vận hành, mời quản trị viên bằng lời mời thật của `auth`. Chạy trên cả SQLite và
@@ -35,7 +35,7 @@ async fn app(test: &TestDatabase, verifier: Arc<FakeIdentityVerifier>) -> TestAp
         .setting("AUTOXIDE_PLANS_SIGNUP", "true")
         .setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")
         // Trang quay về do người vận hành cấu hình: `compliance` tin địa chỉ `plans` truyền qua `KycGate`, không
-        // so với tên miền của khách nền tảng (D-20261128-return-url-kernel) — lượt đăng ký cần KYC không bị 422.
+        // so với tên miền của khách nền tảng — lượt đăng ký cần KYC không bị 422.
         .setting("AUTOXIDE_PLANS_SIGNUP_RETURN_URL", "https://signup.platform.example/done?id={id}")
         .provide::<dyn IdentityVerifier>(verifier)
         .tenant("beta")

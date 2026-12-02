@@ -1,4 +1,4 @@
-//! Bảng tương thích nhúng trong binary (bước 71 G3, D-20261126-upgrade-rollback mục 4): `autoxide upgrade` nâng được
+//! Bảng tương thích nhúng trong binary (bước 71 G3): `autoxide upgrade` nâng được
 //! từ bản nào, và bước tay nào người vận hành phải làm (và xác nhận bằng `--confirm <id>`) khi nâng qua một bản.
 //!
 //! Thêm bước tay: một dòng vào [`MANUAL_STEPS`] cùng PR làm thay đổi cần nó, và mục "cần làm khi nâng cấp" trong

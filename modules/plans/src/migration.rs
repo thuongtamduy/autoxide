@@ -1,7 +1,7 @@
 //! Migration của module `plans`, theo thứ tự áp dụng. Đã commit thì không sửa — thêm migration mới
 //! vào cuối [`all`].
 //!
-//! Mọi bảng `plans_*` là bảng **mặt điều khiển** (D-253): chỉ có dữ liệu ở database điều khiển,
+//! Mọi bảng `plans_*` là bảng **mặt điều khiển**: chỉ có dữ liệu ở database điều khiển,
 //! cùng chỗ với sổ khách hàng. Bảng theo khách có cột `tenant_id` và mọi unique / index bắt đầu
 //! bằng nó, nhưng không theo luật `tenant_id` của bảng cấp khách hàng (khai ở
 //! `Module::control_plane_tables`).
@@ -31,7 +31,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(CreateBillingProfiles),
         Box::new(CreateProvisionings),
         Box::new(CreateSignups),
-        // Bảng `plans_throttle` và `plans_antispam_nonces`: chống spam cho đăng ký công khai (D-349).
+        // Bảng `plans_throttle` và `plans_antispam_nonces`: chống spam cho đăng ký công khai.
         autoxide_kernel::throttle::throttle_migration("m0012_create_throttle", "plans"),
         autoxide_kernel::antispam::antispam_migration("m0013_create_antispam_nonces", "plans"),
         autoxide_kernel::tenancy::migration::adopt(
@@ -45,7 +45,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         crate::store::migration(),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0016_list_indexes::Migration),
-        // Id lượt thu đã trả kỳ (D-20261130-unclaimed-payments).
+        // Id lượt thu đã trả kỳ.
         Box::new(m0017_billing_period_payment::Migration),
     ]
 }
@@ -520,7 +520,7 @@ impl MigrationTrait for CreateProvisionings {
     }
 }
 
-/// Khách tự đăng ký (bước 35 mục 5, D-349): cờ `self_signup` của gói và bảng `plans_signup`.
+/// Khách tự đăng ký (bước 35 mục 5): cờ `self_signup` của gói và bảng `plans_signup`.
 struct CreateSignups;
 
 impl MigrationName for CreateSignups {

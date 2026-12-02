@@ -1,5 +1,5 @@
 //! Endpoint công khai (không cần đăng nhập) dưới `/api/v1/bookings/public`: dịch vụ đang nhận đặt và
-//! giờ trống. Giờ trống cache ngắn bằng HTTP (D-20261118-step60-bookings mục 4).
+//! giờ trống. Giờ trống cache ngắn bằng HTTP.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;

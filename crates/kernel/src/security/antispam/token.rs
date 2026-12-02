@@ -94,7 +94,7 @@ mod tests {
     }
 }
 
-// Thử phá token của form (D-20261123-property-fuzzing): token do bất kỳ ai gửi tới.
+// Thử phá token của form: token do bất kỳ ai gửi tới.
 #[cfg(test)]
 mod properties {
     use super::*;

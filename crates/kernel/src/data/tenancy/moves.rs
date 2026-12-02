@@ -259,14 +259,14 @@ pub(crate) struct Setup {
     pub(crate) modules: Vec<&'static str>,
     pub(crate) control_plane: Vec<&'static str>,
     pub(crate) migrator: Migrator,
-    /// Placement management (migrating a placement through the API, D-334).
+    /// Placement management (migrating a placement through the API).
     pub(crate) placements: super::Placements,
-    /// Tables kept when a tenant is deleted for good (`Module::retained_tables`, D-337).
+    /// Tables kept when a tenant is deleted for good (`Module::retained_tables`).
     pub(crate) retained: Vec<&'static str>,
     /// Split / merge policy of every module (`Module::relocation`, step 38).
     pub(crate) policies: super::relocate::Policies,
     /// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
-    /// mode, step 70 P9, D-20261125-dormant-modules): deleting, exporting, moving, splitting and merging a
+    /// mode, step 70 P9): deleting, exporting, moving, splitting and merging a
     /// tenant cover their tables too. `control_plane`, `retained` and `policies` already include their
     /// declarations.
     pub(crate) dormant: Vec<(&'static str, Migrator)>,
@@ -282,8 +282,7 @@ impl MoveSetup {
 
     /// Before copying a tenant from `source` to `target` (move, split, merge; a real run, never a dry run):
     /// every turned-off module whose tables exist at `source` OR `target` gets its migrations applied at both,
-    /// so its tables exist with the same columns on both sides and travel with the tenant (dormant mode,
-    /// D-20261125-dormant-modules). A module that never ran on either database is left alone.
+    /// so its tables exist with the same columns on both sides and travel with the tenant (dormant mode). A module that never ran on either database is left alone.
     pub(crate) async fn prepare_dormant(
         &self,
         source: &Database,
@@ -298,7 +297,7 @@ impl MoveSetup {
         if needed.is_empty() {
             return Ok(());
         }
-        // Cùng khoá với mọi đường migrate placement (D-20261126-placement-migration-exclusive): không chạy chồng
+        // Cùng khoá với mọi đường migrate placement: không chạy chồng
         // một lượt `migrate up --all` đang áp dụng cùng migration trên cùng database.
         let lock = self.placements()?.lock(DORMANT_LOCK_WAIT).await?;
         let applied = async {

@@ -1,4 +1,4 @@
-//! Cột `aaguid` của `auth_passkey` (đề bài giao diện D, D-272): mã loại authenticator do nó tự
+//! Cột `aaguid` của `auth_passkey` (đề bài giao diện D): mã loại authenticator do nó tự
 //! khai lúc đăng ký (vd Windows Hello, Apple Passwords), để hiện tên loại cạnh tên người dùng đặt.
 //! `NULL`: passkey đăng ký trước cột này, hay authenticator không khai (mã toàn số 0).
 

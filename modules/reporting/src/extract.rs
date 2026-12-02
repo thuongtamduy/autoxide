@@ -1,6 +1,6 @@
 //! Chặng 1 — rút số liệu ở database NGUỒN: bộ nhận event gọi `FactSource::extract`, tính ngày theo
 //! múi giờ của nút, ghi `reporting_local_facts` (trùng thì bỏ qua — nhận lại event không đếm hai
-//! lần, D-054). Không chạm database khác: database của khách gốc đang bảo trì không làm hỏng event.
+//! lần). Không chạm database khác: database của khách gốc đang bảo trì không làm hỏng event.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;

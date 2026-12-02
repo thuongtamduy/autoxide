@@ -1,4 +1,4 @@
-//! Test vụ việc (bước 37, D-363) và bảo vệ người tiêu dùng (D-364) qua REST và trait công bố, trên cả
+//! Test vụ việc (bước 37) và bảo vệ người tiêu dùng qua REST và trait công bố, trên cả
 //! SQLite và Postgres: kênh báo công khai có chống spam và mã tra cứu, ẩn / hiện đích qua event, phản
 //! hồi sau hạn bị từ chối, quyết định cần phiên người, nhắc quá hạn không trùng, cung cấp thông tin
 //! cho cơ quan chỉ lưu tên trường, lý do được ẩn đánh giá.

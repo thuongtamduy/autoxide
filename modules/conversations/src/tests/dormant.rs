@@ -94,7 +94,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             duration_seconds: Some(30),
             recording_enabled: true,
             recording_ack_at: Some(now),
-            // Còn bản ghi ở nhà cung cấp mà không bộ nối thoại nào bật (D-20261127-voice-recording-provider-off).
+            // Còn bản ghi ở nhà cung cấp mà không bộ nối thoại nào bật.
             provider_recording_id: Some("rec-dormant".into()),
             recording_ref: Some(key.clone()),
             recording_expires_at: None,

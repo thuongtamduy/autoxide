@@ -1,4 +1,4 @@
-//! Plan-based gating layer for a module's REST routes (step 35, D-325): wraps each module's router when
+//! Plan-based gating layer for a module's REST routes (step 35): wraps each module's router when
 //! mounted under `/api/v1/<module>`; counts requests for the `kernel.api_requests` quota in every module,
 //! and blocks only in modules that are not `always_enabled`.
 //!
@@ -35,7 +35,7 @@ pub(crate) async fn gate(
     }
     let (mut parts, body) = request.into_parts();
     // Khách chịu hạn mức `kernel.api_requests` của request này: chỉ người gọi đã xác thực, vào khách họ làm
-    // việc (của mình hay khách đã uỷ quyền; D-20261126-tenant-rate-limit, D-20261126-api-quota-signed-in).
+    // việc (của mình hay khách đã uỷ quyền).
     // Request ẩn danh nêu tên khách không làm cạn, cũng không bị chặn bởi, lượng của khách đó; nhân sự nền tảng
     // và quyền hỗ trợ cũng vậy, để hỗ trợ được khách đã hết lượng. Lệnh trong một lô ghi mang dấu của lô: lô
     // tính một lần.

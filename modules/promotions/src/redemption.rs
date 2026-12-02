@@ -1,4 +1,4 @@
-//! Giữ → xác nhận → trả lượt dùng cho một đơn (D-222): như tồn kho. Mọi bộ đếm (lượt của chương
+//! Giữ → xác nhận → trả lượt dùng cho một đơn: như tồn kho. Mọi bộ đếm (lượt của chương
 //! trình, của mã, ngân sách, lượt theo ngày, mỗi khoá người mua, suất flash sale, quà) đổi bằng
 //! `Update::adjust` có trần trong MỘT transaction, theo thứ tự (`counter`, `counter_id`) cố định —
 //! đủ hết hoặc không giữ gì; voucher đổi trạng thái bằng `UPDATE` có điều kiện. Mỗi bộ đếm đã cộng

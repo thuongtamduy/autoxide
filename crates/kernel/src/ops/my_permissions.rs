@@ -1,4 +1,4 @@
-//! `GET /api/v1/me/permissions` (UI brief A5, D-264): the caller's own permissions, with descriptions per
+//! `GET /api/v1/me/permissions` (UI brief A5): the caller's own permissions, with descriptions per
 //! `Accept-Language` and a risk level. A person creating an API key picks permissions from here — without
 //! needing `auth.roles.read` to read the whole system's permission registry.
 
@@ -63,8 +63,7 @@ async fn list_my_permissions(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<MyPermission>, Error> {
     let page = PageRequest::try_from(page)?;
-    // Sổ permission do module khai trong code, lọc theo người gọi: phân trang trong bộ nhớ theo tên
-    // (D-20261125-list-pages mục 4).
+    // Sổ permission do module khai trong code, lọc theo người gọi: phân trang trong bộ nhớ theo tên.
     let data: Vec<MyPermission> = state
         .catalog
         .iter()

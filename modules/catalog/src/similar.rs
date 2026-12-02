@@ -1,4 +1,4 @@
-//! Sản phẩm tương tự theo ý nghĩa (B-c14) bằng embedding của module `ai` (`dyn Embedder`, D-109).
+//! Sản phẩm tương tự theo ý nghĩa (B-c14) bằng embedding của module `ai` (`dyn Embedder`).
 //!
 //! - **Lập index**: một vector mỗi (sản phẩm đang bán, ngôn ngữ) từ tên + mô tả ngắn + mô tả, lưu ở
 //!   `catalog_embeddings`; chữ không đổi (cùng SHA-256 của mô hình + chữ) thì không tính lại. Job
@@ -158,7 +158,7 @@ impl CatalogService {
         if gone.is_empty() && todo.is_empty() {
             return Ok(());
         }
-        // Gọi mô hình NGOÀI transaction (gọi mạng, D-109).
+        // Gọi mô hình NGOÀI transaction (gọi mạng).
         let mut fresh: Vec<(Uuid, String, String, Vec<f32>)> = Vec::new();
         for batch in todo.chunks(EMBED_BATCH) {
             let inputs: Vec<String> = batch.iter().map(|(_, _, text, _)| text.clone()).collect();

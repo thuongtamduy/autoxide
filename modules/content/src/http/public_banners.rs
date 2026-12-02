@@ -1,4 +1,4 @@
-//! Đọc công khai vị trí banner (bước 55, D-236): không cần đăng nhập; khách theo tên miền /
+//! Đọc công khai vị trí banner (bước 55): không cần đăng nhập; khách theo tên miền /
 //! header, website theo `site`. `Cache-Control: public, max-age=<tới mốc gần nhất>` và `ETag` (→ 304).
 
 use autoxide_kernel::http::{Params, Path, PublicCache, Query, Schema, State, endpoint};

@@ -1,4 +1,4 @@
-//! Giới hạn request theo khách (D-20261126-tenant-rate-limit): khách A gửi quá mức thì 429 `tenant_rate_limited` kèm
+//! Giới hạn request theo khách: khách A gửi quá mức thì 429 `tenant_rate_limited` kèm
 //! `Retry-After`; khách B không bị khách A làm nghẽn. Đếm trong bộ nhớ và đếm chung qua database.
 
 use autoxide_testkit::{TestApp, TestDatabase, tool};
@@ -46,7 +46,7 @@ async fn moi_khach_mot_muc_rieng() {
     }
 }
 
-/// Lớp giới hạn theo khách nằm ngoài lớp permission (D-20261126-permission-gate) và chỉ có MỘT lớp: request bị 403
+/// Lớp giới hạn theo khách nằm ngoài lớp permission và chỉ có MỘT lớp: request bị 403
 /// vẫn trừ ngân sách của khách, mỗi request đúng một lần — mức 2 thì hai request bị 403, request thứ ba 429.
 #[tokio::test]
 async fn request_bi_tu_choi_tru_ngan_sach_mot_lan() {

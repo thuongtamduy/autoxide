@@ -1,7 +1,7 @@
 //! Bảng `content_tree_locks`: một dòng mỗi ngôn ngữ; mọi thay đổi cây trang của ngôn ngữ đó
 //! cập nhật dòng này trước, nên chạy lần lượt.
 
-/// Dòng của `content_tree_locks` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_tree_locks` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_tree_locks", scope = tenant)]
 pub(crate) struct TreeLockRow {

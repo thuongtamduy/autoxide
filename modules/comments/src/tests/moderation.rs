@@ -897,7 +897,7 @@ async fn hanh_dong_hang_loat_cua_binh_luan() {
     .unwrap();
 }
 
-/// Vụ việc của `compliance` ẩn bình luận rồi hiện lại đúng trạng thái cũ (bước 37, D-363); nhận lại
+/// Vụ việc của `compliance` ẩn bình luận rồi hiện lại đúng trạng thái cũ (bước 37); nhận lại
 /// cùng event không hỏng gì; người kiểm duyệt không đổi được bình luận đang bị ẩn; sổ đối tượng
 /// biết tác giả.
 #[tokio::test]

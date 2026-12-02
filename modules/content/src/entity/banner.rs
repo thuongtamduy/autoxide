@@ -1,9 +1,9 @@
-//! Bảng `content_banners`: banner của một vị trí (bước 55, D-236).
+//! Bảng `content_banners`: banner của một vị trí (bước 55).
 
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_banners` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_banners` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_banners", scope = tenant)]
 pub(crate) struct BannerRow {

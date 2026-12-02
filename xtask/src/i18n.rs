@@ -1,8 +1,8 @@
 //! Luật `i18n` và `error-code-prefix`: mọi `code` lỗi trong code của kernel và module
 //! đều có bản dịch tiếng Việt trong `locales/vi.json` của crate đó; bản dịch không
-//! thừa; `code` của module mang tiền tố `<module>.` (D-039, D-057).
+//! thừa; `code` của module mang tiền tố `<module>.`.
 //!
-//! Luật `i18n-field` (D-262): câu của lỗi từng ô (`FieldError::new(ô, mã, "câu mẫu")`) là chuỗi
+//! Luật `i18n-field`: câu của lỗi từng ô (`FieldError::new(ô, mã, "câu mẫu")`) là chuỗi
 //! viết sẵn — chỗ thay đổi là `{tên}` điền bằng `.with_param` — và có bản dịch
 //! `"field:<câu mẫu>"` trong `locales/vi.json` của crate; câu ghép sẵn (`format!`, biến) thì không
 //! dịch được nên bị chặn.
@@ -32,8 +32,7 @@ const CONSTRUCTORS: [&str; 7] = [
 pub fn check_translations(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
     for package in &workspace.packages {
-        // Testkit: chỉ mã lỗi của phần dùng chung của lệnh sinh dữ liệu đo (`bench_seed`), chạy trong binary
-        // (D-20261130-bench-seed-testkit).
+        // Testkit: chỉ mã lỗi của phần dùng chung của lệnh sinh dữ liệu đo (`bench_seed`), chạy trong binary.
         if !matches!(package.role, Role::Kernel | Role::Module | Role::Testkit) {
             continue;
         }
@@ -169,13 +168,13 @@ pub fn field_messages(text: &str) -> Vec<(usize, FieldMessage)> {
     call_arguments(text, "FieldError::new(", 2)
 }
 
-/// Mô tả của mọi `Permission::new(tên, mô tả)` và `EventInfo::new(tên, mô tả)` (D-264).
+/// Mô tả của mọi `Permission::new(tên, mô tả)` và `EventInfo::new(tên, mô tả)`.
 /// Event khai bằng macro `events! { … "tên", "mô tả" … }` của module: lấy cặp chuỗi (tên event,
 /// mô tả) trong khối gọi macro; tham số `$mô_tả` của định nghĩa macro thì bỏ qua.
 pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     let mut found = call_arguments(text, "Permission::new(", 1);
     found.extend(call_arguments(text, "EventInfo::new(", 1));
-    // Câu kết quả kiểm SEO của `content` (câu mẫu, D-264).
+    // Câu kết quả kiểm SEO của `content` (câu mẫu).
     found.extend(call_arguments(text, "Finding::new(", 3));
     // Nhãn của sổ điều hướng (bước 51 P1): nhóm, mục, nhóm con trong hàng tab.
     found.extend(call_arguments(text, "NavGroup::new(", 1));
@@ -185,7 +184,7 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     found.extend(call_arguments(text, "WorkItem::new(", 2));
     // Câu "hoạt động gần đây" của event (bước 51 P5).
     found.extend(call_arguments(text, ".activity(", 0));
-    // Nhãn và câu định nghĩa của số liệu tóm tắt (bước 51 P4, D-207).
+    // Nhãn và câu định nghĩa của số liệu tóm tắt (bước 51 P4).
     found.extend(call_arguments(text, "MetricInfo::new(", 1));
     found.extend(call_arguments(text, "MetricInfo::new(", 2));
     // Nhãn bước thiết lập (bước 51 P10).
@@ -197,7 +196,7 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     // Nhãn và gợi ý cho AI của khối (bước 67).
     found.extend(call_arguments(text, "BlockType::new(", 2));
     found.extend(call_arguments(text, "BlockType::new(", 3));
-    // Câu trả lời tự động của `FactSource` cho `support` (D-230, bước 44 mục 8): module bọc câu mẫu
+    // Câu trả lời tự động của `FactSource` cho `support` (bước 44 mục 8): module bọc câu mẫu
     // trong macro `answer_text!("…")` của mình (macro chỉ trả lại chuỗi) để câu được kiểm bản dịch.
     found.extend(call_arguments(text, "answer_text!(", 0));
     found.retain(
@@ -374,7 +373,7 @@ pub fn error_codes(text: &str) -> Vec<(usize, String)> {
                 codes.push((line, format!("{literal}.subject")));
                 codes.push((line, format!("{literal}.text")));
             } else if is_notification_template(&source[..start]) {
-                // Mẫu thông báo (D-348) cần bản dịch của tiêu đề, nội dung và bản ngắn.
+                // Mẫu thông báo cần bản dịch của tiêu đề, nội dung và bản ngắn.
                 codes.push((line, format!("{literal}.title")));
                 codes.push((line, format!("{literal}.body")));
                 codes.push((line, format!("{literal}.short")));

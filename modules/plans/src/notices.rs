@@ -1,4 +1,4 @@
-//! Thông báo của nền tảng tới quản trị viên khách về thuê bao (bước 35, D-348): quá hạn thanh toán,
+//! Thông báo của nền tảng tới quản trị viên khách về thuê bao (bước 35): quá hạn thanh toán,
 //! tạm khoá, sắp chạm hạn mức. Gửi qua `dyn Notifier` của module `notifications` (đăng ký TRƯỚC
 //! `plans`) — từ handler event và job, không bao giờ trong transaction ghi. Không có `notifications`
 //! thì không gửi gì (mail nhắc thanh toán vẫn đi như cũ).

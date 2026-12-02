@@ -1,5 +1,5 @@
 //! Grant OAuth: liệt kê, thu hồi (người dùng thu hồi của mình, quản trị thu hồi của khách), và thu hồi theo vòng đời
-//! tài khoản (khoá, xoá, lấy lại tài khoản, đổi mật khẩu kèm đăng xuất khắp nơi — D-20261126-mcp-oauth mục 9).
+//! tài khoản (khoá, xoá, lấy lại tài khoản, đổi mật khẩu kèm đăng xuất khắp nơi).
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
@@ -161,7 +161,7 @@ pub(crate) async fn revoke_in(
 ) -> Result<(), Error> {
     revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
     // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được
-    // (D-20261128-agent-token-exchange). Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
+    //. Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
     // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
     let children: Vec<Uuid> = transaction
         .find::<GrantRow>()

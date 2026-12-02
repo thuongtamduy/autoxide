@@ -1,4 +1,4 @@
-//! [`Duration`]: a signed span of time with microsecond precision (D-20261128-library-layer-plan point 3).
+//! [`Duration`]: a signed span of time with microsecond precision (point 3).
 
 use std::fmt;
 use std::ops::{Add, Neg, Sub};
@@ -24,7 +24,7 @@ const MICROS_PER_DAY: i64 = 24 * MICROS_PER_HOUR;
 /// - No `serde`: no API stores or returns a span; configuration reads whole numbers through `Setting`.
 //
 // Kiểu bọc một số `i64` micro giây, không bọc kiểu của `jiff`: hợp đồng công khai không lộ thư viện
-// (D-20261126-library-isolation); đổi qua `jiff::SignedDuration` chỉ ở bên trong kernel.
+//; đổi qua `jiff::SignedDuration` chỉ ở bên trong kernel.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Duration(i64);
 
@@ -151,7 +151,7 @@ impl Duration {
     }
 }
 
-// Đường cũ (D-20261127-transition-paths): hàm của kernel nhận `impl Into<Duration>` nên chỗ gọi cũ còn truyền
+// Đường cũ: hàm của kernel nhận `impl Into<Duration>` nên chỗ gọi cũ còn truyền
 // `jiff::SignedDuration` vẫn biên dịch. Gỡ cùng bí danh `time::SignedDuration` khi module cuối đã chuyển.
 impl From<jiff::SignedDuration> for Duration {
     /// Truncates below a microsecond; saturates outside about ±292,000 years.

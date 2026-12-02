@@ -1,4 +1,4 @@
-//! Work inbox and menu counters (step 51 P2, D-212): a module declares **work sources** computed from its own
+//! Work inbox and menu counters (step 51 P2): a module declares **work sources** computed from its own
 //! data (comments awaiting approval, new submissions, posts awaiting review…) — there is no work table and no
 //! "handled" state: once the record is handled, the work disappears by itself.
 //!
@@ -75,7 +75,7 @@ pub enum Severity {
 }
 
 /// One piece of work computed from a module's data. The sentence is written in English (with `{name}`); the
-/// kernel translates it through the module's `text:` translations like permission descriptions (D-264).
+/// kernel translates it through the module's `text:` translations like permission descriptions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct WorkItem {

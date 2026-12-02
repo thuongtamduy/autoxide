@@ -1,4 +1,4 @@
-//! "Where is this used" (step 51, D-267): which records of which module point at a record (a post uses an
+//! "Where is this used" (step 51): which records of which module point at a record (a post uses an
 //! image, a menu points at a post…). A module declares a [`ReferenceSource`] — it reads its own tables itself
 //! (architecture rule 1); the kernel gathers them through `GET /api/v1/kernel/records/{kind}/{id}/usages`,
 //! returning only records of modules for which the caller has `<module>.read`.
@@ -64,7 +64,7 @@ pub trait ReferenceSource: Send + Sync {
     /// `page` asks `asc`. The kernel reads every source with the same `page` (the same cursor key) and merges
     /// them by key, so the key must be unique within the source and the page must hold the first
     /// `page.limit()` rows after `page.cursor()`, with a `next_cursor` when more follow
-    /// (D-20261125-list-pages). Returns an empty page for a kind that cannot be pointed at.
+    ///. Returns an empty page for a kind that cannot be pointed at.
     ///
     /// The default implementation exists only so that sources written before this method keep compiling: it
     /// reads at most [`REFERRERS_PAGE_FALLBACK_LIMIT`] referrers through [`referrers`](Self::referrers), keys

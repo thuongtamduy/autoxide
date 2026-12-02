@@ -65,8 +65,7 @@ impl PersonalDataExport {
         self.insert(module, exporter, false)
     }
 
-    /// Registers the part of module `module`, which is turned off (dormant mode,
-    /// D-20261125-dormant-modules): it is asked only for tenants whose database has the module's tables.
+    /// Registers the part of module `module`, which is turned off (dormant mode): it is asked only for tenants whose database has the module's tables.
     pub(crate) fn register_dormant(
         &self,
         module: &'static str,
@@ -123,7 +122,7 @@ fn poisoned() -> Error {
     Error::internal("the personal data registry is unusable after a panic")
 }
 
-// --- Thời hạn lưu theo loại dữ liệu (bước 37, D-360) -------------------------------------------
+// --- Thời hạn lưu theo loại dữ liệu (bước 37) -------------------------------------------
 
 // Loại dữ liệu cá nhân theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (cần đối chiếu văn bản gốc).
 /// Kind of personal data (Vietnam, Personal Data Protection Law 91/2025/QH15).

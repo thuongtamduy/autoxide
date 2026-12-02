@@ -1,4 +1,4 @@
-//! Chỉ mục từ của bản công khai (PT-15, D-20261126-content-word-index): bảng thường `content_published_words` —
+//! Chỉ mục từ của bản công khai (PT-15): bảng thường `content_published_words` —
 //! mỗi từ của một bài đã đăng một dòng `(tenant_id, entry_id, word, locale)` — giống nhau trên hai database. Dòng của
 //! bài đã đăng từ trước được tính ngay trong migration, theo lô.
 

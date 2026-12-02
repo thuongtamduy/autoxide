@@ -262,23 +262,23 @@ pub(crate) struct AuthConfig {
     pub email_verification_url: Option<String>,
     /// Trang báo "không phải tôi" sau khi đổi email, có `{token}`; `None`: mail chứa token.
     pub email_change_report_url: Option<String>,
-    /// Header mang quốc gia của người gọi do proxy tin cậy đặt (D-272).
+    /// Header mang quốc gia của người gọi do proxy tin cậy đặt.
     pub country_header: Option<String>,
     /// `None`: passkey tắt.
     pub passkey: Option<PasskeyConfig>,
-    /// Hạn của token xác nhận lại (D-308).
+    /// Hạn của token xác nhận lại.
     pub reauth_ttl: Duration,
-    /// Đăng nhập bằng link qua email (D-311): bật không, trang của giao diện, hạn (phút).
+    /// Đăng nhập bằng link qua email: bật không, trang của giao diện, hạn (phút).
     pub login_link: bool,
     pub login_link_url: Option<String>,
     pub login_link_minutes: i64,
     /// Đăng nhập qua nhà cung cấp danh tính (bước 40 P3) và cho nhà cung cấp ở mạng riêng.
     pub oidc: bool,
     pub oidc_allow_private_networks: bool,
-    /// Lời mời (D-312): trang của giao diện, hạn (ngày).
+    /// Lời mời: trang của giao diện, hạn (ngày).
     pub invitation_url: Option<String>,
     pub invitation_days: i64,
-    /// Trần giờ của quyền vào hỗ trợ (D-211, D-313).
+    /// Trần giờ của quyền vào hỗ trợ.
     pub support_max_hours: u32,
     /// Hạn dài nhất của API key, theo ngày (bước 54).
     pub api_key_max_days: i64,
@@ -303,7 +303,7 @@ pub(crate) struct PasskeyConfig {
 
 /// Giá trị mẫu của `.env.example` (`change-me…`): ai đọc repo cũng biết, dùng nó làm key ký token là
 /// ai cũng ký được token cho mọi tài khoản. Từ chối lúc khởi động như `AUTOXIDE_SECRET_KEY`
-/// (D-20261121-hardening-batch mục 7; rà soát bảo mật 2026-11).
+/// (rà soát bảo mật 2026-11).
 fn is_placeholder(raw: &str) -> bool {
     raw.trim().to_ascii_lowercase().starts_with("change-me")
 }

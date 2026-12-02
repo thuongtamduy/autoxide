@@ -1,4 +1,4 @@
-//! Bảng (lớp `db` của kernel, D-20261126-kernel-data-layer) của module `support`. Chỉ dùng trong module này.
+//! Bảng (lớp `db` của kernel) của module `support`. Chỉ dùng trong module này.
 
 pub(crate) mod auto_reply;
 pub(crate) mod draft;

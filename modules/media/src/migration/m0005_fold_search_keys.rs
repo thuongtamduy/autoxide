@@ -1,4 +1,4 @@
-//! Tìm không phân biệt dấu (D-104): `media_item.name_key` tính lại bằng `search::fold`; thêm
+//! Tìm không phân biệt dấu: `media_item.name_key` tính lại bằng `search::fold`; thêm
 //! `media_tag.search_key` (nhãn giữ `name_key` chỉ viết thường để chặn trùng — "Anh" và
 //! "Ảnh" là hai nhãn khác nhau).
 

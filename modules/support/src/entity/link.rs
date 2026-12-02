@@ -1,4 +1,4 @@
-//! Bảng `support_links`: phiếu gắn với bản ghi khác (`<kind>:<id>`, sổ đối tượng D-123).
+//! Bảng `support_links`: phiếu gắn với bản ghi khác (`<kind>:<id>`, sổ đối tượng).
 //!
 //! Khoá chính ghép (`tenant_id`, `ticket_id`, `target`): không cột nào mang `#[record(primary_key)]`.
 

@@ -13,7 +13,7 @@
 //! ```
 //!
 //! The returned address is always in canonical form: an IPv4 address written in IPv6 form
-//! (`::ffff:a.b.c.d`) becomes IPv4 (D-157).
+//! (`::ffff:a.b.c.d`) becomes IPv4.
 //!
 //! Multiple header lines are merged into one list in order (RFC 9110). If the list is shorter than `N` (the
 //! request did not pass through enough proxies), the first element is used. If the value is not an IP
@@ -21,7 +21,7 @@
 //!
 //! Counting proxies is only correct when every request passes through all `N` proxies: a client calling the
 //! last proxy directly can choose its own address. Declaring the proxies' address ranges
-//! (`AUTOXIDE_HTTP_TRUSTED_PROXIES`, D-152) replaces counting: the header is read only when the CONNECTION
+//! (`AUTOXIDE_HTTP_TRUSTED_PROXIES`) replaces counting: the header is read only when the CONNECTION
 //! comes from a trusted proxy, then walked from right to left, skipping trusted proxy addresses; the first
 //! address outside the ranges is the client.
 //!

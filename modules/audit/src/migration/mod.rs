@@ -16,7 +16,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0002_add_actor_kind::Migration),
         Box::new(m0003_add_module_index::Migration),
         Box::new(m0004_add_hash_chain::Migration),
-        // Mỗi khách một chuỗi băm riêng (bước 33, D-276): đầu chuỗi khoá theo (khách, tên), số
+        // Mỗi khách một chuỗi băm riêng (bước 33): đầu chuỗi khoá theo (khách, tên), số
         // thứ tự duy nhất trong khách; mọi index bắt đầu bằng `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0005_tenancy",
@@ -30,7 +30,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 TenantTable::new("audit_chain").primary_key(["tenant_id", "name"]),
             ],
         ),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0006_tenant_list_index",
             vec!["audit_entry"],

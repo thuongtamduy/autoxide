@@ -160,7 +160,7 @@ async fn vong_doi_qua_http() {
         assert_ne!(Some(edit_token.as_str()), held.json()["data"]["edit_token"].as_str());
 
         // Dính bẫy, quá nhiều lần với một email (giới hạn 3/giờ; gửi lại cùng token KHÔNG đếm,
-        // để không ai khoá được email của người khác — D-150): câu trả lời y hệt.
+        // để không ai khoá được email của người khác): câu trả lời y hệt.
         let mut trapped = comment(&form_token(&app).await, "Bot", "bot@example.com", "spam");
         trapped["trap"] = json!("http://spam.example");
         let trapped = send(&app, "POST", "/comments/public/comments", None, &[], Some(trapped)).await;
@@ -363,7 +363,7 @@ async fn tool_mcp() {
         assert!(!failed, "{approved}");
         assert_eq!(approved["data"]["status"], "published");
 
-        // Hỏi đáp (D-202): câu hỏi chưa trả lời, trả lời bằng tài khoản của người gọi.
+        // Hỏi đáp: câu hỏi chưa trả lời, trả lời bằng tài khoản của người gọi.
         let (failed, open) =
             call("comments.unanswered", json!({"target_type": "content.entry"})).await;
         assert!(!failed, "{open}");

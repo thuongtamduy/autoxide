@@ -1,6 +1,5 @@
-//! MCP endpoint (Streamable HTTP) at `/mcp` (D-068). The kernel implements the protocol itself from the
-//! public specification (`mcp/protocol.rs`, `mcp/transport.rs`; replacing the `rmcp` library -
-//! D-20261121-mcp-server), serving both the new version (`2026-07-28`: no handshake, per-request `_meta`,
+//! MCP endpoint (Streamable HTTP) at `/mcp`. The kernel implements the protocol itself from the
+//! public specification (`mcp/protocol.rs`, `mcp/transport.rs`; replacing the `rmcp` library -), serving both the new version (`2026-07-28`: no handshake, per-request `_meta`,
 //! `server/discover`) and older versions that still have `initialize`.
 //!
 //! - Sessionless (stateless) and returns JSON: each request is independent, and it can run on several
@@ -15,7 +14,7 @@
 //! - `resources/list` and `prompts/list` filter by permission exactly like `tools/list` (step 40 P2);
 //!   `resources/read` / `prompts/get` with a URI / name that does not exist or is not allowed return the
 //!   same error.
-//! - `/mcp/<module>` is the dedicated endpoint of one module (D-20261118-module-contracts): same
+//! - `/mcp/<module>` is the dedicated endpoint of one module: same
 //!   authentication, same rules, but only that module's tools, resources and prompts. The MCP standard has
 //!   no filter parameter for `tools/list`; one endpoint per module works with any client, and an agent
 //!   working with only one module need not load the descriptions of nearly two hundred tools.
@@ -68,7 +67,7 @@ struct McpServer {
     entitlements: crate::entitlement::EntitlementsHandle,
     /// The per-tenant request log (step 52); `None` when disabled.
     request_log: Option<crate::ops::request_log::RequestLog>,
-    /// Rate limit per tenant (D-20261126-tenant-rate-limit); `None` without a database registry.
+    /// Rate limit per tenant; `None` without a database registry.
     tenant_limiter: Option<Arc<super::tenant_rate_limit::TenantLimiter>>,
 }
 
@@ -386,7 +385,7 @@ impl McpServer {
     ) -> Result<Map<String, Value>, RpcError> {
         let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
         // Token OAuth thiếu scope cho permission người dùng CÓ: trả 403 `insufficient_scope` để client xin người dùng
-        // duyệt thêm (step-up, D-20261126-mcp-oauth) thay vì "không có tool" — tool vẫn ẩn khỏi `tools/list`.
+        // duyệt thêm (step-up) thay vì "không có tool" — tool vẫn ẩn khỏi `tools/list`.
         if let Some(refusal) = self
             .tools
             .iter()
@@ -422,7 +421,7 @@ impl McpServer {
         };
         metrics::counter!("mcp_tool_calls_total").increment(1);
         // Đếm cho hạn mức `kernel.api_requests` và giới hạn theo khách, như lớp REST: người gọi đã xác thực,
-        // không tính nhân sự nền tảng hay quyền hỗ trợ (D-20261126-tenant-rate-limit).
+        // không tính nhân sự nền tảng hay quyền hỗ trợ.
         let budget = super::tenant_rate_limit::budget_tenant(&caller.principal);
         let started = std::time::Instant::now();
         let limited = match (&self.tenant_limiter, budget) {
@@ -438,7 +437,7 @@ impl McpServer {
                 self.run(tool, tenant, principal, arguments, budget).await
             }
         };
-        // Nhật ký lệnh của agent (D-202): tên tool và mã lỗi, không bao giờ tham số.
+        // Nhật ký lệnh của agent: tên tool và mã lỗi, không bao giờ tham số.
         if let Some(request_log) = &self.request_log {
             request_log.record_tool(
                 &caller.tenant,
@@ -634,7 +633,7 @@ pub(crate) async fn call_tool(
     if let Some(budget) = budget {
         entitlements.count_request(budget);
     }
-    // Span của tool mang khách (bước 39 B7, D-190); tên tool là tập cố định do code khai.
+    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
     let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
     tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
 }
@@ -665,8 +664,8 @@ pub(crate) async fn module_allowed(
 }
 
 /// A deprecated tool: the result keeps the `{"data": …}` envelope and adds `_meta` `autoxide/deprecation`
-/// for machines and a warning text block for the model to read (D-240, like the `Deprecation` / `Sunset`
-/// headers of an endpoint - D-059). A tool name comes from a fixed set declared in code, so it is fine to
+/// for machines and a warning text block for the model to read (like the `Deprecation` / `Sunset`
+/// headers of an endpoint -). A tool name comes from a fixed set declared in code, so it is fine to
 /// use as a metric label.
 fn warn_deprecated(
     result: &mut Map<String, Value>,

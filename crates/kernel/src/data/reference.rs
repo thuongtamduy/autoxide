@@ -1,4 +1,4 @@
-//! Client-set reference code (`reference`): guards against duplicate commands at the business level (D-184).
+//! Client-set reference code (`reference`): guards against duplicate commands at the business level.
 //!
 //! The HTTP idempotency key (`Idempotency-Key`) is kept for only 24 hours and only blocks resending the
 //! same request. A command with lasting consequences (moving money, creating a transaction) needs something
@@ -33,7 +33,7 @@ pub struct Reference(String);
 
 impl Reference {
     /// Validates `raw` of field `field`; if invalid, adds an error to `problems` and returns `None` (the
-    /// service gathers every error and reports once, D-083).
+    /// service gathers every error and reports once).
     pub fn checked(raw: &str, field: &str, problems: &mut Vec<FieldError>) -> Option<Reference> {
         let valid =
             (1..=MAX_LENGTH).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_graphic());

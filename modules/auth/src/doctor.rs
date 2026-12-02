@@ -1,4 +1,4 @@
-//! Bước kiểm của `auth` cho `autoxide doctor` (D-166): đã có quản trị viên đang hoạt động chưa —
+//! Bước kiểm của `auth` cho `autoxide doctor`: đã có quản trị viên đang hoạt động chưa —
 //! bản cài mới chưa có ai thì không ai đăng nhập quản lý được, lỗi hay gặp nhất của người tự cài;
 //! và đã đặt khoá ký access token (`AUTOXIDE_AUTH_TOKEN_SECRET`) chưa.
 
@@ -51,7 +51,7 @@ impl Probe for TokenSecret {
     }
 }
 
-/// Đăng nhập OAuth cho client MCP có bật không (D-20261126-mcp-oauth). Tắt không phải lỗi (client vẫn dùng API key)
+/// Đăng nhập OAuth cho client MCP có bật không. Tắt không phải lỗi (client vẫn dùng API key)
 /// nên chỉ nêu cách bật.
 pub(crate) struct McpOAuth {
     pub issuer: Option<String>,

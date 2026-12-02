@@ -1,10 +1,10 @@
-//! `cargo xtask stable-signatures` (D-20261126-contract-tiers, D-20261130-stable-signatures-job): chữ ký của phần ổn
+//! `cargo xtask stable-signatures`: chữ ký của phần ổn
 //! định trong `autoxide-kernel` và `autoxide-testkit`, đọc từ rustdoc JSON với **feature mặc định**.
 //!
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
 //! - Item công khai mang kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`): module dùng item đó sẽ phải khai
-//!   thư viện, trái D-20261126-library-isolation. Chỗ cũ ở [`BASELINE`], chỉ giảm (gỡ hết ở PR 16 của lộ trình G1).
+//!   thư viện, trái. Chỗ cũ ở [`BASELINE`], chỉ giảm (gỡ hết ở PR 16 của lộ trình G1).
 //! - Item ổn định lộ kiểu của mô-đun thử nghiệm (vd hàm của `StartContext` trả `Blocks`): module không bật feature
 //!   vẫn gọi được, nên kiểu thử nghiệm lọt vào hợp đồng SemVer. Mô-đun thử nghiệm đọc từ các dòng `pub use crate::…`
 //!   của `crates/kernel/src/unstable.rs` (một nguồn duy nhất); kiểu cố ý không gọi tên được (trait "sealed") không bị

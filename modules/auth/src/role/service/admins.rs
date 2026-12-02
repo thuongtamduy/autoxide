@@ -59,7 +59,7 @@ pub(crate) async fn count_active_admins(transaction: &TenantTx) -> Result<u64, E
     // Khoá các role toàn quyền (câu `UPDATE` không đổi gì vẫn giữ khoá dòng tới hết
     // transaction): mọi thay đổi có thể làm mất admin nối đuôi nhau. Thiếu khoá này, trên
     // Postgres hai admin cuối cùng xoá nhau cùng lúc thì mỗi bên vẫn đếm thấy người kia còn
-    // và cả hai cùng thành công (D-149). SQLite chỉ có một bên ghi nên vốn đã nối đuôi.
+    // và cả hai cùng thành công. SQLite chỉ có một bên ghi nên vốn đã nối đuôi.
     transaction
         .update::<RoleRow>()
         .set_expr(RoleRow::ALL_PERMISSIONS, RoleRow::ALL_PERMISSIONS.expr())

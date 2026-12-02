@@ -12,7 +12,7 @@ ARG RUST_VERSION=1.100.0
 # --- công cụ ------------------------------------------------------------------
 # cargo-chef tách "build thư viện ngoài" khỏi "build code của mình" thành hai lớp Docker riêng, để cache
 # (cache gha của CI, hay lớp cục bộ) giữ được lớp thư viện: sửa code hay đổi số phiên bản phát hành không
-# làm build lại phần thư viện ngoài (phần lớn thời gian build) (D-20261120-docker-chef).
+# làm build lại phần thư viện ngoài (phần lớn thời gian build).
 # Image nền ghim theo digest (thẻ chỉ để người đọc và Dependabot): thẻ bị đẩy lại không đổi được build.
 # Dependabot (`.github/dependabot.yml`, docker) đề xuất digest mới mỗi tuần.
 FROM rust:1.100.0-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS chef
@@ -42,7 +42,7 @@ RUN cargo chef prepare --recipe-path recipe.json
 # --- build ---------------------------------------------------------------------
 FROM chef AS build
 COPY --from=planner /src/recipe.json recipe.json
-# Cờ build của thư viện (SQLite với QPSG, D-20261130-sqlite-qpsg) phải có TRƯỚC lớp thư viện: thiếu thì lớp đó build
+# Cờ build của thư viện (SQLite với QPSG) phải có TRƯỚC lớp thư viện: thiếu thì lớp đó build
 # SQLite không cờ, rồi bước sau lại build lại.
 COPY .cargo/config.toml .cargo/config.toml
 # Lớp thư viện: chỉ build lại khi recipe.json đổi. Không dùng `--mount=type=cache` cho `target/`: thư mục
@@ -54,7 +54,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 RUN cargo auditable build --release --locked -p autoxide \
     && cp target/release/autoxide /usr/local/bin/autoxide \
     && mkdir -p /rootfs/var/lib/autoxide/data /rootfs/var/lib/autoxide/backups
-# Văn bản giấy phép của mọi crate trong binary (D-20261126-third-party-licenses): nghĩa vụ giữ thông báo bản quyền khi
+# Văn bản giấy phép của mọi crate trong binary: nghĩa vụ giữ thông báo bản quyền khi
 # phân phối binary. Đi cùng image, và workflow phát hành lấy từ đây đưa vào tarball và trang Release.
 RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs \
     -o /usr/local/share/THIRD-PARTY-LICENSES.html

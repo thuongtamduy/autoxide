@@ -1,8 +1,8 @@
 //! Placement: where a tenant's data lives (spec 33 "Connection registry, jobs, events, migrations across
-//! many databases", D-261): add (the connection URL is stored encrypted), list, check migrations
+//! many databases"): add (the connection URL is stored encrypted), list, check migrations
 //! (`schema_state`), migrate every placement.
 //!
-//! - Every database has the same schema (D-253 item 2): a placement runs exactly the migration set of the
+//! - Every database has the same schema: a placement runs exactly the migration set of the
 //!   control database. Data upgrades on a placement use the root key of the control database
 //!   ([`Migrator::keyed_on`]); the module encrypts the secrets of every tenant with that key.
 //! - `schema_state`: `ready` (all migrations applied), `behind` (migrations still pending; tenants on it get
@@ -30,7 +30,7 @@ use crate::error::{Error, FieldError};
 use crate::migration::{MigrationLock, MigrationState, Migrator};
 use crate::storage::StorageLocation;
 
-// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song (bước 71 G3, D-20261130-upgrade-rest).
+// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song (bước 71 G3).
 mod upgrade;
 pub use upgrade::{EarlierUpgrade, UpgradeRun};
 use upgrade::{PLACEMENTS_RUN, RunShape};
@@ -417,7 +417,7 @@ impl Placements {
 
     /// Takes the lock of the placement migrations ([`MigrationLock::acquire_placements`]), waiting up to `wait`
     /// for another process. Every path that migrates placements holds it
-    /// (D-20261126-placement-migration-exclusive): the command line, the API run, tenant moves. A registry
+    ///: the command line, the API run, tenant moves. A registry
     /// without the database configuration (single mode, in-memory SQLite) has nothing to share it with.
     pub async fn lock(&self, wait: std::time::Duration) -> Result<MigrationLock, Error> {
         match self.registry.control_config() {

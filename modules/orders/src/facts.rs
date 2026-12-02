@@ -1,4 +1,4 @@
-//! Trả lời tự động về trạng thái đơn cho `support` (D-230): ý định `orders.order_status` (tham số số
+//! Trả lời tự động về trạng thái đơn cho `support`: ý định `orders.order_status` (tham số số
 //! đơn). Chỉ trả lời chủ đơn — tài khoản người mua của đơn, hay số điện thoại đã xác thực trùng số
 //! liên hệ của đơn; không chắc thì `None` để nhân viên trả lời. Câu trả lời là mẫu câu i18n điền dữ
 //! liệu thật, không phải chữ do mô hình viết.

@@ -150,7 +150,7 @@ pub enum Realm {
     Customer,
 }
 
-/// Kind of actor (step 51 P12, D-224): written to the audit (`actor_kind`), used to require approval of risky
+/// Kind of actor (step 51 P12): written to the audit (`actor_kind`), used to require approval of risky
 /// commands when an agent calls. A signed-in user is `Human` (the value `user` in the audit, kept as before).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -247,7 +247,7 @@ impl AccessPath {
     }
 }
 
-/// Risk level of a permission, machine-readable (D-205, spec 54 P1): the UI and AI agents know in advance
+/// Risk level of a permission, machine-readable (spec 54 P1): the UI and AI agents know in advance
 /// which actions are read-only and which need care; a read-only MCP tool may only require a permission of
 /// level [`Risk::Read`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -553,7 +553,7 @@ impl Principal {
 
     /// Kind of actor: `Support` when entering through a support access grant, otherwise by credential.
     pub fn actor_kind(&self) -> ActorKind {
-        // Client OAuth luôn là agent, dù bộ xác thực có quên đặt loại (D-20261126-mcp-oauth).
+        // Client OAuth luôn là agent, dù bộ xác thực có quên đặt loại.
         if self.oauth.is_some() {
             return ActorKind::Agent;
         }
@@ -944,7 +944,7 @@ fn org_out_of_scope(org: OrgId, permission: &Permission) -> Error {
 }
 
 /// Asks "has this account verified (phone number / identity) to post content" — the hook for the requirement
-/// to verify accounts that post content under Decree 147/2024/ND-CP (D-202). The module that holds
+/// to verify accounts that post content under Decree 147/2024/ND-CP. The module that holds
 /// verification state (step 37) registers it with
 /// [`StartContext::posting_verifier`](crate::module::StartContext::posting_verifier); modules that accept
 /// user content (e.g. `comments`) ask through [`PostingVerification`].
@@ -957,7 +957,7 @@ pub trait PostingVerifier: Send + Sync {
 
     /// Tenant `tenant` requires verification at EVERY place content is posted (not only the target kinds the
     /// asking party itself configures as "verified accounts only") — e.g. a tenant sets a policy that posting
-    /// comments needs a phone number. Default `false` (D-038): old verifiers need no changes.
+    /// comments needs a phone number. Default `false`: old verifiers need no changes.
     async fn required_everywhere(&self, tenant: &TenantContext) -> Result<bool, Error> {
         let _ = tenant;
         Ok(false)
@@ -968,7 +968,7 @@ pub trait PostingVerifier: Send + Sync {
 /// holder, even when the registering module starts AFTER the asking module.
 ///
 /// If no module has registered, every signed-in account counts as verified — keeping the behavior
-/// before D-202; a guest (no account) is rejected by the asking party itself.
+/// before; a guest (no account) is rejected by the asking party itself.
 #[derive(Clone, Default)]
 pub struct PostingVerification {
     // Ghi một lần lúc khởi động; đọc mỗi lần hỏi. Không giữ khoá qua `await`.
@@ -1123,7 +1123,7 @@ mod tests {
         assert!(!slot.is_registered());
         assert!(
             slot.is_verified(&crate::tenancy::test_tenant(), other).await.unwrap(),
-            "no verifier: as before D-202"
+            "no verifier registered: every posting counts as verified"
         );
         slot.register("auth", Arc::new(OnlyOne(verified))).unwrap();
         assert!(slot.register("compliance", Arc::new(OnlyOne(verified))).is_err(), "one only");

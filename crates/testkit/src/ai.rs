@@ -1,4 +1,4 @@
-//! Fake AI models for tests (D-109): no network calls, predefined results, identical on every run.
+//! Fake AI models for tests: no network calls, predefined results, identical on every run.
 //! Modules that use AI (`content`, `media`…) test their own logic against these fakes; the real adapter of the
 //! `ai` module is tested separately against a fake HTTP server.
 

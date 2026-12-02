@@ -1,6 +1,6 @@
-//! Trả trước một phần cho hàng đặt trước (D-232): kế hoạch trả trước của đơn (`orders_advance_plans`,
+//! Trả trước một phần cho hàng đặt trước: kế hoạch trả trước của đơn (`orders_advance_plans`,
 //! điều kiện đã công bố chụp lúc đặt) và phần trả trước, mốc chốt của từng dòng đặt trước. Mọi index có
-//! `tenant_id` đứng đầu (D-185).
+//! `tenant_id` đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
 

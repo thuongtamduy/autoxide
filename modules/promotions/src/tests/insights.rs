@@ -1,4 +1,4 @@
-//! Chạy thử, xung đột, lịch, số liệu (D-222).
+//! Chạy thử, xung đột, lịch, số liệu.
 
 use super::CatalogExt as _;
 use autoxide_kernel::time::Duration;

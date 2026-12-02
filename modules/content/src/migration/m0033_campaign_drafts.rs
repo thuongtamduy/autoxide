@@ -1,4 +1,4 @@
-//! Bộ nháp chiến dịch từ một chương trình khuyến mại (bước 67, D-109, D-20261123-campaign-drafts): mỗi
+//! Bộ nháp chiến dịch từ một chương trình khuyến mại (bước 67): mỗi
 //! yêu cầu là một dòng — chương trình, website, các kênh (trang đích, banner, chiến dịch `newsletter`),
 //! ai yêu cầu (ảnh chụp quyền), kết quả của từng kênh. Chạy bằng job: gọi mô hình ngoài transaction.
 

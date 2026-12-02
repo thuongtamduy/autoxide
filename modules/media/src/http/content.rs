@@ -1,11 +1,11 @@
 //! Nội dung của item: tải về (`GET` / `HEAD`, công khai hay cần quyền) và thay (`PUT`).
 //!
-//! Header của response tải về (D-086):
+//! Header của response tải về:
 //!
 //! - `inline` CHỈ cho ảnh raster (JPEG, PNG, GIF, WebP, AVIF); mọi loại khác — kể cả SVG,
 //!   HTML, PDF, có thể chứa script — là `attachment`;
 //! - luôn có `X-Content-Type-Options: nosniff` và CSP có `sandbox` (lớp header bảo mật chung của
-//!   kernel, `autoxide_kernel::http::API_CSP`, D-320): dù trình duyệt có mở, nội dung không chạy được
+//!   kernel, `autoxide_kernel::http::API_CSP`): dù trình duyệt có mở, nội dung không chạy được
 //!   script;
 //! - `ETag` là SHA-256 của nội dung; `If-None-Match` khớp thì 304;
 //! - `Accept-Ranges: bytes`; một khoảng `Range` hợp lệ thì 206, nằm ngoài nội dung thì 416;
@@ -348,7 +348,7 @@ fn requested_range(
     let parse = |text: &str| text.trim().parse::<u64>().ok();
     match (first.trim().is_empty(), parse(first), parse(last)) {
         // `bytes=-N`: N byte cuối. File rỗng thì không có byte nào để trả (RFC 9110 §14.1.2);
-        // khoảng rỗng còn làm nơi lưu báo lỗi (D-149).
+        // khoảng rỗng còn làm nơi lưu báo lỗi.
         (true, _, Some(suffix)) if suffix > 0 && size > 0 => {
             Requested::Part(size.saturating_sub(suffix)..size)
         }
@@ -392,7 +392,7 @@ mod tests {
     }
 }
 
-/// Thử phá header `Range` (D-20261123-property-fuzzing): khoảng trả về luôn nằm trong nội dung.
+/// Thử phá header `Range`: khoảng trả về luôn nằm trong nội dung.
 #[cfg(test)]
 mod properties {
     use super::*;

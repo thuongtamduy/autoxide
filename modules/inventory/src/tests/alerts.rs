@@ -1,4 +1,4 @@
-//! Báo khi có hàng lại (D-201): xác nhận hai bước, đồng ý riêng, một lần mỗi đợt có hàng, dừng bằng
+//! Báo khi có hàng lại: xác nhận hai bước, đồng ý riêng, một lần mỗi đợt có hàng, dừng bằng
 //! link, người đã đăng nhập báo vào tài khoản.
 
 use super::CatalogExt as _;

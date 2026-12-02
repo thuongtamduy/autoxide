@@ -120,9 +120,8 @@ bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không c
   một commit. Tài liệu nội bộ (`CLAUDE.md`, `STACK.md`, `docs/ROADMAP.md`,
   `docs/DECISIONS.md`) và comment trong code được viết tiếng Việt.
 
-Danh sách đầy đủ, kèm lý do của từng luật, ở [`CLAUDE.md`](CLAUDE.md); các quyết định đã
-chốt có mục lục theo chủ đề ở `docs/decisions/INDEX.md`; file này sinh tự động, không commit:
-chạy `cargo xtask decisions` để tạo.
+Danh sách luật đầy đủ ở [`CLAUDE.md`](CLAUDE.md); các quyết định đang áp dụng, theo chủ đề, ở
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Commit và pull request
 

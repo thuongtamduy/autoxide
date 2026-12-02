@@ -1,7 +1,7 @@
 //! Installed-module registry: lets administrators (and AI agents) see which modules the running program
 //! contains and what each module declares — permissions, events, jobs, schedules, MCP tools, deprecated
 //! endpoints, migrations. This is the API part that a "manage modules" screen in the UI project
-//! uses (D-155).
+//! uses.
 //!
 //! The registry is READ-ONLY. Modules are registered at compile time (`crates/app/src/modules.rs`), so there
 //! is no enabling / disabling modules at runtime.
@@ -60,7 +60,7 @@ pub(crate) struct ModuleCatalog {
     work: crate::ops::work::WorkSources,
     /// Registry of cross-module search sources (step 51 P3).
     finders: crate::ops::find::FinderSources,
-    /// Registry of search-suggestion sources for the website (D-201).
+    /// Registry of search-suggestion sources for the website.
     suggestions: crate::ops::suggest::SuggestSources,
     /// Registry of summary metrics (step 51 P4).
     metrics: crate::ops::summary::SummaryMetrics,
@@ -84,7 +84,7 @@ pub(crate) struct ModuleCatalog {
     texts: crate::ops::texts::TextOverrides,
     /// Custom fields (step 51 P19).
     custom_fields: crate::ops::custom_fields::CustomFields,
-    /// Source for "where is this used" (step 51, D-267).
+    /// Source for "where is this used" (step 51).
     references: crate::ops::usages::ReferenceSources,
     /// Per-record history (step 51 P13), published by the audit-log module; filled after every module has started.
     history: crate::ops::records::HistorySlot,
@@ -660,7 +660,7 @@ pub(crate) struct CatalogState {
 }
 
 impl ModuleInfo {
-    /// Describes permissions and events in `language` (D-264).
+    /// Describes permissions and events in `language`.
     fn localized(mut self, translations: &crate::i18n::Translations, language: Language) -> Self {
         for permission in &mut self.permissions {
             permission.description = translations.describe(&permission.description, language);
@@ -713,7 +713,7 @@ async fn list_modules(
 }
 
 /// One page of the installed modules, in start order. Modules are compiled into the server (the list does not
-/// change while it runs), so the page is cut in memory (D-20261125-list-pages item 4); the key is the start
+/// change while it runs), so the page is cut in memory; the key is the start
 /// position, zero-padded so that text order is start order.
 fn module_page(
     modules: Vec<ModuleInfo>,

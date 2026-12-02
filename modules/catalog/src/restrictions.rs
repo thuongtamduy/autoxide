@@ -1,10 +1,10 @@
-//! Thuộc tính của danh mục và của sản phẩm, hàng cấm / có điều kiện và giấy tờ (D-223…D-227):
+//! Thuộc tính của danh mục và của sản phẩm, hàng cấm / có điều kiện và giấy tờ (…):
 //! mọi thay đổi ảnh hưởng tới `readiness` tính lại cột đó cho đúng các sản phẩm bị ảnh hưởng, trong
 //! cùng transaction; job hằng ngày tính lại sản phẩm có giấy tờ (giấy tờ hết hạn theo ngày).
 //!
 //! Quy tắc hàng cấm / có điều kiện là dữ liệu dùng chung mọi khách (`catalog_restriction_rules`,
-//! mặt điều khiển, D-198), nạp bằng `autoxide task catalog.load_restrictions` từ gói
-//! `data/vn/restrictions.json` — căn cứ ghi trong từng quy tắc, cần đối chiếu văn bản gốc (D-186).
+//! mặt điều khiển), nạp bằng `autoxide task catalog.load_restrictions` từ gói
+//! `data/vn/restrictions.json` — căn cứ ghi trong từng quy tắc, cần đối chiếu văn bản gốc.
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;
@@ -475,7 +475,7 @@ impl CatalogService {
 
     /// Quy tắc hàng cấm / có điều kiện (dữ liệu dùng chung, chỉ đọc).
     /// Một trang quy tắc hàng cấm (`page_of`): dữ liệu luật dùng chung mọi khách ở mặt điều khiển, nạp bằng task
-    /// của người vận hành — không lớn dần theo dữ liệu khách (như bảng thuế, D-20261126-list-pages-cluster-3).
+    /// của người vận hành — không lớn dần theo dữ liệu khách (như bảng thuế).
     /// Theo vùng, mã, ngày hiệu lực (`YYYY-MM-DD` so theo byte đúng thứ tự ngày; bộ ba duy nhất).
     pub(crate) async fn restriction_rules(
         &self,

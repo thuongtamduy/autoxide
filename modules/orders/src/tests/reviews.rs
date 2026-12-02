@@ -1,4 +1,4 @@
-//! Đánh giá sau mua (D-201, D-202, D-203, D-223, Luật 19/2023): chỉ người đã nhận hàng, ẩn chỉ với lý
+//! Đánh giá sau mua (Luật 19/2023): chỉ người đã nhận hàng, ẩn chỉ với lý
 //! do trong danh sách, thống kê đúng khi viết đồng thời, phiếu "hữu ích" mỗi người một phiếu (kể cả
 //! gửi đồng thời), lật trang theo "hữu ích", xoá tài khoản, bản nháp tóm tắt AI chờ duyệt, nhãn
 //! `verified_buyer`.
@@ -214,7 +214,7 @@ async fn chi_nguoi_da_nhan_hang_danh_gia_va_an_can_ly_do_trong_danh_sach() {
         let (_, stats) = Call::as_guest(shop, None).send("GET", &stats_uri, None).await;
         assert_eq!(stats["data"]["count"], 1);
         assert_eq!(count_events(shop, "orders.review_moderated").await, 2);
-        // Hợp đồng với `catalog` (D-20261120-catalog-recommendations): event mang tổng hiện tại
+        // Hợp đồng với `catalog`: event mang tổng hiện tại
         // của sản phẩm, đọc bằng đúng bộ đọc `catalog` dùng. Đăng (1 sao) → ẩn → mở lại (đã sửa 2 sao).
         let product_id: Uuid = product.parse().unwrap();
         let mut totals = Vec::new();

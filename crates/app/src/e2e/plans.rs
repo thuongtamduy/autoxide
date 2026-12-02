@@ -172,7 +172,7 @@ async fn dem_request_api_va_het_quota_tra_429() {
         let (status, _) =
             call(&app, Method::GET, "/api/v1/plans/entitlements", "owner", None).await;
         assert_eq!(status, StatusCode::OK);
-        // Request không đăng nhập nêu khách `acme` không bị chặn vì lượng của `acme` (D-20261126-api-quota-signed-in):
+        // Request không đăng nhập nêu khách `acme` không bị chặn vì lượng của `acme`:
         // nó đi tiếp tới handler, nhận lỗi của chính nó (401).
         let anonymous =
             app.request(Method::GET, "/api/v1/forms").header("autoxide-tenant", "acme").send();
@@ -433,7 +433,7 @@ async fn rows_of(app: &TestApp, table: &str, tenant: uuid::Uuid) -> i64 {
     row.try_get::<i64>("", "n").unwrap()
 }
 
-/// Xoá hẳn một khách (D-337): chỉ khi đã tạm khoá, xác nhận bằng slug; dữ liệu và file của khách
+/// Xoá hẳn một khách: chỉ khi đã tạm khoá, xác nhận bằng slug; dữ liệu và file của khách
 /// mất, khách khác không bị đụng, sổ khách giữ dòng `deleted`, request tới khách nhận 404.
 #[tokio::test]
 async fn xoa_han_mot_khach_chi_khi_da_tam_khoa() {
@@ -501,7 +501,7 @@ async fn xoa_han_mot_khach_chi_khi_da_tam_khoa() {
 }
 
 /// Cấp phát trọn gói qua `api::Provisioning` (đường của `autoxide tenant create --plan`) với module
-/// thật: khách mới có thuê bao, quản trị viên được mời với role `admin` của khách mới (D-338).
+/// thật: khách mới có thuê bao, quản trị viên được mời với role `admin` của khách mới.
 #[tokio::test]
 async fn cap_phat_khach_moi_voi_module_that() {
     TestDatabase::run(async |test| {

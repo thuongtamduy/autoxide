@@ -1,4 +1,4 @@
-//! Khoá sửa trang (bước 67, D-229): `content_edit_locks` giữ ai đang sửa một mục tới khi nào. Một
+//! Khoá sửa trang (bước 67): `content_edit_locks` giữ ai đang sửa một mục tới khi nào. Một
 //! dòng mỗi mục — khoá chính `(tenant_id, entry_id)`; chiếm bằng `INSERT … ON CONFLICT DO UPDATE …
 //! WHERE` (hết hạn hay của chính người đó), cú pháp chạy như nhau trên SQLite và Postgres. Khoá chỉ
 //! để báo: `If-Match` vẫn là chốt cuối khi ghi.

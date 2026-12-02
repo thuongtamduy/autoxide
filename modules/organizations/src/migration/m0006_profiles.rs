@@ -1,4 +1,4 @@
-//! Hồ sơ công khai của nút (bước 34 mục 7, D-200, D-315): tên hiển thị, địa chỉ (theo quy ước của
+//! Hồ sơ công khai của nút (bước 34 mục 7): tên hiển thị, địa chỉ (theo quy ước của
 //! module `address`), giờ mở cửa, ngày đặc biệt, nhận hàng tại quầy, ảnh bìa. Một bảng riêng: nút
 //! không có cửa hàng (vùng, kho) không mang cột trống.
 

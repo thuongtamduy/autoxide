@@ -1,4 +1,4 @@
-//! Phần của `mail` trong cấu hình cho giao diện (D-271): địa chỉ người gửi, mail có thật sự được
+//! Phần của `mail` trong cấu hình cho giao diện: địa chỉ người gửi, mail có thật sự được
 //! gửi đi không. Không bao giờ có URL SMTP (chứa mật khẩu).
 
 use autoxide_kernel::error::Error;

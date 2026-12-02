@@ -1,4 +1,4 @@
-//! Permission của module `promotions` (D-222): `<module>.<việc>`. Handler REST gọi
+//! Permission của module `promotions`: `<module>.<việc>`. Handler REST gọi
 //! `principal.require(&…)` rồi kiểm phạm vi theo nút của chương trình (`require_at` /
 //! `require_write_at`, bước 34); tool MCP khai `.requires(…)`.
 

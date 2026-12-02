@@ -34,7 +34,7 @@ autoxide-testkit = { workspace = true, features = ["unstable"] }
 # MCP client thật cho test tool của module.
 tokio.workspace = true
 
-# Bộ đo tính giỏ (D-222): `cargo bench -p autoxide-promotions`.
+# Bộ đo tính giỏ: `cargo bench -p autoxide-promotions`.
 [[bench]]
 name = "evaluate"
 harness = false

@@ -232,7 +232,7 @@ pub(crate) const TENANT_USER_MODERATION: TenantSetting = TenantSetting::new(
 .checked(|raw| tenant_mode(raw).map(|_| ()));
 
 /// Mọi cấu hình theo khách của module.
-/// Trang xác minh bình luận theo từng khách (D-20261125-tenant-link-templates).
+/// Trang xác minh bình luận theo từng khách.
 pub(crate) const VERIFY_LINK: TenantSetting = TenantSetting::link(
     "comments.link.verify",
     "Page of this tenant's website that confirms a guest's comment, such as \
@@ -347,7 +347,7 @@ pub(crate) struct CommentsConfig {
     pub target_types: Vec<String>,
     pub allow_guests: bool,
     pub signed_in_only: Vec<String>,
-    /// Loại đích chỉ tài khoản đã xác thực được viết (D-202).
+    /// Loại đích chỉ tài khoản đã xác thực được viết.
     pub verified_only: Vec<String>,
     pub guest_mode: Mode,
     pub user_mode: Mode,
@@ -355,7 +355,7 @@ pub(crate) struct CommentsConfig {
     pub mode_overrides: BTreeMap<(String, bool), Mode>,
     pub max_length: usize,
     pub max_links: usize,
-    /// Nhận bài viết bằng Markdown (D-252).
+    /// Nhận bài viết bằng Markdown.
     pub markdown: bool,
     pub edit_minutes: u32,
     pub report_threshold: u32,

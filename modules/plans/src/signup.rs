@@ -1,8 +1,8 @@
-//! Khách tự đăng ký (bước 35 mục 5, D-349): người lạ chọn một gói `self_signup` → xác nhận email →
+//! Khách tự đăng ký (bước 35 mục 5): người lạ chọn một gói `self_signup` → xác nhận email →
 //! (gói `requires_kyc`) định danh qua `compliance` → cấp phát bằng ĐÚNG đường của nhân sự vận hành
 //! (`start_provisioning`, job `plans.provision`) với email đăng ký làm quản trị viên khách mới.
 //!
-//! - `POST /signups` theo hợp đồng chung cho dữ liệu người lạ (như đăng ký bản tin, D-154): kiểm dữ
+//! - `POST /signups` theo hợp đồng chung cho dữ liệu người lạ (như đăng ký bản tin): kiểm dữ
 //!   liệu (gom lỗi một lần), `SpamGuard::check` ngoài transaction, rồi một transaction ngắn GIỐNG NHAU
 //!   cho mọi địa chỉ: xếp job [`SIGNUP_JOB`] và chèn nonce của token form. Câu trả lời luôn 202.
 //! - Job tạo (hay giữ, khi cùng email + slug còn chờ) dòng `plans_signup`, phát token mới (chỉ lưu
@@ -395,7 +395,7 @@ impl PlansService {
             party_type: party.to_owned(),
             locale,
         };
-        // Pha hai: cùng một việc cho mọi địa chỉ (D-154). Nonce đã có (gửi lại cùng token form) →
+        // Pha hai: cùng một việc cho mọi địa chỉ. Nonce đã có (gửi lại cùng token form) →
         // rollback, không xếp job thứ hai.
         let transaction = tenant.database().begin_write().await?;
         self.jobs.enqueue_database(&transaction, &job, EnqueueOptions::default()).await?;

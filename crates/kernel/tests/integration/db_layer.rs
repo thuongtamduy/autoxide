@@ -1,4 +1,4 @@
-//! Lớp `db` (D-20261126-kernel-data-layer): những hình dạng truy vấn khó nhất của module (sổ cái, tồn kho, báo
+//! Lớp `db`: những hình dạng truy vấn khó nhất của module (sổ cái, tồn kho, báo
 //! cáo, bộ lọc thuộc tính của catalog), khoá, upsert, SQL viết tay — và cách ly khách — chạy giống nhau trên
 //! SQLite và Postgres. Bảng tên `kernel_…` vì crate đang biên dịch là `autoxide-kernel` (derive kiểm tiền tố).
 
@@ -466,7 +466,7 @@ async fn adjust_cot_i32_khong_tran_hai_database() {
     .unwrap();
 }
 
-/// Job của một khách gọi `JobContext::all_tenants` là dùng nhầm (D-20261128-job-all-tenants): bản debug dừng ngay,
+/// Job của một khách gọi `JobContext::all_tenants` là dùng nhầm: bản debug dừng ngay,
 /// bản release chỉ cảnh báo. Job của cả database thì được.
 #[tokio::test]
 async fn job_cua_mot_khach_goi_all_tenants_bi_bat() {
@@ -990,7 +990,7 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
     .unwrap();
 }
 
-// Chốt chặn lúc chạy (D-20261128-tenant-runtime-guard): câu chạy trên handle của khách mà chạm bảng cấp khách không lọc
+// Chốt chặn lúc chạy: câu chạy trên handle của khách mà chạm bảng cấp khách không lọc
 // theo khách bị từ chối trước khi tới database, dù câu dựng bằng đường nào — SQL viết tay mà `:tenant` chỉ nằm trong
 // comment, câu SeaORM chạy qua cầu chuyển tiếp, câu không tham số. Câu đúng vẫn chạy; dữ liệu không đổi.
 #[tokio::test]
@@ -1125,7 +1125,7 @@ async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
     .unwrap();
 }
 
-// Cờ tính bằng `case_when` có subquery, chọn trong cùng câu với các cột (D-319: một câu cho cả trang) — và subquery của
+// Cờ tính bằng `case_when` có subquery, chọn trong cùng câu với các cột (: một câu cho cả trang) — và subquery của
 // khách khác vẫn bị từ chối khi nằm trong cột chọn.
 #[tokio::test]
 async fn chon_bieu_thuc_co_subquery_trong_mot_cau() {

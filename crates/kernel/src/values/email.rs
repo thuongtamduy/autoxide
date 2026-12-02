@@ -1,5 +1,5 @@
 //! Email addresses submitted by outsiders (forms, comments, newsletter sign-ups, ...): normalization and shape
-//! checking, one way for every module (D-174).
+//! checking, one way for every module.
 //!
 //! The rules are sufficient rather than the full RFC 5322: enough to block junk text and to be sure mail can
 //! be delivered. Length is counted in BYTES like the mail sender (`lettre`) and RFC 5321: the whole address
@@ -51,7 +51,7 @@ pub fn invalid(field: &str) -> FieldError {
 }
 
 /// The normalized email of `raw`; if the shape is wrong, adds an error of `field` to `problems` and returns
-/// `None` (the service gathers all errors and reports them once, D-083).
+/// `None` (the service gathers all errors and reports them once).
 pub fn checked(raw: &str, field: &str, problems: &mut Vec<FieldError>) -> Option<String> {
     let email = normalize(raw);
     if is_valid(&email) {
@@ -137,7 +137,7 @@ mod tests {
         assert_eq!((problems[0].field.as_str(), problems[0].code.as_str()), ("reply_to", "email"));
     }
 
-    // Property test (đặc tả 31 B3): chuỗi bất kỳ, kể cả Unicode lạ; độ dài đếm theo byte (D-174).
+    // Property test (đặc tả 31 B3): chuỗi bất kỳ, kể cả Unicode lạ; độ dài đếm theo byte.
     proptest::proptest! {
         #[test]
         fn email_bat_bien(raw in "\\PC{0,80}|[a-zA-Z0-9._%+-]{1,70}@[a-z0-9-]{1,70}(\\.[a-z0-9-]{1,70}){1,3}") {

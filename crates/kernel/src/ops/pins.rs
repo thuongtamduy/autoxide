@@ -9,7 +9,7 @@
 //!   titles). The kernel does not check that the pinner may still view the target: a pin is only a shortcut,
 //!   and when it is opened the module's endpoint checks permission.
 //! - Two NEW pin requests at the same time may both pass the count and exceed 20 slightly — like the per-user
-//!   flags (D-207), this is a UI limit, not an amount of money.
+//!   flags, this is a UI limit, not an amount of money.
 //! - Personal data: included in the export, deleted when the account is deleted (same place as the flags).
 
 use crate::time::Timestamp;

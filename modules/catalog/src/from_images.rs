@@ -1,4 +1,4 @@
-//! Tạo sản phẩm nháp từ ảnh bằng AI (D-229, D-109): người bán chọn 1–8 ảnh trong `media`, job gửi
+//! Tạo sản phẩm nháp từ ảnh bằng AI: người bán chọn 1–8 ảnh trong `media`, job gửi
 //! ảnh (bản thu nhỏ đã bỏ metadata — `Media::ai_image`) cho `TextModel`, nhận theo JSON Schema: tên,
 //! mô tả, danh mục gợi ý, giá trị thuộc tính, chữ SEO. Kết quả là sản phẩm **`draft`** mang
 //! `ai_assisted = true` — không bao giờ tự mở bán; giá, tồn kho, mã vạch để người nhập; SKU là mã tạm

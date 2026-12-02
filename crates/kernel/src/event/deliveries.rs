@@ -1,4 +1,4 @@
-//! Per-subscriber delivery state (D-20261128-event-per-subscriber): the `kernel_event_deliveries` table holds one
+//! Per-subscriber delivery state: the `kernel_event_deliveries` table holds one
 //! row for each (emitting module, event, subscribing module) whose delivery did not succeed in the event's fan-out
 //! — the subscriber failed, panicked, ran out of time, or was not reached before the fan-out ran out of time.
 //! Only that subscriber is retried, with its own backoff and its own dead-letter (`failed_at`); the others are
@@ -106,7 +106,7 @@ pub(super) async fn finish_fan_out(
             ])
             .map_err(|error| Error::internal(format!("event delivery insert: {error}")))?
             // Một tiến trình khác đã chia event này (giữ quá hạn rồi bị nhận lại): dòng đã có, giữ dòng cũ. Không để
-            // lệnh lỗi rồi bắt lỗi — Postgres huỷ cả transaction sau một lệnh lỗi (D-158).
+            // lệnh lỗi rồi bắt lỗi — Postgres huỷ cả transaction sau một lệnh lỗi.
             .on_conflict(
                 OnConflict::columns([
                     Alias::new("tenant_id"),
@@ -181,7 +181,7 @@ pub(super) async fn mark_done(database: &Database, id: Uuid) -> Result<(), Error
 
 /// Retry `retry` failed again: schedules the next attempt with backoff, or moves it to the dead-letter queue
 /// after [`MAX_ATTEMPTS`](super::MAX_ATTEMPTS) attempts - except account deletion events, which retry every hour
-/// forever (D-149).
+/// forever.
 pub(super) async fn mark_failed(
     database: &Database,
     retry: &Retry,
@@ -200,9 +200,9 @@ pub(super) async fn mark_failed(
         .value(Alias::new("last_error"), message.clone())
         .and_where(Expr::col(Alias::new("id")).eq(retry.id));
     // Xoá dữ liệu của tài khoản đã xoá là nghĩa vụ, không phải việc phụ: không bỏ cuộc, cứ thử lại (tối đa mỗi giờ
-    // một lần) tới khi bên nhận này xong (D-149). Tài khoản đã mất nên người dùng không tự xin xoá lại được. Cắt cửa
+    // một lần) tới khi bên nhận này xong. Tài khoản đã mất nên người dùng không tự xin xoá lại được. Cắt cửa
     // vào tài khoản cũng vậy: bên nhận dừng thứ người lạ có thể đã dựng khi giữ tài khoản (luật tự động hoá), bỏ cuộc
-    // thì không còn đường nào khác dừng chúng (D-20261128-access-revoked-retry).
+    // thì không còn đường nào khác dừng chúng.
     let never_give_up = NEVER_GIVE_UP.contains(&event_name);
     if attempts >= super::MAX_ATTEMPTS && !never_give_up {
         update.value(Alias::new("failed_at"), now);

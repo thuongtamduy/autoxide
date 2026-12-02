@@ -57,7 +57,7 @@ pub(crate) struct ScimGroup {
 #[endpoint(
     get,
     path = "/scim/v2/Groups",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_list_groups",
     security(("bearer" = [])),
@@ -90,7 +90,7 @@ async fn scim_list_groups(
 #[endpoint(
     post,
     path = "/scim/v2/Groups",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_create_group",
     security(("bearer" = [])),
@@ -119,7 +119,7 @@ async fn scim_create_group(
 #[endpoint(
     get,
     path = "/scim/v2/Groups/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_get_group",
     security(("bearer" = [])),
@@ -151,7 +151,7 @@ async fn scim_get_group(
 #[endpoint(
     put,
     path = "/scim/v2/Groups/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_replace_group",
     security(("bearer" = [])),
@@ -187,7 +187,7 @@ async fn scim_replace_group(
 #[endpoint(
     patch,
     path = "/scim/v2/Groups/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_patch_group",
     security(("bearer" = [])),
@@ -222,7 +222,7 @@ async fn scim_patch_group(
 #[endpoint(
     delete,
     path = "/scim/v2/Groups/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_delete_group",
     security(("bearer" = [])),

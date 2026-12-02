@@ -29,8 +29,8 @@ login GitHub, và login đó cũng là thứ miễn kiểm DCO cho pull request 
    trước khi viết code.
 4. Quyết định theo **đồng thuận ngầm** (lazy consensus): đề xuất được thông qua khi không người duy trì nào phản đối trong
    thời hạn review (bảy ngày cho RFC). Nếu người duy trì bất đồng và không dàn xếp được, chủ dự án quyết và ghi lý do.
-5. Quyết định lâu dài của dự án ghi ở `docs/decisions/` (mỗi quyết định một file) và không bị đảo ngầm; đảo là một quyết định
-   mới nêu rõ quyết định nó thay.
+5. Quyết định lâu dài đang áp dụng ghi ở [`docs/DECISIONS.md`](docs/DECISIONS.md), theo chủ đề. Đổi thì sửa thẳng mục đó
+   trong một pull request có review; không bao giờ đảo ngầm.
 
 ## Đề xuất một thay đổi: quy trình RFC
 
@@ -42,8 +42,8 @@ RFC (request for comments) là một tài liệu thiết kế ngắn, được t
 3. Mở pull request tiêu đề `rfc: <tên ngắn>`. Pull request chính là nơi thảo luận.
 4. Người duy trì và cộng đồng bình luận. Tác giả cập nhật văn bản. Sau bảy ngày không còn phản đối chưa giải quyết, một người
    duy trì merge với trạng thái `accepted`, hoặc đóng với trạng thái `rejected` và nêu lý do.
-5. RFC đã chấp nhận được cài đặt ở các pull request sau, có liên kết tới RFC. RFC đổi một luật lâu dài thì thêm cả file quyết
-   định ở `docs/decisions/`.
+5. RFC đã chấp nhận được cài đặt ở các pull request sau, có liên kết tới RFC. RFC đổi một luật lâu dài thì cập nhật cả
+   [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 Xem [`docs/rfcs/README.md`](docs/rfcs/README.md) để biết cái gì cần RFC và cái gì không.
 

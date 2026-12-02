@@ -1,4 +1,4 @@
-//! Danh sách trả `Page<T>` (bước 70 P9, D-20261125-list-pages): lịch của một mục, menu, vị trí hiển thị, mẫu
+//! Danh sách trả `Page<T>` (bước 70 P9): lịch của một mục, menu, vị trí hiển thị, mẫu
 //! trang bắt buộc và feed công khai — trang nhỏ hơn số dòng, theo `next_cursor` tới hết không trùng không sót,
 //! hai chiều; tool `content.legal_templates` trả đúng trang REST trả.
 
@@ -167,7 +167,7 @@ async fn lich_cua_muc_va_feed_phan_trang() {
         assert_eq!(feed, reversed(&posts));
         let feed = walk(&app, "/public/feed?locale=en&limit=2&order=asc", None, "id").await;
         assert_eq!(feed, posts);
-        // Lỗi tham số trang và lỗi `locale` báo một lần (D-083).
+        // Lỗi tham số trang và lỗi `locale` báo một lần.
         let both = send(&app, "GET", "/public/feed?locale=fr&limit=0", None, &[], None).await;
         assert_eq!(both.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let problem = both.json();

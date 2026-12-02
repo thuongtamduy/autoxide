@@ -1,6 +1,6 @@
 //! Trả RIÊNG một phần chỗ giữ của một đơn còn hiệu lực — `orders` huỷ phần đặt trước chưa có hàng
 //! (người bán ngừng bán đặt trước, người mua huỷ phần đó) mà đơn vẫn giao phần hàng sẵn
-//! (event `orders.preorder_cancelled`, D-20261119-step42-preorder-cancel).
+//! (event `orders.preorder_cancelled`).
 //!
 //! Mỗi lần huỷ trả `quantity` đơn vị của dòng `line_key` (đơn vị của dòng đơn; combo nhân `per_unit`
 //! cho từng thành phần): cộng lại `available`, cộng `released_quantity`, dòng đặt trước trả suất. Event

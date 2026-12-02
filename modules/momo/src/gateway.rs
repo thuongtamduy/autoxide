@@ -428,7 +428,7 @@ impl ConnectionProbe for MomoGateway {
 
 /// `resultCode` của một câu trả lời / thông báo (MoMo gửi số; chấp nhận cả chuỗi số).
 /// Kiểm chữ ký rồi đọc một thông báo IPN của MoMo bằng tài khoản `account`. Hàm thuần để thử phá
-/// bằng property test (D-20261123-property-fuzzing): thân do bất kỳ ai gửi tới.
+/// bằng property test: thân do bất kỳ ai gửi tới.
 fn read_notification(account: &Account, body: &[u8]) -> Result<GatewayNotification, Error> {
     // Chữ ký của MoMo nằm TRONG thân JSON và ký trên giá trị từng trường, nên phải đọc JSON
     // trước; không trường nào được tin cho tới khi chữ ký khớp.
@@ -589,7 +589,7 @@ fn notification_not_final(code: i64) -> Error {
     .with_param("code", code)
 }
 
-/// Thử phá IPN của MoMo (D-20261123-property-fuzzing). Khoá sinh ngẫu nhiên lúc chạy.
+/// Thử phá IPN của MoMo. Khoá sinh ngẫu nhiên lúc chạy.
 #[cfg(test)]
 mod properties {
     use super::*;

@@ -659,7 +659,7 @@ async fn ban_in_html_tu_mang_csp_sandbox() {
     .unwrap();
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): hồ sơ xuất là một trang theo tên (dữ liệu trong bản build, `page_of`);
+/// Bước 70 P9: hồ sơ xuất là một trang theo tên (dữ liệu trong bản build, `page_of`);
 /// theo `next_cursor` tới hết không trùng không sót, `order=desc` ngược lại.
 #[tokio::test]
 async fn ho_so_xuat_phan_trang_theo_ten() {

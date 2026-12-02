@@ -1,4 +1,4 @@
-//! Nhận diện client OAuth (D-20261126-mcp-oauth mục 4):
+//! Nhận diện client OAuth:
 //!
 //! - **Client ID Metadata Document** (đường chính, draft-ietf-oauth-client-id-metadata-document-03): `client_id`
 //!   là URL `https` có path; máy chủ tải tài liệu JSON ở chính URL đó qua bộ lọc SSRF của kernel
@@ -506,7 +506,7 @@ fn max_age(value: &str) -> Option<Duration> {
 /// Dynamic client registration request (RFC 7591 §2). Unknown fields are ignored (RFC 7591 §3.1).
 //
 // Kiểm bằng `Validate` của kernel nhưng không qua `ValidJson`: endpoint này trả lỗi theo RFC 7591 §3.2.2
-// (`{error, error_description}`), không theo `Problem` (ngoại lệ định dạng của D-20261126-mcp-oauth mục 10).
+// (`{error, error_description}`), không theo `Problem` (ngoại lệ định dạng của).
 // Trần ở đây chặn đầu vào quá cỡ trước mọi xử lý; luật nội dung (scheme, loopback, độ dài từng URI) ở
 // `checked_redirects`.
 #[derive(Debug, Deserialize, Schema, Validate)]

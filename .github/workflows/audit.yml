@@ -1,5 +1,5 @@
 # Kiểm lỗ hổng thư viện mỗi ngày, kể cả khi không ai commit: lỗ hổng mới được công bố
-# cho thư viện đang dùng thì job đỏ (D-078). Chỉ chạy khi repo công khai (D-197).
+# cho thư viện đang dùng thì job đỏ. Chỉ chạy khi repo công khai.
 name: Security audit
 
 on:
@@ -25,7 +25,7 @@ jobs:
       # Chỉ phần lỗ hổng: license và nguồn không đổi khi không có commit.
       - run: cargo deny check advisories
 
-  # Đỏ thì mở (hay cập nhật) một issue, xanh lại thì đóng (D-20261125-cloud-dev-friction): lần chạy đêm đỏ không ai
+  # Đỏ thì mở (hay cập nhật) một issue, xanh lại thì đóng: lần chạy đêm đỏ không ai
   # thấy nếu không mở trang Actions. Quyền `issues: write` chỉ ở job này.
   report:
     if: ${{ always() && github.event_name == 'schedule' && !github.event.repository.private }}

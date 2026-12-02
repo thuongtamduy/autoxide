@@ -1,6 +1,6 @@
 //! Database connections: separate READ and WRITE connections.
 //!
-//! Why they are separate (docs/DECISIONS.md D-009):
+//! Why they are separate (docs/DECISIONS.md):
 //!
 //! - **SQLite is single-writer**: only one write statement at a time. The write side therefore uses exactly
 //!   ONE connection: writes queue up inside the application instead of fighting over the lock and getting
@@ -96,7 +96,7 @@ impl Database {
 
     /// Calls `observer` with the SQL of every statement run through the two pools (including inside a
     /// transaction), after the statement has run. Used to count SQL statements per request in tests and
-    /// benchmarks (D-20261120-step39-hot-paths); do not enable it on a real server.
+    /// benchmarks; do not enable it on a real server.
     ///
     /// Must be called BEFORE cloning `Database` for anyone else: each clone keeps the observer it had when
     /// cloned.
@@ -158,7 +158,7 @@ impl Database {
     }
 
     /// Reruns the write operation `work` on a TRANSIENT conflict, at most [`RETRY_ATTEMPTS`] times
-    /// (D-182). `work` opens a transaction itself with [`begin_write`](Self::begin_write), does its work and
+    ///. `work` opens a transaction itself with [`begin_write`](Self::begin_write), does its work and
     /// commits; an error at any step makes the transaction roll back (dropped without a commit).
     ///
     /// A transient conflict is an error that a rerun may fix: Postgres `40001` (serialization
@@ -225,7 +225,7 @@ impl Database {
         }
     }
 
-    // Kết nối luôn thấy mọi thay đổi đã commit, KHÔNG lấy từ pool ghi khi tránh được (D-20261129-fresh-read-pool).
+    // Kết nối luôn thấy mọi thay đổi đã commit, KHÔNG lấy từ pool ghi khi tránh được.
     // SQLite: pool đọc (cùng file, WAL; pool ghi chỉ có một kết nối). Postgres không có bản sao đọc: pool đọc trỏ vào
     // chính database chính. Postgres có bản sao đọc: buộc dùng pool ghi (bản sao có thể trễ); việc tách / gộp khách
     // không bao giờ chạy trên cùng một database (`tenancy.relocation_same_database`), nên transaction ở đích không
@@ -464,7 +464,7 @@ fn write_options(config: &DatabaseConfig) -> ConnectOptions {
                         // Chờ lock của tiến trình khác (vd api và worker chạy riêng)
                         // thay vì báo lỗi ngay.
                         .busy_timeout(wait)
-                        // Thống kê cho bộ lập kế hoạch truy vấn (bước 39, D-20261118-step39-sqlite-optimize):
+                        // Thống kê cho bộ lập kế hoạch truy vấn (bước 39):
                         // không có `sqlite_stat1` thì SQLite có thể chọn sai index — trên 1 triệu
                         // bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì
                         // 0,4 ms. Postgres tự `ANALYZE` (autovacuum); SQLite thì không. `optimize`

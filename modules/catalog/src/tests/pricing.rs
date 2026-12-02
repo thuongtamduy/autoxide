@@ -1,4 +1,4 @@
-//! Bảng giá (D-222): kế thừa theo cây, nhóm khách, giá hẹn giờ và tạm thời, giá ngay trước một
+//! Bảng giá: kế thừa theo cây, nhóm khách, giá hẹn giờ và tạm thời, giá ngay trước một
 //! thời điểm, `reference` chống trùng, sàn giá, giá vốn từ `inventory.cost_changed`.
 
 use autoxide_kernel::time::Duration;
@@ -189,7 +189,7 @@ async fn them_gia_cung_reference_khong_tao_hai_lan() {
     .unwrap();
 }
 
-/// Sàn giá (D-222): `block` chặn, `warn` ghi kèm cảnh báo; biên lợi nhuận trên giá vốn từ event
+/// Sàn giá: `block` chặn, `warn` ghi kèm cảnh báo; biên lợi nhuận trên giá vốn từ event
 /// `inventory.cost_changed`; quy tắc của danh mục gần nhất thắng quy tắc chung.
 #[tokio::test]
 async fn gia_duoi_san_bi_chan_hoac_canh_bao() {

@@ -73,10 +73,10 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0017_fold_user_search::Migration),
         Box::new(m0018_move_login_throttle::Migration),
         Box::new(m0019_move_tokens::Migration),
-        // Cột `actor_kind` của bảng `auth_events` (người lạ khác hệ thống, D-122).
+        // Cột `actor_kind` của bảng `auth_events` (người lạ khác hệ thống).
         autoxide_kernel::event::outbox_actor_migration("m0020_add_event_actor", "auth"),
         Box::new(m0021_add_cleanup_indexes::Migration),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0022_tenancy_helpers",
             vec![
@@ -87,35 +87,35 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             ],
         ),
         Box::new(m0023_add_last_sign_in::Migration),
-        // Cách đăng nhập và quốc gia gần đúng của phiên (D-272).
+        // Cách đăng nhập và quốc gia gần đúng của phiên.
         Box::new(m0024_session_sign_in::Migration),
-        // Loại authenticator của passkey (D-272).
+        // Loại authenticator của passkey.
         Box::new(m0025_passkey_aaguid::Migration),
         // Mọi bảng của `auth` thuộc một khách (bước 33 B12).
         Box::new(m0026_tenancy::Migration::new()),
         // Secret TOTP đã mã hoá dài hơn cột cũ (Postgres). Ngay sau đó upgrade `u0001_seal_totp`
         // mã hoá secret đã có.
         Box::new(m0027_widen_totp_secret::Migration),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0028_tenant_list_index",
             vec!["auth_user", "auth_role"],
         ),
-        // Quyền theo nút: độ sâu của permission, membership và API key gắn nút (bước 34, D-304).
+        // Quyền theo nút: độ sâu của permission, membership và API key gắn nút (bước 34).
         Box::new(m0029_org_scopes::Migration),
-        // Ngôn ngữ, múi giờ ưa thích; role bắt buộc MFA (bước 34 mục 9, D-308).
+        // Ngôn ngữ, múi giờ ưa thích; role bắt buộc MFA (bước 34 mục 9).
         Box::new(m0030_account::Migration),
-        // Danh tính hai lớp: nhân sự và người mua (bước 34 mục 8, D-309).
+        // Danh tính hai lớp: nhân sự và người mua (bước 34 mục 8).
         Box::new(m0031_realm::Migration),
-        // Uỷ quyền theo cây khách hàng (bước 34 mục 10, D-310).
+        // Uỷ quyền theo cây khách hàng (bước 34 mục 10).
         Box::new(m0032_delegations::Migration),
-        // Lời mời người dùng qua email (bước 34 mục 12, D-312).
+        // Lời mời người dùng qua email (bước 34 mục 12).
         Box::new(m0033_invitations::Migration),
-        // Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13, D-313).
+        // Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13).
         Box::new(m0034_support_grants::Migration),
         // Loại API key (bước 51 P12).
         Box::new(m0035_api_key_kind::Migration),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "auth"),
         // Đăng nhập qua nhà cung cấp danh tính (bước 40 P3).
         Box::new(m0036_oidc::Migration),
@@ -141,11 +141,11 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0046_oidc_configured_by::Migration),
         // Index cho danh sách có phân trang keyset (bước 70 P9).
         Box::new(m0047_list_page_indexes::Migration),
-        // Máy chủ uỷ quyền OAuth 2.1 cho MCP (bước 71 G4, D-20261126-mcp-oauth).
+        // Máy chủ uỷ quyền OAuth 2.1 cho MCP (bước 71 G4).
         Box::new(m0048_oauth::Migration),
         // Người chịu trách nhiệm cho thành viên nhóm SCIM và liên kết SCIM (bước 70 P16).
         Box::new(m0049_scim_owners::Migration),
-        // Đổi token cho agent (RFC 8693, D-20261128-agent-token-exchange).
+        // Đổi token cho agent (RFC 8693).
         Box::new(m0050_oauth_exchange::Migration),
     ]
 }

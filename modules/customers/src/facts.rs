@@ -1,7 +1,7 @@
 //! Lịch sử mua dựng từ event của `orders` (bước 47 mục 1): bảng `customers_order_facts` chép tóm tắt
 //! đơn (không đọc bảng của `orders`), tổng chi và số đơn trên hồ sơ.
 //!
-//! - Tổng chi = Σ `goods_paid` của đơn `completed` − hoàn tiền (D-226).
+//! - Tổng chi = Σ `goods_paid` của đơn `completed` − hoàn tiền.
 //! - Số đơn = đơn đã đặt chưa bị huỷ.
 //!
 //! Event nhận lại không cộng hai lần: dòng của đơn chèn kiểu "trùng thì bỏ qua", trạng thái đổi bằng

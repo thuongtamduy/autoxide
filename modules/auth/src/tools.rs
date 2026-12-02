@@ -1,4 +1,4 @@
-//! Tool MCP của module `auth` (D-068): thông tin người gọi, danh mục permission, và
+//! Tool MCP của module `auth`: thông tin người gọi, danh mục permission, và
 //! quản lý người dùng. Mỗi tool gọi đúng service mà endpoint REST tương ứng gọi, với
 //! cùng permission — tool không làm được gì hơn REST.
 
@@ -768,7 +768,7 @@ mod tests {
             let input = json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": password});
             let created = call(&tools, &tenant, "create_api_key", admin.clone(), input.clone()).await.unwrap();
             assert!(created["key"].as_str().unwrap().starts_with("axk1_"));
-            // Kết quả có secret: response MCP mang `Cache-Control: no-store` (D-149).
+            // Kết quả có secret: response MCP mang `Cache-Control: no-store`.
             assert!(tools.iter().any(|tool| tool.name() == "create_api_key" && tool.is_secret()));
             let key_id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
             let via_key = admin.clone().via_api_key(key_id);
@@ -968,7 +968,7 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
     ]
 }
 
-/// Tool về lời mời (D-312): cùng service với `/api/v1/auth/invitations`.
+/// Tool về lời mời: cùng service với `/api/v1/auth/invitations`.
 fn invitations(state: &Arc<HttpState>) -> Vec<Tool> {
     use crate::http::invitations::InvitationResponse;
     use crate::permissions::INVITATIONS_MANAGE;

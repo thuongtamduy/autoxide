@@ -1,5 +1,5 @@
 //! Giỏ hàng (`orders_carts`) và dòng giỏ (`orders_cart_lines`). Mọi index có `tenant_id` đứng đầu
-//! (D-185); không foreign key sang bảng của module khác — chỉ giữ ID.
+//!; không foreign key sang bảng của module khác — chỉ giữ ID.
 
 use autoxide_kernel::migration::prelude::*;
 

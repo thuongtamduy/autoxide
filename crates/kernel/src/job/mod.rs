@@ -6,7 +6,7 @@
 //! 3. A module declares the runner for each job kind (`Module::jobs`) and the periodic schedules
 //!    (`Module::schedules`).
 //! 4. The kernel's [`Worker`] claims jobs (the [`Claim`] trait: Postgres uses `FOR UPDATE SKIP LOCKED`,
-//!    SQLite uses a single `UPDATE … RETURNING` statement - D-009), runs them and records the result. On
+//!    SQLite uses a single `UPDATE … RETURNING` statement -), runs them and records the result. On
 //!    failure it retries with backoff; beyond the allowed number of attempts the job stays with `failed_at`
 //!    set (dead-letter queue), to be viewed and re-run with `autoxide jobs`.
 //!
@@ -129,7 +129,7 @@ impl JobContext {
     /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants).
     ///
     /// Calling it from a job of one tenant is a programming error: a debug build stops at once, a release build logs
-    /// a warning (D-20261128-job-all-tenants).
+    /// a warning.
     pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
         // Job của một khách phải đi qua `tenant.db()`; dùng nhầm thì bắt sớm khi phát triển, bản chạy thật chỉ cảnh báo.
         debug_assert!(self.tenant.is_none(), "a job of one tenant called JobContext::all_tenants");

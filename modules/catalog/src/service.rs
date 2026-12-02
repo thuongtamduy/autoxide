@@ -55,7 +55,7 @@ pub(crate) struct CatalogService {
     pub(crate) config: CatalogConfig,
     /// Sổ database: database điều khiển (dữ liệu luật dùng chung) và ngữ cảnh khách cho job.
     pub(crate) databases: autoxide_kernel::tenancy::DatabaseRegistry,
-    /// Bảng dùng chung mọi khách của module (`catalog_restriction_rules`, D-198).
+    /// Bảng dùng chung mọi khách của module (`catalog_restriction_rules`).
     pub(crate) control: autoxide_kernel::db::ControlPlane,
     /// Hàng đợi job: ghi giá suy ra, ghi giá của lần đổi hàng loạt.
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
@@ -75,7 +75,7 @@ pub(crate) struct CatalogService {
     pub(crate) embedder: Option<Arc<dyn autoxide_kernel::ai::Embedder>>,
     /// `dyn Storage` của module `files` khi đã cài: file nhập / xuất CSV.
     pub(crate) storage: Option<Arc<dyn autoxide_kernel::storage::Storage>>,
-    /// `dyn TextModel` của module `ai` khi đã cài: bản nháp mô tả và SEO (D-109).
+    /// `dyn TextModel` của module `ai` khi đã cài: bản nháp mô tả và SEO.
     pub(crate) text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
     /// `dyn Files` của module `files` khi đã cài: nhận file của hàng số người bán đã tải lên.
     pub(crate) files: Option<Arc<dyn autoxide_files::api::Files>>,

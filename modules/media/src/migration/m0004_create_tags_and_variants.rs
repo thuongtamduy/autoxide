@@ -1,4 +1,4 @@
-//! Nhãn (`media_tag`, `media_item_tag`) và ảnh thu nhỏ (`media_variant`) — D-093, D-094.
+//! Nhãn (`media_tag`, `media_item_tag`) và ảnh thu nhỏ (`media_variant`).
 
 use autoxide_kernel::migration::prelude::*;
 use sea_orm::DbBackend;

@@ -1,6 +1,6 @@
 # Bước 69 — Nền cho ứng dụng đa nền tảng (di động, ngoại tuyến, thời gian thực hai chiều)
 
-> Lộ trình: `docs/ROADMAP.md` bước 69 · Quyết định: D-20261119-step69-multiplatform
+> Lộ trình: `docs/ROADMAP.md` bước 69 · Quyết định:
 > Đặc tả liên quan: 31 (hợp đồng API, SDK TypeScript), 33–34 (khách, tổ chức), 35 (gói, thuê bao), 36 (tiền),
 > 37 (thông báo đẩy di động), 40 P5 (SSE), 61 (chat)
 
@@ -10,7 +10,7 @@ Core chỉ có API (luật kiến trúc 9), nên mọi loại giao diện đều
 bốn chỗ còn thiếu để app điện thoại, app máy tính và máy bán hàng tại quầy (POS) dùng Autoxide trọn vẹn như web,
 kèm một hướng dẫn cho người làm app:
 
-1. ~~SDK Swift, Kotlin, Dart~~ — đã bỏ (D-20261121-drop-mobile-sdk); app native tự sinh client từ `docs/openapi.json`.
+1. ~~SDK Swift, Kotlin, Dart~~ — đã bỏ; app native tự sinh client từ `docs/openapi.json`.
 2. Đồng bộ khi mất mạng: app ghi tạm trên máy, có mạng lại thì gửi lên; máy chủ báo xung đột rõ ràng.
 3. Kênh thời gian thực hai chiều (WebSocket) bên cạnh SSE của bước 40.
 4. Mua trong ứng dụng qua App Store và Google Play, nối vào gói và thuê bao của bước 35.
@@ -30,7 +30,7 @@ của core; GraphQL (bảng "Chưa làm, đã cân nhắc" của `STACK.md`).
 
 ## Thiết kế
 
-### P1 — SDK Swift, Kotlin, Dart (ĐÃ BỎ, D-20261121-drop-mobile-sdk)
+### P1 — SDK Swift, Kotlin, Dart (ĐÃ BỎ)
 
 > Phần dưới là lịch sử thiết kế; mã và job CI tương ứng đã gỡ. Chỉ còn SDK TypeScript.
 
@@ -62,7 +62,7 @@ Theo cách làm chuẩn của các hệ đồng bộ (luồng thay đổi theo c
 
 ### P3 — WebSocket hai chiều
 
-- `GET /api/v1/kernel/events/ws`, dùng chung `StreamHub` và bộ lọc quyền của SSE (D-378): cùng event, cùng
+- `GET /api/v1/kernel/events/ws`, dùng chung `StreamHub` và bộ lọc quyền của SSE: cùng event, cùng
   `Last-Event-ID` / con trỏ để nối lại, cùng giới hạn kết nối. Nhiều máy chủ vẫn đúng vì hub đọc từ bảng event.
 - Máy khách gửi lên chỉ các lệnh điều khiển: đăng ký / huỷ đăng ký tên event, báo "đang gõ" và "đang online"
   (không lưu), xác nhận đã nhận. **Ghi dữ liệu vẫn qua REST** — mỗi việc chỉ một cách làm.
@@ -76,7 +76,7 @@ Theo cách làm chuẩn của các hệ đồng bộ (luồng thay đổi theo c
   Notifications) qua webhook có kiểm chữ ký. Bộ giả cho test.
 - `plans` nối giao dịch đã kiểm vào thuê bao và quyền dùng của bước 35: mua, gia hạn, hết hạn, hoàn tiền, huỷ.
   Gọi lại nhiều lần không cấp trùng.
-- Tiền do Apple / Google thu và giữ (đối tác có giấy phép) — đúng D-187, core không giữ tiền.
+- Tiền do Apple / Google thu và giữ (đối tác có giấy phép) — đúng, core không giữ tiền.
 - Bộ nối thật cần tài khoản nhà phát triển và key của chủ dự án: dừng hỏi, không tự làm.
 - Căn cứ pháp lý: thuế với hàng hoá, dịch vụ số bán qua nền tảng nước ngoài (Luật Quản lý thuế 38/2019/QH14 và văn
   bản hướng dẫn về nhà cung cấp nước ngoài) — **cần đối chiếu văn bản gốc / người có chuyên môn pháp lý**; ghi vào

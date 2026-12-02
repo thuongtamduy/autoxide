@@ -1,4 +1,4 @@
-//! Bảng của module `notifications` (lớp `db` của kernel, D-20261126-kernel-data-layer), đều cấp khách hàng
+//! Bảng của module `notifications` (lớp `db` của kernel), đều cấp khách hàng
 //! (`tenant_id`). Chỉ dùng trong module này.
 
 use autoxide_kernel::db::{Record, TenantKey};
@@ -103,7 +103,7 @@ pub(crate) struct PushSubscription {
     /// SHA-256 của `endpoint`.
     pub endpoint_key: String,
     pub p256dh: String,
-    /// Secret xác thực, mã hoá bằng `Sealer` của kernel (D-257).
+    /// Secret xác thực, mã hoá bằng `Sealer` của kernel.
     pub auth_secret: String,
     pub user_agent: Option<String>,
     pub failures: i32,
@@ -111,7 +111,7 @@ pub(crate) struct PushSubscription {
     pub last_used_at: Option<Timestamp>,
 }
 
-/// Token thiết bị di động (D-220).
+/// Token thiết bị di động.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "notifications_device_tokens", scope = tenant)]
 pub(crate) struct DeviceToken {
@@ -121,7 +121,7 @@ pub(crate) struct DeviceToken {
     pub user_id: Uuid,
     /// `ios` hay `android`.
     pub platform: String,
-    /// Token, mã hoá bằng `Sealer` của kernel (D-257).
+    /// Token, mã hoá bằng `Sealer` của kernel.
     pub token: String,
     /// SHA-256 của token.
     pub token_key: String,
@@ -144,7 +144,7 @@ pub(crate) struct Invitation {
     pub sent_at: Timestamp,
 }
 
-/// Bản nháp mẫu khách tự soạn (D-206): mỗi (loại, kênh, ngôn ngữ) một bản.
+/// Bản nháp mẫu khách tự soạn: mỗi (loại, kênh, ngôn ngữ) một bản.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "notifications_template_drafts", scope = tenant)]
 pub(crate) struct TemplateDraft {

@@ -58,7 +58,7 @@ where
     S: Send + Sync,
     T: DeserializeOwned + Validate,
 {
-    // Đọc thân một lần để từ chối ký tự NUL trước khi đọc thành `T` (D-157); rồi để `Json`
+    // Đọc thân một lần để từ chối ký tự NUL trước khi đọc thành `T`; rồi để `Json`
     // của axum làm phần còn lại như cũ (kiểm `content-type`, lỗi cú pháp, lỗi dữ liệu).
     let (parts, body) = request.into_parts();
     let applied = parts.extensions.get::<super::body_limit::AppliedLimit>().copied();
@@ -134,7 +134,7 @@ fn readable_data_error(raw: &str) -> String {
 
 /// The NUL character (U+0000): Postgres cannot store it in a text column (a 500 error), SQLite can - the
 /// two databases differ. The kernel rejects it at every entry point (JSON body, MCP tool arguments, query,
-/// path, page cursor) with the same error (D-157).
+/// path, page cursor) with the same error.
 pub(crate) fn nul_refused() -> Error {
     Error::bad_request(
         "invalid_character",

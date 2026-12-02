@@ -1,4 +1,4 @@
-//! Mẫu thông báo trong sandbox (bước 38, D-232, D-20261119-step38-sandbox-copy): mẫu khách tự soạn
+//! Mẫu thông báo trong sandbox (bước 38): mẫu khách tự soạn
 //! đang dùng ở khách thật được sao sang sandbox và xuất bản ở đó, để thử thông báo đúng như thật.
 //! Chỉ nội dung mẫu — không sao hộp thư, đăng ký thiết bị hay lịch sử gửi (dữ liệu cá nhân).
 

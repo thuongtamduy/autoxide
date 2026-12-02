@@ -12,7 +12,7 @@ use crate::api::{CarrierRegistry, ShippingCarrier};
 
 pub(crate) struct Registry {
     carriers: RwLock<BTreeMap<&'static str, Arc<dyn ShippingCarrier>>>,
-    /// Hãng giả mọi sandbox dùng thay hãng thật (bước 38, D-232): không gọi mạng, không tạo vận đơn
+    /// Hãng giả mọi sandbox dùng thay hãng thật (bước 38): không gọi mạng, không tạo vận đơn
     /// thật.
     simulated: Arc<FakeCarrier>,
 }

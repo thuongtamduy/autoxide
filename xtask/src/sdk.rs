@@ -1,5 +1,5 @@
 //! `cargo xtask sdk [--check]`: sinh kiểu TypeScript của SDK (`sdk/typescript/src/schema.ts`) từ
-//! `docs/openapi.json` (D-177, đặc tả 31 A2, D-243).
+//! `docs/openapi.json` (đặc tả 31 A2).
 //!
 //! Viết bằng Rust để gate (`--check`) không cần Node: tập JSON Schema utoipa sinh ra nhỏ và biết
 //! trước (`type` / nullable kiểu danh sách, `properties`, `required`, `items`, `enum`, `oneOf`,
@@ -334,7 +334,7 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
         }
     }
     // Lệnh chạy nhanh của README kéo image mặc định của compose.quickstart.yml: ghim đúng bản đang phát hành
-    // (không dùng `latest`, D-20261121-auto-release) nên số đó phải đổi cùng `version` của workspace.
+    // (không dùng `latest`) nên số đó phải đổi cùng `version` của workspace.
     if let Ok(compose) = std::fs::read_to_string(root.join(QUICKSTART)) {
         match quickstart_image_version(&compose) {
             Some(version) if version == workspace_version => {}

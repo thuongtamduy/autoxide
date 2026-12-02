@@ -1,4 +1,4 @@
-//! Quyền vào hỗ trợ của nhân sự nền tảng (D-190, D-211, D-313): phía khách xem, tự thu hồi; phía
+//! Quyền vào hỗ trợ của nhân sự nền tảng: phía khách xem, tự thu hồi; phía
 //! nền tảng cấp, xem, thu hồi.
 
 use autoxide_kernel::time::Timestamp;

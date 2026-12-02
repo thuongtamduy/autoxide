@@ -40,7 +40,7 @@ pub(crate) fn realm_str(realm: autoxide_kernel::access::Realm) -> &'static str {
     }
 }
 
-/// Một dòng của `auth_user` (D-20261126-kernel-data-layer).
+/// Một dòng của `auth_user`.
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "auth_user", scope = tenant)]
 pub(crate) struct UserRow {

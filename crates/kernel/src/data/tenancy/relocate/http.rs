@@ -1,4 +1,4 @@
-//! REST for splitting / merging tenants (D-210): platform staff run it (`/api/v1/kernel/relocations`, dry
+//! REST for splitting / merging tenants: platform staff run it (`/api/v1/kernel/relocations`, dry
 //! run by default, a real run is done by a job); a tenant only submits a request
 //! (`/api/v1/kernel/tenant/relocation-requests`), and the request goes into the platform staff's work inbox
 //! ([`RelocationRequestsWork`]). There is no MCP tool: it is operator work that cannot be undone with a

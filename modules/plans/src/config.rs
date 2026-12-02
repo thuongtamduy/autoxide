@@ -58,7 +58,7 @@ pub(crate) const SIGNUP_RETURN_URL: Setting = Setting::new(
 )
 .with_example("https://www.example.com/signup/{id}/checked");
 
-/// Cấu hình đăng ký công khai (D-349).
+/// Cấu hình đăng ký công khai.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SignupConfig {
     pub enabled: bool,

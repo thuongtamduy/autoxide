@@ -1,4 +1,4 @@
-//! Hồ sơ công khai của nút (D-200, D-315): đọc / sửa (quản trị), danh sách cửa hàng công khai.
+//! Hồ sơ công khai của nút: đọc / sửa (quản trị), danh sách cửa hàng công khai.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

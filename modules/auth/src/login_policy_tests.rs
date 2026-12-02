@@ -1,4 +1,4 @@
-//! Chính sách đăng nhập theo khách (D-20261126-tenant-login-policy): độ dài mật khẩu tối thiểu, thời hạn phiên, tên
+//! Chính sách đăng nhập theo khách: độ dài mật khẩu tối thiểu, thời hạn phiên, tên
 //! trong app xác thực. Khách chỉ siết hơn máy chủ; khách khác không bị ảnh hưởng. Chạy trên cả SQLite và Postgres.
 
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! Gọi điện trong chat (D-232) với `FakeVoiceProvider`: một yêu cầu gọi lại một mục hộp việc, hai
+//! Gọi điện trong chat với `FakeVoiceProvider`: một yêu cầu gọi lại một mục hộp việc, hai
 //! nhân viên bấm cùng lúc một cuộc gọi, webhook chống trùng / sai chữ ký / sai thứ tự, ghi âm tắt mặc
 //! định và phải xác nhận, số người mua không lộ, bản ghi lưu về rồi xoá ở nhà cung cấp, hết hạn, xoá
 //! tài khoản. Bộ giả không có HTTP client: cả luồng chạy không mở kết nối mạng.
@@ -531,8 +531,7 @@ async fn ban_ghi_het_han_thi_xoa() {
 }
 
 /// Bản ghi còn ở nhà cung cấp mà bộ nối của nhà cung cấp đó tắt: không xoá dấu vết (`provider_recording_id`), báo
-/// lỗi để job thử lại, vẫn dọn các bản ghi khác cùng lượt; bật lại bộ nối thì lần sau xoá được
-/// (D-20261127-voice-recording-provider-off).
+/// lỗi để job thử lại, vẫn dọn các bản ghi khác cùng lượt; bật lại bộ nối thì lần sau xoá được.
 #[tokio::test]
 async fn ban_ghi_o_nha_cung_cap_tat_thi_bao_loi_va_giu_dau_vet() {
     TestDatabase::run(async |test| {
@@ -671,8 +670,7 @@ async fn xoa_ban_ghi_qua_rest_khi_bo_noi_tat_tra_503() {
 
 /// Xoá tài khoản khi bộ nối của nhà cung cấp giữ bản ghi tắt: event không lỗi (lỗi chặn mọi module đăng ký sau),
 /// tin nhắn và yêu cầu gọi lại vẫn ẩn danh, bản sao trong nơi lưu bị xoá, `provider_recording_id` còn và hạn lưu về
-/// bây giờ; job tải bản ghi không tải lại; bật lại bộ nối thì job dọn theo hạn xoá ở nhà cung cấp
-/// (D-20261127-voice-recording-provider-off).
+/// bây giờ; job tải bản ghi không tải lại; bật lại bộ nối thì job dọn theo hạn xoá ở nhà cung cấp.
 #[tokio::test]
 async fn xoa_tai_khoan_khi_bo_noi_tat_van_an_danh_va_de_job_don() {
     TestDatabase::run(async |test| {
@@ -816,7 +814,7 @@ async fn xoa_tai_khoan_xoa_ban_ghi_va_so() {
     .unwrap();
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): cuộc gọi của một cuộc trò chuyện là một trang, mới nhất trước; theo
+/// Bước 70 P9: cuộc gọi của một cuộc trò chuyện là một trang, mới nhất trước; theo
 /// `next_cursor` tới hết không trùng không sót, `order=asc` ngược lại; tool `conversations.list_calls` cùng tham
 /// số trả đúng trang REST trả.
 #[tokio::test]

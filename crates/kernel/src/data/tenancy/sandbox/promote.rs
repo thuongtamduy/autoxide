@@ -1,5 +1,4 @@
-//! Service that copies configuration into a sandbox and pushes it to the real tenant (step 38, D-232,
-//! D-20261119-step38-sandbox-copy). REST and MCP tools both call into it.
+//! Service that copies configuration into a sandbox and pushes it to the real tenant (step 38). REST and MCP tools both call into it.
 
 use std::collections::BTreeMap;
 
@@ -137,7 +136,7 @@ impl TenantSandboxes {
     ) -> Result<(), Error> {
         let mut copied = crate::tenancy::settings::copy_plain(source, sandbox).await?;
         // Bên làm của job: mọi permission, chỉ ở sandbox (bản sao của chính khách).
-        // `in_tenant`: quyết định quyền theo đơn vị tra cây của sandbox (D-20261125-org-must-exist).
+        // `in_tenant`: quyết định quyền theo đơn vị tra cây của sandbox.
         let principal = Principal::with_all_permissions(Uuid::nil()).in_tenant(sandbox.id());
         let context = CopyContext { source, sandbox, options, principal: &principal };
         for (module, copy) in self.catalog.copies() {

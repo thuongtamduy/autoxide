@@ -1,4 +1,4 @@
-//! Tặng voucher cho người mua qua `Promotions::grant_voucher` (bước 47 mục 6, D-222) — không tự tạo
+//! Tặng voucher cho người mua qua `Promotions::grant_voucher` (bước 47 mục 6) — không tự tạo
 //! mã. Gọi lại cùng `source_ref` không cấp thêm (bên `promotions` chống trùng):
 //!
 //! - sinh nhật: job hằng ngày theo ngày giờ Việt Nam, `birthday:<năm>`;

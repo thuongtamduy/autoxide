@@ -1,5 +1,5 @@
-//! Nhận tại cửa hàng (D-201, B-c7): `orders_pickups` — một dòng cho mỗi đơn nhận tại cửa hàng đã sẵn
-//! sàng (mã nhận, hạn giữ hàng, ai đã nhận). Mọi index có `tenant_id` đứng đầu (D-185).
+//! Nhận tại cửa hàng (B-c7): `orders_pickups` — một dòng cho mỗi đơn nhận tại cửa hàng đã sẵn
+//! sàng (mã nhận, hạn giữ hàng, ai đã nhận). Mọi index có `tenant_id` đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
 

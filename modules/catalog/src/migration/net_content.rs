@@ -1,5 +1,5 @@
 //! m0012: lượng tịnh của biến thể (`net_quantity` + `net_unit`) và đơn giá theo đơn vị cơ sở trên
-//! storefront (D-201). SQLite chỉ thêm được một cột mỗi lệnh `ALTER TABLE`: thêm từng cột.
+//! storefront. SQLite chỉ thêm được một cột mỗi lệnh `ALTER TABLE`: thêm từng cột.
 
 use autoxide_kernel::migration::prelude::*;
 

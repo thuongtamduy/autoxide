@@ -1,4 +1,4 @@
-//! Uỷ quyền theo cây khách hàng (bước 34 mục 10, D-310), qua REST với module `auth` thật trên
+//! Uỷ quyền theo cây khách hàng (bước 34 mục 10), qua REST với module `auth` thật trên
 //! hai khách cha – con (cả SQLite và Postgres).
 
 use autoxide_kernel::db::Queries as _;

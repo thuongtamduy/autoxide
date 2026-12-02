@@ -1,4 +1,4 @@
-//! Index cho danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): cuộc gọi của một cuộc trò
+//! Index cho danh sách có phân trang (bước 70 P9 mục 3): cuộc gọi của một cuộc trò
 //! chuyện theo id (`tenant_id, thread_id, id`). Index cũ `conversations_calls_thread_idx`
 //! (`tenant_id, thread_id, created_at`) không phải tiền tố của nó: giữ.
 

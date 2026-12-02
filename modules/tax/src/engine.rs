@@ -9,7 +9,7 @@
 //!   giá chưa thuế một lần; thuế từng tầng tính xuôi trên cơ sở đã làm tròn; phần lệch do làm tròn dồn
 //!   vào tầng chịu thuế cuối khi được, không thì sang tầng khác sao cho mọi thuế ≥ 0 và tầng thuế danh
 //!   nghĩa 0 ra đúng 0 (`settle`); ở dòng, tầng cuối có thuế lấy phần còn lại của dòng, ô âm sửa bằng
-//!   hoán đổi giữ nguyên tổng dòng và tổng cột (`lines`). Thuế theo đơn vị chia về dòng theo số lượng. D-20261126-tax-rounding-allocation.
+//!   hoán đổi giữ nguyên tổng dòng và tổng cột (`lines`). Thuế theo đơn vị chia về dòng theo số lượng..
 
 use std::collections::BTreeMap;
 
@@ -172,7 +172,7 @@ pub(crate) fn compute(
         let chain = &lines[indexes[0]].1;
         let amounts: Vec<Money> = indexes.iter().map(|index| lines[*index].0.amount).collect();
         // Số lượng do người gọi gửi (tới 28 chữ số): cộng / nhân `Decimal` bằng phép có kiểm tràn —
-        // phép `+` / `*` thường của `rust_decimal` panic khi tràn (D-20261123-property-fuzzing).
+        // phép `+` / `*` thường của `rust_decimal` panic khi tràn.
         let quantity = indexes
             .iter()
             .filter_map(|index| lines[*index].0.quantity.map(|quantity| quantity.0))
@@ -563,7 +563,7 @@ mod tests {
     }
 }
 
-/// Thử phá bộ tính thuế (D-20261123-property-fuzzing) và các bất biến làm tròn (D-20261126-tax-rounding-allocation).
+/// Thử phá bộ tính thuế và các bất biến làm tròn.
 mod lines;
 #[cfg(test)]
 mod properties;

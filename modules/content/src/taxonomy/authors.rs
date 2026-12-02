@@ -1,4 +1,4 @@
-//! Tác giả: hồ sơ của `content` (D-102) — tên hiển thị, slug, giới thiệu, ảnh — giữ
+//! Tác giả: hồ sơ của `content` — tên hiển thị, slug, giới thiệu, ảnh — giữ
 //! `user_id` của tài khoản (không foreign key, không phụ thuộc module `auth`). Một mục có
 //! nhiều tác giả theo thứ tự (người đầu là chính); gắn tác giả có hiệu lực ngay.
 
@@ -295,7 +295,7 @@ impl ContentService {
 
     /// Thay danh sách tác giả của mục `entry_id` (theo thứ tự). Có hiệu lực ngay. Cần
     /// `content.write` (hay `content.write_own` trên mục của mình; không cần `content.read`, như
-    /// mọi thao tác sửa mục — D-111), và quyền đăng khi mục đang công khai. Người chỉ có
+    /// mọi thao tác sửa mục), và quyền đăng khi mục đang công khai. Người chỉ có
     /// `content.write_own` chỉ thêm được hồ sơ tác giả gắn với chính tài khoản của mình (hồ sơ
     /// đã có trên mục thì giữ hay bỏ được): không đứng tên người khác.
     pub(crate) async fn set_entry_authors(

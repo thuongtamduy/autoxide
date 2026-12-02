@@ -1,4 +1,4 @@
-//! Điền mẫu vào tham số của hành động, bằng bộ dựng mẫu của kernel (D-206).
+//! Điền mẫu vào tham số của hành động, bằng bộ dựng mẫu của kernel.
 //!
 //! - Chuỗi chỉ gồm MỘT đường dẫn (`"{{ event.order.id }}"`) được thay bằng nguyên giá trị ở đó, giữ
 //!   kiểu (số vẫn là số, mảng vẫn là mảng) — tham số của tool có kiểu.

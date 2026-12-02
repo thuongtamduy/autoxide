@@ -1,7 +1,7 @@
 //! Slug: the last part of a path (`duong-den-da-lat`), shared by every module (`content`, `catalog`, ...;
 //! moved from `content` in step 41). Generated from a title with the `slug` crate (converts every letter to
 //! ASCII: strips diacritics, `đ` -> `d`); a slug submitted by a user must have the form
-//! `[a-z0-9]+(-[a-z0-9]+)*` and be at most [`MAX_LENGTH`] characters long (D-102).
+//! `[a-z0-9]+(-[a-z0-9]+)*` and be at most [`MAX_LENGTH`] characters long.
 
 use uuid::Uuid;
 

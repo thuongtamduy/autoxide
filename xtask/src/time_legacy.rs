@@ -1,4 +1,4 @@
-//! Luật `time-legacy` (D-20261128-time-duration-ops, D-20261127-transition-paths): đếm chỗ còn dùng đường cũ của
+//! Luật `time-legacy`: đếm chỗ còn dùng đường cũ của
 //! `autoxide_kernel::time` — những tên nhận hay trả kiểu của `jiff`. Module đã gỡ `jiff` khỏi `Cargo.toml` vẫn dùng
 //! được kiểu của `jiff` qua các tên này (bí danh `SignedDuration`, `Date::weekday` trả `jiff::civil::Weekday`…), tức
 //! một lối vòng qua luật `wrapped-libraries`. Chỗ cũ ghi ở [`BASELINE`], chỉ được giảm; danh sách rỗng thì gắn
@@ -67,7 +67,7 @@ fn violations_in(path: &str, text: &str) -> Vec<Violation> {
             location: format!("{path}:{line}"),
             message: format!(
                 "`{name}` is an old path of `autoxide_kernel::time` that takes or returns a `jiff` type: use \
-                 {instead} (D-20261128-time-duration-ops)"
+                 {instead}"
             ),
         });
     };

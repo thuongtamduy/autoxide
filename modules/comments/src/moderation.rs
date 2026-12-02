@@ -33,7 +33,7 @@ pub(crate) struct QueueFilter {
     pub target_id: Option<String>,
     /// Chữ hay tên chứa chuỗi này (không phân biệt hoa thường, dấu).
     pub search: Option<String>,
-    /// Chỉ bình luận gốc chưa có trả lời đang hiện (câu hỏi chưa trả lời, D-202).
+    /// Chỉ bình luận gốc chưa có trả lời đang hiện (câu hỏi chưa trả lời).
     pub unanswered: bool,
 }
 

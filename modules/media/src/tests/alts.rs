@@ -1,4 +1,4 @@
-//! `alt` theo ngôn ngữ (D-202).
+//! `alt` theo ngôn ngữ.
 
 use super::*;
 
@@ -10,7 +10,7 @@ async fn alt_rows(database: &Database, id: Uuid) -> u64 {
     u64::try_from(count).unwrap()
 }
 
-/// `alt` theo ngôn ngữ (D-202): đọc theo ngôn ngữ có bản dịch thì ra bản dịch, ngôn ngữ khác thì
+/// `alt` theo ngôn ngữ: đọc theo ngôn ngữ có bản dịch thì ra bản dịch, ngôn ngữ khác thì
 /// lùi về `alt` mặc định; xoá bản dịch thì lùi lại; `If-Match` cũ bị từ chối; mỗi thay đổi là một
 /// event `media.item_updated`.
 #[tokio::test]

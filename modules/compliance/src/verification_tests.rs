@@ -1,4 +1,4 @@
-//! Test xác thực tài khoản đăng nội dung (NĐ 147/2024, D-356) trên cả SQLite và Postgres: mã một lần
+//! Test xác thực tài khoản đăng nội dung (NĐ 147/2024) trên cả SQLite và Postgres: mã một lần
 //! qua SMS giả, số tài khoản mỗi số, số lần sai, hết hạn, giới hạn số mã, hai lần xác nhận cùng lúc
 //! chỉ một bên thắng, cổng đăng nội dung theo chính sách của khách, mức định danh từ KYC.
 

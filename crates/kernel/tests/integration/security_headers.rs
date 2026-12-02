@@ -1,6 +1,6 @@
-//! Header bảo mật cho mọi response (bước 40 P1, D-320): có trên 200, 404 của router, preflight
+//! Header bảo mật cho mọi response (bước 40 P1): có trên 200, 404 của router, preflight
 //! CORS, `/health/live`, `/mcp`; handler đặt CSP riêng thì giữ; trang tài liệu có CSP riêng; HSTS
-//! khi cấu hình, và tự bật khi URL công khai là `https` (production, D-20261127-hsts-production) trừ khi
+//! khi cấu hình, và tự bật khi URL công khai là `https` (production) trừ khi
 //! đặt `0`; tắt được bằng cấu hình; `Referrer-Policy` sai bị từ chối lúc đọc cấu hình.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

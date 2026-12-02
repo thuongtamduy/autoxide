@@ -1,4 +1,4 @@
-//! Uỷ quyền theo cây khách hàng (D-310) và danh sách khách người gọi vào được (`/me/tenants`).
+//! Uỷ quyền theo cây khách hàng và danh sách khách người gọi vào được (`/me/tenants`).
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -171,7 +171,7 @@ async fn list_child_tenants(
     principal.require(&DELEGATIONS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     // Cây khách đọc từng tầng (tối đa 16 tầng) trên sổ khách của mặt điều khiển; thứ tự (tầng, slug) chỉ biết
-    // sau khi đi hết các tầng trên, nên phân trang trong bộ nhớ (D-20261125-list-pages mục 4, như tổ tiên của
+    // sau khi đi hết các tầng trên, nên phân trang trong bộ nhớ (như tổ tiên của
     // nút `organizations`). Khoá ổn định giữa hai request (cây đổi giữa chừng không làm trùng / sót các khách còn
     // lại): tầng (2 chữ số) rồi slug — slug là duy nhất trên sổ khách.
     let children = state.delegations.databases.tenant_descendants(tenant.id()).await?;
@@ -334,7 +334,7 @@ async fn my_tenants(
                 access_id: Some(delegation.id),
             });
         }
-        // Nhân sự nền tảng: khách có lần cấp quyền vào hỗ trợ còn hạn (D-313).
+        // Nhân sự nền tảng: khách có lần cấp quyền vào hỗ trợ còn hạn.
         if home.is_platform() {
             for grant in state.support.live_for(principal.user_id(), None).await? {
                 let target = TenantId::from_uuid(grant.target_tenant_id);
@@ -353,7 +353,7 @@ async fn my_tenants(
         }
     }
     // Gộp từ nhiều nguồn và nhiều database (khách nhà, uỷ quyền ở database của khách nhà, lần cấp hỗ trợ ở
-    // khách nền tảng; tên mỗi khách tra sổ khách): phân trang trong bộ nhớ (D-20261125-list-pages mục 4, như
+    // khách nền tảng; tên mỗi khách tra sổ khách): phân trang trong bộ nhớ (như
     // độ trễ `reporting`). Khoá giữ thứ tự: hạng đường vào (0 nhà, 1 uỷ quyền, 2 hỗ trợ) rồi id khách — mỗi
     // khách chỉ một dòng.
     page_of(

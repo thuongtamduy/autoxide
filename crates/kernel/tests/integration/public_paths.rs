@@ -1,8 +1,8 @@
-//! Đường dẫn công khai của kernel (đặc tả 32 A2, D-167, D-247): module ở repo riêng viết
+//! Đường dẫn công khai của kernel (đặc tả 32 A2): module ở repo riêng viết
 //! `autoxide_kernel::<module>::<kiểu>`. File bên trong kernel được xếp theo nhóm riêng tư
 //! (`contracts/`, `data/`, `security/`, `ops/`, `values/`), nhưng đường dẫn công khai thì không đổi.
 //! Test này `use` mọi module công khai cùng một kiểu tiêu biểu của nó: mất đường dẫn nào là lỗi
-//! biên dịch. Hạng thử nghiệm (D-20261126-contract-tiers) nằm ở `autoxide_kernel::unstable::…` (feature `unstable`;
+//! biên dịch. Hạng thử nghiệm nằm ở `autoxide_kernel::unstable::…` (feature `unstable`;
 //! test của kernel có nó qua `autoxide-testkit`).
 
 #![allow(unused_imports)]

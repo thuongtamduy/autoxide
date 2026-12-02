@@ -1,11 +1,11 @@
-//! Search suggestions for the website (D-201): when a shopper types in the search box, the website asks one
+//! Search suggestions for the website: when a shopper types in the search box, the website asks one
 //! endpoint and gets suggestions collected from several modules — products, categories (`catalog`), articles
 //! (`content`), stores (`organizations`). A module contributes a [`SuggestSource`] with
 //! [`StartContext::suggest_source`](crate::module::StartContext::suggest_source); the module that serves the
 //! endpoint holds the [`SuggestSources`] obtained with
 //! [`StartContext::suggest_sources`](crate::module::StartContext::suggest_sources).
 //!
-//! Two-tier ranking computed in the application (D-202): suggestions that match with diacritics (`exact`)
+//! Two-tier ranking computed in the application: suggestions that match with diacritics (`exact`)
 //! come first, then those matching without diacritics — in Vietnamese `dấu` / `dầu` / `dâu` mean different
 //! things. One failing source does not break the answer: it is logged and the suggestions of the remaining
 //! sources are returned.

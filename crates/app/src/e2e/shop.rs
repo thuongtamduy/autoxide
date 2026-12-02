@@ -1,4 +1,4 @@
-//! Luồng bán hàng mẫu chạy trọn (bước 70 P8, D-20261121-shop-first-order) trên chương trình thật, cả
+//! Luồng bán hàng mẫu chạy trọn (bước 70 P8) trên chương trình thật, cả
 //! SQLite và Postgres: module thử nghiệm bật bằng `AUTOXIDE_MODULES` như bản cài, dữ liệu tham chiếu
 //! nạp bằng task như quickstart, tài khoản nhà cung cấp do khách tự đặt qua API cài đặt. Sản phẩm →
 //! giỏ vãng lai → báo phí GHN (người nhận và kích thước kiện thật) → đặt hàng trả bằng MoMo → IPN →

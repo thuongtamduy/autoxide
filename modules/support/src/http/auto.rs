@@ -1,4 +1,4 @@
-//! Trả lời tự động (D-230): duyệt câu trả lời mẫu, xem thử, nhật ký, phản hồi và "gặp nhân viên".
+//! Trả lời tự động: duyệt câu trả lời mẫu, xem thử, nhật ký, phản hồi và "gặp nhân viên".
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;

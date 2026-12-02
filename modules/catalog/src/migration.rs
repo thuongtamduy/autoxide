@@ -50,13 +50,13 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(transfers::CreateTransfers),
         // Bản nháp AI cho mô tả và SEO.
         Box::new(suggestions::CreateSuggestions),
-        // `alt` của ảnh sản phẩm theo ngôn ngữ (D-202).
+        // `alt` của ảnh sản phẩm theo ngôn ngữ.
         Box::new(media_alts::CreateMediaAlts),
         // Thuộc tính theo biến thể cho trang sản phẩm.
         Box::new(variant_attributes::CreateVariantAttributes),
         // Hàng số: file của biến thể, quyền tải theo dòng đơn.
         Box::new(digital::CreateDigital),
-        // Tạo sản phẩm nháp từ ảnh bằng AI (D-229).
+        // Tạo sản phẩm nháp từ ảnh bằng AI.
         Box::new(image_drafts::CreateImageDrafts),
         // Index cho danh sách có phân trang (bước 70 P9 mục 3).
         Box::new(list_indexes::CreateListIndexes),
@@ -122,7 +122,7 @@ const TABLES: [&str; 17] = [
 #[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateCatalog {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Sản phẩm. `readiness` là cột dẫn xuất (D-223…D-227); `ever_active`: đã từng mở bán thì
+        // Sản phẩm. `readiness` là cột dẫn xuất (…); `ever_active`: đã từng mở bán thì
         // không xoá được, chỉ lưu trữ.
         let mut products = table("catalog_products");
         products
@@ -172,7 +172,7 @@ impl MigrationTrait for CreateCatalog {
         .await?;
 
         // Nội dung theo ngôn ngữ. `search_key` = `search::fold` của tên + SKU + mô tả ngắn;
-        // `name_key` = `search::exact_key` của tên (xếp khớp đúng dấu trước, D-201).
+        // `name_key` = `search::exact_key` của tên (xếp khớp đúng dấu trước).
         let mut translations = table("catalog_product_translations");
         translations
             .col(schema::uuid("product_id"))
@@ -388,7 +388,7 @@ impl MigrationTrait for CreateCatalog {
         )
         .await?;
 
-        // Bảng giá (D-222): mọi cột lọc và cột suy ra có ngay từ đầu; chưa dùng thì NULL.
+        // Bảng giá: mọi cột lọc và cột suy ra có ngay từ đầu; chưa dùng thì NULL.
         let mut lists = table("catalog_price_lists");
         lists
             .col(schema::uuid("org_id"))
@@ -454,7 +454,7 @@ impl MigrationTrait for CreateCatalog {
         )
         .await?;
 
-        // Quy tắc làm tròn giá đẹp (D-222).
+        // Quy tắc làm tròn giá đẹp.
         let mut rounding = table("catalog_rounding_rules");
         rounding
             .col(schema::string_len("name", 200))
@@ -472,7 +472,7 @@ impl MigrationTrait for CreateCatalog {
         )
         .await?;
 
-        // Sàn giá (D-222).
+        // Sàn giá.
         let mut guards = table("catalog_price_guards");
         guards
             .col(schema::uuid("org_id"))
@@ -493,7 +493,7 @@ impl MigrationTrait for CreateCatalog {
         )
         .await?;
 
-        // Giá vốn dẫn xuất từ event `inventory.cost_changed` (D-222).
+        // Giá vốn dẫn xuất từ event `inventory.cost_changed`.
         let mut costs = table("catalog_variant_costs");
         costs
             .col(schema::uuid("org_id"))
@@ -593,7 +593,7 @@ impl MigrationTrait for CreateAttributes {
             true,
         )
         .await?;
-        // Thuộc tính của danh mục; bắt buộc là dữ liệu có ngày hiệu lực (D-223…D-227).
+        // Thuộc tính của danh mục; bắt buộc là dữ liệu có ngày hiệu lực (…).
         let mut category_attributes = table("catalog_category_attributes");
         category_attributes
             .col(schema::uuid("category_id"))
@@ -641,7 +641,7 @@ impl MigrationTrait for CreateAttributes {
         .await?;
         index(manager, t, "catalog_product_attr_product_idx", &["tenant_id", "product_id"], false)
             .await?;
-        // Dữ liệu luật dùng chung mọi khách (mặt điều khiển, D-198): không có `tenant_id`.
+        // Dữ liệu luật dùng chung mọi khách (mặt điều khiển): không có `tenant_id`.
         manager
             .create_table(
                 Table::create()
@@ -720,7 +720,7 @@ impl MigrationName for CreatePriceChanges {
 #[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePriceChanges {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Đổi giá hàng loạt (D-222): nháp → xem trước → duyệt → job ghi dòng giá `bulk`.
+        // Đổi giá hàng loạt: nháp → xem trước → duyệt → job ghi dòng giá `bulk`.
         let mut changes = table("catalog_price_changes");
         changes
             .col(schema::uuid("price_list_id"))

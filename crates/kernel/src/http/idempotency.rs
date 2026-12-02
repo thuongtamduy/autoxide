@@ -35,7 +35,7 @@ const KEPT_HEADERS: [HeaderName; 6] = [
 
 /// Marker on a response: the request may have finished its work even though it returned an error (timeout,
 /// or a panic midway; the transaction may have committed). The idempotency layer does not allow re-running
-/// with the same key (D-157).
+/// with the same key.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct OutcomeUnknown;
 
@@ -46,7 +46,7 @@ const MAX_STORED_BODY: usize = 256 * 1024;
 pub(super) struct Settings {
     pub store: Arc<dyn IdempotencyStore>,
     /// Authenticates the caller BEFORE reading the request body: a stranger cannot make the server hold a
-    /// request body in memory or write any row to the store (measured during review, D-079).
+    /// request body in memory or write any row to the store (measured during review).
     pub authenticator: Option<Arc<dyn crate::access::Authenticator>>,
     /// The request body limit (read up front to hash it).
     pub body_limits: Arc<super::body_limit::BodyLimits>,
@@ -55,7 +55,7 @@ pub(super) struct Settings {
     /// The database registry: idempotency records live in the database of the caller's tenant. `None`: the
     /// app has no database registry (only in tests that build the router by hand) - idempotency is skipped.
     pub databases: Option<crate::tenancy::DatabaseRegistry>,
-    /// The OAuth resources: a token used outside its audience is never served from the store (D-20261126-mcp-oauth).
+    /// The OAuth resources: a token used outside its audience is never served from the store.
     pub resources: Arc<super::oauth::ProtectedResources>,
 }
 
@@ -113,7 +113,7 @@ async fn run(
         }
         None => None,
     };
-    // Token OAuth dùng sai resource: không đọc hay lưu gì, lớp xác thực bên trong trả 401 (D-20261126-mcp-oauth).
+    // Token OAuth dùng sai resource: không đọc hay lưu gì, lớp xác thực bên trong trả 401.
     let Some(principal) =
         principal.filter(|principal| settings.resources.admits(request.uri().path(), principal))
     else {
@@ -145,7 +145,7 @@ async fn run(
         .and_then(|value| value.parse::<usize>().ok());
     // Chỉ giữ trong bộ nhớ thân không lớn hơn giới hạn mặc định. Route nhận thân lớn (tải
     // file lên, tới hàng GB) mà thân thật sự lớn thì KHÔNG đọc trước: thân chảy thẳng vào
-    // handler như khi không có key, và dấu của request dùng độ dài thay cho nội dung (D-149).
+    // handler như khi không có key, và dấu của request dùng độ dài thay cho nội dung.
     // Đọc trước cả trăm MB chỉ để băm sẽ cho người chỉ cần đăng nhập giữ RAM máy chủ.
     let buffer_limit = limit.min(settings.body_limits.default_limit());
     let streamed = streams(limit, buffer_limit, declared);
@@ -236,7 +236,7 @@ async fn settle(
     let status = response.status();
     if response.extensions().get::<OutcomeUnknown>().is_some() {
         // Hết giờ hay panic: việc có thể đã xong. Không bỏ (chạy lại có thể làm hai lần),
-        // không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích (D-157).
+        // không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích.
         let refusal = not_kept(Error::conflict(
             "idempotency_result_unknown",
             "The first request with this `Idempotency-Key` did not finish in time, so the \
@@ -250,12 +250,12 @@ async fn settle(
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
     if status.is_server_error() || is_temporary(status) || pending {
         // Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
-        // được với cùng key khi hết giới hạn (D-157).
+        // được với cùng key khi hết giới hạn.
         return (response, settings.store.abandon(tenant, id).await);
     }
     if status.is_success() && no_store(response.headers()) {
         // Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
-        // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc (D-149).
+        // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc.
         let refusal = not_kept(Error::conflict(
             "idempotency_result_not_kept",
             "The first request with this `Idempotency-Key` succeeded, but its response held \

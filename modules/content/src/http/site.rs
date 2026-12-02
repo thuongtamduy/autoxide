@@ -1,4 +1,4 @@
-//! Đầu trang, chân trang và khung công khai của website (bước 67, D-234). Logic ở `site/`.
+//! Đầu trang, chân trang và khung công khai của website (bước 67). Logic ở `site/`.
 
 use std::sync::Arc;
 

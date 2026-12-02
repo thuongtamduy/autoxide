@@ -1,4 +1,4 @@
-//! Thông tin cửa hàng công khai (bước 55 mục 4, D-237, D-20261119-step55-store-info).
+//! Thông tin cửa hàng công khai (bước 55 mục 4).
 //!
 //! - **Thương hiệu** là cài đặt kế thừa theo cây (chuỗi đặt, cửa hàng ghi đè): tên, logo, biểu
 //!   tượng trang, điện thoại, email, mạng xã hội. Sửa qua endpoint cài đặt sẵn có

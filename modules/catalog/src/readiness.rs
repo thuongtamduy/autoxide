@@ -1,4 +1,4 @@
-//! `readiness` của sản phẩm (D-223…D-227): cột dẫn xuất cho biết sản phẩm đã mở bán được chưa.
+//! `readiness` của sản phẩm (…): cột dẫn xuất cho biết sản phẩm đã mở bán được chưa.
 //!
 //! - `restricted`: một danh mục của sản phẩm (hay tổ tiên) gắn quy tắc hàng **cấm** đang hiệu lực;
 //! - `missing_attributes`: thiếu giá trị của thuộc tính bắt buộc đang hiệu lực hôm nay (của danh

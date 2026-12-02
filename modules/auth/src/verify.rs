@@ -1,4 +1,4 @@
-//! Xác minh email qua mail (D-065).
+//! Xác minh email qua mail.
 //!
 //! - Tài khoản mới (tự đăng ký hay do quản trị viên tạo qua API) nhận một mail chứa
 //!   token; người dùng đã đăng nhập xin gửi lại được.
@@ -35,7 +35,7 @@ use crate::user::{self, UserService};
 const TOKEN_HOURS: i64 = 24;
 /// Mỗi địa chỉ nhận nhiều nhất một mail mỗi chừng này giây (chống dùng API để spam).
 const COOLDOWN_SECONDS: i64 = 60;
-/// Mục đích của token trong bảng `auth_tokens` (kernel, D-117): `subject` là ID người dùng,
+/// Mục đích của token trong bảng `auth_tokens` (kernel): `subject` là ID người dùng,
 /// `data` là địa chỉ email đang xác minh.
 const PURPOSE: &str = "email_verification";
 
@@ -44,7 +44,7 @@ fn tokens() -> OneTimeTokens {
 }
 
 /// Mail tới chủ email đã có tài khoản khi ai đó đăng ký lại bằng email này
-/// (D-20261121-registration-uniform): `POST /registrations` trả lời như nhau dù email đã có hay chưa.
+///: `POST /registrations` trả lời như nhau dù email đã có hay chưa.
 const REGISTRATION_EXISTING: MailTemplate = MailTemplate::new(
     "auth.mail.registration_existing",
     "Someone tried to create an account with your email",
@@ -177,7 +177,7 @@ impl EmailVerifications {
     }
 
     /// Như [`change_email`](Self::change_email), xác nhận bằng mật khẩu hay token xác nhận lại
-    /// (`reauth_token`, D-308) — đúng một trong hai.
+    /// (`reauth_token`) — đúng một trong hai.
     pub(crate) async fn change_email_confirmed(
         &self,
         tenant: &TenantContext,
@@ -288,7 +288,7 @@ impl EmailVerifications {
         // Token khác của người này (mail cũ hơn, hay cho địa chỉ khác) hết dùng được.
         // Mọi token xác minh khác của người này hết hiệu lực.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
-        // Email đổi: mail đặt lại mật khẩu đã gửi tới địa chỉ cũ hết dùng được (D-156).
+        // Email đổi: mail đặt lại mật khẩu đã gửi tới địa chỉ cũ hết dùng được.
         if old != email {
             tokens().revoke(&transaction, tenant, "password_reset", &user_id.to_string()).await?;
             let job = EmailChangedJob {

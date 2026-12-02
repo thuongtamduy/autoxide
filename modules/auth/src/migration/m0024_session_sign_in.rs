@@ -1,4 +1,4 @@
-//! Cách đăng nhập và quốc gia gần đúng của mỗi phiên (đề bài giao diện D, D-272), để người dùng
+//! Cách đăng nhập và quốc gia gần đúng của mỗi phiên (đề bài giao diện D), để người dùng
 //! nhận ra phiên lạ. `sign_in_method`: `password`, `password_and_mfa`, `passkey`,
 //! `password_change`. `country`: mã ISO 3166-1 hai chữ lấy từ header của proxy tin cậy (vd
 //! `CF-IPCountry`), không bao giờ là địa chỉ IP; mất cùng dòng khi phiên hết hạn và bị dọn. Mỗi

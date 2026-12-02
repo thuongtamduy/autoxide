@@ -1,7 +1,7 @@
-# Chạy thử dựng binary macOS và Windows không cần tag (D-20261130-native-binaries-dry-run): pull request chạm chính các file
+# Chạy thử dựng binary macOS và Windows không cần tag: pull request chạm chính các file
 # dựng binary, hay chạy tay (Actions → Run workflow). Không đăng, không ký, không tạo release — chỉ gọi
 # native-binaries.yml với tag giả `v0.0.0-dryrun` và giữ archive một ngày để người xem tải về xem. Chỉ chạy khi repo công khai
-# (D-197): repo riêng tư bị GitHub tính phí runner macOS và Windows.
+#: repo riêng tư bị GitHub tính phí runner macOS và Windows.
 name: Native binaries (dry run)
 
 on:

@@ -1,5 +1,5 @@
 //! Hồ sơ khách (bước 47 mục 1): nhận diện theo tài khoản người mua hay số điện thoại, đăng ký tại
-//! quầy, đọc / sửa theo phạm vi của nhân viên, che liên hệ (D-226).
+//! quầy, đọc / sửa theo phạm vi của nhân viên, che liên hệ.
 //!
 //! Một hồ sơ cho mỗi người mua trong khách: `user_id` (tài khoản) và / hoặc `phone_key` (HMAC của
 //! số theo khách — cùng hàm `orders` dùng cho `buyer_key`). Hồ sơ theo số chỉ gắn vào tài khoản khi
@@ -334,7 +334,7 @@ impl CustomersService {
         self.save_details(tenant, Actor::user(principal.user_id()), id, details, expected).await
     }
 
-    /// Kiểm thông tin nhập; gom lỗi vào `problems` (D-083).
+    /// Kiểm thông tin nhập; gom lỗi vào `problems`.
     async fn check_details(
         &self,
         tenant: &TenantContext,

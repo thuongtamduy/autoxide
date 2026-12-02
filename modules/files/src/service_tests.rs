@@ -50,7 +50,7 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         assert_eq!(page.data, vec![file.clone()]);
         let download = files.download(&tenant, &ada, file.id, |_| false).await.unwrap().unwrap();
         assert_eq!(content(download).await, b"hello");
-        // Client đã có đúng bản này: không mở nội dung (D-157).
+        // Client đã có đúng bản này: không mở nội dung.
         let etag = file.etag();
         let known =
             files.download(&tenant, &ada, file.id, |current| current == etag).await.unwrap();

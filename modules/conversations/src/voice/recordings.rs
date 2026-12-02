@@ -1,4 +1,4 @@
-//! Bản ghi âm (D-232, ghi âm tắt mặc định): job tải về từ nhà cung cấp → lưu vào `Storage` của khách
+//! Bản ghi âm (ghi âm tắt mặc định): job tải về từ nhà cung cấp → lưu vào `Storage` của khách
 //! (riêng tư, khoá `conversations/recordings/<call_id>`) → xoá ở nhà cung cấp; nghe (ghi event mỗi lần
 //! mở), xoá theo yêu cầu chủ thể, xoá khi quá hạn lưu và khi tài khoản bị xoá.
 
@@ -66,7 +66,7 @@ impl JobHandler for Purger {
             .all(job.database.read())
             .await?;
         // Một khách lỗi (vd bộ nối nhà cung cấp đang tắt) không chặn các khách sau trên cùng database; báo lỗi đầu
-        // tiên ở cuối để job được thử lại (D-20261127-voice-recording-provider-off).
+        // tiên ở cuối để job được thử lại.
         let mut failed = None;
         for id in tenants {
             let tenant = match self.1.tenant(TenantId::from_uuid(id)).await {
@@ -217,7 +217,7 @@ impl ConversationsService {
         }
         // Còn bản ghi ở nhà cung cấp mà bộ nối của nhà cung cấp đó không bật: báo lỗi trước khi đụng tới gì, để
         // `provider_recording_id` còn nguyên và lần sau (job thử lại) xoá được — không xoá dấu vết khi bản ghi còn
-        // nằm ở nhà cung cấp (D-20261127-voice-recording-provider-off). Xoá tài khoản không đi đường này khi bộ nối
+        // nằm ở nhà cung cấp. Xoá tài khoản không đi đường này khi bộ nối
         // tắt: xem `RecordingEraser::erase`.
         let provider = match &row.provider_recording_id {
             Some(id) => Some((
@@ -309,7 +309,7 @@ impl RecordingEraser<'_> {
     /// Xoá bản ghi của `row` khi tài khoản bị xoá. Bộ nối của nhà cung cấp giữ bản ghi không bật thì không báo
     /// lỗi cho event (lỗi chặn event ở mọi module đăng ký sau, xem `dispatcher.rs`): xoá bản sao trong nơi lưu, giữ
     /// `provider_recording_id`, đưa hạn lưu về bây giờ để job dọn theo hạn xoá nốt ở nhà cung cấp và báo lỗi (thử
-    /// lại, rồi `jobs_dead`) tới khi bộ nối bật lại (D-20261127-voice-recording-provider-off).
+    /// lại, rồi `jobs_dead`) tới khi bộ nối bật lại.
     async fn erase(&self, tenant: &TenantContext, row: &Call) -> Result<(), Error> {
         if row.recording_ref.is_none() && row.provider_recording_id.is_none() {
             return Ok(());

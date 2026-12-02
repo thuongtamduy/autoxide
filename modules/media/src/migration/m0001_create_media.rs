@@ -1,7 +1,7 @@
 //! Bảng `media_item` (item), `media_folder` (thư mục) và `media_lock`. Mọi bảng của
 //! module `media` tên `media_…`.
 //!
-//! Hai quyết định chạy giống nhau trên cả hai database (D-086):
+//! Hai quyết định chạy giống nhau trên cả hai database:
 //!
 //! - Thư mục gốc là UUID toàn số 0, không phải `NULL`: unique index coi hai `NULL` là
 //!   khác nhau (cả SQLite lẫn Postgres), nên hai thư mục gốc cùng tên sẽ lọt.
@@ -118,7 +118,7 @@ impl MigrationTrait for Migration {
         }
 
         // Một dòng duy nhất: lệnh đổi cây thư mục (chuyển thư mục) cập nhật dòng này trước,
-        // nên chạy lần lượt — hai lệnh chuyển chéo nhau không tạo được vòng lặp (D-086).
+        // nên chạy lần lượt — hai lệnh chuyển chéo nhau không tạo được vòng lặp.
         manager
             .create_table(
                 Table::create()

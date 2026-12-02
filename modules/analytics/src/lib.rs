@@ -1,4 +1,4 @@
-//! Module `analytics`: số liệu truy cập và hành vi ngay trong Autoxide (bước 57, D-220) — không gửi dữ
+//! Module `analytics`: số liệu truy cập và hành vi ngay trong Autoxide (bước 57) — không gửi dữ
 //! liệu người đọc cho bên thứ ba, mặc định không cookie, chỉ giữ số đã gộp lâu dài.
 //!
 //! - Website gửi sự kiện qua `POST /api/v1/analytics/public/events`; module khác khai loại sự kiện
@@ -65,7 +65,7 @@ struct AnalyticsModule {
     config: Option<AnalyticsConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, nghe event, dữ liệu cá nhân, số liệu tóm tắt).
 impl Module for AnalyticsModule {
     fn manifest(&self) -> Manifest {
@@ -77,7 +77,7 @@ impl Module for AnalyticsModule {
         )
         // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation): sự kiện và bảng gộp theo website
+        // Tách / gộp khách (bước 38): sự kiện và bảng gộp theo website
         // (`site_org_id`, không phải `org_id`) ở lại khách nguồn khi tách — khách mới bắt đầu số liệu từ đầu; khoá
         // ẩn danh theo ngày, dấu đã gộp và bộ đếm chống dò là dữ liệu tạm.
         .relocation(
@@ -171,7 +171,7 @@ impl Module for AnalyticsModule {
 }
 
 impl AnalyticsModule {
-    // Thời hạn lưu dữ liệu (bước 37 C5, D-360), đọc từ cấu hình đang có (rỗng trước `configure`).
+    // Thời hạn lưu dữ liệu (bước 37 C5), đọc từ cấu hình đang có (rỗng trước `configure`).
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {

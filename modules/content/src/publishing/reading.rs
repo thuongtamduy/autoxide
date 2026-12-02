@@ -1,5 +1,5 @@
 //! Đọc bản công khai cho người đọc (không cần đăng nhập): chỉ từ `content_published`, nên
-//! không bao giờ lộ bản nháp (D-102). Ghép thêm ảnh (qua `media`: ảnh không còn công khai coi
+//! không bao giờ lộ bản nháp. Ghép thêm ảnh (qua `media`: ảnh không còn công khai coi
 //! như không có), các bản dịch đang công khai (cho `hreflang`), danh mục, thẻ, tác giả.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -49,7 +49,7 @@ impl ContentService {
         } else {
             BTreeSet::new()
         };
-        // Mục của loại tự định nghĩa (D-235): trường công khai của chính loại, một lần mỗi loại.
+        // Mục của loại tự định nghĩa: trường công khai của chính loại, một lần mỗi loại.
         let mut type_keys: std::collections::HashMap<Uuid, BTreeSet<String>> = Default::default();
         let typed: BTreeSet<Uuid> = rows
             .iter()
@@ -74,8 +74,8 @@ impl ContentService {
         let avatars: Vec<Uuid> =
             authors.values().flatten().filter_map(|author| author.avatar_media_id).collect();
         // Ảnh trong thân bài: website cần kích thước và các bản nhỏ của chúng cho `srcset`
-        // (D-168). Ảnh tra theo ngôn ngữ của bài, để `alt` là bản dịch của ngôn ngữ đó nếu có
-        // (D-202); ảnh đại diện tra chung với ngôn ngữ mặc định.
+        //. Ảnh tra theo ngôn ngữ của bài, để `alt` là bản dịch của ngôn ngữ đó nếu có
+        //; ảnh đại diện tra chung với ngôn ngữ mặc định.
         let body_images: Vec<Vec<Uuid>> =
             rows.iter().map(|row| self.body_media_ids(&row.body)).collect();
         let mut wanted: BTreeMap<String, BTreeSet<Uuid>> = BTreeMap::new();
@@ -196,7 +196,7 @@ pub(crate) struct PostFilter {
     pub search: Option<String>,
 }
 
-/// Bản công khai hiện trên website có chuỗi nút `lineage` (gần nhất trước, D-307): của một nút
+/// Bản công khai hiện trên website có chuỗi nút `lineage` (gần nhất trước): của một nút
 /// trên chuỗi, và không bị một bài cùng ngôn ngữ, cùng đường dẫn ở nút GẦN website hơn che (hai
 /// nút cùng có `/about` thì website chỉ thấy một). Một điều kiện SQL, không đổ dòng ra bộ nhớ.
 ///
@@ -347,7 +347,7 @@ impl ContentService {
             // Mục của loại không có trang (đường dẫn nội bộ `~…`) hay loại đã tắt không vào sitemap.
             .filter(Published::PATH.starts_with("/"))
             .filter(crate::types::public::type_is_active(&read).await?);
-        // Sandbox (D-232): sitemap rỗng — bản thử không được máy tìm kiếm thu thập.
+        // Sandbox: sitemap rỗng — bản thử không được máy tìm kiếm thu thập.
         if tenant.is_sandbox() {
             select = select.filter(Cond::any());
         }

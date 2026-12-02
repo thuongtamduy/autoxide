@@ -1,6 +1,6 @@
 //! Job định kỳ của `promotions`. Lịch chạy theo database (không có khách): mỗi job tìm khách có
 //! việc tới hạn trong database đó (quét mọi khách bằng `JobContext::all_tenants`, có lý do) rồi mở ngữ
-//! cảnh khách (`DatabaseRegistry::tenant`) trước khi gọi service (D-198). Mọi việc đổi có điều kiện: hai worker chạy cùng lúc không làm hai lần.
+//! cảnh khách (`DatabaseRegistry::tenant`) trước khi gọi service. Mọi việc đổi có điều kiện: hai worker chạy cùng lúc không làm hai lần.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

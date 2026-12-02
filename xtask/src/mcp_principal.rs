@@ -1,4 +1,4 @@
-//! Luật `mcp-principal` (D-20261121-security-lints): tool MCP không được rộng tay hơn REST (luật
+//! Luật `mcp-principal`: tool MCP không được rộng tay hơn REST (luật
 //! kiến trúc 8). Lỗi tái phát mà đợt rà soát bảo mật tháng 11/2026 tìm thấy: REST giới hạn danh
 //! sách vào phạm vi permission của người gọi (`principal.scope_condition(&P, …)` hay
 //! `principal.require_at(…, &P, …)`), còn tool MCP cùng permission `P` bỏ qua `principal`

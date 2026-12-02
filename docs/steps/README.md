@@ -24,7 +24,7 @@ Mỗi bước của `docs/ROADMAP.md` từ 30 tới 49, và bước 51 tới 68,
 3. Phần "Agent làm bước này tự quyết" của mỗi đặc tả: người làm chọn, rồi ghi bằng skill `record-decision`.
    Không dừng lại hỏi trừ khi `CLAUDE.md` bảo phải hỏi (secret thật, việc không hoàn tác được ở bên ngoài).
 4. Thấy đặc tả sai hay thiếu thì sửa đặc tả trong cùng PR, ghi một dòng lý do trong commit.
-5. **Một đặc tả, một phiên bản đúng (D-228).** Quyết định mới làm đổi đặc tả thì sửa thẳng vào thân (đúng
+5. **Một đặc tả, một phiên bản đúng.** Quyết định mới làm đổi đặc tả thì sửa thẳng vào thân (đúng
    bảng, đúng mục API, test…), xoá câu cũ bị thay, ghi số quyết định trong ngoặc — không nối thêm mục
    "Bổ sung theo …" ở cuối. Đặc tả nào còn mục "Bổ sung" cũ thì commit đầu tiên của bước đó gộp chúng vào
    thân trước khi viết code.
@@ -42,20 +42,20 @@ Mỗi bước của `docs/ROADMAP.md` từ 30 tới 49, và bước 51 tới 68,
 | 38 | [38-cross-database-reporting.md](38-cross-database-reporting.md) | `reporting`, phân phối cha → con, tách / gộp khách |
 | 39 | [39-operations-performance.md](39-operations-performance.md) | Backup, số đo, cảnh báo, đo tải |
 | 40 | [40-core-capabilities.md](40-core-capabilities.md) | Header bảo mật, MCP, OIDC, tải thẳng S3, SSE, rate limit |
-| 51 | [51-ui-contracts.md](51-ui-contracts.md) | Sổ điều hướng, hộp việc, tìm xuyên phân hệ, số liệu tóm tắt, hoạt động, nhúng bản ghi trong nội dung (D-200); view đã lưu, thao tác hàng loạt, giải thích quyền, lệnh cần duyệt cho agent, ghi chú trên bản ghi (D-201) |
-| 52 | [52-admin-experience.md](52-admin-experience.md) | Bàn kỹ thuật, hoàn tác, AI trong quản trị, thông báo, sức khoẻ người bán và tuân thủ (D-201) |
-| 53 | [53-support.md](53-support.md) | `support`: phiếu hỗ trợ khách hàng, SLA theo giờ làm, phân công theo nút, chuyển sang khiếu nại (D-204) |
-| 54 | [54-authorization.md](54-authorization.md) | Phân quyền chuẩn hàng đầu: hợp đồng quyền trong OpenAPI, deny, rào, chia sẻ bản ghi, step-up, nâng quyền đúng lúc, hai người, quyền theo trường, mô phỏng, rà soát, AuthZEN (D-205) |
-| 55 | [55-storefront.md](55-storefront.md) | Banner theo vị trí, bộ sưu tập sản phẩm, thông tin cửa hàng công khai (D-219) |
-| 56 | [56-imports.md](56-imports.md) | `imports`: chuyển dữ liệu từ Shopify, WooCommerce, Haravan, Sapo, KiotViet, giữ đường dẫn cũ (D-219) |
-| 57 | [57-analytics.md](57-analytics.md) | `analytics`: số liệu truy cập không cookie, phễu, theo dõi theo người khi đồng ý (D-220) |
-| 58 | [58-automations.md](58-automations.md) | `automations`: luật "khi … thì …" chạy tool MCP với quyền người tạo, chờ duyệt, chống vòng lặp (D-220) |
-| 67 | [67-page-builder.md](67-page-builder.md) | Trang dựng từ khối, AI tạo trang, bộ giao diện website, kiểm tra sức khoẻ website (`content` + sổ khối của kernel, D-229) |
-| 68 | [68-menus.md](68-menus.md) | Menu của website trỏ tới bản ghi của mọi module (`menus` + sổ đối tượng, D-238) |
-| 59–66 | [59](59-wholesale.md) · [60](60-bookings.md) · [61](61-conversations.md) · [62](62-recurring.md) · [63](63-multi-currency.md) · [64](64-ads.md) · [65](65-apps.md) · [66](66-scim.md) | Bán sỉ B2B, đặt lịch, chat, bán theo kỳ, đa tiền tệ, quảng cáo trong sàn, chợ ứng dụng OAuth, SCIM (D-221) |
+| 51 | [51-ui-contracts.md](51-ui-contracts.md) | Sổ điều hướng, hộp việc, tìm xuyên phân hệ, số liệu tóm tắt, hoạt động, nhúng bản ghi trong nội dung; view đã lưu, thao tác hàng loạt, giải thích quyền, lệnh cần duyệt cho agent, ghi chú trên bản ghi |
+| 52 | [52-admin-experience.md](52-admin-experience.md) | Bàn kỹ thuật, hoàn tác, AI trong quản trị, thông báo, sức khoẻ người bán và tuân thủ |
+| 53 | [53-support.md](53-support.md) | `support`: phiếu hỗ trợ khách hàng, SLA theo giờ làm, phân công theo nút, chuyển sang khiếu nại |
+| 54 | [54-authorization.md](54-authorization.md) | Phân quyền chuẩn hàng đầu: hợp đồng quyền trong OpenAPI, deny, rào, chia sẻ bản ghi, step-up, nâng quyền đúng lúc, hai người, quyền theo trường, mô phỏng, rà soát, AuthZEN |
+| 55 | [55-storefront.md](55-storefront.md) | Banner theo vị trí, bộ sưu tập sản phẩm, thông tin cửa hàng công khai |
+| 56 | [56-imports.md](56-imports.md) | `imports`: chuyển dữ liệu từ Shopify, WooCommerce, Haravan, Sapo, KiotViet, giữ đường dẫn cũ |
+| 57 | [57-analytics.md](57-analytics.md) | `analytics`: số liệu truy cập không cookie, phễu, theo dõi theo người khi đồng ý |
+| 58 | [58-automations.md](58-automations.md) | `automations`: luật "khi … thì …" chạy tool MCP với quyền người tạo, chờ duyệt, chống vòng lặp |
+| 67 | [67-page-builder.md](67-page-builder.md) | Trang dựng từ khối, AI tạo trang, bộ giao diện website, kiểm tra sức khoẻ website (`content` + sổ khối của kernel) |
+| 68 | [68-menus.md](68-menus.md) | Menu của website trỏ tới bản ghi của mọi module (`menus` + sổ đối tượng) |
+| 59–66 | [59](59-wholesale.md) · [60](60-bookings.md) · [61](61-conversations.md) · [62](62-recurring.md) · [63](63-multi-currency.md) · [64](64-ads.md) · [65](65-apps.md) · [66](66-scim.md) | Bán sỉ B2B, đặt lịch, chat, bán theo kỳ, đa tiền tệ, quảng cáo trong sàn, chợ ứng dụng OAuth, SCIM |
 | 41–49 | [41](41-catalog.md) · [42](42-inventory.md) · [43](43-promotions.md) · [44](44-shipping.md) · [45](45-orders.md) · [46](46-marketplace.md) · [47](47-customers.md) · [48](48-channels.md) · [49](49-affiliate.md) | Module thương mại |
 
-## Luật chung đã chốt (D-198)
+## Luật chung đã chốt
 
 **Ngữ cảnh khách.**
 - Hàm của service và trait `api` **chạm database** nhận `tenant: &TenantContext`. `TenantContext` là
@@ -113,7 +113,7 @@ kernel → address → organizations → auth (và các module sẵn có theo th
 - Khi module trước cần gọi tới module sau, module trước công bố một "điểm cắm" trong `api` của nó.
   Ví dụ: `OrderExtensions` của `orders` cho `marketplace`, `customers`; `ListingGate` của `catalog` cho
   `marketplace`; `ContentLinks` của `content` cho `catalog`, `promotions` (bước 55); `SiteExtensions` của `content`
-  cho `compliance` (khung website, bước 67 — D-235).
+  cho `compliance` (khung website, bước 67).
 - Module sau gắn vào điểm cắm lúc `start`. Không có module sau thì điểm cắm rỗng.
 
 **Event giữa module thương mại.**
@@ -137,7 +137,7 @@ kernel → address → organizations → auth (và các module sẵn có theo th
 
 ## API mới của kernel mà các bước cần
 
-Theo D-038, mọi hàm mới trên `Module` có cài đặt mặc định. Bước nào cần trước thì làm, kèm test. Bước
+Theo, mọi hàm mới trên `Module` có cài đặt mặc định. Bước nào cần trước thì làm, kèm test. Bước
 sau dùng lại, không làm lại.
 
 | API | Bước dựng | Dùng ở |
@@ -154,12 +154,12 @@ sau dùng lại, không làm lại.
 | `tenancy::contact_key` (HMAC số điện thoại / email theo khách) | 45 | 47 |
 | `Resource::image`, node `embed` của `content` | 51 (sau 33) | 41 (`catalog.product`) |
 | `navigation` (`Module::navigation`), `work::WorkSource`, `finder::FinderSource`, `summary::SummaryMetric`, `EventInfo::activity` | 51 (sau 34–35) | 41–49 |
-| `x-autoxide-filters`, `kernel_saved_views`, `BulkAction`, `resolve`, `kernel_work_states`, `SetupStep`, `/me/can`, `ApiKeyKind`, `ActorKind`, `kernel_approval_requests`, `kernel_record_notes` | 51 (D-201) | 41–49, 52 |
-| `custom_fields` (`Module::custom_field_targets`, `CustomFields::validate`, `index_migration`, `CustomIndex`), `tags` (`taggable`, `kernel_tags`), `Module::overridable_texts` + `kernel_text_overrides` (D-235) | 51 (P19–P21) | 37 (câu banner), 41–49, 53, 59–62, 67 (loại nội dung) |
-| `blocks` (`BlockType`, `Module::blocks`, `BlockData`, `GET /kernel/blocks`) | 67 (D-229) | 41, 43, 45 (khai khối) |
-| `voice::VoiceProvider` + bộ giả (D-232) | 61 | — |
-| `signature::SignatureProvider` + bộ giả (D-232) | 59 (luồng ký trong `compliance`) | 46, 49 |
-| `entitlement::AddonBilling` (D-232) | 65 | 35 (`plans` cộng dòng phí thêm) |
+| `x-autoxide-filters`, `kernel_saved_views`, `BulkAction`, `resolve`, `kernel_work_states`, `SetupStep`, `/me/can`, `ApiKeyKind`, `ActorKind`, `kernel_approval_requests`, `kernel_record_notes` | 51 | 41–49, 52 |
+| `custom_fields` (`Module::custom_field_targets`, `CustomFields::validate`, `index_migration`, `CustomIndex`), `tags` (`taggable`, `kernel_tags`), `Module::overridable_texts` + `kernel_text_overrides` | 51 (P19–P21) | 37 (câu banner), 41–49, 53, 59–62, 67 (loại nội dung) |
+| `blocks` (`BlockType`, `Module::blocks`, `BlockData`, `GET /kernel/blocks`) | 67 | 41, 43, 45 (khai khối) |
+| `voice::VoiceProvider` + bộ giả | 61 | — |
+| `signature::SignatureProvider` + bộ giả | 59 (luồng ký trong `compliance`) | 46, 49 |
+| `entitlement::AddonBilling` | 65 | 35 (`plans` cộng dòng phí thêm) |
 
 ## Việc chỉ chủ dự án làm được
 
@@ -167,6 +167,6 @@ sau dùng lại, không làm lại.
 
 - đổi repo sang công khai; bật Private vulnerability reporting, secret scanning, push protection;
 - đưa địa chỉ liên hệ cho Code of Conduct;
-- lịch sử git: **đã quyết giữ nguyên** (chủ dự án, 13/11/2026, D-198) — không viết lại, không hỏi lại;
+- lịch sử git: **đã quyết giữ nguyên** (chủ dự án, 13/11/2026) — không viết lại, không hỏi lại;
 - cấp tài khoản thử của đối tác (cổng thanh toán, hãng vận chuyển, hoá đơn điện tử, SMS, eKYC, sàn) khi
   tới phần bộ nối.

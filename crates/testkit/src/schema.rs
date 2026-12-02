@@ -1,7 +1,6 @@
 //! Snapshot of a database schema: tables, columns (name, type, nullable, default), indexes (name, columns,
 //! unique) and constraints (foreign keys on both databases, `CHECK` on Postgres) — to compare the schema before and
-//! after a migration down → up round trip (spec 31 B2) and to pin it in a file (`migration-schema`,
-//! D-20261126-migration-rewrite-proof).
+//! after a migration down → up round trip (spec 31 B2) and to pin it in a file (`migration-schema`).
 //!
 //! Two query branches: SQLite (`sqlite_master`, `pragma_table_info`, `pragma_index_list`,
 //! `pragma_index_info`) and Postgres (`information_schema.columns`, `pg_index`). Output is sorted

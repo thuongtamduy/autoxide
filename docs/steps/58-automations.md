@@ -1,6 +1,6 @@
 # Bước 58 — Tự động hoá quy trình (`automations`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 58 · Quyết định: D-220, D-222, D-229 (cảnh báo bất thường) · Đặc tả liên quan: `docs/steps/51-ui-contracts.md`
+> Lộ trình: `docs/ROADMAP.md` bước 58 · Quyết định: (cảnh báo bất thường) · Đặc tả liên quan: `docs/steps/51-ui-contracts.md`
 > (P12 lệnh chờ duyệt, P15 job API), `docs/steps/40-core-capabilities.md` (MCP), `docs/steps/54-authorization.md`
 
 ## Mục tiêu
@@ -23,13 +23,13 @@ trợ". Luật chạy **bên trong** Autoxide, mỗi hành động gọi đúng 
 JSON, `status` (`active` / `disabled` / `pending_approval` / `paused` kèm `status_reason`), `run_as` (người tạo, hay
 người sửa thân luật / bật luật gần nhất — hành động chạy **với quyền hiện tại** của người đó; người đó mất quyền thì
 luật tự tạm dừng, event `automations.rule_paused`, hộp việc `automations.paused`), `version`, `created_by`,
-`updated_at` (D-20261118-step58-automations).
+`updated_at`.
 
 - **Kích hoạt (`trigger`)**: một loại event đã khai trong sổ event (vd `orders.order_placed`), hoặc lịch
   (không dùng cron: `every` = `hour` / `day` / `week` với `minute`, `hour`, `weekday`, theo múi giờ khai trong
   kích hoạt, không thì của nút), hoặc gọi tay / từ tool MCP, hoặc **số liệu bất
   thường** (dưới).
-- **Cảnh báo bất thường (D-229)**: kích hoạt `metric` đọc `fact:<loại>` (số liệu báo cáo `Module::facts`, module cộng
+- **Cảnh báo bất thường**: kích hoạt `metric` đọc `fact:<loại>` (số liệu báo cáo `Module::facts`, module cộng
   theo giờ UTC vào bảng của mình chỉ cho loại có luật dùng; giá trị là ngày địa phương vừa hết) hay `summary:<id>`
   (số liệu tóm tắt `SummaryMetric` của bước 51 P4, đọc lúc kiểm với quyền của `run_as`, mỗi lần một mẫu) — vd doanh
   thu theo ngày, số đơn, tỉ lệ đơn COD giao thất bại (tỉ lệ tính phần vạn) — mỗi ngày lúc `hour:minute`, so với **ngưỡng cố định** hay **mức nền** (trung bình cùng thứ trong
@@ -45,13 +45,13 @@ luật tự tạm dừng, event `automations.rule_paused`, hộp việc `automat
   thức tự do, không mã — kiểm được lúc lưu, giải thích được. Không có schema thì so số khi cả hai là số (cả chữ viết
   số, như số tiền), không thì so JSON / chuỗi; `EventInfo::payload_schema` để sau.
 - **Hành động**: danh sách tuần tự (tối đa 20), mỗi bước là một tool MCP gọi qua `AutomationDirectory` của kernel
-  (`tool`, `arguments` có thể lấy giá trị từ payload bằng `{{ event.order.id }}` qua bộ dựng mẫu của kernel — D-206;
+  (`tool`, `arguments` có thể lấy giá trị từ payload bằng `{{ event.order.id }}` qua bộ dựng mẫu của kernel;
   chuỗi chỉ gồm một đường dẫn giữ nguyên kiểu), cộng vài hành động có sẵn của module này: `wait` (tối đa 30 ngày,
   bằng job hẹn giờ), `stop_if`, `notify` (thông báo tới `run_as`). Tool của chính `automations` không là hành động.
-- Hành động "tặng voucher" (D-222) gọi tool `promotions.grant_voucher` (`source = automation`, `source_ref =
+- Hành động "tặng voucher" gọi tool `promotions.grant_voucher` (`source = automation`, `source_ref =
   automation:<run_id>:<step>`) — chạy lại không cấp thêm; vẫn kiểm quyền của `run_as`.
 - Lưu luật thì kiểm: event / tool có thật, người tạo có permission của **mọi** tool trong luật, tham số khớp
-  JSON Schema đầu vào của tool (có thể kiểm sau khi điền mẫu bằng dữ liệu mẫu). Lỗi gom một lần (D-083).
+  JSON Schema đầu vào của tool (có thể kiểm sau khi điền mẫu bằng dữ liệu mẫu). Lỗi gom một lần.
 
 ### Chạy
 
@@ -82,7 +82,7 @@ luật tự tạm dừng, event `automations.rule_paused`, hộp việc `automat
 - MCP: `list_rules`, `get_rule`, `test_rule` (`read_only`), `create_rule`, `update_rule` — tạo / sửa luật
   bằng key `agent` thì luật ở trạng thái **chờ duyệt** (`pending_approval`) tới khi người có quyền bật (`enable`,
   agent gọi thì `automations.human_required`). AI gợi ý luật từ câu
-  lời thường chỉ là bản nháp (D-109).
+  lời thường chỉ là bản nháp.
 - Permission: `automations.read`, `automations.manage`, `automations.run`. Module bị gói chi phối như mọi module
   (bước 35); hạn mức số luật / số lần chạy mỗi tháng để khi `plans` khai gói có tự động hoá.
 - Event: `automations.rule_changed`, `automations.run_failed`, `automations.rule_paused`.
@@ -113,5 +113,4 @@ trigger_key)`), `automations_metric_hours`, `automations_metric_seen`, cùng `au
 
 ## Agent làm bước này tự quyết
 
-Cú pháp lịch; giới hạn độ dài luật; mẫu luật mặc định cho từng mô hình kinh doanh. Đã ghi ở
-D-20261118-step58-automations.
+Cú pháp lịch; giới hạn độ dài luật; mẫu luật mặc định cho từng mô hình kinh doanh. Đã ghi ở.

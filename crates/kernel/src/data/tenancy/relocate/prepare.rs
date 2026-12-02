@@ -37,7 +37,7 @@ pub(crate) struct Spec {
 }
 
 impl Spec {
-    /// Input errors (gathered once, D-083).
+    /// Input errors (gathered once).
     pub(crate) fn check(&self, need_placement: bool) -> Result<(), Error> {
         let mut problems = Vec::new();
         if self.options.reason.trim().is_empty() {

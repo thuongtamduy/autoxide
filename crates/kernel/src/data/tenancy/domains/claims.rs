@@ -1,4 +1,4 @@
-//! Migration of P-4 (2026-11 security review, D-20261125-domain-claims): several tenants may wait on the same
+//! Migration of P-4 (2026-11 security review): several tenants may wait on the same
 //! domain. The unique index on `domain` becomes two: one row per tenant and domain, and at most one
 //! `verified` row per domain (a partial unique index, `WHERE status = 'verified'`, on both SQLite and
 //! PostgreSQL).

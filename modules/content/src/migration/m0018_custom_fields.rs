@@ -1,4 +1,4 @@
-//! Cột `custom_fields` của `content_entries` (bước 51 P19, D-235): giá trị trường tự định nghĩa của
+//! Cột `custom_fields` của `content_entries` (bước 51 P19): giá trị trường tự định nghĩa của
 //! khách, JSON trong `text` (như nhau trên SQLite và Postgres). Dòng có sẵn: `NULL` (không có giá trị).
 
 use autoxide_kernel::migration::prelude::*;

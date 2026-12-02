@@ -418,13 +418,13 @@ fn problem_media_type(response: &mut utoipa::openapi::Response) {
     }
 }
 
-/// The machine-readable permission contract (D-205, spec 54 P1, D-245): each operation declares exactly one
+/// The machine-readable permission contract (spec 54 P1): each operation declares exactly one
 /// of:
 ///
 /// - `x-public: true` - callable without signing in;
 /// - `x-permissions: [..]` - requires sign-in and one of the permissions (an empty list: only sign-in is
 ///   required); the HTTP layer refuses a caller with none of them before the handler runs
-///   (D-20261126-permission-gate). With `x-buyers: true` as well, a buyer account (which has no permissions)
+///. With `x-buyers: true` as well, a buyer account (which has no permissions)
 ///   may also call the operation; staff still need one of the permissions.
 ///
 /// Each declared permission must be mentioned in the operation's description or 403 response, so the
@@ -459,7 +459,7 @@ fn access_problems(endpoint: &str, operation: &utoipa::openapi::path::Operation)
         _ => vec![format!(
             "{endpoint}: declare who may call it — add `extensions((\"x-permissions\" = \
              json!([\"<module>.<permission>\"])))` (`[]`: any signed-in caller) or \
-             `extensions((\"x-public\" = json!(true)))` to `#[utoipa::path]` (D-245)"
+             `extensions((\"x-public\" = json!(true)))` to `#[utoipa::path]`"
         )],
     }
 }
@@ -547,7 +547,7 @@ pub fn lint(openapi: &OpenApi) -> Vec<String> {
 }
 
 /// A `HEAD` declared next to a `GET` follows its own `x-permissions` in the permission layer
-/// (D-20261126-permission-gate), so it must not be more open than that `GET`: when the `GET` lists permissions, the
+///, so it must not be more open than that `GET`: when the `GET` lists permissions, the
 /// `HEAD` lists permissions too, each of them also opening the `GET`, and lets buyer accounts in (`x-buyers`) only
 /// when the `GET` does. Both public is fine.
 fn head_problems(path: &str, item: &PathItem) -> Option<String> {

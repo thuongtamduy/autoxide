@@ -1,7 +1,7 @@
 //! Menu điều hướng: theo (`key`, `locale`), nhiều tầng, mỗi mục trỏ tới một mục nội dung,
 //! một term hay một địa chỉ. `PUT` thay cả cây (bắt buộc `If-Match`; menu mới: `If-Match: *`).
 //! Bản công khai tính sẵn đường dẫn và tiêu đề; mục trỏ tới nội dung chưa công khai thì ẩn
-//! (cả nhánh con của nó). Thiếu menu ở một ngôn ngữ thì dùng ngôn ngữ mặc định (D-102).
+//! (cả nhánh con của nó). Thiếu menu ở một ngôn ngữ thì dùng ngôn ngữ mặc định.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
@@ -279,7 +279,7 @@ impl ContentService {
     }
 
     /// Tên của các term (theo ngôn ngữ của menu, thiếu thì ngôn ngữ mặc định, thiếu nữa thì bản
-    /// dịch đầu). Một câu cho mọi term của menu (D-20261120-step39-hot-paths; trước: một câu mỗi
+    /// dịch đầu). Một câu cho mọi term của menu (trước: một câu mỗi
     /// term). Term không còn bản dịch nào thì vắng.
     async fn term_refs(
         &self,
@@ -518,7 +518,7 @@ fn menu_not_found(key: &str, locale: &str) -> Error {
         .with_param("locale", locale)
 }
 
-// Menu cũ cho module `menus` nhập sang (D-238). Không kiểm quyền: chỉ module khác gọi, qua lệnh
+// Menu cũ cho module `menus` nhập sang. Không kiểm quyền: chỉ module khác gọi, qua lệnh
 // của người vận hành máy chủ.
 #[autoxide_kernel::async_trait]
 impl crate::api::LegacyMenus for ContentService {

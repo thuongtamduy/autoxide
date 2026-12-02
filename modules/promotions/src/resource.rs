@@ -1,4 +1,4 @@
-//! Loại đối tượng `promotions.promotion` trong sổ đối tượng của kernel (D-123, D-238): menu của
+//! Loại đối tượng `promotions.promotion` trong sổ đối tượng của kernel: menu của
 //! website (và module khác) trỏ tới một chương trình mà không phụ thuộc crate `promotions`. Chỉ
 //! công khai khi chương trình đánh dấu `public` đang chạy; khi đó tiêu đề, điều kiện và đường dẫn
 //! chuẩn `/promotions/<id>` (website hiện trang bằng `GET /api/v1/promotions/public/promotions`).

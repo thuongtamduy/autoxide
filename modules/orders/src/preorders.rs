@@ -1,4 +1,4 @@
-//! Hàng đặt trước (D-204, D-20261119-step45-pickup-preorder): nghe `inventory.preorder_allocated`
+//! Hàng đặt trước: nghe `inventory.preorder_allocated`
 //! (hàng về được chia cho dòng → giao được), `catalog.preorder_date_changed` (ngày giao dời muộn hơn
 //! ngày đã hứa → báo người mua, cho huỷ miễn phí) và biến thể đặt trước bị tắt / xoá (người bán ngừng
 //! bán → huỷ phần chưa có hàng, hoàn tiền tự động).
@@ -134,7 +134,7 @@ impl OrdersService {
             update = update.col_expr(line::Column::WarehouseOrgId, Expr::value(Some(warehouse)));
         }
         update.scoped(tenant).exec(tenant.database().write()).await?;
-        // Trả trước một phần (D-232): hàng đặt trước về đủ → yêu cầu phần còn lại.
+        // Trả trước một phần: hàng đặt trước về đủ → yêu cầu phần còn lại.
         self.request_balance(tenant, order_id).await
     }
 

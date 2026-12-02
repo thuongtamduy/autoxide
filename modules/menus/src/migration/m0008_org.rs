@@ -1,6 +1,6 @@
-//! Menu theo website (bước 34, D-238): `org_id` là nút (website) của menu; menu cũ thuộc nút gốc
+//! Menu theo website (bước 34): `org_id` là nút (website) của menu; menu cũ thuộc nút gốc
 //! (= ID của khách, website của cả khách). Khoá unique thêm `org_id`: mỗi website một menu `main`
-//! riêng. Cột NULL được ở database, điền ngay ở đây và service luôn ghi (D-304 mục 6).
+//! riêng. Cột NULL được ở database, điền ngay ở đây và service luôn ghi.
 
 use autoxide_kernel::migration::prelude::*;
 use sea_orm::{ConnectionTrait, Statement};

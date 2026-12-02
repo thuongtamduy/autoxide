@@ -62,7 +62,7 @@ pub(crate) struct OrdersService {
     /// Mở phiếu hỗ trợ từ trang đơn (chưa cài `support`: 404).
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
-    /// Cấu hình theo khách (mẫu câu SMS mang mã, D-20261125-sms-templates).
+    /// Cấu hình theo khách (mẫu câu SMS mang mã).
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     /// Lập hoá đơn điện tử của đơn (chưa cài `invoices`: không lập).
     pub invoices: Option<Arc<dyn autoxide_invoices::api::Invoices>>,
@@ -72,7 +72,7 @@ pub(crate) struct OrdersService {
     pub posting: autoxide_kernel::access::PostingVerification,
     /// Bản nháp tóm tắt đánh giá (chưa cài `ai`: không tóm tắt).
     pub text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
-    /// Ô người mua nhập lúc đặt hàng (trường tự định nghĩa, D-235).
+    /// Ô người mua nhập lúc đặt hàng (trường tự định nghĩa).
     pub custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     /// Quy tắc ẩn đánh giá theo luật (`compliance`, quy tắc `moderation.hide_reasons` có ngày hiệu lực, LG-12);
     /// chưa cài `compliance`: chỉ danh sách lý do của `orders`.

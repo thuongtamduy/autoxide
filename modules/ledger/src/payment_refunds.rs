@@ -186,7 +186,7 @@ impl LedgerService {
     }
 
     /// Gửi lượt hoàn `row` (còn `pending`, chưa có mã của đối tác) tới đối tác và ghi kết quả; lượt đã có mã hay đã
-    /// xong thì trả nguyên (D-20261130-unclaimed-payments). Theo nhóm lỗi của `PaymentGateway::refund`:
+    /// xong thì trả nguyên. Theo nhóm lỗi của `PaymentGateway::refund`:
     ///
     /// - "Đã gửi" (`payment.refund_already_sent`): `unknown` — giữ phần giữ chỗ, mục `refund_unknown`.
     /// - Từ chối dứt khoát (4xx trừ 409 / 429): chỉ tin ở lần gửi đầu (`resend` = `false`) → `failed`, trả phần giữ

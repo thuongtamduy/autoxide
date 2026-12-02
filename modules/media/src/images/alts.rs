@@ -1,4 +1,4 @@
-//! `alt` theo ngôn ngữ (D-202): bảng `media_alt_translations`, một dòng cho mỗi (item, ngôn ngữ).
+//! `alt` theo ngôn ngữ: bảng `media_alt_translations`, một dòng cho mỗi (item, ngôn ngữ).
 //! `media_item.alt` giữ nguyên nghĩa là bản của ngôn ngữ mặc định; đọc theo một ngôn ngữ thì lấy
 //! bản dịch nếu có, không thì lùi về bản mặc định.
 //!
@@ -148,7 +148,7 @@ impl MediaService {
             return Ok(before);
         }
 
-        // Đổi `updated_at` có điều kiện phiên bản ngay trong câu `UPDATE` (D-084): hai lệnh cùng
+        // Đổi `updated_at` có điều kiện phiên bản ngay trong câu `UPDATE`: hai lệnh cùng
         // lúc thì một bên nhận 412.
         let now = now();
         let changed = transaction

@@ -1,4 +1,4 @@
-//! Ví dụ trong `docs/guides/` chạy thật (đặc tả 31 A5, D-244): tài liệu không lệch code.
+//! Ví dụ trong `docs/guides/` chạy thật (đặc tả 31 A5): tài liệu không lệch code.
 //!
 //! - Mỗi khối ```bash có dòng `<!-- example: <tên> -->` ngay trước là một bước. Khối là **một** lệnh
 //!   `curl` dạng hẹp: `curl -sS [-X METHOD] "$API/<đường dẫn>" [-H 'Tên: giá trị']…

@@ -1,4 +1,4 @@
-//! Index cho danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): mỗi danh sách duyệt bằng keyset
+//! Index cho danh sách có phân trang (bước 70 P9 mục 3): mỗi danh sách duyệt bằng keyset
 //! có index cột lọc + cột sắp + id. Index cũ là tiền tố của index mới thì thừa: xoá (`down` tạo lại). Index theo
 //! `effective_from` của hai bảng quy tắc giữ: tìm quy tắc đang hiệu lực dùng nó.
 

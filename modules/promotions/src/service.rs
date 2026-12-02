@@ -30,7 +30,7 @@ use crate::legal::LegalCache;
 /// lời gọi; `databases` chỉ để đọc dữ liệu luật ở database điều khiển.
 pub(crate) struct PromotionsService {
     pub(crate) databases: DatabaseRegistry,
-    /// Bảng mặt điều khiển của module (dữ liệu luật dùng chung mọi khách, D-198).
+    /// Bảng mặt điều khiển của module (dữ liệu luật dùng chung mọi khách).
     pub(crate) control: autoxide_kernel::db::ControlPlane,
     pub(crate) outbox: Outbox,
     pub(crate) entitlements: EntitlementsHandle,
@@ -157,7 +157,7 @@ pub(crate) async fn writable<C: Executor>(
 /// biết phải nạp lại `CompiledPromotions`.
 /// Khoá dòng phiên bản bộ luật đã biên dịch của khách tới hết `transaction` ghi (tạo dòng nếu chưa
 /// có). Dùng làm khoá chung của khách khi phải xét nhiều chương trình cùng lúc (vd tổng số ngày
-/// giảm giá trong năm khi bật — D-181): hai lần bật nối đuôi nhau, bên sau thấy bên trước đã bật.
+/// giảm giá trong năm khi bật): hai lần bật nối đuôi nhau, bên sau thấy bên trước đã bật.
 /// Khoá SAU dòng chương trình (cùng thứ tự với [`bump_revision`] ở cuối mọi lệnh ghi) để không
 /// deadlock.
 pub(crate) async fn lock_revision(

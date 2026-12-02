@@ -1,4 +1,4 @@
-//! Hashes IP addresses so they can be counted and stored without keeping the raw IP (D-115).
+//! Hashes IP addresses so they can be counted and stored without keeping the raw IP.
 //!
 //! 1. Group by prefix: IPv4 by /24 block, IPv6 by /64 block (a household or one machine usually holds the whole
 //!    block and changes address within it) — also how the rate limiter groups IPv6.
@@ -13,7 +13,7 @@
 //! - [`fingerprint`]: a fixed key — stored with the record (a comment, a form submission) to ban or group
 //!   by sender; the module deletes it itself after its own retention period.
 //!
-//! Both take a `scope` (module name, or form scope): each scope has its own key (D-153), so the marks of the
+//! Both take a `scope` (module name, or form scope): each scope has its own key, so the marks of the
 //! same person in `forms` and in `comments` differ — being able to read one module's database does not let
 //! you link that person to another module. Two records are comparable only within the same scope.
 //!
@@ -50,7 +50,7 @@ pub fn prefix(ip: IpAddr) -> IpAddr {
 /// The client that `ip` stands for when counting requests: one IPv4 address, or the /64 block of an IPv6 address
 /// (an IPv4 address written as IPv6 counts as IPv4). An IPv6 client usually owns a whole /64 and can change
 /// address on every request; an IPv4 address is a real resource, and grouping by /24 would make customers behind
-/// a mobile carrier's shared NAT block each other (D-20261125-address-keys). Used by
+/// a mobile carrier's shared NAT block each other. Used by
 /// [`crate::throttle::address_key`] and [`client_fingerprint`].
 pub fn client(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {

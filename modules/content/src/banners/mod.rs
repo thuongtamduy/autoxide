@@ -1,5 +1,4 @@
-//! Vị trí hiển thị và banner cho giao diện cửa hàng (bước 55, D-219, D-236,
-//! D-20261119-step55-banners).
+//! Vị trí hiển thị và banner cho giao diện cửa hàng (bước 55).
 //!
 //! - `placements`: vị trí theo khoá (`home_hero`…) của cả khách: kiểu hiển thị, cài đặt theo kiểu,
 //!   loại banner nhận, cỡ ảnh, thiết bị, loại trang. Cần `content.manage`.
@@ -29,7 +28,7 @@ pub(crate) const DISPLAYS: [&str; 6] = ["single", "carousel", "grid", "stack", "
 pub(crate) const ACCEPTS: [&str; 3] = ["image", "text", "any"];
 /// Thiết bị.
 pub(crate) const DEVICES: [&str; 3] = ["all", "desktop", "mobile"];
-/// Loại trang (D-236). `any`: mọi loại.
+/// Loại trang. `any`: mọi loại.
 pub(crate) const PAGE_KINDS: [&str; 10] = [
     "home",
     "category",
@@ -56,7 +55,7 @@ pub(crate) const MAX_PAGE_TARGETS: usize = 50;
 /// Sai lệch tỉ lệ ảnh cho phép: 2%.
 const RATIO_TOLERANCE: f64 = 0.02;
 
-/// Khoá vị trí: 1 tới 64 chữ thường, số, `_` (không dấu chấm: `seller_store.` để dành, D-233).
+/// Khoá vị trí: 1 tới 64 chữ thường, số, `_` (không dấu chấm: `seller_store.` để dành).
 pub(crate) fn is_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 64
@@ -80,7 +79,7 @@ pub(crate) fn check_choice(
     false
 }
 
-/// Kiểm `display_settings` theo kiểu `display` (D-236). Lỗi mang mã `settings_invalid` để gom thành
+/// Kiểm `display_settings` theo kiểu `display`. Lỗi mang mã `settings_invalid` để gom thành
 /// `content.placement_settings_invalid`. Trả bản đã chuẩn hoá (chỉ khoá đã biết).
 pub(crate) fn check_display_settings(
     display: &str,
@@ -221,7 +220,7 @@ pub(crate) fn strings(raw: &str) -> Vec<String> {
 }
 
 /// Lỗi kiểm dữ liệu của vị trí và banner: mọi lỗi cùng một loại thì mã riêng của loại đó (máy nhận
-/// ra ngay, D-083), lẫn nhiều loại thì `validation_failed`. Lỗi từng chỗ luôn nằm trong `errors`.
+/// ra ngay), lẫn nhiều loại thì `validation_failed`. Lỗi từng chỗ luôn nằm trong `errors`.
 pub(crate) fn invalid(problems: Vec<FieldError>) -> Error {
     let all = |code: &str| problems.iter().all(|problem| problem.code == code);
     let count = problems.len();

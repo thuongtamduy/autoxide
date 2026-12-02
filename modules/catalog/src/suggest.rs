@@ -1,4 +1,4 @@
-//! Nguồn gợi ý tìm của `catalog` (D-201) cho `GET /public/search/suggest`: sản phẩm đang bán ở
+//! Nguồn gợi ý tìm của `catalog` cho `GET /public/search/suggest`: sản phẩm đang bán ở
 //! website và danh mục đang hiện. Hai tầng: khớp đúng dấu trên `name_key` trước, khớp không dấu
 //! trên `search_key` (kèm từ đồng nghĩa của khách) sau.
 

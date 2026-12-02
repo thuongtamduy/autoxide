@@ -1,8 +1,8 @@
 # Bước 36 — Tiền, sổ cái, thuế, chứng từ
 
 > Lộ trình: `docs/ROADMAP.md` bước 36 · Thiết kế: `docs/research/business-foundation.md` trụ 4, mục 7, mục 9
-> · Quyết định: D-180 (Money), D-181 (rows), D-182 (write_with_retry), D-183 (chuỗi băm audit),
-> D-184 (reference), D-186, D-187, D-188, D-190, D-194, D-237 (tỉ giá thuộc `ledger`)
+> · Quyết định: (Money), (rows), (write_with_retry), (chuỗi băm audit),
+> (reference), (tỉ giá thuộc `ledger`)
 
 ## Mục tiêu
 
@@ -12,7 +12,7 @@ làm tròn rõ; **sổ cái kép** chỉ thêm, khoá sổ theo kỳ, chống s�
 (`BankFeed`) theo một trong ba chế độ dòng tiền, mỗi chế độ sinh đúng bút toán; **engine thuế** đọc
 biểu thuế có ngày hiệu lực (gói "vn"); **chứng từ** đánh số tuần tự không nhảy số, hoá đơn điện tử qua
 `EInvoiceProvider` (kể cả từ máy tính tiền, phát hành thay người bán khi được uỷ nhiệm), tỉ giá, mẫu in
-HTML/PDF, xuất dữ liệu kế toán, lưu ≥ 10 năm. **Core không bao giờ tự giữ tiền** (D-187): không có tài
+HTML/PDF, xuất dữ liệu kế toán, lưu ≥ 10 năm. **Core không bao giờ tự giữ tiền**: không có tài
 khoản ví, không có số dư "của người mua" nằm ở nền tảng; sổ cái chỉ ghi **nghĩa vụ** và đối soát với
 sao kê của đối tác. Module thương mại (41–49) và tính tiền SaaS (35) dựng trên đây.
 
@@ -48,14 +48,14 @@ sao kê của đối tác. Module thương mại (41–49) và tính tiền SaaS
 | Crate | Sở hữu | Công bố |
 |---|---|---|
 | `modules/tax` · `autoxide-tax` | vùng thuế, nhóm thuế, biểu thuế, gói dữ liệu (mặt điều khiển); hồ sơ thuế (cấp khách) | `dyn TaxEngine` |
-| `modules/ledger` · `autoxide-ledger` | sổ, tài khoản, bút toán, kỳ, chuỗi băm; thanh toán, webhook đối tác, chi trả, tạm giữ, VietQR, sao kê, hàng chờ sai lệch, cài đặt dòng tiền, tỉ giá (D-237) | `dyn Ledger` |
+| `modules/ledger` · `autoxide-ledger` | sổ, tài khoản, bút toán, kỳ, chuỗi băm; thanh toán, webhook đối tác, chi trả, tạm giữ, VietQR, sao kê, hàng chờ sai lệch, cài đặt dòng tiền, tỉ giá | `dyn Ledger` |
 | `modules/invoices` · `autoxide-invoices` | chứng từ, ký hiệu, uỷ nhiệm lập hoá đơn, hoá đơn điện tử, mẫu in, bản xuất kế toán, bản lưu trữ | `dyn Invoices` |
 
 Thanh toán nằm trong `ledger` (không tách module `payments`): mọi đồng tiền đi qua đối tác đều phải
 thành bút toán và được đối soát với sổ — một module giữ cả hai thì không có transaction xuyên module.
 
 **Ngoài phạm vi**: bộ nối đối tác thật (VNPay, MoMo, ngân hàng, VNPT/Viettel/MISA hoá đơn, Casso/SePay
-đọc sao kê…) — cần tài khoản thử, dừng hỏi chủ dự án (D-191); giỏ hàng, đơn hàng, phí sàn theo ngành
+đọc sao kê…) — cần tài khoản thử, dừng hỏi chủ dự án; giỏ hàng, đơn hàng, phí sàn theo ngành
 hàng, hoàn tiền theo đơn (45, 46); điểm thưởng, thẻ quà tặng (47); báo cáo gộp (38); kê khai thuế nộp
 cơ quan thuế (46); bảng tài khoản kế toán đầy đủ theo chế độ kế toán (chỉ ánh xạ mục đích → số hiệu).
 
@@ -63,7 +63,7 @@ cơ quan thuế (46); bảng tài khoản kế toán đầy đủ theo chế đ�
 
 ### Kiểu và trait (phác thảo — tra API thật bằng skill `check-library-api`, `cargo check` xác nhận)
 
-**`autoxide_kernel::decimal`** (D-188; `rust_decimal` 1.43 đã có trong `Cargo.lock` qua
+**`autoxide_kernel::decimal`** (`rust_decimal` 1.43 đã có trong `Cargo.lock` qua
 `sea-orm-migration` — khai ở `[workspace.dependencies]`, KHÔNG bật feature `with-rust_decimal` của
 sea-orm, ghi `STACK.md`):
 
@@ -200,7 +200,7 @@ pub struct TaxQuote { pub lines: Vec<TaxedLine> /* net, taxes: Vec<TaxComponent>
 
 ```rust
 #[async_trait] pub trait Ledger: Send + Sync {
-    /// Ghi một bút toán; `reference` bắt buộc (D-184). Cùng `reference` + cùng nội dung → Replayed.
+    /// Ghi một bút toán; `reference` bắt buộc. Cùng `reference` + cùng nội dung → Replayed.
     async fn post(&self, tenant: &TenantContext, actor: Actor, entry: NewEntry) -> Result<Submitted<Entry>, Error>;
     async fn reverse(&self, tenant: &TenantContext, actor: Actor, entry: Uuid, reversal: NewReversal) -> Result<Submitted<Entry>, Error>;
     async fn ensure_account(&self, tenant: &TenantContext, key: AccountKey) -> Result<Uuid, Error>;
@@ -211,7 +211,7 @@ pub struct TaxQuote { pub lines: Vec<TaxedLine> /* net, taxes: Vec<TaxComponent>
     async fn refund(&self, tenant: &TenantContext, actor: Actor, refund: NewRefund) -> Result<Submitted<Refund>, Error>;
     async fn create_payout(&self, tenant: &TenantContext, actor: Actor, payout: NewPayout) -> Result<Submitted<Payout>, Error>;
     async fn journal(&self, tenant: &TenantContext, query: JournalQuery) -> Result<Page<JournalLine>, Error>; // cho xuất kế toán
-    /// Tỉ giá hiệu lực ngày `on` (D-237: tỉ giá thuộc `ledger` — `ledger` đăng ký trước `invoices` nên không gọi
+    /// Tỉ giá hiệu lực ngày `on` (: tỉ giá thuộc `ledger` — `ledger` đăng ký trước `invoices` nên không gọi
     /// được `Invoices`; `invoices`, `marketplace`, báo cáo gộp 38 và đa tiền tệ 63 đọc qua đây).
     async fn exchange_rate(&self, tenant: &TenantContext, base: Currency, quote: Currency, on: NaiveDate) -> Result<Option<ExchangeRate>, Error>;
 }
@@ -308,7 +308,7 @@ Kèm `event::outbox_migration("ledger")`, `job::jobs_migration("ledger")`.
 | `invoices_documents` | `id`, `tenant_id`, `org_id` (bên lập), `on_behalf_of_org_id` (uỷ nhiệm), `kind`, `series_id`, `number` (null khi nháp), `status` (`draft`/`issued`/`submitting`/`accepted`/`rejected`/`cancelled`/`replaced`/`adjusted`), `issue_date`, `price_mode`, `subtotal_*`, `tax_*`, `total_*`, `base_total_minor`/`_currency`, `exchange_rate`, `exchange_rate_id`, `buyer` (JSON ảnh chụp: tên, MST, `Address`, email, loại), `seller` (JSON ảnh chụp), `tax_snapshot` (JSON), `related_document_id`, `provider_ref`, `authority_code` (mã CQT), `lookup_code`, `xml_key`/`pdf_key` (khoá file trong `Storage`), `source_module`, `source_id`, `reference`, `reference_fingerprint`, `retention_until` (date), `issued_by`, `created_at`, `updated_at` | unique (`tenant_id`, `series_id`, `number`); unique (`tenant_id`, `source_module`, `reference`); index (`tenant_id`, `org_id`, `issue_date`, `id`) |
 | `invoices_lines` | `id`, `tenant_id`, `document_id`, `line_no`, `kind` (`goods`/`service`/`discount`/`note`), `item_ref`, `description`, `unit`, `quantity` (chữ thập phân), `unit_price_*`, `discount_*`, `net_*`, `tax_category`, `rate_percent`, `tax_*`, `total_*` | index (`tenant_id`, `document_id`, `line_no`) |
 | `invoices_mandates` | uỷ nhiệm lập hoá đơn: `id`, `tenant_id`, `principal_org_id` (bên uỷ nhiệm, người bán), `agent_org_id` (bên nhận, sàn), `kinds` (JSON), `valid_from`, `valid_to`, `document_file_id`, `status` (`active`/`revoked`), `created_at` | index (`tenant_id`, `principal_org_id`, `status`) |
-| `ledger_fx_rates` (D-237) | `id`, `tenant_id`, `base`, `quote`, `rate` (chữ), `effective_date`, `source` (`manual`/`provider:<tên>`), `created_by`, `created_at` | unique (`tenant_id`, `base`, `quote`, `effective_date`, `source`) |
+| `ledger_fx_rates` | `id`, `tenant_id`, `base`, `quote`, `rate` (chữ), `effective_date`, `source` (`manual`/`provider:<tên>`), `created_by`, `created_at` | unique (`tenant_id`, `base`, `quote`, `effective_date`, `source`) |
 | `invoices_templates` | `id`, `tenant_id`, `org_id` (null = cả khách), `kind`, `locale`, `version`, `body`, `status` (`draft`/`active`), `updated_at` | unique (`tenant_id`, `org_id`, `kind`, `locale`, `version`) — cột null dùng chuỗi rỗng / UUID nil |
 | `invoices_exports` | `id`, `tenant_id`, `org_id`, `profile`, `format` (`csv`/`xlsx`), `period_from`, `period_to`, `status`, `file_key`, `error`, `created_by`, `created_at` | index (`tenant_id`, `created_at`) |
 | `invoices_archives` | **mặt điều khiển** (khách đã xoá vẫn còn): `id`, `tenant_id`, `created_at`, `retain_until`, `storage_prefix`, `manifest_sha256` | index (`tenant_id`) |
@@ -338,7 +338,7 @@ Kèm outbox, jobs migration. Mẫu in mặc định nằm trong repo: `modules/i
    `autoxide doctor` có bước `ledger.balances` tính lại `SUM` từ dòng và báo tài khoản lệch. Số dư tại
    ngày = số dư cuối kỳ khoá gần nhất + tổng dòng sau đó (`CAST(SUM(…) AS BIGINT)` — Postgres trả
    `numeric` cho `SUM(bigint)`).
-6. **Chuỗi băm** (mượn D-183, `modules/audit/src/chain.rs`): job `ledger.seal_entries` (lịch 10 giây) lấy
+6. **Chuỗi băm** (mượn, `modules/audit/src/chain.rs`): job `ledger.seal_entries` (lịch 10 giây) lấy
    bút toán chưa niêm phong của từng sổ theo `id`, khoá `ledger_chain_heads`, gán `sequence`, ghi
    `entry_hash` (SHA-256 của id, sổ, ngày, posted_at, reference, reverses, các dòng — **không gồm
    `tenant_id`**, để tách / gộp khách ở bước 38 không làm gãy chuỗi), `chain_hash`, tiền tố `ledger-v1`.
@@ -364,7 +364,7 @@ chiếu), phí cổng 1.100 đ. `FlowEvent` = `PaymentCaptured` · `FeeCharged` 
 Kiểm sau mỗi kịch bản: `clearing.gateway` khớp số đối tác báo trong sao kê; ở chế độ thu hộ, sau chi trả
 `payable.seller_*[S]` = 0. Chế độ không hợp với cổng (cổng không có `split`) → `ledger.flow_mode_unsupported`.
 `TaxWithheld` ở chế độ tự thu → `ledger.flow_mode_unsupported` (nền tảng không có chức năng thanh toán
-thì không khấu trừ — D-187).
+thì không khấu trừ).
 
 ### Thanh toán, webhook, đối soát, VietQR
 
@@ -434,7 +434,7 @@ thì không khấu trừ — D-187).
   NĐ 123/2020 Điều 19 sửa bởi NĐ 70/2025 — cần đối chiếu) hay `cancel` theo thông báo sai sót.
 - Hoá đơn từ máy tính tiền: kind `cash_register_invoice`, ký hiệu có nhà cung cấp hỗ trợ
   `CashRegister`; không ký số, mã do phần mềm sinh, nhà cung cấp chuyển cơ quan thuế trong ngày.
-- Chứng từ ngoại tệ: lấy tỉ giá ngày `issue_date` qua `Ledger::exchange_rate` (D-237; nguồn ưu tiên: `manual` rồi nhà cung cấp; không có →
+- Chứng từ ngoại tệ: lấy tỉ giá ngày `issue_date` qua `Ledger::exchange_rate` (nguồn ưu tiên: `manual` rồi nhà cung cấp; không có →
   `invoices.rate_missing`), lưu `exchange_rate` + `exchange_rate_id` + `base_total` — không tính lại.
 - Mọi dòng lưu ảnh chụp: mô tả, đơn vị, giá, `rate_percent`, nhóm thuế, `tax_snapshot` của `TaxQuote`.
 - **Lưu trữ**: chứng từ `issued` trở đi không xoá được (`invoices.retention_hold`); khi nhận
@@ -457,7 +457,7 @@ thì không khấu trừ — D-187).
 ### API REST
 
 Mọi route dưới `/api/v1/<module>`, `TenantContext` + `Principal` (trừ webhook), envelope `Data`/`Page`/
-`Problem`, lệnh ghi có `reference` (D-184) hoặc `Idempotency-Key`, tạo mới trả `Created`.
+`Problem`, lệnh ghi có `reference` hoặc `Idempotency-Key`, tạo mới trả `Created`.
 
 **`/api/v1/tax`**: `GET /jurisdictions` · `GET /categories?jurisdiction=` · `GET /rates?jurisdiction=&category=&on=`
 (`tax.read`) · `POST /quote` (`tax.read`; chỉ tính) · `GET /profiles`, `GET /profiles/{org_id}`,
@@ -473,7 +473,7 @@ Mọi route dưới `/api/v1/<module>`, `TenantContext` + `Principal` (trừ web
 `POST /payments/{id}/refunds` (`ledger.refunds_create`) · `POST /payouts` (`ledger.payouts_create`),
 `GET /payouts`, `GET /payouts/{id}` · `GET|POST /bank-accounts`, `PATCH /bank-accounts/{id}` ·
 `GET /exceptions`, `POST /exceptions/{id}/resolve` (`ledger.reconcile`) ·
-`GET /exchange-rates?base=&quote=&on=`, `POST /exchange-rates`, `POST /exchange-rates/fetch` (`ledger.settings_manage`; D-237) · `POST /reconciliations`
+`GET /exchange-rates?base=&quote=&on=`, `POST /exchange-rates`, `POST /exchange-rates/fetch` (`ledger.settings_manage`) · `POST /reconciliations`
 (chạy ngay), `GET /reconciliations` · **công khai**: `POST /webhooks/{provider}`, `POST /bank-feeds/{provider}`.
 Đọc dùng `ledger.read` (phạm vi theo nút: `unit` / `subtree` / `tenant` lọc theo `org_id` của sổ).
 
@@ -499,7 +499,7 @@ cùng service, cùng permission với route tương ứng (luật 8).
 `ledger.exception_opened`, `ledger.exception_resolved` · `invoices.document_issued`,
 `invoices.document_accepted`, `invoices.document_rejected`, `invoices.document_cancelled`,
 `invoices.document_corrected`, `invoices.export_ready`. Payload chỉ ID, số tiền, trạng thái — không tên,
-email, số điện thoại. Bên nhận chịu được nhận lại (D-054).
+email, số điện thoại. Bên nhận chịu được nhận lại.
 
 ### Job / lịch
 
@@ -570,7 +570,7 @@ bảng, không phải biến môi trường. Sinh lại `.env.example`.
 | `invoices.not_draft` | 409 | Chỉ sửa hay xoá được chứng từ nháp. Chứng từ đã phát hành thì lập chứng từ điều chỉnh hoặc thay thế. |
 | `invoices.retention_hold` | 409 | Chứng từ kế toán phải lưu tới {until}, không xoá được. |
 | `invoices.series_not_found` | 404 | Không tìm thấy ký hiệu chứng từ này. |
-| `invoices.no_active_series` | 409 | Không có dãy số đang hoạt động cho đơn vị, loại chứng từ và năm `{year}` (D-20261127-no-active-series-code). |
+| `invoices.no_active_series` | 409 | Không có dãy số đang hoạt động cho đơn vị, loại chứng từ và năm `{year}`. |
 | `invoices.series_inactive` | 409 | Ký hiệu `{symbol}` đã ngừng dùng. |
 | `invoices.mandate_missing` | 403 | Chưa có uỷ nhiệm còn hiệu lực để lập hoá đơn thay người bán này. |
 | `invoices.provider_not_configured` | 422 | Khách chưa cấu hình nhà cung cấp hoá đơn điện tử `{provider}`. |
@@ -598,7 +598,7 @@ Mỗi dòng là một commit (hoặc vài commit nhỏ), `./gate.sh --quick` tr�
 7. `ledger` VietQR, tài khoản ngân hàng, `BankFeed`, khớp tự động → **mục 9**.
 8. Kernel `einvoice`; module `invoices`: ký hiệu, chứng từ, phát hành, uỷ nhiệm, điều chỉnh / thay thế,
    máy tính tiền → **mục 6, 8**.
-9. `ledger` tỉ giá (`ledger_fx_rates`, `Ledger::exchange_rate`, D-237) + `ExchangeRateSource`; ngoại tệ trên chứng
+9. `ledger` tỉ giá (`ledger_fx_rates`, `Ledger::exchange_rate`) + `ExchangeRateSource`; ngoại tệ trên chứng
    từ và bút toán → **mục 10**.
 10. Lưu trữ 10 năm: `retention_until`, chặn xoá, `USER_DELETED`, `purge_expired`, `archive` → **nửa còn
     lại mục 7**.
@@ -648,7 +648,7 @@ không bỏ qua bên nào. Tên gợi ý:
 - [ ] Mọi mục `- [ ]` của bước 36 trong ROADMAP đánh `[x]`, mỗi mục khớp commit ở "Thứ tự làm".
 - [ ] `./gate.sh` (đầy đủ, SQLite + Postgres) xanh; `cargo xtask check` xanh (ranh giới `api`, bản dịch đủ mã).
 - [ ] Không chỗ nào trong core tự giữ tiền: không bảng / endpoint nhận tiền vào tài khoản của nền tảng
-      ngoài qua `PaymentGateway`/`BankFeed`; tài liệu nói rõ (D-187).
+      ngoài qua `PaymentGateway`/`BankFeed`; tài liệu nói rõ.
 - [ ] `docs/openapi.json`, `.env.example` sinh lại; `STACK.md` có `rust_decimal`, engine mẫu, thư viện PDF,
       thư viện XLSX; quyết định mới ghi `docs/DECISIONS.md` (decimal + làm tròn; numbering; contribute;
       payments trong ledger; chuỗi băm sổ cái; chọn thư viện mẫu / PDF / XLSX; căn cứ pháp lý của mục lưu
@@ -665,7 +665,7 @@ không bỏ qua bên nào. Tên gợi ý:
   dùng chuỗi rỗng / UUID nil thay null cho cột nằm trong khoá unique (cả hai database cùng hành vi).
 - **Thứ tự khoá**: kỳ (chia sẻ) → số dư theo `account_id` tăng dần. Khoá ngược thứ tự = deadlock 40P01 trên
   Postgres (`write_with_retry` cứu được nhưng tốn); SQLite không lộ lỗi này — test đồng thời trên Postgres mới thấy.
-- **Một lệnh lỗi làm hỏng cả transaction Postgres** (D-158): chèn trùng thì dùng `ON CONFLICT DO NOTHING`
+- **Một lệnh lỗi làm hỏng cả transaction Postgres**: chèn trùng thì dùng `ON CONFLICT DO NOTHING`
   rồi đọc lại, không bắt lỗi unique giữa chừng.
 - **Không gọi mạng trong transaction ghi** (cổng thanh toán, nhà cung cấp hoá đơn, nguồn tỉ giá, `TaxEngine`
   đọc database mặt điều khiển): SQLite chặn mọi lệnh ghi khác trong lúc đó. Gọi trước hoặc sau, trạng thái
@@ -686,13 +686,13 @@ không bỏ qua bên nào. Tên gợi ý:
   không sửa, cần đổi thì thêm `v2`.
 - **Mô tả bút toán** vào chuỗi băm nên không được chứa dữ liệu cá nhân (không xoá được) — chỉ chữ cố định
   của module, người / khách chỉ bằng ID.
-- **`overflow-checks`** bật ở release (D-179): mọi phép cộng tiền dùng `Money::checked_*`, cộng dồn số dư
+- **`overflow-checks`** bật ở release: mọi phép cộng tiền dùng `Money::checked_*`, cộng dồn số dư
   dùng `rows::adjust` (chặn tràn ở `WHERE`).
 
 ## Căn cứ pháp lý
 
 Nguồn đối chiếu ngày 13/11/2026 qua báo chí / công ty luật — **cần đối chiếu văn bản gốc / người có chuyên
-môn pháp lý trước khi chạy thật** (D-186):
+môn pháp lý trước khi chạy thật**:
 
 - Luật Kế toán 88/2015/QH13, Điều 41 (lưu chứng từ, sổ kế toán ≥ 10 năm), Điều 11 (đơn vị tiền tệ là Đồng
   Việt Nam, ngoại tệ quy đổi); NĐ 174/2016/NĐ-CP, Điều 12 (thời hạn tính từ kết thúc kỳ kế toán năm).
@@ -702,7 +702,7 @@ môn pháp lý trước khi chạy thật** (D-186):
   tính tiền (ngưỡng doanh thu hộ kinh doanh 1 tỷ đ/năm, lộ trình — để dạng dữ liệu), xử lý hoá đơn sai sót
   (Điều 19); hướng dẫn của Bộ Tài chính về uỷ nhiệm lập hoá đơn (TT 78/2021/TT-BTC và văn bản thay thế — cần
   đối chiếu).
-- NĐ 52/2024/NĐ-CP và TT 40/2024/TT-NHNN: dịch vụ hỗ trợ thu hộ, chi hộ cần giấy phép → core không giữ tiền (D-187).
+- NĐ 52/2024/NĐ-CP và TT 40/2024/TT-NHNN: dịch vụ hỗ trợ thu hộ, chi hộ cần giấy phép → core không giữ tiền.
 - NĐ 117/2025/NĐ-CP (hiệu lực 01/7/2025): sàn có chức năng thanh toán khấu trừ, nộp thay thuế GTGT, TNCN của
   hộ / cá nhân kinh doanh; tỉ lệ là dữ liệu; cần đối chiếu NĐ 68/2026 và quy định hộ kinh doanh từ 2026.
 - Luật Thuế GTGT 48/2024/QH15 (thuế suất 0/5/10%); giảm 2% (mức 8%) từ 01/7/2025 tới hết 31/12/2026 theo nghị
@@ -736,16 +736,16 @@ Ghi mỗi quyết định vào `docs/DECISIONS.md` (skill `record-decision`).
 - **Ánh xạ tài khoản "vn"** và hồ sơ xuất cho phần mềm kế toán cụ thể: chỉ đưa vào khi đối chiếu được nguồn
   công bố; không thì để hồ sơ chung và cho khách tự ánh xạ.
 
-## Bổ sung theo đối chiếu thiết kế 2 (D-208…D-218)
+## Bổ sung theo đối chiếu thiết kế 2 (…)
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 
-- **Thống nhất với 45, 46 (D-218, B-b3, B-3.2d).** Bộ tên tài khoản ở đây là bộ duy nhất; tiền thu hộ ghi
+- **Thống nhất với 45, 46 (B-b3, B-3.2d).** Bộ tên tài khoản ở đây là bộ duy nhất; tiền thu hộ ghi
   lúc thu vào `clearing.*`; phí sàn và khấu trừ thay ghi lúc `orders.order_completed`; `ledger_holds` là cơ
   chế tạm giữ duy nhất — `api` thêm `Ledger::hold_status(source_module, source_id)` cho `marketplace`.
-- **Một hạn thanh toán (D-218, B-b10).** `AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES` (30) là nguồn duy nhất,
+- **Một hạn thanh toán (B-b10).** `AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES` (30) là nguồn duy nhất,
   kể cả VietQR; `api` trả `expires_at` cho `orders`.
-- **COD (D-216, B-b1).** `ledger_flow_settings.cod_remittance` (`partner_collection` / `seller_direct`):
+- **COD (B-b1).** `ledger_flow_settings.cod_remittance` (`partner_collection` / `seller_direct`):
   tiền COD về tài khoản thu hộ của đối tác hay thẳng người bán, **không bao giờ** về tài khoản của nhà vận
   hành sàn; `seller_direct` thì phí và khấu trừ thay thu bằng hoá đơn phí định kỳ hay công nợ
   (`receivable.seller[S]`).
@@ -759,7 +759,7 @@ Ghi mỗi quyết định vào `docs/DECISIONS.md` (skill `record-decision`).
   hộ và cá nhân kinh doanh, doanh nghiệp tự kê khai (theo `tax_profile.kind`). Căn cứ NĐ 117/2025/NĐ-CP —
   **cần đối chiếu văn bản gốc**.
 
-## Bổ sung theo đối chiếu thiết kế đợt 2 (D-223…D-227)
+## Bổ sung theo đối chiếu thiết kế đợt 2 (…)
 
 > Nguồn: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong `docs/research/ui-traceability.md` (đợt 2).
 

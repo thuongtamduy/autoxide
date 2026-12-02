@@ -1,4 +1,4 @@
-//! Contract of the `notifications` module for other modules (step 37, D-348). Other modules obtain
+//! Contract of the `notifications` module for other modules (step 37). Other modules obtain
 //! `context.require::<dyn Notifier>()` at startup (registered AFTER `notifications`), declare their
 //! notification kinds with [`Notifier::declare`] right in `Module::start`, then send with
 //! [`Notifier::notify`] from an event handler or job — NOT inside their own write transaction.
@@ -162,7 +162,7 @@ pub struct NotificationKind {
     pub purpose: Option<&'static str>,
     /// A message inviting opt-in to marketing: each address receives it only once per channel.
     pub invitation: bool,
-    /// Variable schema for tenant-authored templates (D-206): the template variables that may be used
+    /// Variable schema for tenant-authored templates: the template variables that may be used
     /// (`{{ code }}`). Empty → derived from the `{name}` placeholders of the default template (all optional),
     /// plus `link`.
     pub variables: &'static [Variable],
@@ -187,7 +187,7 @@ impl NotificationKind {
         }
     }
 
-    /// Declares the variable schema for tenant-authored templates (D-206), e.g. `Variable::required("link", "…")`.
+    /// Declares the variable schema for tenant-authored templates, e.g. `Variable::required("link", "…")`.
     pub const fn variables(mut self, variables: &'static [Variable]) -> Self {
         self.variables = variables;
         self

@@ -1,4 +1,4 @@
-//! Distributing data from a parent tenant to child tenants (step 38, D-20261118-step38-distribution): a parent
+//! Distributing data from a parent tenant to child tenants (step 38): a parent
 //! tenant (chain, head office) pushes one of its records (catalog, price list…) down to its child tenants,
 //! including child tenants that have their own database.
 //!
@@ -13,7 +13,7 @@
 //!    registry, checks the child is still a descendant and has the module enabled, calls `apply` (writes the
 //!    child's database through the child's service), then updates the target row.
 //!
-//! The two databases share no transaction: `apply` MUST be idempotent (create with [`reference`], D-184;
+//! The two databases share no transaction: `apply` MUST be idempotent (create with [`reference`];
 //! update only when the new version is greater than the version stored at the child). If the process dies
 //! after the child has written but before the parent updates the target row, the rerun finds the record
 //! already at the child, gets [`Applied::Unchanged`], and the target becomes `applied`.
@@ -62,7 +62,7 @@ impl DistributionItem {
         DistributionItem { parent, record_kind: record_kind.into(), record_id, version, payload }
     }
 
-    /// Reference code (D-184) of the record at the child tenant: the same record of the same parent always
+    /// Reference code of the record at the child tenant: the same record of the same parent always
     /// yields the same code, across versions too; `apply` finds the already received record by this code.
     pub fn reference(&self) -> String {
         format!("dist:{}:{}:{}", self.parent, self.record_kind, self.record_id)

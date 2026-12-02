@@ -1,5 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `conversations` (bước 38,
-//! D-20261118-step38-relocation): cuộc trò chuyện, chặn và báo vi phạm theo nút; tin và con trỏ đọc
+//! Chính sách tách / gộp khách của các bảng của `conversations` (bước 38): cuộc trò chuyện, chặn và báo vi phạm theo nút; tin và con trỏ đọc
 //! đi theo cuộc trò chuyện; đường dây, yêu cầu gọi lại, cuộc gọi theo nút; bộ đếm throttle và
 //! webhook thoại là dữ liệu tạm, không đi đâu cả.
 

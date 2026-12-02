@@ -1,4 +1,4 @@
-//! Export of a whole tenant's data (step 35 "design 2 review", A-b9, D-328).
+//! Export of a whole tenant's data (step 35 "design 2 review", A-b9).
 //!
 //! One export run is one `kernel_tenant_exports` row (control plane) and one `kernel.export_tenant` job of
 //! the control database: the job reads every row of the tenant in every tenant-level table (the same
@@ -9,7 +9,7 @@
 //!
 //! - The tenant's own administrators (`kernel.data.export`) can request an export; platform staff
 //!   (`kernel.tenants.operate`) can export another tenant only after ENTERING that tenant through a support
-//!   access grant that is still valid (D-313, D-20261121-export-entry). Requesting, downloading and
+//!   access grant that is still valid. Requesting, downloading and
 //!   creating a link all write events into the tenant itself.
 //! - Download with a signed-in request, or with a time-limited link (24 hours) to open in a browser.
 //! - The file is kept `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS` days (default 30), then a cleanup job deletes
@@ -61,7 +61,7 @@ pub const EXPORT_RETENTION_DAYS: Setting = Setting::new(
 .with_default("30");
 
 /// Event written into the exported tenant ITSELF (the tenant's audit shows who exported and through which
-/// path, including a platform staff member's support access grant; D-20261121-export-entry).
+/// path, including a platform staff member's support access grant).
 pub(crate) const TENANT_EXPORT_REQUESTED: EventInfo = EventInfo::new(
     "kernel.tenant_export_requested",
     "An export of all the data of the tenant was requested (`export_id`, `reason`).",
@@ -549,7 +549,7 @@ impl TenantExports {
     }
 
     /// Like [`TenantExports::content_by_token`], for a request from the web origin of tenant `origin`'s verified
-    /// domain: a link to another tenant's export answers like a wrong link (D-20261125-tenant-cors).
+    /// domain: a link to another tenant's export answers like a wrong link.
     pub(crate) async fn content_by_token_for(
         &self,
         token: &str,

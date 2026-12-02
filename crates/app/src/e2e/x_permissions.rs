@@ -7,7 +7,7 @@
 //! lượt nào kết luận được thì test đỏ (bài dò không được qua mà không thử gì).
 //!
 //! Chiều ngược lại (permission ĐƯỢC khai mà service vẫn từ chối) không kiểm ở đây: vài operation cần cùng lúc hai
-//! permission, `x-permissions` ("một trong các permission là đủ") không diễn đạt được (D-20261126-permission-gate).
+//! permission, `x-permissions` ("một trong các permission là đủ") không diễn đạt được.
 
 use std::collections::BTreeMap;
 

@@ -10,7 +10,7 @@
 //!
 //! `code` is a contract with clients: changing a code is a breaking change. `code` is also
 //! the i18n key of the message; the English sentence written where the error is created is the default
-//! text, and translations are looked up by `code` (docs/DECISIONS.md D-039).
+//! text, and translations are looked up by `code` (docs/DECISIONS.md).
 //!
 //! ```
 //! use autoxide_kernel::error::Error;
@@ -98,7 +98,7 @@ impl ErrorKind {
 /// The message is written as an English **template**, with `{name}` placeholders filled in by
 /// [`with_param`](Self::with_param) - not pre-assembled with `format!`: translations are looked up by the
 /// template itself (key `field:<template>` in `locales/vi.json`, like gettext using the source sentence
-/// as the key), then the values are filled in (D-262). `cargo xtask check` rejects untranslated and
+/// as the key), then the values are filled in. `cargo xtask check` rejects untranslated and
 /// pre-assembled sentences.
 ///
 /// ```
@@ -143,7 +143,7 @@ impl FieldError {
     #[must_use]
     pub fn with_param(mut self, name: impl Into<Cow<'static, str>>, value: impl ToString) -> Self {
         self.params.push((name.into(), value.to_string()));
-        // Điền một lượt (D-150): giá trị người dùng gõ có `{x}` không bị thay tiếp. Còn chỗ chưa
+        // Điền một lượt: giá trị người dùng gõ có `{x}` không bị thay tiếp. Còn chỗ chưa
         // có giá trị (đang gán dở) thì giữ câu mẫu.
         let params: Vec<(&str, &str)> = self.params().collect();
         self.message = crate::i18n::fill_all(&self.template, &params)

@@ -1,5 +1,5 @@
-//! Vụ việc (bước 37, D-363): báo vi phạm sở hữu trí tuệ / hàng giả / hàng cấm và khiếu nại của người
-//! tiêu dùng (D-364), tiếp nhận → ẩn đích → phản hồi của bên bị phản ánh → quyết định, có hạn và lưu vết.
+//! Vụ việc (bước 37): báo vi phạm sở hữu trí tuệ / hàng giả / hàng cấm và khiếu nại của người
+//! tiêu dùng, tiếp nhận → ẩn đích → phản hồi của bên bị phản ánh → quyết định, có hạn và lưu vết.
 //!
 //! - Hạn là dữ liệu có ngày hiệu lực: quy tắc `cases.deadlines` (giờ xác nhận đã nhận, ngày làm việc để
 //!   phản hồi và để quyết định theo loại, giờ với yêu cầu của cơ quan, ngày lễ, múi giờ). Ngày làm việc
@@ -775,7 +775,7 @@ impl ComplianceService {
         after.updated_at = now();
         let transaction = tenant.database().begin_write().await?;
         if restriction.is_some() {
-            // Khoá mọi vụ cùng đích trước khi xét "còn vụ khác đang ẩn" (D-181): hai vụ cùng ẩn
+            // Khoá mọi vụ cùng đích trước khi xét "còn vụ khác đang ẩn": hai vụ cùng ẩn
             // một đích được khôi phục cùng lúc từng cùng thấy vụ kia còn ẩn trên Postgres, nên
             // không bên nào phát `target_restored` — nội dung bị ẩn vĩnh viễn.
             lock_target(&transaction, tenant, &after.target).await?;

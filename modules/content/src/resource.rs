@@ -1,9 +1,9 @@
-//! Loại đối tượng của `content` trong sổ đối tượng của kernel (D-123): module khác (bình luận,
+//! Loại đối tượng của `content` trong sổ đối tượng của kernel: module khác (bình luận,
 //! bản tin, menu) hỏi một bài / trang / danh mục có không, có công khai không, tiêu đề, tóm tắt,
 //! đường dẫn — mà không phụ thuộc crate `content` và không đọc bảng của nó.
 //!
 //! - `content.entry`: bài viết hay trang.
-//! - `content.term` (D-238): danh mục hay thẻ; danh mục có cây (`children`). Đường dẫn công khai
+//! - `content.term`: danh mục hay thẻ; danh mục có cây (`children`). Đường dẫn công khai
 //!   `/<tiền tố bài viết>/category/<slug>` hay `/…/tag/<slug>`.
 
 use std::collections::HashMap;
@@ -72,8 +72,8 @@ impl ResourceResolver for EntryResolver {
                 let owners = draft.created_by.into_iter().collect();
                 // Đang công khai: thông tin của bản công khai (thứ người đọc thấy). Không thì
                 // `public` là `false` và không đưa tiêu đề, tóm tắt của bản nháp ra ngoài — module
-                // khác có thể chép chúng vào mail gửi người lạ (D-150).
-                // Mục bị ẩn vì vụ việc (D-363) không công khai với module khác.
+                // khác có thể chép chúng vào mail gửi người lạ.
+                // Mục bị ẩn vì vụ việc không công khai với module khác.
                 let resource =
                     match live.remove(&draft.id).filter(|live| live.restricted_at.is_none()) {
                         Some(live) => Resource::new(live.title)

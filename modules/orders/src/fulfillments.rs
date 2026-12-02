@@ -1,4 +1,4 @@
-//! Giao hàng nhiều lần (D-204, D-20261119-step45-pickup-preorder): mỗi lần yêu cầu vận đơn là một
+//! Giao hàng nhiều lần: mỗi lần yêu cầu vận đơn là một
 //! dòng `orders_fulfillments` (khoá `fulfillment:<id>` gửi `shipping`) với các đơn vị đã sẵn sàng —
 //! hàng có sẵn đi ngay, hàng đặt trước chỉ khi `inventory` đã chia đủ hàng về
 //! (`inventory.preorder_allocated`). Đơn chỉ `delivered` khi mọi đơn vị cần giao (trừ phần đã huỷ)
@@ -200,7 +200,7 @@ impl OrdersService {
                     .await?;
                 let rows = fulfillments_of(&transaction, tenant, id).await?;
                 let sent = shipped(&rows, &[REQUESTED, SHIPPING, DELIVERED]);
-                // Trả trước một phần (D-232): hàng đặt trước chỉ đi khi phần còn lại đã trả.
+                // Trả trước một phần: hàng đặt trước chỉ đi khi phần còn lại đã trả.
                 let plan = self.advance_plan(&transaction, tenant, id).await?;
                 let blocked = crate::advance_flow::preorder_blocked(plan.as_ref());
                 let held_back = blocked

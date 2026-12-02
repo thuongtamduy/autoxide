@@ -1,5 +1,5 @@
 //! Ghi chú thuộc một nút của cây tổ chức (bước 34 mục 2): `org_id`, ghi chú cũ ở nút gốc
-//! (= ID của khách). Cột NULL được ở database, điền ngay ở đây và service luôn ghi (D-304 mục 6).
+//! (= ID của khách). Cột NULL được ở database, điền ngay ở đây và service luôn ghi.
 
 use autoxide_kernel::migration::prelude::*;
 use sea_orm::{ConnectionTrait, Statement};

@@ -4,7 +4,7 @@ pub(crate) mod image_draft {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_image_drafts` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_image_drafts` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_image_drafts", scope = tenant)]
     pub(crate) struct ImageDraftRow {

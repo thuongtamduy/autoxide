@@ -1,4 +1,4 @@
-//! Mã một lần qua SMS cho **đăng nhập** bằng số điện thoại (bước 47, D-20261120-phone-accounts): cài
+//! Mã một lần qua SMS cho **đăng nhập** bằng số điện thoại (bước 47): cài
 //! `autoxide_auth::api::PhoneCodes` và cắm vào `auth` (đăng ký trước) qua `AuthExtensions`.
 //!
 //! Dùng chung bảng mã, cách sinh / băm mã, quy tắc số được nhận, giới hạn gửi và bên gửi SMS với xác
@@ -40,7 +40,7 @@ use crate::verification::{
 const NOBODY: Uuid = Uuid::nil();
 /// Cửa sổ đếm lần nhập sai của một số.
 pub(crate) const WRONG_WINDOW: Duration = Duration::from_hours(CHALLENGE_KEEP_HOURS);
-/// Số ngày nhớ một client đã đăng nhập đúng bằng mã của một số (D-20261126-otp-nist): client quen không bị trần
+/// Số ngày nhớ một client đã đăng nhập đúng bằng mã của một số: client quen không bị trần
 /// chung của số chặn.
 pub(crate) const KNOWN_CLIENT_DAYS: i64 = 90;
 /// Trần cứng số lần sai liên tiếp của một số, mọi client cộng lại, kể từ lần đúng gần nhất — không theo cửa sổ thời

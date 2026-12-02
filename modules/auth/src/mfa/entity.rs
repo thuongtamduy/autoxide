@@ -1,4 +1,4 @@
-//! Bảng `auth_totp` và `auth_recovery_code`: bản ghi của lớp `db` (D-20261126-kernel-data-layer).
+//! Bảng `auth_totp` và `auth_recovery_code`: bản ghi của lớp `db`.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;

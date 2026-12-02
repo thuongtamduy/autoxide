@@ -26,7 +26,7 @@ const DIGITS: u8 = 6;
 const STEP_SECONDS: u64 = 30;
 /// Số bước lệch cho phép mỗi phía.
 const SKEW: u16 = 1;
-/// Mục đích khi mã hoá secret TOTP (`Sealer`, D-257): secret lưu đã mã hoá, gắn với khách và dòng
+/// Mục đích khi mã hoá secret TOTP (`Sealer`): secret lưu đã mã hoá, gắn với khách và dòng
 /// `auth_totp`; chỉ mở lúc kiểm mã.
 pub(crate) const SECRET_PURPOSE: &str = "auth.totp_secret";
 
@@ -52,7 +52,7 @@ pub(crate) struct MfaService {
     /// Khoá gốc: mã hoá secret TOTP khi lưu (bước 33).
     secrets: SecretKey,
     issuer: String,
-    // Đếm mã sai khi tắt TOTP / tạo lại recovery code, theo người dùng (D-079): người
+    // Đếm mã sai khi tắt TOTP / tạo lại recovery code, theo người dùng: người
     // cầm access token bị lộ không đoán mã vô hạn được.
     throttle: LoginThrottle,
     outbox: Outbox,
@@ -98,7 +98,7 @@ impl MfaService {
         self.throttle.clear(tenant, &key).await
     }
 
-    /// Xác nhận lại người đang đăng nhập bằng mã TOTP (D-272), thay cho mật khẩu ở thao tác nhạy
+    /// Xác nhận lại người đang đăng nhập bằng mã TOTP, thay cho mật khẩu ở thao tác nhạy
     /// cảm. Như mọi lần nhập mã: tính vào giới hạn sai, mã đã dùng không dùng lại được. Chưa bật
     /// TOTP thì báo `auth.mfa_not_enabled`.
     pub(crate) async fn reauthenticate(
@@ -526,7 +526,7 @@ pub(crate) mod tests {
         .unwrap();
     }
 
-    /// Đoán mã để tắt TOTP: sau 5 lần sai thì bị khoá, kể cả khi gửi mã đúng (D-079).
+    /// Đoán mã để tắt TOTP: sau 5 lần sai thì bị khoá, kể cả khi gửi mã đúng.
     #[tokio::test]
     async fn doan_ma_tat_totp_bi_khoa() {
         TestDatabase::run(async |test| {

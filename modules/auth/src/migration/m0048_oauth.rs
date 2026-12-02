@@ -1,4 +1,4 @@
-//! Máy chủ uỷ quyền OAuth 2.1 cho MCP (bước 71 G4, D-20261126-mcp-oauth): client đăng ký động, grant (một lần người
+//! Máy chủ uỷ quyền OAuth 2.1 cho MCP (bước 71 G4): client đăng ký động, grant (một lần người
 //! dùng duyệt cho một client), access / refresh token của grant. Bảng cấp khách: khoá chính `(tenant_id, id)`. Không
 //! foreign key — token xoá cùng grant trong transaction của lệnh thu hồi.
 

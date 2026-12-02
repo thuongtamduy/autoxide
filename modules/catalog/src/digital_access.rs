@@ -75,7 +75,7 @@ impl CatalogService {
         tenant: &TenantContext,
         grant: DownloadGrantRow,
     ) -> Result<FileLink, Error> {
-        // Một câu `UPDATE` có điều kiện (không đọc trước — D-181): request đồng thời không trừ quá số lượt.
+        // Một câu `UPDATE` có điều kiện (không đọc trước): request đồng thời không trừ quá số lượt.
         let transaction = tenant.db().begin_write().await?;
         let changed = transaction
             .update::<DownloadGrantRow>()

@@ -1,4 +1,4 @@
-//! Kiểm tra sức khoẻ website (bước 67, D-20261122-site-health): kết quả lần kiểm gần nhất của mỗi website
+//! Kiểm tra sức khoẻ website (bước 67): kết quả lần kiểm gần nhất của mỗi website
 //! (một dòng mỗi website), để hộp việc đếm và giao diện hiện.
 
 use autoxide_kernel::migration::prelude::*;

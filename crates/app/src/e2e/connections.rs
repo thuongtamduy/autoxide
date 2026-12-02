@@ -1,4 +1,4 @@
-//! Kết nối đối tác do khách tự đặt (D-20261121-ssrf-targets), cả SQLite và Postgres: máy chủ SMTP
+//! Kết nối đối tác do khách tự đặt, cả SQLite và Postgres: máy chủ SMTP
 //! riêng của khách phải là `smtp://` / `smtps://` trên Internet công cộng — địa chỉ mạng riêng hay
 //! máy này bị từ chối ngay lúc lưu (người vận hành chưa bật `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS`).
 

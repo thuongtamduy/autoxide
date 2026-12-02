@@ -1,7 +1,7 @@
-//! Nguồn gợi ý tìm của `organizations` (D-201) cho `GET /api/v1/catalog/public/search/suggest`:
+//! Nguồn gợi ý tìm của `organizations` cho `GET /api/v1/catalog/public/search/suggest`:
 //! cửa hàng công khai của khách, đúng tập `GET /api/v1/organizations/public/stores` (hồ sơ công
 //! khai, nút đang hoạt động). Số cửa hàng của một khách nhỏ nên lọc trong ứng dụng, như danh mục
-//! của `catalog`. Hai tầng (D-202): tên khớp đúng dấu trước, khớp không dấu sau.
+//! của `catalog`. Hai tầng: tên khớp đúng dấu trước, khớp không dấu sau.
 
 use std::sync::Arc;
 

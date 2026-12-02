@@ -1,7 +1,7 @@
-//! Bài, trang thuộc một nút của cây tổ chức (bước 34, D-208): website của cửa hàng / người bán có
+//! Bài, trang thuộc một nút của cây tổ chức (bước 34): website của cửa hàng / người bán có
 //! nội dung riêng. `org_id` ở `content_entries` (nút sở hữu) và chép sang `content_published` (đọc
 //! công khai lọc theo website không cần nối bảng). Dòng cũ ở nút gốc (= ID của khách). Cột NULL
-//! được ở database, điền ngay ở đây và service luôn ghi (D-304 mục 6).
+//! được ở database, điền ngay ở đây và service luôn ghi.
 
 use autoxide_kernel::migration::prelude::*;
 use sea_orm::{ConnectionTrait, Statement};

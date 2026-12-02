@@ -4,7 +4,7 @@
 //! (but `nested`) takes `message = "…"` and `code = "…"`. They are the rules modules use; a new rule is added here.
 
 // Mã sinh ra cài thẳng `autoxide_kernel::http::Validate` và gọi hàm kiểm của kernel (`__private::check`), không còn
-// sinh mã của `validator_derive` (D-20261128-library-layer-plan mục 2). Luật giữ như `validator_derive` 0.20 (cùng
+// sinh mã của `validator_derive`. Luật giữ như `validator_derive` 0.20 (cùng
 // cách bọc trường `Option`, cùng tham số lỗi, `nested` bỏ qua trường đã có lỗi) nên lỗi trả về (mã, tham số, câu,
 // đường dẫn) không đổi; test `http::input::tests` của kernel so với derive của `validator`.
 

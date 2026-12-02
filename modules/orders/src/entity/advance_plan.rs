@@ -1,4 +1,4 @@
-//! Bảng `orders_advance_plans`: kế hoạch trả trước một phần của một đơn có hàng đặt trước (D-232).
+//! Bảng `orders_advance_plans`: kế hoạch trả trước một phần của một đơn có hàng đặt trước.
 
 use autoxide_kernel::time::Timestamp;
 use sea_orm::entity::prelude::*;

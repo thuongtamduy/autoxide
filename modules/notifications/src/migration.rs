@@ -22,13 +22,13 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             "m0006_tenancy_jobs",
             vec![autoxide_kernel::job::tenant_table("notifications")],
         ),
-        // Bảng `notifications_throttle`: giới hạn số tin mỗi người nhận mỗi giờ (D-116).
+        // Bảng `notifications_throttle`: giới hạn số tin mỗi người nhận mỗi giờ.
         autoxide_kernel::throttle::throttle_migration("m0007_create_throttle", "notifications"),
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_throttle",
             vec![autoxide_kernel::throttle::tenant_table("notifications")],
         ),
-        // Mẫu khách tự soạn có nháp / xuất bản / quay lại và thương hiệu của mail (D-206, D-366).
+        // Mẫu khách tự soạn có nháp / xuất bản / quay lại và thương hiệu của mail.
         Box::new(CreateTemplateVersions),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0010_list_indexes::Migration),
@@ -312,7 +312,7 @@ impl MigrationTrait for CreateNotifications {
 }
 
 /// Mẫu khách tự soạn (cú pháp của bộ dựng mẫu kernel): bản nháp, các bản đã xuất bản (không đổi
-/// sau khi ghi), bản đang dùng, và thương hiệu của mail HTML (D-206, D-366).
+/// sau khi ghi), bản đang dùng, và thương hiệu của mail HTML.
 struct CreateTemplateVersions;
 
 impl MigrationName for CreateTemplateVersions {

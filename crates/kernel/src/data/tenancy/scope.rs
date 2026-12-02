@@ -1,4 +1,4 @@
-//! Tenant filtering for SeaORM (spec 33, D-253): a tenant-level entity implements [`TenantScoped`] (one
+//! Tenant filtering for SeaORM (spec 33): a tenant-level entity implements [`TenantScoped`] (one
 //! line), and a service writes `.scoped(&tenant)` in every one of its queries.
 //!
 //! ```ignore
@@ -13,7 +13,7 @@
 //! ```
 //!
 //! `INSERT` has no filter: the service sets `tenant_id` when building the `ActiveModel` (a NOT NULL column
-//! with no `DEFAULT`, so forgetting it is an immediate error, D-253 item 5).
+//! with no `DEFAULT`, so forgetting it is an immediate error).
 
 use sea_orm::sea_query::IntoCondition;
 use sea_orm::{

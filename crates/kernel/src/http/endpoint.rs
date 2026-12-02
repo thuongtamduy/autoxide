@@ -25,7 +25,7 @@
 //! ```
 
 // Bên trong vẫn là `utoipa_axum::router::OpenApiRouter`; đổi bộ sinh OpenAPI chỉ đổi file này và `autoxide-macros`
-// (D-20261126-kernel-web-layer). Kiểu của utoipa / axum chỉ xuất hiện trong mục ẩn (`__…`), ngoài hợp đồng.
+//. Kiểu của utoipa / axum chỉ xuất hiện trong mục ẩn (`__…`), ngoài hợp đồng.
 
 use axum::routing::{MethodFilter, MethodRouter};
 use utoipa::openapi::RefOr;
@@ -242,7 +242,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     }
 
     /// Every response of the routes added so far — errors included — carries `Cache-Control: no-store`: no proxy,
-    /// browser or idempotency layer keeps it (D-149). For routes whose answers may hold a secret shown once (tokens,
+    /// browser or idempotency layer keeps it. For routes whose answers may hold a secret shown once (tokens,
     /// new keys, recovery codes). [`NoStore`](super::NoStore) does the same for one success response. Routes added
     /// after this call are not marked.
     #[must_use]

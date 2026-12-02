@@ -1,4 +1,4 @@
-//! Endpoint quy tắc làm tròn giá đẹp và đổi giá hàng loạt (D-222), dưới `/api/v1/catalog`.
+//! Endpoint quy tắc làm tròn giá đẹp và đổi giá hàng loạt, dưới `/api/v1/catalog`.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

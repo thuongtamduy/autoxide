@@ -22,12 +22,12 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         autoxide_kernel::job::jobs_migration("m0003_create_jobs", "media"),
         Box::new(m0004_create_tags_and_variants::Migration),
         Box::new(m0005_fold_search_keys::Migration),
-        // Cột `actor_kind` của bảng `media_events` (người lạ khác hệ thống, D-122).
+        // Cột `actor_kind` của bảng `media_events` (người lạ khác hệ thống).
         autoxide_kernel::event::outbox_actor_migration("m0006_add_event_actor", "media"),
         Box::new(m0007_variant_formats::Migration),
-        // `alt` theo ngôn ngữ (D-202).
+        // `alt` theo ngôn ngữ.
         Box::new(m0008_alt_translations::Migration),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0009_tenancy_helpers",
             vec![
@@ -35,7 +35,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::job::tenant_table("media"),
             ],
         ),
-        // Cờ `decorative`: ảnh trang trí, `alt` trống có chủ ý (D-267).
+        // Cờ `decorative`: ảnh trang trí, `alt` trống có chủ ý.
         Box::new(m0010_add_decorative::Migration),
         // Item, thư mục, nhãn, ảnh thu nhỏ, bản dịch `alt` và dòng khoá cây thư mục thuộc một khách
         // (bước 33). Chỉ việc tìm khách có item quá hạn trong thùng rác quét cả database (index
@@ -74,16 +74,16 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 ]),
             ],
         ),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0012_tenant_list_index",
             vec!["media_item", "media_folder", "media_tag"],
         ),
-        // Item thuộc một nút của cây tổ chức (bước 34, D-208).
+        // Item thuộc một nút của cây tổ chức (bước 34).
         Box::new(m0013_org::Migration),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "media"),
-        // `alt` viết từ gợi ý của AI, để giao diện gắn nhãn (Luật 134/2025/QH15, D-362).
+        // `alt` viết từ gợi ý của AI, để giao diện gắn nhãn (Luật 134/2025/QH15).
         Box::new(m0014_alt_ai_assisted::Migration),
         // Bảng `media_uploads`: lượt tải thẳng lên S3 (bước 40 P4).
         autoxide_kernel::upload::uploads_migration("m0015_create_uploads", "media"),

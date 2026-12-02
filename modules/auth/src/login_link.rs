@@ -1,7 +1,7 @@
-//! Đăng nhập bằng link qua email (bước 34 mục 11, D-311): không cần mật khẩu.
+//! Đăng nhập bằng link qua email (bước 34 mục 11): không cần mật khẩu.
 //!
 //! - `request`: chỉ sinh `device_secret` ngẫu nhiên (khi xin gắn thiết bị) và xếp job — KHÔNG tra
-//!   tài khoản trong request: trả lời như nhau, cùng thời gian, dù email có hay không (D-154, D-162).
+//!   tài khoản trong request: trả lời như nhau, cùng thời gian, dù email có hay không.
 //! - Job `auth.send_login_link`: tài khoản đang hoạt động thì phát token dùng một lần
 //!   (`AUTOXIDE_AUTH_LOGIN_LINK_MINUTES`), lưu bản băm của `device_secret` trong `data`, gửi mail.
 //! - `confirm`: dùng token (một lần); có gắn thiết bị thì `device_secret` phải khớp; tài khoản bật
@@ -55,7 +55,7 @@ const CODE_MAIL: MailTemplate = MailTemplate::new(
 /// Loại job gửi link đăng nhập.
 pub(crate) const SEND_LOGIN_LINK: &str = "auth.send_login_link";
 
-/// Job [`SEND_LOGIN_LINK`]. Mang email người hỏi — job xong thì job queue xoá payload (D-079).
+/// Job [`SEND_LOGIN_LINK`]. Mang email người hỏi — job xong thì job queue xoá payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct LoginLinkJob {
     pub email: String,
@@ -242,7 +242,7 @@ impl LoginLinks {
     /// Tài khoản chưa ai xác minh email mà link gửi tới email đó vừa được mở: người mở mới là chủ
     /// email. Đánh dấu email đã xác minh và gỡ mọi cửa đặt trước khi email được xác minh — mật khẩu,
     /// phiên, passkey, API key, TOTP, liên kết ngoài — vì có thể do người khác đăng ký trước bằng
-    /// email này đặt (D-20261121-login-link-claims). Tài khoản đã xác minh: không đổi gì.
+    /// email này đặt. Tài khoản đã xác minh: không đổi gì.
     async fn claim_unverified(
         &self,
         transaction: &TenantTx,

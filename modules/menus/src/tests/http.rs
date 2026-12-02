@@ -222,7 +222,7 @@ async fn con_tro_rac_qua_http_ra_422() {
             assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{cursor}");
             assert_eq!(answer.json()["errors"][0]["field"], "cursor", "{cursor}");
         }
-        // NUL thô trong query bị lớp HTTP của kernel từ chối sớm hơn (400, D-157) — vẫn không 500.
+        // NUL thô trong query bị lớp HTTP của kernel từ chối sớm hơn (400) — vẫn không 500.
         let answer = send(&app, "GET", "?cursor=%00", Some("reader"), &[], None).await;
         assert_eq!(answer.status_code(), StatusCode::BAD_REQUEST, "{}", answer.text());
     })
@@ -230,7 +230,7 @@ async fn con_tro_rac_qua_http_ra_422() {
     .unwrap();
 }
 
-/// Đề bài giao diện A6 (D-264): `POST` trả `ETag` (sửa tiếp không cần đọc lại), `PUT` giữ id của
+/// Đề bài giao diện A6: `POST` trả `ETag` (sửa tiếp không cần đọc lại), `PUT` giữ id của
 /// mục có `id`, danh sách có số mục và người sửa cuối; câu lỗi từng ô theo `Accept-Language`.
 #[tokio::test]
 async fn giu_id_muc_etag_khi_tao_va_so_muc_trong_danh_sach() {
@@ -353,7 +353,7 @@ async fn hai_khach_cung_menu_khong_ro_ri() {
     .unwrap();
 }
 
-/// Menu theo website (bước 34, D-238): mỗi nút một menu `main` riêng; website chưa có menu riêng
+/// Menu theo website (bước 34): mỗi nút một menu `main` riêng; website chưa có menu riêng
 /// dùng menu của website cấp trên; người quản lý menu của một nhánh không đụng được nhánh khác.
 #[tokio::test]
 async fn menu_theo_website_va_nhanh() {
@@ -488,7 +488,7 @@ async fn doc_menu_kem_tinh_trang_dich_va_nhap_menu_cu() {
     .unwrap();
 }
 
-/// "Đang dùng ở đâu" (bước 51, D-267): menu có mục trỏ tới một bản ghi hiện ra ở bản ghi đó, chỉ
+/// "Đang dùng ở đâu" (bước 51): menu có mục trỏ tới một bản ghi hiện ra ở bản ghi đó, chỉ
 /// cho người đọc được menu.
 #[tokio::test]
 async fn menu_tro_toi_ban_ghi_hien_o_dang_dung_o_dau() {

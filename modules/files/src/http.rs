@@ -216,7 +216,7 @@ async fn download_file(
         return Ok(StreamedDownload::not_modified());
     };
     let file = download.file;
-    // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt (D-320): trình duyệt
+    // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt: trình duyệt
     // không đoán loại khác loại đã khai, file HTML tải lên không chạy được script.
     let size = u64::try_from(file.size).map_err(Error::internal)?;
     Ok(StreamedDownload::new(download.content, file.content_type.clone(), file.name.clone())

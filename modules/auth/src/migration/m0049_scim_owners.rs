@@ -1,4 +1,4 @@
-//! Ai chịu trách nhiệm cho dữ liệu SCIM (P16 của bước 70, D-20261128-scim-owners):
+//! Ai chịu trách nhiệm cho dữ liệu SCIM (P16 của bước 70):
 //! - `auth_scim_group_members.added_by`: người tạo token SCIM đã đưa người vào nhóm (hay người duyệt). Luật ánh xạ của
 //!   nhóm chỉ cấp role cho thành viên mà người này cấp được role đó; còn lại "chờ duyệt".
 //! - `auth_scim_users.created_by`: người tạo token SCIM đã tạo (hay nhận về) liên kết của tài khoản. Đồng bộ đưa tài

@@ -13,20 +13,19 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
         Box::new(m0001_create_newsletter::Migration),
         // Bảng `newsletter_events` (transactional outbox) và cột người gây ra event (người lạ
-        // khác hệ thống, D-122), định nghĩa ở kernel.
+        // khác hệ thống), định nghĩa ở kernel.
         autoxide_kernel::event::outbox_migration("m0002_create_events", "newsletter"),
         autoxide_kernel::event::outbox_actor_migration("m0003_add_event_actor", "newsletter"),
         // Bảng `newsletter_jobs` (job queue): chụp người nhận, gửi theo lô, dọn dẹp hằng ngày.
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "newsletter"),
         // Bảng `newsletter_throttle`: giới hạn đăng ký theo IP băm, email, người dùng; số mail
-        // xác nhận gửi tới một địa chỉ (D-116).
+        // xác nhận gửi tới một địa chỉ.
         autoxide_kernel::throttle::throttle_migration("m0005_create_throttle", "newsletter"),
-        // Bảng `newsletter_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ
-        // (D-119).
+        // Bảng `newsletter_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ.
         autoxide_kernel::antispam::antispam_migration("m0006_create_antispam_nonces", "newsletter"),
-        // Bảng `newsletter_tokens`: token xác nhận đăng ký (dùng một lần, có hạn — D-117).
+        // Bảng `newsletter_tokens`: token xác nhận đăng ký (dùng một lần, có hạn).
         autoxide_kernel::tokens::tokens_migration("m0007_create_tokens", "newsletter"),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_helpers",
             vec![
@@ -37,7 +36,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::tokens::tenant_table("newsletter"),
             ],
         ),
-        // Lần huỷ đăng ký bằng link của từng thư (D-269).
+        // Lần huỷ đăng ký bằng link của từng thư.
         Box::new(m0009_delivery_unsubscribed::Migration),
         // Danh sách, người đăng ký, đăng ký, chiến dịch, lượt gửi và danh sách chặn thuộc một khách
         // (bước 33): cùng email / cùng `key` ở hai khách là hai dòng riêng. Mọi index bắt đầu bằng
@@ -92,7 +91,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                     .unique("newsletter_suppressions_email_unique", ["tenant_id", "email"]),
             ],
         ),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0011_tenant_list_index",
             vec![
@@ -102,11 +101,11 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 "newsletter_suppressions",
             ],
         ),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "newsletter"),
         // Sắp người đăng ký theo email / trạng thái như nhau trên hai database (W-058 của giao diện).
         Box::new(m0012_subscriber_sort::Migration),
-        // Đăng ký trên sổ đồng ý chung của `compliance`, chiến dịch dạng mẫu (bước 37 C3, D-367).
+        // Đăng ký trên sổ đồng ý chung của `compliance`, chiến dịch dạng mẫu (bước 37 C3).
         Box::new(m0013_consent_ledger::Migration),
     ]
 }

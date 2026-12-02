@@ -1,4 +1,4 @@
-//! Trả lời tự động câu hỏi đơn giản (bước 53 mục 6, D-230) — tắt mặc định, bật theo nút.
+//! Trả lời tự động câu hỏi đơn giản (bước 53 mục 6) — tắt mặc định, bật theo nút.
 //!
 //! Chỉ hai nguồn chữ được gửi cho người mua: **câu trả lời mẫu đã duyệt** (nguyên văn, điền biến)
 //! và **mẫu câu từ dữ liệu chính xác** của một `FactSource`. Mô hình chỉ **phân loại** câu hỏi; mọi

@@ -1,4 +1,4 @@
-//! Giao event theo từng bên nhận (bước 71 G1, D-20261128-event-per-subscriber), trên database gate đang chọn
+//! Giao event theo từng bên nhận (bước 71 G1), trên database gate đang chọn
 //! (SQLite hoặc Postgres): một module lỗi không chặn module đăng ký sau nó; chỉ bên lỗi thử lại, có dead-letter
 //! riêng; nhiều bộ phát cùng lúc không giao trùng; event đang chờ từ bản cũ vẫn được giao sau khi nâng cấp.
 

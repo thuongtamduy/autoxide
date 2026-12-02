@@ -31,8 +31,7 @@ pub(crate) struct ListSettings {
     count: Option<bool>,
 }
 
-// Tool MCP: liệt kê, đặt cấu hình KHÔNG bí mật, bỏ cấu hình. Không có tool ghi secret (đặc tả 33,
-// D-258): giá trị bí mật không đi qua ngữ cảnh của agent — đặt bằng REST.
+// Tool MCP: liệt kê, đặt cấu hình KHÔNG bí mật, bỏ cấu hình. Không có tool ghi secret (đặc tả 33): giá trị bí mật không đi qua ngữ cảnh của agent — đặt bằng REST.
 /// Input of `kernel.set_setting`.
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]

@@ -1,4 +1,4 @@
-//! The write batch of an offline app (step 69 P2, D-20261119-step69-sync): `POST /api/v1/kernel/sync/batch`
+//! The write batch of an offline app (step 69 P2): `POST /api/v1/kernel/sync/batch`
 //! takes the write commands queued on the device and runs EACH command like a real REST request - through
 //! the module's router (authentication, plan-based permissions, agent approval), the idempotency layer,
 //! error normalization and translation - so each command goes through exactly the same handler and service
@@ -122,7 +122,7 @@ async fn sync_resources(
         })
         .collect();
     // Loại bản ghi đồng bộ được do module khai trong code (cố định theo bản build): phân trang trong bộ nhớ
-    // theo tên (D-20261125-list-pages mục 4).
+    // theo tên.
     crate::pagination::page_of(views, |view| view.name.clone(), &page)
 }
 

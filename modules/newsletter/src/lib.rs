@@ -59,7 +59,7 @@ struct NewsletterModule {
     config: Option<NewsletterConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, nghe event, dữ liệu cá nhân, số liệu, thao tác hàng loạt).
 impl Module for NewsletterModule {
     fn manifest(&self) -> Manifest {
@@ -83,7 +83,7 @@ impl Module for NewsletterModule {
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["mail"])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 // Người đăng ký là dữ liệu cá nhân của khách nguồn: ở lại khi tách, chuyển khi gộp.
@@ -118,7 +118,7 @@ impl Module for NewsletterModule {
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([
             Schedule::new(retention::CLEANUP, retention::CLEANUP, day),
-            // Ghi sổ đồng ý cho đăng ký sổ chưa biết (đăng ký có sẵn, lần gọi sổ bị lỗi) — D-367.
+            // Ghi sổ đồng ý cho đăng ký sổ chưa biết (đăng ký có sẵn, lần gọi sổ bị lỗi).
             Schedule::new(consents::BACKFILL, consents::BACKFILL, hour),
         ])
     }
@@ -155,7 +155,7 @@ impl Module for NewsletterModule {
             .unwrap_or_default();
         let settings = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok();
         let legal = context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok();
-        // Sổ đồng ý chung (bước 37 C3, D-367): `newsletter` đăng ký SAU `compliance`.
+        // Sổ đồng ý chung (bước 37 C3): `newsletter` đăng ký SAU `compliance`.
         let consents = context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok();
         let listens_consents = consents.is_some()
             && context.events().contains(autoxide_compliance::api::CONSENT_WITHDRAWN);

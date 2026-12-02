@@ -1,4 +1,4 @@
-//! AI gợi ý định nghĩa loại nội dung (bước 67, D-235, D-109): khách mô tả loại mới ("tôi muốn trang
+//! AI gợi ý định nghĩa loại nội dung (bước 67): khách mô tả loại mới ("tôi muốn trang
 //! giới thiệu đội ngũ"), mô hình đề xuất khoá, nhãn, biểu tượng và bộ trường. Kết quả chỉ là **bản
 //! nháp** — không ghi gì; người xem lại rồi tạo bằng `POST /types` và `POST /kernel/custom-fields`.
 //! Mọi giá trị mô hình trả đều được lọc lại theo đúng luật của hai endpoint đó.

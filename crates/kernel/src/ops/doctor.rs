@@ -1,5 +1,5 @@
-//! Installation checks: the `autoxide doctor` command (D-166, borrowed from `cargo loco doctor` and Django's
-//! system checks — D-164).
+//! Installation checks: the `autoxide doctor` command (borrowed from `cargo loco doctor` and Django's
+//! system checks).
 //!
 //! A module declares its checks through [`Module::checks`](crate::module::Module::checks): whether the file
 //! storage is writable, whether the mail server answers, whether an administrator exists yet… Each check

@@ -1,8 +1,8 @@
 //! `cargo xtask test-affected [--base <ref>]`: chạy test của các crate bị sửa và của mọi crate
-//! phụ thuộc vào chúng, trên SQLite. Đây là phần test của gate nhanh (`./gate.sh --quick`, D-173);
+//! phụ thuộc vào chúng, trên SQLite. Đây là phần test của gate nhanh (`./gate.sh --quick`);
 //! gate đầy đủ vẫn chạy toàn bộ test trên cả hai database.
 //!
-//! "Bị sửa" so với đâu (D-299): mặc định so với **cây file của lần chạy xanh gần nhất** (ref cục
+//! "Bị sửa" so với đâu: mặc định so với **cây file của lần chạy xanh gần nhất** (ref cục
 //! bộ `refs/autoxide/quick-green`, không bao giờ được push), chưa có thì so với `origin/main`.
 //! Trước đây luôn so với `main`: một nhánh đã sửa `kernel` ở commit đầu thì mọi lần gate nhanh về
 //! sau chạy lại test của mọi crate, dù commit đó chỉ sửa một module. So với lần xanh gần nhất vẫn
@@ -15,13 +15,13 @@
 //! (`resolver.feature-unification`) còn là tính năng nightly. Vì vậy ở đây build cả workspace —
 //! dùng chung cache với gate đầy đủ, cargo chỉ build lại phần đã sửa — rồi chỉ chạy các file
 //! test của crate bị ảnh hưởng, giống cách `cargo test` chạy chúng: thư mục làm việc là thư mục
-//! crate, có `CARGO_MANIFEST_DIR`. Các file test chạy **song song** (D-299): `cargo test` chạy
+//! crate, có `CARGO_MANIFEST_DIR`. Các file test chạy **song song**: `cargo test` chạy
 //! chúng lần lượt, nên một file test chậm làm cả máy ngồi chờ.
 //!
 //! Chạy test: khi là gate nhanh trên SQLite (không `--keep-env`, không `--shard`) và có `cargo-nextest`
 //! (từ 0.9.85; cài mà cũ hơn thì báo lỗi, không lặng lẽ rơi về bộ chạy cũ) thì cả bước build lẫn chạy giao
 //! cho `cargo nextest run --filterset …` — cùng bộ test và cùng cách chọn crate, nhưng mỗi test một tiến
-//! trình, nhanh hơn nhiều với chương trình test lớn (`autoxide`: 674 s → 203 s, D-20261125-ci-cancelled-not-failed).
+//! trình, nhanh hơn nhiều với chương trình test lớn (`autoxide`: 674 s → 203 s).
 //! Không có nextest thì dùng bộ chạy nêu ở trên. Gate Postgres (`--keep-env`), `--shard` và CI (archive của
 //! nextest do `gate.sh` dựng) không đổi.
 //!
@@ -51,7 +51,7 @@ const GLOBAL_DIRS: &[&str] = &[".cargo/"];
 const CHECKED_FILES: &[(&str, &str)] = &[
     ("docs/openapi.json", "autoxide"),
     (".env.example", "autoxide"),
-    // `rust_free` của xtask chạy script và đọc danh sách (D-20261125-ci-skip-rust).
+    // `rust_free` của xtask chạy script và đọc danh sách.
     ("scripts/rust-changed.sh", "xtask"),
     ("scripts/rust-free-paths.txt", "xtask"),
 ];
@@ -225,7 +225,7 @@ fn normalize(path: &Path) -> Option<String> {
 
 /// `cargo xtask test-filter --base <ref>`: filterset của nextest chọn đúng các crate mà
 /// `test-affected --base <ref>` chạy — CI build test một lần thành archive của nextest rồi chạy ở
-/// nhiều máy, nên việc chọn crate làm trước, ở máy build (D-20261120-ci-nextest-archive).
+/// nhiều máy, nên việc chọn crate làm trước, ở máy build.
 pub fn filter(workspace: &Workspace, base: &str) -> Result<String, String> {
     let changed = changed_files(&workspace.root, base)?;
     Ok(drills::without_drills(filterset(&affected(workspace, &changed)), &changed))
@@ -266,7 +266,7 @@ fn changed_since(
 }
 
 /// `keep_env`: chạy trên database và S3 của môi trường (`TEST_DATABASE_URL`, `TEST_S3_ENDPOINT`)
-/// như `test-all`, thay vì luôn SQLite — gate của pull request trên CI (`./gate.sh --pr`, D-20261118-ci-pr-affected-tests).
+/// như `test-all`, thay vì luôn SQLite — gate của pull request trên CI (`./gate.sh --pr`).
 /// Khi đó không ghi mốc "lần xanh gần nhất": mốc đó chỉ dành cho gate nhanh trên SQLite.
 pub fn run(
     workspace: &Workspace,
@@ -320,7 +320,7 @@ pub fn run(
     // Gate nhanh (SQLite, chạy cả bộ): chạy bằng nextest nếu có. Đo trên máy 4 nhân với chương trình test của
     // `autoxide` (217 test): libtest 674 s, nextest 203 s — nextest mỗi test một tiến trình nên không dính chung
     // trạng thái của cả chương trình, và chia việc theo từng test thay vì theo từng chương trình. Cùng bộ test
-    // với đường dưới (CI cũng chạy bằng nextest, D-20261120-ci-nextest-archive); không có nextest thì dùng đường dưới.
+    // với đường dưới (CI cũng chạy bằng nextest); không có nextest thì dùng đường dưới.
     if !keep_env && shard.is_whole() && nextest::available()? {
         let started = Instant::now();
         nextest::run(&workspace.root, &selected, only.as_deref())?;
@@ -364,7 +364,7 @@ pub fn run(
 }
 
 /// `cargo xtask test-all`: mọi test của workspace trên database của `TEST_DATABASE_URL` (trống là
-/// SQLite), các file test chạy song song — phần test của gate đầy đủ (D-299). `--doc` chạy thêm
+/// SQLite), các file test chạy song song — phần test của gate đầy đủ. `--doc` chạy thêm
 /// doc-test (gate chạy một lần, ở lượt SQLite; chia phần thì chỉ phần đầu chạy).
 pub fn run_all(workspace: &Workspace, doc: bool, shard: Shard) -> Result<(), String> {
     let workers = workers();
@@ -433,7 +433,7 @@ impl Mode {
 }
 
 /// Chia [`POSTGRES_CONCURRENT_TESTS`] suất cho các chương trình test theo số test của từng chương
-/// trình (D-20261118-build-size). Mỗi test giữ tới vài kết nối; đo được 16 test cùng lúc ≈ 141 kết nối đỉnh, dưới
+/// trình. Mỗi test giữ tới vài kết nối; đo được 16 test cùng lúc ≈ 141 kết nối đỉnh, dưới
 /// trần 300 của gate. Trước đây mỗi file test là một chương trình và suất chia đều; nay test tích
 /// hợp của một crate gộp thành một chương trình hàng trăm test, chia đều thì nó chỉ được một hai
 /// suất và chạy gần như tuần tự. [`run_parallel`] chỉ cho chạy cùng lúc các chương trình có tổng
@@ -453,7 +453,7 @@ fn share_postgres(jobs: &mut [Job]) -> Result<(), String> {
 ///
 /// Chia theo số test thì chương trình ít test mà mỗi test nặng chỉ được một suất và chạy tuần tự:
 /// test đầu-cuối của `autoxide` (125 test, mỗi test dựng mọi module) được 1/16 suất, chạy 10 phút
-/// rưỡi, sáu phút cuối chạy một mình khi các chương trình khác đã xong (D-20261119-ci-faster).
+/// rưỡi, sáu phút cuối chạy một mình khi các chương trình khác đã xong.
 const POSTGRES_MIN_THREADS: usize = 4;
 
 /// Số suất của một chương trình có `count` test, trong tổng `total` test: theo tỉ lệ, nhưng không
@@ -493,7 +493,7 @@ fn list_tests(job: &Job) -> Result<Vec<String>, String> {
 }
 
 /// Phần thứ `index` (từ 1) trong `count` phần của mọi test: CI chạy các phần trên nhiều máy cùng lúc
-/// (`./gate.sh --shard`, D-20261119-ci-faster). Mỗi chương trình test chia đều theo kiểu chia bài
+/// (`./gate.sh --shard`). Mỗi chương trình test chia đều theo kiểu chia bài
 /// (test thứ i vào phần i mod n), nên chương trình nặng cũng được chia ra, không dồn vào một máy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shard {

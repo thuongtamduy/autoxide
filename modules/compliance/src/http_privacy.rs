@@ -1,5 +1,5 @@
-//! Route REST của dữ liệu cá nhân (D-360) dưới `/api/v1/compliance`: sổ mục đích, thời hạn lưu, sổ
-//! hoạt động xử lý, nơi lưu, sự cố (mốc 72 giờ) và sổ yêu cầu của chủ thể qua kênh khác (D-217).
+//! Route REST của dữ liệu cá nhân dưới `/api/v1/compliance`: sổ mục đích, thời hạn lưu, sổ
+//! hoạt động xử lý, nơi lưu, sự cố (mốc 72 giờ) và sổ yêu cầu của chủ thể qua kênh khác.
 
 use autoxide_kernel::http::{Params, Path, Query, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;

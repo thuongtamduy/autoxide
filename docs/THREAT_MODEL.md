@@ -23,8 +23,7 @@ Each of the eight boundaries below has the same parts:
 - **Entry points** — where data crosses it.
 - **Trust assumptions** — what the design takes for granted. A test that breaks an assumption is a finding.
 - **STRIDE table** — threat → existing control → residual risk or open item. A control names where it lives: a code
-  path (relative to the repository root), a decision ID (`D-…` in [`docs/DECISIONS.md`](DECISIONS.md) or
-  `docs/decisions/D-….md`) or a gate rule of `cargo xtask check`. A control marked **(to verify)** is described by
+  path (relative to the repository root), a topic of [`docs/DECISIONS.md`](DECISIONS.md) or a gate rule of `cargo xtask check`. A control marked **(to verify)** is described by
   the design or the documentation but was not traced end to end in the code for this document; the list is at the
   end, in [Controls to verify](#controls-to-verify).
 
@@ -108,22 +107,22 @@ webhooks (boundary 7); headers `Host`, `Origin`, `Autoxide-Tenant`, `Authorizati
 | STRIDE | Threat | Existing control | Residual / open |
 | ------ | ------ | ---------------- | --------------- |
 | S | Pretend to be another tenant by sending its `Host` or `Autoxide-Tenant` with one's own credential | Credential's tenant compared with header and verified domain → `tenant_mismatch`; only platform staff with `kernel.tenants.operate`, a delegation or a support grant may enter another tenant (`data/tenancy/request.rs`, `modules/auth/src/delegation.rs`, `modules/auth/src/support.rs`) | Tested on both databases in P14 and the 2026-11 test (IDOR, TOKEN groups) |
-| S | Claim a domain one does not own | DNS TXT `_autoxide-challenge.<domain>`; daily recheck, 3 misses → `failed`; one `verified` row per domain (partial unique index, P-4, D-20261125-domain-claims) | Test that deterministically hits the "lost race" branch is open (P16) |
-| S | Spoof the client address to dodge per-address limits | Address read from the configured header only, counted from the trusted proxies (`http/client.rs`); IPv4 address or IPv6 /64 as the key (`throttle::address_key`, PT-4, D-20261125-address-keys, gate `address-key`) | Gate only catches one textual pattern (P17) |
-| T | Cross-site requests from a browser page | CORS: allow-list `AUTOXIDE_HTTP_CORS_ORIGINS`, or `https://<verified domain>` of the same tenant only (`http/cors.rs`, D-20261125-tenant-cors); credentials are bearer headers, not cookies | `*` is a documented misconfiguration and logs a warning (L-5) |
-| T | Replayed or doubled writes (retries, agents) | `Idempotency-Key` stored per caller and request; other body → 422; in flight → 409 (`security/idempotency.rs`, `http/idempotency.rs`, D-058); optimistic concurrency with `If-Match` | — |
-| T | Injection through query parameters, cursors, sort keys, bodies | SeaORM with bound values; raw statements only through `database::statement` (D-20261121-raw-statement); cursors carry values, the server chooses the column; `ValidJson<T>` + service validation (D-083); NUL in URL refused (`http/mod.rs`) | 8,061 INPUT cases per database passed (2026-11 test) |
-| R | A caller denies having made a request | Request id on every response; per-tenant request log with user, API key, actor kind, route template, status, `Idempotency-Key` (`ops/request_log.rs`, D-202); audit chain of every change (boundary 4) | Public (unauthenticated) requests are not in the request log by design |
-| I | Error bodies, headers or logs leak internals or secrets | RFC 9457 `Problem` with stable `code`, no stack or SQL text; logs record the route template, never the raw path, query or body (`http/log.rs`); security headers on every response incl. CSP `default-src 'none'; sandbox` (`http/security_headers.rs`, D-320) | `/metrics` on a public port is a documented misconfiguration (warning at start) |
-| I | Learn which records or fields exist without permission | Shared permission gate reads `x-permissions` and answers 403 before body parsing, `If-Match` and lookups (`http/permission_gate.rs`, PT-13/14, D-20261126-permission-gate) | Endpoints with `x-permissions: []` (any signed-in caller) still validate first |
+| S | Claim a domain one does not own | DNS TXT `_autoxide-challenge.<domain>`; daily recheck, 3 misses → `failed`; one `verified` row per domain (partial unique index, P-4) | Test that deterministically hits the "lost race" branch is open (P16) |
+| S | Spoof the client address to dodge per-address limits | Address read from the configured header only, counted from the trusted proxies (`http/client.rs`); IPv4 address or IPv6 /64 as the key (`throttle::address_key`, PT-4, gate `address-key`) | Gate only catches one textual pattern (P17) |
+| T | Cross-site requests from a browser page | CORS: allow-list `AUTOXIDE_HTTP_CORS_ORIGINS`, or `https://<verified domain>` of the same tenant only (`http/cors.rs`); credentials are bearer headers, not cookies | `*` is a documented misconfiguration and logs a warning (L-5) |
+| T | Replayed or doubled writes (retries, agents) | `Idempotency-Key` stored per caller and request; other body → 422; in flight → 409 (`security/idempotency.rs`, `http/idempotency.rs`); optimistic concurrency with `If-Match` | — |
+| T | Injection through query parameters, cursors, sort keys, bodies | SeaORM with bound values; raw statements only through `database::statement`; cursors carry values, the server chooses the column; `ValidJson<T>` + service validation; NUL in URL refused (`http/mod.rs`) | 8,061 INPUT cases per database passed (2026-11 test) |
+| R | A caller denies having made a request | Request id on every response; per-tenant request log with user, API key, actor kind, route template, status, `Idempotency-Key` (`ops/request_log.rs`); audit chain of every change (boundary 4) | Public (unauthenticated) requests are not in the request log by design |
+| I | Error bodies, headers or logs leak internals or secrets | RFC 9457 `Problem` with stable `code`, no stack or SQL text; logs record the route template, never the raw path, query or body (`http/log.rs`); security headers on every response incl. CSP `default-src 'none'; sandbox` (`http/security_headers.rs`) | `/metrics` on a public port is a documented misconfiguration (warning at start) |
+| I | Learn which records or fields exist without permission | Shared permission gate reads `x-permissions` and answers 403 before body parsing, `If-Match` and lookups (`http/permission_gate.rs`, PT-13/14) | Endpoints with `x-permissions: []` (any signed-in caller) still validate first |
 | I | Read drafts or private data through public routes | Public lists, search, feed, sitemap and slug filter on published state; preview tokens are HMAC-signed and compared in constant time (`modules/content/src/publishing/preview.rs`) | PT-11 (taxonomy terms not yet used by a published entry) open (P17) |
-| D | Large or deep bodies, compression bombs | Body limit per route (`http/body_limit.rs`, D-066); request bodies with `Content-Encoding` are not inflated (review P14); JSON depth handled by the parser (2026-11 DOS group) | — |
+| D | Large or deep bodies, compression bombs | Body limit per route (`http/body_limit.rs`); request bodies with `Content-Encoding` are not inflated (review P14); JSON depth handled by the parser (2026-11 DOS group) | — |
 | D | Slow or idle connections | Header read timeout 30 s, idle connections closed, `AUTOXIDE_HTTP_MAX_CONNECTIONS` (M-5, L-10; `http/server.rs`) | — |
-| D | Request floods by one client, one key or one tenant | GCRA per client address (`http/rate_limit.rs`), per API key, per tenant from its plan (`http/tenant_rate_limit.rs`, D-20261126-tenant-rate-limit) | Volumetric DoS is out of scope (`SECURITY.md`) |
-| D | Expensive public search | Concurrency cap per process, per-address limit and a time limit (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_*`; D-20261126-idle-polling) | Each search still scans with `LIKE`; full-text index behind a trait is open (PT-15, P17) |
+| D | Request floods by one client, one key or one tenant | GCRA per client address (`http/rate_limit.rs`), per API key, per tenant from its plan (`http/tenant_rate_limit.rs`) | Volumetric DoS is out of scope (`SECURITY.md`) |
+| D | Expensive public search | Concurrency cap per process, per-address limit and a time limit (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_*`) | Each search still scans with `LIKE`; full-text index behind a trait is open (PT-15, P17) |
 | D | Evict the `domain_site` cache by random `Host` values | Cache bounded at 10,000 entries | Eviction policy is open (P16): real domains may hit the database on every request under such a flood |
 | E | Call an endpoint without the right permission | `Principal::require` in every handler (rule 7) plus the shared `x-permissions` gate; 2,691 PERM cases per database passed | — |
-| E | Use the event stream to see other tenants' or branches' events | `StreamHub` filters by tenant, permission and reach (`event/stream.rs`, D-378); one connection limit per user | WebSocket endpoint does not check `Origin` yet (low: auth is a header a browser cannot set on a WebSocket) (P16) |
+| E | Use the event stream to see other tenants' or branches' events | `StreamHub` filters by tenant, permission and reach (`event/stream.rs`); one connection limit per user | WebSocket endpoint does not check `Origin` yet (low: auth is a header a browser cannot set on a WebSocket) (P16) |
 
 ## 2. API and MCP endpoint
 
@@ -132,7 +131,7 @@ more than REST with the same permission" (CLAUDE.md rule 8).
 
 **Entry points:** `POST /mcp` and `/mcp/<module>` (Streamable HTTP, JSON-RPC): `tools/list`, `tools/call`,
 `resources/list|read`, `prompts/list|get`, `server/discover` (`crates/kernel/src/http/mcp.rs`,
-`http/mcp/protocol.rs`, `http/mcp/transport.rs`; D-068, D-20261121-mcp-server). The manifest is
+`http/mcp/protocol.rs`, `http/mcp/transport.rs`). The manifest is
 `docs/mcp-tools.json` (about 310 tools).
 
 **Trust assumptions:**
@@ -146,8 +145,8 @@ more than REST with the same permission" (CLAUDE.md rule 8).
 | ------ | ------ | ---------------- | --------------- |
 | S | Call tools without a credential or with a forged one | Same authenticator as REST, 401 before protocol handling (`http/mcp.rs`); 312 MCPAUTH cases per database passed | — |
 | S | DNS rebinding against a local MCP client | `Origin` checked against the same `OriginGrant` as CORS; tenant-domain origins bound to their tenant (`http/mcp/transport.rs`) | — |
-| T | A tool writes outside the caller's scope (branch, own records) | Gate `mcp-principal`: a tool whose permission REST checks by scope must use its `Principal` (`xtask/src/mcp_principal.rs`, D-20261121-security-lints); tools call service functions, not tables | The gate is textual: permissions passed through variables and named handler functions are not checked (documented limits in the rule) |
-| T | Money or destructive actions from a stale session | Step-up applies to tool calls exactly as to REST (`security/access/step_up.rs`, D-20261119-step54-step-up; M-3 for automations) | — |
+| T | A tool writes outside the caller's scope (branch, own records) | Gate `mcp-principal`: a tool whose permission REST checks by scope must use its `Principal` (`xtask/src/mcp_principal.rs`); tools call service functions, not tables | The gate is textual: permissions passed through variables and named handler functions are not checked (documented limits in the rule) |
+| T | Money or destructive actions from a stale session | Step-up applies to tool calls exactly as to REST (`security/access/step_up.rs`; M-3 for automations) | — |
 | R | Agent actions cannot be attributed | One request-log row per tool call (`mcp:<tool>`, no parameters) with the API key; changes go to the audit chain with actor and key (`ops/request_log.rs`) | — |
 | I | `tools/list` reveals what the caller may not use | Lists, resources and prompts filtered by permission; a forbidden tool answers like a nonexistent one (`http/mcp.rs`) | — |
 | I | List tools return more rows than REST | Same `limit` / `cursor` and `pagination` as REST (CLAUDE.md "Luật code") | 362 MCPIDOR cases per database: nothing of the other tenant returned |
@@ -170,31 +169,31 @@ records, tags…); background jobs and the event dispatcher; process configurati
 **Trust assumptions:**
 
 - A business module checks permissions only through `Principal` (`security/access/mod.rs`) and never depends on
-  `auth` (D-046).
+  `auth`.
 - Jobs and event handlers receive their tenant from the stored row, not from a request.
 - Configuration comes from the environment through `ConfigReader`; per-tenant settings go through the tenancy
   settings API.
 
 | STRIDE | Threat | Existing control | Residual / open |
 | ------ | ------ | ---------------- | --------------- |
-| S | Forged access tokens (`alg` confusion, other tenant's `tid`) | Hand-written JWT accepting only `HS256`, signature checked in constant time, per-tenant derived key (`modules/auth/src/token.rs`, D-045, D-285); token checked against a live session; lifetime 900 s by default (`AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`) | 47 TOKEN cases per database passed |
+| S | Forged access tokens (`alg` confusion, other tenant's `tid`) | Hand-written JWT accepting only `HS256`, signature checked in constant time, per-tenant derived key (`modules/auth/src/token.rs`); token checked against a live session; lifetime 900 s by default (`AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`) | 47 TOKEN cases per database passed |
 | S | Stolen refresh token | Rotation with families and reuse detection: reuse revokes the family (`modules/auth/src/session/`); only a hash is stored (`session/entity.rs` `token_hash`) | — |
-| S | Password guessing | Argon2id (OWASP parameters, `modules/auth/src/password.rs`); throttling per email + address pair with a wider cap per email, counted in the database (`session/throttle.rs`, D-079, D-116, D-20261121-login-throttle-pair) | — |
-| S | Second-factor bypass | TOTP codes single-use per step (`mfa/service.rs`), recovery codes; roles that require two-step sign-in apply in delegations and support access too (M-4); passkey-only accounts must use the passkey (M-8); passkeys via `webauthn_rp` with single-use ceremonies (D-077) | Passkeys and OIDC were not tested end to end in a browser (2026-11 "not covered") |
-| S | SMS one-time codes guessed or flooded | Per-number, per-client-block and shared caps (PT-4, PT-7, D-20261125-otp-wrong-by-block) | The shared cap still lets a stranger lock a number out of SMS sign-in for a while (PT-7 follow-up, P17) |
-| S | One-time tokens (reset, verify, sign-in link) reused or moved between tenants | 32 random bytes, SHA-256 stored, purpose- and tenant-scoped, consumed atomically (`security/tokens.rs`, D-117); link tokens carry the tenant (`data/tenancy/link_token.rs`, D-281) | — |
+| S | Password guessing | Argon2id (OWASP parameters, `modules/auth/src/password.rs`); throttling per email + address pair with a wider cap per email, counted in the database (`session/throttle.rs`) | — |
+| S | Second-factor bypass | TOTP codes single-use per step (`mfa/service.rs`), recovery codes; roles that require two-step sign-in apply in delegations and support access too (M-4); passkey-only accounts must use the passkey (M-8); passkeys via `webauthn_rp` with single-use ceremonies | Passkeys and OIDC were not tested end to end in a browser (2026-11 "not covered") |
+| S | SMS one-time codes guessed or flooded | Per-number, per-client-block and shared caps (PT-4, PT-7) | The shared cap still lets a stranger lock a number out of SMS sign-in for a while (PT-7 follow-up, P17) |
+| S | One-time tokens (reset, verify, sign-in link) reused or moved between tenants | 32 random bytes, SHA-256 stored, purpose- and tenant-scoped, consumed atomically (`security/tokens.rs`); link tokens carry the tenant (`data/tenancy/link_token.rs`) | — |
 | S | API keys used from elsewhere | Key = scope ∩ owner's current rights, hashed with SHA-256 at rest, optional IP / CIDR fence, rotation (`modules/auth/src/api_key/`, `access.rs`); keys cannot create keys, SCIM tokens or sign-in providers (P-1, `auth.session_required`); a key lists and revokes only itself, over REST and MCP alike, and revoking someone else's key needs covering its owner's permissions (UT-2, #572) | Until #572 is merged, a key can list and revoke the other keys of its owner (found by the user-trial round) |
-| T | Tamper with sessions or roles to gain rights | "Only grant what you hold", also to oneself (PT-9, D-20261126-no-self-grant); SCIM changes judged by the token creator's rights (PT-1..3, D-20261125-scim-grant-cover) | The grant-rule inconsistencies listed under P16 are closed: scope compared everywhere (D-20261128-ban-lift-scope), one 403 code for giving and taking away (D-20261128-grant-refusal-forbidden), narrowing another person's role checked (D-20261128-role-narrow-rule); SCIM group members wait for approval and a raised account loses its old ways in (D-20261128-scim-owners) |
-| T | Decide on an organization unit that is not in the tenant | `OrgTree::contains` / `ensure_exists` (PT-8, D-20261125-org-must-exist); closure table (`data/tenancy/org_tree.rs`) | Older rows pointing at unknown units need a clean-up command (P17) |
-| T | Jobs or events processed twice or by two workers | Jobs claimed with `SKIP LOCKED` (PostgreSQL) or one atomic statement (SQLite) behind the `Claim` trait (`job/claim.rs`, D-009); events written in the business transaction and claimed with a conditional update (`event/outbox.rs`, `event/dispatcher.rs`, D-054); subscribers must tolerate redelivery | Multi-server CI test is a separate G13 item |
+| T | Tamper with sessions or roles to gain rights | "Only grant what you hold", also to oneself (PT-9); SCIM changes judged by the token creator's rights (PT-1..3) | The grant-rule inconsistencies listed under P16 are closed: scope compared everywhere, one 403 code for giving and taking away, narrowing another person's role checked; SCIM group members wait for approval and a raised account loses its old ways in |
+| T | Decide on an organization unit that is not in the tenant | `OrgTree::contains` / `ensure_exists` (PT-8); closure table (`data/tenancy/org_tree.rs`) | Older rows pointing at unknown units need a clean-up command (P17) |
+| T | Jobs or events processed twice or by two workers | Jobs claimed with `SKIP LOCKED` (PostgreSQL) or one atomic statement (SQLite) behind the `Claim` trait (`job/claim.rs`); events written in the business transaction and claimed with a conditional update (`event/outbox.rs`, `event/dispatcher.rs`); subscribers must tolerate redelivery | Multi-server CI test is a separate G13 item |
 | T | Change configuration at runtime | Settings declared once with `Setting` and read through `ConfigReader`; no direct `std::env::var` (gate `env-access`); per-tenant secret settings write-only and sealed (`contracts/provider.rs`, `data/tenancy/settings.rs`) | — |
 | R | Security actions without a trace | Events for sign-in, role changes, grants, delegations, support access, key changes go to the audit chain; support access needs a reason (`modules/auth/src/support.rs`) | The audit chain is unkeyed: see boundary 5 |
-| I | Secrets at rest readable from a database dump | TOTP secrets, webhook secrets, provider keys and placement URLs sealed with AES-256-GCM bound to purpose, tenant and row (`security/seal.rs`, D-257); key rotation with `autoxide secrets reseal` | If `AUTOXIDE_SECRET_KEY` is unset, the root key is stored in the database (`kernel_secrets`) and travels with backups (`security/secret.rs`, D-113) |
-| I | Personal data in logs | No bodies, tokens, query strings or raw IPs in logs; IPs hashed with a keyed HMAC by /24 or /64 where stored (`security/ip_hash.rs`, D-115); first admin's email not logged (I-4) | Field-level encryption of sensitive personal data is not implemented (G13 item) |
+| I | Secrets at rest readable from a database dump | TOTP secrets, webhook secrets, provider keys and placement URLs sealed with AES-256-GCM bound to purpose, tenant and row (`security/seal.rs`); key rotation with `autoxide secrets reseal` | If `AUTOXIDE_SECRET_KEY` is unset, the root key is stored in the database (`kernel_secrets`) and travels with backups (`security/secret.rs`) |
+| I | Personal data in logs | No bodies, tokens, query strings or raw IPs in logs; IPs hashed with a keyed HMAC by /24 or /64 where stored (`security/ip_hash.rs`); first admin's email not logged (I-4) | Field-level encryption of sensitive personal data is not implemented (G13 item) |
 | D | Throttle tables or idempotency tables grown without bound | Rows expire and cleanup jobs delete them **(to verify for every throttle table)** | — |
-| D | Outbox / job poll load | Idle passes cost one `EXISTS` per database (D-20261126-idle-polling); graceful stop between batches (PT-17) | — |
-| E | A narrow principal reaches admin actions | Permissions named `<module>.<action>`, scopes per organization unit, `Principal::only` for automations (D-20261126-automation-owner-revoked) | `run_as_limit` compares permission names only, not scopes; a dead-lettered revocation event does not pause a rule (P16) |
-| E | Platform staff read a tenant without consent | Entering a tenant needs a time-limited support grant with a reason; a tenant can turn support access off (`modules/auth/src/support.rs`, D-313) | — |
+| D | Outbox / job poll load | Idle passes cost one `EXISTS` per database; graceful stop between batches (PT-17) | — |
+| E | A narrow principal reaches admin actions | Permissions named `<module>.<action>`, scopes per organization unit, `Principal::only` for automations | `run_as_limit` compares permission names only, not scopes; a dead-lettered revocation event does not pause a rule (P16) |
+| E | Platform staff read a tenant without consent | Entering a tenant needs a time-limited support grant with a reason; a tenant can turn support access off (`modules/auth/src/support.rs`) | — |
 
 ## 4. Modules
 
@@ -206,13 +205,13 @@ records, tags…); background jobs and the event dispatcher; process configurati
 
 **Trust assumptions:**
 
-- Modules in this repository follow the boundary rules, enforced by `cargo xtask check` (D-031): a module exposes
+- Modules in this repository follow the boundary rules, enforced by `cargo xtask check`: a module exposes
   only `pub mod api` and `pub fn module(…)`, does not import another module's internals (`module-import`), does
   not query the database in handlers (`handler-database`), does not read the environment (`env-access`).
 - A module owns its tables (`<module>_…`), with no foreign key across modules and no join into another module's
   tables (rules 1 and 4).
 - **External modules are trusted code.** They are compiled into the same process, with the same database
-  connections and keys (D-20261121-external-modules). The repository's gate rules do not run on code outside the
+  connections and keys. The repository's gate rules do not run on code outside the
   repository.
 
 | STRIDE | Threat | Existing control | Residual / open |
@@ -220,8 +219,8 @@ records, tags…); background jobs and the event dispatcher; process configurati
 | S | A module pretends to be another to publish events or provide a trait | Event names carry the module prefix and are declared through `Module::events`; traits are registered once at start (`module/registry/`) | Inside one process this is a code-review matter, not a runtime boundary |
 | T | A module writes another module's tables | Table-name prefix per module and the ownership test in the gate ("luật sở hữu bảng"); `module-import` rule | Not enforced for external modules |
 | T | Business invariants broken by races (overselling, double use of a coupon, double settlement) | Atomic bounded updates and conditional claims (review "Money"; M-2); concurrency tests on both databases (CLAUDE.md "Gate") | P17 follow-ups: price caps for very large values, currency checks in some purchase and POS paths |
-| T | Event payloads trusted blindly by a subscriber | Subscribers re-read state from their own tables or the publisher's trait; must tolerate redelivery (D-054) | Events of modules with unit data must carry `org_id` everywhere (P16, D-20261125-event-org) |
-| R | Changes made through a module are not traceable | `audit` subscribes to every event and appends to a hash chain (`modules/audit/src/lib.rs`, D-055, D-183) | — |
+| T | Event payloads trusted blindly by a subscriber | Subscribers re-read state from their own tables or the publisher's trait; must tolerate redelivery | Events of modules with unit data must carry `org_id` everywhere (P16) |
+| R | Changes made through a module are not traceable | `audit` subscribes to every event and appends to a hash chain (`modules/audit/src/lib.rs`) | — |
 | I | Personal data left behind after an account is deleted or exported partially | Modules register their personal data for export and deletion (M-7; `contracts/privacy.rs`) | Each new module must register; no gate checks it **(to verify)** |
 | D | A turned-off module still reachable | A module turned off serves no routes, tools, jobs or events (`module/selection.rs`, `module/dormant.rs`, [`docs/MODULES.md`](MODULES.md)) | — |
 | E | Experimental modules weaken the core | Off by default; an official module never depends on an experimental one ([`docs/MODULES.md`](MODULES.md)) | Experimental modules got the same automated tests but less review |
@@ -240,22 +239,22 @@ tenant export job.
 - Every feature runs on SQLite and PostgreSQL (CLAUDE.md "Luật số một"); a check that only holds on one database
   is a finding.
 - Every tenant-level table has `tenant_id`, and every query on it filters through `.scoped(&tenant)`
-  (`data/tenancy/scope.rs`, D-253) — also when the tenant has its own database.
+  (`data/tenancy/scope.rs`) — also when the tenant has its own database.
 - Only the operator can reach database files, credentials and backups.
 
 | STRIDE | Threat | Existing control | Residual / open |
 | ------ | ------ | ---------------- | --------------- |
-| S | A request writes through the read connection | Read connections are read-only on both databases (SQLite `read_only`, PostgreSQL `default_transaction_read_only`) (`data/database.rs`, D-009) | — |
-| T | A query forgets the tenant filter | `.scoped(&tenant)` and gate `tenant-scope` (`xtask/src/tenant_scope.rs`, D-20261121-security-lints; M-6 extended it to module macros); deliberate cross-tenant reads must carry a `// tenant-scope:` reason | The rule is textual: generic `E::find()`, queries passed to helpers and single-row `update` / `delete` are not seen (documented limits). 1,119 REST + 362 MCP cross-tenant cases per database found nothing |
-| T | SQL injection through hand-written statements | `database::statement` with bound, typed values (D-20261121-raw-statement); raw SQL only where measured (CLAUDE.md "Luật dữ liệu") | — |
+| S | A request writes through the read connection | Read connections are read-only on both databases (SQLite `read_only`, PostgreSQL `default_transaction_read_only`) (`data/database.rs`) | — |
+| T | A query forgets the tenant filter | `.scoped(&tenant)` and gate `tenant-scope` (`xtask/src/tenant_scope.rs`; M-6 extended it to module macros); deliberate cross-tenant reads must carry a `// tenant-scope:` reason | The rule is textual: generic `E::find()`, queries passed to helpers and single-row `update` / `delete` are not seen (documented limits). 1,119 REST + 362 MCP cross-tenant cases per database found nothing |
+| T | SQL injection through hand-written statements | `database::statement` with bound, typed values; raw SQL only where measured (CLAUDE.md "Luật dữ liệu") | — |
 | T | Two processes migrate at once | Migration lock: PostgreSQL advisory lock, operating-system file lock for SQLite (`data/migration/lock.rs`); committed migrations are never edited | — |
-| T | Undetected edits to audit rows | Audit rows form a SHA-256 chain; `autoxide doctor` reports the first edited, deleted or inserted row (D-183) | The chain is **not keyed and not anchored outside**: someone with write access to the database can rebuild it. A tamper-resistant log is a G13 item |
-| T | Ledger entries edited outside the module | Append-only entries, reversals instead of edits, hash chain (`modules/ledger/src/lib.rs`, D-342) | Same limit as the audit chain |
+| T | Undetected edits to audit rows | Audit rows form a SHA-256 chain; `autoxide doctor` reports the first edited, deleted or inserted row | The chain is **not keyed and not anchored outside**: someone with write access to the database can rebuild it. A tamper-resistant log is a G13 item |
+| T | Ledger entries edited outside the module | Append-only entries, reversals instead of edits, hash chain (`modules/ledger/src/lib.rs`) | Same limit as the audit chain |
 | R | Operator actions on the database are not recorded | Out of scope (operator is trusted) | — |
-| I | Backups readable by other users of the machine | Backup directory created `0700` (`data/backup.rs`, D-158); scheduled backups skip earlier backups | The server does not encrypt backup files itself; a backup holds password hashes, sealed secrets and, if `AUTOXIDE_SECRET_KEY` is not set, the root key. Encrypting before off-site copy is an operator step ([`docs/DEPLOY.md`](DEPLOY.md), "Encrypted off-site backups") |
-| I | Tenant export leaks secrets | Export job omits the job queue, outbox and secret columns (hashes, secrets); download needs a signed-in request or a 24-hour signed link; platform staff only through a valid support grant (`data/tenancy/exports.rs`, D-328) | — |
-| I | `autoxide copy` mixes data into a used database | Target must be new (no migrations before), one transaction, same schema version (`data/transfer.rs`, D-070) | — |
-| D | SQLite write contention | One write connection, writes queue in the application (D-009); no `busy` error seen under 1,024 connections (2026-11 test) | Capacity guidance per database is a separate G13 item |
+| I | Backups readable by other users of the machine | Backup directory created `0700` (`data/backup.rs`); scheduled backups skip earlier backups | The server does not encrypt backup files itself; a backup holds password hashes, sealed secrets and, if `AUTOXIDE_SECRET_KEY` is not set, the root key. Encrypting before off-site copy is an operator step ([`docs/DEPLOY.md`](DEPLOY.md), "Encrypted off-site backups") |
+| I | Tenant export leaks secrets | Export job omits the job queue, outbox and secret columns (hashes, secrets); download needs a signed-in request or a 24-hour signed link; platform staff only through a valid support grant (`data/tenancy/exports.rs`) | — |
+| I | `autoxide copy` mixes data into a used database | Target must be new (no migrations before), one transaction, same schema version (`data/transfer.rs`) | — |
+| D | SQLite write contention | One write connection, writes queue in the application; no `busy` error seen under 1,024 connections (2026-11 test) | Capacity guidance per database is a separate G13 item |
 | D | Unbounded lists or deep offsets | Keyset pagination only (`fetch_page`, no `OFFSET`), index per sorted column; gate `api-unpaged-list` | Older lists still waiting in `xtask/api-shape-allow.txt` (P9) |
 | E | Tenant code reaches control-plane tables | Control-plane tables (tenants, domains, placements, moves) live in the control database; tenant routes reach them only through platform-only services (`data/tenancy/admin.rs`, `require_platform`) | — |
 
@@ -280,17 +279,17 @@ sandboxes (`data/tenancy/sandbox*`).
 | S | A tenant administrator triggers a move or relocation | `require_platform` + `kernel.tenants.move` / `relocate` (`data/tenancy/moves/http.rs`, `relocate/http.rs`) | — |
 | S | A tenant keeps traffic for a domain it no longer controls | Daily DNS recheck; three misses → `failed`; DNS errors do not count as misses (`data/tenancy/domains.rs`) | Up to about three days of stale routing after a domain changes hands |
 | T | Data lost or duplicated during a move | Dry run by default; preflight checks (schema version, running moves); the copy runs as a job through state phases; tables are copied by `tenant_id` with typed columns (`data/tenancy/moves/`, `data/transfer.rs`) | Moves under load and the dedicated-database placement were not covered by the 2026-11 test |
-| T | A split or merge breaks references | Each module declares a relocation policy per table (`Module::relocation`, `data/tenancy/relocate/policy.rs`, D-20261118-step38-relocation) | A policy inferred from columns is a guess; the binary's test blocks undeclared tables (`crates/kernel/src/module.rs`), which covers modules in this repository only |
+| T | A split or merge breaks references | Each module declares a relocation policy per table (`Module::relocation`, `data/tenancy/relocate/policy.rs`) | A policy inferred from columns is a guess; the binary's test blocks undeclared tables (`crates/kernel/src/module.rs`), which covers modules in this repository only |
 | I | Placement credentials disclosed | Connection URLs and own-storage settings sealed, bound to the placement id (`data/tenancy/registry.rs`) | — |
-| I | Data leaves the agreed country | Per-tenant residency; moves to a placement in another or unknown country are refused (`data/tenancy/residency.rs`, D-360) | The country of a placement is declared by the operator, not measured |
-| I | Sandbox copies personal data | A sandbox copies configuration only, stays on the source tenant's placement and expires (`data/tenancy/sandbox.rs`, D-232) | Completeness of "configuration only" per module **(to verify)** |
+| I | Data leaves the agreed country | Per-tenant residency; moves to a placement in another or unknown country are refused (`data/tenancy/residency.rs`) | The country of a placement is declared by the operator, not measured |
+| I | Sandbox copies personal data | A sandbox copies configuration only, stays on the source tenant's placement and expires (`data/tenancy/sandbox.rs`) | Completeness of "configuration only" per module **(to verify)** |
 | D | Too many open pools | At most `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pools, least recently used dropped (`data/tenancy/registry.rs`) | — |
 | D | Cache staleness after suspension or domain removal | Invalidation at once on the server that changed it; others within `AUTOXIDE_TENANCY_CACHE_SECONDS` | Suspension and domain removal take up to one TTL on other servers |
 | E | A tenant reaches another tenant's database | The registry opens a placement only for the tenant found from the credential, header or verified domain; no tenant-supplied connection strings | — |
 
 ## 7. External providers
 
-**Assets:** money flows (payments, refunds, bank credits — the core never holds buyers' money, D-187); shipment state;
+**Assets:** money flows (payments, refunds, bank credits — the core never holds buyers' money); shipment state;
 tax invoices; per-tenant provider credentials; outbound webhook secrets; the server's network position (SSRF).
 
 **Entry points:**
@@ -299,7 +298,7 @@ tax invoices; per-tenant provider credentials; outbound webhook secrets; the ser
   `/api/v1/shipping/webhooks/{carrier_code}/{hook}/{token}` (and older forms); MoMo IPN, SePay bank feed, GHN status
   callbacks (`modules/momo`, `modules/sepay`, `modules/ghn`).
 - **Outbound:** payment, carrier, SMS (`modules/esms`), e-invoice (`modules/einvoice_sepay`) and mail calls; outbound
-  webhooks (`modules/webhooks`, Standard Webhooks signatures, D-081); OIDC discovery; tenant SMTP; web push
+  webhooks (`modules/webhooks`, Standard Webhooks signatures); OIDC discovery; tenant SMTP; web push
   (`WebPushSender` contract).
 - **Addresses chosen by users:** webhook targets, OIDC issuers, SMTP hosts, push subscription endpoints, payment
   `return_url`, KYC `return_url`.
@@ -307,7 +306,7 @@ tax invoices; per-tenant provider credentials; outbound webhook secrets; the ser
 **Trust assumptions:**
 
 - Every provider account belongs to a tenant and is configured by that tenant; the server never falls back to
-  another tenant's account (`crates/kernel/src/contracts/provider.rs`, D-20261121-provider-accounts).
+  another tenant's account (`crates/kernel/src/contracts/provider.rs`).
 - Provider connectors in this repository are **experimental**: written from public documentation, not yet run
   against the live services (header of each connector's `lib.rs`).
 
@@ -318,9 +317,9 @@ tax invoices; per-tenant provider credentials; outbound webhook secrets; the ser
 | T | Amount, currency or account mismatch settles a payment | Amount and currency checked against the stored payment; bank credit must reach the payment's bank account (M-1); reconciliation item claimed before settlement (M-2); refunds bounded by amount captured (L-6); refund provider must match (I-1) | Foreign-currency payment after reconciliation goes to dead letter without an operator guide (P17) |
 | T | Replayed callbacks | Deliveries deduplicated (review "Inbound webhooks") — per-connector mechanism **(to verify)** | — |
 | R | Disputes about what a provider said | Provider calls logged without secrets, with metrics (`contracts/provider.rs` `send`); ledger entries append-only | — |
-| I | Provider secrets leak | Secret settings sealed per tenant and row, write-only through the settings API (`contracts/provider.rs`, D-257) | — |
+| I | Provider secrets leak | Secret settings sealed per tenant and row, write-only through the settings API (`contracts/provider.rs`) | — |
 | I | Open redirect after payment or identity check | Payment `return_url` must be `https://` on a verified domain of the tenant or a listed origin (P-5, `ledger.return_url_not_allowed`) | KYC `return_url` has no allow-list yet (L-11, P16); no identity provider connector ships today |
-| I | SSRF: the server calls internal addresses | Shared filter `crates/kernel/src/security/net.rs` (D-149, D-20261121-ssrf-targets): non-public IPs refused at save; names resolved through `PublicOnly` at connect time (DNS rebinding), redirects off, system proxy ignored (L-4); non-HTTP protocols resolve once and connect to that IP | 65 SSRF cases per database: nothing reached the local listener |
+| I | SSRF: the server calls internal addresses | Shared filter `crates/kernel/src/security/net.rs`: non-public IPs refused at save; names resolved through `PublicOnly` at connect time (DNS rebinding), redirects off, system proxy ignored (L-4); non-HTTP protocols resolve once and connect to that IP | 65 SSRF cases per database: nothing reached the local listener |
 | I | Web push to internal addresses | Push subscriptions accept public hosts only; the `WebPushSender` contract requires public-IP connections (PT-10, `contracts/push.rs`) | No real web push sender ships in this repository |
 | D | Outbound calls hang or return huge bodies | `http_client` with timeout and no redirects; response bodies capped by `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` (I-2); webhook bodies capped per route (`ledger` `webhook_max_bytes`) | — |
 | D | SMS cost abuse (each SMS paid by the shop) | Per-number, per-client-block and per-hour limits (P-2, PT-4) | — |
@@ -341,12 +340,12 @@ AI agents as API clients are covered by boundaries 1–3.
 
 - AI is off until the installer configures a provider ([`docs/AI.md`](AI.md)).
 - Model output is untrusted data: it must match a JSON Schema and only becomes a **suggestion or draft**; a person
-  (or an agent with the publish permission) decides (D-109).
+  (or an agent with the publish permission) decides.
 - Rules for the model are in `instructions`; user data is only in `input` (`Prompt::new(…).input(…)`).
 
 | STRIDE | Threat | Existing control | Residual / open |
 | ------ | ------ | ---------------- | --------------- |
-| S | Content an attacker controls (a review, a ticket, a product text) tells the model to do something else (prompt injection) | Instructions and input separated; output must match a JSON Schema (`ai.output_invalid`); the model has no tools and no credentials; results are drafts only (D-109) | Injection can still bias a draft; the human reviewer is the control. AI-generated entries carry `ai_generated` and publication records `ai_reviewed` ([`docs/AI.md`](AI.md)) |
+| S | Content an attacker controls (a review, a ticket, a product text) tells the model to do something else (prompt injection) | Instructions and input separated; output must match a JSON Schema (`ai.output_invalid`); the model has no tools and no credentials; results are drafts only | Injection can still bias a draft; the human reviewer is the control. AI-generated entries carry `ai_generated` and publication records `ai_reviewed` ([`docs/AI.md`](AI.md)) |
 | T | A draft overwrites a human edit | Translation saves only if nobody changed the target since the request (`content.translation_conflict`) | — |
 | T | Model output carries unsafe markup or links | Translation keeps links, images and ids from the original; numbered tags must round-trip exactly | Sanitising of every AI draft before it is shown by a client **(to verify per feature)** |
 | R | Who published AI-generated text | `ai_reviewed` with person and time on publication; audit chain | — |

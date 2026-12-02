@@ -1,4 +1,4 @@
-//! Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13, D-313): lần cấp có thời hạn, giữ ở
+//! Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13): lần cấp có thời hạn, giữ ở
 //! database của khách nền tảng (`tenant_id` = khách nền tảng, `target_tenant_id` = khách được vào).
 
 use autoxide_kernel::migration::prelude::*;

@@ -4,7 +4,7 @@
 //! (luật kiến trúc 8). Tool đổi trạng thái nhận `version` — giá trị `ETag` tool đọc trả về — y như
 //! `If-Match` của REST.
 //!
-//! Hỏi đáp (D-202): `unanswered` liệt kê câu hỏi chưa có trả lời (như `GET /` với
+//! Hỏi đáp: `unanswered` liệt kê câu hỏi chưa có trả lời (như `GET /` với
 //! `status=published&unanswered=true`), `answer` trả lời một câu hỏi bằng tài khoản của người gọi
 //! — cùng `CommentsService::post` với `POST /public/comments` (cùng `comments.post`, xác thực tài
 //! khoản, nhãn, kiểm duyệt). Không có tool viết bình luận gốc (bình luận là việc của người đọc

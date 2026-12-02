@@ -32,7 +32,7 @@ pub(crate) mod product {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_products` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_products` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_products", scope = tenant)]
     pub(crate) struct ProductRow {
@@ -45,7 +45,7 @@ pub(crate) mod product {
         pub tax_category: String,
         pub primary_category_id: Option<Uuid>,
         pub track_inventory: bool,
-        /// Cờ cũ (D-204): `true` khi biến thể đầu bán theo `backorder`.
+        /// Cờ cũ: `true` khi biến thể đầu bán theo `backorder`.
         pub allow_backorder: bool,
         pub lot_tracked: bool,
         pub serial_tracked: bool,
@@ -66,7 +66,7 @@ pub(crate) mod translation {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_translations` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_translations` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_translations", scope = tenant)]
     pub(crate) struct TranslationRow {
@@ -90,7 +90,7 @@ pub(crate) mod translation {
 pub(crate) mod option {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_options` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_options` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_options", scope = tenant)]
     pub(crate) struct OptionRow {
@@ -107,7 +107,7 @@ pub(crate) mod option {
 pub(crate) mod option_value {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_option_values` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_option_values` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_option_values", scope = tenant)]
     pub(crate) struct OptionValueRow {
@@ -127,7 +127,7 @@ pub(crate) mod variant {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_variants` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_variants` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_variants", scope = tenant)]
     pub(crate) struct VariantRow {
@@ -163,7 +163,7 @@ pub(crate) mod variant {
 pub(crate) mod product_media {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_media` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_media` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_media", scope = tenant)]
     pub(crate) struct ProductMediaRow {
@@ -182,7 +182,7 @@ pub(crate) mod category {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_categories` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_categories` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_categories", scope = tenant)]
     pub(crate) struct CategoryRow {
@@ -201,7 +201,7 @@ pub(crate) mod category {
 pub(crate) mod category_path {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_category_paths` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_category_paths` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_category_paths", scope = tenant)]
     pub(crate) struct CategoryPathRow {
@@ -217,7 +217,7 @@ pub(crate) mod category_path {
 pub(crate) mod category_translation {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_category_translations` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_category_translations` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_category_translations", scope = tenant)]
     pub(crate) struct CategoryTranslationRow {
@@ -234,7 +234,7 @@ pub(crate) mod category_translation {
 pub(crate) mod product_category {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_categories` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_categories` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_categories", scope = tenant)]
     pub(crate) struct ProductCategoryRow {
@@ -249,7 +249,7 @@ pub(crate) mod product_category {
 pub(crate) mod bundle_component {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_bundle_components` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_bundle_components` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_bundle_components", scope = tenant)]
     pub(crate) struct BundleComponentRow {
@@ -266,7 +266,7 @@ pub(crate) mod price_list {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_price_lists` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_price_lists` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_price_lists", scope = tenant)]
     pub(crate) struct PriceListRow {
@@ -300,7 +300,7 @@ pub(crate) mod price {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_prices` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_prices` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_prices", scope = tenant)]
     pub(crate) struct PriceRow {
@@ -314,7 +314,7 @@ pub(crate) mod price {
         pub compare_at_minor: Option<i64>,
         pub valid_from: Timestamp,
         pub valid_to: Option<Timestamp>,
-        /// `manual`, `derived`, `bulk`, `import` (D-222).
+        /// `manual`, `derived`, `bulk`, `import`.
         pub source: String,
         pub reference: Option<String>,
         pub reference_fingerprint: Option<String>,
@@ -327,7 +327,7 @@ pub(crate) mod price_guard {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_price_guards` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_price_guards` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_price_guards", scope = tenant)]
     pub(crate) struct PriceGuardRow {
@@ -350,7 +350,7 @@ pub(crate) mod variant_cost {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_variant_costs` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_variant_costs` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_variant_costs", scope = tenant)]
     pub(crate) struct VariantCostRow {
@@ -369,7 +369,7 @@ pub(crate) mod attribute {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_attributes` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_attributes", scope = tenant)]
     pub(crate) struct AttributeRow {
@@ -392,7 +392,7 @@ pub(crate) mod attribute {
 pub(crate) mod attribute_option {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_attribute_options` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_attribute_options` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_attribute_options", scope = tenant)]
     pub(crate) struct AttributeOptionRow {
@@ -411,7 +411,7 @@ pub(crate) mod category_attribute {
     use autoxide_kernel::time::Date;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_category_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_category_attributes` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_category_attributes", scope = tenant)]
     pub(crate) struct CategoryAttributeRow {
@@ -432,7 +432,7 @@ pub(crate) mod product_attribute {
     use autoxide_kernel::time::Date;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_attributes` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_attributes", scope = tenant)]
     pub(crate) struct ProductAttributeRow {
@@ -450,13 +450,13 @@ pub(crate) mod product_attribute {
     }
 }
 
-/// Dữ liệu luật dùng chung mọi khách (mặt điều khiển, D-198): không có `tenant_id`, đọc ở database
+/// Dữ liệu luật dùng chung mọi khách (mặt điều khiển): không có `tenant_id`, đọc ở database
 /// điều khiển.
 pub(crate) mod restriction_rule {
     use autoxide_kernel::time::Date;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_restriction_rules` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_restriction_rules` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_restriction_rules", scope = global)]
     pub(crate) struct RestrictionRuleRow {
@@ -481,7 +481,7 @@ pub(crate) mod restriction_rule {
 pub(crate) mod category_restriction {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_category_restrictions` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_category_restrictions` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_category_restrictions", scope = tenant)]
     pub(crate) struct CategoryRestrictionRow {
@@ -498,7 +498,7 @@ pub(crate) mod product_document {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_documents` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_documents` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_documents", scope = tenant)]
     pub(crate) struct ProductDocumentRow {
@@ -521,7 +521,7 @@ pub(crate) mod rounding_rule {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_rounding_rules` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_rounding_rules` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_rounding_rules", scope = tenant)]
     pub(crate) struct RoundingRuleRow {
@@ -541,7 +541,7 @@ pub(crate) mod price_change {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_price_changes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_price_changes` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_price_changes", scope = tenant)]
     pub(crate) struct PriceChangeRow {
@@ -573,7 +573,7 @@ pub(crate) mod storefront_entry {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_storefront_entries` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_storefront_entries` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_storefront_entries", scope = tenant)]
     pub(crate) struct StorefrontEntryRow {
@@ -609,7 +609,7 @@ pub(crate) mod store_override {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_store_overrides` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_store_overrides` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_store_overrides", scope = tenant)]
     pub(crate) struct StoreOverrideRow {
@@ -627,7 +627,7 @@ pub(crate) mod synonym {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_synonyms` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_synonyms` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_synonyms", scope = tenant)]
     pub(crate) struct SynonymRow {
@@ -646,7 +646,7 @@ pub(crate) mod collection {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_collections` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_collections` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_collections", scope = tenant)]
     pub(crate) struct CollectionRow {
@@ -677,7 +677,7 @@ pub(crate) mod collection {
 pub(crate) mod collection_text {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_collection_texts` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_collection_texts` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_collection_texts", scope = tenant)]
     pub(crate) struct CollectionTextRow {
@@ -697,7 +697,7 @@ pub(crate) mod collection_text {
 pub(crate) mod collection_item {
     use uuid::Uuid;
 
-    /// Dòng của `catalog_collection_items` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_collection_items` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_collection_items", scope = tenant)]
     pub(crate) struct CollectionItemRow {

@@ -1,4 +1,4 @@
-//! "Đang dùng ở đâu" (bước 51, D-267): menu có mục trỏ tới một bản ghi (đích của mục, hay ô gợi ý).
+//! "Đang dùng ở đâu" (bước 51): menu có mục trỏ tới một bản ghi (đích của mục, hay ô gợi ý).
 
 use std::collections::BTreeMap;
 

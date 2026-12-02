@@ -1,4 +1,4 @@
-//! Cột `restricted_at` của `content_entries` và `content_published` (bước 37, D-363): mục bị ẩn tạm
+//! Cột `restricted_at` của `content_entries` và `content_published` (bước 37): mục bị ẩn tạm
 //! vì vụ việc (báo vi phạm sở hữu trí tuệ, hàng giả…) — `content` nghe event
 //! `compliance.target_restricted` / `compliance.target_restored` (hợp đồng
 //! `autoxide_kernel::unstable::moderation`); trang công khai trả 451, sitemap / feed / tìm kiếm bỏ qua. Cột ở

@@ -1,4 +1,4 @@
-//! Khu dùng chung nhiều trang (bước 67, D-229, D-20261122-shared-sections): một bố cục khối (vd dải
+//! Khu dùng chung nhiều trang (bước 67): một bố cục khối (vd dải
 //! khuyến mại cuối trang) đặt vào nhiều trang bằng khối `content.shared_section {id}`. Lúc đọc công
 //! khai, khối được thay bằng nội dung hiện tại của khu (một câu truy vấn cho mọi khu của trang) — sửa
 //! khu là mọi trang đổi theo, không phải đăng lại trang. Khu không chứa khu khác (không lồng, không
@@ -258,7 +258,7 @@ impl ContentService {
     }
 
     /// Số trang (bản nháp hay bản đăng) có khối dùng khu `id`. Quét chữ trong thân trang của khách:
-    /// chỉ chạy khi sửa hay xoá khu (hiếm), không ở đường đọc công khai (D-20261122-shared-sections).
+    /// chỉ chạy khi sửa hay xoá khu (hiếm), không ở đường đọc công khai.
     async fn pages_using(&self, transaction: &TenantTx, id: Uuid) -> Result<u64, Error> {
         // ID ở dạng chữ thường (`Uuid::to_string`); kernel so không phân biệt hoa thường.
         let needle = id.to_string();

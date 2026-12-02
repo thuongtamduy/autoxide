@@ -1,4 +1,4 @@
-//! `GET /api/v1/kernel/events/stream` (step 40 P5, D-378): Server-Sent Events of the events the caller may
+//! `GET /api/v1/kernel/events/stream` (step 40 P5): Server-Sent Events of the events the caller may
 //! see. The logic is in [`StreamHub`](crate::event::StreamHub); the handler only takes input, calls the hub
 //! and builds the response.
 //!

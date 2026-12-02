@@ -1,4 +1,4 @@
-//! Endpoint bán tại quầy (POS) cho chuỗi (D-227, D-340): ca, bán, tạm tính, tra mã vạch. Handler
+//! Endpoint bán tại quầy (POS) cho chuỗi: ca, bán, tạm tính, tra mã vạch. Handler
 //! chỉ lấy dữ liệu vào → gọi service → trả envelope.
 
 use autoxide_kernel::time::Timestamp;

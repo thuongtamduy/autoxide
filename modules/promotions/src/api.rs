@@ -74,7 +74,7 @@ pub mod events {
     pub const AUTOMATIC_PRICES_CHANGED: &str = "promotions.automatic_prices_changed";
 }
 
-// Lớp cộng dồn của một chương trình (D-222).
+// Lớp cộng dồn của một chương trình.
 /// Stacking class of a promotion: `product` (line items), `order` (whole order, shared out to lines) or `shipping`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Schema,
@@ -104,7 +104,7 @@ pub struct CartLine {
     pub quantity: i64,
     // Giá một đơn vị `orders` lấy từ `Catalog::prices`, cùng tiền tệ với giỏ.
     pub unit_price: Money,
-    // Dòng đang có giá gạch `compare_at` (điều kiện `exclude_discounted`, D-222).
+    // Dòng đang có giá gạch `compare_at` (điều kiện `exclude_discounted`).
     pub has_compare_at: bool,
 }
 
@@ -125,7 +125,7 @@ impl CartLine {
     }
 }
 
-// Quà người mua chọn cho chương trình `gift_choice` (D-222).
+// Quà người mua chọn cho chương trình `gift_choice`.
 /// A gift the buyer chose for a `gift_choice` promotion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsGiftSelection)]
@@ -150,7 +150,7 @@ pub struct Cart {
     // Người mua đã đăng nhập (cần cho voucher và hạn mức mỗi người).
     pub buyer_id: Option<Uuid>,
     // Khoá cho hạn mức mỗi người, do `orders` tính: `user:<id>`, băm số điện thoại, băm địa chỉ
-    // giao chuẩn hoá. Ở đây chỉ lưu bản băm (D-222).
+    // giao chuẩn hoá. Ở đây chỉ lưu bản băm.
     pub buyer_keys: Vec<String>,
     // ID nhóm / phân khúc khách của bước 47 (mờ với `promotions`).
     pub customer_groups: Vec<Uuid>,
@@ -222,7 +222,7 @@ pub struct Reason {
     pub text: String,
 }
 
-// Ai trả tiền giảm giá (D-222).
+// Ai trả tiền giảm giá.
 /// Who pays for a discount.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Schema,
@@ -305,7 +305,7 @@ pub struct GiftChoice {
     pub quantity: i64,
 }
 
-// Khi trả món điều kiện thì quà xử lý thế nào (D-222).
+// Khi trả món điều kiện thì quà xử lý thế nào.
 /// What happens to the gift when the qualifying item is returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
@@ -321,7 +321,7 @@ pub enum GiftReturnPolicy {
 }
 
 // Trả hàng làm đơn rớt dưới ngưỡng thì thu lại khoản giảm lớp `order` không (cài đặt kế thừa
-// `promotions.clawback_on_return`, D-222).
+// `promotions.clawback_on_return`).
 /// Whether order discounts are taken back when a return drops the order below the minimum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
@@ -420,7 +420,7 @@ impl Evaluation {
     }
 }
 
-// Một mã / voucher trong bộ chọn của website (D-201).
+// Một mã / voucher trong bộ chọn của website.
 /// A code or voucher in the promotion picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
@@ -459,7 +459,7 @@ pub struct Selection {
     pub voucher_ids: Vec<Uuid>,
 }
 
-// Mã và voucher cho bộ chọn của một giỏ (D-201, D-222).
+// Mã và voucher cho bộ chọn của một giỏ.
 /// Codes and vouchers usable for a cart, those not yet, and the best combination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
@@ -563,7 +563,7 @@ pub enum VoucherSource {
     Automation,
 }
 
-// Lệnh cấp một voucher vào ví (D-222). Gọi lại cùng `promotion_id` + `user_id` + `source` +
+// Lệnh cấp một voucher vào ví. Gọi lại cùng `promotion_id` + `user_id` + `source` +
 // `source_ref` thì trả voucher cũ, không cấp thêm.
 /// Put a voucher into a user's wallet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
@@ -609,7 +609,7 @@ pub struct Voucher {
 }
 
 // Giá sau giảm tự động của một biến thể (lớp `product`, không điều kiện giỏ) — cho danh sách
-// công khai của `catalog` (D-200, D-208…D-218).
+// công khai của `catalog` (…).
 /// The automatic sale price of a variant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
@@ -700,7 +700,7 @@ pub trait Promotions: Send + Sync {
     ) -> Result<Vec<AutomaticPrice>, Error>;
 }
 
-/// Return and cancellation rules for `orders` (D-222): pure functions on the [`Evaluation`] snapshot stored
+/// Return and cancellation rules for `orders`: pure functions on the [`Evaluation`] snapshot stored
 /// on the order — no database calls.
 pub mod returns {
     use autoxide_kernel::error::Error;

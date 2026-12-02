@@ -5,13 +5,13 @@ nhánh dựa trên `main` mới nhất, và gửi:
 
 > Làm bước 18 theo `docs/prompts/ai.md`.
 
-Quyết định nền: **D-109** (chủ dự án quyết mở tính năng AI và chọn hướng; agent quyết cách làm).
+Quyết định nền: **** (chủ dự án quyết mở tính năng AI và chọn hướng; agent quyết cách làm).
 Khảo sát, số đo, nguồn và phân tích: [`docs/research/ai.md`](../research/ai.md) — đọc mục
 "Khuyến nghị" trước khi làm. Đề bài mô tả **cái cần có và các ràng buộc**; tên hàm, cách chia
 file, chi tiết migration do agent quyết. Chỗ nào đề bài mâu thuẫn với code thật hoặc với
 `CLAUDE.md` thì `CLAUDE.md` thắng — dừng lại, ghi quyết định mới, không lặng lẽ làm khác.
 
-Đề bài viết khi `main` ở commit `27ad7c5` (quyết định mới nhất lúc đó là D-108, rồi D-109 của
+Đề bài viết khi `main` ở commit `27ad7c5` (quyết định mới nhất lúc đó là, rồi của
 chính đề bài này). Nếu đề bài `forms-newsletter-comments.md` được làm trước, số bước và số quyết
 định có thể đã đổi — dùng số kế tiếp lúc làm và đọc code thật trước.
 
@@ -20,8 +20,7 @@ chính đề bài này). Nếu đề bài `forms-newsletter-comments.md` đượ
 ## 0. Điều kiện trước
 
 1. Bước 17 (`content`) đã `[x]` trong `docs/ROADMAP.md`.
-2. Đọc trước: `CLAUDE.md`; `docs/DECISIONS.md` từ D-080 (nhất là D-083, D-084, D-085, D-090,
-   D-093, D-095, D-102, D-104, D-105, D-106, D-109); `docs/CONTENT.vi.md`; `docs/MEDIA.vi.md`;
+2. Đọc trước: `CLAUDE.md`; `docs/DECISIONS.md` từ (nhất là); `docs/CONTENT.vi.md`; `docs/MEDIA.vi.md`;
    `docs/MODULE_GUIDE.vi.md`.
 3. Đọc code thật trước khi thiết kế: `crates/kernel/src/mail.rs` + `modules/mail` (khuôn mẫu
    "trait ở kernel, module công bố cài đặt"); `crates/kernel/src/storage.rs`; `job/` (`enqueue`
@@ -52,7 +51,7 @@ quy trình duyệt nhiều bước; hạn mức theo từng người hay từng 
 ngày và rate limiting theo API key); streaming; Batch API; prompt caching; chạy mô hình ngay
 trong binary (ONNX, candle); `pgvector`, `sqlite-vec` hay bất cứ thứ gì chỉ một database có;
 adapter riêng cho Gemini hay cho Responses API của OpenAI (chỉ thêm khi đo được Chat Completions
-thiếu thứ cần — D-109). Khái niệm của `content` (bài, bản dịch, SEO) không vào kernel; khái niệm
+thiếu thứ cần). Khái niệm của `content` (bài, bản dịch, SEO) không vào kernel; khái niệm
 của nhà cung cấp (tên tham số, `stop_reason`…) không ra khỏi `modules/ai`.
 
 **Không thêm thư viện.** HTTP bằng `reqwest` sẵn có, JSON bằng `serde_json`, base64 bằng
@@ -68,8 +67,7 @@ Hôm nay đã có: API key mang một phần permission và có hạn; audit log
 
 1. **`content.delete`** — tách quyền xoá mục ra khỏi `content.publish`. `content.publish` giữ
    đăng, gỡ, lưu trữ, chuyển trang, hẹn giờ. Role `admin` có đủ như cũ; role tự tạo có
-   `content.publish` mất quyền xoá — chấp nhận vì module mới, chưa có client cũ (như lý lẽ ở
-   D-102); ghi trong `CHANGELOG.md` mục "Changed".
+   `content.publish` mất quyền xoá — chấp nhận vì module mới, chưa có client cũ (như lý lẽ ở); ghi trong `CHANGELOG.md` mục "Changed".
 2. **`content.write_own`** — tạo nháp, sửa, tạo bản dịch, khôi phục revision, xin duyệt, xin dịch,
    xin gợi ý, **chỉ trên mục do chính bên gọi tạo**. "Chính bên gọi" = cùng `created_by` **và**
    cùng `created_by_api_key_id` (cột mới, `NULL` khi tạo bằng phiên đăng nhập). Hai agent dùng
@@ -279,9 +277,9 @@ Gate không gọi mạng, không cần key:
 
 `POST /api/v1/media/items/{id}/alt-suggestions` (`media.write`), tool MCP `media.suggest_alt`,
 nhận `locale` và `context` tuỳ chọn (vd tiêu đề bài, tối đa 500 ký tự). Gửi **ảnh thu nhỏ** lớn
-nhất không quá 1280 px đã có (D-093); ảnh gốc đã nhỏ hơn thì gửi ảnh gốc; chưa có bản thu nhỏ phù
+nhất không quá 1280 px đã có; ảnh gốc đã nhỏ hơn thì gửi ảnh gốc; chưa có bản thu nhỏ phù
 hợp (đang làm, hay `AUTOXIDE_MEDIA_IMAGE_WIDTHS=off`) thì đổi cỡ tạm trong bộ nhớ bằng `image`
-trong `spawn_blocking`, cùng giới hạn pixel của D-093, không lưu. Ảnh `private` chỉ gửi khi
+trong `spawn_blocking`, cùng giới hạn pixel của, không lưu. Ảnh `private` chỉ gửi khi
 `AUTOXIDE_AI_SEND_PRIVATE_MEDIA=true`, không thì `media.ai_private_not_allowed` (403). Chỉ ảnh
 raster mà thư viện `image` đọc được. Trả `alt` (≤ 250 ký tự) và `decorative` (bool — mô hình cho
 rằng ảnh chỉ để trang trí, nên để alt trống). Không ghi gì. Mô hình không nhận ảnh:
@@ -341,7 +339,7 @@ ngữ đích; tên ngôn ngữ nguồn / đích lấy từ mã BCP 47. Effort `M
 3. **Tìm:** mỗi tiến trình giữ vector của từng (`scope`, `locale`) trong bộ nhớ, mỗi lần tìm đọc
    `version` (một dòng) để biết có phải nạp lại không — chạy đúng khi nhiều máy chủ. Cosine
    duyệt hết (brute force), điểm của mục = điểm đoạn khớp nhất. Gộp với kết quả tìm theo chữ sẵn
-   có (`search::contains`, D-104) bằng Reciprocal Rank Fusion (`k = 60`). Cache embedding của câu
+   có (`search::contains`) bằng Reciprocal Rank Fusion (`k = 60`). Cache embedding của câu
    tìm (LRU nhỏ trong bộ nhớ).
 4. **Endpoint:** `GET /search?q=&locale=&kind=&limit=` (`content.read`, cả nháp) và
    `GET /public/search?q=&locale=&kind=&limit=` (công khai, chỉ bản đã đăng) — **tắt mặc định**

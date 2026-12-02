@@ -1,4 +1,4 @@
-//! User-trackable jobs (step 51 P15, D-213): file exports, bulk operations... A module writes a
+//! User-trackable jobs (step 51 P15): file exports, bulk operations... A module writes a
 //! `kernel_job_runs` row (tenant-level, present in every data database) when it queues a job whose progress
 //! the user needs to see; the worker marks it done / failed itself when the module's job finishes. Internal
 //! jobs (sending mail, periodic schedules) have no row so they do not show up.

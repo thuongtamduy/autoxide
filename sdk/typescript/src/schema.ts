@@ -3470,7 +3470,7 @@ export type ComplianceChecklist = {
   rule_version?: number | null;
   /**
    * Selling before the procedure is done is shown as "required by law" (`label`), not blocked:
-   * see `selling_note` (decision D-358; check with a legal professional).
+   * see `selling_note` (; check with a legal professional).
    */
   selling_before_done: string;
   selling_note: string;
@@ -7530,7 +7530,7 @@ export type Data_ComplianceChecklist = {
     rule_version?: number | null;
     /**
      * Selling before the procedure is done is shown as "required by law" (`label`), not blocked:
-     * see `selling_note` (decision D-358; check with a legal professional).
+     * see `selling_note` (; check with a legal professional).
      */
     selling_before_done: string;
     selling_note: string;
@@ -11091,7 +11091,7 @@ export type Data_OrdersCheckoutResult = {
   /** Result of a checkout. */
   data: {
     orders: OrdersOrder[];
-    /** One per amount to pay (D-216). */
+    /** One per amount to pay. */
     payment_actions: OrdersPaymentAction[];
   };
 };
@@ -11482,7 +11482,7 @@ export type Data_OrdersReviewStats = {
 export type Data_OrdersReviewSummary = {
   /** A summary of reviews written with AI and approved by staff. */
   data: {
-    /** Always `true`: shown with an "AI-generated" label (D-109). */
+    /** Always `true`: shown with an "AI-generated" label. */
     ai_generated: boolean;
     body?: string | null;
     generated_at?: string | null;
@@ -17277,7 +17277,7 @@ export type LedgerChainCheck = {
   intact: boolean;
 };
 
-/** Where cash on delivery goes (D-216): never to the marketplace operator's own account. */
+/** Where cash on delivery goes: never to the marketplace operator's own account. */
 export type LedgerCodRemittance = "partner_collection" | "seller_direct";
 
 /** The other party an account is kept for (a seller, a customer, a carrier…). */
@@ -17424,7 +17424,7 @@ export type LedgerExchangeRateRequest = {
   rate: string;
 };
 
-/** How money flows for a unit (D-187: the platform never holds buyers' money). */
+/** How money flows for a unit (: the platform never holds buyers' money). */
 export type LedgerFlowMode = "self_collect" | "partner_collect" | "split_at_gateway";
 
 /** The money-flow settings in force for a unit (set on it or inherited from the nearest unit above). */
@@ -19876,7 +19876,7 @@ export type OrdersCheckoutRequest = {
 /** Result of a checkout. */
 export type OrdersCheckoutResult = {
   orders: OrdersOrder[];
-  /** One per amount to pay (D-216). */
+  /** One per amount to pay. */
   payment_actions: OrdersPaymentAction[];
 };
 
@@ -20627,7 +20627,7 @@ export type OrdersReviewStats = {
 
 /** A summary of reviews written with AI and approved by staff. */
 export type OrdersReviewSummary = {
-  /** Always `true`: shown with an "AI-generated" label (D-109). */
+  /** Always `true`: shown with an "AI-generated" label. */
   ai_generated: boolean;
   body?: string | null;
   generated_at?: string | null;

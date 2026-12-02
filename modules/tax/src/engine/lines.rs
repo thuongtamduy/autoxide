@@ -1,4 +1,4 @@
-//! Chia số của một nhóm về từng dòng (D-20261126-tax-rounding-allocation).
+//! Chia số của một nhóm về từng dòng.
 //!
 //! Chuỗi không có thuế theo đơn vị: mỗi cột (giá chưa thuế, từng thuế) chia theo số tiền dòng
 //! (`Money::allocate`) — đúng tỉ lệ vì mọi phần của dòng tỉ lệ thuận với số tiền của nó. Chuỗi có thuế theo
@@ -159,7 +159,7 @@ impl<'a> Split<'a> {
     /// Mỗi lượt tăng một ô âm `(s, rest)` thêm 1 bằng một chu trình đổi đơn vị:
     /// 1. Hoán đổi 2×2 (rẻ): cột cho `j` là thuế có ô lớn nhất ở dòng `s` (bằng nhau thì tầng sau), rồi giá
     ///    chưa thuế; dòng nhận là dòng có ô `rest` lớn nhất (bằng nhau thì dòng trước) được mang cột `j` —
-    ///    đúng lựa chọn của D-20261126-tax-rounding-allocation, nên chuỗi không có thuế theo đơn vị cho số
+    ///    đúng lựa chọn của, nên chuỗi không có thuế theo đơn vị cho số
     ///    như trước. Heap giữ dòng nhận: ô `rest` của dòng nhận chỉ giảm, dòng âm chỉ tăng tới 0, nên mỗi
     ///    lượt O(log số dòng).
     /// 2. Không hoán đổi 2×2 được (chỉ có thể khi có thuế theo đơn vị — cột đó chỉ ở dòng có số lượng):

@@ -1,4 +1,4 @@
-//! Cột cho AI agent (bước 18, D-109): mục do API key nào tạo (quyền `content.write_own`,
+//! Cột cho AI agent (bước 18): mục do API key nào tạo (quyền `content.write_own`,
 //! `content.publish_own`), xin duyệt, đánh dấu nội dung do AI tạo và việc một người đã duyệt.
 //!
 //! Mỗi lệnh `ALTER TABLE` một cột: SQLite không nhận nhiều thay đổi trong một lệnh. Cột bool có

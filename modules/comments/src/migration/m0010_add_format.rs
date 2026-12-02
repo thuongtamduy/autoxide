@@ -1,4 +1,4 @@
-//! Cột `format` của bình luận (D-252): `text` (chữ thường) hay `markdown` (Markdown giới hạn).
+//! Cột `format` của bình luận: `text` (chữ thường) hay `markdown` (Markdown giới hạn).
 //! Dòng có sẵn nhận `text`, nên hiển thị như trước.
 
 use autoxide_kernel::migration::prelude::*;

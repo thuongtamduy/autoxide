@@ -1,8 +1,8 @@
 //! The internal `kernel` module: always registered first (in [`crate::module::Modules::new`]), it holds the
 //! tables the whole program shares that belong to no business module — currently `kernel_secrets` (signing
 //! keys, [`crate::secret`]). It also reads and publishes the API's public URL ([`crate::public_url`]), serves
-//! the registry of installed modules ([`crate::module_catalog`], D-155) and the per-user flags under
-//! `/api/v1/me` ([`crate::user_flags`], D-207). Being a module like any other, the table ownership rule,
+//! the registry of installed modules ([`crate::module_catalog`]) and the per-user flags under
+//! `/api/v1/me` ([`crate::user_flags`]). Being a module like any other, the table ownership rule,
 //! `autoxide backup` / `copy` and `migrate` apply to it just the same.
 
 use std::sync::Arc;
@@ -36,13 +36,13 @@ pub(crate) struct KernelModule {
     entitlements: Option<crate::entitlement::EntitlementsHandle>,
     /// Operational alerts (the checks of all modules, results kept for one minute).
     alerts: Arc<crate::ops::alerts::Alerts>,
-    /// Configuration for the UI of all modules (D-271), filled together with the module registry.
+    /// Configuration for the UI of all modules, filled together with the module registry.
     client_configs: crate::ops::client_config::ClientConfigs,
     /// The program's database; available after `start` (to read migration status).
     database: Option<crate::database::Database>,
     /// `AUTOXIDE_USER_FLAGS_MAX`; available after `configure`.
     max_flags: u64,
-    /// Shared template builder (`AUTOXIDE_TEMPLATE_MAX_BYTES`, D-351); published at `start`.
+    /// Shared template builder (`AUTOXIDE_TEMPLATE_MAX_BYTES`); published at `start`.
     templates: crate::template::TemplateEngine,
     /// Per-user flags service, shared with `Modules::routes`; filled at `start`.
     flags: user_flags::Handle,
@@ -70,11 +70,11 @@ pub(crate) struct KernelModule {
     moves: Option<Arc<crate::tenancy::TenantMoves>>,
     /// Split / merge tenants (step 38): settings, service, routes, jobs.
     relocations: crate::tenancy::relocate::Wiring,
-    /// Test tenants (sandbox, step 38, D-232).
+    /// Test tenants (sandbox, step 38).
     sandboxes: crate::tenancy::sandbox::Wiring,
-    /// Tenant data export (step 35, D-328); available after `start`.
+    /// Tenant data export (step 35); available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
-    /// Placement migration through the API (D-334); available after `start`.
+    /// Placement migration through the API; available after `start`.
     migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
     /// `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS`.
     export_days: i64,
@@ -238,10 +238,10 @@ impl Module for KernelModule {
         vec![
             Box::new(CreateSecrets),
             Box::new(user_flags::CreateUserFlags),
-            // Bảng mặt điều khiển của phần đa khách, gieo khách mặc định (bước 33, D-253).
+            // Bảng mặt điều khiển của phần đa khách, gieo khách mặc định (bước 33).
             Box::new(crate::tenancy::schema::CreateTenancy),
             user_flags::adopt_tenancy(),
-            // Cấu hình theo khách (D-258) và bảng event của kernel (`kernel.setting_changed`).
+            // Cấu hình theo khách và bảng event của kernel (`kernel.setting_changed`).
             Box::new(crate::tenancy::settings::CreateTenantSettings),
             crate::event::outbox_migration("m0006_create_events", NAME),
             crate::event::outbox_actor_migration("m0007_add_event_actor", NAME),
@@ -249,7 +249,7 @@ impl Module for KernelModule {
                 "m0008_tenancy_events",
                 vec![crate::event::tenant_table(NAME)],
             ),
-            // Hàng đợi job của kernel (`kernel.verify_domains`, D-190), theo khách từ đầu.
+            // Hàng đợi job của kernel (`kernel.verify_domains`), theo khách từ đầu.
             crate::job::jobs_migration("m0009_create_jobs", NAME),
             crate::tenancy::migration::adopt(
                 "m0010_tenancy_jobs",
@@ -263,13 +263,13 @@ impl Module for KernelModule {
             Box::new(crate::tenancy::admin::AddReadOnly),
             // Cấu trúc cây tổ chức trong mỗi khách (bước 34): nút và bảng tổ tiên – con cháu.
             Box::new(crate::tenancy::org_tree::CreateOrgTree),
-            // Đường người làm vào khách (bước 34, D-310).
+            // Đường người làm vào khách (bước 34).
             crate::event::outbox_access_migration("k0001_event_access", NAME),
-            // Xuất toàn bộ dữ liệu một khách (bước 35, D-328).
+            // Xuất toàn bộ dữ liệu một khách (bước 35).
             Box::new(crate::tenancy::exports::CreateTenantExports),
             // Dãy số tuần tự không nhảy số (bước 36): cấp khách hàng, có ở mọi database dữ liệu.
             Box::new(crate::numbering::CreateSequences),
-            // Lượt migrate placement bằng API (D-334, mặt điều khiển).
+            // Lượt migrate placement bằng API (mặt điều khiển).
             Box::new(crate::tenancy::migration_runs::CreateMigrationRuns),
             // Job người dùng theo dõi được (bước 51 P15): cấp khách hàng, mọi database dữ liệu.
             Box::new(crate::job::runs::CreateJobRuns),
@@ -277,7 +277,7 @@ impl Module for KernelModule {
             Box::new(crate::ops::views::CreateSavedViews),
             // File của job (bản xuất danh sách, bước 51 P16).
             Box::new(crate::job::runs::AddJobFiles),
-            // Nơi lưu dữ liệu theo khách (bước 37, D-360): nước của placement, yêu cầu của khách.
+            // Nơi lưu dữ liệu theo khách (bước 37): nước của placement, yêu cầu của khách.
             Box::new(crate::tenancy::residency::AddDataResidency),
             // Hoãn / giao việc của hộp việc (bước 51 P10).
             Box::new(crate::ops::work_states::CreateWorkStates),
@@ -299,7 +299,7 @@ impl Module for KernelModule {
             Box::new(crate::ops::pins::CreatePins),
             // Nhật ký request theo khách (bước 52 mục 1).
             Box::new(crate::ops::request_log::CreateRequestLog),
-            // Bảng đếm rate limit theo API key dùng chung mọi máy chủ (bước 40 P6, D-375).
+            // Bảng đếm rate limit theo API key dùng chung mọi máy chủ (bước 40 P6).
             crate::throttle::throttle_migration("m0032_create_throttle", NAME),
             crate::tenancy::migration::adopt(
                 "m0033_tenancy_throttle",
@@ -311,23 +311,23 @@ impl Module for KernelModule {
             Box::new(crate::tenancy::relocate::CreateRelocations),
             // Sổ các lượt backup theo lịch (bước 39, mặt điều khiển).
             Box::new(crate::backup::scheduled::CreateBackups),
-            // Khách thử nghiệm (bước 38, D-232): cột sandbox của `kernel_tenants`.
+            // Khách thử nghiệm (bước 38): cột sandbox của `kernel_tenants`.
             Box::new(crate::tenancy::sandbox::AddSandbox),
-            // Hộp thư giả của sandbox (bước 38, D-232): cấp khách hàng, mọi database dữ liệu.
+            // Hộp thư giả của sandbox (bước 38): cấp khách hàng, mọi database dữ liệu.
             Box::new(crate::tenancy::sandbox::CreateSandboxMessages),
             // Mỗi lúc một lượt migrate placement: unique `active_key` (rà đồng thời mục 31).
             Box::new(crate::tenancy::migration_runs::AddMigrationRunActiveKey),
-            // Nhiều khách cùng chờ một tên miền, ai xác minh trước được (P-4, D-20261125-domain-claims).
+            // Nhiều khách cùng chờ một tên miền, ai xác minh trước được (P-4).
             Box::new(crate::tenancy::domains::ShareClaims),
             // Index cho danh sách "của tôi" có phân trang: ghim, view đã lưu (bước 70 P9).
             Box::new(crate::ops::list_indexes::AddListIndexes),
             // Index cho danh sách của kernel có phân trang ở cụm 3: job, trường tự định nghĩa (bước 70 P9).
             Box::new(crate::ops::list_indexes::AddListIndexesKernel),
-            // Loại lượt và phiên bản đi / đến trên `kernel_migration_runs` (bước 71 G3, D-20261126-upgrade-rollback).
+            // Loại lượt và phiên bản đi / đến trên `kernel_migration_runs` (bước 71 G3).
             Box::new(crate::tenancy::migration_runs::kind::AddMigrationRunKind),
-            // Trạng thái giao event theo từng bên nhận: bên lỗi thử lại riêng (bước 71 G1, D-20261128-event-per-subscriber).
+            // Trạng thái giao event theo từng bên nhận: bên lỗi thử lại riêng (bước 71 G1).
             Box::new(crate::event::deliveries::CreateEventDeliveries),
-            // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3, D-20261130-upgrade-rest).
+            // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3).
             Box::new(crate::tenancy::migration_runs::kind::AddUpgradeRecords),
         ]
     }
@@ -337,7 +337,7 @@ impl Module for KernelModule {
     }
 
     fn control_plane_tables(&self) -> Vec<&'static str> {
-        // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền (D-253).
+        // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
         vec![
             "kernel_secrets",
             "kernel_tenants",
@@ -906,7 +906,7 @@ impl Module for KernelModule {
             platform_host.clone(),
         ));
         self.domains = Some(domains.clone());
-        // Link riêng của khách trong mail chỉ trỏ được tới host khách sở hữu (D-20261125-tenant-link-templates).
+        // Link riêng của khách trong mail chỉ trỏ được tới host khách sở hữu.
         let trust = crate::tenancy::settings::LinkTrust::new(
             Some(context.tenancy().clone()),
             platform_host,
@@ -958,7 +958,7 @@ impl Module for KernelModule {
         context.provide::<crate::tenancy::PlacementMigrationQueue>(Arc::new(
             crate::tenancy::PlacementMigrationQueue::new(runs),
         ))?;
-        // Một hệ cài đặt (D-20261128-settings-one-system): cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
+        // Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
         context.provide::<crate::tenancy::SettingSystem>(Arc::new(
             crate::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
         ))?;

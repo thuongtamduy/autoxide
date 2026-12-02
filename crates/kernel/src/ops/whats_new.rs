@@ -128,7 +128,7 @@ pub(crate) fn select(releases: Vec<Release>, since: Option<&str>) -> Result<Vec<
 }
 
 /// One page of the selected versions, in the changelog's order (newest first). The changelog is compiled into
-/// the server, so the page is cut in memory (D-20261125-list-pages item 4); the key is the position in the
+/// the server, so the page is cut in memory; the key is the position in the
 /// changelog, zero-padded so that text order is the changelog's order.
 fn release_page(releases: Vec<Release>, page: &PageRequest) -> Result<Page<Release>, Error> {
     let keyed: Vec<(String, Release)> = releases

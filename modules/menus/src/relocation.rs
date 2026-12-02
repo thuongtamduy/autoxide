@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `menus` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `menus` (bước 38):
 //! menu theo nút, mục menu theo menu.
 
 use autoxide_kernel::tenancy::Relocation;

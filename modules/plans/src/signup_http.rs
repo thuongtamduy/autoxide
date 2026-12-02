@@ -1,4 +1,4 @@
-//! REST của khách tự đăng ký (D-349): ba endpoint công khai cho người đăng ký, một danh sách cho nhân
+//! REST của khách tự đăng ký: ba endpoint công khai cho người đăng ký, một danh sách cho nhân
 //! sự nền tảng. Handler chỉ lấy dữ liệu vào → gọi service (`signup.rs`) → trả envelope.
 
 use autoxide_kernel::time::Timestamp;

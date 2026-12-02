@@ -1,4 +1,4 @@
-//! Hồ sơ công khai của nút (bước 34 mục 7, D-200, D-315): địa chỉ kiểm bằng module `address`, giờ
+//! Hồ sơ công khai của nút (bước 34 mục 7): địa chỉ kiểm bằng module `address`, giờ
 //! mở cửa sai bị từ chối, nút không công khai không lộ qua `/public/stores`, hai khách cùng database
 //! không thấy cửa hàng của nhau. Cả SQLite và Postgres.
 

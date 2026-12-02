@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn khach_van_hanh_luon_khong_gioi_han() {
         // Khách nền tảng không bao giờ tới hàm gộp: tay cầm của kernel trả "không giới hạn" trước
-        // khi hỏi `plans` (D-323). Ở đây chỉ giữ hợp đồng: gộp với gói vẫn có giới hạn.
+        // khi hỏi `plans`. Ở đây chỉ giữ hợp đồng: gộp với gói vẫn có giới hạn.
         let base = grants(&["content"], &[], &[("files.storage_bytes", Some(10))]);
         let merged = merge(Some(&base), &[], &[], TenantAccess::Full, now());
         assert!(!merged.unrestricted);

@@ -145,7 +145,7 @@ impl JobQueue {
             .map_err(|error| Error::internal(format!("job insert: {error}")))?
             // Trùng `unique_key` thì không chèn — bằng `ON CONFLICT DO NOTHING`, KHÔNG để lệnh
             // lỗi rồi bắt lỗi: trong transaction, Postgres đánh dấu cả transaction là hỏng sau
-            // một lệnh lỗi (lệnh sau lỗi, `COMMIT` thành `ROLLBACK`), SQLite thì không (D-158).
+            // một lệnh lỗi (lệnh sau lỗi, `COMMIT` thành `ROLLBACK`), SQLite thì không.
             .on_conflict(
                 OnConflict::columns([Alias::new("tenant_id"), Alias::new("unique_key")])
                     .do_nothing()

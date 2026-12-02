@@ -1,4 +1,4 @@
-//! Bước 71 G7 (D-20261127-breached-passwords): mật khẩu phổ biến / đã lộ bị chặn ở MỌI đường đặt mật khẩu qua
+//! Bước 71 G7: mật khẩu phổ biến / đã lộ bị chặn ở MỌI đường đặt mật khẩu qua
 //! REST — tự đăng ký, quản trị tạo tài khoản, đặt mật khẩu đầu tiên, đổi mật khẩu, đặt lại bằng mail — với
 //! cùng mã `common_password` cho trường, không phân biệt hoa thường; mật khẩu khó đoán thì qua. Lời mời có
 //! bài riêng trong `invitation.rs`, dòng lệnh trong `crates/app/tests/integration/cli.rs`. Chạy trên SQLite và

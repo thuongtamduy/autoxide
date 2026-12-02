@@ -1,4 +1,4 @@
-//! Số liệu tóm tắt (bước 51 P4, D-207): lọc theo nhóm và permission, mỗi số kèm định nghĩa; số
+//! Số liệu tóm tắt (bước 51 P4): lọc theo nhóm và permission, mỗi số kèm định nghĩa; số
 //! chậm vào `incomplete`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

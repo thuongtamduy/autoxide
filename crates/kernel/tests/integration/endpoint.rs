@@ -1,4 +1,4 @@
-//! Lớp HTTP của kernel (`#[endpoint]`, `routes!`, D-20261126-kernel-web-layer): ba cách khai ai được gọi qua được lint
+//! Lớp HTTP của kernel (`#[endpoint]`, `routes!`): ba cách khai ai được gọi qua được lint
 //! của tài liệu, phần mở rộng của tác giả không làm mất `x-permissions`, `approval` sinh `x-approval`, và gate ép đăng
 //! nhập cho `signed_in` kể cả khi handler không nhận `Principal`.
 

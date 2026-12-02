@@ -98,7 +98,7 @@ pub(crate) struct EndpointChanges {
 /// Một lần gửi một event tới một endpoint.
 pub(crate) type Delivery = DeliveryRow;
 
-/// Mục đích của secret ký khi mã hoá (D-257): giá trị chép sang dòng hay khách khác không mở được.
+/// Mục đích của secret ký khi mã hoá: giá trị chép sang dòng hay khách khác không mở được.
 pub(crate) const SECRET_PURPOSE: &str = "webhooks.endpoint_secret";
 
 // Service không giữ database: database là của khách, đi theo `TenantContext` của từng lời gọi.
@@ -108,7 +108,7 @@ pub(crate) struct WebhookService {
     catalog: EventCatalog,
     allow_http: bool,
     allow_private_networks: bool,
-    /// Bản dịch mô tả event (D-264); mặc định rỗng (tiếng Anh).
+    /// Bản dịch mô tả event; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
 }
 
@@ -186,7 +186,7 @@ impl WebhookService {
         let secret = signature::new_secret()?;
         let now = now();
         let id = Uuid::now_v7();
-        // Lưu secret đã mã hoá (D-257): bản sao database không đủ để giả chữ ký.
+        // Lưu secret đã mã hoá: bản sao database không đủ để giả chữ ký.
         let sealed = self.seal(tenant, id, &secret).await?;
         let transaction = tenant.db().begin_write().await?;
         let row = EndpointRow {
@@ -320,7 +320,7 @@ impl WebhookService {
             _ => {}
         }
         if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE` (D-084): người khác vừa sửa thì 0 dòng.
+            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
             update = update.filter(EndpointRow::UPDATED_AT.eq(expected));
         }
         let Some(updated) = update.returning().await?.into_iter().next() else {
@@ -612,7 +612,7 @@ impl WebhookService {
 
 /// Những gì audit cần biết về một endpoint (không có secret). URL chỉ giữ scheme, host,
 /// port: đường dẫn và query của URL webhook thường chính là secret (Slack, Discord…), mà event
-/// đi tới audit log (người có `audit.read`) và tới webhook khác nhận `*` (D-157).
+/// đi tới audit log (người có `audit.read`) và tới webhook khác nhận `*`.
 fn snapshot(endpoint: &Endpoint) -> Value {
     json!({
         "url": origin(&endpoint.url),
@@ -648,7 +648,7 @@ pub(crate) fn now() -> Timestamp {
 mod tests {
     use super::origin;
 
-    /// Event về endpoint chỉ mang scheme, host, port của URL (D-157).
+    /// Event về endpoint chỉ mang scheme, host, port của URL.
     #[test]
     fn url_trong_event_bo_duong_dan_va_query() {
         assert_eq!(

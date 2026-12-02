@@ -666,7 +666,7 @@ class Component extends DCLogic {
     const dark = s.dark ?? (this.props.dark || (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches));
     const model = s.model ?? this.props.model ?? 'all';
 
-    // Mỗi khách bật một tập phân hệ theo gói và mô hình kinh doanh (D-185).
+    // Mỗi khách bật một tập phân hệ theo gói và mô hình kinh doanh.
     // hide: module hay màn hình chưa bật cho khách này; lock: có trong gói cao hơn.
     const MODELS = {
       all: { name: 'Bếp Mộc', initials: 'BM', av: '', plan: 'Gói Doanh nghiệp', kind: 'Chuỗi 4 cửa hàng, có sàn cho người bán đối tác', data: 'Postgres riêng (dedicated), lưu tại Việt Nam. Mọi bảng vẫn có tenant_id.', groups: ['home', 'sales', 'catalog', 'mkt', 'content', 'buyers', 'market', 'finance', 'reports', 'org', 'legal', 'settings'], hide: [], lock: [], tree: true, rev: 0, pend: 0 },

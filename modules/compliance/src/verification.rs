@@ -1,4 +1,4 @@
-//! Xác thực tài khoản đăng nội dung (NĐ 147/2024/NĐ-CP, D-356 — cần đối chiếu văn bản gốc / người có
+//! Xác thực tài khoản đăng nội dung (NĐ 147/2024/NĐ-CP, — cần đối chiếu văn bản gốc / người có
 //! chuyên môn pháp lý): số điện thoại di động xác nhận bằng mã một lần qua `dyn SmsSender`, mức
 //! "định danh" đọc từ hồ sơ KYC của chính người dùng. Cổng đăng nội dung so mức đó với chính sách
 //! `posting.<chỗ>` của khách.
@@ -324,7 +324,7 @@ impl ComplianceService {
                 Throttle::new("compliance", otp.per_user_per_day, DAY)?,
                 format!("otp-user:{user_id}"),
             ),
-            // Trần SMS mỗi ngày của một số cho mã xác minh (D-20261126-otp-nist): chặn dội SMS tới một số. Hạn mức RIÊNG,
+            // Trần SMS mỗi ngày của một số cho mã xác minh: chặn dội SMS tới một số. Hạn mức RIÊNG,
             // không chung với mã đăng nhập: xin mã đăng nhập từ nơi lạ không làm chủ số hết đường xác minh lại số.
             (
                 Throttle::new("compliance", otp.per_phone_per_day, DAY)?,
@@ -448,7 +448,7 @@ impl ComplianceService {
         if row.attempts >= self.otp.max_attempts {
             return Err(otp_attempts_exceeded());
         }
-        // Hạn mức mã sai mỗi ngày (D-20261126-otp-nist): xin mã xác minh mới liên tục không mở thêm lượt đoán. Chỉ đếm mã
+        // Hạn mức mã sai mỗi ngày: xin mã xác minh mới liên tục không mở thêm lượt đoán. Chỉ đếm mã
         // xác minh của chính người này với số — lần sai mã đăng nhập của người khác không chặn được đường xác minh lại số
         // (cách chủ số tự mở khoá).
         let unlocked = crate::phone_lock::unlocked_at(&transaction, &lock_key).await?;
@@ -485,7 +485,7 @@ impl ComplianceService {
             return Err(otp_invalid());
         }
         // Chủ số chứng minh lại được số từ tài khoản đã đăng nhập (NIST SP 800-63B-4 §4.1, gắn lại bộ xác thực): mở khoá
-        // mã đăng nhập SMS của số (D-20261126-otp-nist).
+        // mã đăng nhập SMS của số.
         crate::phone_lock::succeeded(&transaction, &row.phone, &lock_key, id, at).await?;
         transaction
             .insert(Verified {
@@ -571,7 +571,7 @@ impl ComplianceService {
             .filter(Challenge::CREATED_AT.lt(before))
             .exec()
             .await?;
-        // Client quen của số (D-20261126-otp-nist): giữ `KNOWN_CLIENT_DAYS` ngày kể từ lần đăng nhập đúng cuối.
+        // Client quen của số: giữ `KNOWN_CLIENT_DAYS` ngày kể từ lần đăng nhập đúng cuối.
         let forgotten = Timestamp::now()
             - autoxide_kernel::time::Duration::from_hours(
                 crate::sign_in_codes::KNOWN_CLIENT_DAYS * 24,

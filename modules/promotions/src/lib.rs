@@ -61,7 +61,7 @@ struct PromotionsModule {
     config: Option<PromotionsConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, trait cho module khác).
 impl Module for PromotionsModule {
     fn manifest(&self) -> Manifest {
@@ -71,7 +71,7 @@ impl Module for PromotionsModule {
              bundles and gifts, stacking in three classes, usage holds for orders and legal limits as \
              dated data.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
@@ -106,7 +106,7 @@ impl Module for PromotionsModule {
             RecordInfo::of::<entity::notice_rule::Model>(),
             RecordInfo::of::<entity::revision::Model>(),
         ])
-        // Dữ liệu luật dùng chung mọi khách (D-198); khai bằng chữ để `cargo xtask check` đọc được.
+        // Dữ liệu luật dùng chung mọi khách; khai bằng chữ để `cargo xtask check` đọc được.
         .control_plane_tables([
             "promotions_legal_packs",
             "promotions_legal_limits",
@@ -114,7 +114,7 @@ impl Module for PromotionsModule {
         ])
         .org_settings(settings::all())
         .limits([programs::transitions::ACTIVE_PROMOTIONS])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(relocation::relocation())
         .permissions(permissions::all())
         .events(events::all())

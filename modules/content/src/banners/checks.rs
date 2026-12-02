@@ -1,6 +1,6 @@
-//! Kiểm banner trước khi lưu (bước 55, D-236): mọi trường, ảnh (kích thước `media` đã lưu, không
+//! Kiểm banner trước khi lưu (bước 55): mọi trường, ảnh (kích thước `media` đã lưu, không
 //! tải lại tệp), link và trang được chọn (sổ đối tượng, mỗi loại một lần). Gom mọi lỗi để báo một
-//! lần (D-083). Chạy TRƯỚC transaction ghi: gọi module khác.
+//! lần. Chạy TRƯỚC transaction ghi: gọi module khác.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,7 +21,7 @@ type ImageRule<'a> = (&'a str, Uuid, Option<(i32, i32)>, (Option<i32>, Option<i3
 
 impl ContentService {
     /// Kiểm mọi trường của banner trên vị trí `placement` và dựng dòng (chưa có ID, nút, thứ tự).
-    /// Gom mọi lỗi để báo một lần (D-083).
+    /// Gom mọi lỗi để báo một lần.
     pub(crate) async fn check_banner(
         &self,
         tenant: &TenantContext,

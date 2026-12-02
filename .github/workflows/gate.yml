@@ -1,6 +1,6 @@
 # Phần dùng chung của gate trên CI: lint, build test MỘT lần thành archive nextest, rồi test chia shard
 # trên nhiều máy. Hai nơi gọi: `ci.yml` (pull request, push main, chạy tay) và `release.yml` (đẩy tag),
-# để cả hai chạy đúng một cách chia và không lặp cấu hình (D-20261120-release-gate-sharded).
+# để cả hai chạy đúng một cách chia và không lặp cấu hình.
 #
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
 # `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push, tag và chạy tay chạy
@@ -9,12 +9,12 @@
 # Cache (Swatinem/rust-cache): chỉ main ghi (`save-if`), pull request và tag chỉ đọc (tag đọc được cache
 # của nhánh mặc định). Job build test có khoá `test`; clippy build khác nên có khoá riêng.
 #
-# Pull request không chạm Rust (D-20261125-ci-skip-rust): bước `changed` của `lint`, `build tests` và `external module
+# Pull request không chạm Rust: bước `changed` của `lint`, `build tests` và `external module
 # example` gọi `scripts/rust-changed.sh origin/<nhánh gốc>`; `false` (mọi file đã đổi nằm trong danh sách cho phép
 # `scripts/rust-free-paths.txt`: tài liệu, SDK TypeScript, changelog, quyết định…) thì bỏ phần biên dịch và test nặng ở
 # mức BƯỚC, như `avif` — job vẫn chạy và báo xong cùng tên, không chặn check bắt buộc (`paths:` ở trigger thì job biến
 # mất). Job `tests` (các shard) bỏ qua ở mức JOB — không xin máy — khi `build tests` không build hay không test nào được
-# chọn (D-20261127-ci-runner-budget). `lint` vẫn chạy phần rẻ (fmt,
+# chọn. `lint` vẫn chạy phần rẻ (fmt,
 # `cargo xtask check`, api-diff, `sdk --check`, cargo-deny, gitleaks), chỉ bỏ clippy và cache của nó. Push, tag và
 # chạy tay luôn chạy đủ. `GATE_BASE` = nhánh gốc của PR (không phải luôn `main`), để gate.sh cùng một mốc.
 name: Gate (reusable)
@@ -70,7 +70,7 @@ jobs:
           tool: cargo-deny@0.22.0
       - run: ./gate.sh ${{ github.event_name == 'pull_request' && '--pr' || '' }} --only lint
 
-  # Feature `avif` của `media` (không bật mặc định, D-20261121-avif-feature): clippy + test với
+  # Feature `avif` của `media` (không bật mặc định): clippy + test với
   # `--features avif` ở job riêng, song song, để lint không phải biên dịch bộ mã hoá AV1 (rav1e) — lint từ
   # ~5 lên ~14 phút khi gộp chung. Pull request chỉ biên dịch khi đụng `media`, danh sách thư viện hay
   # chính gate; push, tag và chạy tay luôn chạy. Job vẫn báo xong khi bỏ qua.
@@ -98,7 +98,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # PR thường: bỏ, push `main` chạy (D-20261202-ci-fast-pr).
+          # PR thường: bỏ, push `main` chạy.
           if [ "$(scripts/ci-full-run.sh "$EVENT_NAME" "origin/$BASE_REF" "$LABELS")" = false ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Ordinary pull request: the AVIF feature is checked on the push to main."
@@ -122,7 +122,7 @@ jobs:
       - run: ./gate.sh --only avif
         if: steps.changed.outputs.run == 'true'
 
-  # Module ở repo riêng (D-20261121-external-modules): `examples/external-module` là workspace Cargo riêng —
+  # Module ở repo riêng: `examples/external-module` là workspace Cargo riêng —
   # một module và binary ghép nó với module chính thức — build lại cả core như người ngoài build. Job riêng,
   # song song với `build tests` (đường dài nhất của gate), nên không kéo dài gate. Test trên SQLite rồi Postgres.
   example:
@@ -142,7 +142,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
       # Như job `build tests`: sccache giữ từng crate đã biên dịch giữa các lần chạy, mold link nhanh — job này
-      # build lại cả core nên không có chúng nó thành job dài nhất của CI (D-20261122-module-helpers).
+      # build lại cả core nên không có chúng nó thành job dài nhất của CI.
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       # Phòng xa: server sccache chết giữa lúc biên dịch thì biên dịch lại bằng rustc thường thay vì báo lỗi.
@@ -155,7 +155,7 @@ jobs:
           persist-credentials: false
           # So với nhánh gốc của PR (bước `changed`).
           fetch-depth: 0
-      # Pull request không chạm Rust: bỏ các bước dưới, job vẫn báo xong (D-20261125-ci-skip-rust).
+      # Pull request không chạm Rust: bỏ các bước dưới, job vẫn báo xong.
       - name: changed
         id: changed
         env:
@@ -166,7 +166,7 @@ jobs:
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ "$(scripts/ci-full-run.sh "$EVENT_NAME" "origin/$BASE_REF" "$LABELS")" = false ]; then
-            # PR thường: ví dụ dựng lại cả core (~11–13 phút, một máy); push `main` chạy (D-20261202-ci-fast-pr).
+            # PR thường: ví dụ dựng lại cả core (~11–13 phút, một máy); push `main` chạy.
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Ordinary pull request: the external module example is built on the push to main."
           else
@@ -206,7 +206,7 @@ jobs:
         if: always() && steps.changed.outputs.run == 'true'
 
   # Build mọi chương trình test MỘT lần thành archive của nextest (`./gate.sh --only build`); các job
-  # `tests` tải archive về và chạy, không biên dịch lại (D-20261120-ci-nextest-archive). Gate đầy đủ
+  # `tests` tải archive về và chạy, không biên dịch lại. Gate đầy đủ
   # (push lên main) chạy doc-test ở đây.
   build:
     name: build tests
@@ -221,7 +221,7 @@ jobs:
       CARGO_TERM_COLOR: always
       # sccache (cache của GitHub Actions) cho job build tests: cache từng crate đã biên dịch, nên PR chỉ
       # biên dịch lại crate bị đổi và crate phụ thuộc. Chỉ job này: ở lint (clippy) nó làm chậm hơn. Số đo:
-      # docs/BENCHMARKS.md, D-20261121-ci-sccache-build.
+      # docs/BENCHMARKS.md.
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       # Phòng xa: server sccache chết giữa lúc biên dịch thì biên dịch lại bằng rustc thường thay vì báo lỗi.
@@ -233,7 +233,7 @@ jobs:
           persist-credentials: false
           # Pull request so với nhánh gốc để biết crate nào bị sửa (`--pr`).
           fetch-depth: 0
-      # Pull request không chạm Rust: bỏ các bước dưới, job vẫn báo xong (D-20261125-ci-skip-rust).
+      # Pull request không chạm Rust: bỏ các bước dưới, job vẫn báo xong.
       - name: changed
         id: changed
         env:
@@ -273,16 +273,16 @@ jobs:
           tool: cargo-nextest@0.9.152
       # mold thay linker mặc định (ld) của máy CI: job này link hàng chục chương trình test lớn, mold
       # link nhanh hơn nhiều. Chỉ đổi linker hệ thống (không đổi RUSTFLAGS) nên cache sccache /
-      # rust-cache giữ nguyên khoá; file chạy ra vẫn là ELF thường cho máy test (D-20261121-ci-mold-shards).
+      # rust-cache giữ nguyên khoá; file chạy ra vẫn là ELF thường cho máy test.
       - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
         if: steps.changed.outputs.run == 'true'
       - run: ./gate.sh ${{ github.event_name == 'pull_request' && '--pr' || '' }} --only build
         if: steps.changed.outputs.run == 'true'
       - run: sccache --show-stats || true
         if: always() && steps.changed.outputs.run == 'true'
-      # Số máy chạy test (D-20261127-ci-runner-budget): gate đầy đủ chia cố định (SQLite 4, Postgres 6 mỗi bản); pull
+      # Số máy chạy test: gate đầy đủ chia cố định (SQLite 4, Postgres 6 mỗi bản); pull
       # request chia theo chi phí ước lượng của các test được chọn (`tests.json` do `gate.sh --pr --only build` ghi), tối
-      # đa SQLite 4, Postgres 8 (D-20261202-ci-fast-pr) — PR chạm vài crate không giữ nhiều máy. `[]` (job `tests` bỏ qua) chỉ khi filterset là `none()`;
+      # đa SQLite 4, Postgres 8 — PR chạm vài crate không giữ nhiều máy. `[]` (job `tests` bỏ qua) chỉ khi filterset là `none()`;
       # JSON lạ hay 0 test khớp một filterset khác thì bước này đỏ (fail-closed).
       # Chỉ đổi số máy; `--partition count:k/n` của nextest vẫn chạy đủ mọi test đã chọn.
       - name: test shards
@@ -312,7 +312,7 @@ jobs:
     name: ${{ matrix.target.name }}
     needs: build
     # Pull request không chạm Rust (`build tests` bỏ qua) hay không test nào được chọn: không xin máy nào. Job bị bỏ
-    # qua được tính là đạt; job gộp `gate (PostgreSQL …)` của ci.yml vẫn đỏ khi một shard đỏ (D-20261127-ci-runner-budget).
+    # qua được tính là đạt; job gộp `gate (PostgreSQL …)` của ci.yml vẫn đỏ khi một shard đỏ.
     if: ${{ needs.build.outputs.run == 'true' && needs.build.outputs.matrix != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -322,11 +322,10 @@ jobs:
         # `part`: phần của `./gate.sh --only`; `shard`: phần của `./gate.sh --shard` (nextest
         # `--partition count:k/n`). Không build nên chia thêm máy rẻ: mỗi máy chỉ tải archive rồi chạy.
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
-        # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn,
-        # D-20261121-ci-mold-shards); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8 (D-20261202-ci-fast-pr).
+        # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
         # Postgres thấp nhất được hỗ trợ (STACK.md) và mới nhất: `postgres-18` tắt thì chỉ chạy bản thấp
         # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main và chạy tay
-        # thì chạy cả hai (D-20261118-public-ci-openapi-dup).
+        # thì chạy cả hai.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     services:
       # Job SQLite cũng có service Postgres (khởi động song song với checkout, không tốn thời gian)
@@ -339,7 +338,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 5s --health-retries 30
-      # Máy chủ S3 giả lập cho test lưu file (D-066).
+      # Máy chủ S3 giả lập cho test lưu file.
       s3:
         image: motoserver/moto:5.2.5
         ports: ["5000:5000"]
@@ -391,7 +390,7 @@ jobs:
           done
           exit 1
       # Pull request: chỉ test crate bị sửa (so với main) và crate phụ thuộc (file `filter` trong
-      # archive); push lên main và chạy tay: mọi test (D-20261118-ci-pr-affected-tests).
+      # archive); push lên main và chạy tay: mọi test.
       - env:
           PR_FLAG: ${{ github.event_name == 'pull_request' && '--pr' || '' }}
           PART: ${{ matrix.target.part }}

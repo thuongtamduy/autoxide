@@ -1,4 +1,4 @@
-//! The sandbox's fake mailbox (step 38, D-232): what the sandbox would have sent out but is held back: partner
+//! The sandbox's fake mailbox (step 38): what the sandbox would have sent out but is held back: partner
 //! calls (payments, payouts, e-invoices, eKYC), SMS, ZNS, push notifications, mail to people
 //! other than staff, webhooks to URLs not allowed.
 //!

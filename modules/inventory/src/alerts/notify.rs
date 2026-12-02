@@ -1,8 +1,7 @@
 //! Loại thông báo của báo khi có hàng lại, và bên nghe `inventory.level_changed` gửi chúng.
 //!
 //! Tin **giao dịch** (người nhận tự xin, đã xác nhận hai bước, đồng ý riêng cho mục đích này) — không
-//! phải tin quảng cáo: chỉ nói món đã có lại, không kèm khuyến mãi (D-20261119-step42-restock-alerts;
-//! căn cứ NĐ 91/2020/NĐ-CP — cần đối chiếu văn bản gốc / người có chuyên môn pháp lý).
+//! phải tin quảng cáo: chỉ nói món đã có lại, không kèm khuyến mãi (//! căn cứ NĐ 91/2020/NĐ-CP — cần đối chiếu văn bản gốc / người có chuyên môn pháp lý).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

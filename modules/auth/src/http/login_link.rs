@@ -1,4 +1,4 @@
-//! Đăng nhập bằng link qua email (D-311): `POST /login/link`, `POST /login/link/confirm`.
+//! Đăng nhập bằng link qua email: `POST /login/link`, `POST /login/link/confirm`.
 
 use std::sync::Arc;
 

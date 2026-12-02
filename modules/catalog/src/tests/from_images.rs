@@ -1,4 +1,4 @@
-//! Tạo sản phẩm nháp từ ảnh bằng AI (D-229): kết quả chỉ là sản phẩm nháp `ai_assisted`; danh mục
+//! Tạo sản phẩm nháp từ ảnh bằng AI: kết quả chỉ là sản phẩm nháp `ai_assisted`; danh mục
 //! ngoài cây bị bỏ; thuộc tính chỉ giữ giá trị đúng kiểu của danh mục; ảnh không có trong `media` bị
 //! từ chối ngay; mô hình không đọc ảnh → 503.
 

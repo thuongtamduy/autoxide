@@ -1,4 +1,4 @@
-//! Tên miền riêng của khách (bước 33 C1, D-190): thêm → bản ghi TXT phải đặt; xác minh bằng DNS giả;
+//! Tên miền riêng của khách (bước 33 C1): thêm → bản ghi TXT phải đặt; xác minh bằng DNS giả;
 //! `GET /domains/allowed` cho Caddy; tên miền sai / của khách khác; thu hồi; request theo `Host`;
 //! job `kernel.verify_domains`; khách khác không đụng được tên miền của mình; gắn tên miền với một
 //! nút của cây tổ chức (`PATCH /domains/{id}`, đối chiếu thiết kế đợt 2). Chạy trên cả SQLite và
@@ -418,7 +418,7 @@ async fn domain_of(app: &TestApp, domain: &str) -> Value {
     rows.into_iter().find(|row| row["domain"] == domain).unwrap()
 }
 
-/// D-291 mục 8: tên miền `verified` được kiểm lại mỗi ngày; 3 lần liên tiếp không thấy bản ghi →
+///: tên miền `verified` được kiểm lại mỗi ngày; 3 lần liên tiếp không thấy bản ghi →
 /// `failed` (event, không còn được phép); thấy lại thì đếm từ 0; DNS không trả lời không tính.
 #[tokio::test]
 async fn kiem_lai_hang_ngay_ten_mien_da_xac_minh() {

@@ -70,7 +70,7 @@ impl SessionService {
     /// Một trang phiên còn hiệu lực của người dùng `user_id`, mới bắt đầu trước (mặc
     /// định). Mỗi phiên là refresh token còn dùng được của một họ.
     /// Ghi quốc gia gần đúng `country` (đã kiểm: hai chữ hoa ISO 3166-1) cho phiên `session_id`
-    /// vừa mở (D-272). Chỉ ghi khi phiên chưa có: phiên không đổi quốc gia giữa chừng. Thông tin
+    /// vừa mở. Chỉ ghi khi phiên chưa có: phiên không đổi quốc gia giữa chừng. Thông tin
     /// để người dùng nhận ra phiên, không dùng để quyết định gì — lỗi ghi thì bỏ qua ở bên gọi.
     pub(crate) async fn note_country(
         &self,
@@ -165,7 +165,7 @@ impl SessionService {
         }
         let ended = live.count().await?.unsigned_abs();
         revoke.exec().await?;
-        // Đăng xuất khắp nơi cũng cắt các client MCP người dùng đã duyệt (D-20261126-mcp-oauth mục 9).
+        // Đăng xuất khắp nơi cũng cắt các client MCP người dùng đã duyệt.
         crate::oauth::revoke_user_grants_in(&transaction, tenant, &self.outbox, actor, user_id)
             .await?;
         if ended > 0 {

@@ -1,4 +1,4 @@
-//! Test của service API key (tách khỏi `service.rs`, D-20261118-file-length).
+//! Test của service API key (tách khỏi `service.rs`).
 
 use super::*;
 use autoxide_kernel::error::ErrorKind;
@@ -320,7 +320,7 @@ async fn api_key_khong_tao_duoc_api_key() {
     .unwrap();
 }
 
-/// Token OAuth của client làm thay người dùng (D-20261126-mcp-oauth) không phải phiên đăng nhập: không tạo,
+/// Token OAuth của client làm thay người dùng không phải phiên đăng nhập: không tạo,
 /// không duyệt API key, dù người dùng có quyền.
 #[tokio::test]
 async fn token_oauth_khong_tao_khong_duyet_duoc_api_key() {

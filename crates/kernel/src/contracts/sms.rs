@@ -1,4 +1,4 @@
-//! Sending SMS (step 37): E.164 phone numbers and a neutral sending trait (SMS brandname, D-190). A provider
+//! Sending SMS (step 37): E.164 phone numbers and a neutral sending trait (SMS brandname). A provider
 //! adapter is its own module that publishes `context.provide::<dyn SmsSender>(...)`. Tests use
 //! `FakeSmsSender` from the testkit.
 
@@ -133,7 +133,7 @@ pub trait SmsSender: Send + Sync {
 
 /// Token issued by a module after the user has passed a one-time code sent to a phone number (e.g. the guest
 /// order lookup token of `orders`). `auth` asks through this trait to create an account from a verified number
-/// (`POST /api/v1/auth/phone-signups`, D-202) without depending on the module that issues the token. The module
+/// (`POST /api/v1/auth/phone-signups`) without depending on the module that issues the token. The module
 /// that issues tokens publishes it with `context.provide::<dyn VerifiedPhoneTokens>(...)`; `auth` (registered
 /// earlier) gets it with `StartContext::later`.
 #[async_trait::async_trait]

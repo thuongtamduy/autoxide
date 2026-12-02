@@ -1,8 +1,8 @@
 # Bản vẽ thiết kế giao diện
 
 Bản sao các bản vẽ thiết kế giao diện của Autoxide, lấy từ hai artifact "Design" của chủ dự án ngày
-16/11/2026 (D-301). Đây là tài liệu tham khảo cho agent làm các bước có màn hình, **không phải giao diện
-chạy được**: core chỉ có API (luật kiến trúc 9), giao diện thật là repo riêng (D-096, D-097). Nội dung
+16/11/2026. Đây là tài liệu tham khảo cho agent làm các bước có màn hình, **không phải giao diện
+chạy được**: core chỉ có API (luật kiến trúc 9), giao diện thật là repo riêng. Nội dung
 nghĩa của thiết kế, giao diện cần gì từ core, nằm ở [`../research/ui-design.md`](../research/ui-design.md);
 đối chiếu với lộ trình ở [`../research/ui-traceability.md`](../research/ui-traceability.md).
 

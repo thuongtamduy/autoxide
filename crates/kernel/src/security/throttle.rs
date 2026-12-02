@@ -1,4 +1,4 @@
-//! Per-key rate limiting, counted in the database (D-116): correct when running several servers and when
+//! Per-key rate limiting, counted in the database: correct when running several servers and when
 //! many requests arrive at once, on both SQLite and Postgres.
 //!
 //! Used for: login locks by email (`auth`), form submission limits by hashed IP or by email
@@ -9,14 +9,14 @@
 //! - Each key has a counting window of length `window`. Exceeding `limit` hits within the window blocks the key
 //!   for `lock` (default equal to `window`), then counting restarts from zero.
 //! - Counted keys are hashed with SHA-256 before storing: emails or IPs are not stored verbatim in the table.
-//! - Each count is ONE "insert or add" statement that returns the count (D-321) — the database queues
+//! - Each count is ONE "insert or add" statement that returns the count — the database queues
 //!   concurrent requests itself, and no request overwrites another request's count. [`Throttle::hit`] counts
 //!   FIRST and then checks, so N requests fired at once cannot exceed `limit`.
 //! - Per tenant (step 33): every function takes the tenant; counts live in the tenant's database, primary key
 //!   `(tenant_id, key)` — one tenant being flooded does not lock the users of another tenant.
 //! - A limit counted per client address builds its key with [`address_key`] (one IPv4 address, or one IPv6 /64)
 //!   — never from the raw address: a client behind IPv6 owns a whole /64 and can change address on every
-//!   request (D-20261125-address-keys).
+//!   request.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -38,7 +38,7 @@ use crate::tenancy::TenantContext;
 /// (an IPv4 address written as IPv6, `::ffff:a.b.c.d`, counts as IPv4). One IPv6 client usually owns a whole
 /// /64 and can change address on every request, so counting the exact IPv6 address limits nobody; an IPv4
 /// address is a real resource, and grouping by /24 would make customers behind a mobile carrier's shared NAT
-/// block each other. Same grouping as the HTTP rate limiter (D-157). `cargo xtask check` (rule `address-key`)
+/// block each other. Same grouping as the HTTP rate limiter. `cargo xtask check` (rule `address-key`)
 /// rejects keys built from a raw address.
 pub fn address_key(kind: &str, ip: std::net::IpAddr) -> String {
     format!("{kind}:{}", crate::ip_hash::client(ip))
@@ -120,7 +120,7 @@ impl Throttle {
     /// Counts once for `key` and then evaluates: if blocked (from before or because this hit exceeded the
     /// limit) it returns [`Outcome::Limited`]. A hit that is already blocked is not counted further.
     ///
-    /// Two statements for an allowed hit (D-321): read whether it is blocked (no row lock — a blocked hit
+    /// Two statements for an allowed hit: read whether it is blocked (no row lock — a blocked hit
     /// stops here), then one "insert or add" statement that returns the count of THIS very hit. Concurrent hits
     /// each receive a different count, so exactly `limit` hits are allowed.
     pub async fn hit(&self, tenant: &TenantContext, key: &str) -> Result<Outcome, Error> {
@@ -195,7 +195,7 @@ impl Throttle {
         })
     }
 
-    /// Takes up to `n` hits of key `key` in the current window with ONE statement (D-375): used for batched
+    /// Takes up to `n` hits of key `key` in the current window with ONE statement: used for batched
     /// rate limiting — each server takes a batch and spends it gradually in memory, asking again only when it
     /// is used up. The count adds `n` directly (exceeding `limit` is fine: later hits in the window get 0),
     /// so the number of hits granted can be computed from the returned count: `min(n, limit − (count − n))`.

@@ -1,5 +1,5 @@
 //! Vai "người cấu hình" của nhà cung cấp đăng nhập ngoài (quyết định có tự gộp vào tài khoản có sẵn
-//! không) không sống lâu hơn quyền của người đó (D-20261125-durable-grants): mất `auth.oidc.manage`
+//! không) không sống lâu hơn quyền của người đó: mất `auth.oidc.manage`
 //! hay bị khoá hết cửa vào thì nhà cung cấp ngừng tự gộp. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;

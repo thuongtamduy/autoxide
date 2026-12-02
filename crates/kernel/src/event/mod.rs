@@ -10,7 +10,7 @@
 //! 3. After the commit, the kernel's [`Dispatcher`] reads the event tables and delivers them to the
 //!    modules that subscribed (`Module::subscriptions`), one module after another. A failing module does not
 //!    hold up the others: it alone is retried with backoff, and after [`MAX_ATTEMPTS`] attempts its delivery
-//!    is marked failed and logged (D-20261128-event-per-subscriber).
+//!    is marked failed and logged.
 //!
 //! Delivery is **at-least-once**: a receiver must tolerate receiving the same event again
 //! (compared by `id`), because the server may shut down in the middle of delivery.
@@ -55,8 +55,7 @@ pub struct EventInfo {
     activity: Option<(&'static str, crate::access::Permission)>,
     /// Permission needed to receive this event through the SSE stream (step 40 P5); `None`: not streamed.
     stream: Option<crate::access::Permission>,
-    /// The event also reaches the people named in the payload's `audience` field (step 61,
-    /// D-20261119-step61-stream-audience).
+    /// The event also reaches the people named in the payload's `audience` field (step 61).
     audience: bool,
 }
 
@@ -82,7 +81,7 @@ impl EventInfo {
     /// This event is pushed through the real-time stream (`GET /api/v1/kernel/events/stream`, step 40 P5) to
     /// people with `reader` - the same permission as reading the record through REST, because the payload
     /// contains the record's data. Not streamed by default: only events a module explicitly declares go out
-    /// (there is no "per-table realtime", D-378).
+    /// (there is no "per-table realtime").
     pub const fn streamable(mut self, reader: crate::access::Permission) -> Self {
         self.stream = Some(reader);
         self
@@ -210,7 +209,7 @@ impl From<&crate::access::Principal> for Actor {
             user_id: Some(principal.user_id()),
             api_key_id: principal.api_key_id(),
             public: false,
-            // Client OAuth làm thay người dùng: audit ghi grant của nó (D-20261126-mcp-oauth).
+            // Client OAuth làm thay người dùng: audit ghi grant của nó.
             // Đường vào khác (uỷ quyền, hỗ trợ, luật tự động — chốt chống lặp của `automations` đọc nó) giữ nguyên.
             access: match (principal.oauth(), principal.access()) {
                 (Some(oauth), crate::access::AccessPath::Direct) => {
@@ -288,7 +287,7 @@ impl Delivered {
         self
     }
 
-    /// The organization node the event is about, read the one uniform way (D-20261125-event-org): the
+    /// The organization node the event is about, read the one uniform way: the
     /// payload's top-level `org_id`, else `after.org_id`, else `before.org_id` (the `{"before", "after"}`
     /// snapshot modules record). `None`: the event names no node - it concerns the whole tenant, or its
     /// module does not record one; a consumer limited to one branch must then treat it as outside that
@@ -328,7 +327,7 @@ impl Subscription {
     }
 
     /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed
-    /// (D-20261118-step41-kernel-prep): when no module declares `event` the registry only logs at `info`
+    ///: when no module declares `event` the registry only logs at `info`
     /// level instead of failing startup. Used when a module registered earlier listens to a module registered
     /// later (e.g. `catalog` listens to `inventory.cost_changed`).
     pub fn optional(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {

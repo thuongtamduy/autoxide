@@ -3,7 +3,7 @@
 - **Status:** draft
 - **Author:** your name or GitHub handle
 - **Date:** YYYY-MM-DD
-- **Related:** issues, decisions (`docs/decisions/D-…`), earlier RFCs
+- **Related:** issues, topics of `docs/DECISIONS.md`, earlier RFCs
 
 ## Summary
 

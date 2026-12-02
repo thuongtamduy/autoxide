@@ -1,5 +1,4 @@
-//! Địa chỉ quay về sau khi trả (`return_url`, P-5 của rà soát bảo mật 2026-11,
-//! D-20261125-return-url-allowlist): đối tác thanh toán chuyển TRÌNH DUYỆT của người mua tới địa chỉ
+//! Địa chỉ quay về sau khi trả (`return_url`, P-5 của rà soát bảo mật 2026-11): đối tác thanh toán chuyển TRÌNH DUYỆT của người mua tới địa chỉ
 //! này sau khi trả, nên nhận mọi địa chỉ http(s) là một open redirect — kẻ gian gửi link thanh toán thật
 //! của cửa hàng mà người trả xong bị đưa sang trang giả. Chỉ nhận địa chỉ thuộc khách của lượt thu:
 //!

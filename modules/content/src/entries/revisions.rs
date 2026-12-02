@@ -1,4 +1,4 @@
-//! Revision: ảnh chụp đầy đủ các trường sửa được của một mục (D-102). Tạo ở service, nên
+//! Revision: ảnh chụp đầy đủ các trường sửa được của một mục. Tạo ở service, nên
 //! REST và MCP như nhau. Cây trang (cha), term và tác giả không nằm trong revision — chúng
 //! có hiệu lực ngay, không qua nháp.
 
@@ -52,10 +52,10 @@ pub(crate) struct Snapshot {
     pub og_media_id: Option<Uuid>,
     pub canonical_url: String,
     pub noindex: bool,
-    /// Revision cũ (trước D-109) không có trường này: coi là `false`.
+    /// Revision cũ (trước) không có trường này: coi là `false`.
     #[serde(default)]
     pub ai_generated: bool,
-    /// Revision cũ (trước D-362) không có trường này: coi là `false`.
+    /// Revision cũ (trước) không có trường này: coi là `false`.
     #[serde(default)]
     pub ai_assisted: bool,
 }
@@ -342,7 +342,7 @@ pub(crate) fn fields_of(snapshot: Snapshot) -> EntryFields {
         custom_fields: None,
         noindex: Some(snapshot.noindex),
         ai_generated: Some(snapshot.ai_generated),
-        // Khôi phục bản cũ không bỏ nhãn AI: nội dung hiện tại có thể đã dùng gợi ý (D-362).
+        // Khôi phục bản cũ không bỏ nhãn AI: nội dung hiện tại có thể đã dùng gợi ý.
         ai_assisted: snapshot.ai_assisted.then_some(true),
         translated_from: None,
     }

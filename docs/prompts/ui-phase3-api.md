@@ -35,7 +35,7 @@ Xem `docs/research/ui-traceability.md`, mục "Đợt 3". Mỗi màn chỉ dùng
    - module sở hữu bảng của mình, không đọc bảng của module khác;
    - quy định hay đổi là dữ liệu có ngày hiệu lực;
    - căn cứ chưa chắc thì ghi "cần đối chiếu văn bản gốc";
-   - core không giữ tiền người mua (D-187).
+   - core không giữ tiền người mua.
 4. Không viết code ở đề bài này.
 
 Ký hiệu: **thiếu** là không có ở đâu; **hở** là đặc tả dùng mà chưa định nghĩa; **lệch** là hai chỗ mâu thuẫn.
@@ -55,13 +55,13 @@ Ký hiệu: **thiếu** là không có ở đâu; **hở** là đặc tả dùng
 | Kiểm mã người tiếp thị ở giỏ | 49 | thiếu | Endpoint công khai kiểm một mã người tiếp thị khi người mua tự nhập. Hiện `POST /public/clicks` chỉ nhận mã của link, nên mã sai bị loại im lặng sau khi đặt. Người tự mua bằng mã của mình thì không ghi nhận. | Thanh toán |
 | Bảng trả góp của đối tác | 36, 45 | thiếu | Thêm vào `PaymentGateway` một hàm lấy điều kiện và bảng kỳ hạn của đối tác theo số tiền: kỳ hạn, phí, tiền mỗi kỳ, mức tối thiểu và tối đa, giờ báo giá. Ghi rõ trả góp có áp khi giỏ có hàng của người bán trên sàn không, và hạn duyệt của đối tác. Cần đối chiếu quy định cho vay tiêu dùng. | Thanh toán |
 
-### Đánh giá và hỏi đáp sản phẩm (45, D-202 phần A)
+### Đánh giá và hỏi đáp sản phẩm (45, phần A)
 
 | Mục | Loại | Nội dung | Màn |
 |---|---|---|---|
 | Lọc và sắp xếp đánh giá | hở | Danh sách công khai lọc theo số sao, có ảnh, biến thể (cỡ). Sắp theo hữu ích, mới nhất, điểm thấp, điểm cao. Phân trang bằng con trỏ. | Sản phẩm › Đánh giá |
 | Nút "Hữu ích" | thiếu | Cho đánh giá và cho câu trả lời trong hỏi đáp. Mỗi tài khoản một phiếu, bấm lại thì bỏ. Có số đếm, và dùng số này để sắp "hữu ích nhất". Chịu được gọi lại (idempotency). | Sản phẩm |
-| Chủ đề người mua hay nhắc | thiếu | Ví dụ "giữ nhiệt tốt 48", "tay cầm nóng 12". Lấy từ cùng bản nháp tóm tắt AI chờ duyệt (đề bài trước). Mỗi chủ đề có số đếm và lọc được. Chỉ hiện sau khi nhân viên duyệt (D-109). | Sản phẩm › Đánh giá |
+| Chủ đề người mua hay nhắc | thiếu | Ví dụ "giữ nhiệt tốt 48", "tay cầm nóng 12". Lấy từ cùng bản nháp tóm tắt AI chờ duyệt (đề bài trước). Mỗi chủ đề có số đếm và lọc được. Chỉ hiện sau khi nhân viên duyệt. | Sản phẩm › Đánh giá |
 | Báo vi phạm từ người mua | thiếu | Endpoint công khai báo một đánh giá, câu hỏi hay phiên livestream, có danh sách lý do. Đi vào hàng chờ của `compliance`. Hiện đặc tả chỉ nói báo vi phạm đến từ `compliance`. | Sản phẩm, Livestream |
 | Tên người mua rút gọn | hở | Khi hiện công khai, rút tên thành dạng "Hoài Thương N.". Ghi thành quy ước chung cho đánh giá, hỏi đáp, bình luận. Cần đối chiếu Luật 91/2025. | Sản phẩm |
 
@@ -89,7 +89,7 @@ Ký hiệu: **thiếu** là không có ở đâu; **hở** là đặc tả dùng
 | Mục | Bước | Loại | Nội dung | Màn |
 |---|---|---|---|---|
 | Alt của tệp media theo ngôn ngữ | 16 | thiếu | `media.alt` chỉ có một ngôn ngữ. Cần alt theo locale ở chính tệp, hoặc một quy ước. | Thư viện media |
-| Chỗ đang dùng một tệp | 16, 51 | thiếu | Thêm `GET /media/{id}/usages`. `media` không biết ai dùng mình, nên các module báo qua sổ đối tượng hay trait (D-123). | Thư viện media |
+| Chỗ đang dùng một tệp | 16, 51 | thiếu | Thêm `GET /media/{id}/usages`. `media` không biết ai dùng mình, nên các module báo qua sổ đối tượng hay trait. | Thư viện media |
 | Đánh dấu phần do AI gợi ý | 17, 37 | hở | API có `ai_generated` / `ai_reviewed` ở cấp mục. Màn cần đánh dấu phần nào do AI gợi ý (vd mô tả SEO). Cần đối chiếu Luật 134/2025 và nghị định hướng dẫn. | Soạn bài |
 | Link xem trước công khai | 17 | ghi chú | API chỉ trả `token`; địa chỉ trang xem trước là việc của repo giao diện. Ghi rõ trong đặc tả. | Soạn bài |
 
@@ -98,7 +98,7 @@ Ký hiệu: **thiếu** là không có ở đâu; **hở** là đặc tả dùng
 | Mục | Bước | Loại | Nội dung |
 |---|---|---|---|
 | Toán tử "một trong nhiều" | 51 P7 | hở | Schema bộ lọc cần `status=a,b`. Ví dụ "COD chưa giao" phải ghép `payment_status=cod_pending` với nhiều giá trị `status`. |
-| Trả về của `POST /ai/filters/parse` | 52 | hở | Trả các tham số đã kiểm theo schema của danh sách, kèm phần câu chưa hiểu. Không bao giờ tự chạy thao tác (D-109, D-201). |
+| Trả về của `POST /ai/filters/parse` | 52 | hở | Trả các tham số đã kiểm theo schema của danh sách, kèm phần câu chưa hiểu. Không bao giờ tự chạy thao tác. |
 | Trạng thái "Chờ xác nhận" | 45 | lệch | Màn Đơn hàng dùng trạng thái này (theo H2 của đề bài trước) nhưng bảng trạng thái của bước 45 chưa có. |
 | Cách tính của báo cáo kênh | 48 | hở | `GET /reports/channels` cần chốt ba điều: phí và thực nhận tính theo kỳ bảng kê hay theo ngày đặt (màn chọn: doanh thu theo ngày đặt, phí theo bảng kê có kỳ nằm trong khoảng); có trả số đơn huỷ hoặc trả không; có tách kênh tự có (website, quầy) với kênh ngoài không. |
 
@@ -117,9 +117,9 @@ Ký hiệu: **thiếu** là không có ở đâu; **hở** là đặc tả dùng
 | Đổi trả kèm ảnh, video mở hộp | 45 | thiếu | Yêu cầu đổi trả nhận `media_ids` (ảnh, video qua module `media`). Đơn trả thêm `return_deadline_at`, `returnable` và `return_blocked_reason` (mã ổn định, có bản dịch), để giao diện tắt nút kèm lý do thay vì ẩn nút. |
 | Thưởng điểm khi đánh giá | 47 | thiếu | Mức thưởng là dữ liệu có ngày hiệu lực, giao diện ghi sẵn trên nút ("+20 điểm"). Thưởng không phụ thuộc số sao hay nội dung khen chê, vì thưởng theo đánh giá tốt là đánh giá có điều kiện. Cần đối chiếu văn bản gốc về đánh giá có thưởng. |
 | Ngày giao dự kiến dạng khoảng | 44 | hở | `ShippingOption` trả `eta_from` và `eta_to` (ngày theo giờ Việt Nam). Giao diện tự viết "Thứ Bảy 14/11 – Chủ nhật 15/11", điện thoại viết gọn hơn. Không trả câu đã viết sẵn. |
-| Hỏi đáp: sắp xếp và hữu ích | 45 (D-202 phần A) | hở | Danh sách câu hỏi nhận `order=helpful\|newest`. Lượt "hữu ích" một người một lần, cùng cách với đánh giá. |
+| Hỏi đáp: sắp xếp và hữu ích | 45 (phần A) | hở | Danh sách câu hỏi nhận `order=helpful\|newest`. Lượt "hữu ích" một người một lần, cùng cách với đánh giá. |
 | Hàng thay thế ("Có thể bạn thích") | 41 | thiếu | Quan hệ `alternatives` giữa sản phẩm, kèm một dòng "khác ở điểm nào" theo ngôn ngữ. Tách khỏi "Dùng kèm". |
-| "Hôm nay nấu gì?" | `content`, 41 | thiếu | Công thức là bài viết; dụng cụ cần dùng gắn qua khối nhúng trỏ tới `catalog.product` trong sổ đối tượng (D-123). Không chép ID sản phẩm vào thân bài. Trả cả bộ dụng cụ cùng giá và tồn hiện tại. |
+| "Hôm nay nấu gì?" | `content`, 41 | thiếu | Công thức là bài viết; dụng cụ cần dùng gắn qua khối nhúng trỏ tới `catalog.product` trong sổ đối tượng. Không chép ID sản phẩm vào thân bài. Trả cả bộ dụng cụ cùng giá và tồn hiện tại. |
 | Thêm nhiều dòng vào giỏ một lần | 45 | thiếu | `POST /cart/lines:batch` gọi lại được (idempotency key). Dòng hết hàng báo riêng từng dòng, không làm hỏng cả lô. |
 | Sắp theo mức giảm | 41, 43 | thiếu | Danh sách sản phẩm công khai nhận `order=discount_desc`, tính theo giá thật ngay trước khuyến mại. |
 
@@ -129,7 +129,7 @@ Ký hiệu: **thiếu** là không có ở đâu; **hở** là đặc tả dùng
 |---|---|---|---|
 | Menu con của phân hệ do core trả về | 51 (`Module::navigation`) | hở | Sổ điều hướng trả cho mỗi phân hệ danh sách màn (nhãn, đường dẫn, thứ tự cố định), lọc theo permission và gói. Giao diện chỉ vẽ; mọi màn trong cùng phân hệ dùng một danh sách. |
 | Số đếm trên menu và thanh bên | 51, 52 (hộp việc) | thiếu | Mỗi mục menu có thể kèm một số "việc đang chờ" và cờ gấp, lấy cùng nguồn với hộp việc. Hiện các màn tự ghi số nên lệch nhau (đơn 37 / 12 / 412; COD 1 / 2). |
-| Lỗi theo từng ô | chung (D-083) | đã có | Giao diện đã đánh dấu ô sai, ghi lỗi dưới từng ô và đưa con trỏ về ô sai đầu tiên. Cần `Problem` trả danh sách lỗi theo tên trường (`errors[].field`). Kiểm mọi endpoint ghi đều theo đúng cách này. |
+| Lỗi theo từng ô | chung | đã có | Giao diện đã đánh dấu ô sai, ghi lỗi dưới từng ô và đưa con trỏ về ô sai đầu tiên. Cần `Problem` trả danh sách lỗi theo tên trường (`errors[].field`). Kiểm mọi endpoint ghi đều theo đúng cách này. |
 | Hoàn tác | chung | hở | Thao tác đảo được (hoãn việc, đổi trạng thái, ẩn bình luận) cần endpoint đảo lại, hoặc trả kèm "lệnh đảo" để giao diện gọi khi người dùng bấm Hoàn tác trong 6 giây. |
 
 ## Căn cứ cần đối chiếu (agent đã ghi trên màn)

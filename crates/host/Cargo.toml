@@ -11,7 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
 
-# Phần chỉ binary `autoxide` dùng, tách khỏi kernel (D-20261126-kernel-crates, D-20261128-host-crate): module không
+# Phần chỉ binary `autoxide` dùng, tách khỏi kernel: module không
 # khai crate này (`cargo xtask check`, luật `dependency`), nên thư viện nặng chỉ binary cần (bộ xuất OTLP, bộ thu
 # Prometheus, bộ ghi log) không còn nằm trong cây biên dịch của module.
 [dependencies]

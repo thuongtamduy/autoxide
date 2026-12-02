@@ -1,4 +1,4 @@
-//! Danh sách kiểm và bộ hồ sơ Bộ Công Thương của một website (bước 37, D-357, D-358).
+//! Danh sách kiểm và bộ hồ sơ Bộ Công Thương của một website (bước 37).
 //!
 //! Danh sách kiểm là DỮ LIỆU: bản quy tắc `moit.checklist.<sales|platform>` hiệu lực hôm nay. Mỗi mục
 //! có `check.type` thuộc tập cố định trong code: `profile_field`, `page`, `document`, `kyc`, `policy`,
@@ -6,7 +6,7 @@
 //! nào khai "fact") hay `manual` (người tự kiểm).
 //!
 //! Bộ hồ sơ (`dossier`) điền từ dữ liệu thật: tờ khai, nháp đề án và quy chế (sàn) dạng Markdown, dựng
-//! bằng bộ dựng mẫu của kernel (D-351). Mọi thứ là bản nháp cần người có chuyên môn pháp lý duyệt;
+//! bằng bộ dựng mẫu của kernel. Mọi thứ là bản nháp cần người có chuyên môn pháp lý duyệt;
 //! con người nộp trên online.gov.vn (không có API công khai).
 
 use autoxide_kernel::http::Schema;
@@ -96,7 +96,7 @@ pub(crate) struct Checklist {
     /// Items `unknown`.
     pub unknown: usize,
     /// Selling before the procedure is done is shown as "required by law" (`label`), not blocked:
-    /// see `selling_note` (decision D-358; check with a legal professional).
+    /// see `selling_note` (; check with a legal professional).
     #[schema(example = "label")]
     pub selling_before_done: String,
     pub selling_note: String,

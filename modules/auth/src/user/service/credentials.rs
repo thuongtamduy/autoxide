@@ -31,7 +31,7 @@ impl UserService {
         self.verify_credentials_in(tenant, Realm::Staff, email, password).await
     }
 
-    /// Như [`verify_credentials`](Self::verify_credentials), cho tài khoản `realm` (D-309).
+    /// Như [`verify_credentials`](Self::verify_credentials), cho tài khoản `realm`.
     pub(crate) async fn verify_credentials_in(
         &self,
         tenant: &TenantContext,
@@ -118,7 +118,7 @@ impl UserService {
 
     /// Chủ tài khoản lấy lại tài khoản bằng mail đặt lại mật khẩu: đặt mật khẩu mới, và trong
     /// CÙNG transaction xoá mọi passkey, API key, token đặt lại khác — kẻ chiếm phiên không
-    /// giữ lại được cửa nào (D-079, D-156).
+    /// giữ lại được cửa nào.
     pub(crate) async fn recover_password(
         &self,
         tenant: &TenantContext,
@@ -143,7 +143,7 @@ impl UserService {
     }
 
     /// Lỗi của trường `field` nếu `password` không đạt luật độ dài của khách `tenant` (độ dài tối thiểu theo
-    /// `auth.password_min_length`, D-20261126-tenant-login-policy).
+    /// `auth.password_min_length`).
     pub(crate) async fn password_problem(
         &self,
         tenant: &TenantContext,
@@ -158,7 +158,7 @@ impl UserService {
     /// `UPDATE` nên hai request đồng thời không cùng ghi được.
     ///
     /// Cùng transaction với việc đổi mật khẩu, mọi thứ đã mở bằng mật khẩu cũ hết dùng được
-    /// (D-156): phiên đăng nhập, lượt chờ mã MFA, nghi thức thêm passkey đang dở, token đổi
+    ///: phiên đăng nhập, lượt chờ mã MFA, nghi thức thêm passkey đang dở, token đổi
     /// email đang chờ.
     pub(crate) async fn write_password(
         &self,
@@ -213,8 +213,7 @@ impl UserService {
             // liên kết lại sau khi đã lấy lại tài khoản.
             self.forget_identities(&transaction, tenant, actor, id).await?;
             // Uỷ quyền bền tài khoản tạo (token SCIM, vai người cấu hình nhà cung cấp đăng nhập): kẻ
-            // đã chiếm tài khoản có thể tạo chúng; chủ lấy lại tài khoản thì chúng mất theo
-            // (D-20261125-durable-grants).
+            // đã chiếm tài khoản có thể tạo chúng; chủ lấy lại tài khoản thì chúng mất theo.
             let reason = match mode {
                 PasswordWrite::Recovery => "recovered",
                 _ => "sessions_revoked",

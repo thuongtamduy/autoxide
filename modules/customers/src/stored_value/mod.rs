@@ -1,4 +1,4 @@
-//! Thẻ quà tặng và số dư cửa hàng (bước 47 mục 4, D-194, D-20261120-step47-stored-value) — TẮT mặc định
+//! Thẻ quà tặng và số dư cửa hàng (bước 47 mục 4) — TẮT mặc định
 //! bằng HAI lớp: biến `AUTOXIDE_CUSTOMERS_STORED_VALUE_ENABLED` (người vận hành chỉ bật sau khi đối
 //! chiếu NĐ 52/2024/NĐ-CP với người có chuyên môn) **và** tính năng theo khách
 //! `customers.gift_cards` / `customers.store_credit` (bước 35).

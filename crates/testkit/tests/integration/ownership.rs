@@ -87,7 +87,7 @@ async fn foreign_key_xuyen_module_bi_bao() {
             &[
                 table("auth_user"),
                 // Module notes trỏ foreign key vào bảng người dùng của module auth:
-                // đúng thứ luật cấm, kể cả với bảng người dùng (D-025).
+                // đúng thứ luật cấm, kể cả với bảng người dùng.
                 child_table("notes_note", "auth_user"),
             ],
         )

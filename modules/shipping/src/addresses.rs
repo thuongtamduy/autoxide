@@ -1,5 +1,5 @@
 //! Sổ địa chỉ của người mua (bước 44 mục 1). Địa chỉ Việt Nam kiểm bằng `AdministrativeUnits` của
-//! module `address` (xã thuộc tỉnh, còn hiệu lực — D-193); địa chỉ nước ngoài dạng chung (vùng,
+//! module `address` (xã thuộc tỉnh, còn hiệu lực); địa chỉ nước ngoài dạng chung (vùng,
 //! thành phố, mã bưu chính), không kiểm danh mục. Mỗi người mua có đúng một địa chỉ mặc định khi sổ
 //! không rỗng: cột `default_key` (unique) giữ điều đó kể cả khi hai lệnh chạy cùng lúc.
 //!

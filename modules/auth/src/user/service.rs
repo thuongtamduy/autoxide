@@ -55,7 +55,7 @@ pub(crate) struct UserChanges {
     pub name: Option<String>,
     /// `true`: khoá; `false`: mở khoá.
     pub disabled: Option<bool>,
-    /// Ngôn ngữ ưa thích: `Some(None)` bỏ đặt (D-308).
+    /// Ngôn ngữ ưa thích: `Some(None)` bỏ đặt.
     pub locale: Option<Option<String>>,
     /// Múi giờ IANA ưa thích: `Some(None)` bỏ đặt.
     pub time_zone: Option<Option<String>>,
@@ -133,7 +133,7 @@ impl UserService {
         self.create_in(tenant, actor, input, admin, Realm::Staff).await
     }
 
-    /// Tạo tài khoản người mua của khách `tenant` (D-309): không role, không permission.
+    /// Tạo tài khoản người mua của khách `tenant`: không role, không permission.
     pub(crate) async fn create_customer(
         &self,
         tenant: &TenantContext,
@@ -206,7 +206,7 @@ impl UserService {
 
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
     /// mọi nơi; không khoá được admin cuối cùng còn hoạt động.
-    /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì lỗi 412 (D-084).
+    /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì lỗi 412.
     pub(crate) async fn update(
         &self,
         tenant: &TenantContext,
@@ -261,7 +261,7 @@ impl UserService {
         // Chỉ việc khoá mới có thể làm mất admin cuối. Khoá dòng người dùng TRƯỚC rồi mới khoá
         // các role toàn quyền (trong `count_active_admins`) — cùng thứ tự với
         // `RoleService::set_user_roles`, nên hai việc chạy cùng lúc trên Postgres chờ nhau thay
-        // vì deadlock (D-156).
+        // vì deadlock.
         let admins_before = if changes.disabled == Some(true) {
             lock_row(&transaction, id).await?;
             crate::role::count_active_admins(&transaction).await?
@@ -386,7 +386,7 @@ impl UserService {
         self.find_by_email_in(tenant, Realm::Staff, email).await
     }
 
-    /// Tài khoản `realm` có email `email` (D-309: cùng email có thể là nhân sự và người mua).
+    /// Tài khoản `realm` có email `email` (: cùng email có thể là nhân sự và người mua).
     pub(crate) async fn find_by_email_in(
         &self,
         tenant: &TenantContext,
@@ -497,7 +497,7 @@ impl UserService {
     /// nhập hai bước chưa, lần đăng nhập cuối) — hai câu truy vấn cho cả trang, không theo từng
     /// người (đề bài giao diện B1).
     /// Ngôn ngữ cho mail gửi chậm tới người dùng `id`: ngôn ngữ ưa thích nếu đã đặt, không thì
-    /// `fallback` (ngôn ngữ của request gốc) (D-308).
+    /// `fallback` (ngôn ngữ của request gốc).
     pub(crate) async fn mail_language(
         &self,
         tenant: &TenantContext,
@@ -512,8 +512,8 @@ impl UserService {
     }
 
     /// Tài khoản `id` kèm dữ kiện cho chính chủ (`GET /me`, tool `whoami`) trong MỘT câu: có mật
-    /// khẩu chưa, và có role bắt buộc MFA mà chưa bật MFA (D-308). Đường nóng:
-    /// trước đây là bốn câu (dòng người dùng, `facts` hai câu, `mfa_pending`) — D-319.
+    /// khẩu chưa, và có role bắt buộc MFA mà chưa bật MFA. Đường nóng:
+    /// trước đây là bốn câu (dòng người dùng, `facts` hai câu, `mfa_pending`).
     pub(crate) async fn own_account(
         &self,
         tenant: &TenantContext,
@@ -582,7 +582,7 @@ impl UserService {
             return Ok(HashMap::new());
         }
         use crate::mfa::entity::TotpRow;
-        // Một câu cho cả trang (D-319): cờ MFA là câu con trong cột chọn, không phải câu thứ hai. Chỉ cần biết có hay
+        // Một câu cho cả trang: cờ MFA là câu con trong cột chọn, không phải câu thứ hai. Chỉ cần biết có hay
         // không: không đọc hash ra.
         let read = tenant.db().read();
         let confirmed = read
@@ -658,11 +658,11 @@ impl UserService {
 /// Thu hồi các uỷ quyền BỀN tài khoản `id` đã tạo — thứ có sức mạnh đo bằng quyền hiện tại (hay
 /// sau này) của tài khoản: token SCIM nó tạo, và vai "người cấu hình" của nhà cung cấp đăng nhập ngoài
 /// (tự liên kết). Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
-/// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại (D-20261125-durable-grants).
+/// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại.
 ///
 /// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::accounts::ACCESS_REVOKED`, lý do `reason`):
 /// module khác dừng thứ tài khoản dựng để làm thay nó (luật tự động của `automations`) mà không đọc bảng của
-/// `auth` (D-20261126-automation-owner-revoked).
+/// `auth`.
 pub(crate) async fn revoke_durable_grants_in(
     connection: &TenantTx,
     tenant: &TenantContext,
@@ -673,7 +673,7 @@ pub(crate) async fn revoke_durable_grants_in(
 ) -> Result<(), Error> {
     crate::scim::revoke_created_by_in(connection, tenant, outbox, actor, id).await?;
     crate::oidc::provider::forget_configurer_in(connection, tenant, outbox, actor, id).await?;
-    // Client MCP người dùng đã duyệt cũng làm thay họ (D-20261126-mcp-oauth mục 9).
+    // Client MCP người dùng đã duyệt cũng làm thay họ.
     crate::oauth::revoke_user_grants_in(connection, tenant, outbox, actor, id).await?;
     let event = events::AccessRevoked {
         before: None,
@@ -783,7 +783,7 @@ pub(crate) fn user_disabled() -> Error {
     )
 }
 
-/// Khoá dòng người dùng `id` tới hết transaction (`rows::lock_one`, D-181).
+/// Khoá dòng người dùng `id` tới hết transaction (`rows::lock_one`).
 async fn lock_row(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
     transaction.find::<UserRow>().filter(UserRow::ID.eq(id)).for_update().one().await?;
     Ok(())

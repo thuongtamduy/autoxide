@@ -104,7 +104,7 @@ impl Engine {
         }
         let mut creation =
             PublicKeyCredentialCreationOptions::passkey(&self.rp_id, entity, exclude);
-        // Xin `credProtect = userVerificationRequired` nhưng không ÉP (D-334): nhiều authenticator
+        // Xin `credProtect = userVerificationRequired` nhưng không ÉP: nhiều authenticator
         // (Chromium ảo, một số khoá / thiết bị cũ) không hỗ trợ phần mở rộng này và từ chối hẳn khi bị
         // ép. Đăng nhập bằng passkey vẫn luôn đòi xác minh người dùng (`authenticator_selection` của
         // passkey), nên không yếu đi.

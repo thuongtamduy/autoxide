@@ -346,7 +346,7 @@ mod tests {
     }
 }
 
-// Thử phá header `If-None-Match` (D-20261123-property-fuzzing).
+// Thử phá header `If-None-Match`.
 #[cfg(test)]
 mod properties {
     use super::*;

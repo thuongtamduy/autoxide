@@ -479,7 +479,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// Like [`page`](Self::page), but splits rows into ranked tiers: every row matching `tiers[0]` comes first,
     /// then the rows matching `tiers[1]` (and no earlier tier)…; within a tier rows are ordered by ID. A row
     /// matching no tier is left out. For search where "exact accent match ranks before accent-insensitive match"
-    /// (D-202): the rank depends on what the user typed, so it cannot be a column. Same cursor as the old
+    ///: the rank depends on what the user typed, so it cannot be a column. Same cursor as the old
     /// `fetch_page_tiers` (the tier and the last ID); a page runs at most `tiers.len()` queries.
     pub async fn page_tiers(
         mut self,

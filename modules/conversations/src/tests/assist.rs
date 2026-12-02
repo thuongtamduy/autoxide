@@ -1,4 +1,4 @@
-//! Trả lời tự động qua `AutoResponder` của `support` (D-230), "gặp nhân viên", bản nháp AI.
+//! Trả lời tự động qua `AutoResponder` của `support`, "gặp nhân viên", bản nháp AI.
 
 use std::sync::Arc;
 

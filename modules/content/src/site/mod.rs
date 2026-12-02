@@ -1,4 +1,4 @@
-//! Đầu trang và chân trang của website (bước 67, D-234, D-20261122-public-site): mỗi khu là một bố
+//! Đầu trang và chân trang của website (bước 67): mỗi khu là một bố
 //! cục khối (cùng bộ kiểm, giới hạn và khối như trang) theo (website, khu, ngôn ngữ, ô chủ đề). Sửa vào
 //! bản nháp; `publish` mới thành bản công khai. Bản chủ đề kèm được khu riêng (ô = ID bản chủ đề).
 //! Đọc công khai cả khung website ở `public.rs`.

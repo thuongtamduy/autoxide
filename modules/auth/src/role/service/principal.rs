@@ -12,7 +12,7 @@ impl RoleService {
     ) -> Result<Principal, Error> {
         // MỘT câu cho mọi request đã đăng nhập (đường nóng): mỗi dòng là một role của
         // người dùng kèm một permission của role đó (NULL nếu role không có permission
-        // nào). Trước đây là hai câu — trên Postgres mỗi câu thêm một vòng mạng (D-076).
+        // nào). Trước đây là hai câu — trên Postgres mỗi câu thêm một vòng mạng.
         let rows = tenant
             .db()
             .read()
@@ -41,7 +41,7 @@ impl RoleService {
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
     /// nhập (access token, API key): trước đây là hai câu, đọc dòng người dùng rồi mới đọc role
-    /// (D-319). `None` khi không có người dùng đó ở khách `tenant`. Không kiểm tài khoản có bị
+    ///. `None` khi không có người dùng đó ở khách `tenant`. Không kiểm tài khoản có bị
     /// khoá hay là người mua: bên gọi quyết.
     pub(crate) async fn user_principal(
         &self,
@@ -54,7 +54,7 @@ impl RoleService {
 
     /// Như [`Self::user_principal`], kèm phiên `session` (họ refresh token cấp access token) còn
     /// sống không — vẫn MỘT câu: đăng xuất, thu hồi phiên, đổi mật khẩu có hiệu lực ngay với access
-    /// token đã cấp, không chờ token hết hạn (D-20261121-access-token-revocation).
+    /// token đã cấp, không chờ token hết hạn.
     pub(crate) async fn session_principal(
         &self,
         tenant: &TenantContext,
@@ -129,14 +129,14 @@ impl RoleService {
     /// `Ok` nếu `actor` có mọi permission người dùng `target` có, đủ rộng (nút + độ sâu). Dùng trước khi một
     /// quản trị viên tác động lên tài khoản người khác (gỡ MFA, khoá, đặt mật khẩu đầu):
     /// người chỉ có `auth.users.manage` không được làm yếu tài khoản của người quyền cao
-    /// hơn mình, rồi chiếm nó (D-079).
+    /// hơn mình, rồi chiếm nó.
     pub(crate) async fn require_covers(
         &self,
         tenant: &TenantContext,
         actor: &Principal,
         target: Uuid,
     ) -> Result<(), Error> {
-        // Người mua không quản lý qua đây (D-309): `GET /customers`, `PATCH /customers/{id}`.
+        // Người mua không quản lý qua đây: `GET /customers`, `PATCH /customers/{id}`.
         let read = tenant.db().read();
         let staff = read
             .find::<UserRow>()
@@ -235,7 +235,7 @@ pub(super) async fn principal_from_rows(
     rows: &[GrantRow],
     catalog: &PermissionCatalog,
 ) -> Result<Principal, Error> {
-    // Role bắt buộc MFA (D-308): chỉ khi có role như vậy mới tra MFA của tài khoản — đường
+    // Role bắt buộc MFA: chỉ khi có role như vậy mới tra MFA của tài khoản — đường
     // nóng của mọi người khác giữ một câu.
     let mut has_mfa = None;
     for (_, requires_mfa, ..) in rows {
@@ -281,7 +281,7 @@ pub(super) async fn principal_from_rows(
     Ok(principal.in_tenant(tenant.id()).without(denied, catalog))
 }
 
-/// Role trong `ids` (của khách `tenant`) bắt buộc MFA (D-308) mà người dùng `user_id` của khách đó
+/// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó
 /// chưa bật MFA. Quyền dựng ở khách khác (uỷ quyền xuống khách con, quyền hỗ trợ) bỏ các role này
 /// như [`principal_from_rows`] bỏ ở khách nhà — trước đây đi đường vòng qua khách khác thì vẫn dùng
 /// được quyền của role đòi MFA (rà soát bảo mật 2026-11).
@@ -310,7 +310,7 @@ pub(crate) async fn roles_blocked_by_mfa(
     Ok(strict)
 }
 
-/// Người dùng `user_id` giữ role đòi MFA (D-308) mà yếu tố thứ hai duy nhất là passkey (chưa bật
+/// Người dùng `user_id` giữ role đòi MFA mà yếu tố thứ hai duy nhất là passkey (chưa bật
 /// TOTP). Role đòi MFA được tính theo tài khoản *đã bật* yếu tố thứ hai; đăng nhập bằng mật khẩu chỉ hỏi
 /// mã TOTP, nên tài khoản như vậy mở được phiên mang quyền của role chỉ bằng mật khẩu. Các cách đăng
 /// nhập không qua yếu tố thứ hai từ chối tài khoản này (`auth.passkey_required`): chỉ passkey mở phiên

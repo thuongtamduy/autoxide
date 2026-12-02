@@ -1,6 +1,6 @@
 # Đo hiệu năng
 
-Bộ đo của core nằm ở `modules/notes/benches/core.rs` (D-071). Nó đi qua toàn bộ đường
+Bộ đo của core nằm ở `modules/notes/benches/core.rs`. Nó đi qua toàn bộ đường
 của một request thật — các lớp HTTP của kernel (request id, log, CORS, idempotency, ngôn
 ngữ, giới hạn thân request…) → handler → service → database — bằng module mẫu `notes`.
 
@@ -59,7 +59,7 @@ có chủ ý thì cập nhật bảng trên kèm ngày.
 
 Bộ đo ở trên đo code và database, không qua mạng. Bài này đo **đúng thứ người dùng gặp**:
 binary release, `autoxide serve` thật, TCP thật, đăng nhập thật (access token, API key),
-bộ phát event chạy nền, database thật — bằng `oha` (D-076):
+bộ phát event chạy nền, database thật — bằng `oha`:
 
 ```bash
 cargo install oha --locked
@@ -70,7 +70,7 @@ LOADTEST_BINARY=/path/to/autoxide-before scripts/loadtest.sh            # đo m�
 
 So trước / sau một thay đổi: build bản trước, chép binary ra ngoài, build bản sau, rồi chạy
 xen kẽ hai binary (mỗi bản ít nhất hai lượt, database trống mới mỗi lượt) — máy tạo tải và máy
-chủ chung một máy nên một lượt riêng lẻ lệch tới ~15%. Ví dụ: D-163.
+chủ chung một máy nên một lượt riêng lẻ lệch tới ~15%. Ví dụ:.
 
 Kịch bản tạo admin, đăng nhập, tạo API key, gieo 120 người dùng (audit log có dữ liệu)
 và một file 16 KiB, rồi bắn tải 10 giây mỗi bài: đọc (`/auth/me` bằng token và bằng API
@@ -195,7 +195,7 @@ sàng sau tải.
 
 ## Tìm theo ý nghĩa: duyệt hết vector — 12/11/2026
 
-Bước 18 (D-109) tìm theo ý nghĩa bằng cách so câu tìm với **mọi** vector của một ngôn ngữ
+Bước 18 tìm theo ý nghĩa bằng cách so câu tìm với **mọi** vector của một ngôn ngữ
 trong bộ nhớ (tích vô hướng trên vector đã chuẩn hoá, giữ 50 kết quả tốt nhất), không dùng
 index ANN hay `pgvector` — để chạy như nhau trên SQLite và Postgres. Đo phần tính toán đó
 bằng đúng phép tính của `autoxide_kernel::ai::vector` (`dot`, `normalize`), build tối ưu
@@ -209,7 +209,7 @@ request tới nhà cung cấp, có bộ nhớ đệm) và lần đọc một dò
 | 100.000 × 1.024 | 107 ms   | 94 – 115 ms            | ~410 MB       |
 
 Thời gian tăng tuyến tính theo số đoạn; một bài ~1.500 chữ là 5–6 đoạn, nên 10.000 đoạn
-≈ 2.000 bài một ngôn ngữ. **Ngưỡng chấp nhận được** (D-110): dưới 50 ms cho phần tính toán,
+≈ 2.000 bài một ngôn ngữ. **Ngưỡng chấp nhận được**: dưới 50 ms cho phần tính toán,
 tức khoảng 40.000 đoạn mỗi ngôn ngữ trên máy cỡ này. Vượt ngưỡng đó mới là lý do cho một bước
 sau (vector `f16` / `int8` để giảm bộ nhớ và băng thông, chia việc ra nhiều nhân, hay index
 ANN / nhánh `pgvector` sau một trait) — không làm trước khi đo được cần.
@@ -292,8 +292,8 @@ Dòng ERROR trong log máy chủ: 0
 ## Sau bước 33 (đa khách) — 16/11/2026
 
 Đo lại để so với mốc ở trên (đặc tả 33, mục C4). Máy khác mốc cũ nên **đo lại cả bản trước** trên cùng máy: bản
-`b5435c7` (trước phần A) và bản sau phần C kèm index `(tenant_id, id)` (D-302), cùng máy 4 CPU, máy tạo tải chạy chung,
-6 giây mỗi bài, **mỗi bài 3 lần, lấy trung vị** (D-179: dao động ±20%). `scripts/loadtest.sh`, chế độ `single`.
+`b5435c7` (trước phần A) và bản sau phần C kèm index `(tenant_id, id)`, cùng máy 4 CPU, máy tạo tải chạy chung,
+6 giây mỗi bài, **mỗi bài 3 lần, lấy trung vị** (: dao động ±20%). `scripts/loadtest.sh`, chế độ `single`.
 
 
 ### SQLite
@@ -343,7 +343,7 @@ Dòng ERROR trong log máy chủ: 0
 - Phần chung mọi request (giải khách ở chế độ `single`, lọc `tenant_id`) nằm trong dao động: kiểm sức khoẻ −12 / −18%,
   tải file −8 / −14%, ghi (`PATCH`, `POST /files`, lượt ghi tăng dần) −0 đến −11%, danh sách audit −7 / −11%.
 - Trước khi thêm index `(tenant_id, id)`, danh sách audit trên SQLite chậm −47%: danh sách của một khách sắp theo `id`
-  không có index nào khớp nên SQLite đọc hết dòng của khách rồi sắp xếp tạm (chậm dần theo cỡ bảng). D-302 thêm
+  không có index nào khớp nên SQLite đọc hết dòng của khách rồi sắp xếp tạm (chậm dần theo cỡ bảng). thêm
   index cho 20 bảng có danh sách như vậy.
 - `GET /auth/me`, `auth.whoami` và `GET /auth/users` chậm 35–46%: các endpoint này giờ trả thêm `has_password`,
   `mfa_enabled`, `pending_email`, `last_sign_in_at` (đề bài giao diện, không phải đa khách) — thêm 2–3 câu SQL mỗi
@@ -385,7 +385,7 @@ Khách riêng (database SQLite của riêng nó) chạy ngang khách chung; máy
 ## Sau bước 34 (tổ chức, danh tính) — 16/11/2026
 
 So bản `15a6de4` (đóng bước 33) với bản cuối bước 34, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ
-`single`, 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị (D-179: dao động ±20%). `scripts/loadtest.sh` với
+`single`, 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị (: dao động ±20%). `scripts/loadtest.sh` với
 `LOADTEST_BINARY`, `LOADTEST_RAMP=64`.
 
 | Bài đo | Kết nối | Trước bước 34 (req/s) | Sau bước 34 (req/s) | Đổi | p50 trước → sau (ms) |
@@ -403,13 +403,13 @@ So bản `15a6de4` (đóng bước 33) với bản cuối bước 34, cùng máy
 | đọc | 64 | 3581 | 2770 | -23% | 17.50 → 22.77 |
 | ghi | 64 | 1548 | 1379 | -11% | 40.38 → 44.90 |
 
-`GET /auth/me` (và `auth.whoami`, bài "đọc") thêm một câu: role bắt buộc MFA chưa bật (D-308) — lần đo đầu là -35%
-vì `GET /me` còn đọc lại dòng người dùng và kiểm MFA bằng hai câu; gộp lại còn -25% (D-317). Phần còn lại thuộc mục
+`GET /auth/me` (và `auth.whoami`, bài "đọc") thêm một câu: role bắt buộc MFA chưa bật — lần đo đầu là -35%
+vì `GET /me` còn đọc lại dòng người dùng và kiểm MFA bằng hai câu; gộp lại còn -25%. Phần còn lại thuộc mục
 "Rút số câu SQL của `GET /auth/me`" của bước 39. Đường ghi, file, audit trong khoảng dao động.
 
 ## Rút số câu SQL của đường đã đăng nhập — 16/11/2026
 
-So bản `e5576e0` (cuối bước 34) với bản sửa (D-319), cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ `single`,
+So bản `e5576e0` (cuối bước 34) với bản sửa, cùng máy 4 CPU, máy tạo tải chạy chung, SQLite chế độ `single`,
 6 giây mỗi bài, mỗi bản 3 lần xen kẽ, lấy trung vị. `scripts/loadtest.sh` với `LOADTEST_BINARY`, `LOADTEST_RAMP=64`.
 Hôm đo máy ồn hơn các lần trước (bản cũ `GET /auth/me` 2048–2972 req/s, lần trước 3200): so tương đối giữa hai bản
 cùng lúc, không so với bảng cũ.
@@ -466,7 +466,7 @@ bao (không có gói mặc định); bản cũ không có module `plans` nên ha
 | khách riêng: PATCH /auth/users | 64 | 1019 | 1028 | +1% | 61.53 → 60.44 |
 | khách riêng: GET /forms | 64 | 3697 | 3683 | -0% | 16.77 → 17.05 |
 
-Mọi bài trong ±5% (dao động ±20%, D-179). Lớp chặn theo gói ở mỗi request của module (đếm request, đọc quyền dùng từ
+Mọi bài trong ±5% (dao động ±20%). Lớp chặn theo gói ở mỗi request của module (đếm request, đọc quyền dùng từ
 bộ nhớ đệm) không đo được trên đường nóng; khách có gói và khách không gói chạy ngang nhau. Bảng đầu là người dùng
 của khách nền tảng (luôn không giới hạn: tay cầm không hỏi `plans`).
 
@@ -508,7 +508,7 @@ CPU — số là cận dưới. SQLite: file trên đĩa, WAL. PostgreSQL 16 cà
 Build release, 64 kết nối, 10 s mỗi bài. Đường dẫn lấy từ chính API: bài thứ 10 của trang đầu, danh
 mục đầu tiên, ảnh đại diện của bài đó, luồng bình luận của bài đó.
 
-### Kết quả (sau D-20261118-step39-sqlite-optimize)
+### Kết quả (sau)
 
 | Bài đo | Ngưỡng p95 | SQLite req/s | SQLite p95 | Postgres req/s | Postgres p95 |
 | ------ | ---------: | -----------: | ---------: | -------------: | -----------: |
@@ -532,7 +532,7 @@ ghi bên dưới — không hạ ngưỡng cho vừa.
 
 ### Tìm thấy và đã sửa
 
-- **SQLite không có thống kê cho bộ lập kế hoạch truy vấn** (D-20261118-step39-sqlite-optimize): trước
+- **SQLite không có thống kê cho bộ lập kế hoạch truy vấn**: trước
   khi sửa, luồng bình luận quét theo index `(tenant_id, id)` — 3,7 s một request, dưới tải 64 kết nối
   không request nào xong trong 10 s (6 req/s, 0% thành công); một bình luận p95 9,2 s. Sau khi kết nối
   ghi chạy `PRAGMA optimize`: 422 req/s, p95 177 ms; một bình luận 2 278 req/s, p95 35 ms.
@@ -552,7 +552,7 @@ ghi bên dưới — không hạ ngưỡng cho vừa.
 
 ## Nén response (bước 39 B4) — 19/11/2026
 
-Quyết định: D-20261119-step39-compression. Cùng máy như mục trên (4 nhân Xeon 2,1 GHz dùng chung).
+Quyết định:. Cùng máy như mục trên (4 nhân Xeon 2,1 GHz dùng chung).
 
 **Cỡ và thời gian nén** — mẫu JSON thật lấy từ máy chủ chạy bộ `small`, đo bằng chính thư viện
 `tower-http` dùng (`flate2`, `brotli`; một chương trình đo tạm ngoài repo), build release, một thread,
@@ -583,7 +583,7 @@ nóng thì nén sẵn một lần lúc khởi động.
 
 ## Tìm theo ý nghĩa trên cỡ thật (bước 39 B6) — 19/11/2026
 
-Quyết định: D-20261119-step39-semantic-scan. Cùng máy và cách như mục "Tìm theo ý nghĩa: duyệt hết vector" ở trên
+Quyết định:. Cùng máy và cách như mục "Tìm theo ý nghĩa: duyệt hết vector" ở trên
 (build release, vector chuẩn hoá ngẫu nhiên, trung vị 7 lần), chương trình đo tạm ngoài repo chép đúng phép tính của
 `vector::dot` và vòng duyệt của `content` (mỗi bài 2 đoạn, giữ đoạn tốt nhất mỗi bài trong `HashMap`). Cỡ thật của bộ
 `full`: 50 000 bài một ngôn ngữ, ~500 từ mỗi bài → 2 đoạn (300 từ, chồng 50) → **100 000 đoạn mỗi ngôn ngữ**.
@@ -596,11 +596,11 @@ Quyết định: D-20261119-step39-semantic-scan. Cùng máy và cách như mụ
 | 200 000 × 1 024 | 281 ms | 105 ms | —     | 35 ms (chỉ `dot`) | ~819 MB |
 
 (`int8`: 38 ms cho 100 000 × 1 024 một nhân — chỉ nhanh hơn `dot` 8 làn ~30%, không chọn.) 50 kết quả đầu của `dot` 8
-làn giống hệt `dot` cũ ở mọi cỡ. Kết luận: dưới ngưỡng 50 ms của D-110 tới ~250 000 đoạn × 1 024 chiều mỗi ngôn ngữ
+làn giống hệt `dot` cũ ở mọi cỡ. Kết luận: dưới ngưỡng 50 ms của tới ~250 000 đoạn × 1 024 chiều mỗi ngôn ngữ
 trên máy 4 nhân; vòng duyệt không còn chạy trên thread async. Giới hạn kế tiếp là bộ nhớ (cột cuối, mỗi khách mỗi
 ngôn ngữ mỗi bản), không phải thời gian.
 
-## Rà index bằng EXPLAIN (bước 39, D-20261120-step39-index-review) — 20/11/2026
+## Rà index bằng EXPLAIN (bước 39) — 20/11/2026
 
 Bộ dữ liệu `full` như mục "Đọc công khai trên bộ dữ liệu cỡ thật"; máy 4 nhân dùng chung; Postgres 16 cài thường. Gọi hết các
 endpoint danh sách của `content`, `media`, `comments`, `auth` (từng tham số lọc, `order`, `count`), lấy plan thật từ
@@ -618,11 +618,10 @@ endpoint danh sách của `content`, `media`, `comments`, `auth` (từng tham s�
 Mọi câu danh sách còn lại của bốn module dùng index (không `Seq Scan` / `SCAN` bảng lớn). Bảng của module khác trống nên chưa
 rà được (xem quyết định).
 
-## Ảnh AVIF so với WebP (bước 39 B8, D-232) — 19/11/2026
+## Ảnh AVIF so với WebP (bước 39 B8) — 19/11/2026
 
-Quyết định: D-20261119-step39-avif. Máy như các mục trên (4 nhân Xeon 2,1 GHz dùng chung), build release, một chương
-trình đo tạm ngoài repo (`image` 0.25 đổi cỡ bằng CatmullRom như job ảnh thu nhỏ; WebP qua `webp` 0.3 chất lượng 80 như
-D-196; AVIF qua `ravif` 0.13, tốc độ 6; điểm bằng `dssim-core` 3.5, giải mã AVIF bằng `avifdec` — công cụ chấm điểm
+Quyết định:. Máy như các mục trên (4 nhân Xeon 2,1 GHz dùng chung), build release, một chương
+trình đo tạm ngoài repo (`image` 0.25 đổi cỡ bằng CatmullRom như job ảnh thu nhỏ; WebP qua `webp` 0.3 chất lượng 80 như; AVIF qua `ravif` 0.13, tốc độ 6; điểm bằng `dssim-core` 3.5, giải mã AVIF bằng `avifdec` — công cụ chấm điểm
 chạy ngoài repo, không vào workspace). Với mỗi cỡ, chọn chất lượng AVIF thấp nhất (bước 5) có DSSIM không kém bản WebP.
 
 Bộ ảnh: `lake.jpg` 4000 × 2250 (ảnh chụp, CC0, đi kèm crate `webp`); ảnh sản phẩm nền trắng 1600 × 1600 và bản cắt nền
@@ -640,7 +639,7 @@ Từng cỡ: nhẹ hơn 10–48%; ít nhất ở ảnh nhỏ nhất có chữ (3
 20–40 lần — lý do chỉ làm bằng job nền, tắt mặc định. RAM đỉnh khi mã hoá cả 4 cỡ của `lake.jpg` (kể cả ảnh gốc đã giải
 mã): 146 MiB. Build sạch riêng `ravif` + `rav1e`: ~49 s, binary thêm ~3 MB.
 
-Ngưỡng (D-232): trung vị tiết kiệm ≥ 20% (đạt: −34%), tổng 4 cỡ ≤ 10 s một thread (đạt: 7,8 s Rust thuần), RAM ≤ 512 MiB
+Ngưỡng: trung vị tiết kiệm ≥ 20% (đạt: −34%), tổng 4 cỡ ≤ 10 s một thread (đạt: 7,8 s Rust thuần), RAM ≤ 512 MiB
 (đạt) → làm.
 
 ## Rate limit theo API key đếm chung qua database (bước 40 P6) — 18/11/2026
@@ -661,10 +660,10 @@ theo API key) / `memory` / `database`; khi bật: 1 000 000 request/phút (khôn
 Đọc số: `memory` không đo được so với tắt (GCRA trong bộ nhớ, một lock ngắn). `database` tốn 1–11% request/s và tới
 +22% p95 khi một key bắn dồn: lần lấy lô là một lệnh ghi — trên SQLite xếp hàng ở kết nối ghi duy nhất cùng mọi lệnh
 ghi khác, và các request cùng key chờ lần lấy lô đó. Vượt ngưỡng 10% của đặc tả ở một bài, nên **`memory` vẫn là mặc
-định** và `database` là lựa chọn cho nhiều máy chủ PostgreSQL (D-375). Nhiều key khác nhau không chờ nhau (mỗi key một
+định** và `database` là lựa chọn cho nhiều máy chủ PostgreSQL. Nhiều key khác nhau không chờ nhau (mỗi key một
 lô); lô lớn hơn (tăng burst) thì ít câu ghi hơn, đổi lại sai số `lô × số máy chủ` lớn hơn.
 
-## Tính khuyến mại cho một giỏ (bước 43, D-222) — 19/11/2026
+## Tính khuyến mại cho một giỏ (bước 43) — 19/11/2026
 
 `cargo bench -p autoxide-promotions` (`modules/promotions/benches/evaluate.rs`; Postgres: đặt `TEST_DATABASE_URL`).
 500 chương trình giảm 10% đang chạy, mỗi chương trình nhắm 10 biến thể, mỗi biến thể thuộc hai chương trình; giỏ 50
@@ -680,7 +679,7 @@ nhân dùng chung, database cùng máy.
 
 Đạt mục tiêu p99 < 5 ms của đặc tả trên cả hai database, kể cả khi tính cả các câu đọc chứ không chỉ phần tính.
 
-## Đường nóng của cửa hàng (bước 39, D-20261120-step39-hot-paths) — 20/11/2026
+## Đường nóng của cửa hàng (bước 39) — 20/11/2026
 
 ### Đếm câu SQL mỗi request
 
@@ -723,12 +722,12 @@ lô mà autovacuum chưa phân tích thì planner chọn nested loop (gợi ý t
 | gợi ý tìm (đối chứng) | SQLite | 8 → 8 | 884 → 882 | 36.1 → 36.0 | 41.2 → 42.0 |
 | gợi ý tìm (đối chứng) | Postgres | 8 → 8 | 814 → 787 | 38.8 → 40.3 | 48.9 → 50.4 |
 
-Đặt hàng (`orders`, D-20261120-step39-checkout-batch): 26 câu với 1 dòng → 31 câu với 6 dòng trước; 26 câu dù bao nhiêu
+Đặt hàng (`orders`): 26 câu với 1 dòng → 31 câu với 6 dòng trước; 26 câu dù bao nhiêu
 dòng sau (đếm trong test, cả hai database).
 
 Còn mở: danh sách sản phẩm trên SQLite chậm gấp đôi Postgres dưới 32 kết nối với cùng 10 câu — chưa đo nguyên nhân.
 
-## Cấu hình bản release (D-20261120-release-profile) — 20/11/2026
+## Cấu hình bản release — 20/11/2026
 
 Build sạch `cargo build --release --locked -p autoxide`, 4 job, máy 4 nhân dùng chung, cùng mã nguồn:
 
@@ -757,7 +756,7 @@ req/s (so với gốc) / p50 ms / p95 ms):
 
 Đăng nhập (Argon2id) không so được: 16 kết nối vào một email bị login throttling chặn 2–15% request.
 
-## sccache cho job build tests của CI (D-20261121-ci-sccache-build) — 21/11/2026
+## sccache cho job build tests của CI — 21/11/2026
 
 Đo trên GitHub Actions (máy `ubuntu-24.04`), bước `./gate.sh --only build` của job `build tests` (build mọi chương trình test thành
 archive nextest); `rust-cache` luôn bật, cache ấm; chạy bằng `workflow_dispatch` trên nhánh đo, cùng mã nguồn ngoài phần ghi chú. Giây:
@@ -782,7 +781,7 @@ archive nextest); `rust-cache` luôn bật, cache ấm; chạy bằng `workflow_
 
 ## Khung website `GET /api/v1/content/public/site` — 22/11/2026
 
-Bước 67 (D-20261122-public-site): website có 50 bản chủ đề đang bật, đầu trang và chân trang đã đăng; đo trong
+Bước 67: website có 50 bản chủ đề đang bật, đầu trang và chân trang đã đăng; đo trong
 test `public_site_p99_nong_va_nguoi` (router thật, bản debug, máy phát triển, 100 lượt). "Nguội": lần đọc đầu sau
 khi sửa theme (cache bị xoá); "nóng": lần đọc ngay sau đó (không câu truy vấn nào của `content`).
 

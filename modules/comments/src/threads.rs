@@ -5,7 +5,7 @@
 //!   trước) và `reply_count`.
 //! - Trả lời: cursor, cũ trước mặc định.
 //! - Đích bị ẩn (`hidden`) thì không có gì công khai.
-//! - Tìm (`q`, D-202): bình luận gốc có chữ hay tên khớp, không phân biệt hoa thường và dấu;
+//! - Tìm (`q`): bình luận gốc có chữ hay tên khớp, không phân biệt hoa thường và dấu;
 //!   khớp ĐÚNG dấu xếp trước khớp không dấu (`Find::page_tiers`), trong mỗi tầng theo `order`.
 //!
 //! Trả lời đầu của mỗi bình luận gốc lấy bằng một câu truy vấn nhỏ có index `(root_id, status,

@@ -1,4 +1,4 @@
-//! Rate limit per tenant (D-20261126-tenant-rate-limit): the third layer after the limit per client address and
+//! Rate limit per tenant: the third layer after the limit per client address and
 //! the limit per API key, so one busy tenant cannot crowd out the others.
 //!
 //! - Level: the tenant's plan, limit `kernel.api_rate_per_minute` (requests per minute; the burst equals the

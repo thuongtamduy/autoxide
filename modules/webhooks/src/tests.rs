@@ -300,7 +300,7 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
         assert_eq!(failed.status, "failed");
         assert!(failed.last_error.unwrap().contains("502"));
         // Job chạy lại sau khi hỏng (`autoxide jobs retry` đặt lại số lần thử): lần gửi được mở
-        // lại và gửi thật (D-161). Bên nhận giờ trả 2xx.
+        // lại và gửi thật. Bên nhận giờ trả 2xx.
         setup.sender.run(&job(&setup.database, rows[0].id, 1)).await.unwrap();
         let resent = find_delivery(&setup.database, rows[0].id).await;
         assert_eq!(resent.unwrap().unwrap().status, "succeeded");
@@ -322,7 +322,7 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
 }
 
 /// Địa chỉ trong mạng riêng (vd đã lưu trước khi tắt `ALLOW_PRIVATE_NETWORKS`): không gửi,
-/// thất bại hẳn, lịch sử chỉ ghi lý do cố định (D-149).
+/// thất bại hẳn, lịch sử chỉ ghi lý do cố định.
 #[tokio::test]
 async fn khong_gui_vao_mang_rieng() {
     TestDatabase::run(async |test| {
@@ -388,7 +388,7 @@ async fn kiem_dia_chi_va_ten_event() {
             setup.service.create(&setup.tenant, Actor::system(), all_wrong).await.unwrap_err();
         let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
         assert_eq!(fields, ["url", "description", "events[0]"]);
-        // Mạng riêng hay máy này: từ chối ngay (SSRF, D-149) — kể cả IP viết kiểu khác.
+        // Mạng riêng hay máy này: từ chối ngay (SSRF) — kể cả IP viết kiểu khác.
         for private in [
             "https://127.0.0.1/h",
             "https://localhost:8443/h",
@@ -620,7 +620,7 @@ async fn endpoint_kem_lan_gui_moi_nhat_va_loc_trang_thai() {
     .unwrap();
 }
 
-/// Bước 33 (D-278): event của khách `a` chỉ tạo lần gửi tới endpoint của `a` (khách `b` có
+/// Bước 33: event của khách `a` chỉ tạo lần gửi tới endpoint của `a` (khách `b` có
 /// endpoint nghe cùng event mà không nhận gì); secret ký lưu đã mã hoá; người của `b` không đọc
 /// được endpoint của `a`.
 #[tokio::test]
@@ -731,7 +731,7 @@ async fn gui_lai_lan_giao_da_hong() {
     .unwrap();
 }
 
-/// Sandbox (bước 38, D-232): webhook tới URL không có trong `kernel.sandbox.webhook_urls` không được
+/// Sandbox (bước 38): webhook tới URL không có trong `kernel.sandbox.webhook_urls` không được
 /// gửi — lần giao ghi `sandboxed`, nội dung vào hộp thư giả; URL được cho phép thì gửi thật.
 #[tokio::test]
 async fn sandbox_chi_gui_toi_url_duoc_phep() {
@@ -828,7 +828,7 @@ async fn dang_ky_event_can_quyen_xem_event() {
     .unwrap();
 }
 
-/// Data upgrade `u0001_seal_secrets` (D-257, D-278): secret chữ thường của bản cũ được mã hoá, chạy lại không mã hoá
+/// Data upgrade `u0001_seal_secrets`: secret chữ thường của bản cũ được mã hoá, chạy lại không mã hoá
 /// chồng; `down` đưa về chữ thường để bản cũ đọc được. Quét mọi khách của database qua `UpgradeContext::all_tenants`.
 #[tokio::test]
 async fn nang_cap_ma_hoa_secret_chay_lai_duoc_va_dao_nguoc() {

@@ -161,7 +161,7 @@ async fn gan_day_thu_hoi_va_don_dep() {
         assert_eq!(tokens.forget(write, &tenant, "user-3").await.unwrap(), 1);
         assert!(tokens.consume(write, &tenant, "other", &other.token).await.unwrap().is_none());
         assert!(tokens.consume(write, &tenant, "verify", &first.token).await.unwrap().is_none());
-        // Dọn theo hạn (cột có index, D-158): chưa token nào hết hạn thì không xoá gì; qua hạn
+        // Dọn theo hạn (cột có index): chưa token nào hết hạn thì không xoá gì; qua hạn
         // thì xoá cả token đã dùng (thu hồi) lẫn token chưa dùng.
         assert_eq!(
             tokens.purge(write, Timestamp::now() + SignedDuration::from_mins(1)).await.unwrap(),

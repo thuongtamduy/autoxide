@@ -1,5 +1,5 @@
 //! Checks that a real response matches the `docs/openapi.json` contract of that very endpoint (spec
-//! 31 B4, D-241): declared status code, correct media type, JSON body matching the schema.
+//! 31 B4): declared status code, correct media type, JSON body matching the schema.
 //!
 //! [`TestRequest::send`](crate::TestRequest::send) calls this checker for every request: every HTTP test
 //! becomes a contract test, so the documentation never promises what the code does not do.

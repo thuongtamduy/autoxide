@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `automations` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `automations` (bước 38):
 //! luật và lượt chạy theo nút; khoá chống chạy lặp đi theo lượt chạy; bộ đếm số liệu theo giờ và
 //! sổ event đã thấy là dữ liệu tạm, không đi đâu cả.
 

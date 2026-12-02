@@ -9,7 +9,7 @@
 //!
 //! Lượt cũ đã kết thúc ở `ledger` (và ở đối tác: hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu, nên
 //! bộ nối chỉ được báo `Failed` khi đối tác đã chốt kết quả cuối). Nếu đối tác vẫn báo đã thu lượt cũ (hiếm, sai thứ tự thông báo)
-//! thì tiền đó được hoàn qua lệnh hoàn của đối tác (`Ledger::refund`, D-187: core không giữ tiền), theo
+//! thì tiền đó được hoàn qua lệnh hoàn của đối tác (`Ledger::refund`: core không giữ tiền), theo
 //! mã tham chiếu ổn định — event giao lại không hoàn hai lần — và ghi `orders.payment_recorded`
 //! (`superseded: true`) một lần để audit.
 //!
@@ -168,7 +168,7 @@ impl OrdersService {
             let mut paid: payment::ActiveModel = stored.into();
             paid.succeeded_at = Set(Some(at));
             paid.updated_at = Set(at);
-            // Lọc khách cả khi cập nhật theo khoá chính (chốt chặn lúc chạy của handle, D-20261128-tenant-runtime-guard).
+            // Lọc khách cả khi cập nhật theo khoá chính (chốt chặn lúc chạy của handle).
             payment::Entity::update(paid).validate()?.scoped(tenant).exec(&transaction).await?;
             let event = PaymentRecorded(Change::after(json!({
                 "order_id": row.order_id, "payment_id": row.id, "amount": amount,

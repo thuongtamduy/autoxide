@@ -1,5 +1,4 @@
-//! Luật `toolchain`: mọi chỗ ghim phiên bản Rust khớp `rust-toolchain.toml` gốc
-//! (D-20261122-toolchain-sync).
+//! Luật `toolchain`: mọi chỗ ghim phiên bản Rust khớp `rust-toolchain.toml` gốc.
 //!
 //! - `examples/external-module/rust-toolchain.toml` cùng `channel` với gốc: ví dụ (và khung
 //!   `cargo xtask new-module --external` sinh từ nó) build bằng đúng toolchain của core; lệch thì máy

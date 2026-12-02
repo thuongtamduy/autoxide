@@ -56,7 +56,7 @@ impl Transport {
         ))
     }
 
-    /// Đường gửi qua máy chủ SMTP RIÊNG CỦA KHÁCH ở `raw` (D-20261121-ssrf-targets): scheme
+    /// Đường gửi qua máy chủ SMTP RIÊNG CỦA KHÁCH ở `raw`: scheme
     /// `smtp`/`smtps`, host phân giải NGAY BÂY GIỜ và chỉ giữ IP public (trừ khi `allow_private`),
     /// rồi kết nối vào đúng IP đó — lettre không tự phân giải lại, nên tên miền không đổi sang IP
     /// nội bộ được giữa lúc kiểm và lúc gửi. TLS vẫn kiểm chứng chỉ theo TÊN MIỀN trong URL. Lỗi trả
@@ -116,7 +116,7 @@ impl Transport {
                 // Lỗi 5xx khác (sai mật khẩu SMTP 535, địa chỉ gửi không được phép, hết hạn mức
                 // 5.4.5, nội dung bị chặn…) là lỗi của BÊN GỬI: thử lại theo job queue rồi vào
                 // dead-letter queue — không báo người nhận hỏng, không để bản tin chặn cả danh
-                // sách khi SMTP cấu hình sai (D-158).
+                // sách khi SMTP cấu hình sai.
                 Err(error) => {
                     return Err(Failed {
                         public: describe(&error),

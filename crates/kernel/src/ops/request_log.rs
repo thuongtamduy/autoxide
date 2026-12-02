@@ -1,4 +1,4 @@
-//! Per-tenant request log (step 52 item 1, D-202): a technical desk for developers and operators to see who
+//! Per-tenant request log (step 52 item 1): a technical desk for developers and operators to see who
 //! (a person, an API key, an agent) called what, and with what result.
 //!
 //! - Table `kernel_request_log`, tenant level. Each row: time, user, API key, `actor_kind`, method, **route
@@ -14,7 +14,7 @@
 //!   (counted by `kernel_request_log_dropped_total`) rather than slowing the request. When the server stops,
 //!   rows still in the queue may be lost; this is a log, not business data.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
-//!   writer task deletes expired rows of each database at most once an hour (D-370).
+//!   writer task deletes expired rows of each database at most once an hour.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;

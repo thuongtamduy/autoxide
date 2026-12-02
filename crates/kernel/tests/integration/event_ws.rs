@@ -186,7 +186,7 @@ impl Server {
             Ok((mut socket, _)) => {
                 let first = next(&mut socket, LONG).await.expect("the subscription");
                 assert_eq!(first["type"], "subscribed", "{first}");
-                // WebSocket qua port thật, không qua `TestRequest`: ghi độ phủ tay (D-20261123-api-coverage).
+                // WebSocket qua port thật, không qua `TestRequest`: ghi độ phủ tay.
                 autoxide_testkit::record_response(
                     self.app.openapi(),
                     "GET",

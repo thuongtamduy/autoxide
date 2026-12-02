@@ -1,4 +1,4 @@
-//! `StartContext::contribute::<dyn Trait>` là một đường cắm vào điểm mở rộng của kernel (D-20261128-contribute): seed
+//! `StartContext::contribute::<dyn Trait>` là một đường cắm vào điểm mở rộng của kernel: seed
 //! cho khách mới, dữ liệu mẫu, dữ liệu cá nhân… đóng góp trong `start` đến đúng registry như hàm đăng ký cũ; module làm
 //! cả hai cách cho một khái niệm thì khởi động lỗi. Chạy trên cả SQLite và Postgres.
 

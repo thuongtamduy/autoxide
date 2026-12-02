@@ -1,8 +1,8 @@
-//! Dời kho báo cáo khi cây khách hàng đổi (bước 38, tách / gộp khách — D-20261118-step38-relocation).
+//! Dời kho báo cáo khi cây khách hàng đổi (bước 38, tách / gộp khách).
 //!
 //! Kernel báo `kernel.relocation_finished` ở khách nhận khi một lượt tách / gộp xong (payload: khách
 //! nguồn, khách nhận, nút, khách gốc của cây trước và sau). Bộ nghe chỉ xếp job `reporting.rehome`
-//! (handler ngắn, D-158); job chép số liệu của phần đã đi từ kho của gốc cũ sang kho của gốc mới,
+//! (handler ngắn); job chép số liệu của phần đã đi từ kho của gốc cũ sang kho của gốc mới,
 //! mang khách nguồn mới (khách mới khi tách, khách nhận khi gộp), tính lại tổng theo ngày của hai
 //! bên, rồi xoá ở kho cũ — mỗi kho một transaction, "ghi đích idempotent rồi xoá nguồn": chạy lại
 //! không đếm hai lần. Số liệu cục bộ chưa đẩy đi theo dữ liệu (chính sách `ByOrg`) và được đẩy

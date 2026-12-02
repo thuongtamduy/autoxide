@@ -1,4 +1,4 @@
-//! Summary figures (step 51 P4, D-207): a module declares its figures (money, counts, ratios) together with a
+//! Summary figures (step 51 P4): a module declares its figures (money, counts, ratios) together with a
 //! **definition** sentence (since when it is computed, what it includes) kept next to the code that computes
 //! the figure, so the interface's info box is always correct. `GET /api/v1/kernel/summary?group=` returns the
 //! figures of one navigation group (or every group, for the Overview page) that the caller has permission for,

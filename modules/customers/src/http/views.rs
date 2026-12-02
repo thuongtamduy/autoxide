@@ -1,5 +1,5 @@
 //! Hình dạng response của `customers` (tên kiểu tiếng Anh cho OpenAPI). Nhân viên luôn nhận liên hệ
-//! đã che (D-226); chỉ `GET /{id}/contact` và `/me` trả liên hệ đầy đủ.
+//! đã che; chỉ `GET /{id}/contact` và `/me` trả liên hệ đầy đủ.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;

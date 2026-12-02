@@ -1,4 +1,4 @@
-//! Độ dài file `.rs` (D-20261118-file-length): file ngắn thì agent đọc trọn một lần, sửa không
+//! Độ dài file `.rs`: file ngắn thì agent đọc trọn một lần, sửa không
 //! giẫm nhau.
 //!
 //! - Quá [`WARN_LINES`] dòng: chỉ **in cảnh báo** (không làm gate đỏ) — tách theo trách nhiệm khi

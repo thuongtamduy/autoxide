@@ -1,4 +1,4 @@
-//! Khối `menus.menu` cho trang dựng từ khối (bước 67, D-238): menu của website theo `key`, dữ liệu
+//! Khối `menus.menu` cho trang dựng từ khối (bước 67): menu của website theo `key`, dữ liệu
 //! như `GET /api/v1/menus/public/{key}` (cây đã giải, nhãn theo ngôn ngữ). Menu đọc qua cache trong
 //! bộ nhớ của module nên mỗi khoá khác nhau tốn nhiều nhất một lần đọc database; menu không có →
 //! `None` (giao diện ẩn khối).

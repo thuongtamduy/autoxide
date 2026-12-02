@@ -1,4 +1,4 @@
-//! Bộ giao diện của website (bước 67, D-229, D-20261122-theme-tokens): token màu, chữ, khoảng cách
+//! Bộ giao diện của website (bước 67): token màu, chữ, khoảng cách
 //! theo nút của cây tổ chức, kế thừa (chuỗi đặt, cửa hàng ghi đè), kiểm tương phản WCAG AA (cảnh
 //! báo, không chặn). Đọc / ghi cần `content.themes.manage` ở nút đó.
 

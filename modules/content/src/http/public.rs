@@ -1,6 +1,6 @@
 //! Endpoint công khai (không cần đăng nhập; gửi token thì token phải đúng): chỉ đọc bản đã
 //! đăng, không bao giờ trả bản nháp. Có `ETag` (→ 304) và `Cache-Control: public, no-cache`:
-//! cache được nhưng hỏi lại máy chủ — website làm mới ngay nhờ webhook (D-102).
+//! cache được nhưng hỏi lại máy chủ — website làm mới ngay nhờ webhook.
 
 use autoxide_kernel::http::{NoStore, Params, Path, PublicCache, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
@@ -859,7 +859,7 @@ pub(crate) async fn sitemap(
         .as_deref()
         .map(|locale| service.check_locale(&languages, Some(locale), "locale", &mut problems));
     let page = page_request(paging, problems)?;
-    // Không nêu ngôn ngữ: mọi ngôn ngữ website này đưa ra (D-307).
+    // Không nêu ngôn ngữ: mọi ngôn ngữ website này đưa ra.
     let locales = match locale {
         Some(locale) => vec![locale],
         None => languages.locales.clone(),
@@ -1131,7 +1131,7 @@ mod tests {
 
     use super::*;
 
-    /// Bản công khai mang cả địa chỉ JPEG lẫn WebP của từng cỡ (D-196); `alt` của bài thay
+    /// Bản công khai mang cả địa chỉ JPEG lẫn WebP của từng cỡ; `alt` của bài thay
     /// `alt` của thư viện media khi có.
     #[test]
     fn anh_cong_khai_co_ban_webp() {

@@ -1,4 +1,4 @@
-//! Đổi token cho agent (RFC 8693, bước 71 G4, D-20261128-agent-token-exchange): grant con sinh từ access token của một
+//! Đổi token cho agent (RFC 8693, bước 71 G4): grant con sinh từ access token của một
 //! grant đã duyệt — hẹp quyền hơn, sống ngắn, thu hồi theo grant cha. `parent_grant_id` NULL: grant do người duyệt.
 //! `actor_name`: tên agent nhận token con (chưa tin, chỉ để hiển thị và ghi nhật ký).
 

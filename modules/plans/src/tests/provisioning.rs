@@ -1,4 +1,4 @@
-//! Cấp phát khách mới theo gói (bước 35 mục 5, D-338): tạo khách → gán gói → dữ liệu mẫu của module
+//! Cấp phát khách mới theo gói (bước 35 mục 5): tạo khách → gán gói → dữ liệu mẫu của module
 //! gói bật → mời quản trị viên; bước hỏng thì `failed`, chạy lại tiếp từ bước đã ghi; hai lượt cùng
 //! slug không cùng nhận một khách. Cả SQLite và Postgres.
 

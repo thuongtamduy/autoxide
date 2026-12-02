@@ -1,4 +1,4 @@
-//! Bảng `notes_note` (lớp `db` của kernel, D-20261126-kernel-data-layer). Chỉ dùng trong module này.
+//! Bảng `notes_note` (lớp `db` của kernel). Chỉ dùng trong module này.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;

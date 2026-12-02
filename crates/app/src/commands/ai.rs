@@ -1,4 +1,4 @@
-//! Lệnh `autoxide ai check`: thử cấu hình AI với nhà cung cấp thật (D-109) — một lời gọi sinh
+//! Lệnh `autoxide ai check`: thử cấu hình AI với nhà cung cấp thật — một lời gọi sinh
 //! chữ rất nhỏ có schema, và một lời gọi embedding nếu bật. Người cài chạy lệnh này sau khi đặt
 //! `AUTOXIDE_AI_*`; gate không chạy (cần key thật, tốn vài token).
 

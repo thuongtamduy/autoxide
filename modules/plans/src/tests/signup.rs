@@ -1,4 +1,4 @@
-//! Khách tự đăng ký (bước 35 mục 5, D-349) trên module `plans` (không có `compliance`): đăng ký công
+//! Khách tự đăng ký (bước 35 mục 5) trên module `plans` (không có `compliance`): đăng ký công
 //! khai → mail → xác nhận → cấp phát qua đường của nhân sự vận hành → `completed`; kiểm đầu vào gom
 //! lỗi một lần; gửi lại cùng email + slug chỉ giữ một dòng; token sai / hết hạn; hai người cùng
 //! slug; danh sách cho nhân sự nền tảng. Cả SQLite và Postgres. Luồng có định danh nằm ở

@@ -1,5 +1,5 @@
 //! Cấu hình của module `menus`, tiền tố `AUTOXIDE_MENUS_`. Mọi biến có mặc định chạy được ngay.
-//! Bước 34 chuyển ngôn ngữ sang cài đặt của từng website (D-238).
+//! Bước 34 chuyển ngôn ngữ sang cài đặt của từng website.
 
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
 

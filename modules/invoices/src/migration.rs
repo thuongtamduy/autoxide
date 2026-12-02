@@ -235,7 +235,7 @@ impl MigrationTrait for CreateInvoices {
     }
 }
 
-/// Bước 36 mục 7, 10, 11, 12 (D-352…D-355): ảnh chụp tỉ giá trên chứng từ ngoại tệ, ẩn danh người mua
+/// Bước 36 mục 7, 10, 11, 12 (…): ảnh chụp tỉ giá trên chứng từ ngoại tệ, ẩn danh người mua
 /// khi hết hạn lưu, mẫu in theo khách, bản xuất kế toán, bản lưu trữ.
 struct AddPrintExportArchive;
 
@@ -385,7 +385,7 @@ impl MigrationTrait for AddPrintExportArchive {
 }
 
 /// Cờ `booked_by_source`: chứng từ do module khác lập mà module đó đã tự ghi doanh thu (vd `orders`
-/// ghi khi giao xong) — phát hành không ghi bút toán lần hai (D-20261120-step45-einvoice-pos).
+/// ghi khi giao xong) — phát hành không ghi bút toán lần hai.
 struct AddBookedBySource;
 
 impl MigrationName for AddBookedBySource {
@@ -419,7 +419,7 @@ impl MigrationTrait for AddBookedBySource {
     }
 }
 
-/// Chế độ giá theo dòng và thuế cố định của dòng (D-20261130-invoice-line-price-mode). Hai cột cho phép null (dòng cũ:
+/// Chế độ giá theo dòng và thuế cố định của dòng. Hai cột cho phép null (dòng cũ:
 /// theo chứng từ, không thuế cố định), nên bản đang chạy không bị ảnh hưởng. Mỗi cột một lệnh `ALTER`: SQLite chỉ thêm
 /// được một cột mỗi lệnh.
 struct AddLinePriceMode;

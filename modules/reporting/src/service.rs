@@ -33,7 +33,7 @@ pub(crate) struct KindInfo {
 pub(crate) struct Reporting {
     pub databases: DatabaseRegistry,
     pub directory: Option<Arc<dyn OrgDirectory>>,
-    /// Nhóm nút ngoài cây (D-232); `None`: app không có module `organizations`.
+    /// Nhóm nút ngoài cây; `None`: app không có module `organizations`.
     pub groups: Option<Arc<dyn OrgGroups>>,
     pub ledger: Option<Arc<dyn Ledger>>,
     /// Handle control-plane của module: mở handle mọi khách trên database của một kho khi dời số liệu giữa hai kho
@@ -75,7 +75,7 @@ pub(crate) enum GroupBy {
     Month,
     Tenant,
     Org,
-    /// Theo nhóm nút (D-232): cần `group_ids`; một nút ở hai nhóm được tính ở cả hai.
+    /// Theo nhóm nút: cần `group_ids`; một nút ở hai nhóm được tính ở cả hai.
     Group,
 }
 
@@ -120,7 +120,7 @@ pub(crate) struct Filter {
     pub to: Option<Date>,
     pub tenant_ids: Vec<Uuid>,
     pub org_ids: Vec<Uuid>,
-    /// Nhóm nút (D-232): chỉ số liệu của chính khách người xem ở các nút thuộc nhóm, giao phạm vi.
+    /// Nhóm nút: chỉ số liệu của chính khách người xem ở các nút thuộc nhóm, giao phạm vi.
     pub group_ids: Vec<Uuid>,
     pub dimensions: BTreeMap<String, String>,
 }
@@ -148,7 +148,7 @@ pub(crate) struct SummaryGroup {
     pub key: String,
     pub by_currency: Vec<CurrencyTotal>,
     pub converted: Option<Money>,
-    /// Số nút của nhóm ngoài phạm vi người xem (khi lọc / gom theo nhóm, D-232).
+    /// Số nút của nhóm ngoài phạm vi người xem (khi lọc / gom theo nhóm).
     pub excluded_org_count: Option<u64>,
 }
 
@@ -340,7 +340,7 @@ impl Reporting {
         Ok(visible)
     }
 
-    /// Nhóm không cấp quyền (D-232): thành viên của nhóm GIAO với phạm vi `reporting.read` của người
+    /// Nhóm không cấp quyền: thành viên của nhóm GIAO với phạm vi `reporting.read` của người
     /// xem; nút ngoài phạm vi bị bỏ và chỉ lộ thành số đếm. Nhóm chỉ lọc số liệu của chính khách sở
     /// hữu nhóm (khách người xem), không lọc khách con.
     async fn narrow_to_groups(

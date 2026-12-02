@@ -1,6 +1,6 @@
 //! Request body size limit: the default `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` for every
 //! route; a route that needs a larger body (e.g. file upload) is declared separately by the module through
-//! `Module::body_limits` (D-066).
+//! `Module::body_limits`.
 //!
 //! This layer sits inside `Router::layer`, i.e. it runs AFTER axum picks the route: it learns which route
 //! through `MatchedPath`, like the deprecated-marking layer.

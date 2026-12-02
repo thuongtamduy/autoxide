@@ -41,7 +41,7 @@ where
     Ok(views.pop())
 }
 
-/// Như [`load`], nhưng khoá dòng chương trình tới hết `transaction` ghi trước khi đọc (D-181): hai
+/// Như [`load`], nhưng khoá dòng chương trình tới hết `transaction` ghi trước khi đọc: hai
 /// lần đổi trạng thái cùng lúc (tạm dừng và kết thúc, hai lần kích hoạt) nối đuôi nhau trên
 /// Postgres — bên sau thấy trạng thái bên trước vừa ghi, không cùng xuất phát từ trạng thái cũ rồi
 /// phát event / nhả suất hạn mức cho bước chuyển không xảy ra. SQLite vốn một bên ghi mỗi lúc.

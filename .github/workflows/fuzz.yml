@@ -1,7 +1,7 @@
 # Fuzz (cargo-fuzz / libFuzzer, G8): mỗi tuần cho từng bộ phân tích dữ liệu đầu vào không tin cậy (fuzz/fuzz_targets/)
 # chạy vài phút với đầu vào ngẫu nhiên có hướng dẫn bởi độ phủ. Không chặn PR; đỏ thì file gây lỗi được đính kèm
 # (artifact `fuzz-crash-<target>`) — chép nó vào test của hàm bị lỗi, sửa, rồi thêm vào corpus. Chỉ chạy khi repo công
-# khai (D-197). Cách chạy trên máy: fuzz/README.md.
+# khai. Cách chạy trên máy: fuzz/README.md.
 name: Fuzz
 
 on:

@@ -1,4 +1,4 @@
-//! Luật của lớp kernel thay thư viện (D-20261126-library-isolation, D-20261126-kernel-data-layer):
+//! Luật của lớp kernel thay thư viện:
 //!
 //! - `wrapped-libraries`: module không khai thư viện đã có lớp của kernel (danh sách ở [`LIBRARIES`]). Module chưa
 //!   chuyển xong nằm trong [`BASELINE`], chỉ được giảm.
@@ -466,7 +466,7 @@ fn private_uses(text: &str) -> Vec<(usize, String)> {
 }
 
 /// Thư viện mà kernel dùng ĐÚNG bản thư viện khác dùng, nên `Cargo.lock` chỉ được có một bản: `matchit` (bộ khớp route
-/// của axum, kernel hỏi nó để báo route xung đột như axum sẽ thấy — D-20261127-http-layer-choices).
+/// của axum, kernel hỏi nó để báo route xung đột như axum sẽ thấy).
 const SINGLE_COPY: &[&str] = &["matchit"];
 
 /// `single-copy`: mỗi thư viện trong [`SINGLE_COPY`] có đúng một bản trong `Cargo.lock`.
@@ -487,7 +487,7 @@ fn single_copy_problems(lock: &str) -> Vec<Violation> {
                 location: "Cargo.lock".to_owned(),
                 message: format!(
                     "`{name}` appears {copies} times: the kernel must use the same version as axum; align the \
-                     version in [workspace.dependencies] (D-20261127-http-layer-choices)"
+                     version in [workspace.dependencies]"
                 ),
             })
         })

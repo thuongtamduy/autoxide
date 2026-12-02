@@ -1,5 +1,5 @@
 //! Per-API-key rate limit counting SHARED across all servers, through the `kernel_throttle` table (step 40
-//! P6, D-375).
+//! P6).
 //!
 //! Enabled with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`. To avoid adding a write for every request,
 //! counting is **in batches**: each process takes a batch of `k = max(1, burst / 4)` units for a key with
@@ -145,7 +145,7 @@ impl SharedCounter {
     }
 
     /// Purges old count rows (all tenants) at most once an hour, in the background - no scheduled job needed
-    /// (like the request log, D-370).
+    /// (like the request log).
     fn purge_now_and_then(&self, now: Instant) {
         let Ok(mut last) = self.last_purge.lock() else { return };
         if last.is_some_and(|last| now.duration_since(last) < PURGE_EVERY) {

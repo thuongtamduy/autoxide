@@ -1,4 +1,4 @@
-//! Money: an integer in the smallest unit plus an ISO 4217 currency code, one type for every module (D-180).
+//! Money: an integer in the smallest unit plus an ISO 4217 currency code, one type for every module.
 //!
 //! The data rule of `CLAUDE.md`: money is never `f32`/`f64` or a decimal database type. [`Money`] holds the
 //! number of **smallest units** (`i64`: cents of USD, dong of VND) and a [`Currency`] that knows how many
@@ -556,7 +556,7 @@ mod tests {
     }
 }
 
-// Thử phá phép tính tiền (D-20261123-property-fuzzing): chia không mất đồng nào, không tràn thành panic.
+// Thử phá phép tính tiền: chia không mất đồng nào, không tràn thành panic.
 #[cfg(test)]
 mod properties {
     use super::*;

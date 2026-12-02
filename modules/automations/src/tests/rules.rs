@@ -33,7 +33,7 @@ async fn luu_luat_kiem_quyen_moi_tool() {
         assert_eq!(error.code(), "validation_failed");
         let problems: Vec<(String, String)> =
             error.fields().iter().map(|field| (field.field.clone(), field.code.clone())).collect();
-        // Mọi lỗi báo một lần (D-083): event lạ, tool thiếu quyền, tool lạ, tool của chính module.
+        // Mọi lỗi báo một lần: event lạ, tool thiếu quyền, tool lạ, tool của chính module.
         assert_eq!(
             problems,
             vec![
@@ -203,7 +203,7 @@ async fn hai_lan_sua_dong_thoi_moi_lan_mot_phien_ban() {
 }
 
 /// Luật tạo bằng API key mang quyền của key, không phải mọi quyền của chủ key; key bị thu hồi thì
-/// luật tạm dừng (D-20261121-automation-credential).
+/// luật tạm dừng.
 #[tokio::test]
 async fn luat_tao_bang_api_key_mang_quyen_cua_key() {
     TestDatabase::run(async |test| {
@@ -245,7 +245,7 @@ async fn luat_tao_bang_api_key_mang_quyen_cua_key() {
     .unwrap();
 }
 
-/// Luật tạo qua client OAuth (D-20261126-mcp-oauth): lưu ID grant để tạm dừng khi grant bị thu hồi, chạy đúng loại
+/// Luật tạo qua client OAuth: lưu ID grant để tạm dừng khi grant bị thu hồi, chạy đúng loại
 /// credential (grant, loại `agent` — không thành API key), và event của lần chạy vẫn mang đường vào `automation` (chốt
 /// chống lặp giữ nguyên).
 #[tokio::test]
@@ -332,7 +332,7 @@ async fn luat_theo_event_doi_quyen_xem_event() {
     .unwrap();
 }
 
-/// D-20261126-automation-owner-revoked: mọi cửa vào tài khoản `run_as` bị cắt (khoá vì bị chiếm, lấy lại bằng mail,
+///: mọi cửa vào tài khoản `run_as` bị cắt (khoá vì bị chiếm, lấy lại bằng mail,
 /// khoá hẳn, xoá — event `auth.access_revoked`) thì luật của họ tạm dừng tới khi một người bật lại; luật tạo qua phiên
 /// đăng nhập không bao giờ có hơn quyền lúc tạo, kể cả khi tài khoản được thêm quyền sau.
 #[tokio::test]
@@ -367,7 +367,7 @@ async fn luat_dung_khi_tai_khoan_run_as_bi_cat_quyen_vao() {
     .unwrap();
 }
 
-/// Mẫu luật (bước 70 P9, D-20261125-list-pages): một trang theo `id`, theo `next_cursor` tới hết không trùng
+/// Mẫu luật (bước 70 P9): một trang theo `id`, theo `next_cursor` tới hết không trùng
 /// không sót, `order=desc` ngược lại; mẫu dùng tool người gọi không có quyền (`shop.refund`) không có mặt.
 #[tokio::test]
 async fn mau_luat_phan_trang_theo_id() {

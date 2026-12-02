@@ -88,7 +88,7 @@ async fn noi_dung_sai_bi_tu_choi_khong_de_lai_gi() {
         let mut long_html = samples::HTML.to_vec();
         long_html.extend(vec![b' '; 1500]);
         assert_eq!(refuse("x.png", Some("image/png"), &long_html).await, mismatch);
-        // SVG có nội dung chạy được ở bất cứ đâu, kể cả sau phần đầu (D-149).
+        // SVG có nội dung chạy được ở bất cứ đâu, kể cả sau phần đầu.
         let active = (ErrorKind::UnsupportedMediaType, "media.svg_active_content".to_owned());
         let mut late_script = b"<svg xmlns=\"http://www.w3.org/2000/svg\">".to_vec();
         late_script.extend(vec![b' '; 1200]);
@@ -752,7 +752,7 @@ async fn khoa_file_co_tien_to_khach() {
     .unwrap();
 }
 
-/// Media theo nút (bước 34, D-208): người bán trên sàn chỉ thấy, sửa, tải được media của gian hàng
+/// Media theo nút (bước 34): người bán trên sàn chỉ thấy, sửa, tải được media của gian hàng
 /// mình; item của người khác báo như không có (cả qua link tải riêng tư).
 #[tokio::test]
 async fn nguoi_ban_chi_thay_media_cua_minh() {

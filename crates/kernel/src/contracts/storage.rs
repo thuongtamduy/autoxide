@@ -187,7 +187,7 @@ pub fn slice(content: ByteStream, range: Range<u64>) -> ByteStream {
         .boxed()
 }
 
-/// File storage of **one tenant** (step 33, D-259): wraps the shared [`Storage`], adding the prefix
+/// File storage of **one tenant** (step 33): wraps the shared [`Storage`], adding the prefix
 /// [`TenantContext::storage_prefix`](crate::tenancy::TenantContext::storage_prefix) to every key (the default
 /// tenant has no prefix — old files need not move; other tenants use `tenants/<id>/`) and rejects keys
 /// containing `..`, starting with `/` or having an empty segment: one tenant cannot reach another tenant's

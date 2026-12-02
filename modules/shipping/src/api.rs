@@ -50,7 +50,7 @@ pub mod events {
     pub const BOOKING_FAILED: &str = "shipping.booking_failed";
     /// The carrier collected the COD money (delivered) — `orders` records the order as paid.
     pub const COD_COLLECTED: &str = "shipping.cod_collected";
-    /// The carrier's statement matches: the COD money has reached the seller / the collecting partner (D-216).
+    /// The carrier's statement matches: the COD money has reached the seller / the collecting partner.
     pub const COD_SETTLED: &str = "shipping.cod_settled";
     /// The statement disagrees with a shipment (or a shipment is overdue and not yet in a statement).
     pub const COD_MISMATCH: &str = "shipping.cod_mismatch";
@@ -257,7 +257,7 @@ impl MethodKind {
     }
 }
 
-/// Estimated delivery date: an absolute date in the time zone of the delivery calendar (D-201).
+/// Estimated delivery date: an absolute date in the time zone of the delivery calendar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Eta {
@@ -294,7 +294,7 @@ pub struct ShippingOption {
     /// The method's free-shipping threshold (so `orders` can say "buy X more for free shipping").
     pub free_over: Option<Money>,
     /// The tax group of the shipping fee in the tax engine (step 36), e.g. `vat.standard`; `orders` records
-    /// the shipping fee's tax line on the invoice under this group (D-208…D-218).
+    /// the shipping fee's tax line on the invoice under this group (…).
     pub tax_category: String,
     pub carrier_code: Option<String>,
     pub service_code: Option<String>,
@@ -403,7 +403,7 @@ pub struct ShipmentRequest {
     pub origin_org_id: OrgId,
     pub method_id: Uuid,
     pub option_key: Option<String>,
-    /// The buyer (the order owner) — so automatic replies about the journey go only to the order owner (D-230).
+    /// The buyer (the order owner) — so automatic replies about the journey go only to the order owner.
     pub buyer_id: Option<Uuid>,
     pub recipient_name: String,
     pub recipient_phone: String,

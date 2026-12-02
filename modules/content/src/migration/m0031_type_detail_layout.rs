@@ -1,4 +1,4 @@
-//! Trang chi tiết dựng sẵn của loại nội dung tự định nghĩa (bước 67, D-235): cột `detail_layout` của
+//! Trang chi tiết dựng sẵn của loại nội dung tự định nghĩa (bước 67): cột `detail_layout` của
 //! `content_types` — bố cục khối (JSON trong `text`) mọi mục của loại có trang dùng chung, với khối
 //! `content.entry_field` hiện một trường của mục đang xem. `NULL`: không có bố cục mẫu.
 

@@ -24,7 +24,7 @@ autoxide-testkit.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
-# Bộ đo hiệu năng của core (D-071): `cargo bench -p autoxide-notes`.
+# Bộ đo hiệu năng của core: `cargo bench -p autoxide-notes`.
 [[bench]]
 name = "core"
 harness = false

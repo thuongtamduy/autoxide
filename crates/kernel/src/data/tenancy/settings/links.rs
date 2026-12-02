@@ -1,4 +1,4 @@
-//! Links in mail, per tenant (D-20261125-tenant-link-templates).
+//! Links in mail, per tenant.
 //!
 //! Two layers, the second wins:
 //!
@@ -9,7 +9,7 @@
 //!    ([`SiteLinks::link`]). A tenant may enable a mail link the server has not configured.
 //!
 //! A link setting and `kernel.public_url` are untrusted input (any tenant administrator sets them)
-//! (D-20261125-tenant-site-verified):
+//!:
 //!
 //! - **Multi-tenant mode:** the host must be a domain this tenant has `verified` right now, or the platform host
 //!   (`AUTOXIDE_HTTP_PUBLIC_URL`); `https` only, default port only. Pending, failed, revoked, never added, or

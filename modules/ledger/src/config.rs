@@ -35,7 +35,7 @@ pub(crate) struct LedgerConfig {
     pub payment_expiry_minutes: i64,
     pub webhook_max_bytes: usize,
     pub bank_feed_poll_seconds: u64,
-    /// Bật giả lập phản hồi của đối tác trong sandbox (UT-4, D-20261127-sandbox-payment-simulation).
+    /// Bật giả lập phản hồi của đối tác trong sandbox (UT-4).
     pub sandbox_simulation: bool,
 }
 

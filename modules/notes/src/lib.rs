@@ -1,4 +1,4 @@
-//! Module mẫu `notes`: ghi chú cá nhân (D-069).
+//! Module mẫu `notes`: ghi chú cá nhân.
 //!
 //! Đây là KHUÔN cho module về sau, dùng đủ mọi phần của hợp đồng module: migration,
 //! permission, service, REST + OpenAPI, event (vào audit log), tool MCP, bản dịch, và
@@ -39,7 +39,7 @@ pub fn module() -> impl Module {
 
 struct NotesModule;
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ biết được khi chưa khởi động, `start` dựng
+// Hợp đồng module: `manifest` khai mọi thứ biết được khi chưa khởi động, `start` dựng
 // service rồi đăng ký những gì cần service (route, tool MCP, đăng ký nhận event, trait cho module khác).
 impl Module for NotesModule {
     fn manifest(&self) -> Manifest {
@@ -66,7 +66,7 @@ impl Module for NotesModule {
         context.usage_counter(&service::NOTES_LIMIT, Arc::new(service::NoteCounter))?;
         // `Arc<NoteService>` tự đổi thành `Arc<dyn Notes>` / `Arc<dyn PersonalData>`…: bên nhận chỉ thấy trait.
         // `contribute::<dyn …>`: một cách cắm vào mọi điểm mở rộng của kernel (dữ liệu cá nhân, seed cho khách mới,
-        // hộp việc…); kernel nhận ra trait và gửi vào đúng chỗ (D-20261128-contribute).
+        // hộp việc…); kernel nhận ra trait và gửi vào đúng chỗ.
         context.contribute::<dyn PersonalData>(service.clone())?;
         // Tài khoản bị xoá: xoá ghi chú của người đó.
         context.subscribe(Subscription::new(
@@ -78,7 +78,7 @@ impl Module for NotesModule {
         context.provide::<dyn api::Notes>(service)
     }
 
-    // Chế độ "nghỉ" (bước 70 P9, D-20261125-dormant-modules): module có trong chương trình nhưng đang tắt
+    // Chế độ "nghỉ" (bước 70 P9): module có trong chương trình nhưng đang tắt
     // vẫn xuất và xoá ghi chú của người dùng — mẫu cho module khác giữ dữ liệu cá nhân.
     fn dormant(
         &self,

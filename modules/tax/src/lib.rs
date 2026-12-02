@@ -1,4 +1,4 @@
-//! Module `tax` (bước 36 mục 5, D-188, D-341): engine thuế. Nhóm thuế và thuế suất có ngày hiệu lực
+//! Module `tax` (bước 36 mục 5): engine thuế. Nhóm thuế và thuế suất có ngày hiệu lực
 //! là **dữ liệu** (gói dữ liệu, gói "vn" đi kèm), không viết cứng trong code; hồ sơ thuế theo nút
 //! (kế thừa theo cây tổ chức); thuế khấu trừ thay của sàn; yêu cầu hoá đơn (máy tính tiền). Module
 //! khác tính thuế qua [`api::TaxEngine`].
@@ -51,7 +51,7 @@ impl JobHandler for ImportBundled {
     }
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký
 // những gì cần service (route, tool MCP, job, lệnh `autoxide task`, kiểm `autoxide doctor`, trait cho module khác).
 impl Module for TaxModule {
     fn manifest(&self) -> Manifest {
@@ -67,13 +67,13 @@ impl Module for TaxModule {
             "Tax engine: tax groups and rates as dated data, tax profiles per organization unit, \
              withholding and invoice requirements.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn,
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật; quy định thuế, hoá đơn,
         // kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .navigation(navigation)
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(Relocation::new().by_org(&["tax_profiles"]))
         .migrations(migration::all)
         .control_plane_tables([

@@ -156,7 +156,7 @@ async fn vong_doi_qua_http() {
         assert_eq!((trapped.status_code(), shape(&trapped), &trapped.json()["data"]["message"]), (accepted.status_code(), shape(&accepted), &accepted.json()["data"]["message"]));
         assert_eq!(trapped.header("location").len(), accepted.header("location").len());
         // Quá nhiều lần với một email (giới hạn 1/giờ; lần gửi lại cùng token ở trên KHÔNG bị
-        // đếm, để không ai khoá được email của người khác — D-150): câu trả lời y hệt, không lưu.
+        // đếm, để không ai khoá được email của người khác): câu trả lời y hệt, không lưu.
         let limited = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(body(&form_token(&app).await, "ada@example.com"))).await;
         assert_eq!((limited.status_code(), shape(&limited)), (accepted.status_code(), shape(&accepted)));
         assert_ne!(limited.json()["data"]["id"], accepted.json()["data"]["id"]);

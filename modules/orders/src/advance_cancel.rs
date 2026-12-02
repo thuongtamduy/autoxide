@@ -1,4 +1,4 @@
-//! Huỷ và quá hạn của đơn trả trước một phần (D-232): phần giữ lại khi người mua huỷ sau mốc chốt
+//! Huỷ và quá hạn của đơn trả trước một phần: phần giữ lại khi người mua huỷ sau mốc chốt
 //! (theo điều kiện đã chụp lúc đặt, mặc định 0 — luôn hoàn đủ), bút toán giữ lại, job
 //! `orders.expire_preorder_balances` (quá hạn trả phần còn lại → huỷ hàng đặt trước theo
 //! `overdue_action`). Người bán huỷ / ngừng bán / dời ngày quá giới hạn luôn hoàn đủ — các đường đó

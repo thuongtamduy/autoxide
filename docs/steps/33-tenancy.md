@@ -1,8 +1,8 @@
 # Bước 33 — Nền đa khách: khách hàng, vị trí dữ liệu, mặt điều khiển
 
 > Lộ trình: `docs/ROADMAP.md` bước 33 · Thiết kế: `docs/research/business-foundation.md` trụ 1, mục 6, mục 7 ·
-> Quyết định: D-185, D-190, D-192 (đường nâng cấp), D-006 (phần bị D-185 thay), D-009, D-038, D-070,
-> D-113, D-116, D-117, D-119, D-122, D-164, D-167, D-181, D-182, D-183, D-184
+> Quyết định: (đường nâng cấp), (phần bị thay),
+>
 
 ## Mục tiêu
 
@@ -10,7 +10,7 @@ Xong bước này, một bản cài Autoxide phục vụ được **nhiều khá
 nhau: mỗi request biết mình thuộc khách nào (tên miền, API key, access token, header), kernel chọn đúng
 database của khách (chung `shared` hay riêng `dedicated`, SQLite một file mỗi khách hoặc Postgres), mọi bảng
 cấp khách hàng của 13 module mang `tenant_id`, secret được mã hoá khi lưu, mỗi khách có cấu hình và secret
-riêng, tên miền riêng có xác minh. Đây là nền cho cả bốn mô hình kinh doanh và sàn (D-185); bước 34–38 dựng
+riêng, tên miền riêng có xác minh. Đây là nền cho cả bốn mô hình kinh doanh và sàn; bước 34–38 dựng
 trên nó.
 
 Người cài một cửa hàng **không thấy gì đổi**: chế độ `single` là mặc định, `/api/v1` không đổi (gate chặn
@@ -23,8 +23,8 @@ thay đổi phá vỡ của bước 31 xanh), bản cài cũ nâng cấp đượ
   để biết mình không làm vỡ bản cài cũ.
 - Nhóm A của bước 32 xong (bố cục file của `newsletter`, `comments`, `media`, `forms`; nhóm file `kernel`).
 - Có sẵn: `Database` (read/write/begin_write/write_with_retry/begin_snapshot), `rows`, `reference`,
-  `SecretKey` (D-113), `Throttle` (D-116), `OneTimeTokens` (D-117), antispam nonce (D-119), `Outbox`,
-  `JobQueue`/`Worker`/`Claim`, `Dispatcher`, `transfer::copy_modules` (D-070), `Migrator` (mỗi migration
+  `SecretKey`, `Throttle`, `OneTimeTokens`, antispam nonce, `Outbox`,
+  `JobQueue`/`Worker`/`Claim`, `Dispatcher`, `transfer::copy_modules`, `Migrator` (mỗi migration
   chạy trong transaction trên cả hai database — `crates/kernel/src/data/migration.rs`, `Transactional`).
 
 ## Phạm vi
@@ -92,7 +92,7 @@ sinh module đã theo khách.
 6. **Chế độ `multi` bị khoá tới khi mọi module chuyển xong**: hằng `tenancy::MULTI_TENANT_READY` (kernel)
    là `false` tới commit cuối của phần chuyển module; khi `false`, `AUTOXIDE_TENANCY_MODE=multi` là lỗi cấu
    hình nói rõ lý do. Không ai bật được `multi` trên bản đang chuyển dở. (Test vẫn bật được qua testkit.)
-7. **Đổi chữ ký trait và hàm kernel là thay đổi phá vỡ hợp đồng module** (D-167): cho phép ở bản minor khi
+7. **Đổi chữ ký trait và hàm kernel là thay đổi phá vỡ hợp đồng module**: cho phép ở bản minor khi
    còn `0.x`, ghi **Changed** trong `CHANGELOG.md`. Thứ bị **bỏ** (hàm chuyển tiếp) phải `#[deprecated]` ít
    nhất một bản phát hành trước khi xoá — đánh dấu ở commit cuối của bước này (lúc không còn ai gọi), xoá ở
    đầu bước 34. Không dùng `#[allow(deprecated)]` để lách lint.
@@ -169,7 +169,7 @@ của cả database (vd `SecretKey` đọc khoá gốc ở database điều khi�
 | `secret::SecretKey` | `derive(purpose)` | thêm `derive_for(tenant, purpose)` — khoá ký riêng mỗi khách |
 | trait trong `api` của module (`auth::api::{Users, Accounts, AccountRecovery}`, `media::api::Media`, `notes::api::Notes`) | — | mọi hàm nhận `&TenantContext` |
 
-**Hàm mới của `Module` (có thân mặc định, D-038):**
+**Hàm mới của `Module` (có thân mặc định):**
 - `fn control_plane_tables(&self) -> Vec<&'static str>` — bảng mặt điều khiển của module (mặc định rỗng).
 - `fn tenant_settings(&self) -> Vec<TenantSetting>` — cấu hình / secret theo khách module nhận.
 - `fn seed_tenant(&self) -> Option<Arc<dyn TenantSeed>>` — gieo dữ liệu ban đầu cho khách mới (vd role
@@ -250,7 +250,7 @@ database (hết hạn, hàng đợi, giữ lại theo thời hạn) **không** b
 | forms | `forms_forms`, `forms_form_versions`, `forms_submissions` | T | `key` → `(tenant_id, key)`; `(form_id, version)` → thêm `tenant_id`; `created`/`retention` → `_sweep_idx` |
 | idempotency | `idempotency_record` | T | `(scope, key)` → `(tenant_id, scope, key)`; `expires` → `_sweep_idx` |
 | mail | (chỉ `mail_events`, `mail_jobs`) | T | như bảng helper |
-| menus | `menus_menus` | T | `(key, locale)` → `(tenant_id, key, locale)` (bước 34 thêm `org_id` sau `tenant_id`, D-238) |
+| menus | `menus_menus` | T | `(key, locale)` → `(tenant_id, key, locale)` (bước 34 thêm `org_id` sau `tenant_id`) |
 | menus | `menus_items` | T | `(menu_id, position)` → thêm `tenant_id` đầu |
 | media | `media_folder` | T | `(parent_id, name_key)` → `(tenant_id, parent_id, name_key)` (giữ nguyên ngữ nghĩa NULL của thư mục gốc) |
 | media | `media_tag`, `media_variant` | T | `name_key` → `(tenant_id, name_key)`; `(item_id, version_id, width)` → thêm `tenant_id` |
@@ -414,7 +414,7 @@ khác thấy sau tối đa TTL (ghi trong tài liệu: tạm khoá khách có hi
 | `GET /tenants` | `kernel.tenants.read` + khách nền tảng | `Page<Tenant>`, lọc `status`, `parent_id` |
 | `POST /tenants` | `kernel.tenants.manage` + nền tảng | `{slug, name, parent_id?, placement?}` → `Created`; `Idempotency-Key`; chế độ `single` → `tenant_single_mode` |
 | `GET /tenants/{id}` | `kernel.tenants.read` + nền tảng | |
-| `PATCH /tenants/{id}` | `kernel.tenants.manage` + nền tảng | `name`, `status` (`active`/`suspended`); `If-Match` (D-084) |
+| `PATCH /tenants/{id}` | `kernel.tenants.manage` + nền tảng | `name`, `status` (`active`/`suspended`); `If-Match` |
 | `GET /placements` | `kernel.placements.read` + nền tảng | không bao giờ trả URL; tạo placement chỉ bằng CLI (URL chứa mật khẩu) |
 | `GET /domains`, `POST /domains` | `kernel.domains.manage` | tên miền của khách hiện tại; tạo trả bản ghi TXT phải đặt |
 | `POST /domains/{id}/verify` | `kernel.domains.manage` | tra DNS ngay, trả trạng thái mới |
@@ -561,7 +561,7 @@ từng bảng; nguồn sạch; khách khác không bị đụng) · `ten_mien_xa
 `rate_limit_va_idempotency_key_khong_dung_chung_giua_khach` · `token_ky_cua_khach_a_bi_tu_choi_o_khach_b` ·
 `con_tro_cua_khach_a_o_khach_b_chi_tra_du_lieu_b` · `tenant_context_dong_thoi` (nhiều request song song của
 nhiều khách trên hai placement không lẫn database). · `flag_cua_khach_nay_khong_lo_sang_khach_khac` (bảng
-`kernel_user_flags` của D-207 thêm `tenant_id`; cùng `user_id` và `key` ở hai khách là hai dòng).
+`kernel_user_flags` của thêm `tenant_id`; cùng `user_id` và `key` ở hai khách là hai dòng).
 
 **Mỗi module (B1–B13):** `khong_ro_ri_giua_khach` (gieo qua REST ở khách A, `leak_check` bằng khách B; một
 khách trên placement chung và một khách `dedicated`) · `trung_ten_o_hai_khach_duoc_phep` (cùng email / slug /
@@ -589,7 +589,7 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
       `AUTOXIDE_SECRET_KEY`.
 - [ ] `MULTI_TENANT_READY = true`; chế độ `single` không cần cấu hình gì thêm.
 - [ ] Số đo trước / sau ghi trong quyết định; đường nóng `single` không chậm hơn ngoài độ dao động đã biết
-      (D-179 ghi ±20%: chạy mỗi bài 3 lần, so trung vị).
+      (ghi ±20%: chạy mỗi bài 3 lần, so trung vị).
 - [ ] `docs/openapi.json`, `.env.example`, SDK TypeScript sinh lại; `docs/MODULE_GUIDE.md` + `.vi.md` và
       `docs/DEPLOY.md` + `.vi.md` cùng nội dung, sửa cùng commit; `CHANGELOG.md` có **Changed** cho mọi chữ ký đổi.
 - [ ] `docs/DECISIONS.md` có mục: thiết kế đa khách (quyết định nền 1–7), mã hoá secret (thuật toán, thư viện,
@@ -615,13 +615,13 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
   đích — code tra người dùng theo `principal.user_id()` trong khách đích phải chịu được "không có".
 - **SQLite**: `ALTER TABLE` không bỏ được DEFAULT, không đổi PK → dùng helper; FK bật (`foreign_keys(true)`) →
   drop con trước cha; rename dựa vào SQLite ≥ 3.26 tự sửa tham chiếu FK (đừng bật `legacy_alter_table`). Một
-  file SQLite mỗi khách: single-writer theo từng file (D-009), pool ghi của placement nên là 1–2.
+  file SQLite mỗi khách: single-writer theo từng file, pool ghi của placement nên là 1–2.
 - **Postgres**: tên constraint PK sau rename (`…__t_pkey`) phải đổi lại; dựng lại bảng lớn giữ lock tới hết
   transaction — tài liệu nâng cấp ghi "chạy trong cửa sổ bảo trì", ước lượng thời gian theo số dòng.
 - **Unique có cột NULL** (`media_folder.parent_id`, `<m>_jobs` nếu lỡ dùng NULL): hai database coi NULL là khác
   nhau → không chống trùng. Đó là lý do có `NO_TENANT`.
 - **Chuỗi audit**: chuỗi `v1` không băm `tenant_id`; tách chuỗi theo khách giữ được chuỗi cũ (thuộc khách mặc
-  định) và chuỗi đi theo khách khi dời database. Không đổi cách băm `v1` (D-183).
+  định) và chuỗi đi theo khách khi dời database. Không đổi cách băm `v1`.
 - **Đóng pool đang dùng**: LRU chỉ bỏ pool khỏi sổ; request đang giữ bản clone vẫn chạy. Đừng gọi `close()`.
 - **Dời khách giữa chừng**: job đang claim có thể ghi vào nguồn sau khi chép → chờ hết `claimed_until`, chặn ghi
   bằng `Moving` trước khi chép; outbox chưa giao chép cùng; cache tên miền / khách `invalidate` ở mọi máy chủ (TTL).
@@ -640,7 +640,7 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
   chiếu văn bản gốc về đối tượng bắt buộc.
 - Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 + NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026): biện pháp bảo vệ dữ liệu
   (tách biệt dữ liệu giữa khách, mã hoá secret và dữ liệu nhạy cảm khi lưu). Cần đối chiếu điều khoản cụ thể về
-  mã hoá với người có chuyên môn pháp lý (D-186) — bước này không chặn vì thiếu căn cứ chi tiết.
+  mã hoá với người có chuyên môn pháp lý — bước này không chặn vì thiếu căn cứ chi tiết.
 - Ghi căn cứ trong mục quyết định về mã hoá và vị trí dữ liệu.
 
 ## Agent làm bước này tự quyết (ghi DECISIONS khi quyết)
@@ -659,7 +659,7 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
 - Giới hạn mặc định của pool / số database mở; TTL cache — đo rồi chỉnh, ghi số.
 - Tên hàm chuyển tiếp trong phần A4 — miễn là `#[doc(hidden)]`, bị `#[deprecated]` ở B14 và xoá đầu bước 34.
 
-## Bổ sung theo đối chiếu thiết kế 2 (D-208…D-218)
+## Bổ sung theo đối chiếu thiết kế 2 (…)
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 
@@ -670,16 +670,16 @@ mặc định trên placement riêng — phủ chế độ `multi` cho mọi tes
 - **Danh sách khách cho mặt điều khiển (A-c7).** `GET /api/v1/kernel/tenants` thêm lọc `placement_kind`,
   `schema_state`, `subscription_status`, `near_limit=true` và `expand=placement,subscription,usage` — một
   câu gọi cho cả trang, không gọi riêng từng dòng.
-- **API job đội database (D-210, A-c6).** `POST /api/v1/kernel/placements/migrations {placement_id,
+- **API job đội database (A-c6).** `POST /api/v1/kernel/placements/migrations {placement_id,
   dry_run=true}`, `POST /api/v1/kernel/tenants/{id}/moves {target_placement_id, dry_run=true}` — chỉ nhân sự
-  nền tảng (`kernel.platform.manage`), chạy bằng job, tiến độ qua job API chung (D-213). CLI vẫn là cách chính.
+  nền tảng (`kernel.platform.manage`), chạy bằng job, tiến độ qua job API chung. CLI vẫn là cách chính.
 - **Tạm khoá khác chỉ đọc (A-3.11).** `kernel_tenants.status = suspended` (kernel chặn **mọi** route của
   khách, kể cả đọc, trả 403 `tenant_suspended`) tách khỏi `read_only` (thuê bao quá hạn, bước 35: đọc được,
   mọi lệnh ghi trả 402 `plans.subscription_past_due`). Hai cờ độc lập, một middleware kiểm cả hai.
 - Test thêm: `cau_hinh_module_theo_khach_ghi_de_bien_moi_truong`, `khach_tam_khoa_khong_doc_duoc`,
   `khach_chi_doc_doc_duoc_khong_ghi_duoc`, `di_chuyen_khach_dry_run_khong_doi_gi`.
 
-## Bổ sung theo đối chiếu thiết kế đợt 2 (D-223…D-227)
+## Bổ sung theo đối chiếu thiết kế đợt 2 (…)
 
 > Nguồn: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong `docs/research/ui-traceability.md` (đợt 2).
 

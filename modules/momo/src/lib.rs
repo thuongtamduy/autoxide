@@ -1,6 +1,5 @@
-//! Module `momo`: bộ nối cổng thanh toán MoMo (bước 70 P7, D-20261121-vn-providers,
-//! D-20261121-momo-adapter). Góp một `dyn PaymentGateway` cho `ledger`; tiền đi thẳng từ người mua
-//! vào tài khoản MoMo của khách — hệ thống không giữ tiền (D-187).
+//! Module `momo`: bộ nối cổng thanh toán MoMo (bước 70 P7). Góp một `dyn PaymentGateway` cho `ledger`; tiền đi thẳng từ người mua
+//! vào tài khoản MoMo của khách — hệ thống không giữ tiền.
 //!
 //! **Tài khoản là của từng khách**: Partner Code, Access Key, Secret Key là cấu hình theo khách
 //! (`momo.connection.account.*`), không phải biến môi trường. IPN về URL riêng của từng khách
@@ -58,7 +57,7 @@ struct MomoModule {
     config: Option<MomoConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for MomoModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(

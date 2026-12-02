@@ -1,4 +1,4 @@
-//! Ca của kiểm độc lập #687 (bước 71 G3, D-20261130-upgrade-rest), trên cả SQLite và Postgres.
+//! Ca của kiểm độc lập #687 (bước 71 G3), trên cả SQLite và Postgres.
 
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::time::Timestamp;

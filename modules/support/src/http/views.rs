@@ -1,5 +1,5 @@
 //! Hình dạng JSON trả ra. Nhân viên thấy liên lạc đầy đủ; người mua và khách vãng lai thấy email /
-//! số điện thoại đã che (D-202) và không thấy ghi chú nội bộ.
+//! số điện thoại đã che và không thấy ghi chú nội bộ.
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};

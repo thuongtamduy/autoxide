@@ -1,4 +1,4 @@
-//! Người chịu trách nhiệm cho dữ liệu SCIM (P16, D-20261128-scim-owners): thành viên do token quyền thấp đưa vào nhóm
+//! Người chịu trách nhiệm cho dữ liệu SCIM (P16): thành viên do token quyền thấp đưa vào nhóm
 //! chờ duyệt khi admin đặt luật sau; đồng bộ đưa tài khoản lên cao hơn người tạo liên kết thì thu hồi mọi cách vào cũ.
 //! Qua REST thật, cả SQLite và Postgres.
 
@@ -150,8 +150,8 @@ async fn thanh_vien_do_token_quyen_thap_dua_vao_cho_duyet() {
 #[tokio::test]
 async fn nang_tai_khoan_len_cao_hon_nguoi_tao_lien_ket_thu_hoi_cua_vao_cu() {
     // Token quyền thấp tạo trước tài khoản với email và mật khẩu của kẻ tấn công, hệ thống danh tính KHÔNG đổi email
-    // (biến thể (i) của D-20261125-scim-sync-report mục 7) mà đưa thẳng vào nhóm admin bằng token admin: không cấp gì
-    // (người bảo lãnh tài khoản là token thấp, D-20261129-scim-link-vouch), chờ duyệt. Duyệt thì người duyệt nhận bảo
+    // (biến thể (i) của) mà đưa thẳng vào nhóm admin bằng token admin: không cấp gì
+    // (người bảo lãnh tài khoản là token thấp), chờ duyệt. Duyệt thì người duyệt nhận bảo
     // lãnh và mọi cửa vào cũ chết trước khi cấp. Tài khoản do chính token admin tạo thì nhận role ngay, không thu hồi.
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;

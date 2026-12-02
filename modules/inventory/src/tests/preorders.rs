@@ -1,4 +1,4 @@
-//! Hàng đặt trước (D-204): không vượt suất khi đặt đồng thời, hàng về chia theo thứ tự đặt, huỷ
+//! Hàng đặt trước: không vượt suất khi đặt đồng thời, hàng về chia theo thứ tự đặt, huỷ
 //! trả lại suất.
 
 use super::CatalogExt as _;

@@ -1,4 +1,4 @@
-//! Ephemeral signals over WebSocket (step 69 P3, D-20261119-step69-ws): "typing", "online" within
+//! Ephemeral signals over WebSocket (step 69 P3): "typing", "online" within
 //! a topic (e.g. a conversation). NOT stored: relayed only between connections open in the same
 //! process - a lost signal only loses a "typing" indicator, not data (data goes through REST and
 //! events).

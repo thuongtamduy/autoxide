@@ -1,4 +1,4 @@
-//! m0015: lần nhập / xuất CSV (`catalog_transfers`, D-223…D-227). Trạng thái chỉ đi một chiều:
+//! m0015: lần nhập / xuất CSV (`catalog_transfers`,…). Trạng thái chỉ đi một chiều:
 //! `queued` → `running` → `succeeded` / `succeeded_with_errors` / `rejected` / `failed`.
 
 use autoxide_kernel::migration::prelude::*;

@@ -1,5 +1,5 @@
 //! Cột `alt_ai_assisted` của `media_item` (bước 37, Luật Trí tuệ nhân tạo 134/2025/QH15 từ 01/3/2026 —
-//! cần đối chiếu văn bản gốc / người có chuyên môn pháp lý; D-362): `alt` mặc định viết từ gợi ý của AI
+//! cần đối chiếu văn bản gốc / người có chuyên môn pháp lý): `alt` mặc định viết từ gợi ý của AI
 //! (`POST /media/{id}/alt-suggestion`) để giao diện gắn nhãn. Tệp có sẵn: `false`.
 
 use autoxide_kernel::migration::prelude::*;

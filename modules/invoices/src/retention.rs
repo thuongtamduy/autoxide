@@ -1,11 +1,11 @@
-//! Lưu trữ chứng từ kế toán (bước 36 mục 7, D-190, D-355).
+//! Lưu trữ chứng từ kế toán (bước 36 mục 7).
 //!
 //! Căn cứ (cần đối chiếu văn bản gốc / người có chuyên môn pháp lý): Luật Kế toán 88/2015/QH13 Điều 41
 //! (chứng từ, sổ kế toán lưu ít nhất 10 năm); NĐ 174/2016/NĐ-CP Điều 12 (tính từ khi kết thúc kỳ kế
 //! toán năm); Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 + NĐ 356/2025 (giữ dữ liệu khi có nghĩa vụ pháp
 //! lý khác, xoá / ẩn danh khi hết nghĩa vụ).
 //!
-//! - **Giữ**: bảng chứng từ nằm trong `Module::retained_tables` — xoá hẳn khách (D-337) không xoá
+//! - **Giữ**: bảng chứng từ nằm trong `Module::retained_tables` — xoá hẳn khách không xoá
 //!   chúng; chứng từ đã phát hành không xoá được qua API (`invoices.retention_hold`).
 //! - **Bản lưu trữ** ([`InvoicesService::archive_tenant`]): ghi vào nơi lưu CHUNG dưới
 //!   `archives/<khách>/<id>/` — ngoài `tenants/<khách>/` nên xoá hẳn khách không xoá — các file
@@ -17,7 +17,7 @@
 //!   `retention_until` → ẩn danh ảnh chụp người mua cá nhân (tên, email, địa chỉ, mã định danh); khách
 //!   đã xoá hẳn → xoá chứng từ quá hạn (và nháp, không phải chứng từ kế toán). Không bao giờ chạm chứng
 //!   từ còn trong hạn lưu. Sổ cái (`ledger_*`) của khách đã xoá giữ nguyên: chuỗi băm không cắt được
-//!   từng phần (D-355).
+//!   từng phần.
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;

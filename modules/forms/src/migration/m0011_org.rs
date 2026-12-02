@@ -1,4 +1,4 @@
-//! Form có thể thuộc một nút của cây tổ chức (bước 34, D-208): `org_id` NULL được — NULL là form
+//! Form có thể thuộc một nút của cây tổ chức (bước 34): `org_id` NULL được — NULL là form
 //! của cả khách (mọi form có sẵn); có giá trị là form của nút đó (cửa hàng, người bán).
 
 use autoxide_kernel::migration::prelude::*;

@@ -1,4 +1,4 @@
-//! Chủ đề theo lịch (bước 67, D-234): tạo từ mẫu là bản nháp, nháp không hiện, bật thì hiện đúng giờ,
+//! Chủ đề theo lịch (bước 67): tạo từ mẫu là bản nháp, nháp không hiện, bật thì hiện đúng giờ,
 //! hai bản trùng giờ thì ưu tiên cao thắng, không bản nào thì theme gốc, ghi đè kiểm tương phản trên
 //! token đã ghép, hiệu ứng / font lạ bị từ chối, vượt trần, xoá bản đang bật 409, chép sang năm sau
 //! là nháp, xem trước đúng thời điểm. Gate chạy trên cả SQLite và Postgres.

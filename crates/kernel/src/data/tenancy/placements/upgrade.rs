@@ -1,4 +1,4 @@
-// Phần placement của `autoxide upgrade` (bước 71 G3, D-20261130-upgrade-rest): lượt `kind = upgrade` kèm phiên bản và
+// Phần placement của `autoxide upgrade` (bước 71 G3): lượt `kind = upgrade` kèm phiên bản và
 // chỗ sao lưu, migrate nhiều placement một lúc. Placement trỏ cùng một database thật chạy tuần tự trong một "làn":
 // data upgrade không chạy hai lần song song trên cùng dữ liệu (kiểm độc lập #687).
 

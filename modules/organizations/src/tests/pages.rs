@@ -1,4 +1,4 @@
-//! Danh sách của `organizations` trả theo trang (bước 70 P9, D-20261125-list-pages): loại nút theo mã, tổ tiên
+//! Danh sách của `organizations` trả theo trang (bước 70 P9): loại nút theo mã, tổ tiên
 //! gần nhất trước, cài đặt theo khoá, cửa hàng công khai theo vị trí (cùng vị trí: theo ID nút) — theo
 //! `next_cursor` tới hết không trùng không sót, hai chiều; tool `organizations.get_settings` cùng trang với REST.
 

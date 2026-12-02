@@ -1,5 +1,5 @@
 //! Bảng `menus_menus` (menu theo `key`, `locale`) và `menus_items` (mục menu, cây nhiều tầng).
-//! Chưa có `tenant_id` / `org_id`: bước 33 và 34 thêm cho mọi bảng cùng lúc (D-238).
+//! Chưa có `tenant_id` / `org_id`: bước 33 và 34 thêm cho mọi bảng cùng lúc.
 //!
 //! Đích của mục chỉ giữ loại và ID trong sổ đối tượng (`ref_kind`, `ref_id`) — không foreign key
 //! xuyên module.

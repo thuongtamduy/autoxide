@@ -1,4 +1,4 @@
-//! `autoxide backup --all` và `autoxide restore --placement <tên>` (bước 71 G3, D-20261126-upgrade-rollback): database
+//! `autoxide backup --all` và `autoxide restore --placement <tên>` (bước 71 G3): database
 //! riêng của từng khách (placement) và nơi lưu file riêng của nó, cạnh bản backup của database chính:
 //!
 //! ```text

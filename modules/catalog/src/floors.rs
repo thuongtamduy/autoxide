@@ -1,4 +1,4 @@
-//! Sàn giá (D-222): quy tắc giá tối thiểu và biên lợi nhuận tối thiểu trên giá vốn, theo nút và
+//! Sàn giá: quy tắc giá tối thiểu và biên lợi nhuận tối thiểu trên giá vốn, theo nút và
 //! danh mục; giá vốn dẫn xuất từ event `inventory.cost_changed`. `Catalog::price_floors` cho
 //! `promotions`; thêm giá dưới sàn `block` bị chặn, `warn` ghi kèm cảnh báo.
 
@@ -23,7 +23,7 @@ use crate::pricing::ancestors;
 use crate::service::{CatalogService, default_org, fail_if_any, now, writable};
 
 impl CatalogService {
-    /// Sàn giá đang áp cho các biến thể ở nút `org` (D-222): quy tắc của nút gần nhất thắng;
+    /// Sàn giá đang áp cho các biến thể ở nút `org`: quy tắc của nút gần nhất thắng;
     /// trong cùng nút, quy tắc của danh mục gần nhất (danh mục của sản phẩm hay tổ tiên gần
     /// nhất) thắng quy tắc không danh mục.
     pub(crate) async fn floors(

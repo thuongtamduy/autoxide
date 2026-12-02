@@ -1,6 +1,6 @@
 //! Tool MCP của module `media`. Mỗi tool: một kiểu đầu vào (kiểm như REST), permission như
 //! endpoint REST tương ứng (service tự kiểm), thân là MỘT lời gọi service (luật kiến trúc 8).
-//! Tải lên qua MCP (`media.upload`, D-095): nội dung base64 trong lời gọi tool, chỉ cho file
+//! Tải lên qua MCP (`media.upload`): nội dung base64 trong lời gọi tool, chỉ cho file
 //! nhỏ ([`MAX_TOOL_BYTES`]) — lời gọi MCP còn chịu giới hạn thân request chung của máy chủ.
 //! File lớn tải lên qua REST.
 

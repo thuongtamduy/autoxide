@@ -105,7 +105,7 @@ impl MigrationTrait for Migration {
                     .col(schema::string_len("channel", 64))
                     .col(schema::string_len("status", 32))
                     .col(schema::string_len("currency", 3))
-                    // Tiền người mua thực trả cho hàng hoá (`goods_paid` của `orders`, D-226).
+                    // Tiền người mua thực trả cho hàng hoá (`goods_paid` của `orders`).
                     .col(schema::big_integer("net_minor"))
                     .col(schema::big_integer("refunded_minor"))
                     .col(schema::timestamp_with_time_zone("placed_at"))

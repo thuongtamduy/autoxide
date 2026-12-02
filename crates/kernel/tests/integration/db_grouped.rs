@@ -1,4 +1,4 @@
-//! Tổng hợp đầy đủ của `Grouped` (K1, D-20261130-grouped-aggregates): `having`, `limit`, sắp theo tổng,
+//! Tổng hợp đầy đủ của `Grouped` (K1): `having`, `limit`, sắp theo tổng,
 //! `count_groups`, `page_ranked` (hoà ở ranh giới trang, đảo chiều), `group_by_expr` có giá trị gắn — và cách ly khách
 //! (tổng, số nhóm, trang) — chạy giống nhau trên SQLite và Postgres. Chốt chặn lúc chạy bật cho bảng của file, nên
 //! câu con của `count_groups` cũng đi qua nó.

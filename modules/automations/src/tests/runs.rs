@@ -376,7 +376,7 @@ async fn wait_hen_gio_roi_chay_tiep() {
     .unwrap();
 }
 
-/// D-20261126-automation-owner-revoked: lần chạy đang chờ (`wait`) không chạy tiếp bằng quyền của `run_as` khi luật
+///: lần chạy đang chờ (`wait`) không chạy tiếp bằng quyền của `run_as` khi luật
 /// đã tạm dừng trong lúc chờ (chủ luật bị cắt cửa vào) — dừng với `automations.rule_not_active`, không gọi tool.
 #[tokio::test]
 async fn lan_chay_dang_cho_dung_khi_luat_tam_dung() {
@@ -406,7 +406,7 @@ async fn lan_chay_dang_cho_dung_khi_luat_tam_dung() {
 }
 
 /// Lần chạy đang chờ của luật bị tạm dừng không sống lại khi người khác bật lại luật: nó đã kết thúc lúc tạm dừng, và
-/// job tới hạn không chạy tool nào (D-20261126-automation-owner-revoked).
+/// job tới hạn không chạy tool nào.
 #[tokio::test]
 async fn bat_lai_luat_khong_chay_tiep_lan_chay_cu() {
     TestDatabase::run(async |test| {

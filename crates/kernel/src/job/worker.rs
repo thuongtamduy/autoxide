@@ -78,7 +78,7 @@ pub struct Worker {
     gate: Gate,
 }
 
-/// Condition for running jobs per the tenant's plan (step 35, D-325).
+/// Condition for running jobs per the tenant's plan (step 35).
 #[derive(Clone, Default)]
 pub(crate) struct Gate {
     pub entitlements: crate::entitlement::EntitlementsHandle,
@@ -192,7 +192,7 @@ impl Worker {
     ///
     /// Each module runs at most `concurrency` jobs at once (summed over all databases), independently of each
     /// other: one slow job (an AI call, a webhook to a slow server) holds only its own slot - another
-    /// module's job (password reset mail) is still accepted as soon as a slot is free (D-158).
+    /// module's job (password reset mail) is still accepted as soon as a slot is free.
     pub async fn run(self, shutdown: impl Future<Output = ()>) {
         tokio::pin!(shutdown);
         let slots: HashMap<&'static str, Arc<Semaphore>> = self
@@ -258,7 +258,7 @@ impl Worker {
                 break;
             }
             // Một câu hỏi bảng nào có job tới hạn, rồi chỉ nhận ở các bảng đó: lượt rảnh là một câu mỗi database thay
-            // vì một câu mỗi module (D-20261126-idle-polling).
+            // vì một câu mỗi module.
             let busy = crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
             for (module, busy) in open.iter().zip(busy) {
                 if !busy {
@@ -516,7 +516,7 @@ async fn cleanup_table(database: &Database, module: &str) -> Result<(), Error> {
         .and_where(Expr::col(Alias::new("completed_at")).lt(before));
     database.write().execute(&delete).await?;
     // Job đã chạy đủ số lần mà lần cuối không ghi được kết quả (tiến trình chết giữa
-    // chừng) và đã hết hạn giữ: vào dead-letter queue (D-158).
+    // chừng) và đã hết hạn giữ: vào dead-letter queue.
     let mut exhausted = Query::update();
     exhausted
         .table(Alias::new(table_name(module)))
@@ -614,8 +614,8 @@ async fn run_job(
                     std::cmp::max(lease.saturating_sub(Duration::from_secs(30)), *lease / 2);
                 let limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
                 // Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
-                // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi (D-158).
-                // Span của job mang khách (bước 39 B7, D-190): mọi log trong lúc chạy tra được theo khách.
+                // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
+                // Span của job mang khách (bước 39 B7): mọi log trong lúc chạy tra được theo khách.
                 // Tên theo semantic conventions của messaging (`process <đích>`): mỗi loại job là một đích.
                 let span_name = format!("process {}", job.kind);
                 let span = tracing::info_span!(
@@ -679,7 +679,7 @@ async fn run_job(
         Ok(()) => {
             update.value(Alias::new("completed_at"), now);
             // Xong rồi thì không cần dữ liệu nữa: xoá đi, để link chứa token (đặt lại mật
-            // khẩu, xác minh email…) không nằm lại trong bảng job thêm nhiều ngày (D-079).
+            // khẩu, xác minh email…) không nằm lại trong bảng job thêm nhiều ngày.
             update.value(Alias::new("payload"), "null");
             metrics::counter!("jobs_completed_total").increment(1);
         }

@@ -1,4 +1,4 @@
-//! Số câu SQL của giỏ hàng và đặt hàng (D-20261120-step39-hot-paths): không tăng theo số dòng của
+//! Số câu SQL của giỏ hàng và đặt hàng: không tăng theo số dòng của
 //! giỏ (không N+1). Module khác là bộ giả; chỉ đếm câu chạm bảng `orders_` — câu của kernel
 //! (cache cấu hình, khoá gốc) chạy hay không tuỳ cache còn hạn, làm số lệch ±1 giữa các lượt.
 

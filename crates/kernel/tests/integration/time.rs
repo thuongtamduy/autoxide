@@ -1,4 +1,4 @@
-//! Kiểu thời gian mới (`autoxide_kernel::time`, D-20261121-time-library) trên database đang chọn: đi một vòng
+//! Kiểu thời gian mới (`autoxide_kernel::time`) trên database đang chọn: đi một vòng
 //! không lệch, đọc được dòng `chrono` đã ghi (dữ liệu cũ), sắp xếp và lọc đúng khi dòng cũ và mới trộn nhau.
 
 use autoxide_kernel::migration::prelude::*;

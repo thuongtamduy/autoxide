@@ -121,7 +121,7 @@ Mỗi mục kèm `legal_basis`. Khi quy định đổi, nhân sự nền tảng 
 
 **Bán trước khi xong thủ tục** được hiện là "bắt buộc theo luật" (`selling_before_done: "label"`), không bị
 chặn: các nguồn tìm được coi đó là vi phạm hành chính bị phạt tiền, không phải lệnh cấm giao dịch. Hãy đối
-chiếu với người có chuyên môn pháp lý (quyết định D-358).
+chiếu với người có chuyên môn pháp lý.
 
 ### 5. Bộ hồ sơ
 

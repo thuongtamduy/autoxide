@@ -1,6 +1,6 @@
 //! m0014: cột `ai_assisted` của `catalog_collections` (bước 55): chữ của bộ sưu tập (tiêu đề, mô tả,
 //! SEO) soạn từ gợi ý của AI, để giao diện gắn nhãn khi công khai (Luật Trí tuệ nhân tạo
-//! 134/2025/QH15 từ 01/3/2026 — cần đối chiếu văn bản gốc; như `content`, D-362). Dòng có sẵn: `false`.
+//! 134/2025/QH15 từ 01/3/2026 — cần đối chiếu văn bản gốc; như `content`). Dòng có sẵn: `false`.
 
 use autoxide_kernel::migration::prelude::*;
 

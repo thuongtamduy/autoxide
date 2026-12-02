@@ -1,4 +1,4 @@
-//! Filter schema and saved views (step 51 P7, D-201).
+//! Filter schema and saved views (step 51 P7).
 //!
 //! - **Filter schema.** Each list endpoint (`GET` with a `cursor` parameter) is tagged in OpenAPI with
 //!   `x-autoxide-list` (the list id, e.g. `content.list_content_entries`) and `x-autoxide-filters` (the name,

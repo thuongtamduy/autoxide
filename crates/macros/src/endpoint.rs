@@ -1,4 +1,4 @@
-//! `#[endpoint(…)]`: an HTTP handler with its OpenAPI description (D-20261126-kernel-web-layer).
+//! `#[endpoint(…)]`: an HTTP handler with its OpenAPI description.
 //!
 //! The grammar is that of `utoipa::path`, plus:
 //! - who may call, declared on every endpoint (a missing declaration is a compile error):

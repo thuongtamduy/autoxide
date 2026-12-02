@@ -1,4 +1,4 @@
-//! Nhận tại cửa hàng (mục 5 của bước 45, D-201, B-c7, D-20261119-step45-pickup-preorder): nhân viên
+//! Nhận tại cửa hàng (mục 5 của bước 45, B-c7): nhân viên
 //! báo đơn sẵn sàng → mã nhận 6 số gửi người mua (event `orders.pickup_ready`), giữ hàng tới
 //! `hold_until` (`hold_days` của phương thức nhận tại cửa hàng ở `shipping`); giao bằng mã hay cho
 //! người nhận hộ đã khai lúc đặt → đơn `delivered`. Job `orders.expire_pickups` nhắc một lần trước 24

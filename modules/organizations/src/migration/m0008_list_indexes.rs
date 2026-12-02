@@ -1,4 +1,4 @@
-//! Index cho danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): `GET /public/stores` duyệt
+//! Index cho danh sách có phân trang (bước 70 P9 mục 3): `GET /public/stores` duyệt
 //! bằng keyset theo (`position`, `org_id`), nên index cột lọc + cột sắp + khoá phụ. Index cũ
 //! `organizations_profile_public_idx` (`tenant_id`, `public`, `position`) là tiền tố của index mới: xoá
 //! (`down` tạo lại).

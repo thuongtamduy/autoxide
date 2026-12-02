@@ -1,4 +1,4 @@
-//! The kernel's shared signing key (D-113): one master key, from which a separate key is derived for each
+//! The kernel's shared signing key: one master key, from which a separate key is derived for each
 //! purpose.
 //!
 //! - If `AUTOXIDE_SECRET_KEY` is set, the master key is that value.
@@ -12,7 +12,7 @@
 //!   unsubscribe links in emails use a random token whose hash is stored.
 //!
 //! - Secrets a module needs to read back (TOTP secrets, webhook signing secrets, ...) are encrypted at rest
-//!   with a [`Sealer`] ([`SecretKey::sealer`], D-257). Key rotation: put the new key in
+//!   with a [`Sealer`] ([`SecretKey::sealer`]). Key rotation: put the new key in
 //!   `AUTOXIDE_SECRET_KEY`, the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reseal`,
 //!   then drop the old key.
 //!
@@ -193,7 +193,7 @@ impl SecretKey {
         derive_from(self.master().await?, &format!("{purpose}\0tenant\0{tenant}"))
     }
 
-    /// Contact key of phone number `phone` within tenant `tenant` (D-194, spec 45 "anti fake orders"): the
+    /// Contact key of phone number `phone` within tenant `tenant` (spec 45 "anti fake orders"): the
     /// HMAC-SHA256 of the E.164 number under the tenant's own key, encoded as base64url (43 characters). The
     /// same number in the same tenant always gives the same key (grouping orders, delivery statistics); two
     /// tenants give different keys, so data cannot be compared across tenants. Modules store this key instead

@@ -1,9 +1,9 @@
-//! Bảng `content_site_regions`: đầu trang / chân trang của website (bước 67, D-234).
+//! Bảng `content_site_regions`: đầu trang / chân trang của website (bước 67).
 
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_site_regions` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_site_regions` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_site_regions", scope = tenant)]
 pub(crate) struct SiteRegionRow {

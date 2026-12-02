@@ -1,4 +1,4 @@
-//! Đổi giá hàng loạt (D-222): tạo (`draft`) → xem trước (`previewed`: số biến thể, 20 dòng mẫu
+//! Đổi giá hàng loạt: tạo (`draft`) → xem trước (`previewed`: số biến thể, 20 dòng mẫu
 //! trước / sau, vi phạm sàn giá; không ghi giá) → duyệt (`approved`, permission
 //! `catalog.prices.approve`; cài đặt theo nút `catalog.price_change_requires_second_person` bật thì
 //! người duyệt khác người tạo) → job ghi dòng giá `source = bulk`, `reference =

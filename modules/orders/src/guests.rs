@@ -1,4 +1,4 @@
-//! Mua không cần tài khoản (đặc tả 45 mục "Mua không cần tài khoản", D-201, D-202, D-204):
+//! Mua không cần tài khoản (đặc tả 45 mục "Mua không cần tài khoản"):
 //!
 //! - **Tra đơn** bằng số đơn + số điện thoại → mã một lần 6 số qua SMS → token xem đơn mở đúng một
 //!   đơn (header `Order-Token`). "Không thấy đơn" và "sai số điện thoại" trả lời giống hệt nhau.
@@ -82,7 +82,7 @@ fn check_sms(raw: &str) -> Result<(), FieldError> {
     check_sms_template(raw, SMS_PLACEHOLDERS)
 }
 
-/// Mẫu câu SMS khách tự sửa cho khớp template đã đăng ký với nhà mạng (D-20261125-sms-templates).
+/// Mẫu câu SMS khách tự sửa cho khớp template đã đăng ký với nhà mạng.
 const LOOKUP_SMS_TEMPLATE: TenantSetting = TenantSetting::new(
     "orders.sms_template.order_lookup",
     "Text of the SMS that carries the code a guest buyer enters to view an order, matching the template \
@@ -401,7 +401,7 @@ impl OrdersService {
         if row.consumed_at.is_some() || row.expires_at <= at {
             return Err(errors::lookup_code_invalid());
         }
-        // Giành một lượt thử TRƯỚC khi so mã, bằng một câu cộng có trần (D-181): N lần đoán cùng
+        // Giành một lượt thử TRƯỚC khi so mã, bằng một câu cộng có trần: N lần đoán cùng
         // lúc thì chỉ 5 lần đầu được so. Đọc số lượt rồi mới so (như trước) thì cả N cùng thấy dưới
         // giới hạn — trên cả SQLite lẫn Postgres, vì không có transaction nào giữ dòng.
         let counted = rows::adjust::<lookup_code::Entity, _>(
@@ -794,7 +794,7 @@ impl OrdersService {
     }
 
     /// `POST /public/orders/{id}/support` (và bản có tài khoản): mở phiếu hỗ trợ gắn với đơn ở
-    /// `support` (D-204); chưa cài `support` → 404 `orders.support_unavailable`.
+    /// `support`; chưa cài `support` → 404 `orders.support_unavailable`.
     pub(crate) async fn open_support(
         &self,
         tenant: &TenantContext,
@@ -932,8 +932,8 @@ fn subject(order_id: Uuid) -> Option<String> {
     Some(format!("orders.order:{order_id}"))
 }
 
-// `auth` (bước 34) hỏi số điện thoại đã qua OTP của một token xem đơn để tạo tài khoản (D-202):
-// qua trait của kernel, vì `auth` không phụ thuộc `orders` (D-20261122-late-apis).
+// `auth` (bước 34) hỏi số điện thoại đã qua OTP của một token xem đơn để tạo tài khoản:
+// qua trait của kernel, vì `auth` không phụ thuộc `orders`.
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for OrdersService {
     async fn verified_phone(

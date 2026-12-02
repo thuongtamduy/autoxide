@@ -1,4 +1,4 @@
-//! Bảng gọi điện trong chat (bước 61, D-232): đường dây của nút, yêu cầu gọi lại, cuộc gọi, event
+//! Bảng gọi điện trong chat (bước 61): đường dây của nút, yêu cầu gọi lại, cuộc gọi, event
 //! webhook của nhà cung cấp. Mọi bảng có `tenant_id` đứng đầu khoá và index; trạng thái là chuỗi.
 
 use autoxide_kernel::migration::prelude::*;

@@ -1,4 +1,4 @@
-//! Bộ tính khuyến mại: hàm thuần, không database, không mạng (D-222). Service chuẩn bị đầu vào
+//! Bộ tính khuyến mại: hàm thuần, không database, không mạng. Service chuẩn bị đầu vào
 //! (biến thể từ `Catalog`, chương trình từ `CompiledPromotions`, mã / voucher đã kiểm), gọi
 //! [`compute`], hỏi giá tham chiếu và sàn giá cho các dòng được giảm, rồi gọi [`caps::apply`].
 //!
@@ -74,7 +74,7 @@ pub(crate) struct Input<'a> {
     pub max_vouchers_per_class: usize,
     /// promotion_id → mã / voucher đã kiểm hợp lệ.
     pub unlocked: &'a HashMap<Uuid, Unlock>,
-    /// Chạy thử: chương trình này được tính cả khi chưa bật (D-222).
+    /// Chạy thử: chương trình này được tính cả khi chưa bật.
     pub include_inactive: Option<Uuid>,
 }
 
@@ -103,7 +103,7 @@ pub(crate) struct Applied {
 }
 
 /// Tổng các số tiền / số lượng, bão hoà ở giới hạn của `i64` thay vì tràn: tiền một dòng đã bão hoà
-/// (`giá × số lượng`), cộng nhiều dòng như thế không được panic (D-20261123-property-fuzzing). Ở mức
+/// (`giá × số lượng`), cộng nhiều dòng như thế không được panic. Ở mức
 /// đó mọi ngưỡng đều đã đạt và mọi mức giảm đều bị cắt theo tiền của dòng, nên kết quả vẫn đúng.
 pub(crate) fn saturating_sum(values: impl IntoIterator<Item = i64>) -> i64 {
     values.into_iter().fold(0, i64::saturating_add)
@@ -237,7 +237,7 @@ fn rejection(program: Uuid, unlock: &Unlock, reason: ReasonDraft) -> Rejection {
 }
 
 /// Mỗi lớp tối đa `max_vouchers_per_class` voucher cho mỗi bên trả tiền (nút sở hữu chương
-/// trình) — kiểu Shopee: một voucher của mỗi người bán + một voucher sàn cho mỗi lớp (D-222).
+/// trình) — kiểu Shopee: một voucher của mỗi người bán + một voucher sàn cho mỗi lớp.
 fn limit_vouchers<'p>(
     candidates: Vec<&'p Program>,
     input: &Input<'_>,
@@ -266,7 +266,7 @@ fn limit_vouchers<'p>(
     kept
 }
 
-/// Hai chương trình cộng được với nhau khi CẢ HAI cho phép (D-222).
+/// Hai chương trình cộng được với nhau khi CẢ HAI cho phép.
 pub(crate) fn compatible(a: &Program, b: &Program) -> bool {
     if a.exclusivity == Exclusivity::Global || b.exclusivity == Exclusivity::Global {
         return false;
@@ -291,7 +291,7 @@ fn attempt(
             if applied.is_empty() {
                 return None;
             }
-            // Không đủ ngân sách thì không áp (không áp một phần, D-222).
+            // Không đủ ngân sách thì không áp (không áp một phần).
             if program.remaining_budget().is_some_and(|left| applied.total() > left) {
                 if record && let Some(unlock) = &unlock {
                     draft.rejected.push(rejection(

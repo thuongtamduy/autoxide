@@ -1,4 +1,4 @@
-//! Hàng đặt trước và giao nhiều lần (D-204, D-20261119-step45-pickup-preorder): `orders_fulfillments`
+//! Hàng đặt trước và giao nhiều lần: `orders_fulfillments`
 //! (mỗi lần giao một dòng, khoá yêu cầu gửi `shipping`), thêm cột cho dòng đơn (đã chia hàng, đã huỷ,
 //! ngày giao dời tới) và cho đơn (lúc người mua đồng ý điều kiện đặt trước). Mỗi `ALTER TABLE` một
 //! cột: SQLite không nhận nhiều thay đổi trong một lệnh.

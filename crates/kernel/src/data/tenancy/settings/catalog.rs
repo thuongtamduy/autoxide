@@ -1,5 +1,5 @@
 //! The catalog of declared settings, the checks on module declarations, and copying settings to a sandbox.
-//! Moved out of `settings.rs` unchanged (D-20261118-file-length).
+//! Moved out of `settings.rs` unchanged.
 
 use super::*;
 
@@ -100,7 +100,7 @@ pub(crate) fn declaration_problems(
     problems
 }
 
-/// Copies every NON-secret setting from `source` to `target` (sandbox, D-232): a secret (partner connection
+/// Copies every NON-secret setting from `source` to `target` (sandbox): a secret (partner connection
 /// information) never crosses; the sandbox uses fakes. A setting `target` already has is kept. Returns the
 /// number of new rows.
 pub(crate) async fn copy_plain(

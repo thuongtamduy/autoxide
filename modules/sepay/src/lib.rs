@@ -1,7 +1,6 @@
-//! Bộ nối **SePay** cho biến động số dư ngân hàng (bước 70 P7, D-20261121-vn-providers,
-//! D-20261121-provider-accounts): cài `BankFeed` của kernel để `ledger` tự khớp thanh toán chuyển
+//! Bộ nối **SePay** cho biến động số dư ngân hàng (bước 70 P7): cài `BankFeed` của kernel để `ledger` tự khớp thanh toán chuyển
 //! khoản VietQR. Tiền vào thẳng tài khoản ngân hàng của khách; SePay chỉ báo biến động — core
-//! không giữ tiền (D-187).
+//! không giữ tiền.
 //!
 //! **Hạng thử nghiệm**: written from the provider's public documentation; not yet verified against
 //! the live service. Tài liệu đã dùng (đọc ngày 2026-11-21):
@@ -59,7 +58,7 @@ pub fn module() -> impl Module {
     SepayModule::default()
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for SepayModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(

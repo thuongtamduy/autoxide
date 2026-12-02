@@ -1,4 +1,4 @@
-// Đường chuyển của `RelocateTable` (D-20261129-relocate-table-handles): kernel gọi `copy_into` / `clean_from`;
+// Đường chuyển của `RelocateTable`: kernel gọi `copy_into` / `clean_from`;
 // bảng cài hàm cũ `copy` / `clean` vẫn chạy qua mặc định, bảng không cài hàm nào báo lỗi rõ. Snapshot của nguồn mở
 // được khi transaction ở đích (cùng database) đang mở.
 
@@ -103,7 +103,7 @@ async fn ham_moi_ham_cu_va_khong_cai_ham_nao() {
 }
 
 // Pool ghi chỉ một kết nối, transaction ở đích (cùng database ở test này) đang giữ nó: snapshot của nguồn vẫn mở được
-// ngay, không giành kết nối ghi (D-20261129-fresh-read-pool).
+// ngay, không giành kết nối ghi.
 #[tokio::test]
 async fn snapshot_nguon_khi_pool_ghi_mot_ket_noi() {
     TestDatabase::run(async |test| {

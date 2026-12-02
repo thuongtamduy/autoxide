@@ -1,4 +1,4 @@
-//! Contract with voice providers (step 61, D-232): calling the shop from a browser (WebRTC), calling the buyer
+//! Contract with voice providers (step 61): calling the shop from a browser (WebRTC), calling the buyer
 //! back, call status webhooks, call recordings. A provider's adapter (Stringee, Twilio, ...) is its own module
 //! that depends only on the kernel, is registered BEFORE the module that uses it (`conversations`) and
 //! contributes with `context.contribute::<dyn VoiceProvider>(Arc::new(...))?`. Every function takes the tenant:

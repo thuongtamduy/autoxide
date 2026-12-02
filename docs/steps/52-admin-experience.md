@@ -1,8 +1,8 @@
 # Bước 52 — Trải nghiệm quản trị nâng cao
 
 > Lộ trình: `docs/ROADMAP.md` bước 52 · Thiết kế: `docs/research/ui-design.md` mục 5 · Quyết định:
-> D-109 (AI chỉ thành bản nháp), D-200, D-201, D-232 (quản trị trên điện thoại)
-> Đã gộp các quyết định: D-202, D-224 và đối chiếu thiết kế 2 (A-c10, A-c12) (D-228).
+> (AI chỉ thành bản nháp), (quản trị trên điện thoại)
+> Đã gộp các quyết định: và đối chiếu thiết kế 2 (A-c10, A-c12).
 > Mã `A-…` trỏ tới `docs/research/ui-trace/` (nguồn: `docs/prompts/ui-trace-roadmap.md`); `ActorKind` đủ bảy
 > giá trị có nguồn `docs/prompts/ui-phase2-api.md`, màn tương ứng ở `docs/research/ui-traceability.md`.
 
@@ -10,12 +10,12 @@
 
 Những năng lực quản trị mà các sản phẩm hàng đầu có và nhà phát triển, nhà vận hành, AI agent dùng hằng
 ngày, sau khi bước 51 đã có menu, hộp việc, tìm kiếm, view, thao tác hàng loạt. Nhân viên quản trị được trên
-điện thoại: menu có gợi ý cho thanh đáy, và bản tóm tắt cuối ngày tự gửi (D-232).
+điện thoại: menu có gợi ý cho thanh đáy, và bản tóm tắt cuối ngày tự gửi.
 
 ## Bắt đầu khi
 
 SAU bước 51. Mục AI cần module `ai` (bước 18) và P7 của bước 51 (schema bộ lọc). Mục 6 cần P1, P2, P4 của bước
-51 và `notifications` (bước 37); phần cảnh báo bất thường của bản tóm tắt chỉ có khi bước 58 đã làm (D-232).
+51 và `notifications` (bước 37); phần cảnh báo bất thường của bản tóm tắt chỉ có khi bước 58 đã làm.
 
 ## Thiết kế
 
@@ -26,9 +26,9 @@ SAU bước 51. Mục AI cần module `ai` (bước 18) và P7 của bước 51 
   **đường dẫn mẫu** (không có ID thật), status, `code` lỗi, thời gian xử lý, `Idempotency-Key`, `approval_id`,
   `request_id`, `trace_id` (nối với OTLP, A-c10). Không lưu thân request, header xác thực, query có dữ liệu cá
   nhân. Ghi bất đồng bộ, không làm chậm request; đo trước / sau.
-- `actor_kind` dùng `ActorKind` của kernel (D-224, P12 bước 51) — đủ bảy giá trị `human`, `agent`, `service`,
+- `actor_kind` dùng `ActorKind` của kernel (P12 bước 51) — đủ bảy giá trị `human`, `agent`, `service`,
   `system`, `support`, `app`, `scim`, không phải tập con.
-- **Nhật ký lệnh của agent (D-202).** Lệnh gọi qua MCP ghi `mcp:<tên tool>` (vd `mcp:comments.answer`) vào cột
+- **Nhật ký lệnh của agent.** Lệnh gọi qua MCP ghi `mcp:<tên tool>` (vd `mcp:comments.answer`) vào cột
   đường dẫn mẫu, phương thức `MCP`; **không ghi tham số** của tool (có thể chứa dữ liệu cá nhân). Ghi ở lớp
   MCP của kernel (`mcp.rs`), một dòng cho mỗi lần gọi tool, kể cả khi tool trả lỗi. Lệnh nhận
   `202 approval_required` (P12 bước 51): dòng nhật ký giữ `approval_id` để giao diện nối tới yêu cầu duyệt;
@@ -36,7 +36,7 @@ SAU bước 51. Mục AI cần module `ai` (bước 18) và P7 của bước 51 
 - `GET /api/v1/kernel/devtools/requests` lọc theo `actor_kind`, `api_key_id`, `path` (chính xác, vd
   `mcp:orders.refund`), `status`, khoảng thời gian; phân trang bằng `fetch_page`, index (`tenant_id`,
   `actor_kind`, `id`) và (`tenant_id`, `api_key_id`, `id`). Tool MCP `kernel.request_log`
-  (`kernel.devtools.read`, `read_only`) như REST (D-202).
+  (`kernel.devtools.read`, `read_only`) như REST.
 - Webhook: danh sách lần giao (module `webhooks` đã có bảng giao), lọc theo trạng thái, gửi lại một lần
   giao: `POST /api/v1/webhooks/deliveries/{id}/redeliver` (A-c10).
 - Event theo bản ghi: `GET /api/v1/kernel/devtools/events?object=<kind>:<id>` — **đọc từ audit**, vì outbox
@@ -57,7 +57,7 @@ SAU bước 51. Mục AI cần module `ai` (bước 18) và P7 của bước 51 
   phần không hiểu. Không bao giờ tự chạy lệnh ghi.
 - Trợ lý: `POST /api/v1/ai/assistant/messages {page, text}` (A-c12) chạy tool MCP với **đúng quyền của người
   gọi**, chỉ tool `read_only` khi khách chưa bật ghi; lệnh ghi chỉ ra bản nháp hay `dry_run` chờ người duyệt
-  (D-109); lệnh rủi ro đi qua yêu cầu duyệt của P12 bước 51. Trả lời kèm danh sách tool đã gọi để người dùng
+; lệnh rủi ro đi qua yêu cầu duyệt của P12 bước 51. Trả lời kèm danh sách tool đã gọi để người dùng
   kiểm.
 
 ### 4. Thông báo và ghim
@@ -75,14 +75,14 @@ SAU bước 51. Mục AI cần module `ai` (bước 18) và P7 của bước 51 
 - `compliance`: `GET /api/v1/compliance/health` tóm tắt theo nghĩa vụ (website TMĐT, KYC, dữ liệu cá nhân,
   văn bản, vi phạm) với mức đỏ / vàng / xanh và hạn gần nhất.
 
-### 6. Quản trị trên điện thoại (D-232)
+### 6. Quản trị trên điện thoại
 
 Giao diện thanh đáy thuộc repo giao diện; core chỉ cho dữ liệu.
 
 - **Gợi ý `mobile` trên sổ điều hướng** (P1 bước 51): `NavItem` thêm `mobile: MobileHint { placement, order }`,
   `placement` = `primary` (thanh đáy) / `secondary` (menu "Thêm") / `hidden` (không hiện trên điện thoại). Module
   khai cùng chỗ khai mục; không khai thì `secondary` với `order` = `order` của mục — trường có mặc định (hàm dựng
-  của `NavItem`), module cũ không phải sửa (như D-038).
+  của `NavItem`), module cũ không phải sửa (như).
 - `GET /api/v1/kernel/navigation?org_id&device=mobile` (`device` = `desktop` mặc định / `mobile`; giá trị khác → 422
   lỗi kiểm đầu vào): lọc permission, module bật, tính năng **như cũ**, rồi mỗi mục thêm `mobile: {placement,
   order}`, sắp theo `placement` rồi `order`, bỏ mục `hidden`. Tối đa **5** mục `primary`: lấy 5 mục `primary` có
@@ -134,9 +134,9 @@ Trên cả hai database:
 - `request_log_khong_luu_than_va_token`, `request_log_het_han_bi_xoa`, `dry_run_khong_ghi_khong_phat_event`,
   `restore_tra_lai_trang_thai_truoc`, `ai_filter_parse_chi_tra_tham_so_hop_le` (dùng `FakeTextModel`),
   `seller_badge_tinh_tu_so_lieu_that`.
-- Nhật ký lệnh của agent (D-202): `lenh_mcp_ghi_dung_ten_tool`, `tham_so_tool_khong_lot_vao_nhat_ky`,
+- Nhật ký lệnh của agent: `lenh_mcp_ghi_dung_ten_tool`, `tham_so_tool_khong_lot_vao_nhat_ky`,
   `loc_nhat_ky_theo_actor_kind_va_key`, `lenh_cho_duyet_giu_approval_id`.
-- Quản trị trên điện thoại (D-232): `dieu_huong_mobile_toi_da_5_muc_primary`,
+- Quản trị trên điện thoại: `dieu_huong_mobile_toi_da_5_muc_primary`,
   `dieu_huong_mobile_van_loc_permission_va_tinh_nang`, `dieu_huong_mobile_bo_muc_hidden`,
   `dieu_huong_desktop_khong_doi`, `tom_tat_mac_dinh_tat`, `tom_tat_chi_nhan_vien_bat_duoc`,
   `tom_tat_chi_gom_so_lieu_trong_pham_vi_nguoi_nhan`, `tom_tat_dem_viec_theo_muc_gap`,
@@ -148,4 +148,4 @@ Trên cả hai database:
 
 Hạn lưu mặc định của nhật ký request; ghi nhật ký bằng outbox hay hàng đợi trong bộ nhớ có giới hạn (đo
 trước); danh sách chỉ số sức khoẻ người bán đầu tiên; mục điều hướng nào của module đang có là `primary` trên
-điện thoại (D-232). Ghi vào `docs/DECISIONS.md`.
+điện thoại. Ghi vào `docs/DECISIONS.md`.

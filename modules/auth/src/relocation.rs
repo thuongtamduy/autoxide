@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `auth` (bước 38, D-20261118-step38-relocation).
+//! Chính sách tách / gộp khách của các bảng của `auth` (bước 38).
 //!
 //! - Membership (`auth_user_role`), API key, lời mời gắn nút đi theo nút.
 //! - Tài khoản có membership ở nút trong nhánh được CHÉP sang khách mới (cùng ID, cùng mật khẩu,

@@ -1,4 +1,4 @@
-//! `m0021_phone_challenge_block`: client (một IPv4 hay một khối /64 IPv6) của người xin mã đăng nhập (PT-7, D-20261125-otp-wrong-by-block).
+//! `m0021_phone_challenge_block`: client (một IPv4 hay một khối /64 IPv6) của người xin mã đăng nhập (PT-7).
 
 use autoxide_kernel::migration::prelude::*;
 

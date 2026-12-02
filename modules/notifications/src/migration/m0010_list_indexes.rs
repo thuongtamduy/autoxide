@@ -1,4 +1,4 @@
-//! Index cho danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): thiết bị của một người theo id
+//! Index cho danh sách có phân trang (bước 70 P9 mục 3): thiết bị của một người theo id
 //! (`tenant_id, user_id, id`); index cũ `notifications_device_tokens_user_idx` (`tenant_id, user_id`) là tiền tố
 //! của nó: xoá (`down` tạo lại). Phiên bản mẫu dùng index duy nhất sẵn có
 //! (`tenant_id, kind, channel, locale, version`): `version` duy nhất trong một mẫu nên không cần thêm `id`.

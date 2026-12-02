@@ -1,4 +1,4 @@
-//! Lớp `db`, phần nối bảng (D-20261130-kernel-left-join): `Find::left_join` giữ dòng không có dòng nối, bộ lọc khách
+//! Lớp `db`, phần nối bảng: `Find::left_join` giữ dòng không có dòng nối, bộ lọc khách
 //! của bảng nối nằm trong `ON` (dòng của khách khác không bao giờ khớp), chọn cột của bảng nối (`joined()` /
 //! `left_joined()`), đọc cả dòng kèm cột thêm (`with`), và `ends_with_verbatim` — giống nhau trên SQLite và Postgres.
 

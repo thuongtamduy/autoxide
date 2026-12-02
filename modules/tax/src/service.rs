@@ -69,7 +69,7 @@ impl TablesCache {
 }
 
 pub(crate) struct TaxService {
-    /// Handle của database điều khiển: bảng luật thuế là bảng mặt điều khiển (D-253).
+    /// Handle của database điều khiển: bảng luật thuế là bảng mặt điều khiển.
     pub control: ControlPlane,
     /// Chỉ để lấy khách nền tảng cho event nhập gói.
     pub databases: DatabaseRegistry,
@@ -139,7 +139,7 @@ pub(crate) fn profile_not_found() -> Error {
 
 /// Ngày của lúc `at` theo múi giờ trong giá trị JSON (dạng chuỗi) của quy tắc [`TIME_ZONE_RULE`]
 /// (`{"time_zone": "…"}`); `None` khi giá trị không có múi giờ hợp lệ. Kiểu múi giờ của kernel không lộ ra đây:
-/// module không phụ thuộc thẳng thư viện thời gian (D-20261126-kernel-data-layer).
+/// module không phụ thuộc thẳng thư viện thời gian.
 pub(crate) fn rule_date(raw: &str, at: Timestamp) -> Option<Date> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
     let zone = value["time_zone"].as_str().and_then(autoxide_kernel::time::TimeZone::get)?;
@@ -522,7 +522,7 @@ impl TaxService {
         Ok(InvoiceRequirements { cash_register_required: false, legal_basis: None })
     }
 
-    /// Lời khuyên về hoá đơn cho một lần bán của người bán `org` ngày `on` (LG-7, D-20261128-tax-pack-vn-decree-68):
+    /// Lời khuyên về hoá đơn cho một lần bán của người bán `org` ngày `on` (LG-7):
     /// có bắt buộc hoá đơn điện tử không (quy tắc [`NOT_REQUIRED_RULE`] — hộ kinh doanh dưới ngưỡng; doanh thu
     /// chưa khai thì coi là bắt buộc), và loại hoá đơn luật đặt (bán tại quầy mà phải dùng máy tính tiền; người
     /// bán không theo phương pháp khấu trừ thì hoá đơn bán hàng). `None`: không có hồ sơ thuế.
@@ -565,7 +565,7 @@ impl TaxService {
         // `exempt` (người bán không chịu thuế) cũng nhận hoá đơn bán hàng: trả `None` thì `orders` rơi về mặc định
         // `orders.invoice_kind` = `vat_invoice` — hoá đơn GTGT của người không khai GTGT, sai hơn. Loại hoá đơn đúng
         // cho từng trường hợp không chịu thuế cần đối chiếu NĐ 123/2020 Điều 8 (sửa bởi NĐ 70/2025) với người có
-        // chuyên môn; người bán đặt `orders.invoice_kind` thì lựa chọn đó thắng (D-20261128-invoice-advice-exempt).
+        // chuyên môn; người bán đặt `orders.invoice_kind` thì lựa chọn đó thắng.
         let kind = if at_counter && requirements.cash_register_required {
             Some("cash_register_invoice".to_owned())
         } else if !at_counter && found.regime != "vat_credit" {
@@ -603,7 +603,7 @@ impl TaxService {
             .map(|rule| rule.legal_basis.clone()))
     }
 
-    /// Ngày thuế của thời điểm `at` với người bán `org` (LG-2, D-20261126-tax-date-time-zone): ngày theo
+    /// Ngày thuế của thời điểm `at` với người bán `org` (LG-2): ngày theo
     /// múi giờ của vùng thuế trong hồ sơ thuế (quy tắc [`TIME_ZONE_RULE`] của gói, vd `Asia/Ho_Chi_Minh`);
     /// vùng không khai thì theo `organizations.timezone` của nút; không có gì thì UTC.
     //
@@ -789,7 +789,7 @@ impl TaxService {
         principal
             .require_write_at(&transaction, &PROFILES_MANAGE, OrgTarget::new(org, None))
             .await?;
-        // Khoá hồ sơ trước khi so `If-Match` (D-181): hai lần sửa cùng phiên bản từng cùng qua
+        // Khoá hồ sơ trước khi so `If-Match`: hai lần sửa cùng phiên bản từng cùng qua
         // trên Postgres, bản sau đè mất bản trước.
         let current = transaction
             .find::<Profile>()

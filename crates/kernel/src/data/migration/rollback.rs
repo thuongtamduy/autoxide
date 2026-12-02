@@ -1,5 +1,4 @@
-//! Rolling a database back to the migrations of an earlier release (`autoxide rollback --to X.Y.Z`,
-//! D-20261126-upgrade-rollback). The caller says which applied migrations the target release has (`keep`); every
+//! Rolling a database back to the migrations of an earlier release (`autoxide rollback --to X.Y.Z`). The caller says which applied migrations the target release has (`keep`); every
 //! other applied migration is reverted, newest first: modules in the reverse of their registration (dependency)
 //! order, and inside a module in the reverse of its run order.
 //!

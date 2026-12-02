@@ -1,5 +1,5 @@
 //! Lõi ghi tồn: MỌI thay đổi `on_hand` / `available` đi qua file này, và chỉ bằng `adjust` của `db`
-//! (một câu `UPDATE … SET c = c + Δ WHERE …` có điều kiện, không đọc trước — D-181). Sổ biến động
+//! (một câu `UPDATE … SET c = c + Δ WHERE …` có điều kiện, không đọc trước). Sổ biến động
 //! `inventory_movements` chỉ được thêm dòng.
 //!
 //! Một lệnh nghiệp vụ (điều chỉnh, giữ chỗ, xuất kho…) mở MỘT transaction ghi, gọi [`record`] /

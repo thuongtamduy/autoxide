@@ -1,4 +1,4 @@
-//! Migrate placement bằng API (D-334): chạy thử liệt kê migration còn chờ mà không đổi gì; chạy
+//! Migrate placement bằng API: chạy thử liệt kê migration còn chờ mà không đổi gì; chạy
 //! thật bằng job, ghi phần đã áp dụng; một lượt một lúc; chỉ nhân sự nền tảng. Cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

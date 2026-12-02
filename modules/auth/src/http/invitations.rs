@@ -1,4 +1,4 @@
-//! Lời mời người dùng qua email (D-312).
+//! Lời mời người dùng qua email.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

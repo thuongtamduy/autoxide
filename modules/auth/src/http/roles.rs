@@ -84,7 +84,7 @@ impl PermissionResponse {
     }
 
     /// One page of the permission catalog, by name. The permissions are declared in code by the modules (a
-    /// fixed set per build), so the page is cut in memory (D-20261125-list-pages item 4).
+    /// fixed set per build), so the page is cut in memory.
     pub(crate) fn page(
         roles: &crate::role::RoleService,
         language: autoxide_kernel::i18n::Language,
@@ -671,7 +671,7 @@ mod tests {
         .unwrap();
     }
 
-    // PT-9 (D-20261126-no-self-grant): người quản lý role không tự gán `admin` cho mình qua REST.
+    // PT-9: người quản lý role không tự gán `admin` cho mình qua REST.
     #[tokio::test]
     async fn quan_ly_role_khong_tu_gan_admin() {
         TestDatabase::run(async |test| {

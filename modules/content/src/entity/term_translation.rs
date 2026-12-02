@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-/// Dòng của `content_term_translations` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_term_translations` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_term_translations", scope = tenant)]
 pub(crate) struct TermTranslationRow {

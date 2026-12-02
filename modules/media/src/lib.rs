@@ -1,5 +1,5 @@
 //! Module `media`: thư viện media — ảnh, video, âm thanh, tài liệu trong thư mục lồng nhau,
-//! cho website và module khác dùng lại (D-086).
+//! cho website và module khác dùng lại.
 //!
 //! Nội dung lưu ở nơi lưu chung của chương trình (`dyn Storage` do module `files` công
 //! bố — ổ đĩa hay S3), dưới khoá `media/<item_id>/<version_id>` (khách khác khách mặc định: dưới
@@ -82,7 +82,7 @@ impl Module for MediaModule {
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["ai", "files"])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 .copy_on_split(&["media_folder", "media_lock", "media_tag"])
@@ -203,7 +203,7 @@ impl Module for MediaModule {
 }
 
 impl MediaModule {
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {

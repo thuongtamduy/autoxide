@@ -1,4 +1,4 @@
-//! Bộ giao diện của website (bước 67, D-20261122-theme-tokens): `content_themes` giữ phần GHI ĐÈ
+//! Bộ giao diện của website (bước 67): `content_themes` giữ phần GHI ĐÈ
 //! token của một nút cây tổ chức (gốc = cả khách). Một dòng mỗi (khách, nút). Token là JSON trong
 //! `text` (chạy như nhau trên hai database).
 

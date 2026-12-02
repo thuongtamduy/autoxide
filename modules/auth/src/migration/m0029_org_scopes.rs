@@ -1,4 +1,4 @@
-//! Quyền theo nút của cây tổ chức (bước 34 mục 2, D-304):
+//! Quyền theo nút của cây tổ chức (bước 34 mục 2):
 //!
 //! - `auth_role_permission.scope`: độ sâu của permission trong role (`own` / `unit` / `subtree` /
 //!   `tenant`); dòng cũ là `tenant` — mọi người giữ đúng quyền cũ.
@@ -8,7 +8,7 @@
 //!
 //! Hai cột `org_id` là NULL được ở database, điền ngay trong migration và service luôn ghi: thêm
 //! cột NOT NULL không `DEFAULT` cho bảng có dữ liệu cần dựng lại bảng, không đáng cho một giá trị
-//! mà ứng dụng luôn đặt (D-304).
+//! mà ứng dụng luôn đặt.
 
 use autoxide_kernel::migration::prelude::sea_orm::{ConnectionTrait, Statement};
 use autoxide_kernel::migration::prelude::*;

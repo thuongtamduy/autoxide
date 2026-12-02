@@ -1,4 +1,4 @@
-//! Resource server OAuth của kernel (bước 71 G4, D-20261126-mcp-oauth): tài liệu khám phá RFC 9728 / RFC 8414,
+//! Resource server OAuth của kernel (bước 71 G4): tài liệu khám phá RFC 9728 / RFC 8414,
 //! `resource_metadata` trong `WWW-Authenticate`, kiểm audience (RFC 8707) và 403 `insufficient_scope` cho cả MCP lẫn REST.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

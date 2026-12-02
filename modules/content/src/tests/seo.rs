@@ -1,4 +1,4 @@
-//! SEO (D-109): kiểm không dùng AI; gợi ý bằng AI chỉ trả gợi ý, chỉ giữ term có thật.
+//! SEO: kiểm không dùng AI; gợi ý bằng AI chỉ trả gợi ý, chỉ giữ term có thật.
 
 use std::sync::Arc;
 

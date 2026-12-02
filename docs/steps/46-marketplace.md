@@ -1,8 +1,8 @@
 # Bước 46 — Sàn (`marketplace`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 46 · Thiết kế: `docs/research/business-foundation.md` mục 3 (trụ 4,
-> trụ 5), mục 4, mục 5 (dòng "Sàn"), mục 8, mục 9 · Quyết định: D-185, D-186, D-187, D-188, D-190,
-> D-191, D-194 · Đặc tả liên quan: `docs/steps/45-orders.md`
+> trụ 5), mục 4, mục 5 (dòng "Sàn"), mục 8, mục 9 · Quyết định:,
+> · Đặc tả liên quan: `docs/steps/45-orders.md`
 
 ## Mục tiêu
 
@@ -15,7 +15,7 @@ hàng (dữ liệu có ngày hiệu lực), giữ phần của người bán t�
 tranh chấp người mua – người bán, điểm và chế tài người bán, báo cáo cho cơ quan thuế theo kỳ, cung
 cấp thông tin khi cơ quan có thẩm quyền yêu cầu, và kho của sàn (sàn giữ hàng của người bán).
 
-Core không giữ tiền (D-187): ở chế độ thu hộ, tiền nằm ở tài khoản thu hộ của đối tác có giấy phép;
+Core không giữ tiền: ở chế độ thu hộ, tiền nằm ở tài khoản thu hộ của đối tác có giấy phép;
 `marketplace` chỉ ghi nghĩa vụ và ra lệnh chi.
 
 ## Bắt đầu khi
@@ -42,7 +42,7 @@ Sửa ngoài crate: `Cargo.toml`, `crates/app/Cargo.toml`, `crates/app/src/modul
 
 NGOÀI phạm vi: bộ nối `PayoutGateway` thật / cổng chia tiền thật (module riêng, cần secret thật); nộp
 hồ sơ lên cổng của cơ quan nhà nước (con người làm; hệ thống xuất dữ liệu); quảng cáo trong sàn — làm ở
-bước 64 (module `ads`, D-221); người bán nước ngoài — làm ở bước 63 (D-233): tắt mặc định, điều kiện là gói
+bước 64 (module `ads`); người bán nước ngoài — làm ở bước 63: tắt mặc định, điều kiện là gói
 luật có ngày hiệu lực; bước đó thêm `residency`, quốc gia vào `marketplace_sellers` bằng migration mới và mở
 rộng `SellerGate`, `SellerDisclosure`, chi trả ngoại tệ — bước này chỉ làm người bán trong nước; trang quy
 chế sàn và mẫu hợp đồng (nội dung mẫu ở bước 37).
@@ -63,7 +63,7 @@ Người bán đăng ký: tài khoản nhân sự (toàn nền tảng, bước 3
 `seller` dưới nút sàn qua `OrgDirectory` (người đăng ký thành thành viên với role chủ gian hàng), hồ sơ
 pháp lý theo người bán qua `compliance`, gian hàng (tên, slug, logo, mô tả, địa chỉ lấy hàng
 `Address`, cách giao: `self` / `platform`). Role chủ gian hàng gồm quyền quản lý banner của `content` ở độ sâu `unit`
-tại nút `seller` — cho banner trong gian hàng của bước 55 (D-233).
+tại nút `seller` — cho banner trong gian hàng của bước 55.
 
 ### Điểm cắm vào module khác
 
@@ -126,7 +126,7 @@ pub struct SellerSummary { pub org_id: OrgId, pub status: SellerStatus, pub disp
     async fn find(&self, tenant: TenantId, seller: OrgId) -> Result<Option<SellerSummary>, Error>;
     async fn ensure_can_sell(&self, tenant: TenantId, seller: OrgId) -> Result<(), Error>;
     /// Người bán đang hoạt động, đã xác thực và đủ giấy tờ cho mọi danh mục trong `category_ids` — mời thầu của
-    /// bước 59 dùng (D-232). Trả danh sách người bán đủ điều kiện, phân trang.
+    /// bước 59 dùng. Trả danh sách người bán đủ điều kiện, phân trang.
     async fn eligible_for_categories(&self, tenant: TenantId, category_ids: &[Uuid], page: PageRequest)
         -> Result<Page<SellerSummary>, Error>;
 }
@@ -278,7 +278,7 @@ là dữ liệu theo khách (bảng `marketplace_settings`: `tenant_id` pk, `pay
 1. Khung crate, permission, cấu hình, `api.rs`, đăng ký. → chuẩn bị
 2. Người bán: hồ sơ, nút `seller`, vòng đời, `SellerGate`, giấy tờ, trang công khai, nghe event
    `compliance`; loại `marketplace.seller` trong sổ đối tượng (`resolve_many`, ảnh đại diện) để menu của website
-   trỏ tới gian hàng (D-238). → **mục 1**
+   trỏ tới gian hàng. → **mục 1**
 3. Duyệt sản phẩm + `ListingGate` + báo vi phạm. → **mục 2**
 4. Phí có ngày hiệu lực + `SellerSplitter` cắm vào `orders` (tách đơn theo người bán, tự giao / sàn
    giao). → **mục 3**
@@ -357,7 +357,7 @@ Cả SQLite và Postgres; `TestApp` với `orders` và các module nền thật,
   hạn nộp — **cần đối chiếu văn bản gốc** và NĐ 68/2026 về hộ kinh doanh; tỉ lệ nằm trong gói dữ liệu
   "vn" của `tax`, không viết trong `marketplace`.
 - NĐ 52/2024/NĐ-CP (thanh toán không dùng tiền mặt): thu hộ, chi hộ cần giấy phép — tiền chỉ qua đối
-  tác (D-187); cần đối chiếu Điều 3, 22 và Thông tư 40/2024/TT-NHNN.
+  tác; cần đối chiếu Điều 3, 22 và Thông tư 40/2024/TT-NHNN.
 - Luật 19/2023/QH15 + NĐ 55/2024: trách nhiệm của nền tảng số trung gian trong giải quyết khiếu nại
   của người tiêu dùng.
 - Luật Kế toán 88/2015 Điều 41: quyết toán, lệnh chi, báo cáo thuế lưu ít nhất 10 năm.
@@ -374,26 +374,26 @@ Cả SQLite và Postgres; `TestApp` với `orders` và các module nền thật,
 - Có cho người bán tự chọn lịch chi trả không: khuyến nghị không — lịch của sàn, giống nhau cho mọi
   người bán.
 
-## Bổ sung theo đối chiếu thiết kế 2 (D-208…D-218)
+## Bổ sung theo đối chiếu thiết kế 2 (…)
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 
-- **Bút toán và tạm giữ (D-218).** Bảng bút toán của đặc tả này viết lại theo tên tài khoản của 36 khi làm;
+- **Bút toán và tạm giữ.** Bảng bút toán của đặc tả này viết lại theo tên tài khoản của 36 khi làm;
   `marketplace_settlements.hold_until` bỏ, trạng thái giữ đọc từ `ledger_holds` (`Ledger::hold_status`).
-- **COD (D-216, B-b1, B-c1).** Người bán chọn `cod_remittance`; sàn không nhận tiền COD vào tài khoản của
+- **COD (B-b1, B-c1).** Người bán chọn `cod_remittance`; sàn không nhận tiền COD vào tài khoản của
   mình — chế độ không hỗ trợ trả 422 `marketplace.cod_flow_unsupported`; với `seller_direct`, phí sàn và khấu
   trừ thay thu bằng hoá đơn phí định kỳ hay công nợ của người bán.
 - **Người bán công khai, đánh giá theo người bán, theo dõi gian hàng (B-b8, B-c4).** `GET /public/sellers`
   (lọc, phân trang), `GET /public/sellers/{slug}/reviews` (gom từ đánh giá của `orders`), `POST/DELETE
   /me/followed-sellers/{slug}`; bảng `marketplace_followers` (`tenant_id`, `seller_org_id`, `user_id`,
   `created_at`); báo hàng mới của gian hàng qua `notifications` loại `Marketing` — cần đồng ý riêng.
-- **Huy hiệu tin cậy (D-214, B-b11).** Chỉ chỉ số có dữ liệu thật; không "tỉ lệ trả lời tin nhắn".
+- **Huy hiệu tin cậy (B-b11).** Chỉ chỉ số có dữ liệu thật; không "tỉ lệ trả lời tin nhắn".
 
-## Bổ sung theo D-222 (ai trả tiền giảm giá)
+## Bổ sung (ai trả tiền giảm giá)
 
 - **Quyết toán theo `funding`.** Phần giảm người bán trả trừ vào doanh thu của người bán. Phần sàn trả
   (`platform`): người bán vẫn nhận như không có khoản giảm đó; sàn ghi chi phí khuyến mại (tài khoản
-  `expense.promotion.platform` trong `ledger`, đặt tên theo D-218). Phần nhãn hàng / đối tác thanh toán trả: khoản
+  `expense.promotion.platform` trong `ledger`, đặt tên). Phần nhãn hàng / đối tác thanh toán trả: khoản
   phải thu của sàn từ bên đó.
 - **Gốc tính phí sàn** là dữ liệu có ngày hiệu lực theo sàn (`fee_base`: `after_seller_discount` mặc định — giá
   sau khoản giảm người bán trả, trước khoản giảm sàn trả); bảng đối soát cho người bán hiện từng phần.

@@ -1,5 +1,5 @@
 //! Compares the time types with `chrono` (the old library, removed): the SQLite storage string, JSON and
-//! parsing must be identical, so old data and clients see no difference (D-20261121-time-library). The
+//! parsing must be identical, so old data and clients see no difference. The
 //! `chrono` values live in `golden.json`, generated ONCE with chrono 0.4.45 + chrono-tz 0.10.4 + utoipa 6
 //! (feature `chrono`) while both were still used side by side — do not edit by hand.
 

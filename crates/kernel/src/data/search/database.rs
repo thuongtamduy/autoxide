@@ -1,7 +1,7 @@
 //! [`DatabaseSearch`]: the default search engine, with the index inside the tenant's own database (step 40 P7).
 //!
 //! - `kernel_search_docs`: one row per document, keyed `(tenant_id, kind, id)`. Four search key columns like
-//!   the module search box (D-202): `primary_*` is the highest-weight field (the "title"), `*_key` is every
+//!   the module search box: `primary_*` is the highest-weight field (the "title"), `*_key` is every
 //!   weighted field; `*_exact` / `exact_key` use the [`exact_key`](crate::search::exact_key) form (exact
 //!   diacritics), `*_fold` / `fold_key` use the [`fold`](crate::search::fold) form (no diacritics).
 //! - `kernel_search_filters`: one row per `(document, filter)`, indexed `(tenant_id, kind, name, value)`;

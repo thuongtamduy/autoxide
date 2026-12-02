@@ -1,4 +1,4 @@
-//! Vụ việc trên chương trình thật (bước 37, D-363, D-364): người lạ báo hàng giả qua kênh công khai
+//! Vụ việc trên chương trình thật (bước 37): người lạ báo hàng giả qua kênh công khai
 //! (token chống spam) → `compliance` tự ẩn theo chính sách `cases.auto_restrict` → `content` nghe event
 //! và trả 451 → tác giả (bên bị phản ánh, từ sổ đối tượng) phản hồi → quyết định bác → trang hiện lại;
 //! vụ trên bình luận ẩn rồi hiện lại; người báo tra cứu bằng mã. `compliance` không đọc bảng của

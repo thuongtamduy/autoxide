@@ -1,8 +1,8 @@
 # Bước 35 — Gói, quyền dùng tính năng, hạn mức, thuê bao
 
 > Lộ trình: `docs/ROADMAP.md` bước 35 · Thiết kế: `docs/research/business-foundation.md` trụ 3 (mô hình
-> 3 — SaaS bán theo tính năng) · Quyết định: D-185, D-187, D-192; nền cũ D-038 (hàm mới của `Module`
-> có mặc định), D-155 (sổ module), D-181 (`rows::adjust`), D-182 (`write_with_retry`), D-184
+> 3 — SaaS bán theo tính năng) · Quyết định:; nền cũ (hàm mới của `Module`
+> có mặc định), (sổ module), (`rows::adjust`), (`write_with_retry`)
 > (`reference`) · Mẫu tham khảo: Stripe Entitlements (`docs.stripe.com/billing/entitlements`).
 
 ## Mục tiêu
@@ -36,7 +36,7 @@ một database (bước 33); `Principal` có tenant và độ sâu, `OrgDirector
 
 1. `autoxide_kernel::payment::PaymentGateway` lấy được cho **khách vận hành** (cổng thanh toán của
    nhà vận hành, thông tin kết nối trong kho secret theo khách của bước 33). Plans cần một hàm tạo lượt
-   thanh toán: số tiền `Money`, mã tham chiếu (`reference`, D-184), mô tả, URL quay về → trả
+   thanh toán: số tiền `Money`, mã tham chiếu (`reference`), mô tả, URL quay về → trả
    `provider_reference` và `checkout_url` (hay dữ liệu VietQR). Không cần trừ tiền tự động định kỳ.
 2. Khi đối tác báo đã thu (webhook, hay `BankFeed` khớp VietQR), bước 36 **phát một event** mang
    `tenant_id` của bên nhận tiền, `reference`, `amount`, `currency`, `provider_reference` — plans
@@ -71,7 +71,7 @@ phụ thuộc). Sửa module: `organizations`, `auth`, `files` (khai và gọi h
 
 NGOÀI phạm vi: hạn mức theo nút (vd số nhân sự mỗi cửa hàng); trừ tiền tự động định kỳ bằng thẻ đã
 lưu; hoàn tiền tỉ lệ khi hạ gói / huỷ; mã giảm giá cho thuê bao; thuê bao định kỳ cho **người mua**
-của khách ("sản phẩm thuê bao" — bước 62 `recurring`, D-221); báo cáo doanh thu SaaS (bước 38).
+của khách ("sản phẩm thuê bao" — bước 62 `recurring`); báo cáo doanh thu SaaS (bước 38).
 
 ## Thiết kế
 
@@ -139,7 +139,7 @@ impl EntitlementsHandle {
     // reserve / confirm / release / record_usage: chuyển tiếp, hoặc Ok khi không có bên cung cấp
 }
 
-// autoxide_kernel::module::Module (thêm, đều có mặc định — D-038)
+// autoxide_kernel::module::Module (thêm, đều có mặc định)
 fn features(&self) -> Vec<Feature> { Vec::new() }
 fn limits(&self) -> Vec<Limit> { Vec::new() }
 /// Module nền không bao giờ bị gói chặn (kernel, mail, files, auth, audit, idempotency, webhooks,
@@ -224,7 +224,7 @@ Mọi bảng `plans_*` ở **mặt điều khiển** (cùng database với sổ 
   (`open` / `paid` / `void`), `due_at`, `paid_at`, `provider_reference`, `created_at`, `updated_at`.
 - `plans_signup` (mục 5): `id`, `email`, `organization_name`, `plan_id`, `price_id`, `status`
   (`pending_email` / `awaiting_kyc` / `provisioning` / `completed` / `rejected` / `expired`),
-  `provisioning_id`, `reference` (unique, D-184), `terms_version`, `created_at`, `updated_at`,
+  `provisioning_id`, `reference` (unique), `terms_version`, `created_at`, `updated_at`,
   `expires_at`; index `(email, status)`.
 - `plans_provisioning` (mục 5): `id`, `tenant_id` (UUIDv7 sinh trước khi tạo khách — để chạy lại
   không tạo khách thứ hai), `signup_id`, `parent_tenant_id`, `tenant_name`, `plan_id`, `price_id`,
@@ -287,7 +287,7 @@ và báo `over_limit` trong `GET /entitlements`. Thu hồi module: dữ liệu g
 dữ liệu chỉ mất khi khách bị xoá. Mọi chuyển trạng thái: khoá dòng thuê bao (`rows::lock_one`), kiểm
 trạng thái hiện tại rồi mới đổi — job và event thanh toán đến cùng lúc không đè nhau.
 
-### Phí ứng dụng trả phí trên hoá đơn thuê bao (D-232, bước 65)
+### Phí ứng dụng trả phí trên hoá đơn thuê bao (bước 65)
 
 Kernel thêm điểm cắm `entitlement::AddonBilling` (module góp bằng `StartContext::contribute`): khi lập kỳ thanh
 toán, `plans` hỏi mọi `AddonBilling` các dòng phí thêm của khách trong kỳ (vd thuê bao ứng dụng của `apps`) và đưa
@@ -306,7 +306,7 @@ Mọi endpoint có `///` và `description` từng response; danh sách bằng `f
 | `POST /plans/{id}/prices` · `POST /prices/{id}/deactivate` | vận hành `plans.plans.manage` | |
 | `GET /entitlements` | đăng nhập (khách) | quyền dùng hiện tại: module, tính năng, hạn mức kèm `used`, `over_limit`, `access` — giao diện dùng để ẩn tính năng |
 | `GET /subscription` · `GET /usage?period=` | khách `plans.billing.read` | |
-| `POST /subscription/change` `{plan_id, price_id, addons?, reference}` · `POST /subscription/cancel` `{at_period_end}` · `POST /subscription/resume` | khách `plans.billing.manage` | `reference` theo D-184 |
+| `POST /subscription/change` `{plan_id, price_id, addons?, reference}` · `POST /subscription/cancel` `{at_period_end}` · `POST /subscription/resume` | khách `plans.billing.manage` | `reference` |
 | `GET /subscriptions?status=&plan_id=` · `GET /tenants/{tenant_id}/subscription` | vận hành `plans.subscriptions.read` | |
 | `PUT /tenants/{tenant_id}/subscription` `{plan_id, price_id, trial?}` · `POST /tenants/{tenant_id}/subscription/cancel` | vận hành `plans.subscriptions.manage` | |
 | `GET/POST /tenants/{tenant_id}/overrides` · `DELETE /tenants/{tenant_id}/overrides/{id}` | vận hành `plans.subscriptions.manage` | `reason` bắt buộc |
@@ -318,7 +318,7 @@ Mọi endpoint có `///` và `description` từng response; danh sách bằng `f
 | `POST /signups/confirm` `{token}` · `GET /signups/{id}?token=` | công khai | (mục 5) |
 | `POST /provisionings` · `GET /provisionings/{id}` · `POST /provisionings/{id}/retry` | vận hành `plans.provision` | (mục 5) |
 
-Sổ module (`GET /api/v1/kernel/modules/{name}`, D-155) thêm `features`, `limits`, `always_enabled`,
+Sổ module (`GET /api/v1/kernel/modules/{name}`) thêm `features`, `limits`, `always_enabled`,
 `requires`. OpenAPI: kernel thêm response 403 (`module_not_enabled`, `tenant_read_only`) có mô tả cho
 mọi operation của module không `always_enabled` (trong `openapi::finish`).
 
@@ -462,7 +462,7 @@ Mọi test chạy trên SQLite và Postgres; test HTTP / MCP dựng bằng `Test
 
 ## Chỗ dễ sai
 
-- **Tràn và âm:** mọi cộng / trừ `used` qua `rows::adjust` (điều kiện ở `WHERE`, D-181) — không đọc
+- **Tràn và âm:** mọi cộng / trừ `used` qua `rows::adjust` (điều kiện ở `WHERE`) — không đọc
   rồi ghi. `amount ≤ 0` ở `reserve` là lỗi kiểm đầu vào. Proration nhân trước chia sau bằng `i128`.
 - **Cache quyền dùng:** route kiểm trên snapshot cache tới `AUTOXIDE_PLANS_CACHE_SECONDS` — chấp nhận
   cho bật / tắt module, nhưng **hạn mức không dựa vào cache**: `reserve` luôn kiểm trong transaction
@@ -475,13 +475,13 @@ Mọi test chạy trên SQLite và Postgres; test HTTP / MCP dựng bằng `Test
 - **Job bị hoãn mãi:** khách huỷ hẳn thì job của module bị chặn hoãn mãi tới khi khách bị xoá — xoá
   khách phải xoá cả job của khách (bước 33). Hoãn không tính lượt thử, nên không vào dead-letter.
 - **Event thanh toán đến hai lần / đến trước khi kỳ kịp ghi:** khớp theo `reference`; không thấy kỳ
-  thì trả lỗi để dispatcher thử lại (D-054), không bỏ.
+  thì trả lỗi để dispatcher thử lại, không bỏ.
 - **Đồng hồ:** job và service nhận `now` từ ngoài để test được; mọi mốc lưu UTC; "tháng" của kỳ thanh
   toán tính theo lịch (`chrono` `checked_add_months`), ngày 31 → cuối tháng sau.
 - **Khách vận hành tự khoá mình:** không bao giờ áp gói / chỉ đọc cho khách vận hành; test riêng.
 - **Một gói mặc định:** hai request đánh dấu `is_default` cùng lúc — khoá bằng `rows::lock_one` trên
   một dòng cố định (vd bảng `plans_settings` một dòng) hay unique có điều kiện tự viết; test đồng thời.
-- **Đăng ký công khai lộ email:** như D-154 / D-162 — request chỉ xếp job, cùng câu trả lời.
+- **Đăng ký công khai lộ email:** như — request chỉ xếp job, cùng câu trả lời.
 - **Cấp phát chạy lại:** mỗi bước kiểm "đã làm chưa" bằng trạng thái thật (khách đã có? database đã
   migrate tới bản mới nhất?), không chỉ dựa vào cột `step`; tạo khách bằng ID sinh sẵn.
 - **Trait gọi chéo module:** `content` gọi `dyn TextModel` của `ai` khi `ai` bị tắt cho khách → module
@@ -495,7 +495,7 @@ Mọi test chạy trên SQLite và Postgres; test HTTP / MCP dựng bằng `Test
   phần mềm), có ý kiến chịu thuế — **cần đối chiếu Luật Thuế GTGT 48/2024/QH15 và văn bản hướng dẫn**;
   vì vậy `plans_price.tax_category` là dữ liệu, không viết cứng.
 - Khách không tự giữ tiền người khác: phí SaaS thu vào tài khoản nhà vận hành qua đối tác có giấy phép
-  (D-187, NĐ 52/2024/NĐ-CP).
+  (NĐ 52/2024/NĐ-CP).
 - Xoá dữ liệu sau khi huỷ: Luật BVDLCN 91/2025/QH15 (dữ liệu cá nhân không giữ quá mục đích) — nhưng
   chứng từ kế toán giữ ít nhất 10 năm (Luật Kế toán 88/2015 Điều 41, NĐ 174/2016) — phần kế toán do
   bước 36 giữ khi xoá khách. `retention_days` là dữ liệu của gói.
@@ -526,7 +526,7 @@ Ghi DECISIONS cho lựa chọn có ảnh hưởng lâu dài (skill `record-decis
    DATABASE` bằng URL quản trị) hay lấy từ danh sách dựng sẵn — theo cách bước 33 làm; Postgres cần quyền
    `CREATEDB`, ghi trong `docs/DEPLOY.md`.
 
-## Bổ sung theo đối chiếu thiết kế 2 (D-208…D-218)
+## Bổ sung theo đối chiếu thiết kế 2 (…)
 
 > Nguồn: `docs/prompts/ui-trace-roadmap.md`; mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`.
 

@@ -1,4 +1,4 @@
-//! Khoá sửa trang (bước 67, D-229): người mở trình sửa giữ khoá [`EDIT_LOCK_SECONDS`] giây, gọi lại
+//! Khoá sửa trang (bước 67): người mở trình sửa giữ khoá [`EDIT_LOCK_SECONDS`] giây, gọi lại
 //! để gia hạn; người khác thấy ai đang sửa tới khi nào. Khoá CHỈ ĐỂ BÁO — ghi vẫn kiểm `If-Match`
 //! (khoá hết hạn hay ai đó bỏ qua khoá thì phiên bản vẫn chặn ghi đè).
 //!

@@ -1,10 +1,10 @@
-//! Đường dẫn công khai và cây trang (D-101, D-102).
+//! Đường dẫn công khai và cây trang.
 //!
 //! - Đường dẫn do máy chủ tính: trang = đường dẫn công khai của trang cha + `/` + slug (trang
 //!   gốc: `/` + slug); bài = `/<tiền tố>/` + slug. Không có tên miền hay tiền tố ngôn ngữ.
 //! - Mọi thay đổi cây / đường dẫn của một ngôn ngữ (đăng, gỡ, chuyển, xoá) bắt đầu
 //!   transaction bằng việc khoá dòng của ngôn ngữ đó trong `content_tree_locks`
-//!   (`rows::lock_one`, D-181; cột `version` không còn dùng): các thay đổi chạy lần lượt —
+//!   (`rows::lock_one`; cột `version` không còn dùng): các thay đổi chạy lần lượt —
 //!   hai lệnh chuyển chéo nhau không cùng qua được bước kiểm vòng lặp; SQLite vốn chỉ có một
 //!   người ghi. Mỗi khách một bộ dòng khoá (bước 33): khách này không chờ khách kia.
 
@@ -58,7 +58,7 @@ pub(crate) async fn path_of(
         return Ok(Ok(format!("/{post_prefix}/{}", entry.slug)));
     }
     if entry.kind == Kind::Custom.as_str() {
-        // Mục của loại tự định nghĩa (D-235): loại có trang → `/<tiền tố>/<slug>`; loại không có
+        // Mục của loại tự định nghĩa: loại có trang → `/<tiền tố>/<slug>`; loại không có
         // trang → đường dẫn nội bộ không bắt đầu bằng `/`, nên `GET /public/resolve` (luôn nhận
         // đường dẫn `/…`) không bao giờ trả nó, mà khoá duy nhất của đường dẫn vẫn đúng.
         let found = match entry.type_id {
@@ -156,7 +156,7 @@ pub(crate) async fn path_used(
     path: &str,
     except: Uuid,
 ) -> Result<bool, Error> {
-    // Mỗi website một bộ đường dẫn (D-307): chỉ bài cùng nút chiếm chỗ. `None`: mọi nút (một
+    // Mỗi website một bộ đường dẫn: chỉ bài cùng nút chiếm chỗ. `None`: mọi nút (một
     // chuyển hướng áp cho mọi website).
     let mut select = connection.find::<Published>();
     if let Some(org) = org {

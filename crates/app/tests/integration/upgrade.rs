@@ -1,4 +1,4 @@
-//! Test nâng cấp từ bản phát hành trước (đặc tả 31 B1, D-246).
+//! Test nâng cấp từ bản phát hành trước (đặc tả 31 B1).
 //!
 //! Bản cũ chạy bằng image Docker của nó (`TEST_UPGRADE_IMAGE`), ghi dữ liệu mẫu qua API thật, dừng
 //! êm; rồi bản hiện tại (binary vừa build) chạy trên **cùng database và cùng thư mục dữ liệu**:
@@ -463,7 +463,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert!(version.status.success(), "{}", text(&version));
         let old_version = parse_version(String::from_utf8_lossy(&version.stdout).trim());
         // Từ 0.18 module hạng thử nghiệm phải được bật bằng `AUTOXIDE_MODULES` ngay ở bản cũ
-        // (D-20261121-module-selection), nếu không bản cũ không phục vụ `newsletter` để ghi dữ liệu
+        //, nếu không bản cũ không phục vụ `newsletter` để ghi dữ liệu
         // mẫu. Bản mới bên dưới vẫn chạy thiếu dòng này trước, để kiểm `doctor` chỉ đúng dòng cần thêm.
         let mut old_environment = environment.clone();
         if old_version >= (0, 18, 0) {
@@ -517,11 +517,11 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert_eq!(String::from_utf8_lossy(&stopped.stdout).trim(), "0", "{}", logs());
         drop(container);
 
-        // --- backup trước khi nâng (D-20261126-upgrade-rollback) ---
+        // --- backup trước khi nâng ---
         // Binary mới backup database còn ở bản cũ: không đòi migrate trước, giữ đúng schema nguồn. Bản cũ phải
         // restore được bản backup đó vào một database trống — đường quay về khi nâng cấp hỏng.
         // Cùng bộ module như bản cũ chạy (bản mới tắt `newsletter` mặc định và từ chối backup khi module tắt còn dữ
-        // liệu). Từ bước 71 G1 thuế, sổ, chứng từ và module thương mại là thử nghiệm (D-20261130-module-tiers-1-0):
+        // liệu). Từ bước 71 G1 thuế, sổ, chứng từ và module thương mại là thử nghiệm:
         // `official` của bản mới không còn gồm chúng, nên nêu tên.
         let mut new_like_old: Vec<(String, String)> =
             environment.iter().filter(|(key, _)| key != "AUTOXIDE_MODULES").cloned().collect();
@@ -568,9 +568,9 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
 
         // --- bản hiện tại, cùng database ---
         // Không đặt `AUTOXIDE_MODULES` thì module hạng thử nghiệm không chạy nữa
-        // (D-20261121-module-selection). Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
+        //. Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
         // người nâng cấp không được mất chức năng trong im lặng — `doctor` THẤT BẠI ở `modules_turned_off`
-        // (D-20261130-module-tiers-1-0; `serve` cũng từ chối khởi động), nêu tên module và đúng dòng cấu hình cần
+        // (`serve` cũng từ chối khởi động), nêu tên module và đúng dòng cấu hình cần
         // thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp, `doctor` xanh.
         // Nâng bằng `autoxide upgrade` (bước 71 G3). `--no-backup`: bản sao lưu đã làm ở trên, và với module đang tắt
         // còn dữ liệu (`newsletter`) bước sao lưu của lệnh từ chối — đúng trường hợp DEPLOY ghi.
@@ -677,7 +677,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let task = current(directory.path(), &environment, &["task", "media.refresh_variants"]);
         assert!(task.status.success(), "new `task media.refresh_variants`: {}", text(&task));
 
-        // --- lùi về bản cũ (bước 71 G3, D-20261126-upgrade-rollback) ---
+        // --- lùi về bản cũ (bước 71 G3) ---
         // Binary mới gỡ migration mà bản cũ không có; bản cũ phải khởi động lại trên đúng database đó và đọc lại dữ
         // liệu đã ghi trước khi nâng.
         let old = format!("{}.{}.{}", old_version.0, old_version.1, old_version.2);

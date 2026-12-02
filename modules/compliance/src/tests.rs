@@ -220,7 +220,7 @@ async fn nhan_vien_dinh_danh_to_chuc_qua_dang_ky_kinh_doanh() {
     .unwrap();
 }
 
-/// Rà pháp lý vòng 1 (D-20261126-legal-rules-r1-update): căn cứ mới là phiên bản quy tắc mới có ngày hiệu lực,
+/// Rà pháp lý vòng 1: căn cứ mới là phiên bản quy tắc mới có ngày hiệu lực,
 /// phiên bản cũ vẫn áp cho thời điểm trước — ranh giới 00:00 ngày 01/7/2026 giờ Việt Nam.
 #[tokio::test]
 async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {

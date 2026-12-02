@@ -1,5 +1,5 @@
-//! Bảng của module `tax` (lớp `db` của kernel, D-20261126-kernel-data-layer). Sáu bảng đầu là **mặt điều khiển**
-//! (dữ liệu luật dùng chung mọi khách, D-253; không có `tenant_id`); `tax_profiles` là bảng cấp khách hàng.
+//! Bảng của module `tax` (lớp `db` của kernel). Sáu bảng đầu là **mặt điều khiển**
+//! (dữ liệu luật dùng chung mọi khách; không có `tenant_id`); `tax_profiles` là bảng cấp khách hàng.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;

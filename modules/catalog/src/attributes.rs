@@ -1,5 +1,5 @@
 //! Thuộc tính (xuất xứ, chất liệu…) của khách, thuộc tính bắt buộc theo danh mục có ngày hiệu lực,
-//! giá trị thuộc tính của sản phẩm (D-223…D-227). Thuộc tính bắt buộc là **dữ liệu**: nhãn hàng
+//! giá trị thuộc tính của sản phẩm (…). Thuộc tính bắt buộc là **dữ liệu**: nhãn hàng
 //! hoá theo NĐ 43/2017/NĐ-CP (sửa bởi NĐ 111/2021/NĐ-CP) nạp bằng `catalog.load_restrictions` —
 //! cần đối chiếu văn bản gốc.
 

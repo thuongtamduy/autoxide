@@ -1,4 +1,4 @@
-//! Module `idempotency`: lưu idempotency key cho kernel (D-058).
+//! Module `idempotency`: lưu idempotency key cho kernel.
 //!
 //! Kernel xử lý header `Idempotency-Key` ở lớp HTTP cho MỌI module; module này chỉ
 //! cung cấp chỗ lưu (`dyn IdempotencyStore`) và dọn key hết hạn mỗi giờ. Không có
@@ -25,7 +25,7 @@ pub fn module() -> impl Module {
 
 struct IdempotencyModule;
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for IdempotencyModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(
@@ -34,13 +34,13 @@ impl Module for IdempotencyModule {
         )
         // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
         .essential()
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([store::cleanup_schedule()])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation): key là dữ liệu tạm, không chép.
+        // Tách / gộp khách (bước 38): key là dữ liệu tạm, không chép.
         .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
     }
 

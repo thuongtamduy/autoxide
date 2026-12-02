@@ -1,4 +1,4 @@
-//! Upgrading an existing table to a tenant-level table (spec 33 "Table upgrade helper", D-253 item 5): adds
+//! Upgrading an existing table to a tenant-level table (spec 33 "Table upgrade helper"): adds
 //! `tenant_id` NOT NULL **with no DEFAULT**, assigns old data to the default tenant, and changes unique keys
 //! / the primary key to start with `tenant_id`.
 //!
@@ -123,7 +123,7 @@ impl TenantTable {
 ///
 /// A tenant's list sorted by `id` (`fetch_page` with `.scoped(&tenant)`) needs this index: without it, SQLite
 /// reads every row of the tenant and sorts them in a temporary structure, and Postgres scans the primary key
-/// skipping other tenants' rows, getting slower as the table grows (measured in step 33 C, D-302). A table
+/// skipping other tenants' rows, getting slower as the table grows (measured in step 33 C). A table
 /// with such a list and no index starting with `(tenant_id, id)` yet gets it through this helper.
 pub fn list_index(name: &'static str, tables: Vec<&'static str>) -> Box<dyn MigrationTrait> {
     Box::new(ListIndex { name, tables })
@@ -306,7 +306,7 @@ impl MigrationTrait for Adopt {
             };
             // Khoá duy nhất khi đã bỏ `tenant_id` (unique index và khoá chính). Giới hạn: `describe` không đọc điều kiện
             // của unique index một phần (`WHERE`) hay cột biểu thức (Postgres) — coi như index thường trên các cột đó;
-            // helper không tạo loại index đó (D-20261130-adopt-down-no-tenant).
+            // helper không tạo loại index đó.
             let mut keys: Vec<Vec<String>> = current
                 .indexes
                 .iter()
@@ -347,8 +347,7 @@ impl MigrationTrait for Adopt {
 // Dòng `NO_TENANT` trùng một khoá duy nhất (khi đã bỏ `tenant_id`) với một dòng của khách mặc định: cùng một việc của cả
 // database có hai bản (vd job theo lịch cùng khung giờ, một do bản cũ ghi cho khách mặc định, một do bản mới ghi cho cả
 // database). Bản trước đa khách chỉ giữ được một: bỏ bản `NO_TENANT`, giữ bản của khách. Bảng mà bảng khác trong lượt
-// trỏ khoá ngoại vào thì KHÔNG xoá (xoá có thể kéo theo dòng của khách qua `ON DELETE CASCADE`): từ chối, nêu số dòng
-// (D-20261130-adopt-down-no-tenant).
+// trỏ khoá ngoại vào thì KHÔNG xoá (xoá có thể kéo theo dòng của khách qua `ON DELETE CASCADE`): từ chối, nêu số dòng.
 async fn drop_no_tenant_twins<C: ConnectionTrait>(
     connection: &C,
     backend: DbBackend,

@@ -150,7 +150,7 @@ pub(crate) struct PlansService {
     pub translations: autoxide_kernel::i18n::Translations,
     /// `AUTOXIDE_PLANS_REMINDER_DAYS`: nhắc trước hạn chừng này ngày.
     pub reminder_days: Vec<u32>,
-    /// Xuất dữ liệu khách của kernel: tự xin một lượt khi thuê bao bị huỷ (D-328).
+    /// Xuất dữ liệu khách của kernel: tự xin một lượt khi thuê bao bị huỷ.
     pub exports: Option<Arc<autoxide_kernel::tenancy::TenantExports>>,
     /// Kiểm địa chỉ của hồ sơ xuất hoá đơn (module `address`); `None` thì không nhận địa chỉ.
     pub units: Option<Arc<dyn autoxide_address::api::AdministrativeUnits>>,
@@ -655,7 +655,7 @@ impl PlansService {
         Ok(())
     }
 
-    /// Kiểm và chuẩn hoá đầu vào của gói; gom mọi lỗi để báo một lần (D-083).
+    /// Kiểm và chuẩn hoá đầu vào của gói; gom mọi lỗi để báo một lần.
     fn check_plan(&self, mut input: PlanInput) -> Result<PlanInput, Error> {
         let catalog = self.entitlements.catalog();
         let mut problems = Vec::new();

@@ -38,7 +38,7 @@ impl JsonSchema {
     }
 }
 
-// Cài trait của utoipa cho kiểu kernel: chi tiết bên trong, ngoài hợp đồng (D-20261128-library-layer-plan mục 1).
+// Cài trait của utoipa cho kiểu kernel: chi tiết bên trong, ngoài hợp đồng.
 // `schema_with` của utoipa nhận hàm trả `impl Into<RefOr<Schema>>`; đọc JSON thành `Schema` của utoipa (cùng kiểu
 // nó tự tuần tự hoá ra), sai thì là schema rỗng — không dừng chương trình.
 impl From<JsonSchema> for utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {

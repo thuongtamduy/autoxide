@@ -275,7 +275,7 @@ fn folder_filter(raw: Option<&str>, field: &str, problems: &mut Vec<FieldError>)
 }
 
 /// Yêu cầu trang, gộp lỗi của nó với lỗi của bộ lọc để báo một lần.
-// `default`: thứ tự khi client không gửi `order`, theo cột `sort` đang chọn (D-20261125-list-pages).
+// `default`: thứ tự khi client không gửi `order`, theo cột `sort` đang chọn.
 pub(crate) fn page_request(
     query: SortChoicePageQuery,
     default: Order,

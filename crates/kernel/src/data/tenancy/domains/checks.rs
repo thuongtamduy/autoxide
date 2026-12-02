@@ -1,6 +1,6 @@
 //! Background checks of tenant domains: the job `kernel.verify_domains` rechecks `pending` domains and
 //! verified ones past their daily recheck, and looks up the TXT record.
-//! Moved out of `domains.rs` unchanged (D-20261118-file-length).
+//! Moved out of `domains.rs` unchanged.
 
 use super::*;
 

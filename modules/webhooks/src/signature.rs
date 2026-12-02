@@ -66,7 +66,7 @@ mod tests {
     }
 }
 
-/// Thử phá chữ ký Standard Webhooks (D-20261123-property-fuzzing). Secret sinh lúc chạy.
+/// Thử phá chữ ký Standard Webhooks. Secret sinh lúc chạy.
 #[cfg(test)]
 mod properties {
     use super::*;

@@ -1,4 +1,4 @@
-//! Lùi database về các migration của một bản trước (D-20261126-upgrade-rollback): kế hoạch (chạy thử, không đổi gì)
+//! Lùi database về các migration của một bản trước: kế hoạch (chạy thử, không đổi gì)
 //! nêu đúng bước và dữ liệu sẽ mất; lùi thật gỡ đúng các bước đó, ngược thứ tự; từ chối khi phải bỏ qua một migration
 //! giữa chừng hay gặp migration khai không lùi được. Cả SQLite và Postgres.
 

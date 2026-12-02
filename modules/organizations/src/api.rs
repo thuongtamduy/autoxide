@@ -166,7 +166,7 @@ pub trait OrgDirectory: Send + Sync {
     }
 }
 
-/// Node groups outside the tree (step 38, D-232): `organizations` publishes them, `reporting` gets them with
+/// Node groups outside the tree (step 38): `organizations` publishes them, `reporting` gets them with
 /// `context.require::<dyn OrgGroups>()` to filter / aggregate reports. A group grants no permission.
 #[autoxide_kernel::async_trait]
 pub trait OrgGroups: Send + Sync {

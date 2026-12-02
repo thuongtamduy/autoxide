@@ -1,4 +1,4 @@
-//! Xuất dữ liệu thông báo khuyến mại theo từng nơi nhận (D-225), JSON hay CSV.
+//! Xuất dữ liệu thông báo khuyến mại theo từng nơi nhận, JSON hay CSV.
 
 use std::sync::Arc;
 

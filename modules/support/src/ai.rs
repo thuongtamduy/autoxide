@@ -1,4 +1,4 @@
-//! Gợi ý trả lời bằng AI (D-109): chỉ là **bản nháp** cho nhân viên sửa rồi gửi — không bao giờ tự
+//! Gợi ý trả lời bằng AI: chỉ là **bản nháp** cho nhân viên sửa rồi gửi — không bao giờ tự
 //! gửi cho người mua. Gọi `TextModel` NGOÀI transaction ghi; luật cho mô hình ở `instructions`, lịch
 //! sử phiếu (đã bỏ email, số điện thoại) ở `input`; kết quả theo JSON Schema.
 

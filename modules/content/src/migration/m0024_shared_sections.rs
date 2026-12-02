@@ -1,4 +1,4 @@
-//! Khu dùng chung nhiều trang (bước 67, D-20261122-shared-sections): một bố cục khối đặt vào nhiều
+//! Khu dùng chung nhiều trang (bước 67): một bố cục khối đặt vào nhiều
 //! trang qua khối `content.shared_section {id}`; sửa khu là mọi trang đổi theo lúc đọc công khai.
 
 use autoxide_kernel::migration::prelude::*;
@@ -30,7 +30,7 @@ impl MigrationTrait for Migration {
                     .to_owned(),
             )
             .await?;
-        // Danh sách theo khách sắp theo `id` (D-302).
+        // Danh sách theo khách sắp theo `id`.
         manager
             .create_index(
                 Index::create()

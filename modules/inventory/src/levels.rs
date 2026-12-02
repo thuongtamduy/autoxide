@@ -1,4 +1,4 @@
-//! Dòng tồn, sổ biến động và điều chỉnh tồn có lý do (D-223).
+//! Dòng tồn, sổ biến động và điều chỉnh tồn có lý do.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, sum};
@@ -19,7 +19,7 @@ use crate::permissions::{ADJUST, READ, SETTINGS_MANAGE};
 use crate::service::{InventoryService, check_quantity, fail_if_any, now, readable, writable};
 use crate::stock::{self, MovementKind, NewMovement, Touched};
 
-/// Danh sách lý do điều chỉnh tồn (D-223); kiểm kê dùng cùng danh sách.
+/// Danh sách lý do điều chỉnh tồn; kiểm kê dùng cùng danh sách.
 pub(crate) const ADJUSTMENT_REASONS: &str = "inventory.adjustment";
 
 /// Số dòng tối đa của một lệnh điều chỉnh.
@@ -92,7 +92,7 @@ pub(crate) struct Adjustment {
     pub movements: Vec<movement::Model>,
 }
 
-/// Nội dung quyết định kết quả của lệnh điều chỉnh (dấu vân tay, D-184).
+/// Nội dung quyết định kết quả của lệnh điều chỉnh (dấu vân tay).
 #[derive(Serialize)]
 struct AdjustFingerprint<'a> {
     org_id: Uuid,

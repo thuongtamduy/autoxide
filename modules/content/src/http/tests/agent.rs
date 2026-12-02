@@ -102,7 +102,7 @@ async fn agent_goi_lenh_rui_ro_nhan_202_approval_required() {
             send(&app, "GET", &format!("/entries/{id}"), Some("editor"), &[], None).await.status_code(),
             StatusCode::NOT_FOUND
         );
-        // Nhật ký lệnh của agent (D-202): dòng 202 và dòng chạy thật cùng giữ `approval_id`.
+        // Nhật ký lệnh của agent: dòng 202 và dòng chạy thật cùng giữ `approval_id`.
         let mut rows = Vec::new();
         for _ in 0..100 {
             let page = app

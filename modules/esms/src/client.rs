@@ -100,8 +100,7 @@ impl SmsSender for Esms {
 
     async fn send(&self, message: SmsMessage) -> Result<SmsReceipt, Error> {
         // Hàm quảng cáo của eSMS đòi ít nhất 30 số mỗi request và chờ duyệt: không khớp hợp đồng
-        // một tin một số. Không gửi tin quảng cáo qua đường chăm sóc khách hàng (NĐ 91/2020/NĐ-CP,
-        // xem D-20261121-esms-adapter).
+        // một tin một số. Không gửi tin quảng cáo qua đường chăm sóc khách hàng (NĐ 91/2020/NĐ-CP).
         if message.purpose == SmsPurpose::Marketing {
             return Err(marketing_unsupported());
         }

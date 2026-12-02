@@ -1,4 +1,4 @@
-//! Permanently erasing a tenant (step 35, D-327, D-337): when a subscription's data retention period ends, or
+//! Permanently erasing a tenant (step 35): when a subscription's data retention period ends, or
 //! when platform staff decide. Cannot be undone.
 //!
 //! - Only a tenant that is **suspended** (`suspended`) can be erased: the earlier suspension makes every
@@ -7,7 +7,7 @@
 //! - Deletes every row with `tenant_id = X` in every tenant-level table in the tenant's database (the outbox
 //!   and the job queue included: nothing keeps running for the tenant), EXCEPT the tables a module declares to
 //!   retain on tenant erasure (`Module::retained_tables`; accounting documents must be kept at least 10 years,
-//!   Accounting Law 88/2015 Article 41, D-190; declared in step 36).
+//!   Accounting Law 88/2015 Article 41; declared in step 36).
 //! - Deletes every file under `tenants/<id>/` in the shared storage and the placement's own storage (data
 //!   exports included), and the tenant's domains and exports on the control plane.
 //! - Keeps the `kernel_tenants` row with status `deleted` (a tombstone): control-plane tables of other modules

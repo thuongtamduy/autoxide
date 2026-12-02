@@ -1,6 +1,6 @@
 //! Collects, after every module has started, the per-module kernel contributions that have both an old path
 //! (`Module::seed_tenant`, `Module::sample_data`, `Module::sandbox_copy`) and the new one
-//! (`context.contribute::<dyn …>(…)`, D-20261128-contribute).
+//! (`context.contribute::<dyn …>(…)`).
 
 use std::sync::Arc;
 

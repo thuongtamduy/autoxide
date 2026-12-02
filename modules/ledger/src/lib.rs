@@ -1,7 +1,7 @@
-//! Module `ledger` (bước 36 mục 2 và một nửa mục 7, D-342): sổ cái kép. Mỗi nút (đơn vị kế toán)
+//! Module `ledger` (bước 36 mục 2 và một nửa mục 7): sổ cái kép. Mỗi nút (đơn vị kế toán)
 //! có một sổ; tài khoản theo mục đích (`revenue.sales`, `payable.seller_held`…); bút toán chỉ thêm,
 //! sửa sai bằng bút toán đảo; số dư có sàn, chịu được ghi đồng thời; kỳ tháng khoá được; chuỗi băm
-//! phát hiện sửa ngoài module. Sổ cái chỉ ghi nghĩa vụ — core không giữ tiền (D-187). Module khác
+//! phát hiện sửa ngoài module. Sổ cái chỉ ghi nghĩa vụ — core không giữ tiền. Module khác
 //! ghi sổ qua [`api::Ledger`]. Thêm (mục 4, 9): ba chế độ dòng tiền và tạm giữ ([`flows`]), chi trả
 //! ([`payouts`]), VietQR và biến động số dư ngân hàng ([`bank`], [`vietqr`]).
 
@@ -82,7 +82,7 @@ impl JobHandler for SealEntries {
     }
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên giới hạn
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên giới hạn
 // thân webhook và chu kỳ kéo biến động lấy từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for LedgerModule {
     fn manifest(&self) -> Manifest {
@@ -100,13 +100,13 @@ impl Module for LedgerModule {
             "Double-entry ledger per organization unit: accounts, append-only entries, balances, \
              holds, payouts and payments through licensed partners.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn, kế
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật; quy định thuế, hoá đơn, kế
         // toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .navigation(navigation)
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 // Sổ đi theo nút của sổ; mọi thứ của sổ đi theo sổ — kể cả tài khoản đối tượng là nút
@@ -164,8 +164,7 @@ impl Module for LedgerModule {
             RecordInfo::of::<entity::BankTransaction>(),
             RecordInfo::of::<entity::FxRate>(),
         ])
-        // Sổ kế toán phải lưu ít nhất 10 năm, kể cả khi xoá hẳn khách (Luật Kế toán 88/2015, Điều 41;
-        // D-190, D-337).
+        // Sổ kế toán phải lưu ít nhất 10 năm, kể cả khi xoá hẳn khách (Luật Kế toán 88/2015, Điều 41).
         .retained_tables([
             "ledger_books",
             "ledger_accounts",

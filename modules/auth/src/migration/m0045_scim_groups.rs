@@ -1,4 +1,4 @@
-//! Nhóm SCIM và luật ánh xạ nhóm → role ở nút (bước 66, D-20261121-scim-groups). Bảng cấp khách:
+//! Nhóm SCIM và luật ánh xạ nhóm → role ở nút (bước 66). Bảng cấp khách:
 //! khoá chính `(tenant_id, id)`, không foreign key (xoá cùng nhóm / tài khoản trong transaction).
 //!
 //! - `auth_scim_groups`: nhóm hệ thống danh tính của khách đẩy sang.

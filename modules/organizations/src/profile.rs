@@ -1,4 +1,4 @@
-//! Hồ sơ công khai của nút (bước 34 mục 7, D-200, D-315): website hiện cửa hàng (tên hiển thị, địa
+//! Hồ sơ công khai của nút (bước 34 mục 7): website hiện cửa hàng (tên hiển thị, địa
 //! chỉ, giờ mở cửa, ngày đặc biệt, nhận hàng tại quầy, ảnh bìa) — chỗ duy nhất giữ địa chỉ và giờ
 //! mở cửa của nút. Thương hiệu (logo, liên hệ) là cài đặt kế thừa `storefront.*` (bước 55).
 
@@ -507,7 +507,7 @@ impl OrgService {
     }
 }
 
-/// Loại đối tượng `organizations.store` trong sổ đối tượng của kernel (D-238): menu của website trỏ
+/// Loại đối tượng `organizations.store` trong sổ đối tượng của kernel: menu của website trỏ
 /// tới một cửa hàng; chỉ nút có hồ sơ công khai là công khai.
 pub(crate) const STORE: &str = "organizations.store";
 

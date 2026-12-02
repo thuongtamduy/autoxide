@@ -1,5 +1,5 @@
 //! Thân bài: JSON theo cấu trúc ProseMirror / Tiptap (`type`, `attrs`, `content`, `marks`,
-//! `text`). Máy chủ TỪ CHỐI MẶC ĐỊNH (D-102): chỉ nhận node, mark, thuộc tính trong danh
+//! `text`). Máy chủ TỪ CHỐI MẶC ĐỊNH: chỉ nhận node, mark, thuộc tính trong danh
 //! sách dưới đây; link chỉ `http`, `https`, `mailto` hoặc đường dẫn bắt đầu bằng `/`; ảnh
 //! chỉ giữ ID của `media` (không `src`); `embed` chỉ từ host cho phép. Mọi lỗi báo một lần,
 //! mỗi lỗi kèm vị trí trong JSON (`body.content[2].attrs.href`). Không bao giờ lưu HTML.
@@ -509,7 +509,7 @@ impl Checker<'_> {
     fn embed(&mut self, node: &Map<String, Value>, path: &str) {
         self.keys(node, path, &["type", "attrs"]);
         // Hai dạng: `{url}` (video, bản đồ… từ host cho phép) hay `{kind, id}` (bản ghi của module
-        // khác qua sổ đối tượng, D-123; service kiểm loại đã đăng ký và bản ghi có thật).
+        // khác qua sổ đối tượng; service kiểm loại đã đăng ký và bản ghi có thật).
         let is_record = node
             .get("attrs")
             .and_then(Value::as_object)
@@ -804,7 +804,7 @@ mod tests {
     }
 }
 
-/// Thử phá link và địa chỉ nhúng của thân bài (D-20261123-property-fuzzing): so với bộ phân tích URL chuẩn
+/// Thử phá link và địa chỉ nhúng của thân bài: so với bộ phân tích URL chuẩn
 /// WHATWG — cách trình duyệt hiểu địa chỉ.
 #[cfg(test)]
 mod link_properties {

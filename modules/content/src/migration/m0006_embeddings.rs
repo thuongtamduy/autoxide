@@ -1,4 +1,4 @@
-//! Tìm theo ý nghĩa (D-109): vector của từng đoạn (cột nhị phân — `BLOB` / `BYTEA`, như nhau trên
+//! Tìm theo ý nghĩa: vector của từng đoạn (cột nhị phân — `BLOB` / `BYTEA`, như nhau trên
 //! SQLite và Postgres; không dùng `pgvector` hay `sqlite-vec`), và số phiên bản theo (`scope`,
 //! `locale`) để các máy chủ biết khi nào nạp lại.
 

@@ -142,7 +142,7 @@ steps the guide lacks. The SDK runs directly with Node 22, no `npm install`.
 | 9 | small | shop.md | A cart lists `payment_methods` without `cod` / `wallet`, yet both are accepted. | Make the lists match. |
 | 10 | small | checkout | `bank_transfer` without a bank account: `ledger.bank_account_not_found` does not say to create one (`POST /ledger/bank-accounts`). | Clearer message. |
 | 11 | small | sandbox.md | Says e-invoice numbers start with `SANDBOX-`; the `number` is `1`, only `provider_ref` / `lookup_code` / `authority_code` do. | Fix the sentence. |
-| 12 | small | `GET /promotions/notice-rules` | A `note` contains an internal decision id "(D-225)". | Remove it from the data pack. |
+| 12 | small | `GET /promotions/notice-rules` | A `note` contains an internal decision id "". | Remove it from the data pack. |
 | 13 | small | sdk/typescript README | Imports `@autoxide/sdk`, but copying `src` does not create that name; no tenant-header example. | Relative import; show a `fetch` wrapper. |
 | 14 | small | `…/issue` | With two series of the same kind the call fails with `series_id: is required`; the automatic issue at delivery only logs `validation_failed` without the reason. | Message names the fix (PATCH), log names the reason. |
 

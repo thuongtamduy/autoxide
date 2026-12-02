@@ -57,7 +57,7 @@ struct InventoryModule {
     config: Option<InventoryConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, event nghe, lệnh kiểm, trait cho module khác).
 impl Module for InventoryModule {
     fn manifest(&self) -> Manifest {
@@ -66,7 +66,7 @@ impl Module for InventoryModule {
             "Stock per variant and warehouse with an append-only movement ledger, reservations that \
              never oversell, transfers, stock counts, lots, serials and purchasing.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(Stability::Experimental)
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được

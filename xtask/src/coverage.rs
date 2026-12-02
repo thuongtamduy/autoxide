@@ -1,5 +1,5 @@
 //! `cargo xtask coverage-api [--run]`: endpoint nào trong `docs/openapi.json` và tool nào trong
-//! `docs/mcp-tools.json` chưa được test nào gọi thành công (D-20261123-api-coverage).
+//! `docs/mcp-tools.json` chưa được test nào gọi thành công.
 //!
 //! Testkit ghi lại khi biến `TEST_API_COVERAGE` trỏ tới một thư mục (`crates/testkit/src/coverage.rs`):
 //! mỗi dòng `http <METHOD> <path template>` (trả lời dưới 400) hay `tool <tên>` (không `isError`).

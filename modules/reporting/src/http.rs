@@ -132,7 +132,7 @@ fn day(field: &str, raw: Option<&str>, problems: &mut Vec<FieldError>) -> Option
 }
 
 impl FilterQuery {
-    /// Bộ lọc đã kiểm; gom mọi lỗi để báo một lần (D-083).
+    /// Bộ lọc đã kiểm; gom mọi lỗi để báo một lần.
     pub(crate) fn read(&self, problems: &mut Vec<FieldError>) -> Filter {
         let mut dimensions = BTreeMap::new();
         if let Some(raw) = &self.dimensions {

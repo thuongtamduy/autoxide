@@ -1,4 +1,4 @@
-//! Điểm thưởng và hạng thành viên (bước 47 mục 3, D-226, D-20261120-step47-loyalty).
+//! Điểm thưởng và hạng thành viên (bước 47 mục 3).
 //!
 //! - Quy tắc tích / đổi và hạng là dữ liệu có ngày hiệu lực, chỉ thêm (`admin.rs`).
 //! - Mỗi lần tích là một **lô** có hạn riêng; đổi điểm tiêu lô hết hạn sớm nhất trước (`points.rs`).

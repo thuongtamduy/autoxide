@@ -1,4 +1,4 @@
-//! Uỷ quyền theo cây khách hàng (bước 34 mục 10, D-310): khách cha cho người giữ một role của mình
+//! Uỷ quyền theo cây khách hàng (bước 34 mục 10): khách cha cho người giữ một role của mình
 //! vào khách con với role đó, ở một nút của khách con. Dòng thuộc khách CHA (`tenant_id`): cha cấp
 //! và thu hồi cùng transaction với event của mình; khách con đọc qua database của cha.
 

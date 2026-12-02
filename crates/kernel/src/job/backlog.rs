@@ -122,7 +122,7 @@ pub async fn backlog(
             found.events_dead =
                 count(database, &table, Expr::col(Alias::new("failed_at")).is_not_null().into())
                     .await?;
-            // Bên nhận còn phải nhận lại (D-20261128-event-per-subscriber): mỗi dòng thử lại là một lần giao còn chờ,
+            // Bên nhận còn phải nhận lại: mỗi dòng thử lại là một lần giao còn chờ,
             // hay đã vào dead-letter, của event do module này phát.
             let retries = crate::event::deliveries::TABLE;
             let open = crate::event::deliveries::open_condition(module);

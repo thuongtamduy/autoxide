@@ -193,7 +193,7 @@ async fn vong_doi_qua_http() {
         let by_member = send(http, "POST", "/newsletter/public/subscribe", Some("member"), &[], Some(json!({"email": "member@example.com", "lists": ["weekly"]}))).await;
         assert_eq!((by_member.status_code(), by_member.code().as_deref()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
 
-        // Worker lưu các yêu cầu và gửi mail xác nhận (D-154).
+        // Worker lưu các yêu cầu và gửi mail xác nhận.
         assert!(app.mailer.to("ada@example.com").is_empty());
         app.work().await;
 
@@ -718,7 +718,7 @@ async fn chan_hang_loat_nguoi_dang_ky() {
     .unwrap();
 }
 
-/// Agent không đi vòng qua bulk hay hẹn giờ (D-20261128-agent-approval-audit): xoá hàng loạt bị từ chối (xem thử thì
+/// Agent không đi vòng qua bulk hay hẹn giờ: xoá hàng loạt bị từ chối (xem thử thì
 /// được, chặn hàng loạt thì được); xoá lẻ và hẹn giờ gửi chờ người duyệt (202).
 #[tokio::test]
 async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {

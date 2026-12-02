@@ -1,4 +1,4 @@
-//! Sửa sau rà soát (D-111): yêu cầu dịch kẹt ở `running` bị yêu cầu mới thay chỗ; yêu cầu đã
+//! Sửa sau rà soát: yêu cầu dịch kẹt ở `running` bị yêu cầu mới thay chỗ; yêu cầu đã
 //! huỷ không bị job đang chạy ghi đè thành "thành công".
 
 use autoxide_kernel::time::{Duration, Timestamp};

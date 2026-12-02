@@ -1,6 +1,6 @@
 # Tính năng AI cho Autoxide: khảo sát, số đo và phân tích
 
-Bản khảo sát làm nền cho D-109 và đề bài [`docs/prompts/ai.md`](../prompts/ai.md). Ngày khảo sát:
+Bản khảo sát làm nền cho và đề bài [`docs/prompts/ai.md`](../prompts/ai.md). Ngày khảo sát:
 12/11/2026.
 
 **Độ tin của nguồn.** Lúc khảo sát, môi trường không mở được trực tiếp nhiều trang tài liệu chính
@@ -263,7 +263,7 @@ lần — để sau, khi đo thấy cần.
 **Tìm kết hợp:** Reciprocal Rank Fusion, `RRF(d) = Σ 1 / (k + hạng_r(d))`, `k = 60`, hạng tính
 từ 1 (Cormack, Clarke, Büttcher, SIGIR 2009 —
 [PDF](https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf)). Gộp hạng từ tìm theo ý nghĩa
-với hạng từ tìm theo chữ không dấu sẵn có (D-104), không cần chuẩn hoá điểm của hai bên.
+với hạng từ tìm theo chữ không dấu sẵn có, không cần chuẩn hoá điểm của hai bên.
 
 **Nhiều máy chủ:** vector giữ trong bộ nhớ của từng tiến trình. Một dòng `version` trong database
 cho biết khi nào phải nạp lại. Đọc một dòng mỗi lần tìm rất rẻ, và cách này chạy như nhau trên

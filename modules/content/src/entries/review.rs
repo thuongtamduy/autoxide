@@ -1,4 +1,4 @@
-//! Xin duyệt (D-109): bên viết — thường là AI agent chỉ có `content.write_own` — báo rằng bản
+//! Xin duyệt: bên viết — thường là AI agent chỉ có `content.write_own` — báo rằng bản
 //! nháp đã sẵn sàng để một người xem và đăng. Chỉ là một cờ trên bản nháp kèm event
 //! `content.review_requested` (website hay hệ thống thông báo nhận qua webhook); không có
 //! trạng thái "đã duyệt / từ chối" — quy trình duyệt nhiều bước nằm ngoài phạm vi (bước 17).

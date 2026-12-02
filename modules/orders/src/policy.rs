@@ -1,7 +1,6 @@
-//! Chính sách đơn theo nút (D-209, D-215): cài đặt kế thừa của bước 34 — đặt ở chuỗi, cửa hàng ghi
+//! Chính sách đơn theo nút: cài đặt kế thừa của bước 34 — đặt ở chuỗi, cửa hàng ghi
 //! đè, đọc qua `dyn OrgDirectory` của `organizations`; chưa cài module đó thì dùng mặc định. Thay
-//! bảng `orders_policies` của đặc tả bằng khuôn cài đặt kế thừa sẵn có
-//! (D-20261118-step45-lifecycle).
+//! bảng `orders_policies` của đặc tả bằng khuôn cài đặt kế thừa sẵn có.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
@@ -10,7 +9,7 @@ use serde_json::Value;
 use crate::api::OrderStatus;
 use crate::service::OrdersService;
 
-/// Người mua tự huỷ được tới trạng thái nào (D-209).
+/// Người mua tự huỷ được tới trạng thái nào.
 pub(crate) const BUYER_CANCEL_UNTIL: OrgSetting = OrgSetting::new(
     "orders.buyer_cancel_until",
     "Up to which order status buyers may cancel by themselves: `pending_payment`, `confirmed` \
@@ -23,7 +22,7 @@ pub(crate) const BUYER_CANCEL_UNTIL: OrgSetting = OrgSetting::new(
     _ => Err("must be `pending_payment`, `confirmed` or `preparing`".to_owned()),
 });
 
-/// Số giờ cửa hàng có để nhận đơn đã thanh toán / COD; 0: tự nhận (D-209).
+/// Số giờ cửa hàng có để nhận đơn đã thanh toán / COD; 0: tự nhận.
 pub(crate) const ACCEPTANCE_HOURS: OrgSetting = OrgSetting::new(
     "orders.acceptance_hours",
     "Hours a shop has to accept a paid or cash-on-delivery order before it is cancelled and \
@@ -59,7 +58,7 @@ pub(crate) const COD_ENABLED: OrgSetting =
             None => Err("must be `true` or `false`".to_owned()),
         });
 
-/// Mã lý do trả hàng người mua được chọn (D-209), lấy từ danh sách `orders.return_reason`.
+/// Mã lý do trả hàng người mua được chọn, lấy từ danh sách `orders.return_reason`.
 pub(crate) const ALLOWED_RETURN_REASONS: OrgSetting = OrgSetting::new(
     "orders.allowed_return_reasons",
     "Codes of the `orders.return_reason` list buyers may give when asking to return items.",
@@ -80,7 +79,7 @@ pub(crate) const ALLOWED_RETURN_REASONS: OrgSetting = OrgSetting::new(
     _ => Err("must be a list of at most 50 lower_case reason codes".to_owned()),
 });
 
-/// Mã lý do trả hàng bắt buộc kèm ảnh (D-202).
+/// Mã lý do trả hàng bắt buộc kèm ảnh.
 pub(crate) const RETURN_PHOTO_REASONS: OrgSetting = OrgSetting::new(
     "orders.return_photo_reasons",
     "Codes of the `orders.return_reason` list for which buyers must send photos of the items.",
@@ -99,7 +98,7 @@ pub(crate) const RETURN_PHOTO_REASONS: OrgSetting = OrgSetting::new(
     _ => Err("must be a list of at most 50 lower_case reason codes".to_owned()),
 });
 
-/// Hết hạn giữ hàng chờ nhận tại cửa hàng thì làm gì (D-201).
+/// Hết hạn giữ hàng chờ nhận tại cửa hàng thì làm gì.
 pub(crate) const PICKUP_EXPIRED_ACTION: OrgSetting = OrgSetting::new(
     "orders.pickup_expired_action",
     "What happens when an order waiting in store is not collected in time: `cancel_refund` \
@@ -112,7 +111,7 @@ pub(crate) const PICKUP_EXPIRED_ACTION: OrgSetting = OrgSetting::new(
     _ => Err("must be `cancel_refund` or `keep_waiting`".to_owned()),
 });
 
-/// Khi nào lập hoá đơn điện tử của đơn (D-215): mặc định khi giao xong — NĐ 123/2020 sửa bởi NĐ
+/// Khi nào lập hoá đơn điện tử của đơn: mặc định khi giao xong — NĐ 123/2020 sửa bởi NĐ
 /// 70/2025, Điều 9 (thời điểm chuyển giao quyền sở hữu; cần đối chiếu văn bản gốc).
 pub(crate) const INVOICE_TIMING: OrgSetting = OrgSetting::new(
     "orders.invoice_timing",
@@ -140,8 +139,7 @@ pub(crate) const INVOICE_KIND: OrgSetting = OrgSetting::new(
     _ => Err("must be `vat_invoice` or `sales_invoice`".to_owned()),
 });
 
-/// Chênh lệch tiền két (đơn vị nhỏ nhất, giá trị tuyệt đối) quá mức này thì đóng ca cần người duyệt
-/// (D-227).
+/// Chênh lệch tiền két (đơn vị nhỏ nhất, giá trị tuyệt đối) quá mức này thì đóng ca cần người duyệt.
 pub(crate) const CASH_VARIANCE_APPROVAL_MINOR: OrgSetting = OrgSetting::new(
     "orders.cash_variance_approval_minor",
     "Cash difference at shift close (in minor units, either way) above which a second person \
@@ -167,7 +165,7 @@ pub(crate) const WARRANTY_CLAIM_DAYS: OrgSetting = OrgSetting::new(
     _ => Err("must be a whole number from 1 to 365".to_owned()),
 });
 
-/// Trả trước một phần cho hàng đặt trước (D-232): không đặt = trả đủ lúc đặt; một điều kiện = trả
+/// Trả trước một phần cho hàng đặt trước: không đặt = trả đủ lúc đặt; một điều kiện = trả
 /// trước một phần (`crate::advance::Terms`). Không gọi là "đặt cọc" (BLDS 2015 Điều 328).
 pub(crate) const PREORDER_ADVANCE: OrgSetting = OrgSetting::new(
     "orders.preorder_advance",

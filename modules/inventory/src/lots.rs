@@ -488,7 +488,7 @@ impl crate::service::InventoryService {
         all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
         let today = now().date_utc();
-        // Quét mọi khách của database: job lịch chạy một lần cho cả database (D-20261128-job-all-tenants).
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database.
         let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = all
             .read()
             .find::<lot::Model>()

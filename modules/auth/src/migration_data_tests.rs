@@ -1,4 +1,4 @@
-//! Bước dữ liệu của migration đã commit (D-20261126-migration-rewrite-proof): chạy lại từ ngay trước migration trên dữ
+//! Bước dữ liệu của migration đã commit: chạy lại từ ngay trước migration trên dữ
 //! liệu mẫu, so trước / sau — trên database test đang chọn (SQLite hay Postgres).
 
 use autoxide_kernel::db::{Queries as _, TenantKey};

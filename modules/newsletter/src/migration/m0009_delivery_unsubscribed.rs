@@ -1,6 +1,6 @@
 //! Cột `unsubscribed_at` của `newsletter_deliveries`: người nhận huỷ đăng ký bằng link của chính
 //! thư này (huỷ một chạm hay trang lựa chọn) — để đếm số huỷ của từng chiến dịch (đề bài giao diện
-//! B7, D-269). Lượt gửi có sẵn: `NULL` (không biết).
+//! B7). Lượt gửi có sẵn: `NULL` (không biết).
 
 use autoxide_kernel::migration::prelude::*;
 

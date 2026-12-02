@@ -1,4 +1,4 @@
-//! Records which endpoints and MCP tools the tests actually used successfully (D-20261123-api-coverage).
+//! Records which endpoints and MCP tools the tests actually used successfully.
 //!
 //! Off unless the environment variable [`TEST_API_COVERAGE`] names a directory: then every
 //! [`TestRequest::send`](crate::TestRequest::send) that gets a non-error answer (status below 400) appends

@@ -80,7 +80,7 @@ impl FormsService {
         Ok(days.unwrap_or(self.config.retention_days))
     }
 
-    /// Nơi lưu file xuất của khách `tenant` (khoá có tiền tố khách, D-259).
+    /// Nơi lưu file xuất của khách `tenant` (khoá có tiền tố khách).
     pub(crate) fn store(&self, tenant: &TenantContext) -> TenantStorage {
         TenantStorage::new(self.storage.clone(), tenant)
     }

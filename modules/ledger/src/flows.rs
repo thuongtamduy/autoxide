@@ -1,4 +1,4 @@
-//! Ba chế độ dòng tiền (bước 36 mục 4, D-187, D-216, D-218): tự thu, thu hộ qua đối tác, chia tại
+//! Ba chế độ dòng tiền (bước 36 mục 4): tự thu, thu hộ qua đối tác, chia tại
 //! cổng. `settle` ghi đúng bút toán cho từng việc (tiền vào, phí sàn, khấu trừ thay, hoàn, phí cổng)
 //! theo chế độ của người bán; `ledger_holds` là cơ chế tạm giữ duy nhất — phần của người bán ở chế độ
 //! thu hộ nằm ở `payable.seller_held` tới hết hạn đổi trả, job `ledger.release_holds` chuyển sang
@@ -524,7 +524,7 @@ impl LedgerService {
             }
             FlowEvent::TaxWithheld { revenue, business_line } => {
                 if mode == FlowMode::SelfCollect {
-                    // Nền tảng không có chức năng thanh toán thì không khấu trừ thay (D-187).
+                    // Nền tảng không có chức năng thanh toán thì không khấu trừ thay.
                     return Err(flow_mode_unsupported(mode, "-"));
                 }
                 withheld = self.withholding(tenant, input, *revenue, business_line).await?;

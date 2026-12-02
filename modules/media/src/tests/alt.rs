@@ -1,4 +1,4 @@
-//! Gợi ý alt text (D-109): gửi ảnh thu nhỏ (không bao giờ ảnh gốc lớn), ảnh riêng tư chỉ khi
+//! Gợi ý alt text: gửi ảnh thu nhỏ (không bao giờ ảnh gốc lớn), ảnh riêng tư chỉ khi
 //! được phép, ảnh trang trí thì alt rỗng; không ghi gì.
 
 use std::sync::Arc;
@@ -105,7 +105,7 @@ async fn anh_rieng_tu_loai_khong_ho_tro_va_quyen() {
         assert_eq!(ai.calls(), 0);
 
         // Cho gửi ảnh riêng tư. Ảnh gốc đã nhỏ vẫn được làm lại (bỏ metadata), không
-        // gửi chính file gốc (D-149).
+        // gửi chính file gốc.
         let (allowed, _, database) = service_with_ai(test, limits(), ai.clone(), true).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let item = allowed

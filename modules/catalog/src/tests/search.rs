@@ -1,4 +1,4 @@
-//! Tìm cho website (D-201): từ đồng nghĩa, gợi ý hai tầng dấu, số đếm theo giá trị lọc.
+//! Tìm cho website: từ đồng nghĩa, gợi ý hai tầng dấu, số đếm theo giá trị lọc.
 
 use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};

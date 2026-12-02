@@ -1,4 +1,4 @@
-//! Mục định danh người bán theo NĐ 248/2026/NĐ-CP Điều 18 (LG-3c, D-20261128-kyc-article-18) — cần đối chiếu văn
+//! Mục định danh người bán theo NĐ 248/2026/NĐ-CP Điều 18 (LG-3c) — cần đối chiếu văn
 //! bản gốc: cá nhân — họ tên, ngày sinh, số định danh cá nhân; tổ chức, hộ kinh doanh — tên, trụ sở, số định danh,
 //! người đại diện; cá nhân nước ngoài — hộ chiếu còn hạn ít nhất 6 tháng (lúc xét duyệt). Áp dụng từ 01/01/2027
 //! (Điều 52 theo các bản tổng quan).
@@ -114,7 +114,7 @@ pub(crate) fn capped_expiry(
     }
 }
 
-/// Kiểm và chuẩn hoá đầu vào; gom mọi lỗi để báo một lần (D-083).
+/// Kiểm và chuẩn hoá đầu vào; gom mọi lỗi để báo một lần.
 fn checked(input: SellerDetails) -> Result<SellerDetails, Error> {
     let mut problems = Vec::new();
     let trim = |value: Option<String>| value.map(|text| text.trim().to_owned());

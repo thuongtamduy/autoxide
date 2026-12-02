@@ -7,7 +7,7 @@
 //! - `moderation.rs`: báo cáo đồng thời giữ lại đúng một lần, duyệt / xoá hẳn và số đếm, mail
 //!   báo trả lời, xuất / xoá theo email, tài khoản bị xoá, dọn theo thời hạn, event của module
 //!   sở hữu đích, event không mang email hay chữ.
-//! - `questions.rs`: hỏi đáp (D-202) — nhãn tác giả, tài khoản đã xác thực, tìm đúng dấu xếp
+//! - `questions.rs`: hỏi đáp — nhãn tác giả, tài khoản đã xác thực, tìm đúng dấu xếp
 //!   trước, số câu hỏi, câu hỏi chưa trả lời, event vòng đời của module sở hữu.
 //! - `tenancy.rs`: hai khách cùng database (bước 33) — cùng đích, cùng tên không đụng nhau, không
 //!   thấy bình luận của nhau, token trong link mail mang khách.
@@ -101,7 +101,7 @@ pub(super) fn open_config() -> CommentsConfig {
 }
 
 /// (đang hiện, chờ duyệt) của đích. Kiểm luôn số câu hỏi (bình luận gốc) đã lưu khớp số đếm
-/// lại từ bảng — mọi đường đổi trạng thái trong các test đều đi qua đây (D-202).
+/// lại từ bảng — mọi đường đổi trạng thái trong các test đều đi qua đây.
 pub(super) async fn counts(database: &Database, id: &str) -> (i32, i32) {
     let all = autoxide_testkit::all_tenants(database);
     let read = all.read();

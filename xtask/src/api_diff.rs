@@ -1,6 +1,6 @@
-//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (D-059, đặc tả 31 A1).
+//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1).
 //!
-//! Công tắc theo phiên bản (D-20261129-faster-pre-1-0), cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
+//! Công tắc theo phiên bản, cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
 //! `version` của workspace còn `0.x` thì phá vỡ chỉ được in ra (log, tóm tắt job CI, cảnh báo) và lệnh vẫn thành công;
 //! từ `1.0.0` tự chặn lại, phá vỡ cố ý cần dòng trong `xtask/api-breaking-allow.json`. Không phải nhớ bật tay.
 //!
@@ -78,7 +78,7 @@ fn hint(rule: &str, detail: &str) -> String {
     let fix = match rule {
         "operation.removed" => {
             "Keep it working; declare it in Module::deprecations with a sunset date and add the \
-             replacement as a new endpoint (CLAUDE.md, architecture rule 6; D-059). It may be \
+             replacement as a new endpoint (CLAUDE.md, architecture rule 6). It may be \
              removed after the sunset date."
         }
         "parameter.added_required" | "parameter.became_required" => {
@@ -127,7 +127,7 @@ fn hint(rule: &str, detail: &str) -> String {
         }
         "tool.removed" => {
             "Keep it working; declare it in Module::deprecations (Deprecation::tool) with a sunset \
-             date and add the replacement as a new tool, e.g. `<name>_v2` (D-233, D-240). It may be \
+             date and add the replacement as a new tool, e.g. `<name>_v2`. It may be \
              removed after the sunset date."
         }
         "tool.parameter_added_required" | "tool.parameter_became_required" => {
@@ -325,7 +325,7 @@ pub fn apply_allowlist(
         allowed.iter().find(|entry| entry.decision.as_deref().is_none_or(str::is_empty))
     {
         return Err(format!(
-            "{ALLOW_FILE}: the entry for `{} {}` has no `decision` (D-NNN explaining why the break is intended)",
+            "{ALLOW_FILE}: the entry for `{} {}` has no `decision` (a short reason why the break is intended)",
             entry.rule, entry.at
         ));
     }
@@ -409,19 +409,17 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
     Ok(mode == Mode::Report)
 }
 
-/// Dòng kết luận khi có phá vỡ. Trước `1.0` chỉ báo (D-20261129-faster-pre-1-0): người đổi ghi một mảnh
-/// `changelog.d/<tên>.upgrade.md`; từ `1.0` (cùng công tắc với `cargo xtask semver`) phá vỡ phải có dòng trong
-/// [`ALLOW_FILE`] kèm quyết định, không thì gate đỏ.
+/// Dòng kết luận khi có phá vỡ. Trước `1.0` chỉ báo (không cần ghi chú gì); từ `1.0` (cùng công tắc với
+/// `cargo xtask semver`) phá vỡ phải có dòng trong [`ALLOW_FILE`] kèm lý do, không thì gate đỏ.
 pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
     match mode {
         Mode::Report => format!(
             "api-diff: {count} breaking change(s) to /api/v1 or the MCP tools since {base} \
-             (reported only: before 1.0 breaking changes are allowed, D-20261129-faster-pre-1-0). \
-             Describe each one and how to adapt in a changelog.d/<name>.upgrade.md fragment."
+             (reported only: before 1.0 breaking changes are allowed)."
         ),
         Mode::Deny => format!(
             "api-diff: {count} breaking change(s) to /api/v1 or the MCP tools since {base}. An intended \
-             break needs an entry in {ALLOW_FILE} with the decision that explains it."
+             break needs an entry in {ALLOW_FILE} with a short reason."
         ),
     }
 }
@@ -430,7 +428,7 @@ pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
 pub fn summary(breaking: &[&Finding], base: &str) -> String {
     let mut text = format!(
         "## Breaking changes to /api/v1 and the MCP tools since {base}\n\n\
-         Before 1.0 this is a report, not a failure (D-20261129-faster-pre-1-0). \
+         Before 1.0 this is a report, not a failure. \
          From 1.0 each one needs an entry in `{ALLOW_FILE}`.\n\n"
     );
     for finding in breaking {

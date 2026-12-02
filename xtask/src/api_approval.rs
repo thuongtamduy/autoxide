@@ -1,4 +1,4 @@
-//! Lệnh rủi ro phải chờ người duyệt khi AI agent gọi (bước 71 G4, D-20261128-agent-approval-audit).
+//! Lệnh rủi ro phải chờ người duyệt khi AI agent gọi (bước 71 G4).
 //!
 //! Hai luật, kiểm trên file sinh:
 //!

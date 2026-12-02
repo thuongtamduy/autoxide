@@ -12,8 +12,7 @@
 //!
 //! 2. A module registered AFTER `orders` that `orders` needs to call (the marketplace seller, customer
 //!    groups, points / gift cards) PLUGS itself into [`OrderExtensions`] in its own `Module::start` —
-//!    `orders` starts first so it cannot `require` a trait of a later module (D-198,
-//!    D-20261118-step45-orders-api).
+//!    `orders` starts first so it cannot `require` a trait of a later module.
 //!
 //! The order ID is a `Uuid` (UUIDv7), like `order_id` in the contracts of `inventory`, `promotions`,
 //! `shipping`. The shared hold reference code: [`hold_reference`] (`orders:<order_id>`).
@@ -34,7 +33,7 @@ use uuid::Uuid;
 /// `Cart-Token`. An event about one order (placed, confirmed, status change…) also has `buyer_key` (a
 /// per-tenant HMAC contact key of the buyer's phone number, not the number), `placed_at` and `goods_paid`
 /// (what the buyer paid for goods: after discounts, including tax, excluding shipping fees — the basis for
-/// points in step 47, D-226).
+/// points in step 47).
 pub mod events {
     /// An order just created (`pending_payment` or `confirmed`).
     pub const ORDER_PLACED: &str = "orders.order_placed";
@@ -172,7 +171,7 @@ impl fmt::Display for OrderStatus {
     }
 }
 
-/// Cash-flow mode of an order (D-216). The first three modes share names with `FlowMode` of `ledger`;
+/// Cash-flow mode of an order. The first three modes share names with `FlowMode` of `ledger`;
 /// `ChannelCollect`: an external sales channel (step 48) collects the money then returns it to the seller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -273,7 +272,7 @@ pub trait Orders: Send + Sync {
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrderSummary>, Error>;
 
     /// IDs of the DELIVERED lines of variant `variant_id` for buyer `buyer` (orders `delivered` /
-    /// `completed`) — reviews, warranty, the `verified_buyer` label on Q&A (D-202).
+    /// `completed`) — reviews, warranty, the `verified_buyer` label on Q&A.
     async fn delivered_lines(
         &self,
         tenant: &TenantContext,
@@ -413,7 +412,7 @@ pub trait OrderHolds: Send + Sync {
     ) -> Result<(), Error>;
 }
 
-/// Looks up the verified number of an order-view token (D-202). `auth` uses the kernel's neutral version
+/// Looks up the verified number of an order-view token. `auth` uses the kernel's neutral version
 /// (`autoxide_kernel::unstable::sms::VerifiedPhoneTokens`, the same implementation) so as not to depend on `orders`.
 #[autoxide_kernel::async_trait]
 pub trait OrderLookups: Send + Sync {
@@ -525,7 +524,7 @@ pub trait Tender: Send + Sync {
     /// The most buyer `buyer` can pay with this tender for a cart that still has `max` to pay — quotes the
     /// cart before placing the order (e.g. the maximum usable points). Writes nothing. `None`: cannot be
     /// quoted in advance (needs a code such as a gift card, not signed in, no program). Defaults to `None` so
-    /// older implementers need no change (D-038).
+    /// older implementers need no change.
     async fn limit(
         &self,
         tenant: &TenantContext,

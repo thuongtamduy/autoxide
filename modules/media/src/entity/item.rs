@@ -14,7 +14,7 @@ pub(crate) struct Model {
     /// `entity::ROOT` khi ở thư mục gốc.
     pub folder_id: Uuid,
     pub name: String,
-    /// `search::fold(name)` (viết thường, bỏ dấu): để tìm và sắp theo tên (D-104).
+    /// `search::fold(name)` (viết thường, bỏ dấu): để tìm và sắp theo tên.
     pub name_key: String,
     pub content_type: String,
     pub size: i64,
@@ -24,9 +24,9 @@ pub(crate) struct Model {
     pub alt: String,
     pub title: String,
     pub caption: String,
-    /// Ảnh chỉ để trang trí: `alt` để trống có chủ ý (D-267).
+    /// Ảnh chỉ để trang trí: `alt` để trống có chủ ý.
     pub decorative: bool,
-    /// `alt` mặc định viết từ gợi ý của AI (Luật 134/2025/QH15, D-362).
+    /// `alt` mặc định viết từ gợi ý của AI (Luật 134/2025/QH15).
     pub alt_ai_assisted: bool,
     /// `private` hoặc `public`.
     pub visibility: String,

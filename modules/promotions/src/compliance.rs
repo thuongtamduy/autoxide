@@ -1,4 +1,4 @@
-//! Kiểm tuân thủ trước khi bật (D-222, D-225; luật số hai): trần giảm theo luật đang hiệu lực,
+//! Kiểm tuân thủ trước khi bật (luật số hai): trần giảm theo luật đang hiệu lực,
 //! giới hạn số ngày giảm giá, thông báo cho từng nơi nhận, mục tiêu, sàn giá của `catalog`, xung
 //! đột. `activation-check` chỉ đọc; `activate` chạy cùng bộ kiểm, lỗi → `errors[]` của `Problem`,
 //! cảnh báo không chặn. Hạn mức là dữ liệu (`promotions_legal_limits`); không có dữ liệu thì không
@@ -237,7 +237,7 @@ impl PromotionsService {
     }
 
     /// Số ngày giảm giá: của chương trình và cộng các chương trình giảm giá khác trên cùng mục
-    /// tiêu trong năm (D-225). `connection`: kết nối đọc khi chỉ kiểm, transaction ghi khi bật
+    /// tiêu trong năm. `connection`: kết nối đọc khi chỉ kiểm, transaction ghi khi bật
     /// (kiểm lại sau khi đã khoá — xem `write_activation`).
     pub(crate) async fn duration_check<H: Queries>(
         &self,

@@ -237,7 +237,7 @@ pub(crate) async fn payload(
         .all(transaction)
         .await?;
     // Tiền người mua trả cho hàng hoá (sau giảm, gồm thuế, không phí giao) — cơ sở tính tổng chi và
-    // điểm của `customers` (D-226).
+    // điểm của `customers`.
     let goods: i64 = lines.iter().map(|line| line.total_minor).sum();
     // … không gồm phần trả bằng điểm / thẻ quà tặng (bước 47).
     let tendered = crate::tenders::tendered_minor(transaction, order.tenant_id, order.id).await?;
@@ -389,7 +389,7 @@ mod tests {
     }
 }
 
-/// Thử phá state machine của đơn (D-20261123-property-fuzzing). Bảng nhỏ nên kiểm vét cạn các tính chất
+/// Thử phá state machine của đơn. Bảng nhỏ nên kiểm vét cạn các tính chất
 /// của đồ thị; dãy lệnh ngẫu nhiên (đúng như người mua, nhân viên, hãng và cổng thanh toán gửi lệch thứ tự)
 /// thì sinh bằng proptest.
 #[cfg(test)]

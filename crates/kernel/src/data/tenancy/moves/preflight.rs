@@ -56,7 +56,7 @@ impl TenantMoves {
         if target.id != MAIN_PLACEMENT.as_uuid() && target.schema_state != "ready" {
             blockers.push(errors::tenant_placement_behind(to));
         }
-        // Khách buộc lưu dữ liệu ở một nước: chỉ dời tới placement ở đúng nước đó (D-360).
+        // Khách buộc lưu dữ liệu ở một nước: chỉ dời tới placement ở đúng nước đó.
         if let Err(error) = super::super::residency::check_target(
             row.data_residency.as_deref(),
             target.country_code.as_deref(),

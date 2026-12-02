@@ -1,4 +1,4 @@
-//! Cuộc gọi (D-232): người mua gọi cửa hàng từ trình duyệt, phiên của nhân viên, dòng thời gian,
+//! Cuộc gọi: người mua gọi cửa hàng từ trình duyệt, phiên của nhân viên, dòng thời gian,
 //! webhook của nhà cung cấp (ghi nguyên văn + job áp trạng thái, không lùi trạng thái), tin hệ thống
 //! tóm tắt cuộc gọi đúng một lần.
 

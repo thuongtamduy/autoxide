@@ -1,4 +1,4 @@
-//! Phần của `menus` trong cấu hình cho giao diện (D-271).
+//! Phần của `menus` trong cấu hình cho giao diện.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;

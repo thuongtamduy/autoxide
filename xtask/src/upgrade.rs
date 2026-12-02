@@ -1,5 +1,5 @@
 //! `cargo xtask upgrade-test [--from <tag>] [--image <image>] [--database sqlite|postgres|both]`:
-//! chạy test nâng cấp (`crates/app/tests/upgrade.rs`, đặc tả 31 B1, D-246) — bản phát hành trước
+//! chạy test nâng cấp (`crates/app/tests/upgrade.rs`, đặc tả 31 B1) — bản phát hành trước
 //! ghi dữ liệu, bản hiện tại đọc lại trên cùng database.
 //!
 //! 1. Tag cũ: `--from`, không có (hay `previous`) thì tag phát hành gần nhất trước HEAD (như `api-diff`; HEAD chính
@@ -156,7 +156,7 @@ fn old_image(root: &Path, tag: &str) -> Result<String, String> {
     println!(
         "upgrade-test: no published image of {tag} could be pulled; using a local build. To publish \
          it, run the GitHub workflow \"Release image (existing tag)\" with tag {tag} \
-         (D-20261120-upgrade-image)"
+"
     );
     let image = local_image(tag);
     if output(Command::new("docker").args(["image", "inspect", "--format", "{{.Id}}", &image]))
@@ -296,7 +296,7 @@ fn cargo_test(
     let mut command = Command::new(cargo);
     command
         .current_dir(root)
-        // Test tích hợp của `autoxide` là một chương trình (`tests/integration/`, D-20261118-build-size):
+        // Test tích hợp của `autoxide` là một chương trình (`tests/integration/`):
         // lọc đúng module `upgrade` của nó.
         .args([
             "test",
@@ -432,7 +432,7 @@ mod tests {
 
     /// Hai workflow đăng image (phát hành, và đăng lại cho tag đã có) đặt đúng tên và thẻ mà
     /// `registry_images` kéo: `ghcr.io/<owner>/<repo>` viết thường, thẻ `X.Y.Z`
-    /// (D-20261120-upgrade-image). Trước đây job `upgrade` báo "manifest unknown" vì chưa từng có image.
+    ///. Trước đây job `upgrade` báo "manifest unknown" vì chưa từng có image.
     #[test]
     fn workflow_dang_image_dung_ten_upgrade_test_keo() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -450,7 +450,7 @@ mod tests {
     }
 
     /// CI và phát hành chạy gate bằng CÙNG một workflow dùng chung (`gate.yml`), không mỗi nơi một cấu hình
-    /// (D-20261120-release-gate-sharded): release.yml không được quay lại chạy `./gate.sh` cả cục trên một máy.
+    ///: release.yml không được quay lại chạy `./gate.sh` cả cục trên một máy.
     #[test]
     fn ci_va_phat_hanh_dung_chung_workflow_gate() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

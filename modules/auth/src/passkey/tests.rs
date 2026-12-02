@@ -36,7 +36,7 @@ async fn register(services: &Services, user_id: Uuid, device: &mut SoftAuthentic
     let tenant = services.tenant.clone();
     let passkeys = &services.passkeys;
     let ceremony = passkeys.start_registration(&tenant, user_id, PASSWORD).await.unwrap();
-    // Xin `credProtect` nhưng không ép (D-334): authenticator không hỗ trợ vẫn tạo được passkey.
+    // Xin `credProtect` nhưng không ép: authenticator không hỗ trợ vẫn tạo được passkey.
     let extensions = ceremony.options["publicKey"]["extensions"].clone();
     let extensions =
         if extensions.is_null() { ceremony.options["extensions"].clone() } else { extensions };
@@ -77,7 +77,7 @@ async fn dang_ky_roi_dang_nhap_bang_passkey() {
         let added = register(&services, ada, &mut phone).await;
         assert_eq!((added.name.as_str(), added.last_used_at), ("Phone", None));
         assert_eq!(added.aaguid, None, "an authenticator that does not say has no kind");
-        // Authenticator tự khai loại (D-272): giữ AAGUID, biết tên.
+        // Authenticator tự khai loại: giữ AAGUID, biết tên.
         let mut laptop = SoftAuthenticator::new(7);
         let hello = Uuid::parse_str("08987058-cadc-4b81-b6e1-30de50dcbe96").unwrap();
         laptop.aaguid = *hello.as_bytes();
@@ -243,7 +243,7 @@ async fn nhieu_passkey_xoa_va_tai_khoan_bi_khoa() {
 }
 
 /// Access token bị lộ không đủ để gắn passkey; chủ thật đặt lại mật khẩu qua email thì
-/// passkey và API key gắn trước đó bị thu hồi (D-079).
+/// passkey và API key gắn trước đó bị thu hồi.
 #[tokio::test]
 async fn can_mat_khau_va_dat_lai_mat_khau_thu_hoi_passkey() {
     TestDatabase::run(async |test| {
@@ -400,7 +400,7 @@ async fn hai_ban_sao_authenticator_dong_thoi_chi_mot_ben_duoc() {
 }
 
 /// Kẻ gian giữ mật khẩu cũ mở sẵn ba thứ rồi chờ: nghi thức thêm passkey, mail đổi email về địa
-/// chỉ của nó, lượt chờ mã MFA. Chủ tài khoản đặt lại mật khẩu: cả ba hết dùng được (D-156). Đổi
+/// chỉ của nó, lượt chờ mã MFA. Chủ tài khoản đặt lại mật khẩu: cả ba hết dùng được. Đổi
 /// email thì mail đặt lại gửi tới địa chỉ cũ hết dùng được.
 #[tokio::test]
 async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
@@ -492,7 +492,7 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
     .unwrap();
 }
 
-/// Khoá mới cho test xác nhận lại (D-272).
+/// Khoá mới cho test xác nhận lại.
 fn agent_key(
     password: &str,
     second_factor: Option<crate::api_key::Reauth>,

@@ -1,4 +1,4 @@
-//! Nhiều máy chủ cùng một database (bước 71 G13 "Chạy nhiều máy chủ cùng lúc", D-20261128-multi-server-test), trên
+//! Nhiều máy chủ cùng một database (bước 71 G13 "Chạy nhiều máy chủ cùng lúc"), trên
 //! database gate đang chọn: ba "máy chủ" — mỗi cái một pool kết nối riêng (`Database::connect`), một bộ module riêng,
 //! một worker và một bộ phát event riêng, như ba tiến trình — khởi động cùng lúc trên database trống rồi cùng làm việc
 //! nền thật song song (runtime nhiều thread):
@@ -6,7 +6,7 @@
 //! - migration: cả ba cùng giữ-rồi-chạy dưới `MigrationLock` như `serve` lúc khởi động; mỗi migration chạy đúng một lần;
 //! - job: mỗi job chạy thành công đúng một lần, job lỗi lần đầu được thử lại đúng một lần (có thể ở máy chủ khác); lịch
 //!   định kỳ chỉ sinh một job cho mỗi khoảng (bài vắt qua ranh giới giờ thì hai khoảng, mỗi khoảng một job);
-//! - event: giao theo từng bên nhận (`kernel_event_deliveries`, D-20261128-event-per-subscriber) — bên nhận ổn định nhận
+//! - event: giao theo từng bên nhận (`kernel_event_deliveries`) — bên nhận ổn định nhận
 //!   mỗi event đúng một lần, bên lỗi lần đầu nhận đúng hai lần (lần lỗi và một lần thử lại), không gì vào dead-letter.
 //!
 //! Ở đây kiểm phần giao việc giữa các tiến trình; claim từng nhánh database có ở `job.rs`, khoá migration ở

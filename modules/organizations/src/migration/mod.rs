@@ -21,11 +21,11 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         ),
         // Cài đặt kế thừa theo cây (bước 34 mục 4).
         Box::new(m0005_settings::Migration),
-        // Hồ sơ công khai của nút (bước 34 mục 7, D-315).
+        // Hồ sơ công khai của nút (bước 34 mục 7).
         Box::new(m0006_profiles::Migration),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "organizations"),
-        // Nhóm nút ngoài cây cho báo cáo (bước 38, D-232).
+        // Nhóm nút ngoài cây cho báo cáo (bước 38).
         Box::new(m0007_groups::Migration),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0008_list_indexes::Migration),

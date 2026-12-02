@@ -2,7 +2,7 @@
 //! request's span joins the caller's trace ([`remote_context`]); calls to other services carry the current span's
 //! context so their spans join ours ([`propagate`], [`inject`]).
 //!
-//! Sending spans to an OpenTelemetry collector is the binary's job (`autoxide-host`, D-20261128-host-crate): it
+//! Sending spans to an OpenTelemetry collector is the binary's job (`autoxide-host`): it
 //! installs the propagator this file reads through. Until then the result is always an empty context.
 
 use axum::http::HeaderMap;

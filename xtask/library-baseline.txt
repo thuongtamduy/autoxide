@@ -1,4 +1,4 @@
-# Chỗ cũ chờ chuyển sang lớp của kernel (D-20261126-library-isolation, `cargo xtask check`). Mỗi dòng:
+# Chỗ cũ chờ chuyển sang lớp của kernel (`cargo xtask check`). Mỗi dòng:
 # `<luật> <số chỗ tối đa> <đường dẫn>` như `security-baseline.txt`. Chỉ được giảm: chuyển xong một module thì
 # xoá dòng của nó (gate chỉ cảnh báo khi số thật nhỏ hơn). Không thêm dòng cho code mới.
 #

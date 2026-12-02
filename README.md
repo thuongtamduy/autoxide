@@ -561,8 +561,7 @@ never share foreign keys. These rules are checked automatically by the gate.
 
 - [`STACK.md`](STACK.md) — which libraries are used and why
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — what is built, in what order
-- `docs/decisions/` — the decision log (the old entries are in [`docs/DECISIONS.md`](docs/DECISIONS.md), new
-  ones one file each here); `cargo xtask decisions` generates a by-topic index, `INDEX.md`, that is not committed
+- [`docs/DECISIONS.md`](docs/DECISIONS.md) — the decisions in force, by topic (no history; git keeps it)
 - [`CLAUDE.md`](CLAUDE.md) — the rules for contributors, human or AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — what changed in each release; released Docker images
   are at `ghcr.io/<owner>/autoxide`

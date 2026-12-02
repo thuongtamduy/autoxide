@@ -1,4 +1,4 @@
-//! Rào quyền tối đa cho khách con (bước 54 P4, như SCP của AWS; D-20261119-step54-guardrails).
+//! Rào quyền tối đa cho khách con (bước 54 P4, như SCP của AWS).
 //!
 //! - Khách cấp trên (hay nền tảng) đặt cho một khách cấp dưới danh sách permission tối đa. Không role
 //!   nào ở khách đó hay khách cháu của nó — kể cả `admin` — vượt được; người từ khách cha vào bằng

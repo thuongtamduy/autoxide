@@ -1,5 +1,5 @@
 //! Module `webhooks`: gửi event của mọi module tới hệ thống khác qua HTTPS, có chữ ký
-//! theo chuẩn Standard Webhooks, thử lại khi lỗi và lưu lịch sử gửi (D-081).
+//! theo chuẩn Standard Webhooks, thử lại khi lỗi và lưu lịch sử gửi.
 //!
 //! Quản trị viên (permission `webhooks.manage`) khai nơi nhận và các event muốn nhận ở
 //! `/api/v1/webhooks`. Module nhận mọi event qua `Module::subscriptions`, mỗi lần gửi là
@@ -49,7 +49,7 @@ struct WebhooksModule {
     config: Option<WebhooksConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for WebhooksModule {
     fn manifest(&self) -> Manifest {
         // Số ngày là hằng số của job dọn, không phải cấu hình.
@@ -59,7 +59,7 @@ impl Module for WebhooksModule {
             "Signed webhooks (Standard Webhooks) that send module events to other systems, with \
              retries and delivery history.",
         )
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
@@ -82,7 +82,7 @@ impl Module for WebhooksModule {
                     .mobile(MobilePlacement::Hidden, 50),
             ),
         )
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 // Điểm nhận webhook là cấu hình của khách nguồn (URL, secret): khách mới tự khai.

@@ -4,7 +4,7 @@
 //!
 //! - Người nhận là `notify_emails` do quản trị viên đặt, KHÔNG BAO GIỜ lấy từ dữ liệu gửi lên
 //!   (form không thành máy chuyển tiếp thư). `Reply-To` là email người gửi (nếu có).
-//! - Event được giao lại (D-054): mỗi mail mang `dedupe_key` = bài gửi + người nhận, nên giao
+//! - Event được giao lại: mỗi mail mang `dedupe_key` = bài gửi + người nhận, nên giao
 //!   lại không sinh mail thứ hai.
 //! - Mail này gửi cho quản trị viên nên được chứa câu trả lời (hợp đồng chung §5).
 

@@ -1,4 +1,4 @@
-//! Endpoint gọi điện (D-232): người mua (`/me/threads/{id}/voice|calls|callbacks`), nhân viên
+//! Endpoint gọi điện: người mua (`/me/threads/{id}/voice|calls|callbacks`), nhân viên
 //! (`/callbacks`, `/threads/{id}/calls`, `/voice/agent-session`, `/calls/{id}/recording`,
 //! `/voice/lines/{org_id}`), công khai (`/voice/webhooks/{provider}/{line_token}`). Số điện thoại của
 //! người mua không bao giờ có trong response — chỉ dạng che.

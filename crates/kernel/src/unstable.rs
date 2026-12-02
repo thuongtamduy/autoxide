@@ -1,4 +1,4 @@
-//! The experimental tier of the kernel (D-20261126-contract-tiers): parts whose shape is not settled yet. They are
+//! The experimental tier of the kernel: parts whose shape is not settled yet. They are
 //! compiled into every build, but only reachable from outside the kernel with the cargo feature `unstable`
 //! (off by default):
 //!

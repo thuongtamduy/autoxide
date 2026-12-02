@@ -1,6 +1,6 @@
 //! Loại THẬT của nội dung, đọc từ chữ ký ở đầu file ("magic bytes"), và kích thước ảnh.
 //!
-//! Client khai loại bằng `Content-Type`; máy chủ không tin lời khai đó (D-086): nội dung
+//! Client khai loại bằng `Content-Type`; máy chủ không tin lời khai đó: nội dung
 //! HTML khai là `image/png` mà lọt qua thì trình duyệt có thể chạy nó. Ở đây tự viết vài
 //! chục dòng nhận diện cho các loại thư viện media nhận; kích thước ảnh (JPEG, PNG, GIF,
 //! WebP, AVIF) đọc bằng thư viện `imagesize` — chỉ đọc header, không giải mã ảnh.
@@ -125,7 +125,7 @@ fn markup(head: &[u8]) -> Option<&'static str> {
 }
 
 /// Tìm nội dung chạy được trong SVG — `<script>`, thuộc tính `on…=`, liên kết `javascript:`,
-/// phần nhúng HTML — trên TOÀN BỘ file, từng mảnh khi đang nhận (D-149). Máy chủ đã trả SVG
+/// phần nhúng HTML — trên TOÀN BỘ file, từng mảnh khi đang nhận. Máy chủ đã trả SVG
 /// dạng tải về kèm CSP chặn script, nhưng file có thể được phục vụ chỗ khác (CDN, website
 /// đọc thẳng nơi lưu): không nhận thì không lo.
 #[derive(Debug, Default)]

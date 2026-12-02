@@ -330,7 +330,7 @@ impl Extras {
         self
     }
 
-    /// Builds the routes WITHOUT the layer that enforces `x-permissions` (D-20261126-permission-gate), so a test can
+    /// Builds the routes WITHOUT the layer that enforces `x-permissions`, so a test can
     /// see what the services themselves accept and check the documented lists against it. Only available with the
     /// test-only feature `permission-audit` (turned on by `autoxide-testkit`); never use it in a running application.
     #[cfg(feature = "permission-audit")]
@@ -373,14 +373,14 @@ pub fn build(
         prompts: &extras.prompts,
     });
     let _ = llms_slot.set(llms_text.clone());
-    // Resource server của OAuth (bước 71 G4, D-20261126-mcp-oauth): tài liệu khám phá luôn có mặt khi có MCP (trả
+    // Resource server của OAuth (bước 71 G4): tài liệu khám phá luôn có mặt khi có MCP (trả
     // 404 khi chưa bật) để hợp đồng OpenAPI không đổi theo cấu hình.
     let protected = Arc::new(oauth::ProtectedResources::new(
         extras.public_url.clone(),
         extras.authorization_server.clone(),
         mcp::endpoint_modules(&extras.tools, &resources, &extras.prompts).into_iter().collect(),
     ));
-    // `/llms-full.txt` và `/.well-known/api-catalog` (D-20261128-machine-discovery): bản đầy đủ điền sau khi có OpenAPI.
+    // `/llms-full.txt` và `/.well-known/api-catalog`: bản đầy đủ điền sau khi có OpenAPI.
     let discovery = discovery::Discovery {
         full: Arc::default(),
         catalog: axum::body::Bytes::from(
@@ -461,7 +461,7 @@ pub fn build(
                 crate::ops::approvals::gate(approvals.clone(), request, next)
             }));
         }
-        // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler (PT-14, D-20261126-permission-gate).
+        // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler (PT-14).
         let permissions = permission_gate::rules(name, routes.get_openapi());
         if !permissions.is_empty() && !extras.without_permission_gate {
             let permissions = Arc::new(permissions);
@@ -469,11 +469,11 @@ pub fn build(
                 permission_gate::gate(permissions.clone(), request, next)
             }));
         }
-        // Giới hạn request theo khách (tầng thứ ba, D-20261126-tenant-rate-limit), mọi module, đúng MỘT lớp và ở ngoài
+        // Giới hạn request theo khách (tầng thứ ba), mọi module, đúng MỘT lớp và ở ngoài
         // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → duyệt của agent → gói → handler.
-        // Request bị 429 không được lớp gói đếm vào hạn mức `kernel.api_requests` (D-20261126-api-quota-signed-in);
+        // Request bị 429 không được lớp gói đếm vào hạn mức `kernel.api_requests`;
         // request bị lớp permission hay gói từ chối vẫn trừ ngân sách của khách — dò hàng loạt bằng request bị 403
-        // cũng bị chặn (D-20261126-permission-gate).
+        // cũng bị chặn.
         if let Some(limiter) = tenant_limiter.clone() {
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
                 tenant_rate_limit::limit(limiter.clone(), request, next)
@@ -496,7 +496,7 @@ pub fn build(
     deprecation::mark_experimental(&mut openapi, &extras.experimental);
 
     // Tài liệu không đổi trong lúc chạy: đổi thành JSON một lần rồi trả lại mãi. `Bytes` clone
-    // chỉ tăng bộ đếm tham chiếu, không chép cả tài liệu (hơn 1 MB) mỗi request (D-158).
+    // chỉ tăng bộ đếm tham chiếu, không chép cả tài liệu (hơn 1 MB) mỗi request.
     let json = openapi.to_json().unwrap_or_default();
     let _ = openapi_slot.set(json.clone());
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) {
@@ -551,7 +551,7 @@ pub fn build(
         prompts: std::mem::take(&mut extras.prompts),
         tenant_limiter: tenant_limiter.clone(),
     };
-    // Một nguồn sự thật cho origin (D-20261125-tenant-cors): header CORS, kiểm `Origin` của MCP và kiểm khách
+    // Một nguồn sự thật cho origin: header CORS, kiểm `Origin` của MCP và kiểm khách
     // đều đọc `OriginGrant` lớp `cors::classify` để lại.
     let cors_policy =
         Arc::new(cors::CorsPolicy::new(config.cors_origins.clone(), extras.tenancy.clone()));
@@ -639,8 +639,7 @@ pub fn build(
     // request gặp đầu tiên. Đọc từ dưới lên sẽ ra thứ tự ở đầu file.
     let cache_policy = Arc::new(cache::Policy::new(config.public_cache_seconds));
     let router = router
-        // TRONG lớp 304: ETag lớp cache thêm cho đọc công khai cũng cho được `304`
-        // (D-20261119-step39-cdn-cache).
+        // TRONG lớp 304: ETag lớp cache thêm cho đọc công khai cũng cho được `304`.
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             cache::cache_headers(cache_policy.clone(), request, next)
         }))
@@ -649,7 +648,7 @@ pub fn build(
         // (CDN, reverse proxy) phải tách bản lưu theo header này, không thì trả nội dung của khách
         // này cho khách khác. Đặt ngoài lớp 304 để cả 304 cũng mang nó.
         .layer(middleware::map_response(vary_tenant))
-        // Response của sandbox mang `Autoxide-Sandbox` và `noindex` (D-232); cả 304 cũng vậy.
+        // Response của sandbox mang `Autoxide-Sandbox` và `noindex`; cả 304 cũng vậy.
         .layer(middleware::from_fn(crate::tenancy::sandbox::headers::mark))
         // Giới hạn mặc định của axum (2 MiB cho extractor) tắt đi: lớp `body_limit`
         // đã giới hạn theo từng route.
@@ -671,7 +670,7 @@ pub fn build(
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             idempotency::idempotency(idempotency.clone(), request, next)
         }));
-    // NGOÀI lớp idempotency: bản lưu để trả lại là bản chưa nén (D-20261119-step39-compression).
+    // NGOÀI lớp idempotency: bản lưu để trả lại là bản chưa nén.
     // Tắt bằng cấu hình thì lớp không có mặt.
     // Ngoài lớp nén: ETag của bản nén mang tên cách nén (RFC 9110 §8.8.3).
     let router = if config.compression {
@@ -781,7 +780,7 @@ fn sync_router(
 }
 
 /// Rejects a request with a NUL character (`%00`) in the path or query: that value reaching the database makes
-/// Postgres fail with a 500 while SQLite does not (D-157). One layer for every route, instead of each
+/// Postgres fail with a 500 while SQLite does not. One layer for every route, instead of each
 /// extractor.
 async fn refuse_nul_in_url(request: Request, next: Next) -> Response {
     let target = request.uri().path_and_query().map(|target| target.as_str()).unwrap_or_default();

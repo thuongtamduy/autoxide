@@ -1,4 +1,4 @@
-//! Plain language to filter (step 52 item 3, D-109): `POST /api/v1/kernel/filters/parse` takes a list name
+//! Plain language to filter (step 52 item 3): `POST /api/v1/kernel/filters/parse` takes a list name
 //! and a sentence ("my drafts this week"), has an AI model turn it into the list's parameters, then
 //! **validates each parameter against the filter schema** (P7 of step 51) — a parameter with a wrong name,
 //! wrong type or outside the value set goes to `ignored`. It never runs any command: the UI uses the result

@@ -135,7 +135,7 @@ impl RateLimiter {
 /// Groups IPv6 addresses by /64 block: a machine usually owns the whole block, and changing address within
 /// the block does not count as a new client. An IPv4 address written as IPv6 (`::ffff:a.b.c.d`, when the
 /// server listens on `[::]`) is treated as IPv4 - otherwise every IPv4 client would fall into the same
-/// `::/64` block and one client would get the whole group blocked (D-157).
+/// `::/64` block and one client would get the whole group blocked.
 fn group(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V6(v6) => {
@@ -155,7 +155,7 @@ fn group(address: IpAddr) -> IpAddr {
     }
 }
 
-/// The per-API-key limit (D-109): wraps the authenticator, counting one request each time an API key is
+/// The per-API-key limit: wraps the authenticator, counting one request each time an API key is
 /// authenticated (REST's `Principal` extractor, MCP's authentication layer - once per request). A request
 /// using a login session is not counted here (the per-address limit already applies).
 pub(super) struct ApiKeyLimited {
@@ -168,7 +168,7 @@ pub(super) struct ApiKeyLimited {
 enum KeyCounter {
     /// Each process counts separately.
     Memory(Gcra<Uuid>),
-    /// Counted jointly through the database, in batches (D-375).
+    /// Counted jointly through the database, in batches.
     Database(super::rate_limit_store::SharedCounter),
 }
 
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(group(ip("2001:db8:1:2:aaaa::1")), group(ip("2001:db8:1:2:bbbb::9")));
         assert_ne!(group(ip("2001:db8:1:2::1")), group(ip("2001:db8:1:3::1")));
         assert_eq!(group(ip("192.0.2.1")), ip("192.0.2.1"));
-        // IPv4 viết dạng IPv6: mỗi địa chỉ IPv4 vẫn là một client (D-157).
+        // IPv4 viết dạng IPv6: mỗi địa chỉ IPv4 vẫn là một client.
         assert_eq!(group(ip("::ffff:192.0.2.1")), ip("192.0.2.1"));
         assert_ne!(group(ip("::ffff:192.0.2.1")), group(ip("::ffff:192.0.2.2")));
     }

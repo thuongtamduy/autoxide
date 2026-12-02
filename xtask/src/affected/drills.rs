@@ -1,9 +1,9 @@
-//! Bài diễn tập khôi phục chỉ chạy ở pull request chạm sao lưu / khôi phục (D-20261128-drills-on-main). Tách khỏi
+//! Bài diễn tập khôi phục chỉ chạy ở pull request chạm sao lưu / khôi phục. Tách khỏi
 //! `affected.rs` cho file đỡ dài.
 
 /// Bài diễn tập khôi phục (`e2e::restore_drill…`: migrate mọi module, backup, restore — vài phút trên PostgreSQL) chỉ
 /// chạy ở pull request khi nó chạm đường sao lưu / khôi phục hay migration; push `main` (gate không `--pr`, filterset
-/// `all()`) và gate đầy đủ trước phát hành luôn chạy chúng trên cả hai database (D-20261128-drills-on-main).
+/// `all()`) và gate đầy đủ trước phát hành luôn chạy chúng trên cả hai database.
 const DRILL_TESTS: &str = "test(/(^|::)restore_drill/)";
 
 /// Đường dẫn mà đổi thì pull request vẫn chạy bài diễn tập (cộng mọi thay đổi làm filterset thành `all()`).

@@ -4,7 +4,7 @@
 //! Một người có thể có nhiều khoá: `user:<id>` khi đăng nhập, `phone:<HMAC số điện thoại>` và
 //! `address:<HMAC địa chỉ giao chuẩn hoá>`. `promotions` cộng lượt vào **mọi** khoá, nên đổi tài
 //! khoản hay mua vãng lai với cùng số điện thoại / địa chỉ vẫn bị đếm chung. Bản thô không rời
-//! module này: chỉ HMAC bằng khoá riêng của khách (D-194).
+//! module này: chỉ HMAC bằng khoá riêng của khách.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};

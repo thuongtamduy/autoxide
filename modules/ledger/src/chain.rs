@@ -1,4 +1,4 @@
-//! Chuỗi băm của sổ cái (mượn D-183 của audit): sửa, xoá hay chèn một bút toán đã niêm phong đều
+//! Chuỗi băm của sổ cái (mượn của audit): sửa, xoá hay chèn một bút toán đã niêm phong đều
 //! bị `autoxide doctor` phát hiện.
 //!
 //! Job `ledger.seal_entries` (10 giây) lấy các bút toán chưa niêm phong của từng sổ, khoá đầu chuỗi

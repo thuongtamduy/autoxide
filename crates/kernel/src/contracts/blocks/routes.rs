@@ -90,7 +90,7 @@ async fn list_blocks(
         })
         .collect();
     // Loại khối do module khai trong code (sổ cố định theo bản build), lọc theo gói của khách: phân trang
-    // trong bộ nhớ theo tên (D-20261125-list-pages mục 4).
+    // trong bộ nhớ theo tên.
     page_of(views, |view| view.name, &page)
 }
 

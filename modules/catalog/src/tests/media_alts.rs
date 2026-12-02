@@ -1,4 +1,4 @@
-//! `alt` của ảnh sản phẩm theo ngôn ngữ (D-202): bản ghi đè → `alt` của sản phẩm ở ngôn ngữ mặc
+//! `alt` của ảnh sản phẩm theo ngôn ngữ: bản ghi đè → `alt` của sản phẩm ở ngôn ngữ mặc
 //! định → `alt` của media theo ngôn ngữ; bỏ ảnh khỏi sản phẩm thì bỏ bản ghi đè.
 
 use std::sync::Arc;

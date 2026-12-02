@@ -1,4 +1,4 @@
-//! Khoá migration (D-20261121-migrate-on-start) trên database đang chọn: gate chạy cả SQLite (khoá
+//! Khoá migration trên database đang chọn: gate chạy cả SQLite (khoá
 //! file cạnh file database) và Postgres (advisory lock trên kết nối riêng).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -60,7 +60,7 @@ async fn nha_bang_drop_cung_duoc() {
     .unwrap();
 }
 
-/// Khoá của placement tách khỏi khoá chính (D-20261126-placement-migration-exclusive): lượt chạy nền giữ khoá
+/// Khoá của placement tách khỏi khoá chính: lượt chạy nền giữ khoá
 /// placement thì máy chủ khởi động (chỉ cần khoá chính) không phải chờ; hai bên khoá placement vẫn loại trừ nhau.
 #[tokio::test]
 async fn khoa_placement_tach_khoi_khoa_chinh() {

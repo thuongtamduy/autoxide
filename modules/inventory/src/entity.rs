@@ -1,4 +1,4 @@
-//! Bảng `inventory_…` (lớp `db` của kernel, D-20261126-kernel-data-layer) — mọi bảng là cấp khách hàng
+//! Bảng `inventory_…` (lớp `db` của kernel) — mọi bảng là cấp khách hàng
 //! (`tenant_id`: handle `tenant.db()` tự lọc theo khách). Chỉ dùng trong module này.
 
 pub(crate) mod level {
@@ -527,7 +527,7 @@ pub(crate) mod restock_alert {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Đăng ký báo khi có hàng lại (D-201). `store_key` = nút cửa hàng, hay `Uuid::nil()` cho kho bán
+    /// Đăng ký báo khi có hàng lại. `store_key` = nút cửa hàng, hay `Uuid::nil()` cho kho bán
     /// online (cột không NULL để khoá duy nhất chặn được trùng trên cả hai database).
     #[derive(Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "inventory_restock_alerts", scope = tenant)]
@@ -564,7 +564,7 @@ pub(crate) mod line_release {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Một lần trả riêng một phần chỗ giữ (D-20261119-step42-preorder-cancel); `reference` duy nhất.
+    /// Một lần trả riêng một phần chỗ giữ; `reference` duy nhất.
     #[derive(Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "inventory_line_releases", scope = tenant)]
     pub struct Model {

@@ -124,4 +124,4 @@ Three lookups answer a list in `data` without `pagination`, because they return 
 
 The changelog lists every endpoint and tool that changed, with its default order and the behaviour changes (lists
 whose order changed, `limit` parameters of a single endpoint replaced by the shared one): see the "Changed" section
-of `CHANGELOG.md` for this release, entries marked **Breaking (pre-1.0, D-20261125-list-pages)**.
+of `CHANGELOG.md` for this release, entries marked **Breaking (pre-1.0)**.

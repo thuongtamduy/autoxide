@@ -44,7 +44,7 @@ pub(crate) async fn limit_uses(
 
 /// Một trang lượng dùng của khách `tenant`, theo khoá hạn mức. Không nằm trong database: dựng từ sổ
 /// hạn mức module khai (trong code) cộng phần riêng theo phần của gói — số dòng theo cấu trúc sổ hạn mức,
-/// nên phân trang trong bộ nhớ (`page_of`, D-20261125-list-pages mục 4).
+/// nên phân trang trong bộ nhớ (`page_of`).
 pub(crate) async fn limit_use_page(
     service: &PlansService,
     tenant: TenantId,

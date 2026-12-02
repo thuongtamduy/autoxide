@@ -5,7 +5,7 @@ pub(crate) mod sold_product {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_sold_products` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_sold_products` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_sold_products", scope = tenant)]
     pub(crate) struct SoldProductRow {
@@ -24,7 +24,7 @@ pub(crate) mod product_stat {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_product_stats` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_product_stats` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_product_stats", scope = tenant)]
     pub(crate) struct ProductStatRow {
@@ -45,7 +45,7 @@ pub(crate) mod co_purchase {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_co_purchases` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_co_purchases` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_co_purchases", scope = tenant)]
     pub(crate) struct CoPurchaseRow {
@@ -64,7 +64,7 @@ pub(crate) mod embedding {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_embeddings` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_embeddings` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_embeddings", scope = tenant)]
     pub(crate) struct EmbeddingRow {
@@ -88,7 +88,7 @@ pub(crate) mod similar_product {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_similar_products` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_similar_products` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_similar_products", scope = tenant)]
     pub(crate) struct SimilarProductRow {

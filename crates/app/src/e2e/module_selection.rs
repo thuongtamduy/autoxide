@@ -51,7 +51,7 @@ fn enabled(settings: &Settings) -> Vec<&'static str> {
         .collect()
 }
 
-/// Danh sách hạng đã chốt (D-20261121-module-selection, D-20261130-module-tiers-1-0). Đổi hạng một
+/// Danh sách hạng đã chốt. Đổi hạng một
 /// module là đổi hành vi mặc định của mọi bản cài: bài này buộc việc đó phải cố ý, và
 /// `docs/MODULES.md` phải theo.
 #[test]
@@ -250,7 +250,7 @@ async fn tap_toi_thieu_migrate_khoi_dong_va_phuc_vu() {
 
 /// Người nâng cấp từ bản mà mọi module đều chạy: database có bảng và dữ liệu của module thử
 /// nghiệm, bản mới mặc định tắt chúng. Runtime vẫn dựng được, không migration nào "còn thiếu", dữ liệu
-/// còn nguyên; `serve` từ chối khởi động với đúng dòng cấu hình cần thêm (D-20261130-module-tiers-1-0),
+/// còn nguyên; `serve` từ chối khởi động với đúng dòng cấu hình cần thêm,
 /// tắt có chủ ý bằng `-tên` thì chạy; bật lại là dùng tiếp.
 #[tokio::test]
 async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
@@ -328,7 +328,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let (message, hint) = crate::modules::dormant_notice(&new.modules, &with_data);
         assert!(message.contains("newsletter (1 table(s) with rows)"), "{message}");
         assert!(hint.contains("`AUTOXIDE_MODULES=official,newsletter`"), "{hint}");
-        // Không chọn `newsletter` mà cũng không nêu `-newsletter`: `serve` không khởi động (D-20261130-module-tiers-1-0)
+        // Không chọn `newsletter` mà cũng không nêu `-newsletter`: `serve` không khởi động
         // và câu lỗi cho đúng dòng bật lại, rồi dòng tắt hẳn.
         let refused =
             crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
@@ -370,7 +370,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
     .unwrap();
 }
 
-/// Chế độ "nghỉ" (bước 70 P9, D-20261125-dormant-modules): module nào góp phần vào bản xuất dữ liệu cá
+/// Chế độ "nghỉ" (bước 70 P9): module nào góp phần vào bản xuất dữ liệu cá
 /// nhân hay xoá dữ liệu khi tài khoản bị xoá lúc đang BẬT thì cũng phải làm việc đó lúc đang TẮT
 /// (`Module::dormant`). Quên khai thì dữ liệu của module tắt bị bỏ sót khi người dùng đòi xuất / xoá —
 /// bài này đỏ ở đây chứ không ở máy người cài.
@@ -419,7 +419,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan_nhu_khi_bat() {
     .unwrap();
 }
 
-/// Ca nâng cấp của bước 71 G1 (D-20261130-module-tiers-1-0): `catalog` từng là module chính thức, bản mới đổi nó sang
+/// Ca nâng cấp của bước 71 G1: `catalog` từng là module chính thức, bản mới đổi nó sang
 /// thử nghiệm nên không bật mặc định. Database có sản phẩm, người cài không đặt `AUTOXIDE_MODULES`: `serve` và
 /// `doctor` báo LỖI kèm đúng dòng cần thêm, không tắt trong im lặng; thêm đúng dòng đó thì sản phẩm còn nguyên.
 #[tokio::test]

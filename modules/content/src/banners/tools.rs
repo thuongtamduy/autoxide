@@ -1,5 +1,5 @@
 //! Tool MCP cho banner (bước 55): cùng service, cùng permission với REST (luật kiến trúc 8). Tool
-//! không bật banner: chỉ tạo / sửa bản nháp, người dùng bật lên (D-109). Chữ do agent viết mặc
+//! không bật banner: chỉ tạo / sửa bản nháp, người dùng bật lên. Chữ do agent viết mặc
 //! định mang dấu `ai_assisted`.
 
 use autoxide_kernel::http::{Schema, Validate};

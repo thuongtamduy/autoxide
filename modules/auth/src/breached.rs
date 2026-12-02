@@ -1,4 +1,4 @@
-//! Chặn mật khẩu phổ biến hay đã lộ (NIST SP 800-63B-4 §3.1.1.2, bước 71 G7, D-20261127-breached-passwords).
+//! Chặn mật khẩu phổ biến hay đã lộ (NIST SP 800-63B-4 §3.1.1.2, bước 71 G7).
 //!
 //! NIST yêu cầu so mật khẩu mới với danh sách giá trị "hay dùng, dễ đoán hay đã lộ" và từ chối nếu trùng.
 //! Danh sách đi kèm binary (`data/common-passwords.txt`), kiểm hoàn toàn offline: không gửi mật khẩu hay

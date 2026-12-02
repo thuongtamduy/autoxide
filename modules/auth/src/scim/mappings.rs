@@ -2,7 +2,7 @@
 //! chưa có luật". Người tạo luật phải gán được role đó ở nút đó (cùng kiểm như gán membership:
 //! nút trong phạm vi, có mọi permission của role, `admin` chỉ ở gốc) — luật là cách gán role cho
 //! mọi người trong nhóm, nên không được dùng để tự nâng quyền. Bỏ luật cũng vậy: chỉ người cấp được
-//! role đó ở nút đó mới bỏ được (D-20261125-scim-grant-cover).
+//! role đó ở nút đó mới bỏ được.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};
@@ -113,8 +113,7 @@ impl ScimService {
     }
 
     /// Thêm luật "nhóm `group_id` → role `role_id` ở nút `org_id`", rồi cấp role cho mọi thành
-    /// viên hiện có của nhóm. Trả luật và kết quả đồng bộ từng thành viên (D-20261125-scim-grant-cover,
-    /// D-20261125-scim-sync-report: thành viên của nhóm chưa có luật có thể do token quyền thấp đưa vào
+    /// viên hiện có của nhóm. Trả luật và kết quả đồng bộ từng thành viên (///: thành viên của nhóm chưa có luật có thể do token quyền thấp đưa vào
     /// — người đặt luật chịu trách nhiệm cho danh sách này, nên nó được trả về để xem lại).
     pub(crate) async fn create_mapping(
         &self,
@@ -185,7 +184,7 @@ impl ScimService {
         // phải nhân sự mà lần đồng bộ bỏ qua). Đọc qua kết nối ghi: ngay sau commit, replica có thể trễ.
         let holders = holders_of(tenant, org_id, role_id, &report.synced).await?;
         report.synced.retain(|user_id| holders.contains(user_id));
-        // Thành viên mà người đưa vào không cấp được role này: chờ duyệt (D-20261128-scim-owners) — chỉ giữ người chờ
+        // Thành viên mà người đưa vào không cấp được role này: chờ duyệt — chỉ giữ người chờ
         // ĐÚNG luật này và chưa giữ role, để người đặt luật xem và duyệt
         // (`POST …/scim/groups/{id}/members/{user_id}/approve`).
         report.waiting.retain(|(user_id, pairs)| {
@@ -217,7 +216,7 @@ impl ScimService {
             .one()
             .await?;
         // Bỏ luật là gỡ role đó khỏi mọi thành viên nhóm: chỉ người cấp được role đó ở nút đó mới
-        // bỏ được (cùng luật như khi đặt luật, D-20261125-scim-grant-cover).
+        // bỏ được (cùng luật như khi đặt luật).
         let taken = [(row.org_id, row.role_id)];
         if let Err(error) =
             crate::role::require_grantable(&transaction, tenant, principal, &[], &taken).await

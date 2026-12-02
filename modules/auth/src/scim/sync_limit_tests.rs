@@ -1,5 +1,5 @@
 //! Hạn mức số nhân sự (`auth.members`) khi lần đồng bộ SCIM chỉ áp một phần, và kết quả đồng bộ khi
-//! đặt luật ánh xạ (D-20261125-scim-sync-report). Khách riêng `alpha`: khách mặc định được miễn hạn
+//! đặt luật ánh xạ. Khách riêng `alpha`: khách mặc định được miễn hạn
 //! mức. Cả SQLite và Postgres.
 
 use std::collections::BTreeSet;
@@ -409,7 +409,7 @@ async fn nguoi_cho_thu_101_tro_di_khong_bi_doi() {
     .unwrap();
 }
 
-/// P16 (D-20261128-member-slot-settle): hai lần đổi role THẬT cho cùng một người chạy đồng thời (một gỡ hết, một
+/// P16: hai lần đổi role THẬT cho cùng một người chạy đồng thời (một gỡ hết, một
 /// gán) — sau cả hai, chỗ trong hạn mức khớp với việc người đó còn giữ role hay không. Trước đây lượt gỡ đọc
 /// "không còn role" trước khi lượt gán commit rồi trả chỗ, còn lượt gán thấy người đó vốn có role nên không giữ lại.
 #[tokio::test]

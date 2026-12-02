@@ -1,5 +1,5 @@
 //! REST handlers and MCP tools of tenant management: they call exactly the `TenantAdmin` functions.
-//! Moved out of `admin.rs` unchanged (D-20261118-file-length).
+//! Moved out of `admin.rs` unchanged.
 
 use super::*;
 

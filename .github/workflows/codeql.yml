@@ -1,10 +1,10 @@
-# CodeQL: phân tích tĩnh mã Rust, TypeScript của SDK và chính các workflow (D-20261126-road-to-1-0, G8). Kết quả vào
+# CodeQL: phân tích tĩnh mã Rust, TypeScript của SDK và chính các workflow (G8). Kết quả vào
 # tab Security → Code scanning. Chạy khi push main, trên pull request, và mỗi tuần (lỗ hổng mới trong bộ truy vấn).
 # Pull request không chạm Rust (`scripts/rust-changed.sh`, cùng danh sách `scripts/rust-free-paths.txt` với gate) thì bỏ
 # phần quét của `analyze (rust)` — phần mất hơn 20 phút — và chỉ tải lên một kết quả rỗng cho cấu hình `/language:rust`
 # để check "Code scanning results" không báo thiếu cấu hình; push main, lịch hằng tuần và chạy tay luôn quét đủ ba ngôn
-# ngữ (D-20261128-codeql-rust-on-change, D-20261128-codeql-rust-placeholder).
-# Chỉ chạy khi repo công khai (D-197): repo riêng tư cần GitHub Advanced Security có phí.
+# ngữ.
+# Chỉ chạy khi repo công khai: repo riêng tư cần GitHub Advanced Security có phí.
 name: CodeQL
 
 on:
@@ -62,7 +62,7 @@ jobs:
         # `rust` và `actions` không cần build (build-mode none); JS/TS cũng vậy. Matrix luôn đủ ba ngôn ngữ: Code scanning
         # so cấu hình (workflow + job + matrix + category) của PR với nhánh gốc, thiếu `rust` thì check "Code scanning
         # results" đỏ "1 configuration not found". Khi `plan` nói chắc chắn PR không chạm Rust (đúng chuỗi `false`), phần
-        # `rust` không quét mà tải lên kết quả rỗng cho đúng cấu hình đó (D-20261128-codeql-rust-placeholder).
+        # `rust` không quét mà tải lên kết quả rỗng cho đúng cấu hình đó.
         language: ["rust", "javascript-typescript", "actions"]
     env:
       # `true` chỉ khi đây là phần `rust` và `plan` in đúng `false`; mọi trường hợp khác quét thật (không lỗi mở theo
@@ -77,7 +77,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # Bỏ qua code chỉ dùng cho test (D-20261127-codeql-skip-tests).
+          # Bỏ qua code chỉ dùng cho test.
           config-file: ./.github/codeql/codeql-config.yml
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         if: ${{ env.PLACEHOLDER != 'true' }}

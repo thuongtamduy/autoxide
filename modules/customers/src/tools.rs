@@ -1,7 +1,7 @@
 //! Tool MCP của module `customers`. Mỗi tool: một kiểu đầu vào (kiểm như thân JSON của REST),
 //! permission như endpoint REST tương ứng, thân là MỘT lời gọi service — không có logic riêng (luật
 //! kiến trúc 8). Hồ sơ trả về luôn mang liên hệ đã che; chỉ `reveal_contact` trả đủ và ghi audit
-//! (D-226). Gắn nhãn và ghi chú lên hồ sơ dùng tool chung của kernel (loại `customers.customer`).
+//!. Gắn nhãn và ghi chú lên hồ sơ dùng tool chung của kernel (loại `customers.customer`).
 
 use std::sync::Arc;
 

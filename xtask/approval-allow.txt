@@ -1,5 +1,5 @@
 # Lệnh rủi ro được chạy ngay khi AI agent gọi, không chờ người duyệt (luật `api-approval` / `mcp-approval`,
-# xtask/src/api_approval.rs, D-20261128-agent-approval-audit). Mỗi dòng: `<luật> <METHOD|TOOL> <đường dẫn|tool> # lý do`.
+# xtask/src/api_approval.rs). Mỗi dòng: `<luật> <METHOD|TOOL> <đường dẫn|tool> # lý do`.
 # Chỉ ba loại được miễn: thu hồi quyền (phải tức thì, hoàn tác bằng cách cấp lại), dữ liệu nhỏ của chính người gọi,
 # trạng thái quy trình không mất dữ liệu. Lệnh của module đang được chuyển sang lớp kernel (3B/3C) ghi tạm ở cuối,
 # gắn duyệt ngay sau khi phiên đó merge — chỉ giảm.

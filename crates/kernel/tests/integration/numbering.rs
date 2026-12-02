@@ -107,7 +107,7 @@ async fn numbering_scopes_and_tenants_independent() {
 }
 
 /// Cấp số qua handle `db` của khách (`tenant.db()`, như module đã chuyển): chốt chặn khách lúc chạy
-/// (D-20261128-tenant-runtime-guard) cho câu upsert của `kernel_sequences` chạy; hai khách cùng tên dãy đếm riêng.
+/// cho câu upsert của `kernel_sequences` chạy; hai khách cùng tên dãy đếm riêng.
 #[tokio::test]
 async fn numbering_next_on_a_tenant_handle() {
     use autoxide_kernel::db::register_tenant_tables_for_tests;

@@ -1,4 +1,4 @@
-//! The civil calendar: [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`] (D-20261128-library-layer-plan
+//! The civil calendar: [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`] (
 //! point 3). They replace `jiff::tz::TimeZone`, `jiff::civil::{Time, Weekday, DateTime}` in module code.
 
 use std::fmt;
@@ -77,7 +77,7 @@ impl fmt::Display for TimeZone {
 }
 
 /// A time zone a [`Timestamp`] or [`Date`] can be placed in: [`TimeZone`], and during the transition also
-/// `jiff::tz::TimeZone` (old path, D-20261127-transition-paths). Sealed: only the kernel implements it.
+/// `jiff::tz::TimeZone` (old path). Sealed: only the kernel implements it.
 pub trait Zone: sealed::Sealed {
     #[doc(hidden)]
     fn jiff_zone(&self) -> &jiff::tz::TimeZone;
@@ -209,7 +209,7 @@ impl Weekday {
     }
 }
 
-// Đường cũ (D-20261127-transition-paths): đổi từ `Date::weekday()` cũ; gỡ cùng hàm đó.
+// Đường cũ: đổi từ `Date::weekday()` cũ; gỡ cùng hàm đó.
 impl From<jiff::civil::Weekday> for Weekday {
     fn from(value: jiff::civil::Weekday) -> Self {
         Weekday::from_number_from_monday(value.to_monday_one_offset()).unwrap_or(Weekday::Monday)

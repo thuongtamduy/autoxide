@@ -30,7 +30,7 @@ pub(crate) const EXPIRE_PICKUPS: &str = "orders.expire_pickups";
 /// Đánh dấu bảo hành hết hạn (mỗi ngày).
 pub(crate) const EXPIRE_WARRANTIES: &str = "orders.expire_warranties";
 
-/// Quá hạn trả phần còn lại của đơn trả trước một phần (mỗi giờ, D-232).
+/// Quá hạn trả phần còn lại của đơn trả trước một phần (mỗi giờ).
 pub(crate) const EXPIRE_PREORDER_BALANCES: &str = "orders.expire_preorder_balances";
 
 /// Số bản ghi một lượt của job định kỳ.

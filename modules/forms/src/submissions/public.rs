@@ -262,7 +262,7 @@ impl FormsService {
     }
 }
 
-/// Khoá dòng form `id` tới hết transaction (`rows::lock_one`, D-181; không ghi gì nên ETag giữ
+/// Khoá dòng form `id` tới hết transaction (`rows::lock_one`; không ghi gì nên ETag giữ
 /// nguyên). `false`: form không còn.
 async fn lock_form(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
     Ok(transaction

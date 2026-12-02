@@ -1,4 +1,4 @@
-//! Mua không cần tài khoản (D-201, D-202, D-204): tra đơn bằng số đơn + mã một lần, token xem đơn,
+//! Mua không cần tài khoản: tra đơn bằng số đơn + mã một lần, token xem đơn,
 //! huỷ / đổi địa chỉ / mở hỗ trợ bằng token, gắn đơn vào tài khoản, trả lời tự động về trạng thái đơn.
 
 use super::CatalogExt as _;
@@ -468,11 +468,11 @@ async fn mo_ho_tro_va_gan_don_vao_tai_khoan() {
         let answer = source.answer(&tenant, &stranger, "orders.order_status", &params, "en").await;
         assert_eq!(answer.unwrap(), None);
 
-        // `auth` hỏi số đã xác thực của token (tạo tài khoản từ số điện thoại, D-202).
+        // `auth` hỏi số đã xác thực của token (tạo tài khoản từ số điện thoại).
         let lookups = guests.shop.api::<dyn crate::api::OrderLookups>().unwrap();
         assert_eq!(lookups.verified_phone(&tenant, &token).await.unwrap(), Some(PHONE.to_owned()));
         assert_eq!(lookups.verified_phone(&tenant, "nope").await.unwrap(), None);
-        // Bản trung lập của kernel mà `auth` dùng (D-20261122-late-apis): cùng câu trả lời.
+        // Bản trung lập của kernel mà `auth` dùng: cùng câu trả lời.
         let tokens =
             guests.shop.api::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>().unwrap();
         let phone = tokens.verified_phone(&tenant, &token).await.unwrap().unwrap();

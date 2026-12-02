@@ -14,7 +14,7 @@
 //!
 //! Câu trả lời luôn GIỐNG HỆT (202, cùng thân) dù email mới, đang chờ, đã xác nhận, bị chặn hay
 //! bị bỏ vì spam: không ai dò được địa chỉ nào đã có trong danh sách. Thời gian trả lời cũng
-//! không lộ: phần tuỳ theo trạng thái của địa chỉ chạy trong job (D-154).
+//! không lộ: phần tuỳ theo trạng thái của địa chỉ chạy trong job.
 //!
 //! Buộc xác nhận qua mail, kể cả ở danh sách không bật double opt-in, khi: bị `Quarantine` (gửi
 //! quá nhanh… — người thật bấm link là xong, bot thì không); hoặc đăng ký hiện có đang
@@ -259,7 +259,7 @@ impl NewsletterService {
         // Pha hai: một transaction ngắn, CÙNG một việc cho mọi địa chỉ — xếp job và chèn nonce
         // của token form. Việc tuỳ theo trạng thái của địa chỉ (tạo người, đổi đăng ký, token
         // xác nhận, mail) chạy trong job, nên thời gian trả lời không lộ địa chỉ đã có hay chưa
-        // (D-154). Nonce đã có (gửi lại cùng token) → rollback: không xếp job thứ hai.
+        //. Nonce đã có (gửi lại cùng token) → rollback: không xếp job thứ hai.
         let transaction = tenant.db().begin_write().await?;
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         if let Claim::Replay { .. } = checked.claim(&transaction, tenant, MODULE, None).await? {
@@ -450,8 +450,8 @@ impl NewsletterService {
         let mut confirmed = Vec::new();
         for id in &list_ids {
             let Some(list) = lists.get(id) else { continue };
-            // Khoá dòng đăng ký (D-181): huỷ đăng ký cùng lúc từng bị ghi đè thành `confirmed`
-            // trên Postgres — người vừa từ chối nhận thư lại thành đã đồng ý (D-367).
+            // Khoá dòng đăng ký: huỷ đăng ký cùng lúc từng bị ghi đè thành `confirmed`
+            // trên Postgres — người vừa từ chối nhận thư lại thành đã đồng ý.
             let Some(existing) = transaction
                 .find::<SubscriptionRow>()
                 .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
@@ -502,7 +502,7 @@ impl NewsletterService {
         transaction.commit().await?;
         tracing::info!(subscriber_id = %subscriber_id, lists = confirmed.len(), "newsletter subscription confirmed");
         // Sổ đồng ý chung ghi sau commit (người đăng ký chỉ biết chắc trong transaction); lúc gửi
-        // luôn hỏi lại sổ (D-367).
+        // luôn hỏi lại sổ.
         self.sync_consents_quietly(tenant, subscriber_id).await;
         Ok(confirmed)
     }
@@ -643,7 +643,7 @@ impl NewsletterService {
         let tenant = &resolved;
         let before = self.preferences_in(tenant, token).await?;
         // Thư mang token: huỷ danh sách của chính thư đó thì ghi vào lượt gửi (số huỷ của chiến
-        // dịch, D-269).
+        // dịch).
         let origin = self
             .by_token(tenant, token)
             .await?

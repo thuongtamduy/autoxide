@@ -292,7 +292,7 @@ async fn duong_dan_trung_va_anh_rieng_tu() {
     .unwrap();
 }
 
-/// Bản công khai kèm ảnh trong thân bài, theo thứ tự xuất hiện và không lặp (D-168); ảnh
+/// Bản công khai kèm ảnh trong thân bài, theo thứ tự xuất hiện và không lặp; ảnh
 /// thôi công khai sau khi đăng thì không còn trong danh sách.
 #[tokio::test]
 async fn anh_trong_than_bai_cua_ban_cong_khai() {
@@ -402,7 +402,7 @@ async fn chuyen_huong_lam_tay() {
     .unwrap();
 }
 
-/// Ảnh của bản công khai tra theo ngôn ngữ của bài (D-202): `alt` là bản dịch của ngôn ngữ đó
+/// Ảnh của bản công khai tra theo ngôn ngữ của bài: `alt` là bản dịch của ngôn ngữ đó
 /// khi `media` có, không thì bản mặc định — ở đây bộ `media` giả trả `[<ngôn ngữ>]`.
 #[tokio::test]
 async fn anh_cua_ban_cong_khai_theo_ngon_ngu_cua_bai() {

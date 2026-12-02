@@ -1,7 +1,7 @@
 # Changelog fragments
 
 Do not edit `CHANGELOG.md` in a pull request. Add a file here instead, so that pull requests
-written in parallel never conflict on the same lines (decision D-20261119-changelog-fragments).
+written in parallel never conflict on the same lines.
 
 - **Name:** `<name>.<section>.md`. `<name>` is lowercase letters, digits and `-` (the branch or
   the task, e.g. `step45-checkout`); `<section>` is one of `added`, `changed`, `deprecated`,

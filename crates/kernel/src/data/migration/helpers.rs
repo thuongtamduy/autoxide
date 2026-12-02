@@ -1,5 +1,4 @@
-//! Migrations for the helper tables that the kernel defines and a module owns, bundled into ONE call
-//! (D-20261122-module-helpers).
+//! Migrations for the helper tables that the kernel defines and a module owns, bundled into ONE call.
 //!
 //! The event (outbox) table and the job table grew over several roadmap steps, so an existing module lists
 //! each step: `outbox_migration`, `outbox_actor_migration`, `jobs_migration`,

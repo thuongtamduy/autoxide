@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate của Autoxide: định nghĩa "xong". Hai mức (D-173):
+# Gate của Autoxide: định nghĩa "xong". Hai mức:
 #
 #   ./gate.sh --quick   gate nhanh, trước mỗi commit lúc đang làm một bước: như dưới đây
 #                       nhưng chỉ chạy test của crate bị sửa (kể từ lần gate nhanh xanh gần
@@ -7,20 +7,20 @@
 #                       trên SQLite, không cần Docker. Test chạy bằng nextest khi có (từ 0.9.85; cài mà cũ
 #                       hơn thì đỏ), không thì bộ chạy `cargo xtask`.
 #   ./gate.sh           gate đầy đủ: bắt buộc trước khi merge vào main và trước khi phát hành.
-#   ./gate.sh --pr      gate của pull request trên CI (D-20261118-ci-pr-affected-tests): như gate đầy đủ nhưng chỉ chạy test
+#   ./gate.sh --pr      gate của pull request trên CI: như gate đầy đủ nhưng chỉ chạy test
 #                       của crate bị sửa so với GATE_BASE (mặc định origin/main) và crate phụ thuộc
 #                       vào chúng, trên cả SQLite và Postgres, không chạy doc-test. Push lên main
 #                       vẫn chạy gate đầy đủ.
 #
 #   --only lint|sqlite|postgres   đi kèm gate đầy đủ hoặc `--pr`: chỉ chạy một phần, để CI chạy ba
-#                       phần trên ba máy cùng lúc (D-20261119-ci-faster). Ba phần cộng lại đúng bằng
+#                       phần trên ba máy cùng lúc. Ba phần cộng lại đúng bằng
 #                       gate không có cờ này:
 #                         lint      bước 1–6 (fmt, clippy, xtask check, api-diff, sdk --check, deny,
 #                                   gitleaks);
 #                         sqlite    bước 7 (kèm doc-test ở gate đầy đủ);
 #                         postgres  bước 8.
 #                       Không có `--only` thì chạy cả ba, như cũ.
-#   --only example      module ở repo riêng (D-20261121-external-modules): `examples/external-module/check.sh` — workspace
+#   --only example      module ở repo riêng: `examples/external-module/check.sh` — workspace
 #                       Cargo riêng gồm một module và binary ghép nó với module chính thức; fmt, clippy, test trên
 #                       SQLite và (khi có GATE_POSTGRES_URL) Postgres — cộng `cargo xtask check-module` trên module
 #                       đó; rồi sinh khung `cargo xtask new-module --external` vào thư mục tạm và lint + test nó trên
@@ -28,7 +28,7 @@
 #                       nhanh chỉ chạy khi `examples/` hay `xtask/src/scaffold.rs` đổi so với origin/main (nó build
 #                       lại cả core ở workspace riêng).
 #   --only build        đi kèm gate đầy đủ hoặc `--pr`: build mọi chương trình test MỘT lần thành archive
-#                       của nextest ở GATE_ARCHIVE_DIR (D-20261120-ci-nextest-archive), kèm file `filter`
+#                       của nextest ở GATE_ARCHIVE_DIR, kèm file `filter`
 #                       (filterset chọn test: `all()` ở gate đầy đủ, crate bị ảnh hưởng ở `--pr`; `--pr` ghi thêm
 #                       `tests.json` — các test được chọn — để CI chọn số máy chạy test). Gate đầy
 #                       đủ chạy luôn doc-test ở đây (chúng cần trình biên dịch). Không chạy test nào khác.
@@ -39,14 +39,14 @@
 #                       như `cargo xtask test-all`.
 #   --shard k/n         đi kèm gate đầy đủ hoặc `--pr`: bước test (7, 8) chỉ chạy phần thứ k trong n
 #                       phần của mọi test (`cargo xtask … --shard`); n phần cộng lại đúng bằng mọi
-#                       test, doc-test chạy ở phần 1. CI chạy mỗi phần trên một máy (D-20261119-ci-faster).
+#                       test, doc-test chạy ở phần 1. CI chạy mỗi phần trên một máy.
 #
 # CI trên GitHub (.github/workflows/ci.yml): pull request chạy `--pr`, push lên main chạy gate đầy
-# đủ (D-175, D-197), mỗi lần tách thành nhiều job: `--only lint`, `--only build` (archive test), rồi
-# `--only sqlite|postgres --archive … --shard k/n` chạy song song (D-20261120-ci-nextest-archive);
+# đủ, mỗi lần tách thành nhiều job: `--only lint`, `--only build` (archive test), rồi
+# `--only sqlite|postgres --archive … --shard k/n` chạy song song;
 # gate trên máy vẫn là định nghĩa "xong", CI là lưới thứ hai.
 #
-# Thay đổi không chạm Rust (D-20261125-ci-skip-rust): `scripts/rust-changed.sh` in `false` khi mọi file đã đổi nằm
+# Thay đổi không chạm Rust: `scripts/rust-changed.sh` in `false` khi mọi file đã đổi nằm
 # trong danh sách cho phép `scripts/rust-free-paths.txt` (tài liệu, SDK TypeScript, changelog, quyết định…). Khi đó
 # `--pr` và `--quick` bỏ clippy (bước 2) — kết quả của nó không thể khác ở base; các bước rẻ còn lại vẫn chạy. Trên CI,
 # pull request như vậy còn bỏ phần nặng của job `build tests`, các shard test và `external module example` (gate.yml);
@@ -59,19 +59,19 @@
 #   1. định dạng            cargo fmt --check
 #   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust)
 #      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
-#                           định, D-20261121-avif-feature); phần riêng `--only avif`, CI chạy job riêng
+#                           định); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định của kernel/testkit không lộ kiểu thử nghiệm
 #                           (`unstable::`) hay kiểu của thư viện bọc; chạy sau clippy, khi có Rust đổi; CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
-#                           từ 1.0.0 tự chặn (D-20261129-faster-pre-1-0);
+#                           từ 1.0.0 tự chặn;
 #                           cargo xtask sdk --check: SDK TypeScript khớp docs/openapi.json;
 #                           có Node thì `tsc --noEmit` trên SDK và ví dụ của docs/guides (gate nhanh: khi chúng đổi)
 #   5. thư viện             cargo deny check (license, lỗ hổng, nguồn)
 #   6. secret               gitleaks: toàn bộ lịch sử đi tới được từ HEAD (không quét nhánh khác), thay đổi chưa commit và file mới chưa track
 #   7. test trên SQLite
 #   8. test trên Postgres   (tự dựng một container Docker dùng xong bỏ)
-#   Bước 7 và 8 chạy các file test song song (`cargo xtask test-all`, D-299); trên Postgres giới
+#   Bước 7 và 8 chạy các file test song song (`cargo xtask test-all`); trên Postgres giới
 #   hạn tổng số test chạy cùng lúc để không vượt số kết nối của máy chủ.
 #   Bước 7 và 8 chạy thêm test lưu file trên S3: gate dựng một máy chủ S3 giả lập
 #   (moto) trong Docker, dùng xong bỏ.
@@ -99,13 +99,12 @@
 #   GATE_ARCHIVE_DIR     với --only build: thư mục ghi archive test và file filter (mặc định
 #                        target/gate-archive).
 #   GATE_DEPS_OPT_LEVEL  với --only build: mức tối ưu (0|1|2|3) của THƯ VIỆN NGOÀI trong archive test. Mặc định
-#                        `0` trên GitHub Actions (build một lần, chạy một lần: build từ đầu nhanh hơn ~23%,
-#                        D-20261120-build-faster), còn lại để nguyên `opt-level = 1` của Cargo.toml
+#                        `0` trên GitHub Actions (build một lần, chạy một lần: build từ đầu nhanh hơn ~23%), còn lại để nguyên `opt-level = 1` của Cargo.toml
 #                        (máy dev chạy test nhiều lần). Rỗng: không đổi.
-#   GATE_LOCAL           `on` (mặc định) | `off` — công tắc của gate nhanh (D-20261125-local-gate-switch). `off` cùng `--quick`:
+#   GATE_LOCAL           `on` (mặc định) | `off` — công tắc của gate nhanh. `off` cùng `--quick`:
 #                        chạy fmt, xtask check, SDK, clippy (như gate nhanh: bỏ khi thay đổi không chạm Rust), api-diff,
 #                        cargo deny, gitleaks rồi báo xanh; KHÔNG kiểm file sinh, không test — CI trên pull request kiểm
-#                        phần đó. Clippy giữ lại (D-20261126-light-gate-clippy): vài phút, bắt lỗi biên dịch và lint. Không
+#                        phần đó. Clippy giữ lại: vài phút, bắt lỗi biên dịch và lint. Không
 #                        ảnh hưởng gate đầy đủ, `--pr` hay `--only`. Giá trị khác `on`/`off` là lỗi.
 #   GATE_TARGET_MAX_GB   trần dung lượng của target/ (mặc định 40): vượt thì gate dọn trước khi build
 #                        (cache incremental trước, vẫn vượt thì `cargo clean`). 0: không dọn.
@@ -165,7 +164,7 @@ fi
 # Gate nhanh vốn chỉ có SQLite và đã nhanh: không chia.
 [ "$QUICK" = 1 ] && [ -n "$ONLY" ] && usage
 [ "$QUICK" = 1 ] && [ ${#SHARD[@]} -gt 0 ] && usage
-# Công tắc gate nhanh (D-20261125-local-gate-switch): `GATE_LOCAL=off ./gate.sh --quick` chỉ chạy các kiểm rẻ.
+# Công tắc gate nhanh: `GATE_LOCAL=off ./gate.sh --quick` chỉ chạy các kiểm rẻ.
 LIGHT=0
 case "${GATE_LOCAL:-on}" in
   on) ;;
@@ -181,7 +180,7 @@ renice -n 10 -p $$ >/dev/null 2>&1 || true
 
 POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:16-alpine}"
 S3_IMAGE="${GATE_S3_IMAGE:-motoserver/moto:5.2.5}"
-# Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này (I-5, D-20261125-gitleaks-digest).
+# Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này (I-5).
 GITLEAKS_IMAGE="${GATE_GITLEAKS_IMAGE:-$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)}"
 CONTAINER=""
 S3_CONTAINER=""
@@ -233,8 +232,7 @@ export CARGO_INCREMENTAL=0
 # --- test không được ghi file vào cây mã nguồn ---------------------------------------------------------
 # Test chạy trong thư mục của crate: đường dẫn tương đối mặc định (thư mục dữ liệu, file mật khẩu tự
 # sinh…) rơi vào cây mã nguồn rồi bị commit nhầm. Chụp danh sách file chưa theo dõi (không tính file
-# trong .gitignore) trước khi chạy test; trước khi báo xanh, file mới xuất hiện thì đỏ
-# (D-20261121-admin-password-path).
+# trong .gitignore) trước khi chạy test; trước khi báo xanh, file mới xuất hiện thì đỏ.
 untracked() { git ls-files --others --exclude-standard 2>/dev/null | sort; }
 UNTRACKED_BEFORE="$(untracked)"
 tree_unchanged() {
@@ -244,7 +242,7 @@ tree_unchanged() {
 $added"
 }
 
-# --- dọn target/ khi quá trần (D-20261118-build-size) ---------------------------------------------
+# --- dọn target/ khi quá trần ---------------------------------------------
 # Cargo không bao giờ tự xoá bản build cũ: mỗi nhánh, mỗi Cargo.lock khác nhau để lại một bộ file.
 target_gb() { du -s --block-size=1G target 2>/dev/null | cut -f1 || echo 0; }
 TARGET_MAX_GB="${GATE_TARGET_MAX_GB:-40}"
@@ -257,15 +255,15 @@ if [ "$TARGET_MAX_GB" != 0 ] && [ -d target ] && [ "$(target_gb)" -gt "$TARGET_M
   fi
 fi
 
-# --- Kiểm rẻ chạy ĐẦU TIÊN (fail nhanh, D-20261125-regen-and-gate-order) ---------------------------------
+# --- Kiểm rẻ chạy ĐẦU TIÊN (fail nhanh) ---------------------------------
 # Định dạng, ranh giới workspace và SDK chỉ mất vài giây: lỗi ở đây phải lộ ra ngay, không sau ~10 phút
 # clippy / AVIF / ví dụ module. Thuộc nhóm `lint`; số thứ tự ở chú thích đầu file là nhóm, không phải thứ tự chạy.
 # `--pr` / `--quick`: thay đổi không chạm Rust (mọi file nằm trong scripts/rust-free-paths.txt) thì clippy và kiểm file
-# sinh cho đúng kết quả như ở base — bỏ, vì trên máy mới nó là cả một lần biên dịch workspace (D-20261125-ci-skip-rust).
+# sinh cho đúng kết quả như ở base — bỏ, vì trên máy mới nó là cả một lần biên dịch workspace.
 tsc_needed() {
   [ "$QUICK" = 1 ] || return 0
   git rev-parse --verify --quiet "${GATE_BASE:-origin/main}" >/dev/null || return 0
-  # Không tìm được điểm rẽ nhánh (clone nông): chạy tsc thay vì lặng lẽ bỏ (D-20261127-gate-tsc).
+  # Không tìm được điểm rẽ nhánh (clone nông): chạy tsc thay vì lặng lẽ bỏ.
   local base changed
   base="$(git merge-base "${GATE_BASE:-origin/main}" HEAD 2>/dev/null)" || return 0
   # Gom ra biến rồi mới kiểm: `… | grep -q .` dưới `pipefail` thành sai khi grep thoát sớm và git nhận SIGPIPE.
@@ -290,13 +288,13 @@ if runs lint; then
   step "workspace boundaries (cargo xtask check)"
   cargo xtask check
 
-  # Kiểu TypeScript của SDK sinh từ docs/openapi.json; không cần Node (D-243).
+  # Kiểu TypeScript của SDK sinh từ docs/openapi.json; không cần Node.
   step "TypeScript SDK matches the contract (cargo xtask sdk --check)"
   cargo xtask sdk --check
 
   # `sdk --check` chỉ so SDK với docs/openapi.json: kiểu SDK sinh ra mà hỏng (hay ví dụ TypeScript trong docs/guides
   # gọi sai SDK) vẫn lọt tới CI (#517). Có Node thì kiểm kiểu như job `sdk` của CI: tách ví dụ của docs/guides rồi
-  # `tsc --noEmit` (D-20261127-gate-tsc). Gate nhanh chỉ chạy khi SDK, hợp đồng hay hướng dẫn đổi so với origin/main;
+  # `tsc --noEmit`. Gate nhanh chỉ chạy khi SDK, hợp đồng hay hướng dẫn đổi so với origin/main;
   # không có Node thì bỏ và nói rõ (CI vẫn chạy). Bản TypeScript thấp nhất cam kết hỗ trợ chỉ kiểm trên CI (cần tải
   # gói). Xoá ví dụ tách lần trước (ví dụ của khối đã xoá khỏi hướng dẫn không được nằm lại); cài lại node_modules khi
   # package-lock.json đổi so với lần cài (dấu băm ghi trong node_modules).
@@ -322,7 +320,7 @@ if runs lint; then
 fi
 
 # --- AVIF: phần riêng (`--only avif`), không nằm trong lint ------------------------------------------
-# Feature `avif` của `media` không bật mặc định (D-20261121-avif-feature) nên clippy và test thường không
+# Feature `avif` của `media` không bật mặc định nên clippy và test thường không
 # biên dịch phần AVIF: lint và chạy riêng test của `media` với feature đó (SQLite), để nó không mục. Tách
 # khỏi lint vì biên dịch bộ mã hoá AV1 (rav1e) làm lint từ ~5 lên ~14 phút trên CI; CI chạy phần này ở job
 # riêng song song. Gate nhanh chỉ chạy khi `media` hay danh sách thư viện đổi so với origin/main.
@@ -345,7 +343,7 @@ if [ "$ONLY" = avif ]; then
 fi
 
 # --- Module ở repo riêng: phần riêng (`--only example`) -----------------------------------------------
-# `examples/external-module` là workspace Cargo riêng (D-20261121-external-modules): build lại cả core với bộ
+# `examples/external-module` là workspace Cargo riêng: build lại cả core với bộ
 # feature của người ngoài, nên không nằm trong lint hay test của workspace gốc. Thư mục build riêng
 # (`examples/external-module/target`) trừ khi CARGO_TARGET_DIR đã đặt.
 example_needed() {
@@ -361,7 +359,7 @@ if runs example && example_needed; then
   cargo xtask check-module examples/external-module/hello
   step "module outside the repository: examples/external-module/check.sh"
   POSTGRES_URL="${GATE_POSTGRES_URL:-}" ./examples/external-module/check.sh
-  # Khung `cargo xtask new-module --external` sinh ra (D-20261122-external-template): sinh vào thư mục tạm, trỏ
+  # Khung `cargo xtask new-module --external` sinh ra: sinh vào thư mục tạm, trỏ
   # core vào bản checkout này, rồi định dạng, lint và test trên SQLite. Dùng chung thư mục build với ví dụ nên chỉ
   # biên dịch lại module đổi tên và binary; Postgres đã chạy ở ví dụ cùng mã nguồn ngay trên.
   step "module outside the repository: generated workspace (cargo xtask new-module --external)"
@@ -399,7 +397,7 @@ else
   step "lint (cargo clippy): skipped, no Rust-relevant change since ${GATE_BASE:-origin/main} (scripts/rust-free-paths.txt)"
 fi
 
-# Chữ ký của phần ổn định trong kernel và testkit (D-20261130-stable-signatures-job): dựng rustdoc JSON với feature mặc
+# Chữ ký của phần ổn định trong kernel và testkit: dựng rustdoc JSON với feature mặc
 # định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
 # `stable-signatures` (ci.yml), không nằm trong job lint.
 if [ "$RUST_CHANGED" = true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
@@ -417,7 +415,7 @@ if [ "$RUST_CHANGED" = true ] && [ "$LIGHT" = 0 ] && [ -z "${GITHUB_ACTIONS:-}" 
   cargo xtask regen --check
 fi
 
-# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag (D-059, đặc tả 31 A1).
+# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag (đặc tả 31 A1).
 step "api contract (cargo xtask api-diff)"
 cargo xtask api-diff
 
@@ -439,10 +437,10 @@ gitleaks_run() {
 }
 
 step "secrets (gitleaks)"
-# Giữ trong gate dù CI cũng quét (job `secrets` của ci.yml, D-108): gate bắt secret trên máy,
+# Giữ trong gate dù CI cũng quét (job `secrets` của ci.yml): gate bắt secret trên máy,
 # trước khi nó rời máy. Quét toàn bộ lịch sử đi tới được từ HEAD (secret đã commit rồi xoá vẫn nằm
 # trong git), rồi thay đổi đã stage và chưa stage (bắt trước khi commit). `--log-opts=HEAD` vì mặc định
-# gitleaks quét MỌI ref đã fetch: nhánh của phiên khác sẽ làm gate của máy này đỏ (D-20261125-gitleaks-scope).
+# gitleaks quét MỌI ref đã fetch: nhánh của phiên khác sẽ làm gate của máy này đỏ.
 leaks=(--no-banner --redact --config .gitleaks.toml)
 gitleaks_run git . "${leaks[@]}" --log-opts=HEAD
 gitleaks_run git . "${leaks[@]}" --pre-commit --staged
@@ -467,12 +465,12 @@ if [ "$ONLY" = lint ]; then
   exit 0
 fi
 
-# --- Build test một lần thành archive (D-20261120-ci-nextest-archive) -----------------------------
+# --- Build test một lần thành archive -----------------------------
 
 if [ "$ONLY" = build ]; then
   ARCHIVE_DIR="${GATE_ARCHIVE_DIR:-target/gate-archive}"
   mkdir -p "$ARCHIVE_DIR"
-  # Thư viện ngoài tối ưu nhẹ (opt-level 1, D-299) làm test chạy nhanh hơn nhưng build lâu hơn; archive của
+  # Thư viện ngoài tối ưu nhẹ (opt-level 1) làm test chạy nhanh hơn nhưng build lâu hơn; archive của
   # CI chạy mỗi test đúng một lần nên chọn build nhanh. `--config` đè `[profile.dev.package."*"]`;
   # argon2 và blake2 vẫn giữ mức riêng của chúng trong Cargo.toml. Doc-test dùng cùng cấu hình để khỏi build lại.
   deps_opt="${GATE_DEPS_OPT_LEVEL-${GITHUB_ACTIONS:+0}}"
@@ -486,8 +484,7 @@ if [ "$ONLY" = build ]; then
     BASE="${GATE_BASE:-origin/main}"
     step "tests to run: crates changed since $BASE and their dependents (cargo xtask test-filter)"
     cargo xtask test-filter --base "$BASE" > "$ARCHIVE_DIR/filter"
-    # Danh sách test được chọn (JSON của nextest): CI tính số máy chạy test từ đây (`cargo xtask test-shards`,
-    # D-20261127-ci-runner-budget). Cùng cấu hình build nên cargo không biên dịch lại gì, chỉ hỏi từng chương trình test.
+    # Danh sách test được chọn (JSON của nextest): CI tính số máy chạy test từ đây (`cargo xtask test-shards`). Cùng cấu hình build nên cargo không biên dịch lại gì, chỉ hỏi từng chương trình test.
     step "tests selected by the filter (cargo nextest list)"
     cargo nextest list --workspace --locked ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
       --filterset "$(cat "$ARCHIVE_DIR/filter")" --message-format json > "$ARCHIVE_DIR/tests.json"

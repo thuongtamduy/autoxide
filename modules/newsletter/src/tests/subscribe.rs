@@ -380,7 +380,7 @@ async fn dang_ky_lai_sau_khi_huy_phai_xac_nhan() {
     .unwrap();
 }
 
-/// Request đăng ký làm CÙNG một việc cho mọi địa chỉ (D-154): xếp đúng một job, không ghi người,
+/// Request đăng ký làm CÙNG một việc cho mọi địa chỉ: xếp đúng một job, không ghi người,
 /// đăng ký hay event nào — địa chỉ mới, đã xác nhận hay bị chặn đều thế. Thời gian trả lời vì
 /// vậy không lộ trạng thái của địa chỉ.
 #[tokio::test]
@@ -448,7 +448,7 @@ async fn request_chi_xep_job_nhu_nhau_moi_dia_chi() {
 }
 
 /// Xác nhận và huỷ đăng ký cùng lúc: người đã huỷ không bao giờ bị ghi lại thành đã xác nhận
-/// (đồng ý nhận thư, D-367). Trước đây xác nhận đọc `unconfirmed` không khoá rồi ghi đè.
+/// (đồng ý nhận thư). Trước đây xác nhận đọc `unconfirmed` không khoá rồi ghi đè.
 #[tokio::test]
 async fn xac_nhan_va_huy_cung_luc_van_la_da_huy() {
     TestDatabase::run(async |test| {

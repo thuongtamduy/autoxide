@@ -192,7 +192,7 @@ async fn rates(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
         .await
 }
 
-/// Lịch giao, ngày nghỉ và giờ chốt riêng (D-201, D-223…D-227).
+/// Lịch giao, ngày nghỉ và giờ chốt riêng (…).
 async fn calendars(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     let t = "shipping_calendars";
     let mut create = table(t);

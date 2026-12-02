@@ -35,7 +35,7 @@ pub(crate) struct Parts {
     pub outbox: Outbox,
     pub jobs: autoxide_kernel::job::JobQueue,
     pub settings: Settings,
-    /// Hỏi tài khoản đã xác thực để đăng nội dung chưa (NĐ 147/2024, D-202).
+    /// Hỏi tài khoản đã xác thực để đăng nội dung chưa (NĐ 147/2024).
     pub verification: PostingVerification,
     /// Thông báo tin chưa đọc; `None` khi không cài `notifications`.
     pub notifier: Option<Arc<dyn Notifier>>,
@@ -43,15 +43,15 @@ pub(crate) struct Parts {
     pub media: Option<Arc<dyn Media>>,
     /// Chuyển cuộc trò chuyện thành phiếu; `None` khi không cài `support`.
     pub intake: Option<Arc<dyn autoxide_support::api::SupportIntake>>,
-    /// Trả lời tự động của `support` (D-230); `None` khi không cài `support`.
+    /// Trả lời tự động của `support`; `None` khi không cài `support`.
     pub responder: Option<Arc<dyn autoxide_support::api::AutoResponder>>,
     /// Mô hình soạn bản nháp (module `ai`); `None` khi không cài.
     pub ai: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được cuộc trò chuyện.
     pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
-    /// Sổ đối tượng: kiểm bản ghi được hỏi (D-123); `None` trong test dựng tay.
+    /// Sổ đối tượng: kiểm bản ghi được hỏi; `None` trong test dựng tay.
     pub resources: Option<autoxide_kernel::resource::ResourceDirectory>,
-    /// Nhà cung cấp thoại các bộ nối đã góp (D-232); rỗng thì không gọi điện được.
+    /// Nhà cung cấp thoại các bộ nối đã góp; rỗng thì không gọi điện được.
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
     /// Số điện thoại đã xác thực của tài khoản (gọi lại); `None` khi không cài `compliance`.
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
@@ -158,7 +158,7 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Gom lỗi đầu vào và báo một lần (D-083).
+/// Gom lỗi đầu vào và báo một lần.
 pub(crate) fn finish(problems: Vec<FieldError>) -> Result<(), Error> {
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }

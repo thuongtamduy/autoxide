@@ -1,5 +1,4 @@
-//! Row locks and conditional updates: one way for every module when several requests edit the same row
-//! (D-181).
+//! Row locks and conditional updates: one way for every module when several requests edit the same row.
 //!
 //! Two tools, behaving the same on SQLite and Postgres:
 //!

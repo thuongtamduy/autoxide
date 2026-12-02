@@ -303,7 +303,7 @@ async fn count_memberships(
 
 /// One page of the per-unit counts, the root first then by unit id.
 // Số người của mỗi nút tính trên cả cây trong một lượt (`total` của một nút cần người của mọi nút trên nó),
-// như giá trị tồn của `inventory`: phân trang trên kết quả trong bộ nhớ (D-20261125-list-pages mục 4). Khoá:
+// như giá trị tồn của `inventory`: phân trang trên kết quả trong bộ nhớ. Khoá:
 // `0` cho nút gốc, `1` + id cho nút khác — mỗi nút một dòng.
 pub(crate) async fn member_count_page(
     state: &HttpState,

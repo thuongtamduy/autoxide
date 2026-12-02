@@ -71,7 +71,7 @@ async fn khong_ro_ri_giua_khach() {
 }
 
 /// Con trỏ pagination lấy ở khách này gửi bằng người của khách kia (một khách database chung, một
-/// database riêng): chỉ thấy dữ liệu của khách kia, không bao giờ của khách sở hữu con trỏ (D-259
+/// database riêng): chỉ thấy dữ liệu của khách kia, không bao giờ của khách sở hữu con trỏ (
 /// mục 5 — con trỏ chỉ là vị trí trong danh sách đã lọc theo khách).
 #[tokio::test]
 async fn con_tro_cua_khach_khac_khong_lo_du_lieu() {

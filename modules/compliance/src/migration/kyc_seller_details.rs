@@ -1,5 +1,4 @@
-//! `m0024_kyc_seller_details`: hồ sơ định danh ghi các mục NĐ 248/2026/NĐ-CP Điều 18 (LG-3c,
-//! D-20261128-kyc-article-18) — cần đối chiếu văn bản gốc.
+//! `m0024_kyc_seller_details`: hồ sơ định danh ghi các mục NĐ 248/2026/NĐ-CP Điều 18 (LG-3c) — cần đối chiếu văn bản gốc.
 
 use autoxide_kernel::migration::prelude::*;
 

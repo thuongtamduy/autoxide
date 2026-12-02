@@ -1,5 +1,5 @@
 //! Chi trả người bán (bước 36 mục 4): số dư khả dụng (`payable.seller_available`) → đối tác chi hộ
-//! (`PayoutGateway`) trả từ tài khoản thu hộ. Chỉ ở chế độ thu hộ — core không giữ tiền (D-187).
+//! (`PayoutGateway`) trả từ tài khoản thu hộ. Chỉ ở chế độ thu hộ — core không giữ tiền.
 //!
 //! Một transaction ghi lượt chi (`pending`) và bút toán Nợ `payable.seller_available[S]` / Có
 //! `clearing.gateway[đối tác]` — tài khoản khả dụng có sàn 0 nên gửi đồng thời không chi quá số dư.

@@ -101,7 +101,7 @@ pub trait Validate {
 }
 
 // Đường cũ: kiểu derive bằng `validator` (module chưa chuyển). `#[derive(Validate)]` của kernel cài thẳng trait này
-// (hàm kiểm ở `http::check`). Gỡ impl chung khi module cuối bỏ `validator` (D-20261128-library-layer-plan mục 2).
+// (hàm kiểm ở `http::check`). Gỡ impl chung khi module cuối bỏ `validator`.
 impl<T: validator::Validate> Validate for T {
     fn check(&self) -> Result<(), Error> {
         self.validate().map_err(Error::from)

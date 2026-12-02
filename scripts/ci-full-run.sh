@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # In `true` khi lần chạy CI này phải chạy ĐỦ mọi job, `false` khi là pull request thường chạy bản nhanh
-# (D-20261202-ci-fast-pr). Dùng chung cho job `plan` của ci.yml và các job nặng của gate.yml.
+#. Dùng chung cho job `plan` của ci.yml và các job nặng của gate.yml.
 #
 #   scripts/ci-full-run.sh <event> <mốc của PR: sha hay ref> [nhãn PR, cách nhau bằng dấu phẩy]
 #
 # Chạy đủ khi: không phải pull request (push `main`, chạy tay, tag — bản phát hành dùng lại CI xanh của commit trên
-# `main`, D-20261121-auto-release); PR phát hành (đổi `version` của `[workspace.package]` trong Cargo.toml gốc); hay PR
+# `main`); PR phát hành (đổi `version` của `[workspace.package]` trong Cargo.toml gốc); hay PR
 # mang nhãn `full-ci` (người hay agent muốn kiểm đủ trước khi merge). Còn lại là PR thường: bỏ các job chỉ cần trước phát
 # hành — push `main` vẫn chạy chúng ngay sau khi merge.
 set -euo pipefail

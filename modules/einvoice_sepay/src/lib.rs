@@ -1,5 +1,4 @@
-//! Bộ nối **SePay eInvoice** (bước 70 P7, D-20261121-vn-providers, D-20261121-provider-accounts,
-//! D-20261121-sepay-einvoice): cài `EInvoiceProvider` của kernel để `invoices` gửi hoá đơn điện tử
+//! Bộ nối **SePay eInvoice** (bước 70 P7): cài `EInvoiceProvider` của kernel để `invoices` gửi hoá đơn điện tử
 //! tới cơ quan thuế qua SePay.
 //!
 //! **Hạng thử nghiệm**: written from the provider's public documentation; not yet verified against
@@ -53,7 +52,7 @@ pub fn module() -> impl Module {
     SepayEInvoiceModule::default()
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for SepayEInvoiceModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(

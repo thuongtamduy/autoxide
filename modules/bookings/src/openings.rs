@@ -89,7 +89,7 @@ impl BookingsService {
                         end_minute: i64::from(range.end_minute),
                     })
                     .collect();
-                // Phòng / thiết bị không có lịch thì luôn mở (D-20261118-step60-bookings mục 5).
+                // Phòng / thiết bị không có lịch thì luôn mở.
                 plan.always_open = row.kind != "staff" && plan.weekly.is_empty();
                 (row.id, plan)
             })

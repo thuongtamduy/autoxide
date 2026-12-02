@@ -1,6 +1,6 @@
 //! Operations: reading the caller's trace context, `autoxide doctor`, `autoxide task`; the internal
 //! module `kernel` (`builtin`) with the installed-module registry and per-user flags. Logs, the metrics
-//! exporter and trace export are the binary's (`autoxide-host`, D-20261128-host-crate).
+//! exporter and trace export are the binary's (`autoxide-host`).
 
 pub(crate) mod alerts;
 pub(crate) mod approvals;

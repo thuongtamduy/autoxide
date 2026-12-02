@@ -1,4 +1,4 @@
-//! Chống "bom hàng" COD (D-194, đặc tả 45 "Chỗ dễ sai — Chống bom hàng"):
+//! Chống "bom hàng" COD (đặc tả 45 "Chỗ dễ sai — Chống bom hàng"):
 //!
 //! - **Dữ liệu chỉ trong khách:** người mua nhận diện bằng khoá liên hệ theo khách
 //!   (`SecretKey::phone_key` — HMAC của số E.164 bằng khoá riêng của khách), không lưu số; hai khách

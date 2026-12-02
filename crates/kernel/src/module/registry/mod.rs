@@ -62,14 +62,14 @@ pub struct Modules {
     resources: crate::resource::ResourceDirectory,
     /// Lifecycle events modules declare (`Module::resource_events`), already checked.
     resource_events: Vec<crate::resource::ResourceEvent>,
-    /// The verified-account checker (one module registers it at startup, D-202).
+    /// The verified-account checker (one module registers it at startup).
     verification: crate::access::PostingVerification,
     /// The registry of installed modules (served by the `kernel` module); filled in at the end of
     /// [`start`](Self::start).
     catalog: crate::module_catalog::ModuleCatalog,
-    /// Configuration for the UI of every module (D-271), filled in after `start`.
+    /// Configuration for the UI of every module, filled in after `start`.
     client_configs: crate::ops::client_config::ClientConfigs,
-    /// Per-user flags of the `kernel` module, served under `/api/v1/me` (D-207).
+    /// Per-user flags of the `kernel` module, served under `/api/v1/me`.
     user_flags: crate::user_flags::Handle,
     /// The root key configuration (filled by the `kernel` module at `configure`), for data upgrades.
     keys: crate::secret::KeyConfig,
@@ -100,7 +100,7 @@ pub struct Modules {
     /// The registry of tools and rule templates for automations (step 58); filled in after every module has
     /// started.
     automations: crate::automation::AutomationDirectory,
-    /// The sandbox copy / push registry (step 38, D-232).
+    /// The sandbox copy / push registry (step 38).
     sandbox: crate::tenancy::sandbox::SandboxCatalog,
     /// The retention period of the sync change stream (`AUTOXIDE_SYNC_RETENTION_DAYS`, step 69 P2).
     sync_keep: SignedDuration,
@@ -122,7 +122,7 @@ impl Modules {
     /// at startup.
     ///
     /// Two internal modules are always added at the head of the list: `kernel` (the program's shared
-    /// tables, e.g. signing keys) and `antispam` (spam protection, D-119). Any module can `require` what
+    /// tables, e.g. signing keys) and `antispam` (spam protection). Any module can `require` what
     /// they publish.
     pub fn new(modules: Vec<Box<dyn Module>>) -> Result<Self, ModuleError> {
         let mut problems = Vec::new();
@@ -243,7 +243,7 @@ impl Modules {
             ));
             declared_settings.extend(declared);
         }
-        // Một khoá chỉ ở một phạm vi của hệ cài đặt (D-20261128-settings-one-system): tên cấu hình cấp khách (cả tên
+        // Một khoá chỉ ở một phạm vi của hệ cài đặt: tên cấu hình cấp khách (cả tên
         // cũ) không trùng khoá cài đặt theo cây.
         let tenant_names: Vec<&'static str> = declared_settings
             .iter()
@@ -296,7 +296,7 @@ impl Modules {
         problems.extend(crate::sync::module_problems(&modules, &permissions));
         // Bảng control-plane chỉ là bảng của chính module: không khai bảng của module khác để mở đường đọc
         // không lọc theo khách (chốt `global` của `db`). Bảng có `tenant_id` vẫn được là control-plane
-        // (D-253: sổ thuê bao, tên miền của khách), nhưng record `global` trên nó bị `check_records` chặn.
+        // (: sổ thuê bao, tên miền của khách), nhưng record `global` trên nó bị `check_records` chặn.
         for module in &modules {
             for table in module.control_plane_tables() {
                 problems.extend(crate::db::control_plane_prefix_problem(module.name(), table));
@@ -307,7 +307,7 @@ impl Modules {
             crate::db::register_control_plane(
                 modules.iter().flat_map(|module| module.control_plane_tables()),
             );
-            // Sổ bảng cấp khách cho chốt chặn lúc chạy của handle theo khách (D-20261128-tenant-runtime-guard).
+            // Sổ bảng cấp khách cho chốt chặn lúc chạy của handle theo khách.
             crate::db::register_tenant_tables(modules.iter().flat_map(|module| {
                 module
                     .records()
@@ -403,7 +403,7 @@ impl Modules {
     /// (migrations applied), and that the control-plane tables of turned-off modules are their own. Call it after the migrations and before serving; a mismatch is an error listing
     /// every problem.
     pub async fn check_records(&self, database: &Database) -> Result<(), ModuleError> {
-        // Sổ bảng cấp khách của chốt chặn lúc chạy, từ schema thật (D-20261128-tenant-runtime-guard).
+        // Sổ bảng cấp khách của chốt chặn lúc chạy, từ schema thật.
         crate::db::register_live_tenant_tables(database).await.map_err(ModuleError)?;
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
@@ -652,9 +652,8 @@ impl Modules {
             every().map(|module| (module.name(), module.relocation())).collect(),
         )
         .map_err(|problems| ModuleError(problems.join("; ")))?;
-        // Hook của bước chuyển cần service nên đóng góp trong `start` (D-20261128-contribute); `Relocation::on_switch`
-        // là đường cũ. Hook đóng góp chạy SAU mọi hook cũ; module đang nghỉ không `start` nên không có hook đóng góp
-        // (D-20261128-contributed-switch-hooks).
+        // Hook của bước chuyển cần service nên đóng góp trong `start`; `Relocation::on_switch`
+        // là đường cũ. Hook đóng góp chạy SAU mọi hook cũ; module đang nghỉ không `start` nên không có hook đóng góp.
         let hooks = self.apis.contributions_named::<dyn crate::tenancy::SwitchHook>();
         for (module, _) in &hooks {
             if self.modules.iter().any(|known| {

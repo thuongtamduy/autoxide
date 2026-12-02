@@ -1,4 +1,4 @@
-//! `POST /me/reauth`: xác nhận lại danh tính, nhận token ngắn hạn cho một lệnh nhạy cảm (D-308).
+//! `POST /me/reauth`: xác nhận lại danh tính, nhận token ngắn hạn cho một lệnh nhạy cảm.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

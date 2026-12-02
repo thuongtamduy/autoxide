@@ -285,7 +285,7 @@ impl Modules {
 
     /// The modules that delete or anonymize their data when an account is deleted (they receive
     /// [`USER_DELETED`](crate::privacy::USER_DELETED)): enabled modules through `Module::subscriptions`,
-    /// turned-off modules through `Module::dormant` (D-20261125-dormant-modules). Call after
+    /// turned-off modules through `Module::dormant`. Call after
     /// [`start`](Self::start).
     // Cho test của chương trình (crate `autoxide`); không thuộc hợp đồng.
     #[doc(hidden)]
@@ -467,7 +467,7 @@ impl Modules {
 
     /// Routes of each module with the module name, in registration order. Call after [`start`](Self::start).
     /// Besides each module's routes there is also `("me", ...)`: the "mine" endpoint served by the kernel
-    /// under `/api/v1/me` (per-user flags, D-207) - `me` is a reserved name, no module uses it.
+    /// under `/api/v1/me` (per-user flags) - `me` is a reserved name, no module uses it.
     pub fn routes(&self) -> Vec<(&'static str, OpenApiRouter)> {
         let mut routes: Vec<(&'static str, OpenApiRouter)> = self
             .modules

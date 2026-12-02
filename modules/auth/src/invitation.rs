@@ -1,4 +1,4 @@
-//! Mời người dùng qua email (bước 34 mục 12, D-312).
+//! Mời người dùng qua email (bước 34 mục 12).
 //!
 //! Người có `auth.invitations.manage` ở một nút mời một email kèm các role ở nút đó (không mời
 //! kèm role có permission mình không có, không mời vào nút ngoài phạm vi). Job
@@ -397,7 +397,7 @@ impl Invitations {
         self.mailer.send(tenant, mail).await
     }
 
-    /// Chấp nhận lời mời bằng `token` (D-312). `principal`: người gọi nếu đã đăng nhập.
+    /// Chấp nhận lời mời bằng `token`. `principal`: người gọi nếu đã đăng nhập.
     pub(crate) async fn accept(
         &self,
         request: Option<&TenantContext>,
@@ -487,7 +487,7 @@ impl Invitations {
         };
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
         // Hạn mức số nhân sự (bước 35): người chưa giữ role nào ở khách chiếm thêm một chỗ — giữ chỗ
-        // ngoài transaction của module, lỗi thì trả lại (D-326).
+        // ngoài transaction của module, lỗi thì trả lại.
         let joining = !roles.is_empty() && !crate::role::has_membership(&tenant, user_id).await?;
         let reference = crate::role::member_reference(user_id);
         let tenant_id = tenant.id();
@@ -563,7 +563,7 @@ impl Invitations {
                 .apply_verified_email(&transaction, user_id, &invitation.email, now())
                 .await?;
         }
-        // Chốt lời mời trước khi gán role, chỉ khi nó còn `pending` (D-181): quản trị vừa thu hồi
+        // Chốt lời mời trước khi gán role, chỉ khi nó còn `pending`: quản trị vừa thu hồi
         // (`revoke` đổi có điều kiện cùng dòng) trong lúc người được mời đang nhận thì bên nhận thấy
         // lời mời đã đóng và không nhận role — không ghi đè `revoked` thành `accepted`.
         let accepted = transaction

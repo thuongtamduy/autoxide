@@ -2,8 +2,7 @@
 //!
 //! Why it lives here and not in `autoxide-testkit`: the testkit must not know any module (the `dependency`
 //! rule of `cargo xtask check`), while the [`Ledger`] trait is the contract of the `ledger` module. So the
-//! fake ships with the contract, behind a feature so the real build does not carry it
-//! (D-20261122-module-test-fakes).
+//! fake ships with the contract, behind a feature so the real build does not carry it.
 //!
 //! Behaves like the real `ledger` where other modules rely on it:
 //! - journal entries are deduplicated by `reference` (resending returns `Replayed`, writes nothing more) and must balance Debit = Credit;

@@ -1,5 +1,5 @@
-//! Xác nhận lại cho việc nhạy cảm (bước 54 P5, "sudo mode" như GitHub; D-20261119-step54-step-up):
-//! phiên đăng nhập chỉ dùng được permission `destructive` / `money` (D-20261119-step-up-writes) trong
+//! Xác nhận lại cho việc nhạy cảm (bước 54 P5, "sudo mode" như GitHub):
+//! phiên đăng nhập chỉ dùng được permission `destructive` / `money` trong
 //! `AUTOXIDE_AUTH_STEP_UP_MINUTES` phút sau lần đăng nhập hay `POST /me/reauth` gần nhất. Bật mặc định;
 //! khách tắt bằng cấu hình `auth.step_up` (có audit như mọi cấu hình theo khách). API key không bị
 //! đòi (theo đặc tả 54: việc nhạy cảm của agent đi đường duyệt).

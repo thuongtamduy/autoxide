@@ -1,11 +1,11 @@
-//! The start-time half of the module contract (D-20261126-module-manifest): what a module built with a
+//! The start-time half of the module contract: what a module built with a
 //! [`Manifest`](super::Manifest) registers on [`StartContext`] in `start` (routes, MCP tools, subscriptions, jobs…),
 //! and [`StartContext::kernel`], the one way to get a handle of the kernel.
 
 // Cài đặt: module kiểu mới đăng ký trong `start` vào `Registered` của `StartContext`; sau `start`, registry bọc
 // module trong [`Started`], kiểu trả các thứ đã đăng ký qua đúng các hàm cũ của `Module` mà kernel đang đọc
 // (`tools()`, `subscriptions()`…). Nhờ vậy kernel không phải sửa hàng trăm chỗ đọc trong lúc chuyển; khi module
-// cuối đã chuyển, các hàm cũ bị gỡ và kernel đọc thẳng (D-20261127-transition-paths).
+// cuối đã chuyển, các hàm cũ bị gỡ và kernel đọc thẳng.
 
 use crate::error::Error;
 use crate::event::Subscription;
@@ -43,7 +43,7 @@ impl StartContext<'_> {
     }
 
     /// Subscribes the module to an event (of any module, including itself); the handler must accept the same
-    /// event twice (D-054).
+    /// event twice.
     pub fn subscribe(&mut self, subscription: Subscription) -> Result<(), Error> {
         self.registered("a subscription (`StartContext::subscribe`)")?
             .subscriptions
@@ -63,7 +63,7 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// The module's MCP tools (D-068). Names are declared short (`create_note`); the kernel adds `<module>.`.
+    /// The module's MCP tools. Names are declared short (`create_note`); the kernel adds `<module>.`.
     pub fn tools(
         &mut self,
         tools: impl IntoIterator<Item = crate::mcp::Tool>,
@@ -79,13 +79,13 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// An admin command for `autoxide task` (D-169), declared short; the kernel adds `<module>.`.
+    /// An admin command for `autoxide task`, declared short; the kernel adds `<module>.`.
     pub fn task(&mut self, task: crate::task::Task) -> Result<(), Error> {
         self.registered("a task (`StartContext::task`)")?.tasks.push(task);
         Ok(())
     }
 
-    /// An installation check for `autoxide doctor` (D-166), declared short; the kernel adds `<module>.`. A check
+    /// An installation check for `autoxide doctor`, declared short; the kernel adds `<module>.`. A check
     /// is read-only, or cleans up whatever it wrote as a probe.
     pub fn check(&mut self, check: crate::doctor::Check) -> Result<(), Error> {
         self.registered("a doctor check (`StartContext::check`)")?.checks.push(check);
@@ -107,7 +107,7 @@ impl StartContext<'_> {
     }
 
     /// Non-secret configuration the UI needs, served without sign-in at `GET /api/v1/kernel/client-config` under
-    /// the module name (D-271): only values anyone may see.
+    /// the module name: only values anyone may see.
     pub fn client_config(&mut self, section: ClientSection) -> Result<(), Error> {
         let registered = self.registered("client configuration (`StartContext::client_config`)")?;
         if registered.client_config.replace(section).is_some() {

@@ -1,4 +1,4 @@
-//! Per-tenant configuration and secrets (spec 33 "Per-tenant configuration and secrets", D-258).
+//! Per-tenant configuration and secrets (spec 33 "Per-tenant configuration and secrets").
 //!
 //! - A module declares the per-tenant configuration it accepts through `Module::tenant_settings`
 //!   ([`TenantSetting`], name `<module>.<key>`, e.g. `comments.max_links`); the kernel declares
@@ -19,7 +19,7 @@
 //!   the event `kernel.setting_changed` carries only the name.
 //! - Managed through `GET /api/v1/kernel/settings`, `PUT` / `DELETE /api/v1/kernel/settings/{name}`
 //!   (permission `kernel.settings.manage`) and the tool `kernel.list_settings`. Platform staff set values for
-//!   any tenant through `…/kernel/tenants/{id}/settings…` (D-210, cross-check design 2).
+//!   any tenant through `…/kernel/tenants/{id}/settings…` (cross-check design 2).
 //! - A setting can declare a checker ([`TenantSetting::checked`]): an invalid value is rejected when set (422).
 //!   Modules read with [`parsed_setting`]: a stored value that is no longer valid (a stricter checker in a new
 //!   version) logs a warning and uses the shared configuration, without breaking the request.
@@ -95,9 +95,9 @@ fn origin_of(url: &str) -> Option<&str> {
     Some(&url[..url.len() - rest.len() + host_len])
 }
 
-/// Business model of a tenant (D-185): the UI picks the setup steps and default screen accordingly.
+/// Business model of a tenant: the UI picks the setup steps and default screen accordingly.
 /// What may be used is still decided by the plan (step 35); `marketplace` also turns on the seller
-/// identity check before listing (D-20261127-seller-kyc-listing).
+/// identity check before listing.
 pub const BUSINESS_MODEL: TenantSetting = TenantSetting::new(
     "kernel.business_model",
     "How this tenant does business, so interfaces show the right setup steps and screens: \
@@ -519,8 +519,7 @@ impl SettingsService {
     }
 
     /// One page of [`list`](Self::list), by name. The settings are declared in code by the modules (a fixed
-    /// set per build) and joined with the tenant's few stored values, so the page is cut in memory
-    /// (D-20261125-list-pages item 4).
+    /// set per build) and joined with the tenant's few stored values, so the page is cut in memory.
     pub(crate) async fn page(
         &self,
         tenant: &TenantContext,
@@ -730,7 +729,7 @@ impl SettingsService {
 
 /// Setting / removing a field of a partner connection (group `connection`) changes where money arrives or
 /// where data goes: it requires the session's recent authentication (step-up) like a sensitive action, even
-/// though `kernel.settings.manage` is not a high-risk kind (D-20261122-provider-environments). Ordinary
+/// though `kernel.settings.manage` is not a high-risk kind. Ordinary
 /// settings are not required to.
 fn connection_step_up(setting: &TenantSetting, principal: &Principal) -> Result<(), Error> {
     if setting.group == Some(CONNECTION_GROUP) {

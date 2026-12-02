@@ -9,7 +9,7 @@
 //!   trùng là unique (`tenant_id`, `order_line_id`, `asset_id`): nhận lại event không phát thêm.
 //!   Token ngẫu nhiên chỉ lưu bản băm SHA-256.
 //! - **Tải.** `POST /public/downloads/{token}` trừ một lượt bằng một câu `UPDATE` có điều kiện
-//!   (`rows::adjust`, không đọc trước — D-181): 20 request cùng lúc với 5 lượt thì đúng 5 thành
+//!   (`rows::adjust`, không đọc trước): 20 request cùng lúc với 5 lượt thì đúng 5 thành
 //!   công. Trả địa chỉ file ký HMAC bằng khoá riêng của khách (`SecretKey::derive_for`), sống
 //!   `AUTOXIDE_CATALOG_DOWNLOAD_LINK_SECONDS`; địa chỉ đó đọc file (nhận `Range`) mà không trừ lượt.
 //!   Địa chỉ ký của khách A mang sang khách B thì sai chữ ký.
@@ -220,7 +220,7 @@ impl CatalogService {
             .one()
             .await?
             .ok_or_else(|| asset_not_found(id))?;
-        // Khoá sản phẩm (D-181): không chen giữa lúc mở bán kiểm "còn file".
+        // Khoá sản phẩm: không chen giữa lúc mở bán kiểm "còn file".
         let (_, product) = self
             .variant_for_write(&transaction, principal, asset.variant_id)
             .await

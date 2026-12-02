@@ -1,7 +1,7 @@
-//! Deny thắng allow trên role (bước 54, D-205): mỗi dòng `auth_role_permission` có `effect` —
+//! Deny thắng allow trên role (bước 54): mỗi dòng `auth_role_permission` có `effect` —
 //! `allow` (cấp, như mọi dòng có từ trước) hay `deny` (cấm: không role nào khác của người dùng, kể
 //! cả role toàn quyền, cấp lại được). Một cột thay vì bảng riêng để quyền của người gọi vẫn nạp
-//! bằng một câu (D-319).
+//! bằng một câu.
 
 use autoxide_kernel::migration::prelude::*;
 

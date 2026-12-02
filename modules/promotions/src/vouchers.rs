@@ -1,4 +1,4 @@
-//! Ví voucher của người mua (D-222): voucher là quyền DÙNG MỘT LẦN trong ví của một tài khoản.
+//! Ví voucher của người mua: voucher là quyền DÙNG MỘT LẦN trong ví của một tài khoản.
 //! Vào ví bằng cách bấm "Lưu" (chương trình `claimable`), nhập mã nhận (`purpose = claim`), hay
 //! được cấp qua `grant_voucher` (`customers`, `support`, `automations`, nhân viên cấp tay). Gọi lại
 //! cùng `source` + `source_ref` trả voucher cũ, không cấp thêm (unique index quyết định).
@@ -101,7 +101,7 @@ fn title_param(row: &promotion::Model) -> String {
 }
 
 impl PromotionsService {
-    /// Cấp voucher vào ví (D-222).
+    /// Cấp voucher vào ví.
     pub(crate) async fn grant_voucher(
         &self,
         tenant: &TenantContext,
@@ -286,7 +286,7 @@ impl PromotionsService {
         Ok(Submitted::Created(present(&row)))
     }
 
-    /// Người mua bấm "Lưu" voucher của chương trình `claimable` (D-222, D-225).
+    /// Người mua bấm "Lưu" voucher của chương trình `claimable`.
     pub(crate) async fn claim(
         &self,
         tenant: &TenantContext,

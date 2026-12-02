@@ -1,4 +1,4 @@
-//! Báo cáo bán hàng (đặc tả 45 mục "Báo cáo bán hàng", D-213) và nguồn xuất đơn qua xuất chung của
+//! Báo cáo bán hàng (đặc tả 45 mục "Báo cáo bán hàng") và nguồn xuất đơn qua xuất chung của
 //! bước 51 (P16) — không có endpoint xuất riêng.
 //!
 //! - Đơn được tính: đã đặt trong khoảng `[from, to)`, không còn chờ thanh toán, không bị huỷ; tiền
@@ -8,7 +8,7 @@
 //!   `numeric` cho tổng `bigint`); `product`: tổng các dòng của đơn được tính; `day` / `month`: gom
 //!   theo ngày UTC trong Rust (hàm ngày tháng khác nhau giữa hai database), khoảng tối đa 366 ngày.
 //!   Truy vấn thẳng bảng có index (`tenant_id`, `org_id`, `placed_at`) — chỉ thêm bảng tổng hợp khi
-//!   đo thấy chậm (D-20261120-step45-reviews-risk-reports).
+//!   đo thấy chậm.
 //! - Kho báo cáo gộp (bước 38) dùng event `orders.order_*` (payload có `tenant_id`, `org_id`,
 //!   `channel`, tiền, dòng).
 
@@ -92,7 +92,7 @@ impl OrdersService {
     /// `GET /reports/sales`: một trang.
     ///
     /// - `org` / `channel` / `product`: keyset ngay trong SQL trên tổng của nhóm (`HAVING`, như xếp hạng của
-    ///   `analytics`, D-20261126-list-pages-cluster-3) — tổng trả nhiều nhất trước (`order=asc`, mặc định), cùng
+    ///   `analytics`) — tổng trả nhiều nhất trước (`order=asc`, mặc định), cùng
     ///   tổng thì theo khoá; `order=desc` đảo lại. Database chỉ trả `limit + 1` nhóm.
     /// - `day` / `month`: gom trong Rust (hàm ngày tháng khác nhau giữa hai database) rồi `page_of`: số nhóm bị
     ///   chặn theo cấu trúc — khoảng tối đa 366 ngày nên tối đa 367 ngày / 13 tháng; khoá `YYYY-MM-DD` /
@@ -407,7 +407,7 @@ struct ExportFilter {
     number: Option<String>,
 }
 
-/// Xuất danh sách đơn theo bộ lọc của `GET /api/v1/orders` (P16, D-213): cùng phạm vi `orders.read`.
+/// Xuất danh sách đơn theo bộ lọc của `GET /api/v1/orders` (P16): cùng phạm vi `orders.read`.
 pub(crate) struct OrderExport(pub Arc<OrdersService>);
 
 #[autoxide_kernel::async_trait]

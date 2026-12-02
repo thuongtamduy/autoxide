@@ -239,7 +239,7 @@ async fn giao_hang_xuat_ca_lo_qua_han() {
     .unwrap();
 }
 
-/// Nhiều tiến trình giao event cùng lúc (D-054): hai lần giao lẻ và `orders.order_delivered`, mỗi event
+/// Nhiều tiến trình giao event cùng lúc: hai lần giao lẻ và `orders.order_delivered`, mỗi event
 /// phát hai lần (hãng báo lại), bốn dispatcher chạy song song — kho xuất đúng một lần mỗi phần, không thừa,
 /// không thiếu; chỗ giữ `fulfilled`, sổ khớp tồn.
 #[tokio::test]

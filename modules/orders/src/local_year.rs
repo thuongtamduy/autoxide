@@ -1,6 +1,6 @@
 //! Năm trong số chứng từ của `orders` — đơn (`2027-000001`), bán tại quầy, trả hàng, phiếu bảo hành (`BH2027-…`) —
 //! theo ngày của người bán, không theo ngày UTC (#575 N4). Cùng một ngày với ngày thuế của LG-2
-//! (D-20261126-tax-date-time-zone): múi giờ của vùng thuế trong hồ sơ thuế (Việt Nam: `Asia/Ho_Chi_Minh`), rồi múi
+//!: múi giờ của vùng thuế trong hồ sơ thuế (Việt Nam: `Asia/Ho_Chi_Minh`), rồi múi
 //! giờ của nút (`organizations.timezone`), rồi UTC. Không thì đơn đặt từ 00:00 tới 07:00 ngày 01/01 giờ Việt Nam
 //! mang số của năm trước, lẫn chuỗi số của hai năm.
 

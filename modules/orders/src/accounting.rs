@@ -1,4 +1,4 @@
-//! Bút toán doanh thu của đơn (đặc tả 45 "Chỗ dễ sai", D-20261118-step45-lifecycle). Tiền người mua
+//! Bút toán doanh thu của đơn (đặc tả 45 "Chỗ dễ sai"). Tiền người mua
 //! trả đã được `ledger` ghi khi thu (Nợ `clearing.gateway` / Có `receivable.customer`) và `shipping`
 //! ghi khi hãng thu COD (Có `receivable.customer` theo đơn). Khi đơn `delivered` và chế độ dòng tiền
 //! là tự thu / kênh thu, `orders` ghi doanh thu:
@@ -11,7 +11,7 @@
 //! — `orders` không ghi doanh thu của người bán. Mã tham chiếu `orders:<id>:revenue`: event giao lại
 //! không ghi hai lần.
 //!
-//! Hoàn tiền (`orders.refund_completed`, D-20261119-step45-returns): cổng hoàn thì `ledger` ghi Nợ
+//! Hoàn tiền (`orders.refund_completed`): cổng hoàn thì `ledger` ghi Nợ
 //! `receivable.customer` / Có `clearing.gateway`; hoàn ngoài cổng (`manual`) thì `orders` ghi Nợ
 //! `receivable.customer` / Có `cash.on_hand` (người bán trả bằng tiền của mình). Đơn đã ghi doanh thu
 //! thì thêm bút toán đảo doanh thu — Nợ `revenue.sales`, `tax.vat_output`, `revenue.shipping` (chia

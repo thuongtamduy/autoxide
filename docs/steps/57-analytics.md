@@ -1,6 +1,6 @@
 # Bước 57 — Phân tích truy cập và hành vi (`analytics`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 57 · Quyết định: D-220 · Đặc tả liên quan: `docs/steps/37-compliance.md`
+> Lộ trình: `docs/ROADMAP.md` bước 57 · Quyết định: · Đặc tả liên quan: `docs/steps/37-compliance.md`
 > (sổ đồng ý, căn cứ xử lý), `docs/steps/41-catalog.md` (bán chạy, thịnh hành), `docs/steps/51-ui-contracts.md`
 > (số liệu tóm tắt P4)
 
@@ -23,18 +23,17 @@ Làm: thu sự kiện từ website (endpoint công khai) và từ máy chủ (ev
 người khi có đồng ý; xoá theo hạn lưu.
 
 Không làm: bản đồ nhiệt, ghi lại phiên (session replay), dấu vân tay trình duyệt (fingerprinting — **cấm**),
-gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67 (D-231), đọc số gộp của bước này.
+gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67, đọc số gộp của bước này.
 
 ## Thiết kế
 
 ### Thu sự kiện
 
 - `POST /api/v1/analytics/public/events` (công khai, theo website suy từ tên miền; gom tối đa 20 sự kiện mỗi
-  lần; `application/json` — website gửi bằng `fetch(…, {keepalive: true})`, cùng tác dụng với `sendBeacon`,
-  D-20261118-step57-analytics): `{type, path, referrer, utm: {source, medium, campaign, term, content}, object:
+  lần; `application/json` — website gửi bằng `fetch(…, {keepalive: true})`, cùng tác dụng với `sendBeacon`): `{type, path, referrer, utm: {source, medium, campaign, term, content}, object:
   "<kind>:<id>"?, props?}`. Kiểu sự kiện do module khai (`Module::analytics_events` → `AnalyticsEvent {key,
   object_kind, props}` với thuộc tính có kiểu `text` / `number` / `boolean`; `Module::funnels` → `Funnel`; mặc định
-  rỗng — D-038; kernel gom thành `AnalyticsCatalog`); tên loại có tiền tố module (`catalog.product_viewed`; của
+  rỗng; kernel gom thành `AnalyticsCatalog`); tên loại có tiền tố module (`catalog.product_viewed`; của
   chính module: `analytics.page_view`). Sự kiện lạ hay `props` sai khai báo bị bỏ, không lỗi (chống rác, không làm
   hỏng trang).
 - Sự kiện phía máy chủ (đơn đặt, thanh toán xong, đăng ký) lấy từ event sẵn có của module qua đăng ký nhận
@@ -47,7 +46,7 @@ gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67 (D-
 
 - Khoá phiên = HMAC(khoá ngày xoay mỗi 24 giờ, `website_id` + khối mạng của IP + user agent rút gọn
   `trình duyệt|hệ điều hành|loại máy`). Khoá ngày là chuỗi ngẫu nhiên lưu ở `analytics_day_keys` và **bị xoá sau
-  ngày đó** (D-20261118-step57-analytics) → không nối được hai ngày, không truy ngược ra IP. Không lưu IP, không
+  ngày đó** → không nối được hai ngày, không truy ngược ra IP. Không lưu IP, không
   lưu user agent đầy đủ.
 - Đếm khách duy nhất theo ngày; không có "khách quay lại" khi không có đồng ý.
 
@@ -61,7 +60,7 @@ gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67 (D-
 
 - Bảng thô `analytics_events` giữ ngắn (`AUTOXIDE_ANALYTICS_RAW_RETENTION_DAYS`, mặc định 7), job gộp mỗi giờ
   vào `analytics_daily` (theo website, ngày, trang, nguồn, UTM, loại sự kiện, đối tượng) và `analytics_funnel_daily`.
-  Báo cáo **chỉ đọc bảng gộp** (nhanh trên bảng lớn, D-190), giữ `AUTOXIDE_ANALYTICS_RETENTION_DAYS` (mặc định 790
+  Báo cáo **chỉ đọc bảng gộp** (nhanh trên bảng lớn), giữ `AUTOXIDE_ANALYTICS_RETENTION_DAYS` (mặc định 790
   — 2 năm + 2 tháng để so cùng kỳ).
 - `GET /api/v1/analytics/overview?site&from&to` (khách, lượt xem, tỉ lệ thoát, nguồn hàng đầu),
   `/pages`, `/sources`, `/campaigns`, `/objects?kind=catalog.product` (xem nhiều nhất), `/types`, `/funnels` và
@@ -88,7 +87,7 @@ gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67 (D-
 - Cấu hình: hai hạn lưu ở trên, `AUTOXIDE_ANALYTICS_ENABLED` (mặc định `true`), `AUTOXIDE_ANALYTICS_EVENTS_PER_MINUTE`
   (theo IP băm, mặc định 120), `AUTOXIDE_ANALYTICS_ALLOWED_HOSTS` (mặc định rỗng).
 - Permission `analytics.read` (theo nút). Không có `analytics.manage`: phễu do module khai bằng code, tên miền nhận
-  do cấu hình (D-20261118-step57-analytics). Module `analytics` là module của gói.
+  do cấu hình. Module `analytics` là module của gói.
 - Mã lỗi: `analytics.site_unknown` (404), `analytics.funnel_unknown` (404), `analytics.range_too_long` (422, quá 400
   ngày một lần), `analytics.range_reversed` (422), `analytics.kind_invalid` (422).
 
@@ -108,4 +107,4 @@ gửi dữ liệu cho mạng quảng cáo. Thử nghiệm A/B là bước 67 (D-
 ## Agent làm bước này tự quyết
 
 Danh sách bot; cách cắt user agent rút gọn; mặc định tỉ lệ thoát tính thế nào; có dùng `reporting` (38) để gộp
-xuyên database không. Đã ghi ở D-20261118-step57-analytics.
+xuyên database không. Đã ghi ở.

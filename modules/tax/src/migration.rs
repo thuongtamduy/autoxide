@@ -2,7 +2,7 @@
 //! vào cuối [`all`].
 //!
 //! `tax_packs`, `tax_jurisdictions`, `tax_categories`, `tax_rates`, `tax_withholding_rates`,
-//! `tax_rules` là bảng **mặt điều khiển** (D-253): dữ liệu luật dùng chung mọi khách. `tax_profiles`
+//! `tax_rules` là bảng **mặt điều khiển**: dữ liệu luật dùng chung mọi khách. `tax_profiles`
 //! là bảng cấp khách hàng.
 
 use autoxide_kernel::migration::prelude::*;

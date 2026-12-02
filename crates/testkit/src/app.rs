@@ -2,7 +2,7 @@
 //! router) on a [`TestDatabase`], then calls them over real REST or an MCP client.
 //!
 //! Previously every module rewrote about 60–100 lines to build the app, a fake authenticator and a request
-//! helper (D-164). Now it takes only:
+//! helper. Now it takes only:
 //!
 //! ```no_run
 //! # async fn example(test: &autoxide_testkit::TestDatabase, module: impl autoxide_kernel::module::Module + 'static) {
@@ -30,7 +30,7 @@
 //! mode (bypassing the fact that this mode is not yet open to users); `app.tenant("a")` gives the tenant's
 //! context for calling services directly.
 //!
-//! Custom domains (D-190): `.domain("a", "shop-a.test")` attaches a verified domain to tenant `a`;
+//! Custom domains: `.domain("a", "shop-a.test")` attaches a verified domain to tenant `a`;
 //! `app.get(…).host("shop-a.test")` sends a request to that domain. The app never queries real DNS:
 //! the TXT record is set on `app.dns()` ([`FakeDns`]).
 
@@ -166,13 +166,13 @@ impl TestApp {
         }
     }
 
-    /// The app's database is copied from the migrated template database (D-20261120-test-db-template) instead
+    /// The app's database is copied from the migrated template database instead
     /// of being migrated from scratch. Only for the testkit's own self-checks; tests do not need to know.
     pub fn from_template(&self) -> bool {
         self.from_template
     }
 
-    /// Runs `work` and returns every SQL statement the app ran meanwhile (D-20261120-step39-hot-paths) —
+    /// Runs `work` and returns every SQL statement the app ran meanwhile —
     /// so a test can pin the statement count of a request. Only statements run by `work` itself count, not
     /// those of background tasks; with nested measurements the inner one takes its statements.
     pub async fn statements<T>(&self, work: impl Future<Output = T>) -> (T, Vec<String>) {
@@ -486,7 +486,7 @@ impl<'a> TestAppBuilder<'a> {
     }
 
     /// Runs every migration on the test's empty database, without copying the migrated template database
-    /// (D-20261120-test-db-template) — for tests that need that very migration (e.g. measuring or checking
+    /// — for tests that need that very migration (e.g. measuring or checking
     /// migrations). Same result; only slower.
     pub fn empty_database(mut self) -> Self {
         self.empty_database = true;
@@ -494,7 +494,7 @@ impl<'a> TestAppBuilder<'a> {
     }
 
     /// Builds the app WITHOUT the kernel layer that enforces each operation's `x-permissions`
-    /// (D-20261126-permission-gate): only for an audit that compares the documented permissions with what the
+    ///: only for an audit that compares the documented permissions with what the
     /// services themselves accept.
     pub fn without_permission_gate(mut self) -> Self {
         self.without_permission_gate = true;
@@ -567,7 +567,7 @@ impl<'a> TestAppBuilder<'a> {
         let migrator = modules.migrator().map_err(|e| fail("migrations", e))?;
         let mut from_template = false;
         if !self.empty_database {
-            // Chép database mẫu đã migrate (D-20261120-test-db-template); không chép được thì
+            // Chép database mẫu đã migrate; không chép được thì
             // `up` bên dưới làm hết việc như trước.
             from_template = crate::template::prepare(&config.database, &migrator).await;
         }

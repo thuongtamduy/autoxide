@@ -61,7 +61,7 @@ pub(crate) struct NewComment {
     /// Trả lời bình luận này (gốc hay trả lời khác cùng luồng).
     pub parent_id: Option<Uuid>,
     pub body: String,
-    /// `text` (mặc định) hay `markdown` (D-252).
+    /// `text` (mặc định) hay `markdown`.
     pub format: Format,
     /// Tên của khách (người dùng đăng nhập lấy tên ở hồ sơ).
     pub author_name: Option<String>,
@@ -149,7 +149,7 @@ impl CommentsService {
             }
             None => {}
         }
-        // Loại đích chỉ cho tài khoản đã xác thực (NĐ 147/2024, D-202): khách bị từ chối, người
+        // Loại đích chỉ cho tài khoản đã xác thực (NĐ 147/2024): khách bị từ chối, người
         // dùng hỏi qua điểm nối của kernel (module giữ trạng thái xác thực, bước 37).
         // Khách cũng có thể đòi xác thực ở mọi loại đích (chính sách của module giữ trạng thái xác
         // thực, vd `posting.comments` của `compliance`).
@@ -168,7 +168,7 @@ impl CommentsService {
         }
         let moderator = principal.is_some_and(|principal| principal.has(&COMMENTS_MODERATE));
 
-        // Độ dài và lọc nội dung; mọi lỗi của đầu vào báo một lần (D-083).
+        // Độ dài và lọc nội dung; mọi lỗi của đầu vào báo một lần.
         let mut problems = Vec::new();
         let body = text::clean_body(&input.body, self.config.max_length, &mut problems);
         let format = self.check_format(input.format, &mut problems);
@@ -236,7 +236,7 @@ impl CommentsService {
         // Đích có thật, công khai (sổ đối tượng — có thể gọi module khác), đang mở.
         let resource = self.resolve_target(tenant, &kind, &target_id).await?;
         // Nhãn của tác giả trên đích (vd `seller`, `verified_buyer`), tính một lần lúc ghi qua
-        // sổ đối tượng — có thể gọi module khác nên ở NGOÀI transaction (D-202).
+        // sổ đối tượng — có thể gọi module khác nên ở NGOÀI transaction.
         let badges = match principal {
             Some(principal) => {
                 self.resources.badges(tenant, &kind, &target_id, principal).await?.join(",")

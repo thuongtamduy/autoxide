@@ -1,4 +1,4 @@
-//! Cài đặt theo cây tổ chức do `auth` khai (D-306, D-309): đọc ở nút gốc của khách qua
+//! Cài đặt theo cây tổ chức do `auth` khai: đọc ở nút gốc của khách qua
 //! `OrgDirectory::setting` của module `organizations`.
 
 use autoxide_kernel::tenancy::OrgSetting;
@@ -26,7 +26,7 @@ pub(crate) const STAFF_REGISTRATION: OrgSetting = OrgSetting::new(
 .with_schema(r#"{"type":"boolean"}"#)
 .checked(boolean);
 
-/// Khách cho nhân sự nền tảng vào dữ liệu để hỗ trợ (bước 34 mục 13, D-211); tắt thì chỉ yêu cầu
+/// Khách cho nhân sự nền tảng vào dữ liệu để hỗ trợ (bước 34 mục 13); tắt thì chỉ yêu cầu
 /// của cơ quan có thẩm quyền được cấp.
 pub(crate) const SUPPORT_ACCESS: OrgSetting = OrgSetting::new(
     "auth.support_access",
@@ -38,7 +38,7 @@ pub(crate) const SUPPORT_ACCESS: OrgSetting = OrgSetting::new(
 .with_schema(r#"{"type":"boolean"}"#)
 .checked(boolean);
 
-/// Chính sách đăng nhập theo khách (mục 10 của đợt cấu hình theo khách, D-20261126-tenant-login-policy): chỉ siết
+/// Chính sách đăng nhập theo khách (mục 10 của đợt cấu hình theo khách): chỉ siết
 /// hơn cấu hình của máy chủ, không nới.
 pub(crate) const PASSWORD_MIN_LENGTH: OrgSetting = OrgSetting::new(
     "auth.password_min_length",

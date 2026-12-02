@@ -1,4 +1,4 @@
-//! A fake voice provider for tests (step 61, D-232): keeps every command in memory, has no HTTP client
+//! A fake voice provider for tests (step 61): keeps every command in memory, has no HTTP client
 //! (never touches the network), signs webhooks with a fixed key; a recording is a few fixed bytes.
 
 use autoxide_kernel::time::Timestamp;

@@ -19,7 +19,7 @@ Mẫu lỗi đi tìm: **trong transaction ghi, đọc trạng thái → so sánh
 outbox, số dư, bộ đếm, trạng thái máy) mà không khoá dòng, không cập nhật có điều kiện, và không có
 unique index chặn bản trùng.
 
-Công cụ chuẩn để sửa (D-181, `crates/kernel/src/data/rows.rs`):
+Công cụ chuẩn để sửa (`crates/kernel/src/data/rows.rs`):
 
 - `rows::lock` / `lock_one` / `lock_one_shared`: khoá dòng (`FOR UPDATE` / `FOR SHARE` trên Postgres);
 - `rows::adjust`: cộng trừ có điều kiện trong một câu;
@@ -51,7 +51,7 @@ rồi xác nhận xanh trên cả hai database.
 - Mỗi PR có test đồng thời. Ba chỗ test không tái hiện được thứ tự đua (mục 3, 29, 34): sửa theo
   phân tích, test giữ để chặn hồi quy.
 - Lượt 2 (21/11/2026) sửa thêm 17 mục trong 6 PR: #293 (`promotions`, mục 6, 18), #294 (`plans`, mục 7,
-  8 — đối soát thiết kế lại theo D-20261121-plans-reconcile-snapshot), #295 (`orders`, mục 9, 10), #299
+  8 — đối soát thiết kế lại), #295 (`orders`, mục 9, 10), #299
   (`compliance`, phần còn lại của mục 13, mục 14 với migration `m0020_kyc_verified_document`, mục 16),
   #304 (kernel, mục 31 với migration `m0039_migration_run_active_key`), và PR các mục thấp (`bookings`
   12, `conversations` 32 và 37, `automations` 35, `content` 36, `newsletter` 38, `tax` 39). Hai chỗ
@@ -71,7 +71,7 @@ rồi xác nhận xanh trên cả hai database.
 | 4 | `modules/shipping/src/cod.rs` `resolve_discrepancy` | Đọc `status != resolved` không khoá, update không điều kiện | Hai người xử lý cùng lúc: job xoá nợ đã xếp nhưng hồ sơ ghi cách xử lý khác; event trùng | Đã sửa (#263) — đỏ 3/3 trên Postgres |
 | 5 | `modules/ledger/src/posting.rs` `write` ↔ `service.rs` `update_account` | Ghi bút toán đọc `floor_minor` / `status` của tài khoản không khoá | Số dư xuống dưới sàn mới vừa đặt; ghi lọt vào tài khoản vừa đóng | Đã sửa (#270) — đỏ 2/3 trên Postgres |
 | 6 | `modules/promotions/src/participations.rs` `review_participation`, `participate` | Đọc `status` không khoá rồi ghi | Duyệt và từ chối đua nhau: giá flash có hiệu lực nhưng hồ sơ `rejected` | Đã sửa (lượt 2, `promotions`): khoá dòng chương trình khi đăng ký và duyệt — đỏ 1/3 trên Postgres |
-| 7 | `modules/plans/src/usage.rs` `reconcile_one` | Ghi `used = target` tuyệt đối | `reserve` / `release` chen giữa bị ghi đè, khách vượt hạn mức | Đã sửa (lượt 2, `plans`, D-20261121-plans-reconcile-snapshot): chụp sổ trước khi đếm, khoá dòng lượng dùng và chụp lại; sổ đổi thì bỏ lượt, thử lại — test chặn lần đếm giữa chừng, đỏ trên cả hai DB |
+| 7 | `modules/plans/src/usage.rs` `reconcile_one` | Ghi `used = target` tuyệt đối | `reserve` / `release` chen giữa bị ghi đè, khách vượt hạn mức | Đã sửa (lượt 2, `plans`): chụp sổ trước khi đếm, khoá dòng lượng dùng và chụp lại; sổ đổi thì bỏ lượt, thử lại — test chặn lần đếm giữa chừng, đỏ trên cả hai DB |
 | 8 | `modules/plans/src/billing.rs` `invoice_period` ↔ `lifecycle.rs` `void_period` | Kiểm `status != void` ngoài transaction, gán `invoice_id` không điều kiện | Kỳ đã huỷ vẫn có hoá đơn GTGT không bị huỷ | Đã sửa (lượt 2, `plans`): gắn hoá đơn dưới khoá dòng kỳ (cùng khoá với `void_period`); kỳ đã huỷ thì huỷ luôn hoá đơn vừa phát hành — test chặn `issue` giữa chừng, đỏ trên cả hai DB |
 | 9 | `modules/orders/src/checkout.rs` chuyển giỏ sang `converted` | Không điều kiện status | Hai lần đặt hàng khác idempotency key trên cùng giỏ ra hai đơn | Đã sửa (lượt 2, `orders`): đóng giỏ đầu transaction tạo đơn, có điều kiện giỏ còn mở, không đổi được thì huỷ — đỏ 3/3 trên cả hai DB |
 | 10 | `modules/orders/src/pos.rs` `close_shift` ↔ `create_pos_order` | Tiền kỳ vọng tính ngoài transaction; lượt bán không kiểm ca còn mở | Lệch số dư két, bán vào ca đã đóng | Đã sửa (lượt 2, `orders`): lượt bán giữ khoá chia sẻ dòng ca (chỉ khi ca mở), đóng ca khoá độc quyền rồi mới cộng tiền kỳ vọng — đỏ 3/3 trên cả hai DB |
@@ -122,7 +122,7 @@ rồi xác nhận xanh trên cả hai database.
 | 35 | `modules/automations/src/runner/mod.rs` `start_run` | Đếm lần chạy trong giờ rồi chèn | Vượt `max_runs_per_hour` | Đã sửa (lượt 2, `automations`): khoá dòng luật trước khi đếm — đỏ 1/3 trên Postgres |
 | 36 | `modules/content/src/banners/items.rs` `create_banner` | Đếm < `max_items` và `max + 1` không khoá; index không unique | Vượt `max_items`, trùng `position` | Đã sửa (lượt 2, `content`): khoá dòng vị trí banner trước khi đếm và lấy `position` — đỏ 2/3 trên Postgres |
 | 37 | `modules/conversations/src/threads.rs` `mark_read` | Update con trỏ không điều kiện | Con trỏ đã đọc lùi | Đã sửa (lượt 2, `conversations`): chèn nếu chưa có rồi cập nhật có điều kiện "con trỏ cũ nhỏ hơn" — test chưa tái hiện được (0/3), giữ để chặn hồi quy |
-| 38 | `modules/newsletter/src/public.rs` `confirm` | Đọc `unconfirmed` rồi update không điều kiện | Người vừa huỷ đăng ký bị ghi lại thành đã xác nhận (đồng ý nhận thư, D-367) | Đã sửa (lượt 2, `newsletter`): khoá dòng đăng ký khi xác nhận — đỏ 2/3 trên Postgres |
+| 38 | `modules/newsletter/src/public.rs` `confirm` | Đọc `unconfirmed` rồi update không điều kiện | Người vừa huỷ đăng ký bị ghi lại thành đã xác nhận (đồng ý nhận thư) | Đã sửa (lượt 2, `newsletter`): khoá dòng đăng ký khi xác nhận — đỏ 2/3 trên Postgres |
 | 39 | `modules/tax/src/service.rs` `set_profile` | So If-Match với `updated_at` mà không khoá | Mất cập nhật | Đã sửa (lượt 2, `tax`): khoá hồ sơ trước khi so `If-Match` — đỏ 3/3 trên Postgres |
 
 Mức thấp khác (ghi để biết, hậu quả nhỏ hoặc dữ liệu vẫn đúng):

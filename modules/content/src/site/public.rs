@@ -1,4 +1,4 @@
-//! `GET /public/site` (bước 67, D-234, D-20261122-public-site): MỘT lời gọi cho phần khung của mọi trang
+//! `GET /public/site` (bước 67): MỘT lời gọi cho phần khung của mọi trang
 //! — token hiệu lực (theme gốc ghép bản chủ đề đang chạy), hiệu ứng, đầu trang, chân trang (bố cục kèm
 //! dữ liệu khối), chân trang pháp lý, phần của module khác.
 //!

@@ -1,6 +1,6 @@
 # Autoxide so với các framework Rust: nên mượn gì
 
-Bản khảo sát làm nền cho D-164 và bước 27 của lộ trình. Ngày khảo sát: 13/11/2026.
+Bản khảo sát làm nền cho và bước 27 của lộ trình. Ngày khảo sát: 13/11/2026.
 
 **Độ tin của nguồn.** Dữ kiện về phiên bản và tình trạng lấy từ kết quả tìm kiếm (trang chủ dự
 án, docs.rs, bài viết của bên thứ ba), chưa đối chiếu từng tính năng với mã nguồn. Chỗ đánh
@@ -44,7 +44,7 @@ giữ khớp; MCP; mã lỗi ổn định + i18n; idempotency key; API key; MFA,
 xuất dữ liệu cá nhân; deprecation có ngày sunset. Đây là **tính năng sản phẩm**.
 
 **Thua:** cộng đồng và độ tin; công cụ cho người viết code (generator, doctor, task, test
-helper); mở rộng không cần biên dịch (TrailBase có WASM — D-005 đã bỏ hướng này).
+helper); mở rộng không cần biên dịch (TrailBase có WASM — đã bỏ hướng này).
 
 ## Mượn gì (bước 27)
 
@@ -63,9 +63,9 @@ helper); mở rộng không cần biên dịch (TrailBase có WASM — D-005 đ�
 - **ORM tự viết** (Cot): SeaORM đủ; tự viết là gánh nặng lớn nhất của Cot.
 - **Dependency injection lúc biên dịch** (Pavex): đổi cách viết module, ít lợi so với
   `provide` / `require` đang có.
-- **Trang admin dựng sẵn** (Cot, TrailBase, PocketBase): core chỉ có API (D-026); giao diện là
+- **Trang admin dựng sẵn** (Cot, TrailBase, PocketBase): core chỉ có API; giao diện là
   repo riêng.
-- **Plugin WASM / nạp lúc chạy** (TrailBase): D-005 đã cân nhắc và bỏ.
+- **Plugin WASM / nạp lúc chạy** (TrailBase): đã cân nhắc và bỏ.
 - **Auto-CRUD từ bảng** (PocketBase "collections"): vượt qua service layer, trái luật 5.
 - **Realtime (SSE theo bảng)** (TrailBase, PocketBase): là tính năng, không là chuẩn của core;
   để khi có module cần.

@@ -2,7 +2,7 @@
 //!
 //! - Theo tài khoản: form chỉ giữ `created_by` của người tạo. Xuất: các form người đó tạo. Tài
 //!   khoản bị xoá (`privacy::USER_DELETED`): bỏ trống `created_by`; form vẫn giữ (là của site).
-//!   Nhận lại cùng event thì kết quả không đổi (D-054).
+//!   Nhận lại cùng event thì kết quả không đổi.
 //! - Theo email (người gửi form không có tài khoản): `GET` / `DELETE /api/v1/forms/data?email=`
 //!   (`submissions/inbox.rs`), permission `forms.export`.
 

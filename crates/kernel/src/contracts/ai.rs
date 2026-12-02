@@ -1,5 +1,5 @@
 //! AI: shared traits that let modules use language models and embeddings without depending on any specific
-//! provider (D-109).
+//! provider.
 //!
 //! One module (`ai`) publishes `dyn TextModel` and `dyn Embedder`; a module that needs AI gets them with
 //! `context.require::<dyn TextModel>()` (register AFTER the `ai` module). When the installer has not enabled
@@ -37,7 +37,7 @@ impl Effort {
 
 /// One piece of data passed to the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
-// Cố ý KHÔNG `#[non_exhaustive]` (D-167): thêm một loại dữ liệu mới phải buộc bên cài
+// Cố ý KHÔNG `#[non_exhaustive]`: thêm một loại dữ liệu mới phải buộc bên cài
 // `TextModel` xử lý nó; nhánh `_` sẽ lặng lẽ bỏ dữ liệu khỏi yêu cầu.
 #[non_exhaustive]
 pub enum Part {
@@ -337,7 +337,7 @@ pub mod schema {
 }
 
 /// Embedding vector: encoding for storage in the database (a binary column, identical on SQLite and
-/// Postgres), normalization and comparison. Computed in Rust so both databases give the same result (D-109).
+/// Postgres), normalization and comparison. Computed in Rust so both databases give the same result.
 pub mod vector {
     /// `f32` little-endian values concatenated: 4 bytes per dimension, with a fixed byte order on every machine.
     pub fn encode(vector: &[f32]) -> Vec<u8> {

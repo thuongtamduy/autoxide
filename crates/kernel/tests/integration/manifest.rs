@@ -1,4 +1,4 @@
-//! Hợp đồng module kiểu mới (D-20261126-module-manifest): module khai mọi thứ tĩnh bằng `Manifest`, đăng ký route,
+//! Hợp đồng module kiểu mới: module khai mọi thứ tĩnh bằng `Manifest`, đăng ký route,
 //! tool MCP, event cần nhận trong `start`; kernel đọc đúng các thứ đó như với module kiểu cũ. Chạy trên cả hai database.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

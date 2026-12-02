@@ -1,4 +1,4 @@
-//! Bảng giá và dòng giá (D-222).
+//! Bảng giá và dòng giá.
 //!
 //! - **Dòng giá chỉ thêm**: không sửa, không xoá. Đổi giá = thêm dòng với `valid_from` mới; giá
 //!   hiệu lực lúc `t` = dòng có `valid_from` lớn nhất ≤ `t` mà `valid_to` NULL hay > `t`. Lịch sử
@@ -52,7 +52,7 @@ pub(crate) struct NewPriceList {
     pub audience: String,
     pub customer_group: Option<String>,
     pub priority: i32,
-    /// Bảng gốc của bảng suy ra (D-222); bảng gốc không được là bảng suy ra.
+    /// Bảng gốc của bảng suy ra; bảng gốc không được là bảng suy ra.
     pub derived_from: Option<Uuid>,
     /// Điều chỉnh theo phần vạn, có dấu (−1500 = −15%).
     pub adjust_bp: i64,
@@ -170,7 +170,7 @@ pub(crate) async fn ancestors<D: autoxide_kernel::db::Executor>(
     Ok(chain)
 }
 
-/// Bảng giá hợp lệ cho `query`, theo thứ tự chọn (D-222).
+/// Bảng giá hợp lệ cho `query`, theo thứ tự chọn.
 async fn candidate_lists(
     connection: &(impl Handle<Access = InTenant> + Executor),
     tenant: &TenantContext,
@@ -550,7 +550,7 @@ impl CatalogService {
         )
         .filter(PriceListRow::ID.eq(id));
         if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
             update = update.filter(PriceListRow::UPDATED_AT.eq(expected));
         }
         if update.exec().await? == 0 {

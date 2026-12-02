@@ -4,7 +4,7 @@ use super::*;
 
 impl ContentService {
     /// Bản ghi nhúng trong bài (bước 51 P6): loại phải có module đăng ký trong sổ đối tượng
-    /// (D-123) và bản ghi phải có thật. Không đòi công khai lúc lưu: đọc công khai tự bỏ bản ghi
+    /// và bản ghi phải có thật. Không đòi công khai lúc lưu: đọc công khai tự bỏ bản ghi
     /// chưa (hay không còn) công khai. Tra theo lô, mỗi loại một lần, ngoài transaction.
     pub(crate) async fn check_records(
         &self,

@@ -4,7 +4,7 @@
 //! bảng này (sửa sai bằng bút toán đảo); chuỗi băm (`ledger_entry_seals`) phát hiện ai sửa ngoài
 //! module.
 
-// Record của lớp `db` (D-20261126-kernel-data-layer).
+// Record của lớp `db`.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::{Date, Timestamp};
@@ -189,7 +189,7 @@ pub(crate) struct Payment {
     /// hay thu trước m0012.
     pub captured_minor: Option<i64>,
     /// Tạo khi khách là sandbox (lượt thu do bộ giả của kernel trả lời, không tới đối tác thật):
-    /// điều kiện để giả lập phản hồi của đối tác (m0013, D-20261127-sandbox-payment-simulation).
+    /// điều kiện để giả lập phản hồi của đối tác (m0013).
     pub sandbox: bool,
 }
 

@@ -610,7 +610,7 @@ fn ma_sai_khong_chan_ca_gio_va_ngan_sach_khong_ap_mot_phan() {
     assert_eq!(draft.rejected[0].reason.code, "promotions.reason.budget_exhausted");
 }
 
-/// Thử phá bộ tính khuyến mại (D-20261123-property-fuzzing): giảm không âm, không vượt tiền của dòng
+/// Thử phá bộ tính khuyến mại: giảm không âm, không vượt tiền của dòng
 /// hay của giỏ, với tổ hợp chương trình ngẫu nhiên.
 mod properties {
     use super::*;

@@ -1,4 +1,4 @@
-//! Nhập hàng (bước 42 mục 6, D-194): nhà cung cấp và đơn đặt hàng nhà cung cấp. Phiếu nhập và trả
+//! Nhập hàng (bước 42 mục 6): nhà cung cấp và đơn đặt hàng nhà cung cấp. Phiếu nhập và trả
 //! hàng nhà cung cấp ở `receipts.rs`.
 //!
 //! Đơn đặt hàng: nháp → `ordered` (cộng `incoming` ở kho nhận) → nhận một phần / đủ qua phiếu nhập →

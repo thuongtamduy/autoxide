@@ -61,7 +61,7 @@ async fn o_dia_khong_cap_link() {
         );
         assert!(error.message().contains("POST /api/v1/files"), "{}", error.message());
 
-        // Mọi lỗi của đầu vào báo một lần (D-083); thiếu permission báo trước tiên.
+        // Mọi lỗi của đầu vào báo một lần; thiếu permission báo trước tiên.
         let bad = StartUpload {
             name: "a/b".to_owned(),
             content_type: "pdf".to_owned(),
@@ -255,7 +255,7 @@ async fn luot_het_han_duoc_don() {
     .unwrap();
 }
 
-/// Khoá lưu có tiền tố khách (D-259); khách B không xác nhận được lượt của khách A.
+/// Khoá lưu có tiền tố khách; khách B không xác nhận được lượt của khách A.
 #[tokio::test]
 async fn khoa_luu_co_tien_to_khach() {
     TestDatabase::run(async |test| {

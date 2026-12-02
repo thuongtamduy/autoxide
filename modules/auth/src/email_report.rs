@@ -1,4 +1,4 @@
-//! Đổi email thì báo địa chỉ cũ (đặc tả 32 B1, D-250), để chủ tài khoản biết khi tài khoản bị
+//! Đổi email thì báo địa chỉ cũ (đặc tả 32 B1), để chủ tài khoản biết khi tài khoản bị
 //! chiếm: kẻ biết mật khẩu đổi email sang địa chỉ của nó thì chủ thật mất cả đường đặt lại mật
 //! khẩu.
 //!
@@ -11,7 +11,7 @@
 //!    transaction: dùng token, khoá dòng người dùng, trả email về địa chỉ cũ khi chưa ai lấy,
 //!    khoá tài khoản (`UserService::lock_out_in`: bỏ mật khẩu, thu hồi phiên, API key, passkey,
 //!    MFA, token đang chờ), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
-//!    chỉ cũ — xếp job gửi mail đặt lại mật khẩu tới đó (D-162). Địa chỉ cũ đã bị người khác lấy
+//!    chỉ cũ — xếp job gửi mail đặt lại mật khẩu tới đó. Địa chỉ cũ đã bị người khác lấy
 //!    thì tài khoản vẫn bị khoá, nhưng không gửi mail đặt lại nào (mail đó sẽ tới tay người
 //!    khác, hay tới kẻ chiếm): chủ tài khoản nhờ quản trị viên.
 
@@ -39,7 +39,7 @@ use crate::verify::EmailVerifications;
 
 /// Loại job gửi mail báo tới địa chỉ cũ.
 pub(crate) const SEND_EMAIL_CHANGED: &str = "auth.send_email_changed";
-/// Mục đích của token "không phải tôi" trong bảng `auth_tokens` (kernel, D-117).
+/// Mục đích của token "không phải tôi" trong bảng `auth_tokens` (kernel).
 pub(crate) const PURPOSE: &str = "email_change_report";
 /// Token báo sống chừng này: chủ tài khoản có thể đọc mail muộn.
 pub(crate) const REPORT_DAYS: i64 = 7;
@@ -69,7 +69,7 @@ fn tokens() -> OneTimeTokens {
     OneTimeTokens::new("auth")
 }
 
-/// Job [`SEND_EMAIL_CHANGED`]. Mang hai địa chỉ — job xong thì job queue xoá payload (D-079).
+/// Job [`SEND_EMAIL_CHANGED`]. Mang hai địa chỉ — job xong thì job queue xoá payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct EmailChangedJob {
     pub user_id: Uuid,

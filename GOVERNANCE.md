@@ -29,8 +29,8 @@ is identified by GitHub login, which is also what exempts their pull requests fr
    undo) go through the RFC process below before code is written.
 4. Decisions are made by **lazy consensus**: a proposal stands when no maintainer objects within the review window
    (seven days for an RFC). If maintainers disagree and cannot settle it, the project owner decides and records the reason.
-5. The project's long-lived decisions are written in `docs/decisions/` (one file each) and are not reversed silently;
-   a reversal is a new decision that names the one it replaces.
+5. The project's long-lived decisions in force are written in [`docs/DECISIONS.md`](docs/DECISIONS.md), by topic. A
+   change edits the entry in place in a reviewed pull request; it is never reversed silently.
 
 ## Proposing a change: the RFC process
 
@@ -43,7 +43,7 @@ An RFC (request for comments) is a short design document that you discuss before
 4. Maintainers and the community comment. The author updates the text. After the seven-day window with no
    unresolved objection, a maintainer merges it with status `accepted`, or closes it with status `rejected` and the reason.
 5. Accepted RFCs are implemented in later pull requests that link the RFC. An RFC that changes a lasting rule also
-   adds a decision file in `docs/decisions/`.
+   updates [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 See [`docs/rfcs/README.md`](docs/rfcs/README.md) for what needs an RFC and what does not.
 

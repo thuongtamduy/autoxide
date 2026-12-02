@@ -1,4 +1,4 @@
-//! Mở khoá mã đăng nhập SMS của một số (PT-7, D-20261126-otp-nist): đường lấy lại tài khoản cho người chỉ đăng nhập
+//! Mở khoá mã đăng nhập SMS của một số (PT-7): đường lấy lại tài khoản cho người chỉ đăng nhập
 //! bằng số (người mua tạo tài khoản bằng số, không email, không mật khẩu). Quản trị viên của khách làm, cần
 //! `compliance.phone_locks.manage`; mỗi lần ghi event `compliance.phone_unlocked` (audit). REST, tool MCP và lệnh
 //! `autoxide task compliance.unlock_phone` dùng chung một hàm service (luật 8).

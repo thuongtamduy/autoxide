@@ -21,7 +21,7 @@ Vietnamese: [`page-blocks.vi.md`](page-blocks.vi.md).
 4. **Prices, stock and dates of a sale come from data, never from text.** A block that shows them
    declares `with_data()` and returns the current values when the page is read. The AI is told never
    to write them into text.
-5. **Changing a block is like changing an API** (D-059): adding an optional prop is fine; removing a
+5. **Changing a block is like changing an API**: adding an optional prop is fine; removing a
    prop or changing its meaning is a new block (`…_v2`), and the old one keeps working.
 
 ## 1. Declare the block

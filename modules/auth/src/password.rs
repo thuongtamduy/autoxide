@@ -31,7 +31,7 @@ const PASSES: u32 = 2;
 const LANES: u32 = 1;
 
 /// Độ dài tối thiểu của mật khẩu, tính theo ký tự (code point). 15: NIST SP 800-63B-4 §3.1.1.2 buộc mật khẩu dùng
-/// làm yếu tố duy nhất dài ít nhất 15 ký tự, và ở đây mật khẩu một mình đăng nhập được (D-20261127-breached-passwords).
+/// làm yếu tố duy nhất dài ít nhất 15 ký tự, và ở đây mật khẩu một mình đăng nhập được.
 pub(crate) const MIN_LENGTH: usize = 15;
 /// Độ dài tối đa: đủ cho cụm từ dài và trình quản lý mật khẩu, nhưng chặn việc gửi
 /// mật khẩu khổng lồ để làm máy chủ hash mãi.
@@ -166,7 +166,7 @@ pub(crate) fn check_rules(field: &str, password: &str) -> Option<FieldError> {
 /// trong danh sách mật khẩu phổ biến / đã lộ; hợp đồng với client.
 pub(crate) const COMMON_PASSWORD: &str = "common_password";
 
-/// Lỗi của trường `field` nếu `password` là mật khẩu phổ biến hay đã lộ (D-20261127-breached-passwords).
+/// Lỗi của trường `field` nếu `password` là mật khẩu phổ biến hay đã lộ.
 /// Lỗi không nhắc lại mật khẩu, và không mật khẩu nào được ghi vào log.
 pub(crate) fn check_common(field: &str, password: &str) -> Option<FieldError> {
     crate::breached::is_common(password).then(|| {

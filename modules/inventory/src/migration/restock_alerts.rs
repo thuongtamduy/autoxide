@@ -1,4 +1,4 @@
-//! Bảng đăng ký báo khi có hàng lại (bước 42 mục 9, D-201).
+//! Bảng đăng ký báo khi có hàng lại (bước 42 mục 9).
 
 use autoxide_kernel::migration::prelude::*;
 

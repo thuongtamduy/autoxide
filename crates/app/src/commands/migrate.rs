@@ -72,7 +72,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let outcome = run_with_observability(&config, async move {
         let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
         // `up` lấy khoá migration: máy chủ đang tự migrate lúc khởi động (hay một `migrate up`
-        // khác) thì chờ nó xong, không chạy chồng (D-20261121-migrate-on-start).
+        // khác) thì chờ nó xong, không chạy chồng.
         let lock = match &action {
             Action::Up { .. } => Some(
                 MigrationLock::acquire(&settings.config.database, LOCK_WAIT)

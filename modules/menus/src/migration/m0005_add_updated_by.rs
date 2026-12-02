@@ -1,5 +1,4 @@
-//! Cột `updated_by` của `menus_menus`: người tạo hay thay cây mục gần nhất (đề bài giao diện A6,
-//! D-264). Menu có sẵn để `NULL` (không biết ai sửa).
+//! Cột `updated_by` của `menus_menus`: người tạo hay thay cây mục gần nhất (đề bài giao diện A6). Menu có sẵn để `NULL` (không biết ai sửa).
 
 use autoxide_kernel::migration::prelude::*;
 

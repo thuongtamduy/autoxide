@@ -1,4 +1,4 @@
-//! Trạng thái chống đoán mã đăng nhập SMS theo số (PT-7, D-20261126-otp-nist): client quen của số và bộ đếm lần sai
+//! Trạng thái chống đoán mã đăng nhập SMS theo số (PT-7): client quen của số và bộ đếm lần sai
 //! liên tiếp. Mọi hàm nhận khoá của số (`SecretKey::phone_key`, HMAC theo khách), không nhận số.
 
 use autoxide_kernel::db::{Expr, Handle, InTenant, Queries as _, TenantKey, TenantTx};

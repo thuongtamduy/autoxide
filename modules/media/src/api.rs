@@ -38,7 +38,7 @@ pub struct MediaRef {
     pub height: Option<i32>,
     /// Alternative text (the `alt` of the `<img>` tag); empty if not set.
     pub alt: String,
-    /// Default `alt` written from an AI suggestion (Law 134/2025/QH15, D-362): the UI labels it.
+    /// Default `alt` written from an AI suggestion (Law 134/2025/QH15): the UI labels it.
     pub alt_ai_assisted: bool,
     /// Download path of the content, with a version (`/api/v1/media/<id>/content?v=<version>`): it changes
     /// when the content changes, so it can be cached for a long time. No sign-in needed when `Public`.
@@ -166,7 +166,7 @@ pub trait Media: Send + Sync {
     -> Result<Vec<MediaRef>, Error>;
 
     /// Like [`find_many`](Self::find_many), with `alt` in language `locale` (BCP 47 code, e.g. the language
-    /// of the post being read): the translation if the item has one, otherwise the default `alt` (D-202).
+    /// of the post being read): the translation if the item has one, otherwise the default `alt`.
     /// Adds one query for all IDs.
     async fn find_many_in(
         &self,
@@ -185,7 +185,7 @@ pub trait Media: Send + Sync {
 
     /// Uploader of the items whose ID is in `ids` and not in the trash (`None`: uploaded by the system); IDs
     /// that do not exist are absent. Lets other modules check that an attachment belongs to the sender (e.g.
-    /// support tickets, D-202). Old implementations do not know the uploader: every item is `None`.
+    /// support tickets). Old implementations do not know the uploader: every item is `None`.
     async fn uploaders(
         &self,
         tenant: &TenantContext,
@@ -194,8 +194,8 @@ pub trait Media: Send + Sync {
         Ok(self.find_many(tenant, ids).await?.into_iter().map(|item| (item.id, None)).collect())
     }
 
-    /// Image `id` for other modules to send to an AI model (D-109, e.g. `catalog` creating a draft product
-    /// from an image — D-229): a thumbnail made by the server, longest side at most 1280 px, with metadata
+    /// Image `id` for other modules to send to an AI model (e.g. `catalog` creating a draft product
+    /// from an image): a thumbnail made by the server, longest side at most 1280 px, with metadata
     /// (EXIF) removed — never the original file. `None` when it does not exist or is in the trash. Not a
     /// readable image: error `media.ai_unsupported_image`; a private image when the server does not allow
     /// sending private images: `media.ai_private_not_allowed`. Reads storage: call OUTSIDE a write

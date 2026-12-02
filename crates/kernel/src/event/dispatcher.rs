@@ -6,7 +6,7 @@
 //! it. The statement behaves the same on SQLite and Postgres. If a process claims an event and then dies
 //! midway, the claim expires and another process delivers it again.
 //!
-//! Per subscriber (D-20261128-event-per-subscriber): one event is handed to every subscribing module in
+//! Per subscriber: one event is handed to every subscribing module in
 //! registration order, and a failing module does not stop the others. The event is then marked delivered; each
 //! module that failed (or was not reached in time) gets its own retry row in `kernel_event_deliveries` and is
 //! retried alone, with its own backoff and dead-letter.
@@ -43,7 +43,7 @@ const BATCH: u64 = 100;
 /// A process holds the delivery of an event for at most this long.
 const CLAIM_SECONDS: i64 = 60;
 /// One fan-out (all subscribers of one event), and one retry, takes at most this long. It is shorter than the
-/// hold time, so no other process re-claims an event being delivered (D-158). A subscriber that needs longer
+/// hold time, so no other process re-claims an event being delivered. A subscriber that needs longer
 /// should work in parts (continuing next time) or hand the work off to a job; subscribers not reached in time
 /// are retried on their own right after.
 pub(super) const DELIVERY_TIMEOUT: Duration = Duration::from_secs(50);
@@ -125,7 +125,7 @@ impl Dispatcher {
         tables.push(deliveries::TABLE.to_owned());
         for (placement, _, database) in &databases {
             // Một câu hỏi bảng nào có event chờ, rồi chỉ đọc các bảng đó: lượt rảnh là một câu mỗi database thay vì
-            // một câu mỗi module (PT nền, D-20261126-idle-polling). Bảng thử lại theo bên nhận cùng điều kiện "chờ".
+            // một câu mỗi module (PT nền). Bảng thử lại theo bên nhận cùng điều kiện "chờ".
             let busy = crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
             for (module, busy) in self.modules.iter().zip(&busy) {
                 if *busy {
@@ -214,7 +214,7 @@ impl Dispatcher {
                 Ok(event) => event,
                 Err(error) => {
                     // Dòng hỏng (sửa tay, dữ liệu lỗi, khách không còn): đánh dấu hỏng hẳn rồi đi
-                    // tiếp — không để nó chặn mọi event sau nó mỗi giây (D-158).
+                    // tiếp — không để nó chặn mọi event sau nó mỗi giây.
                     mark_unreadable(database, &table, id, &error).await?;
                     continue;
                 }
@@ -352,7 +352,7 @@ impl Dispatcher {
     /// Hands `event` to every subscribing module, in registration order, and returns the modules that still have
     /// to receive it. A module that fails, panics or runs past the fan-out's [`DELIVERY_TIMEOUT`] is
     /// [`Missed::Failed`]; modules not reached before that deadline are [`Missed::NotReached`]. Neither stops the
-    /// modules after it, nor kills the dispatcher of the whole process (D-158).
+    /// modules after it, nor kills the dispatcher of the whole process.
     ///
     /// A subscriber that hangs still makes the ones after it wait, up to the deadline; the one cut off by the
     /// deadline counts one failed attempt even if it started late. `budget` is [`DELIVERY_TIMEOUT`] outside tests.
@@ -389,7 +389,7 @@ impl Dispatcher {
     }
 
     /// Delivers `event` to the subscriptions of module `subscriber` that match it, in order; stops at the
-    /// first failing one (the module is retried as a whole; it tolerates receiving the event again, D-054).
+    /// first failing one (the module is retried as a whole; it tolerates receiving the event again).
     async fn deliver_to(&self, subscriber: &'static str, event: &Delivered) -> Result<(), Error> {
         // Gói của khách không có module nhận: bỏ qua (coi như đã giao), không thử lại.
         if !self.admits(subscriber, &event.tenant).await? {
@@ -558,7 +558,7 @@ fn timed_out(subscriber: &str) -> String {
     )
 }
 
-/// The span of one delivery, carrying the event's tenant (step 39 B7, D-190).
+/// The span of one delivery, carrying the event's tenant (step 39 B7).
 fn delivery_span(event: &Delivered) -> tracing::Span {
     // Tên theo semantic conventions của messaging (`process <đích>`): đích là tên event.
     let span_name = format!("process {}", event.name);

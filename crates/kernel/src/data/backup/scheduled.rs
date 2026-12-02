@@ -304,7 +304,7 @@ impl ScheduledBackups {
         name: &str,
         storage: &dyn Storage,
     ) -> Result<(), Error> {
-        // Bản đang ghim (lần nâng cấp dựa vào nó làm đường lui, D-20261130-upgrade-rest) không bị xoá tới khi hết hạn.
+        // Bản đang ghim (lần nâng cấp dựa vào nó làm đường lui) không bị xoá tới khi hết hạn.
         let select = Query::select()
             .columns([Alias::new("id"), Alias::new("status"), Alias::new("storage_prefix")])
             .from(Alias::new(TABLE))

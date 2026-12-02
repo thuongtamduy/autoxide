@@ -1,4 +1,4 @@
-//! Nhập bộ dữ liệu đơn vị hành chính (bước 34 mục 5–6, D-314): `autoxide task address.import
+//! Nhập bộ dữ liệu đơn vị hành chính (bước 34 mục 5–6): `autoxide task address.import
 //! path=<thư mục>`. Khi nhà nước đổi danh mục, người vận hành nhập bộ mới — không sửa code.
 //!
 //! Thư mục có hai file:
@@ -28,7 +28,7 @@ use crate::entity::{Dataset, Unit};
 use crate::events;
 use crate::service::AddressService;
 
-/// Bộ dữ liệu đóng gói sẵn (D-318): danh mục Việt Nam sau sáp nhập, nhập khi lệnh không nêu `path`.
+/// Bộ dữ liệu đóng gói sẵn: danh mục Việt Nam sau sáp nhập, nhập khi lệnh không nêu `path`.
 pub(crate) const BUNDLED_MANIFEST: &str = include_str!("../data/vn-2025/manifest.json");
 pub(crate) const BUNDLED_UNITS: &str = include_str!("../data/vn-2025/units.csv");
 

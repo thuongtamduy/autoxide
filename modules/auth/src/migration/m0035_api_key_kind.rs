@@ -1,4 +1,4 @@
-//! Loại API key (bước 51 P12, D-224): `human` (mặc định, key của chính người dùng), `agent` (AI
+//! Loại API key (bước 51 P12): `human` (mặc định, key của chính người dùng), `agent` (AI
 //! agent) hay `service` (chương trình khác). Audit ghi loại bên làm theo đó; lệnh rủi ro buộc duyệt
 //! khi agent gọi. Key có từ trước là `human`.
 

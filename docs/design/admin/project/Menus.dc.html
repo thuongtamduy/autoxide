@@ -814,7 +814,7 @@ class Component extends DCLogic {
     const fmtD = (d) => (d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '');
     const vnd = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' ₫';
 
-    // Sổ đối tượng (D-123): loại đã đăng ký, có cây hay không, bước sẽ đăng ký loại đó.
+    // Sổ đối tượng: loại đã đăng ký, có cây hay không, bước sẽ đăng ký loại đó.
     const KINDS = {
       'content.entry': { l: 'Bài viết, trang', short: 'Bài viết', step: '', tree: false, ic: I.posts },
       'content.term': { l: 'Danh mục nội dung', short: 'Danh mục ND', step: '', tree: true, ic: I.page },
@@ -976,7 +976,7 @@ class Component extends DCLogic {
     };
     const upd = (id, patch) => commit(items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
-    // Kiểm đường dẫn như service: https://, mailto:, hoặc đường dẫn trong site /…; từ chối //host (D-149).
+    // Kiểm đường dẫn như service: https://, mailto:, hoặc đường dẫn trong site /…; từ chối //host.
     const urlCheck = (u) => {
       const v = (u || '').trim();
       if (!v) return ['bad', 'Nhập đường dẫn.'];
@@ -1002,7 +1002,7 @@ class Component extends DCLogic {
       if (x.t === 'ref' && !x.ref) return [{ id: x.id, code: '', path: pathOf(a, i), msg: 'Chọn đối tượng mà mục trỏ tới.' }];
       return [];
     });
-    // Phần máy chủ kiểm (service gom mọi lỗi, báo một lần — D-083).
+    // Phần máy chủ kiểm (service gom mọi lỗi, báo một lần).
     const serverErrs = (a) => a.flatMap((x, i) => {
       const out = [];
       const chk = (kind, ref, what) => {

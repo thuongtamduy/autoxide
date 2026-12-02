@@ -1,7 +1,7 @@
 //! Gói luật hàng cấm / có điều kiện (`data/vn/restrictions.json`): nạp quy tắc vào database điều
 //! khiển và bộ thuộc tính nhãn hàng hoá mẫu cho một khách (`autoxide task
 //! catalog.load_restrictions`), và job hằng ngày tính lại `readiness` của sản phẩm có giấy tờ.
-//! Căn cứ pháp lý ghi trong từng quy tắc của gói — cần đối chiếu văn bản gốc (D-186).
+//! Căn cứ pháp lý ghi trong từng quy tắc của gói — cần đối chiếu văn bản gốc.
 
 use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;

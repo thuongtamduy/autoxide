@@ -1,4 +1,4 @@
-//! Uỷ quyền vào sandbox (bước 38, D-232): nhân viên của khách gốc vào sandbox bằng đường uỷ quyền của
+//! Uỷ quyền vào sandbox (bước 38): nhân viên của khách gốc vào sandbox bằng đường uỷ quyền của
 //! bước 34 (header `Autoxide-Tenant`), không có tài khoản riêng trong sandbox.
 //!
 //! Nghe event của kernel ghi ở khách gốc:
@@ -9,9 +9,9 @@
 //!
 //! Công bố `SandboxRecipients` của kernel: mail của sandbox chỉ tới email đã xác minh của nhân viên
 //! khách gốc đang giữ role được uỷ quyền vào sandbox (uỷ quyền còn hiệu lực); người nhận khác vào
-//! hộp thư giả (D-232).
+//! hộp thư giả.
 //!
-//! Nhận lại event không tạo dòng thứ hai (D-054): tìm uỷ quyền còn hiệu lực cho cùng sandbox, cùng
+//! Nhận lại event không tạo dòng thứ hai: tìm uỷ quyền còn hiệu lực cho cùng sandbox, cùng
 //! role trước khi ghi. Không sửa `DelegationService::enter`: uỷ quyền vào sandbox là uỷ quyền thường.
 
 use autoxide_kernel::time::Timestamp;
@@ -174,7 +174,7 @@ impl SandboxRecipients for StaffRecipients {
     }
 }
 
-/// Sao role của khách gốc vào sandbox (D-232): tên, mô tả, permission, độ sâu, cấm, MFA. Không sao
+/// Sao role của khách gốc vào sandbox: tên, mô tả, permission, độ sâu, cấm, MFA. Không sao
 /// người dùng, membership hay API key. Role `admin` đã được gieo khi tạo khách nên bỏ qua; role trùng
 /// tên đã có ở sandbox (chạy lại) cũng bỏ qua.
 pub(crate) struct RoleCopy {

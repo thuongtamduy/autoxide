@@ -1,4 +1,4 @@
-//! m0016: bản nháp AI cho mô tả và SEO của sản phẩm (`catalog_suggestions`, D-109). Bản nháp
+//! m0016: bản nháp AI cho mô tả và SEO của sản phẩm (`catalog_suggestions`). Bản nháp
 //! không bao giờ tự áp: người duyệt áp (`applied`) hay bỏ (`discarded`).
 
 use autoxide_kernel::migration::prelude::*;

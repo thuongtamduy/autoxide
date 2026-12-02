@@ -1,4 +1,4 @@
-//! Kiểm luật một lần lúc lưu (D-083: mọi lỗi báo một lượt): cấu trúc, event / số liệu có thật, tool
+//! Kiểm luật một lần lúc lưu (: mọi lỗi báo một lượt): cấu trúc, event / số liệu có thật, tool
 //! có thật và đang bật cho khách, người tạo có permission của MỌI tool, tham số khớp JSON Schema đầu
 //! vào của tool, mẫu chỉ dùng biến được phép.
 
@@ -54,7 +54,7 @@ impl Automations {
         };
         self.check_trigger(&body.trigger, &mut errors);
         // Lần chạy mang `event` (đọc lại được qua API lần chạy): người lưu phải được tự xem event đó
-        // qua luồng event, như webhook (D-20261121-hardening-batch mục 2) — không thì luật thành
+        // qua luồng event, như webhook — không thì luật thành
         // đường vòng đọc event mà luồng event chặn (rà soát bảo mật 2026-11).
         if let Trigger::Event { event } = &body.trigger
             && let Some(permission) = self

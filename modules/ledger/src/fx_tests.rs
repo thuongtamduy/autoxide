@@ -1,4 +1,4 @@
-//! Test tỉ giá và bút toán ngoại tệ (bước 36 mục 10, D-352) qua REST, MCP và `dyn Ledger`, trên cả
+//! Test tỉ giá và bút toán ngoại tệ (bước 36 mục 10) qua REST, MCP và `dyn Ledger`, trên cả
 //! SQLite và Postgres: tỉ giá theo ngày hiệu lực (nhập tay thắng nguồn cùng ngày), không sửa tỉ giá đã
 //! ghi, quyền kiểm trước khi đọc đầu vào, lấy từ nguồn giả, bút toán ngoại tệ cân ở cả tiền sổ và giữ
 //! ảnh chụp tỉ giá, đảo bằng đúng tỉ giá gốc, sổ nhật ký chung có số hiệu tài khoản.

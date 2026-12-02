@@ -1,4 +1,4 @@
-//! Trang chi tiết dựng sẵn của loại nội dung tự định nghĩa (bước 67, D-235, D-20261123-content-types-later):
+//! Trang chi tiết dựng sẵn của loại nội dung tự định nghĩa (bước 67):
 //! loại có trang giữ một bố cục mẫu (`detail_layout`) mọi mục của loại dùng chung. Khối
 //! `content.entry_field {field}` hiện một trường của mục đang xem — trường có sẵn (`title`,
 //! `excerpt`…) hay trường tự định nghĩa `public` của loại. Dữ liệu của khối do `content` điền lúc đọc

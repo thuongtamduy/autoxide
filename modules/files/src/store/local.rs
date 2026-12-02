@@ -1,4 +1,4 @@
-//! Nơi lưu trên ổ đĩa (thư mục `AUTOXIDE_FILES_DIR`), tự viết trên `tokio::fs` (D-20261121-s3-client): mỗi
+//! Nơi lưu trên ổ đĩa (thư mục `AUTOXIDE_FILES_DIR`), tự viết trên `tokio::fs`: mỗi
 //! khoá là một file dưới thư mục gốc, thư mục con theo `/` của khoá.
 //!
 //! Ghi an toàn như S3: ghi vào file tạm cùng thư mục, `fsync`, rồi đổi tên — người đọc không bao giờ thấy file

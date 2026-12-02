@@ -1,5 +1,4 @@
-//! Thẻ quà tặng và số dư cửa hàng của `customers` (bước 47 mục 4) — TẮT mặc định (D-194,
-//! D-20261120-step47-stored-value). Chỉ lưu băm của mã thẻ và 4 ký tự cuối.
+//! Thẻ quà tặng và số dư cửa hàng của `customers` (bước 47 mục 4) — TẮT mặc định. Chỉ lưu băm của mã thẻ và 4 ký tự cuối.
 
 use autoxide_kernel::migration::prelude::*;
 

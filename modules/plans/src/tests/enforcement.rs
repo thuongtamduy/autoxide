@@ -1,4 +1,4 @@
-//! Kernel cưỡng chế theo gói (bước 35 phần C, D-325): route, tool MCP, job, event của module mà gói
+//! Kernel cưỡng chế theo gói (bước 35 phần C): route, tool MCP, job, event của module mà gói
 //! của khách không có bị chặn; khách chỉ đọc vì thuê bao: ghi bị chặn, đọc vẫn qua; quyền dùng đổi
 //! có hiệu lực sau thời gian của bộ nhớ đệm.
 

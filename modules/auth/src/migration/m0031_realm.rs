@@ -1,4 +1,4 @@
-//! Danh tính hai lớp (bước 34 mục 8, D-309): `auth_user.realm` — `staff` (nhân sự, có role) hay
+//! Danh tính hai lớp (bước 34 mục 8): `auth_user.realm` — `staff` (nhân sự, có role) hay
 //! `customer` (người mua của khách, không permission nào). Cùng một email có thể là nhân sự và
 //! người mua ở cùng khách: unique email thành `(tenant_id, realm, email)`. Tài khoản cũ là nhân sự.
 

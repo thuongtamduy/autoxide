@@ -28,7 +28,7 @@ Tính năng nghiệp vụ nằm trong module, không nằm trong core. Một mod
 
 ## Khai báo module
 
-Module khai về mình cho core ở hai chỗ, mỗi khái niệm một đường (D-20261126-module-manifest):
+Module khai về mình cho core ở hai chỗ, mỗi khái niệm một đường:
 
 - **`Module::manifest`** trả một `Manifest`: mọi thứ biết được trước khi module khởi động — tên, mô tả, migration,
   record, permission, event, cài đặt, bản dịch, hạn mức, phụ thuộc, hạng. Đó là dữ liệu thuần, nên core đọc được mà
@@ -97,7 +97,7 @@ cho đường mới của từng hàm:
 | `sample_data` | `context.contribute::<dyn SampleData>(…)` (`tenancy::SampleData`) |
 | `sandbox_copy` | `context.contribute::<dyn SandboxCopy>(…)` (thử nghiệm) |
 
-**Điểm mở rộng của kernel: `contribute`** (D-20261128-contribute). Mọi khái niệm "nhiều module cắm một cài đặt" của
+**Điểm mở rộng của kernel: `contribute`**. Mọi khái niệm "nhiều module cắm một cài đặt" của
 kernel dùng chung một lệnh, `context.contribute::<dyn Trait>(Arc::new(…))?`; kernel nhận ra trait và đăng ký vào đúng chỗ
 mà hàm riêng cũ đăng ký:
 
@@ -113,7 +113,7 @@ mà hàm riêng cũ đăng ký:
 
 Luôn ghi rõ trait: `contribute(Arc::new(x))` thiếu `::<dyn Trait>` là đóng góp kiểu cụ thể, không ai đọc, và lỗi khi
 khởi động. Hook của bước chuyển đóng góp chạy sau hook khai bằng `Relocation::on_switch`; module đang nghỉ không khởi động
-nên không có hook đóng góp (D-20261128-contributed-switch-hooks).
+nên không có hook đóng góp.
 
 Đăng ký gắn một khoá với cài đặt giữ lệnh riêng: `resource_type`, `badge_source`, `block_data`, `taggable`,
 `usage_counter`, `search_documents`, `search_backend`. Getter cũ (`outbox()`, `sync_log()`, `entitlements()`…) và các hàm

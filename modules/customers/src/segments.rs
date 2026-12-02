@@ -1,6 +1,6 @@
 //! Nhóm khách (bước 47 mục 2): nhóm `manual` (nhân viên thêm) hay `rule` (quy tắc là dữ liệu JSON có
 //! kiểm). Nhóm dùng cho bảng giá của `catalog` (mã `price_group`) và khuyến mại của `promotions` (ID
-//! nhóm) qua `BuyerGroups` cắm vào `orders` — ID nhóm là UUID mờ với hai module đó (D-222).
+//! nhóm) qua `BuyerGroups` cắm vào `orders` — ID nhóm là UUID mờ với hai module đó.
 //!
 //! Quy tắc dịch thẳng thành điều kiện SQL trên bảng hồ sơ ([`GroupRule::condition`]): xem trước,
 //! đánh giá một hồ sơ và đánh giá cả nhóm dùng cùng một điều kiện, chạy như nhau trên hai database.

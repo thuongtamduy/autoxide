@@ -1,4 +1,4 @@
-//! Nhóm nút ngoài cây cho báo cáo (bước 38, D-232): tập nút tự do trong một khách ("cửa hàng miền
+//! Nhóm nút ngoài cây cho báo cáo (bước 38): tập nút tự do trong một khách ("cửa hàng miền
 //! Bắc"), một nút ở nhiều nhóm được. Nhóm KHÔNG cấp quyền. Thành viên chỉ giữ ID nút (không foreign
 //! key sang bảng nút: xoá / lưu trữ nút không xoá thành viên, báo cáo lịch sử vẫn gom được).
 

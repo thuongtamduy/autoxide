@@ -7,7 +7,7 @@
 //!   [`ConfigReader`], so kernel and module errors show up together in one message.
 //!
 //! Variable naming convention: the industry-standard name if one exists (`DATABASE_URL`), otherwise the
-//! `AUTOXIDE_` prefix (docs/DECISIONS.md D-034).
+//! `AUTOXIDE_` prefix (docs/DECISIONS.md).
 
 mod database;
 mod env_example;

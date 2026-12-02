@@ -87,7 +87,7 @@ pub(super) fn compute(
     }
 }
 
-/// `amount × bp / 10 000`, làm tròn nửa lên về đơn vị nhỏ nhất (`rust_decimal`, D-188).
+/// `amount × bp / 10 000`, làm tròn nửa lên về đơn vị nhỏ nhất (`rust_decimal`).
 pub(crate) fn percent_of(amount: i64, bp: i32, input: &Input<'_>) -> i64 {
     Money::new(amount, input.cart.currency)
         .apply_rate(Decimal::new(i64::from(bp), 4), Rounding::HalfUp)

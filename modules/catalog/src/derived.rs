@@ -1,4 +1,4 @@
-//! Bảng giá suy ra và quy tắc làm tròn giá đẹp (D-222).
+//! Bảng giá suy ra và quy tắc làm tròn giá đẹp.
 //!
 //! Bảng suy ra (`derived_from`) lấy giá của bảng gốc (chỉ một tầng — bảng gốc không được là bảng
 //! suy ra, `catalog.derived_chain`), điều chỉnh `adjust_bp` (phần vạn, có dấu) rồi `adjust_minor`,

@@ -1,6 +1,6 @@
-//! Mọi bảng của module `content` (D-102, D-105). Mọi bảng tên `content_…`; ID là UUIDv7 sinh
+//! Mọi bảng của module `content`. Mọi bảng tên `content_…`; ID là UUIDv7 sinh
 //! trong ứng dụng; JSON lưu dạng chữ. Không foreign key, kể cả trong module: service xoá
-//! dòng con cùng transaction (D-105), nên hai database xử như nhau.
+//! dòng con cùng transaction, nên hai database xử như nhau.
 //!
 //! "Không có cha" lưu là UUID toàn số 0 trong cột `parent_key`, không `NULL`: unique index
 //! coi hai `NULL` là khác nhau (cả SQLite lẫn Postgres), nên hai trang gốc cùng slug sẽ lọt.

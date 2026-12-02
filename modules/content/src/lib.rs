@@ -1,8 +1,8 @@
 //! Module `content`: bài viết và trang (có cấp cha con), bản nháp tách khỏi bản công khai,
 //! lịch sử phiên bản, hẹn giờ, bản dịch, danh mục, thẻ, tác giả, menu, chuyển hướng, dữ liệu
-//! SEO, endpoint công khai cho website (D-096, D-098, D-101, D-102).
+//! SEO, endpoint công khai cho website.
 //!
-//! Chỉ API: giao diện quản trị và website là repo riêng (D-097). Ảnh là ID của module
+//! Chỉ API: giao diện quản trị và website là repo riêng. Ảnh là ID của module
 //! `media` (đăng ký SAU `media`, kiểm qua `autoxide_media::api::Media`). Hướng dẫn dùng:
 //! `docs/CONTENT.md`.
 //!
@@ -102,7 +102,7 @@ impl Module for ContentModule {
                 NavItem::new("content.structure", "content", "Categories and redirects", 20)
                     .permissions(&[crate::permissions::CONTENT_READ]),
             );
-        // Menu của website chuyển sang module `menus` (D-238); hành vi cũ giữ tới ngày sunset.
+        // Menu của website chuyển sang module `menus`; hành vi cũ giữ tới ngày sunset.
         const SINCE: &str = "2026-11-14";
         const SUNSET: &str = "2027-05-14";
         let deprecations = [
@@ -114,7 +114,7 @@ impl Module for ContentModule {
                 .successor("/api/v1/menus/public/{key}"),
         ];
         let day = std::time::Duration::from_secs(24 * 3600);
-        // Trang trong sandbox (bước 38, D-232): bản sao cần service, nên chỉ khai sau `start`. Dựa vào việc kernel gọi
+        // Trang trong sandbox (bước 38): bản sao cần service, nên chỉ khai sau `start`. Dựa vào việc kernel gọi
         // lại `manifest()` sau khi mọi module đã khởi động (`registry/sandbox.rs` đọc `promotable` lúc đó); trước
         // `start` danh sách rỗng.
         let promotable = self.service.clone().map_or_else(Vec::new, sandbox::promotable);
@@ -176,7 +176,7 @@ impl Module for ContentModule {
         .limits([types::CUSTOM_TYPES_LIMIT, crate::ai::campaign::AI_PAGE_GENERATIONS])
         .permissions(permissions::all())
         .events(events::with_activity())
-        // Bài lưu trữ: thôi nhận bình luận mới, bình luận cũ vẫn hiện. Bài xoá: ẩn luôn (D-202).
+        // Bài lưu trữ: thôi nhận bình luận mới, bình luận cũ vẫn hiện. Bài xoá: ẩn luôn.
         .resource_events([
             ResourceEvent::new("content.entry_archived", resource::ENTRY, ResourceChange::Closed),
             ResourceEvent::new("content.entry_deleted", resource::ENTRY, ResourceChange::Removed),
@@ -210,7 +210,7 @@ impl Module for ContentModule {
                         permissions::CONTENT_WRITE,
                     )
                     .visibilities(&["internal", "public"]),
-                    // Loại nội dung tự định nghĩa (bước 67, D-235): mỗi loại một bộ trường `content.type.<key>`.
+                    // Loại nội dung tự định nghĩa (bước 67): mỗi loại một bộ trường `content.type.<key>`.
                     CustomFieldTarget::new(
                         types::TARGET,
                         permissions::CONTENT_READ,
@@ -250,7 +250,7 @@ impl Module for ContentModule {
             embedder: context.require::<dyn autoxide_kernel::ai::Embedder>()?,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
         };
-        // Luật chéo lúc lưu (D-20261128-settings-one-system): ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
+        // Luật chéo lúc lưu: ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
         let server_locales = config.locales.clone();
         context.require::<autoxide_kernel::tenancy::SettingSystem>()?.rule(
             autoxide_kernel::tenancy::SettingRule::new(
@@ -275,7 +275,7 @@ impl Module for ContentModule {
             .with_custom_fields(context.kernel()?)
             .with_blocks(context.kernel()?)
             .with_tools(context.kernel()?)
-            // Mẫu trang bắt buộc (D-359): biến từ hồ sơ pháp lý của `compliance` khi app có module đó.
+            // Mẫu trang bắt buộc: biến từ hồ sơ pháp lý của `compliance` khi app có module đó.
             .with_templates(
                 (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
                 context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok(),
@@ -293,7 +293,7 @@ impl Module for ContentModule {
         // Kiểm tra sức khoẻ website (bước 67): phát hiện của lần kiểm gần nhất.
         context.contribute::<dyn WorkSource>(Arc::new(health::Health))?;
         context.contribute::<dyn FinderSource>(Arc::new(find::Entries))?;
-        // Gợi ý tìm của website (D-201): bài viết và trang đang công khai.
+        // Gợi ý tìm của website: bài viết và trang đang công khai.
         context.contribute::<dyn SuggestSource>(Arc::new(suggest::Entries(service.clone())))?;
         context.contribute::<dyn CodeResolver>(Arc::new(find::BySlug))?;
         context.contribute::<dyn SetupStep>(Arc::new(setup::FirstPage))?;
@@ -304,13 +304,13 @@ impl Module for ContentModule {
         context.resource_type(resource::ENTRY, Arc::new(resource::EntryResolver))?;
         context.contribute::<dyn ReferenceSource>(Arc::new(usages::Entries))?;
         context.resource_type(resource::TERM, Arc::new(resource::TermResolver(service.clone())))?;
-        // Bộ vị trí banner chuẩn cho khách mới (bước 55, D-236).
+        // Bộ vị trí banner chuẩn cho khách mới (bước 55).
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(banners::presets::seed())?;
-        // Trang trong sandbox (bước 38, D-232): sao từ khách thật, đẩy về thành bản nháp.
+        // Trang trong sandbox (bước 38): sao từ khách thật, đẩy về thành bản nháp.
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::Pages { service: service.clone() }),
         )?;
-        // Menu cũ cho module `menus` nhập sang (D-238).
+        // Menu cũ cho module `menus` nhập sang.
         context.provide::<dyn api::LegacyMenus>(service.clone())?;
         // Ảnh chụp bản đã đăng cho module khác (bước 37 C1).
         context.provide::<dyn api::PublishedEntries>(service.clone())?;
@@ -319,7 +319,7 @@ impl Module for ContentModule {
             blocks::PLACEMENT.name,
             Arc::new(blocks::data::ContentBlocks(service.clone())),
         )?;
-        // Danh sách mục của loại nội dung tự định nghĩa (D-235).
+        // Danh sách mục của loại nội dung tự định nghĩa.
         context.block_data(
             blocks::TYPE_LIST.name,
             Arc::new(blocks::data::ContentBlocks(service.clone())),
@@ -336,7 +336,7 @@ impl Module for ContentModule {
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
         ))?;
-        // Vụ việc của `compliance` ẩn / hiện lại mục (D-363, `restriction.rs`).
+        // Vụ việc của `compliance` ẩn / hiện lại mục (`restriction.rs`).
         context.subscribe(Subscription::new(
             autoxide_kernel::unstable::moderation::TARGET_RESTRICTED,
             Arc::new(restriction::Listener),

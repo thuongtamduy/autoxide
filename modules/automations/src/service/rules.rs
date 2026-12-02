@@ -191,7 +191,7 @@ impl Automations {
         let now = now();
         let actor = Actor::from(principal);
         let transaction = tenant.database().begin_write().await?;
-        // Khoá luật (D-181): hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
+        // Khoá luật: hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
         // bản bên trước vừa ghi, không cùng ghi `version + 1` từ bản cũ.
         let before =
             autoxide_kernel::rows::lock_one(&transaction, Entity::find_by_id(id).scoped(tenant))
@@ -296,7 +296,7 @@ impl Automations {
     ) -> Result<Rule, Error> {
         let now = now();
         let transaction = tenant.database().begin_write().await?;
-        // Khoá luật (D-181): hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
+        // Khoá luật: hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
         // bản bên trước vừa ghi, không cùng ghi `version + 1` từ bản cũ.
         let before =
             autoxide_kernel::rows::lock_one(&transaction, Entity::find_by_id(id).scoped(tenant))
@@ -315,7 +315,7 @@ impl Automations {
         row.status_reason = Set(None);
         if let Some((body, zone, _)) = body {
             // Bật lại đổi người chịu trách nhiệm (`run_as`): tăng phiên bản để lần chạy tạo trước đó (định nghĩa và
-            // người cũ) không chạy tiếp bằng quyền của người bật (D-20261126-automation-owner-revoked).
+            // người cũ) không chạy tiếp bằng quyền của người bật.
             row.version = Set(before.version + 1);
             row.run_as = Set(principal.user_id());
             let (key, limit) = super::credential(principal)?;
@@ -357,7 +357,7 @@ impl Automations {
     ) -> Result<(), Error> {
         self.get_rule(tenant, principal, id).await?;
         let transaction = tenant.database().begin_write().await?;
-        // Khoá luật (D-181): hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
+        // Khoá luật: hai lần sửa / bật / tắt cùng lúc nối đuôi nhau — bên sau thấy phiên
         // bản bên trước vừa ghi, không cùng ghi `version + 1` từ bản cũ.
         let before =
             autoxide_kernel::rows::lock_one(&transaction, Entity::find_by_id(id).scoped(tenant))
@@ -388,7 +388,7 @@ impl Automations {
         Ok(())
     }
 
-    /// Ghi `row`; `expected`: chỉ ghi khi luật còn đúng phiên bản đó (D-084).
+    /// Ghi `row`; `expected`: chỉ ghi khi luật còn đúng phiên bản đó.
     async fn save<C: sea_orm::ConnectionTrait>(
         &self,
         connection: &C,

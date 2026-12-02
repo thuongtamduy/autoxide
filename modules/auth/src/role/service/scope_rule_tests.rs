@@ -1,4 +1,4 @@
-//! P16 (D-20261128-ban-lift-scope): luật "chỉ tác động lên cái mình có" so cả PHẠM VI, không chỉ tên permission —
+//! P16: luật "chỉ tác động lên cái mình có" so cả PHẠM VI, không chỉ tên permission —
 //! bỏ lệnh cấm (gỡ role có cấm, sửa role bỏ cấm) đòi permission bị cấm ở độ sâu `tenant`; tác động lên tài khoản
 //! người khác (`require_covers`) đòi bao được từng grant (nút + độ sâu) của họ. Cả SQLite và Postgres.
 

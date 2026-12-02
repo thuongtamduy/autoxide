@@ -1,7 +1,7 @@
 //! Đặt hàng và đơn: lượt đặt (`orders_checkouts`, chống trùng theo `Idempotency-Key`), đơn, dòng
 //! đơn, thuế của dòng, lịch sử trạng thái, khoản thanh toán, hoãn hoàn tất. Mọi index có `tenant_id`
-//! đứng đầu (D-185). Tiền: cột `<tên>_minor` (BIGINT) cùng một cột `currency` của đơn — một đơn
-//! chỉ có một loại tiền (D-20261118-step45-checkout).
+//! đứng đầu. Tiền: cột `<tên>_minor` (BIGINT) cùng một cột `currency` của đơn — một đơn
+//! chỉ có một loại tiền.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -122,7 +122,7 @@ async fn orders(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
         table.col(schema::big_integer(format!("{money}_minor")));
     }
     table
-        // = `expires_at` của thanh toán ở `ledger` (D-218).
+        // = `expires_at` của thanh toán ở `ledger`.
         .col(schema::timestamp_with_time_zone_null("payment_due_at"))
         .col(schema::text_null("attribution"))
         // JSON: kết quả khuyến mại lúc đặt (ảnh chụp cho đổi trả, hoá đơn).
@@ -200,7 +200,7 @@ async fn lines(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     }
     table
         .col(schema::big_integer_null("compare_at_minor"))
-        // JSON: khoản giảm kèm lý do, ai trả (`funding`) và nguồn (D-222).
+        // JSON: khoản giảm kèm lý do, ai trả (`funding`) và nguồn.
         .col(schema::text("discounts"))
         .col(schema::uuid_null("gift_of"))
         .col(schema::uuid_null("warehouse_org_id"))
@@ -264,7 +264,7 @@ async fn history_and_payments(manager: &SchemaManager<'_>) -> Result<(), DbErr> 
                 .col(schema::pk_uuid("id"))
                 .col(schema::uuid("tenant_id"))
                 .col(schema::uuid("order_id"))
-                // `order`, `advance`, `balance` (D-232).
+                // `order`, `advance`, `balance`.
                 .col(schema::string_len("purpose", 16))
                 // `card`, `wallet`, `vietqr`, `bank_transfer`, `cod`, `cash`, `card_terminal`…
                 .col(schema::string_len("method", 32))

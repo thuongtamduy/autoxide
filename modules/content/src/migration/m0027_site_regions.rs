@@ -1,4 +1,4 @@
-//! Đầu trang và chân trang của website (bước 67, D-234, D-20261122-public-site): mỗi khu là một bố cục
+//! Đầu trang và chân trang của website (bước 67): mỗi khu là một bố cục
 //! khối theo (website, khu, ngôn ngữ, ô chủ đề). `variant_slot` là `base` hay ID bản chủ đề dạng chữ —
 //! không dùng NULL vì unique coi NULL là khác nhau trên cả hai database. Sửa vào `draft_layout`, đăng
 //! mới thành `layout` công khai (đầu trang hiện trên mọi trang nên không đăng thẳng).

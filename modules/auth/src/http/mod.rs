@@ -59,30 +59,29 @@ pub(crate) struct HttpState {
     /// Cây tổ chức: cài đặt của khách (`auth.customer_registration`…). `None`: app không có
     /// module `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
-    /// Quyền vào hỗ trợ của nhân sự nền tảng (D-313).
+    /// Quyền vào hỗ trợ của nhân sự nền tảng.
     pub support: Arc<crate::support::SupportService>,
-    /// Lời mời người dùng qua email (D-312).
+    /// Lời mời người dùng qua email.
     pub invitations: Arc<crate::invitation::Invitations>,
-    /// Đăng nhập bằng link qua email (D-311).
+    /// Đăng nhập bằng link qua email.
     pub login_links: Arc<crate::login_link::LoginLinks>,
-    /// Uỷ quyền theo cây khách hàng (D-310).
+    /// Uỷ quyền theo cây khách hàng.
     pub delegations: Arc<crate::delegation::DelegationService>,
     /// Rào quyền tối đa cho khách con (bước 54).
     pub guardrails: Arc<crate::guardrail::GuardrailService>,
-    /// Xác nhận lại danh tính (`POST /me/reauth`, D-308).
+    /// Xác nhận lại danh tính (`POST /me/reauth`).
     pub reauth: Arc<crate::reauth::Reauthentication>,
     /// Dữ liệu cá nhân của mọi module, cho `GET /me/export`.
     pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
     /// Cho người lạ tự đăng ký (`POST /register`).
     pub self_registration: bool,
-    /// Header mang quốc gia của người gọi do proxy tin cậy đặt (`AUTOXIDE_AUTH_COUNTRY_HEADER`,
-    /// D-272); `None`: phiên không có quốc gia.
+    /// Header mang quốc gia của người gọi do proxy tin cậy đặt (`AUTOXIDE_AUTH_COUNTRY_HEADER`); `None`: phiên không có quốc gia.
     pub country_header: Option<String>,
 }
 
 /// Mọi endpoint của module (`#[endpoint]` của kernel). Response của `auth` hay chứa secret chỉ trả một lần (token,
 /// API key mới, secret TOTP, mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
-/// §5.1, D-149) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`.
+/// §5.1) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`.
 pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
     session::routes()
         .merge(account::routes())
@@ -127,7 +126,7 @@ pub(super) fn user_agent_of(headers: &autoxide_kernel::http::Headers) -> Option<
     headers.get("user-agent")
 }
 
-/// Ghi quốc gia gần đúng của phiên vừa mở, lấy từ header của proxy tin cậy (D-272). Chỉ nhận mã
+/// Ghi quốc gia gần đúng của phiên vừa mở, lấy từ header của proxy tin cậy. Chỉ nhận mã
 /// hai chữ ISO 3166-1 (`XX`, `T1` — "không biết", "Tor" của Cloudflare — bị bỏ). Chỉ là thông tin
 /// để người dùng nhận ra phiên: ghi lỗi thì ghi log rồi bỏ qua, không làm hỏng lần đăng nhập.
 pub(super) async fn note_country_of(
@@ -330,7 +329,7 @@ pub(crate) mod test_support {
 }
 
 /// Xác nhận chủ tài khoản từ thân request: đúng một trong `current_password` / `reauth_token`
-/// (D-308); sai thì 422 cho ô `current_password`.
+///; sai thì 422 cho ô `current_password`.
 pub(crate) fn confirm<'a>(
     current_password: &'a str,
     reauth_token: Option<&'a str>,

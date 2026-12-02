@@ -1,5 +1,5 @@
 //! Bảng mặt điều khiển `address_dataset`, `address_unit` (không có `tenant_id`), qua lớp `db` của kernel
-//! (D-20261126-kernel-data-layer). Chỉ dùng trong module này.
+//!. Chỉ dùng trong module này.
 
 use autoxide_kernel::db::Record;
 use autoxide_kernel::time::Timestamp;

@@ -1,4 +1,4 @@
-//! Danh sách của `plans` trả theo trang (bước 70 P9, D-20261125-list-pages): theo `next_cursor` tới hết không
+//! Danh sách của `plans` trả theo trang (bước 70 P9): theo `next_cursor` tới hết không
 //! trùng không sót, hai chiều; tool `plans.list_usage` cùng trang với REST.
 
 use super::*;

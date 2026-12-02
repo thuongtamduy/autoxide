@@ -1,4 +1,4 @@
-//! Blocks outbound calls into internal networks (SSRF, D-149): when a user or tenant admin chooses an address
+//! Blocks outbound calls into internal networks (SSRF): when a user or tenant admin chooses an address
 //! the server calls (webhook, OIDC issuer), without filtering the server becomes a probing tool and calls
 //! services that are only open on the private network (e.g. the cloud provider's `169.254.169.254`, the
 //! database, internal admin pages). Moved from `webhooks` (step 40) so every module uses one approach.
@@ -12,8 +12,7 @@
 //!   at check time and then an internal IP at call time.
 //!
 //! Protocols that do not go through reqwest (a tenant's SMTP…) use the same two steps: [`check_target_url`]
-//! at save time, [`resolve_target`] right before connecting, then connect to EXACTLY the IP it returns
-//! (D-20261121-ssrf-targets).
+//! at save time, [`resolve_target`] right before connecting, then connect to EXACTLY the IP it returns.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -68,7 +67,7 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
             && !ip.is_loopback()
             && is_public_v4(embedded(segments[6], segments[7]));
     }
-    // 6to4 `2002::/16`: IPv4 ở bit 16–47 (D-157).
+    // 6to4 `2002::/16`: IPv4 ở bit 16–47.
     if segments[0] == 0x2002 {
         return is_public_v4(embedded(segments[1], segments[2]));
     }
@@ -231,7 +230,7 @@ mod tests {
             "::ffff:127.0.0.1",
             "::ffff:169.254.169.254",
             "64:ff9b::a9fe:a9fe",
-            // D-157: IPv4 nằm trong IPv6 theo các cách khác, và các dải nội bộ còn lại.
+            //: IPv4 nằm trong IPv6 theo các cách khác, và các dải nội bộ còn lại.
             "::a9fe:a9fe",
             "::7f00:1",
             "2002:a9fe:a9fe::1",
@@ -303,7 +302,7 @@ mod tests {
     }
 }
 
-// Thử phá bộ lọc SSRF (D-20261123-property-fuzzing): mọi cách viết một IPv4 nội bộ đều bị chặn.
+// Thử phá bộ lọc SSRF: mọi cách viết một IPv4 nội bộ đều bị chặn.
 #[cfg(test)]
 mod properties {
     use super::*;

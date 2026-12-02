@@ -2,7 +2,7 @@
 //! kiểm phạm vi theo nút của bản ghi (`require_at` / `require_write_at`, bước 34); tool MCP khai
 //! `.requires(…)`.
 //!
-//! Người mua KHÔNG cần permission (D-20261118-step45-orders-api): tài khoản người mua của khách
+//! Người mua KHÔNG cần permission: tài khoản người mua của khách
 //! (`Realm::Customer`, bước 34) đăng nhập được nhưng không có permission nào, nên đường `/me/…`
 //! chỉ cần đăng nhập và chỉ chạm giỏ / đơn của chính người đó — như sổ địa chỉ của `shipping`.
 //! Người mua vãng lai dùng `Cart-Token` / token xem đơn.

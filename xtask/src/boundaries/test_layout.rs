@@ -1,4 +1,4 @@
-//! Luật `test-binary` (D-20261118-build-size): test tích hợp của một crate là **một** chương trình,
+//! Luật `test-binary`: test tích hợp của một crate là **một** chương trình,
 //! `tests/integration/` với `main.rs` khai `mod` cho từng file.
 
 use std::collections::BTreeSet;
@@ -31,7 +31,7 @@ fn names(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Luật `test-binary` (D-20261118-build-size): test tích hợp của một crate nằm trong **một** chương trình,
+/// Luật `test-binary`: test tích hợp của một crate nằm trong **một** chương trình,
 /// `tests/integration/` (khai `mod` ở `tests/integration/main.rs`). Mỗi file `tests/*.rs` là một
 /// chương trình riêng link lại toàn bộ thư viện, tốn đĩa và thời gian link. `entries` là tên các
 /// mục trực tiếp trong `tests/`.

@@ -1,6 +1,6 @@
 //! Keyset paging of a hand-built `sea_query` select (the kernel's own tables have no SeaORM entity): the same
 //! cursor, ordering and `count` as [`fetch_page`](super::fetch_page) / [`fetch_page_by`](super::fetch_page_by),
-//! in the database (D-20261125-list-pages). Crate-internal: modules page with their entities.
+//! in the database. Crate-internal: modules page with their entities.
 
 use sea_orm::sea_query::{
     Alias, Condition, Expr, ExprTrait, IntoColumnRef, Query, SelectStatement,
@@ -47,7 +47,7 @@ where
 /// Like [`fetch_statement_page`], ordered by `sort_column` (NOT NULL) first, then by ID. `sort_name` names
 /// the ordering in the cursor (a cursor of another ordering is a 422); `fits` tells whether a cursor's value
 /// has the column's type (a tampered cursor must not reach the database: Postgres fails comparing text with a
-/// number, SQLite does not — D-149); `sort_of` reads the column's value from a row. Needs an index on the
+/// number, SQLite does not); `sort_of` reads the column's value from a row. Needs an index on the
 /// filter columns + `(sort_column, id)`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn fetch_statement_page_by<S, K, C>(
@@ -148,7 +148,7 @@ async fn total_of_statement<C: ConnectionTrait>(
 }
 
 /// The page request, or one 422 with every problem of the filters (`problems`) and of the paging parameters
-/// together (D-083).
+/// together.
 pub(crate) fn with_filter_problems(
     mut problems: Vec<crate::error::FieldError>,
     page: Result<PageRequest, Error>,

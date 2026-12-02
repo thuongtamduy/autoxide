@@ -1,4 +1,4 @@
-//! Payments through a licensed partner (step 36, D-187): a shared trait so the `ledger` module can call a
+//! Payments through a licensed partner (step 36): a shared trait so the `ledger` module can call a
 //! payment gateway without depending on any one partner. **The core never holds money itself**: money flows
 //! from the buyer to the partner (VNPay, MoMo, banks…); the ledger only records obligations and reconciles
 //! against statements.
@@ -377,7 +377,7 @@ pub trait PaymentGateway: Send + Sync {
     /// window, and only then reads the content. Failure → [`signature_invalid`]. `async` so the connector can
     /// read the secret of tenant `tenant` (per-tenant config store) — never verify with another tenant's
     /// secret. A connector implements this one (the kernel's [`Headers`](crate::http::Headers)), not
-    /// [`verify_webhook`](Self::verify_webhook) (D-20261129-webhook-headers).
+    /// [`verify_webhook`](Self::verify_webhook).
     async fn verify_signed(
         &self,
         tenant: TenantId,
@@ -585,9 +585,9 @@ impl BankBatch {
     }
 }
 
-/// A balance-movement source: a bank or a statement-reading service (D-194). Money goes straight into the
+/// A balance-movement source: a bank or a statement-reading service. Money goes straight into the
 /// seller's / tenant's account — the platform only reads movements to match payments and never holds money
-/// (D-187). Connectors contribute through `context.contribute::<dyn BankFeed>(…)`; tests use `FakeBankFeed`.
+///. Connectors contribute through `context.contribute::<dyn BankFeed>(…)`; tests use `FakeBankFeed`.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -598,7 +598,7 @@ pub trait BankFeed: Send + Sync {
     /// Push style: verifies the signature over the **raw body** and only then reads it. Failure →
     /// [`signature_invalid`]. `async` so the connector can read the secret of tenant `tenant`. A connector
     /// implements this one (the kernel's [`Headers`](crate::http::Headers)), not
-    /// [`verify_webhook`](Self::verify_webhook) (D-20261129-webhook-headers).
+    /// [`verify_webhook`](Self::verify_webhook).
     async fn verify_signed(
         &self,
         tenant: TenantId,
@@ -653,7 +653,7 @@ impl QuotedRate {
     }
 }
 
-/// An exchange-rate source (bank, data service — D-237): `ledger` stores the received rates in the tenant's
+/// An exchange-rate source (bank, data service): `ledger` stores the received rates in the tenant's
 /// rate table (source `provider:<name>`), next to manually entered rates. Connectors contribute through
 /// `context.contribute::<dyn ExchangeRateSource>(…)`; tests use `FakeExchangeRateSource`.
 //
@@ -724,7 +724,7 @@ pub fn not_supported(provider: &str) -> Error {
 /// Verifies a payment partner's webhook for tenant `tenant` from the kernel's [`Headers`](crate::http::Headers)
 /// and the raw body, through the connector's [`PaymentGateway::verify_webhook`]: callers keep going through that
 /// method until it is removed, so a connector that still implements only the old method keeps working
-/// (D-20261129-webhook-headers), and a module needs no HTTP library type.
+///, and a module needs no HTTP library type.
 pub async fn verify_payment_webhook(
     gateway: &dyn PaymentGateway,
     tenant: TenantId,
@@ -831,7 +831,7 @@ mod tests {
         }
     }
 
-    // Đường chuyển (D-20261129-webhook-headers): bên gọi vẫn gọi `verify_webhook`; bộ nối mới chỉ cài `verify_signed`
+    // Đường chuyển: bên gọi vẫn gọi `verify_webhook`; bộ nối mới chỉ cài `verify_signed`
     // vẫn được gọi tới (header đọc sang kiểu của kernel), bộ nối cũ chạy như trước, bộ nối không cài gì báo lỗi rõ
     // chứ không gọi vòng.
     #[tokio::test]
@@ -849,7 +849,7 @@ mod tests {
         assert!(missing.to_string().contains("verify_signed"), "{missing}");
     }
 
-    // Cầu nối cho module (D-20261129-webhook-headers): đi qua `verify_webhook`, nên bộ nối chỉ cài hàm cũ vẫn nhận
+    // Cầu nối cho module: đi qua `verify_webhook`, nên bộ nối chỉ cài hàm cũ vẫn nhận
     // webhook, bộ nối mới cũng vậy.
     #[tokio::test]
     async fn cau_noi_di_qua_ham_cu_cho_ca_bo_noi_cu_va_moi() {

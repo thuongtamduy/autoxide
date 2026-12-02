@@ -1,5 +1,5 @@
 //! Giờ nhận gọi lại của một đường dây: danh sách khung theo thứ trong tuần, giờ địa phương của nút
-//! (lệch UTC cố định theo phút). Mặc định 08:00–20:00 mỗi ngày, giờ Việt Nam (D-232).
+//! (lệch UTC cố định theo phút). Mặc định 08:00–20:00 mỗi ngày, giờ Việt Nam.
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};

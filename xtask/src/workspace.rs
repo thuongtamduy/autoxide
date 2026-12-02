@@ -20,8 +20,7 @@ pub enum Role {
     App,
     /// `crates/macros` — macro thủ tục của kernel; module dùng qua `autoxide_kernel`, không khai trực tiếp.
     Macros,
-    /// `crates/host` — phần chỉ binary dùng (log, bộ thu số đo, xuất trace); không phải hợp đồng
-    /// (D-20261128-host-crate).
+    /// `crates/host` — phần chỉ binary dùng (log, bộ thu số đo, xuất trace); không phải hợp đồng.
     Host,
     /// `modules/<tên>` — một module.
     Module,

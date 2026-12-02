@@ -1,4 +1,4 @@
-//! Mua thuê bao trong ứng dụng qua App Store và Google Play (bước 69 P4, D-20261119-step69-store).
+//! Mua thuê bao trong ứng dụng qua App Store và Google Play (bước 69 P4).
 //!
 //! - Nhà vận hành nối mã sản phẩm của cửa hàng với một gói (`plans_store_product`).
 //! - App của khách mua trong cửa hàng rồi gửi bằng chứng mua lên (`POST /plans/store/purchases`):
@@ -11,7 +11,7 @@
 //! Thuê bao do cửa hàng thu tiền không có giá của nhà vận hành (`price_id` rỗng: không lập kỳ thanh
 //! toán, không hoá đơn) và luôn `cancel_at_period_end`: cửa hàng không báo gia hạn thì vòng đời tự
 //! huỷ khi hết kỳ — không bao giờ thành gói miễn phí. Hoàn tiền / thu hồi: huỷ ngay (chỉ đọc).
-//! Tiền do Apple / Google thu và giữ (D-187).
+//! Tiền do Apple / Google thu và giữ.
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;

@@ -1,7 +1,7 @@
-//! Đọc công khai mục của loại tự định nghĩa (D-235): chỉ loại đang bật và `listable`, chỉ bản đã đăng
+//! Đọc công khai mục của loại tự định nghĩa: chỉ loại đang bật và `listable`, chỉ bản đã đăng
 //! của website đang xem, mới nhất trước. Lọc `cf.<key>` chỉ trên trường `public` + `filterable`, theo
 //! giá trị của BẢN ĐĂNG (bảng index `content_published_custom_index`, ghi lúc đăng) — không bao giờ
-//! theo giá trị nháp (D-20261123-content-types-later).
+//! theo giá trị nháp.
 
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};

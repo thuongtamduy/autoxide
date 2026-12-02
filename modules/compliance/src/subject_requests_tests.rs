@@ -1,4 +1,4 @@
-//! Hạn của yêu cầu của chủ thể dữ liệu (LG-4b, D-20261128-subject-request-fulfil): hạn trả lời và hạn thực hiện,
+//! Hạn của yêu cầu của chủ thể dữ liệu (LG-4b): hạn trả lời và hạn thực hiện,
 //! yêu cầu cũ chưa có hạn thực hiện (cả SQLite và Postgres).
 
 use autoxide_kernel::time::Duration;

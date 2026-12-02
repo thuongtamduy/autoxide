@@ -15,9 +15,9 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         autoxide_kernel::event::outbox_migration("m0002_create_events", "webhooks"),
         // Bảng `webhooks_jobs` (job queue): mỗi lần gửi là một job, có retry.
         autoxide_kernel::job::jobs_migration("m0003_create_jobs", "webhooks"),
-        // Cột `actor_kind` của bảng `webhooks_events` (người lạ khác hệ thống, D-122).
+        // Cột `actor_kind` của bảng `webhooks_events` (người lạ khác hệ thống).
         autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "webhooks"),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0005_tenancy_helpers",
             vec![
@@ -25,7 +25,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::job::tenant_table("webhooks"),
             ],
         ),
-        // Endpoint và lần gửi thuộc một khách (bước 33, D-278); index dọn lần gửi cũ quét cả
+        // Endpoint và lần gửi thuộc một khách (bước 33); index dọn lần gửi cũ quét cả
         // database. Ngay sau đó upgrade `u0001_seal_secrets` mã hoá secret ký đã có.
         autoxide_kernel::tenancy::migration::adopt(
             "m0006_tenancy",
@@ -43,12 +43,12 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         ),
         // Secret đã mã hoá dài hơn cột cũ (Postgres).
         Box::new(m0007_widen_secret::Migration),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0008_tenant_list_index",
             vec!["webhooks_endpoint"],
         ),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "webhooks"),
     ]
 }

@@ -1,4 +1,4 @@
-//! Kênh đẩy cho ứng dụng di động (D-220, D-368), cả SQLite và Postgres: đăng ký / xem / gỡ token của
+//! Kênh đẩy cho ứng dụng di động, cả SQLite và Postgres: đăng ký / xem / gỡ token của
 //! chính mình (token lưu mã hoá, không trả lại), token hết hiệu lực bị xoá, tin quảng cáo không gửi
 //! khi chưa đồng ý, ngoài khung giờ thì hoãn — cùng luật như web push.
 
@@ -179,7 +179,7 @@ async fn walk(fx: &Fixture, first: &str, field: &str) -> Vec<String> {
     }
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): thiết bị (mới trước), loại thông báo và tuỳ chọn (theo khoá loại) là
+/// Bước 70 P9: thiết bị (mới trước), loại thông báo và tuỳ chọn (theo khoá loại) là
 /// một trang; theo `next_cursor` tới hết không trùng không sót, hai chiều; tool `notifications.list_my_devices`
 /// và `notifications.list_kinds` cùng tham số trả đúng trang REST trả.
 #[tokio::test]

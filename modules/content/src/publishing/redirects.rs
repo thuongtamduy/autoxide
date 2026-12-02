@@ -412,14 +412,14 @@ impl ContentService {
         let db = tenant.db();
         let read = db.read();
         // Website (bước 34): chỉ bài của nút của website và của các nút cấp trên.
-        // Nhiều nút trên chuỗi cùng có đường dẫn này (D-307): nút gần website nhất thắng.
+        // Nhiều nút trên chuỗi cùng có đường dẫn này: nút gần website nhất thắng.
         let lineage = site.lineage_ids();
         let found = read
             .find::<Published>()
             .filter(Published::LOCALE.eq(locale.clone()))
             .filter(Published::PATH.eq(path.clone()))
             .filter(Published::ORG_ID.is_in(lineage.iter().copied().map(Some)))
-            // Mục của loại tự định nghĩa đã tắt ngừng công khai (D-235), không mất dữ liệu.
+            // Mục của loại tự định nghĩa đã tắt ngừng công khai, không mất dữ liệu.
             .filter(crate::types::public::type_is_active(&read).await?)
             .all()
             .await?;
@@ -427,7 +427,7 @@ impl ContentService {
             .iter()
             .find_map(|org| found.iter().find(|row| row.org_id == Some(*org)).cloned())
         {
-            // Ẩn tạm vì vụ việc (D-363): 451, không 404 — người đọc biết vì sao.
+            // Ẩn tạm vì vụ việc: 451, không 404 — người đọc biết vì sao.
             if found.restricted_at.is_some() {
                 return Err(crate::restriction::restricted());
             }

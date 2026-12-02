@@ -2,10 +2,9 @@
 //!
 //! One module (`mail`) publishes `dyn Mailer`; a module that needs to send mail gets it with
 //! `context.require::<dyn Mailer>()` (registered AFTER module `mail`). `send` only puts the mail into the
-//! queue and returns at once: sending runs in the background, and temporary errors are retried (D-061). When
+//! queue and returns at once: sending runs in the background, and temporary errors are retried. When
 //! the receiving server flatly rejects the RECIPIENT ADDRESS ITSELF (SMTP 5xx with extended code `5.1.x` /
-//! `5.2.x`: no mailbox …) the mail is not retried and the event [`DELIVERY_FAILED`] is emitted (D-121,
-//! D-158). Any other permanent error is a sender-side error: it is retried and then goes to the dead-letter
+//! `5.2.x`: no mailbox …) the mail is not retried and the event [`DELIVERY_FAILED`] is emitted. Any other permanent error is a sender-side error: it is retried and then goes to the dead-letter
 //! queue.
 
 use crate::error::{Error, FieldError};

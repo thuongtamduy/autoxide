@@ -1,4 +1,4 @@
-//! Mẫu câu SMS mang mã một lần mà khách tự sửa (bước 70 P9, D-20261125-sms-templates): khách có brandname đăng ký
+//! Mẫu câu SMS mang mã một lần mà khách tự sửa (bước 70 P9): khách có brandname đăng ký
 //! template với nhà mạng thì chỉ gửi được đúng câu đã đăng ký, nên câu mặc định phải đổi được theo khách.
 //! Cấu hình theo khách của kernel (`PUT /api/v1/kernel/settings/{name}`), nhóm `sms_template`.
 

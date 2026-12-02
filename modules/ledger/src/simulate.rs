@@ -1,4 +1,4 @@
-//! Hoàn tất một thanh toán giả trong sandbox (UT-4, D-20261127-sandbox-payment-simulation).
+//! Hoàn tất một thanh toán giả trong sandbox (UT-4).
 //!
 //! Trong sandbox, kernel bọc mọi `PaymentGateway`: lượt thu được "tạo" ở bộ giả (mã `SANDBOX-…`), không
 //! tới đối tác thật, nên không đối tác nào gửi webhook về và lượt thu đứng `pending`. Lệnh này đóng vai
@@ -7,7 +7,7 @@
 //! toán, event `ledger.payment_succeeded` cho module nguồn). Chỉ bỏ bước kiểm chữ ký — không có đối tác
 //! nào ký.
 //!
-//! D-187 (core không giữ tiền): không có tiền thật nào; lệnh chỉ trả lời thay đối tác cho lượt thu chưa
+//! (core không giữ tiền): không có tiền thật nào; lệnh chỉ trả lời thay đối tác cho lượt thu chưa
 //! từng tới đối tác thật. Bốn điều kiện, thiếu một là từ chối:
 //!
 //! 1. Người vận hành bật `AUTOXIDE_LEDGER_SANDBOX_SIMULATION` (mặc định tắt).
@@ -122,7 +122,7 @@ impl LedgerService {
         if row.status != "pending" {
             return Err(payment_state(&row.status));
         }
-        // Gom mọi lỗi của đầu vào, báo một lần (D-083).
+        // Gom mọi lỗi của đầu vào, báo một lần.
         let mut problems = Vec::new();
         let outcome = Outcome::parse(outcome, &mut problems);
         let due = money(row.amount_minor, &row.amount_currency)?;

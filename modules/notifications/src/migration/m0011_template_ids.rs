@@ -1,5 +1,5 @@
 //! Cột `id` (UUIDv7) của `notifications_templates`, để `GET /templates` phân trang bằng cursor như mọi danh
-//! sách (bước 70 P9, D-20261125-list-pages): khoá chính (`tenant_id`, `kind`, `channel`, `locale`) không có
+//! sách (bước 70 P9): khoá chính (`tenant_id`, `kind`, `channel`, `locale`) không có
 //! một UUID duy nhất cho keyset.
 //!
 //! - Dòng có sẵn được cấp ID ở đây, sinh trong ứng dụng (`Uuid::now_v7`, không dùng hàm sinh ID của

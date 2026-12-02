@@ -1,5 +1,5 @@
 //! Trait module `compliance` công bố: `KycGate`, `AcceptanceGate`, `ConsentLedger`, `ComplianceRules`,
-//! `PostingGate`, `AccountVerification`; và bộ hỏi `PostingVerifier` của kernel (D-202).
+//! `PostingGate`, `AccountVerification`; và bộ hỏi `PostingVerifier` của kernel.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

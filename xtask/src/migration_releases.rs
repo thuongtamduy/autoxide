@@ -1,5 +1,5 @@
 //! `cargo xtask migration-releases record <X.Y.Z> [--from <file>]`: ghi vào `crates/app/migration-releases.json` các
-//! migration lần đầu có ở bản X.Y.Z (D-20261126-upgrade-rollback). `autoxide rollback --to X.Y.Z` dựa vào bảng này
+//! migration lần đầu có ở bản X.Y.Z. `autoxide rollback --to X.Y.Z` dựa vào bảng này
 //! để biết bản X.Y.Z gồm những migration nào. Chạy lúc phát hành, trước khi tag (`docs/RELEASING.md`).
 //!
 //! Danh sách migration lấy từ `cargo run -p autoxide -- migrate manifest` (binary đang build: mọi module, kể cả

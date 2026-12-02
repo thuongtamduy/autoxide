@@ -1,4 +1,4 @@
-//! Lệnh `autoxide doctor`: kiểm bản cài đặt từng bước và nói cách sửa (D-166).
+//! Lệnh `autoxide doctor`: kiểm bản cài đặt từng bước và nói cách sửa.
 //!
 //! Thứ tự: cấu hình → database (đọc và ghi, bản có được hỗ trợ không) → migration → khoá ký → từng bước kiểm module khai
 //! (`Module::checks`). Bước nền hỏng thì các bước dựa vào nó không chạy (báo `skipped`), để
@@ -166,7 +166,7 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     let migrated = migrations.as_ref().is_some_and(passes);
     lines.push(line("migrations", migrations));
     // Module chạy trên bảng chưa có thì mọi bước sau chỉ báo lỗi kéo theo.
-    // Record của module khớp schema (D-20261126-kernel-data-layer) rồi mới khởi động; lỗi nào cũng báo ở `modules`.
+    // Record của module khớp schema rồi mới khởi động; lỗi nào cũng báo ở `modules`.
     let started = if migrated {
         match modules.check_records(&database).await {
             Ok(()) => modules.start(&database),
@@ -283,7 +283,7 @@ fn probe_renamed(values: &[autoxide_kernel::config::SettingValue]) -> Option<Fin
 
 /// Module đang tắt mà database còn dữ liệu của nó (bước 70 P3): người nâng cấp phải thấy điều này. Tắt có chủ ý
 /// (`-tên` trong `AUTOXIDE_MODULES`) thì chỉ là thông tin; không ai nói mà module không được chọn (vd vì bản mới đổi
-/// hạng nó sang thử nghiệm) thì là LỖI, như lúc `serve` khởi động (D-20261130-module-tiers-1-0). Không có module nào
+/// hạng nó sang thử nghiệm) thì là LỖI, như lúc `serve` khởi động. Không có module nào
 /// như vậy thì không có bước này.
 pub(crate) async fn probe_dormant(modules: &Modules, database: &Database) -> Option<Finding> {
     match crate::modules::dormant_with_data(modules, database).await {
@@ -494,13 +494,13 @@ mod tests {
                 ("auth.token_secret", "warning"),
                 ("files.storage", "ok"),
                 ("mail.smtp", "warning"),
-                // Chưa nhập danh mục đơn vị hành chính (D-314).
+                // Chưa nhập danh mục đơn vị hành chính.
                 ("address.administrative_units", "warning"),
-                // Gói thuế chưa nhập (job nhập trong vòng một giờ, D-341).
+                // Gói thuế chưa nhập (job nhập trong vòng một giờ).
                 ("tax.tax_rates", "warning"),
                 ("ledger.chain", "ok"),
                 ("ledger.balances", "ok"),
-                // Chưa có website nào có hồ sơ Bộ Công Thương (D-357): cảnh báo, không hỏng.
+                // Chưa có website nào có hồ sơ Bộ Công Thương: cảnh báo, không hỏng.
                 ("compliance.moit_readiness", "warning"),
                 // Chưa nạp dữ liệu luật khuyến mại (bước 43): cảnh báo, không hỏng.
                 ("promotions.promotion_limits", "warning"),

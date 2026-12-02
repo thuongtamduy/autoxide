@@ -1,9 +1,9 @@
-//! Chuyển khoản VietQR tự khớp (bước 36 mục 9, D-194): tài khoản ngân hàng của nút nhận, thanh toán
+//! Chuyển khoản VietQR tự khớp (bước 36 mục 9): tài khoản ngân hàng của nút nhận, thanh toán
 //! VietQR (mã QR mang mã chuyển khoản), biến động số dư qua `BankFeed` (webhook kiểu đẩy hay lịch
 //! `ledger.poll_bank_feed` kiểu kéo), khớp tự động theo mã + số tiền (job
 //! `ledger.match_bank_transaction`), sai lệch vào hàng chờ `ledger_exceptions`.
 //!
-//! Tiền vào thẳng tài khoản ngân hàng của người bán / khách (chế độ tự thu, D-187): nền tảng chỉ đọc
+//! Tiền vào thẳng tài khoản ngân hàng của người bán / khách (chế độ tự thu): nền tảng chỉ đọc
 //! biến động để ghi sổ, không giữ tiền. Bút toán khi khớp: Nợ `cash.bank[tài khoản]` / Có
 //! `receivable.customer`.
 
@@ -505,7 +505,7 @@ impl LedgerService {
         body: &[u8],
     ) -> Result<u64, Error> {
         let feed = self.bank_feed(provider)?;
-        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được (D-20261129-webhook-headers).
+        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được.
         let verified = autoxide_kernel::unstable::payment::verify_bank_feed_webhook(
             feed.as_ref(),
             tenant.id(),

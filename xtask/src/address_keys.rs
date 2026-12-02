@@ -1,8 +1,8 @@
-//! Khoá giới hạn theo địa chỉ client phải theo khối địa chỉ (D-20261125-address-keys): client IPv6 giữ
+//! Khoá giới hạn theo địa chỉ client phải theo khối địa chỉ: client IPv6 giữ
 //! cả một /64 và đổi địa chỉ mỗi request được, nên khoá dựng từ địa chỉ đúng không giới hạn được ai.
 //!
 //! Luật `address-key` — mọi cách dựng khoá từ địa chỉ thô hay gặp, kể cả viết trên nhiều dòng
-//! (D-20261128-address-key-rule):
+//!:
 //!
 //! - lời gọi `format!(…)` dựng KHOÁ (chuỗi mẫu không có khoảng trắng — câu thông báo có) mà có `ip:{`, có chỗ điền
 //!   mang tên địa chỉ (`{ip}`, `{client_ip}`, `{peer_addr}`…) hay nhận một biến địa chỉ làm đối số;

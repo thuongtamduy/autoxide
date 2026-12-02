@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `orders` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `orders` (bước 38):
 //! giỏ và đơn theo nút bán; dòng giỏ, dòng đơn, thuế, lịch sử, thanh toán, hoãn hoàn tất, hoàn tiền, đổi trả đi theo
 //! dòng cha. Lượt đặt (`orders_checkouts`) chỉ là bản ghi chống trùng của `Idempotency-Key`: dữ liệu
 //! tạm, không đi theo khách; mã một lần, token xem đơn, chống trùng thao tác vãng lai và bảng đếm

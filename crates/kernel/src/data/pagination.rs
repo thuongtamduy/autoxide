@@ -165,8 +165,7 @@ impl KeyCursor {
 
     fn decode(raw: &str) -> Option<Self> {
         let bytes = URL_SAFE_NO_PAD.decode(raw).ok()?;
-        // Giá trị chữ chứa NUL: Postgres lỗi 500, SQLite thì không — coi như con trỏ hỏng
-        // (D-157).
+        // Giá trị chữ chứa NUL: Postgres lỗi 500, SQLite thì không — coi như con trỏ hỏng.
         if crate::http::contains_nul_escape(&bytes) {
             return None;
         }
@@ -251,7 +250,7 @@ impl PageRequest {
     /// The column value and ID after which the next page of a list ordered by `column` starts: `None` on the
     /// first page; a cursor of another list or ordering, or whose value does not fit the column (`fits`), is a
     /// 422 on `cursor` — a tampered value must not reach the database (Postgres fails comparing text with a
-    /// number, SQLite does not — D-149).
+    /// number, SQLite does not).
     pub(crate) fn key_after(
         &self,
         column: &str,
@@ -460,8 +459,7 @@ where
 ///   `Option<…>` or it has `#[sea_orm(nullable)]`; a field written `std::option::Option<…>` slips through.
 /// - Needs an index on the filter columns + `(sort_column, id)` to be fast.
 /// - Text is ordered by the database's collation, so SQLite and Postgres may order names differently;
-///   within one database the order is stable and paging neither repeats nor skips a row
-///   (D-20261125-list-pages).
+///   within one database the order is stable and paging neither repeats nor skips a row.
 pub async fn fetch_page_by<E, C>(
     select: Select<E>,
     sort_column: E::Column,
@@ -491,7 +489,7 @@ where
             let value = sea_orm::Value::from(cursor.value.clone());
             // `col >= v AND (col > v OR id > id0)`: cận `col >= v` cho database nhảy thẳng tới điểm trong
             // index (cột lọc, col, id); chỉ `col > v OR (col = v AND id > id0)` thì database quét từ đầu
-            // phần lọc và lọc từng dòng — trang sâu chậm như OFFSET (đo bằng EXPLAIN, D-20261125-list-pages).
+            // phần lọc và lọc từng dòng — trang sâu chậm như OFFSET (đo bằng EXPLAIN).
             let (bound, after, tie) = match request.order {
                 Order::Asc => {
                     (sort_column.gte(value.clone()), sort_column.gt(value), id_column.gt(cursor.id))
@@ -523,7 +521,7 @@ const TIER: &str = "tier";
 /// Like [`fetch_page`], but splits rows into ranked tiers: every row matching `tiers[0]` comes first,
 /// then the rows matching `tiers[1]` (and not the earlier tier)... Within each tier rows are ordered by ID
 /// as in [`fetch_page`]; a row matching no tier is dropped. Used for search where "exact accent match ranks
-/// before accent-insensitive match" (D-202): the rank depends on what the user typed, so it cannot be stored
+/// before accent-insensitive match": the rank depends on what the user typed, so it cannot be stored
 /// as a column.
 ///
 /// The cursor carries the tier and the ID of the last row. A page runs at most `tiers.len()` queries, each
@@ -635,7 +633,7 @@ where
 
 /// Whether the value in the cursor has the column's right type. The cursor comes back from the client, so
 /// it may have been tampered with: comparing text with a numeric column makes Postgres fail (500) but not
-/// SQLite, so check first so both return `invalid_cursor` (D-149).
+/// SQLite, so check first so both return `invalid_cursor`.
 fn fits<C: ColumnTrait>(column: &C, value: &SortValue) -> bool {
     use sea_orm::ColumnType;
     match column.def().get_column_type() {

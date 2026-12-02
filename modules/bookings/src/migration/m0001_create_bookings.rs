@@ -1,4 +1,4 @@
-//! Bảng của module `bookings` (bước 60, D-20261118-step60-bookings). Mọi bảng cấp khách hàng:
+//! Bảng của module `bookings` (bước 60). Mọi bảng cấp khách hàng:
 //! `tenant_id` đứng đầu mọi index (bước 33); dữ liệu theo nút có `org_id` (bước 34).
 //!
 //! Chỉ giữ ID của module khác (người dùng, thanh toán của `ledger`) — không foreign key xuyên module.

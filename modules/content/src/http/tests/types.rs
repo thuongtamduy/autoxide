@@ -1,4 +1,4 @@
-//! Loại nội dung tự định nghĩa (bước 67, D-235): tạo loại và mục có trường riêng (trường tự định nghĩa
+//! Loại nội dung tự định nghĩa (bước 67): tạo loại và mục có trường riêng (trường tự định nghĩa
 //! của kernel, đích `content.type.<key>`), đường dẫn theo `path_prefix`, trùng tiền tố 409, trường
 //! `internal` không lộ công khai, danh sách công khai, loại không có trang không mở được bằng đường dẫn,
 //! xoá loại còn mục 409, đổi khoá khi có mục 409, tắt loại thì mục hết công khai. Gate chạy trên cả

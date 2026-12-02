@@ -117,7 +117,7 @@ pub(crate) async fn setup(test: &TestDatabase, legal: bool) -> Setup {
         .provide::<dyn autoxide_catalog::api::CatalogExtensions>(catalog.clone())
         .provide::<dyn autoxide_notifications::api::Notifier>(notifier.clone())
         .provide::<dyn autoxide_compliance::api::ConsentLedger>(consents.clone());
-    // Người mua thật: tài khoản `customer`, không permission nào (D-309).
+    // Người mua thật: tài khoản `customer`, không permission nào.
     for buyer in 0..4u128 {
         let principal = autoxide_kernel::access::Principal::customer(Uuid::from_u128(100 + buyer));
         builder = builder.principal(&format!("buyer{buyer}"), principal);

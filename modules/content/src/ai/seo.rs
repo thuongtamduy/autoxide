@@ -1,4 +1,4 @@
-//! SEO (D-109): kiểm không dùng AI (`seo_check`, chạy được khi AI tắt) và gợi ý bằng AI
+//! SEO: kiểm không dùng AI (`seo_check`, chạy được khi AI tắt) và gợi ý bằng AI
 //! (`suggest_seo`). Cả hai **không ghi gì**: giao diện cho người xem gợi ý rồi áp bằng `PATCH`
 //! như mọi thay đổi khác — một đường ghi duy nhất, và người luôn duyệt trước.
 
@@ -46,7 +46,7 @@ pub(crate) struct Finding {
     pub field: String,
     /// Câu tiếng Anh nói phải sửa gì (đã điền giá trị).
     pub message: String,
-    /// Câu mẫu (khoá dịch `text:<câu mẫu>`, D-264) và giá trị điền vào nó.
+    /// Câu mẫu (khoá dịch `text:<câu mẫu>`) và giá trị điền vào nó.
     pub template: &'static str,
     pub params: Vec<(&'static str, String)>,
 }

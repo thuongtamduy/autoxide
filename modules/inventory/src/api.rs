@@ -27,7 +27,7 @@ pub mod events {
     /// A row of the movement ledger was recorded.
     pub const MOVEMENT_RECORDED: &str = "inventory.movement_recorded";
     /// The average cost of a variant at a warehouse changed. `after`: `org_id`, `variant_id`,
-    /// `unit_cost` (the JSON form of `Money`) — `catalog` listens to get costs for the price floor (D-222).
+    /// `unit_cost` (the JSON form of `Money`) — `catalog` listens to get costs for the price floor.
     pub const COST_CHANGED: &str = "inventory.cost_changed";
     /// Goods were held for an order (`after`: the hold).
     pub const RESERVATION_HELD: &str = "inventory.reservation_held";
@@ -37,7 +37,7 @@ pub mod events {
     pub const RESERVATION_RELEASED: &str = "inventory.reservation_released";
     /// A hold expired before being confirmed.
     pub const RESERVATION_EXPIRED: &str = "inventory.reservation_expired";
-    /// Incoming stock was allocated to a pre-order line (D-204). `after`: `reservation_id`, `order_id`,
+    /// Incoming stock was allocated to a pre-order line. `after`: `reservation_id`, `order_id`,
     /// `line_key`, `variant_id`, `warehouse_org_id`, `quantity` (this time), `allocated_quantity`
     /// (cumulative) — `orders` moves the order to preparation once fully allocated.
     pub const PREORDER_ALLOCATED: &str = "inventory.preorder_allocated";
@@ -166,7 +166,7 @@ pub struct ReservedLine {
     pub released_quantity: i64,
     /// Held when sellable stock is not enough (a product that may be sold when out of stock).
     pub backordered: bool,
-    /// Pre-order line (D-204).
+    /// Pre-order line.
     pub preordered: bool,
     /// Pre-order line: units of incoming stock allocated to this line (cumulative, including those already issued).
     pub allocated_quantity: i64,
@@ -360,7 +360,7 @@ pub trait Inventory: Send + Sync {
     async fn restock(&self, tenant: &TenantContext, request: &RestockRequest) -> Result<(), Error>;
 
     /// The variants (among `variant_ids`, at most [`MAX_IDS`]) that are sellable right now at store
-    /// `store_org_id` — the "only goods available at store X" filter of `catalog` (D-200).
+    /// `store_org_id` — the "only goods available at store X" filter of `catalog`.
     async fn in_stock_at(
         &self,
         tenant: &TenantContext,
@@ -369,8 +369,7 @@ pub trait Inventory: Send + Sync {
     ) -> Result<Vec<Uuid>, Error>;
 
     /// The variants (among `variant_ids`) for which account `user_id` has a confirmed back-in-stock
-    /// subscription — so `customers` (step 47) does not send a duplicate message for the same restock
-    /// (D-237).
+    /// subscription — so `customers` (step 47) does not send a duplicate message for the same restock.
     async fn restock_alerts_of(
         &self,
         tenant: &TenantContext,

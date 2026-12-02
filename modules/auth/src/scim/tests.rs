@@ -255,7 +255,7 @@ async fn external_id_trung_bi_tu_choi() {
         .await;
         assert_scim_error(status, &body, StatusCode::CONFLICT, Some("uniqueness"));
 
-        // Hai request tạo cùng `externalId` cùng lúc: đúng một bên thắng (D-181).
+        // Hai request tạo cùng `externalId` cùng lúc: đúng một bên thắng.
         let (left, right) = tokio::join!(
             scim(&app, "POST", "/Users", &token, Some(user_body("x@example.com", "race"))),
             scim(&app, "POST", "/Users", &token, Some(user_body("y@example.com", "race"))),

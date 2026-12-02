@@ -622,8 +622,7 @@ async fn so_doi_tuong_tra_ten_nut_theo_lo() {
     .unwrap();
 }
 
-/// `OrgDirectory::units`: nhiều nút một câu SQL (danh sách sản phẩm của nhiều người bán,
-/// D-20261120-step39-hot-paths); ID không có thì vắng.
+/// `OrgDirectory::units`: nhiều nút một câu SQL (danh sách sản phẩm của nhiều người bán); ID không có thì vắng.
 #[tokio::test]
 async fn tra_nhieu_nut_mot_cau() {
     TestDatabase::run(async |test| {

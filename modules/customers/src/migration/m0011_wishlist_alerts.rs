@@ -1,5 +1,4 @@
-//! Báo khi sản phẩm yêu thích có hàng lại hay giảm giá (bước 47, D-233,
-//! D-20261120-step47-wishlist-alerts): người mua tự bật, hàng đợi, lô đã gửi. Cột giá mốc / mốc đã báo
+//! Báo khi sản phẩm yêu thích có hàng lại hay giảm giá (bước 47): người mua tự bật, hàng đợi, lô đã gửi. Cột giá mốc / mốc đã báo
 //! nằm sẵn trên `customers_wishlist_items` (m0007).
 
 use autoxide_kernel::migration::prelude::*;

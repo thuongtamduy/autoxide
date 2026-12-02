@@ -1,5 +1,5 @@
 //! Cột `id` (UUIDv7) của `customers_wishlist_items`, để `GET /me/wishlist` phân trang bằng cursor như mọi
-//! danh sách (bước 70 P9, D-20261125-list-pages): khoá chính (`tenant_id`, `profile_id`, `product_id`,
+//! danh sách (bước 70 P9): khoá chính (`tenant_id`, `profile_id`, `product_id`,
 //! `variant_key`) không có một UUID duy nhất cho `fetch_page`.
 //!
 //! - Dòng có sẵn được cấp ID ở đây, sinh trong ứng dụng (`Uuid::now_v7`, không dùng hàm sinh ID của

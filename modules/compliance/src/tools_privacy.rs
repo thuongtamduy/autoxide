@@ -1,4 +1,4 @@
-//! Tool MCP của dữ liệu cá nhân và mã theo dõi (D-360, D-361): cùng service, cùng permission với REST.
+//! Tool MCP của dữ liệu cá nhân và mã theo dõi: cùng service, cùng permission với REST.
 
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;

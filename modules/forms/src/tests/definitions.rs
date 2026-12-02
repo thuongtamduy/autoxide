@@ -229,7 +229,7 @@ async fn doi_noi_nhan_mail_bao_can_quyen_doc() {
     .unwrap();
 }
 
-/// Form theo nút (bước 34, D-208): người của cửa hàng B không thấy, không sửa form của A, không tạo
+/// Form theo nút (bước 34): người của cửa hàng B không thấy, không sửa form của A, không tạo
 /// được form của cả khách; xuất / xoá theo email cần quyền cho cả khách.
 #[tokio::test]
 async fn form_theo_nut_va_nhanh() {

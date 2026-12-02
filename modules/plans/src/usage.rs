@@ -2,7 +2,7 @@
 //!
 //! Giữ chỗ là một transaction ghi trên mặt điều khiển: thêm dòng `plans_reservation` (`held`, có
 //! hạn), bảo đảm có dòng `plans_usage`, rồi cộng `used` bằng `rows::adjust` với trần là hạn mức —
-//! điều kiện nằm ở `WHERE` (D-181), không "đọc, kiểm, ghi", nên N request cùng lúc không vượt được
+//! điều kiện nằm ở `WHERE`, không "đọc, kiểm, ghi", nên N request cùng lúc không vượt được
 //! hạn mức. `max` đọc từ quyền dùng (có thể từ bộ nhớ đệm); phần nguyên tử ở `adjust`.
 
 use autoxide_kernel::time::Timestamp;
@@ -353,7 +353,7 @@ impl PlansService {
     /// bao: `used` = số đếm thật + Σ chỗ `held`. Sửa lệch do module xoá bản ghi mà quên trả chỗ, hay
     /// do khách vào gói khi đã có dữ liệu. Trả số dòng đã sửa.
     ///
-    /// Đối soát lạc quan (D-20261121-plans-reconcile-snapshot): số thật đếm ở database của khách,
+    /// Đối soát lạc quan: số thật đếm ở database của khách,
     /// ngoài transaction, nên không khoá được cùng sổ. Chụp sổ của khách (lượng dùng, chỗ giữ, số chỗ
     /// đã xác nhận) TRƯỚC khi đếm, rồi khoá dòng lượng dùng và chụp lại: sổ không đổi thì không có lần
     /// giữ / xác nhận / trả nào chen giữa lúc đếm, số đếm khớp với sổ — ghi; sổ đổi thì bỏ lượt, thử

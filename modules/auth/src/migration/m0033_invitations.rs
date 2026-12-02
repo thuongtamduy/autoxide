@@ -1,4 +1,4 @@
-//! Lời mời người dùng qua email (bước 34 mục 12, D-312): quản trị viên mời kèm role định sẵn ở một
+//! Lời mời người dùng qua email (bước 34 mục 12): quản trị viên mời kèm role định sẵn ở một
 //! nút; người được mời chấp nhận bằng link dùng một lần. Role giữ dạng danh sách JSON trong dòng
 //! lời mời (một bảng thay hai: không ai truy vấn theo từng role của lời mời).
 

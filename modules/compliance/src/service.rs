@@ -40,7 +40,7 @@ pub(crate) struct ComplianceService {
     pub callback_retention_days: i64,
     /// Nhà cung cấp SMS (gửi mã một lần); `None` thì xác thực số trả `sms_disabled`.
     pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
-    /// Cấu hình theo khách (mẫu câu SMS mang mã, D-20261125-sms-templates).
+    /// Cấu hình theo khách (mẫu câu SMS mang mã).
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     /// Tên miền đã xác minh của khách (chế độ nhiều khách): `return_url` của xác minh danh tính phải thuộc khách.
     pub domains: Option<Arc<autoxide_kernel::unstable::tenancy::TenantDomains>>,
@@ -50,9 +50,9 @@ pub(crate) struct ComplianceService {
     pub otp: crate::config::Otp,
     /// Kiểm địa chỉ của hồ sơ pháp lý (module `address`); `None` thì không nhận địa chỉ.
     pub units: Option<Arc<dyn autoxide_address::api::AdministrativeUnits>>,
-    /// Sổ đối tượng (D-123): kiểm trang bắt buộc gắn với website (`content.entry`).
+    /// Sổ đối tượng: kiểm trang bắt buộc gắn với website (`content.entry`).
     pub resources: autoxide_kernel::resource::ResourceDirectory,
-    /// Bộ dựng mẫu của kernel (D-351): bản nháp đề án, quy chế của bộ hồ sơ.
+    /// Bộ dựng mẫu của kernel: bản nháp đề án, quy chế của bộ hồ sơ.
     pub templates: autoxide_kernel::template::TemplateEngine,
     /// "Fact" của danh sách kiểm do module khác đăng ký.
     pub facts: Arc<crate::checklist::FactRegistry>,
@@ -66,14 +66,14 @@ pub(crate) struct ComplianceService {
     pub retention: autoxide_kernel::privacy::RetentionCatalog,
     /// `AUTOXIDE_COMPLIANCE_COOKIE_CONSENTS_PER_IP_PER_HOUR`.
     pub cookie_consents_per_hour: u32,
-    /// Chống spam cho hai kênh báo công khai (D-119, D-363).
+    /// Chống spam cho hai kênh báo công khai.
     pub guard: autoxide_kernel::antispam::SpamGuard,
     /// `AUTOXIDE_COMPLIANCE_PUBLIC_REPORTS_PER_IP_PER_HOUR`.
     pub public_reports_per_hour: u32,
     /// `AUTOXIDE_COMPLIANCE_CASE_TRACKING_URL`.
     pub case_tracking_url: Option<String>,
     /// `AUTOXIDE_COMPLIANCE_PURPOSES_TENANT_MAX`: trần mục đích riêng của một khách (sổ mục đích đọc gộp trong
-    /// bộ nhớ ở mỗi lần đọc, kể cả trang công khai — D-20261126-list-pages-done).
+    /// bộ nhớ ở mỗi lần đọc, kể cả trang công khai).
     pub purposes_tenant_max: u64,
     /// Link trong thư theo khách (`kernel.public_url`, `compliance.link.case_tracking`).
     pub links: autoxide_kernel::tenancy::SiteLinks,
@@ -169,8 +169,7 @@ pub(crate) fn describe_rule(row: &rule::Model) -> Rule {
 
 /// Khoá trang của quy tắc pháp lý (`page_of`): vùng, khoá, rồi hiệu lực và phiên bản MỚI trước (đảo số để so theo
 /// byte đúng thứ tự giảm dần), cuối là id cho duy nhất. Quy tắc là dữ liệu luật dùng chung mọi khách ở mặt điều khiển,
-/// nạp bằng gói của nhân sự nền tảng — không lớn dần theo dữ liệu khách (như bảng thuế,
-/// D-20261126-list-pages-cluster-3).
+/// nạp bằng gói của nhân sự nền tảng — không lớn dần theo dữ liệu khách (như bảng thuế).
 fn rule_key(row: &rule::Model) -> String {
     let from = i64::MAX.saturating_sub(row.effective_from.as_unix_micros().max(0));
     let version = i64::MAX.saturating_sub(row.version.max(0));

@@ -1,4 +1,4 @@
-//! Sending Zalo ZNS messages (step 37, D-348): a neutral trait for template messages approved by Zalo. The Zalo
+//! Sending Zalo ZNS messages (step 37): a neutral trait for template messages approved by Zalo. The Zalo
 //! adapter is its own module (needs the Zalo Official Account key) that publishes
 //! `context.provide::<dyn ZnsSender>(...)` and is registered BEFORE the `notifications` module. Tests use
 //! `FakeZnsSender` from the testkit.

@@ -1,4 +1,4 @@
-//! A fake server for a provider (step 70 P7, D-20261121-provider-accounts): a connector tests requests,
+//! A fake server for a provider (step 70 P7): a connector tests requests,
 //! signatures and webhooks exactly per the provider's documentation without going on the network.
 //!
 //! ```ignore

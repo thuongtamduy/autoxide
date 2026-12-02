@@ -142,7 +142,7 @@ impl Module for Reports {
                     autoxide_kernel::event::tenant_table("reports"),
                 ],
             ),
-            // Đường người làm vào khách (bước 34, D-310).
+            // Đường người làm vào khách (bước 34).
             autoxide_kernel::event::outbox_access_migration("k0001_event_access", "reports"),
         ]
     }
@@ -287,8 +287,8 @@ async fn tenant(setup: &Setup, slug: &str, placement: Option<&str>) -> TenantCon
     setup.registry.tenant(TenantId::from_uuid(id)).await.unwrap()
 }
 
-/// Job lịch của module nội bộ `kernel` ở chế độ `multi`: `kernel.verify_domains` (D-190) và
-/// `kernel.expire_sandboxes` (D-232), chỉ trên database chính.
+/// Job lịch của module nội bộ `kernel` ở chế độ `multi`: `kernel.verify_domains` và
+/// `kernel.expire_sandboxes`, chỉ trên database chính.
 const KERNEL_JOBS: usize = 2;
 
 #[tokio::test]

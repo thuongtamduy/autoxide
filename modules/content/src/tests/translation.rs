@@ -1,4 +1,4 @@
-//! Dịch bằng AI (D-109): yêu cầu → job → nháp của bản dịch; không ghi đè bản người đã sửa; giữ
+//! Dịch bằng AI: yêu cầu → job → nháp của bản dịch; không ghi đè bản người đã sửa; giữ
 //! cấu trúc, link, ảnh; không bao giờ tự đăng.
 
 use std::sync::Arc;

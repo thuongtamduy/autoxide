@@ -1,4 +1,4 @@
-//! Module `mail`: gửi mail cho mọi module (D-061).
+//! Module `mail`: gửi mail cho mọi module.
 //!
 //! Module khác gọi `dyn Mailer` (`autoxide_kernel::mail`); mail vào job queue của module
 //! này và được gửi nền, lỗi thì thử lại. Có `AUTOXIDE_MAIL_SMTP_URL` thì gửi qua SMTP;
@@ -47,7 +47,7 @@ struct MailModule {
     config: Option<MailConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for MailModule {
     fn manifest(&self) -> Manifest {
         // Thời hạn giữ sổ dội theo cấu hình; trước `configure` thì mặc định 365 ngày (như trước).

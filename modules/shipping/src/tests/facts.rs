@@ -1,4 +1,4 @@
-//! Trả lời tự động về hành trình vận đơn cho `support` (bước 44 mục 8, D-230): chỉ chủ đơn (tài
+//! Trả lời tự động về hành trình vận đơn cho `support` (bước 44 mục 8): chỉ chủ đơn (tài
 //! khoản người mua hay số điện thoại đã xác thực trùng số người nhận) nhận được câu trả lời; không
 //! thấy, nhiều vận đơn, người lạ → `None`. Câu trả lời là mẫu câu i18n. Cả SQLite và Postgres.
 

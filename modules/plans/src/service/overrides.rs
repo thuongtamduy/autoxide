@@ -165,7 +165,7 @@ impl PlansService {
         if tenant == DEFAULT_TENANT {
             return Ok(Arc::new(TenantEntitlements::unrestricted()));
         }
-        // Sandbox (D-232): không có thuê bao riêng, dùng quyền dùng của khách gốc (đếm riêng).
+        // Sandbox: không có thuê bao riêng, dùng quyền dùng của khách gốc (đếm riêng).
         let tenant = self.entitled_tenant(tenant).await?;
         if let Some(found) = self.cache.get(tenant) {
             return Ok(found);

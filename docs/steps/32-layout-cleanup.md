@@ -1,10 +1,10 @@
 # Bước 32 — Dọn bố cục và việc để lại
 
 > Lộ trình: `docs/ROADMAP.md` bước 32 · Quy ước bố cục: `docs/MODULE_GUIDE.md` mục "File layout"
-> (bước 28, commit `9e320c3` / `9456450`) · Quyết định: D-167 (hợp đồng module, giữ đường dẫn công
-> khai), D-065 (đổi email — "báo địa chỉ cũ để sau"), D-156 / D-162 (mail qua job, thu hồi khi đổi mật
-> khẩu), D-159 (`autoxide user reset-mfa`), D-112 (bình luận chữ thường, "Markdown + sanitizer để
-> sau"), D-192 (thứ tự: `media` sau WebP của bước 30; bước 33 chờ nhóm A)
+> (bước 28, commit `9e320c3` / `9456450`) · Quyết định: (hợp đồng module, giữ đường dẫn công
+> khai), (đổi email — "báo địa chỉ cũ để sau"), (mail qua job, thu hồi khi đổi mật
+> khẩu), (`autoxide user reset-mfa`), (bình luận chữ thường, "Markdown + sanitizer để
+> sau"), (thứ tự: `media` sau WebP của bước 30; bước 33 chờ nhóm A)
 
 ## Mục tiêu
 
@@ -88,7 +88,7 @@ Cách làm, mỗi module một commit:
 
 Kỹ thuật (Rust): `lib.rs` khai `mod contracts;` (riêng tư) và `pub use contracts::{ai, mail, privacy,
 resource, storage};` — re-export **module** giữ nguyên `autoxide_kernel::ai::TextModel` cho module ở repo
-riêng (D-167) và giữ `crate::ai::…` bên trong kernel. Nhóm riêng tư nên không có đường thứ hai
+riêng và giữ `crate::ai::…` bên trong kernel. Nhóm riêng tư nên không có đường thứ hai
 (`autoxide_kernel::contracts::ai` không tồn tại) — "một cách cho mỗi việc". Module riêng tư (`builtin`,
 `module_catalog`) dùng `pub(crate) use`.
 
@@ -115,13 +115,13 @@ của bước 33 vào nhóm nào). MODULE_GUIDE (EN + VI) không cần đổi n�
 ### B1. `auth`: đổi email thì báo địa chỉ cũ
 
 Hiện tại (`modules/auth/src/verify.rs`): `confirm(token)` đổi email trong một transaction, thu hồi token
-đặt lại mật khẩu của địa chỉ cũ (D-156), ghi event `auth.email_verified` với `before.email`.
+đặt lại mật khẩu của địa chỉ cũ, ghi event `auth.email_verified` với `before.email`.
 
 Thêm:
 
 - Trong **cùng transaction** của `confirm`, khi `old != email`: xếp job `auth.send_email_changed`
   (`JobQueue::enqueue`, payload `{ user_id, old_email, new_email, language }` — payload bị xoá khi job
-  xong, D-079). Request không chờ mail.
+  xong). Request không chờ mail.
 - Job: tạo token một lần qua `OneTimeTokens::new("auth")` mục đích `email_change_report`, `subject` =
   user id, `data` = địa chỉ cũ, sống 7 ngày (hằng số có lý do, hoặc Setting
   `AUTOXIDE_AUTH_EMAIL_CHANGE_REPORT_DAYS`); gửi mail tới **địa chỉ cũ**: tài khoản đổi sang địa chỉ mới
@@ -140,9 +140,9 @@ Thêm:
      biết mật khẩu (đổi email cần mật khẩu) và có thể đã gắn MFA / passkey của nó;
   4. ghi event mới `auth.email_change_reported` (`before.email` = địa chỉ mới, `after.email` = địa chỉ
      sau khi xử lý);
-  5. xếp job `auth.send_password_reset` (D-162) tới địa chỉ cũ.
+  5. xếp job `auth.send_password_reset` tới địa chỉ cũ.
   Trả 204. Khuyến nghị gom bước 3 vào hàm đã có cho đặt lại mật khẩu (`UserService::write_password` với
-  `PasswordWrite::Recovery`, D-156) thay vì viết lại.
+  `PasswordWrite::Recovery`) thay vì viết lại.
 - Mã lỗi mới: `auth.invalid_email_change_report_token` — vi: "Mã báo đổi email không đúng, đã hết hạn hay
   đã dùng."
 - Event mới khai qua `Module::events` (macro `events!` trong `modules/auth/src/events.rs`).
@@ -158,11 +158,11 @@ Thêm:
   - `DELETE /api/v1/auth/users/{id}/passkeys/{passkey_id}` — gỡ một; 204.
   - `DELETE /api/v1/auth/users/{id}/passkeys` — gỡ hết; 204.
   Cả ba: `principal.require(&PASSKEYS_MANAGE)?`, rồi `state.roles.require_covers(&principal, id)` như
-  `DELETE /users/{id}/mfa` (không tác động lên người quyền cao hơn, D-079). Lỗi: `auth.user_not_found`,
+  `DELETE /users/{id}/mfa` (không tác động lên người quyền cao hơn). Lỗi: `auth.user_not_found`,
   `auth.passkey_not_found` (đã có, dùng lại), `permission_denied`,
   `auth.target_has_more_permissions`.
 - Event: dùng lại `auth.passkey_removed` với actor là quản trị viên và thêm `after.by_administrator: true`
-  (như `auth.mfa_disabled` của D-159). Audit tự ghi.
+  (như `auth.mfa_disabled` của). Audit tự ghi.
 - Gỡ passkey không đổi mật khẩu, không đăng xuất phiên khác (giống `reset-mfa`) — ghi trong mô tả.
 - CLI: `autoxide user remove-passkeys --email <email>` (`crates/app/src/commands/user.rs`, cạnh
   `reset-mfa`). Trait `autoxide_auth::api::AccountRecovery` thêm `async fn remove_passkeys(&self, email:
@@ -173,7 +173,7 @@ Thêm:
 ### B3. `forms`: xuất CSV lớn bằng job
 
 Giữ nguyên `GET /api/v1/forms/{id}/submissions/export` (đồng bộ) — **không** thêm giới hạn từ chối:
-đó là thay đổi phá vỡ của `/api/v1` (D-059). Tài liệu khuyên dùng xuất qua job khi form có nhiều bài.
+đó là thay đổi phá vỡ của `/api/v1`. Tài liệu khuyên dùng xuất qua job khi form có nhiều bài.
 
 Bảng mới (migration `m0007_create_exports` của `forms`, có `down`):
 
@@ -260,7 +260,7 @@ Index: (`form_id`, `id`) cho danh sách theo form; (`expires_at`) cho dọn dẹ
 | 7 | `auth`: job báo địa chỉ cũ + endpoint báo "không phải tôi", event, mẫu mail, tài liệu | B.1 |
 | 8 | `auth`: permission + ba endpoint passkey của người khác; `AccountRecovery::remove_passkeys`; CLI; DEPLOY | B.2 |
 | 9 | `comments`: cột `format`, bộ dựng Markdown, `link_count`, settings, tài liệu, STACK | B.4 |
-| 10 | CHANGELOG, ROADMAP, phát hành (D-171) | — |
+| 10 | CHANGELOG, ROADMAP, phát hành | — |
 
 ## Test bắt buộc
 
@@ -321,7 +321,7 @@ Mọi test chạm database chạy trên cả SQLite và Postgres (`TestDatabase:
 
 - Xuất bài gửi chứa dữ liệu cá nhân, xoá theo yêu cầu chủ dữ liệu: Nghị định 13/2023/NĐ-CP về bảo vệ dữ
   liệu cá nhân (hiệu lực 01/7/2023) và Luật Bảo vệ dữ liệu cá nhân 2025 (hiệu lực 01/01/2026) — quyền xoá
-  dữ liệu; file xuất phải xoá theo. Cần đối chiếu văn bản gốc cho thời hạn giữ file xuất (D-186).
+  dữ liệu; file xuất phải xoá theo. Cần đối chiếu văn bản gốc cho thời hạn giữ file xuất.
 - Báo chủ tài khoản khi email đổi: biện pháp bảo vệ tài khoản, không có điều khoản bắt buộc cụ thể —
   không cần căn cứ riêng.
 

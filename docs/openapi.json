@@ -10083,7 +10083,7 @@
             ]
           },
           "selling_before_done": {
-            "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (decision D-358; check with a legal professional).",
+            "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (; check with a legal professional).",
             "example": "label",
             "type": "string"
           },
@@ -22289,7 +22289,7 @@
                 ]
               },
               "selling_before_done": {
-                "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (decision D-358; check with a legal professional).",
+                "description": "Selling before the procedure is done is shown as \"required by law\" (`label`), not blocked:\nsee `selling_note` (; check with a legal professional).",
                 "example": "label",
                 "type": "string"
               },
@@ -33279,7 +33279,7 @@
                 "type": "array"
               },
               "payment_actions": {
-                "description": "One per amount to pay (D-216).",
+                "description": "One per amount to pay.",
                 "items": {
                   "$ref": "#/components/schemas/OrdersPaymentAction"
                 },
@@ -34614,7 +34614,7 @@
             "description": "A summary of reviews written with AI and approved by staff.",
             "properties": {
               "ai_generated": {
-                "description": "Always `true`: shown with an \"AI-generated\" label (D-109).",
+                "description": "Always `true`: shown with an \"AI-generated\" label.",
                 "type": "boolean"
               },
               "body": {
@@ -52273,7 +52273,7 @@
         "type": "object"
       },
       "LedgerCodRemittance": {
-        "description": "Where cash on delivery goes (D-216): never to the marketplace operator's own account.",
+        "description": "Where cash on delivery goes: never to the marketplace operator's own account.",
         "enum": [
           "partner_collection",
           "seller_direct"
@@ -52673,7 +52673,7 @@
         "type": "object"
       },
       "LedgerFlowMode": {
-        "description": "How money flows for a unit (D-187: the platform never holds buyers' money).",
+        "description": "How money flows for a unit (: the platform never holds buyers' money).",
         "enum": [
           "self_collect",
           "partner_collect",
@@ -59458,7 +59458,7 @@
             "type": "array"
           },
           "payment_actions": {
-            "description": "One per amount to pay (D-216).",
+            "description": "One per amount to pay.",
             "items": {
               "$ref": "#/components/schemas/OrdersPaymentAction"
             },
@@ -61791,7 +61791,7 @@
         "description": "A summary of reviews written with AI and approved by staff.",
         "properties": {
           "ai_generated": {
-            "description": "Always `true`: shown with an \"AI-generated\" label (D-109).",
+            "description": "Always `true`: shown with an \"AI-generated\" label.",
             "type": "boolean"
           },
           "body": {
@@ -240044,7 +240044,7 @@
     },
     "/api/v1/orders/products/{product_id}/review-summaries": {
       "post": {
-        "description": "Requires `orders.reviews.moderate`. A background job asks the AI model for a draft\n(`status: pending` → `draft`); it is shown publicly only after staff approve it, with an AI\nlabel (D-109).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `orders.reviews.moderate`. A background job asks the AI model for a draft\n(`status: pending` → `draft`); it is shown publicly only after staff approve it, with an AI\nlabel.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "orders_request_review_summary",
         "parameters": [
           {

@@ -1,4 +1,4 @@
-//! Hỏi đáp trên `comments` (D-202):
+//! Hỏi đáp trên `comments`:
 //!
 //! - `comments_comments.badges`: mã nhãn của tác giả lúc viết (`seller,verified_buyer`), tính
 //!   một lần lúc ghi để đường đọc không gọi sang module khác; rỗng là không nhãn.

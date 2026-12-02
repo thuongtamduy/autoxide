@@ -1,5 +1,4 @@
-//! Báo khi sản phẩm yêu thích có hàng lại hay giảm giá (bước 47, D-233,
-//! D-20261120-step47-wishlist-alerts).
+//! Báo khi sản phẩm yêu thích có hàng lại hay giảm giá (bước 47).
 //!
 //! - Người mua tự bật (mặc định tắt), hai loại riêng `back_in_stock` / `price_drop`, kèm đồng ý theo mục
 //!   đích riêng `customers.wishlist_alerts` ghi ở sổ đồng ý của `compliance` (bước 37).
@@ -28,7 +27,7 @@ use crate::service::{CustomersService, now};
 pub(crate) const PURPOSE: &str = "customers.wishlist_alerts";
 pub(crate) const BACK_IN_STOCK: &str = "back_in_stock";
 pub(crate) const PRICE_DROP: &str = "price_drop";
-/// Mỗi người mỗi sản phẩm mỗi loại tối đa một lần trong chừng này ngày (cố định, D-233).
+/// Mỗi người mỗi sản phẩm mỗi loại tối đa một lần trong chừng này ngày (cố định).
 pub(crate) const COOLDOWN_DAYS: i64 = 7;
 /// Tối đa sản phẩm trong một tin.
 pub(crate) const MAX_ITEMS: usize = 10;

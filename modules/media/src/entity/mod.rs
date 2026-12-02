@@ -10,7 +10,7 @@ pub(crate) mod variant;
 
 use uuid::Uuid;
 
-/// ID của thư mục gốc trong cột `folder_id` / `parent_id` (D-086). API trả `null`.
+/// ID của thư mục gốc trong cột `folder_id` / `parent_id`. API trả `null`.
 pub(crate) const ROOT: Uuid = Uuid::nil();
 
 /// Đổi ID thư mục của API (`None` = gốc) sang giá trị lưu trong cột.

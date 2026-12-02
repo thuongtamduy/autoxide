@@ -1,4 +1,4 @@
-//! Bộ vị trí chuẩn (D-236): gieo cho khách mới (`Module::seed_tenant`) chỉ khi khách chưa có vị trí
+//! Bộ vị trí chuẩn: gieo cho khách mới (`Module::seed_tenant`) chỉ khi khách chưa có vị trí
 //! nào, trong một transaction — chạy lại không trùng, không gieo lại vị trí khách đã xoá. Khách có
 //! sẵn thêm phần còn thiếu bằng `POST /placements/presets`.
 

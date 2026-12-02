@@ -10,7 +10,7 @@
 //!
 //! Modules write migrations with `use autoxide_kernel::migration::prelude::*;`.
 //!
-//! **Data upgrades** ([`DataUpgrade`], `Module::upgrades`, D-257): data upgrade work that needs the program
+//! **Data upgrades** ([`DataUpgrade`], `Module::upgrades`): data upgrade work that needs the program
 //! configuration (e.g. re-encrypting old secrets with the `AUTOXIDE_SECRET_KEY` key). Named `u0001_…`,
 //! recorded in the same `<m>_migrations` table, run by `migrate up` right after the schema migration declared
 //! in [`DataUpgrade::after`]; while an upgrade is pending, `serve` refuses to run, as with a pending
@@ -84,7 +84,7 @@ impl UpgradeContext {
     /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
     /// `reason` says why, in a few words; each use is counted in `kernel_all_tenant_queries{module}` like
     /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Only data upgrades the `Migrator` runs get
-    /// one, labelled with their module (D-20261129-upgrade-all-tenants).
+    /// one, labelled with their module.
     pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
         crate::db::AllTenants::counted(&self.database, self.module, reason)
     }
@@ -101,7 +101,7 @@ impl UpgradeContext {
 
 /// Everything needed to write a migration.
 //
-// Cùng các tên `sea-orm-migration` từng cung cấp (kernel tự giữ phần đó, D-20261121-own-migrations), nên
+// Cùng các tên `sea-orm-migration` từng cung cấp (kernel tự giữ phần đó), nên
 // migration của module không phải sửa.
 pub mod prelude {
     pub use super::manager::{MigrationName, MigrationTrait, SchemaManager};
@@ -378,7 +378,7 @@ impl Migrator {
 
     /// Names of every migration and data upgrade in the exact order `up` runs them, as `<module>/<name>`.
     /// Needs no database. Used as the cache key of the migrated template database in tests
-    /// (`autoxide-testkit`, D-20261120-test-db-template): changing a migration changes the key.
+    /// (`autoxide-testkit`): changing a migration changes the key.
     pub fn names(&self) -> Vec<String> {
         let mut names = Vec::new();
         for set in &self.modules {
@@ -395,7 +395,7 @@ impl Migrator {
 
     /// Whether the program root key is configured (`AUTOXIDE_SECRET_KEY`). If not, data upgrades need the
     /// key that generates the root key and stores it in the database being migrated, so migration results
-    /// differ; the template-database cache key in tests includes this part (D-20261120-test-db-template).
+    /// differ; the template-database cache key in tests includes this part.
     pub fn uses_configured_key(&self) -> bool {
         self.keys.is_configured()
     }
@@ -435,7 +435,7 @@ impl Migrator {
 
     /// Like [`up`](Self::up), but applies only the migrations `wanted(module, name)` accepts, in the usual
     /// order: a backup rebuilds the exact schema of its source this way, without the newer migrations of this
-    /// program (D-20261126-upgrade-rollback).
+    /// program.
     pub async fn up_where(
         &self,
         database: &Database,

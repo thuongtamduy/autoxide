@@ -1,5 +1,5 @@
 //! Kiểm `id_token` của nhà cung cấp OIDC (bước 40 P3): JWT ký bất đối xứng, tự viết như token của
-//! Autoxide (D-045) — thư viện JWT kéo thêm `rsa` (lỗ hổng RUSTSEC còn mở, D-077) hay cả một bộ
+//! Autoxide — thư viện JWT kéo thêm `rsa` (lỗ hổng RUSTSEC còn mở) hay cả một bộ
 //! OIDC. Chỉ nhận hai thuật toán nhà cung cấp lớn dùng:
 //!
 //! - `RS256` kiểm bằng `ring` (đã có trong cây qua rustls và lớp mã hoá secret),
@@ -270,7 +270,7 @@ pub(crate) fn check_claims(claims: &Value, expected: &Expected<'_>) -> Result<Cl
         return Err(Rejection::Audience);
     }
     // Cộng / trừ bão hoà: claim là số nhà cung cấp gửi (khách tự cấu hình nhà cung cấp OIDC), `exp`
-    // gần `i64::MAX` không được làm tràn số thành panic (D-20261123-property-fuzzing).
+    // gần `i64::MAX` không được làm tràn số thành panic.
     let exp = number("exp").ok_or(Rejection::Expired)?;
     if exp.saturating_add(LEEWAY_SECONDS) < expected.now {
         return Err(Rejection::Expired);
@@ -444,7 +444,7 @@ mod tests {
     }
 }
 
-/// Thử phá `id_token` của nhà cung cấp OIDC (D-20261123-property-fuzzing): token và claim do bên ngoài gửi.
+/// Thử phá `id_token` của nhà cung cấp OIDC: token và claim do bên ngoài gửi.
 #[cfg(test)]
 mod properties {
     use super::*;

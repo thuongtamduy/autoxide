@@ -1,4 +1,4 @@
-//! Bản nháp AI cho mô tả và SEO (D-109): chỉ là bản nháp; áp thì vào bản dịch và bật
+//! Bản nháp AI cho mô tả và SEO: chỉ là bản nháp; áp thì vào bản dịch và bật
 //! `ai_assisted`; áp / bỏ một lần.
 
 use std::sync::Arc;

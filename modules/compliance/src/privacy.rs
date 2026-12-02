@@ -1,5 +1,5 @@
 //! Dữ liệu cá nhân (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, NĐ 356/2025/NĐ-CP — cần đối chiếu văn bản
-//! gốc / người có chuyên môn pháp lý; D-360):
+//! gốc / người có chuyên môn pháp lý):
 //!
 //! - **Sổ mục đích xử lý** và căn cứ xử lý: mặc định của quy tắc `privacy.default_purposes` cộng phần
 //!   khách thêm / ghi đè (`compliance_purposes`); công khai ở `GET /public/purposes`.
@@ -8,7 +8,7 @@
 //! - **Sổ hoạt động xử lý**: mục đích, căn cứ, loại dữ liệu, bên nhận, thời hạn, nơi lưu.
 //! - **Nơi lưu** theo khách: đọc / đặt `data_residency` qua API kernel (chỉ nhân sự nền tảng đặt).
 //! - Dữ liệu cá nhân module giữ về một người dùng: xuất (`PersonalData`) và xoá khi tài khoản bị xoá
-//!   (`auth.user_deleted`) — số điện thoại đã xác thực và mã một lần (phần còn lại từ D-356).
+//!   (`auth.user_deleted`) — số điện thoại đã xác thực và mã một lần (phần còn lại từ).
 
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
@@ -471,7 +471,7 @@ impl ComplianceService {
         if let Some(max) = cap {
             // Đếm và chèn trong cùng một transaction ghi, sau khi khoá theo tên của khách: hai request tạo cùng
             // lúc xếp hàng (Postgres: advisory lock tới hết transaction; SQLite: `BEGIN IMMEDIATE` đã giữ cả
-            // database), nên trần là chính xác — không vượt dù gọi đồng thời (D-20261126-purpose-cap-strict).
+            // database), nên trần là chính xác — không vượt dù gọi đồng thời.
             autoxide_kernel::rows::lock_key(
                 &transaction,
                 &format!("compliance.purposes:{}", tenant.id().as_uuid()),
@@ -788,7 +788,7 @@ impl ComplianceService {
             .exec(&transaction)
             .await?;
         // Vụ việc người đó gửi: bỏ liên kết tài khoản và cách liên lạc; nội dung báo là chứng cứ của
-        // vụ (D-363). Người đó thôi là bên bị phản ánh của vụ nào.
+        // vụ. Người đó thôi là bên bị phản ánh của vụ nào.
         crate::entity::case::Entity::update_many()
             .col_expr(
                 crate::entity::case::Column::ReporterUserId,

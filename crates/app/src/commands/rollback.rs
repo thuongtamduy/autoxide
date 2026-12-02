@@ -1,4 +1,4 @@
-//! Lệnh `autoxide rollback --to X.Y.Z` (bước 71 G3, D-20261126-upgrade-rollback): lùi database chính và mọi placement
+//! Lệnh `autoxide rollback --to X.Y.Z` (bước 71 G3): lùi database chính và mọi placement
 //! về đúng các migration của bản X.Y.Z, để binary X.Y.Z chạy lại được.
 //!
 //! - Chạy bằng binary MỚI: chỉ nó có `down` của các migration mới.
@@ -7,7 +7,7 @@
 //! - `--dry-run` chỉ in kế hoạch: từng database, migration sẽ gỡ, bảng / cột sẽ mất kèm số dòng. Chạy thật mà có dữ
 //!   liệu mất thì cần `--accept-data-loss`; luôn cần `--yes` (xác nhận mọi máy chủ bản hiện tại đã dừng: chưa có sổ
 //!   tiến trình để tự kiểm).
-//! - Giữ khoá chính rồi khoá placement (D-20261126-placement-migration-exclusive); ghi một lượt `rollback` trong
+//! - Giữ khoá chính rồi khoá placement; ghi một lượt `rollback` trong
 //!   `kernel_migration_runs`. Placement trước, database chính sau cùng (ngược thứ tự nâng); placement nào hỏng thì
 //!   database chính không bị lùi.
 

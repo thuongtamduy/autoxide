@@ -1,8 +1,8 @@
 # CI của Autoxide: gate đầy đủ (giống `./gate.sh` trên máy, chia ba phần chạy song song) trên
-# PostgreSQL thấp nhất được hỗ trợ và mới nhất, cộng quét secret trong toàn bộ lịch sử git (D-074). `./gate.sh` trên
-# máy vẫn là định nghĩa "xong" (D-173); CI là lưới thứ hai (D-175).
+# PostgreSQL thấp nhất được hỗ trợ và mới nhất, cộng quét secret trong toàn bộ lịch sử git. `./gate.sh` trên
+# máy vẫn là định nghĩa "xong"; CI là lưới thứ hai.
 #
-# Mọi job chỉ chạy khi repo công khai (D-197): repo riêng tư thì GitHub tính phí runner, nên
+# Mọi job chỉ chạy khi repo công khai: repo riêng tư thì GitHub tính phí runner, nên
 # job bị bỏ qua trước khi xin runner — không tốn phút nào.
 name: CI
 
@@ -23,21 +23,21 @@ permissions:
 
 # Pull request: lần push mới huỷ lần chạy cũ của cùng nhánh. Main thì không huỷ: lần chạy bị huỷ
 # không lưu được cache (bước Post của rust-cache không chạy), và trước đây mỗi lần merge huỷ lần
-# chạy main trước nên main không bao giờ có cache, mọi PR build từ đầu (D-20261119-ci-faster).
+# chạy main trước nên main không bao giờ có cache, mọi PR build từ đầu.
 # Không huỷ thì lần chạy main mới chờ lần đang chạy xong; GitHub chỉ giữ một lần chờ (lần mới nhất).
 # PR ghép lô của phiên điều phối (tiêu đề bắt đầu bằng "Lô:") chạy CI đầy đủ như mọi PR: phiên điều phối
 # ghép, sinh lại file tự động, chạy `cargo xtask check` + `cargo xtask sdk --check`, push PR lô rồi chờ CI
-# xanh mới merge (D-20261121-ci-batch-release-faster, thay phần "kiểm trên máy" của D-20261119-merge-batches).
+# xanh mới merge (thay phần "kiểm trên máy" của).
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Gate tách thành nhiều phần chạy song song, mỗi phần một máy (`./gate.sh --only lint`, `--only build`
 # rồi `--only sqlite|postgres --archive … --shard k/n`; cộng lại đúng bằng gate một máy), định nghĩa ở
-# gate.yml (dùng chung với release.yml, D-20261120-release-gate-sharded); job `gate (PostgreSQL …)` gộp
-# kết quả dưới tên check cũ (D-20261119-ci-faster, D-20261120-ci-nextest-archive). Cache: xem gate.yml.
+# gate.yml (dùng chung với release.yml); job `gate (PostgreSQL …)` gộp
+# kết quả dưới tên check cũ. Cache: xem gate.yml.
 jobs:
-  # Một job quyết định mọi phần "chỉ chạy khi file liên quan đổi" (D-20261127-ci-runner-budget). Job bị bỏ qua ở mức JOB
+  # Một job quyết định mọi phần "chỉ chạy khi file liên quan đổi". Job bị bỏ qua ở mức JOB
   # (`if:` dưới đây) không xin máy nào và được tính là đạt; trước đây mỗi job tự xin một máy, checkout cả lịch sử rồi mới
   # biết mình không cần chạy. So với đâu:
   # - pull request: nhánh gốc của PR (`base.sha`), như trước;
@@ -46,7 +46,7 @@ jobs:
   #   còn là tổ tiên) thì chạy hết. Chạy lại cả workflow của một commit ĐÃ xanh trên `main` thì mốc là chính HEAD: các job
   #   theo mẫu bị bỏ qua (kết quả xanh của chúng đã có);
   # - chạy tay: chạy hết.
-  # Push `main` và chạy tay LUÔN chạy test nâng cấp và dựng thử image (D-20261121-ci-batch-release-faster, chủ dự án quyết;
+  # Push `main` và chạy tay LUÔN chạy test nâng cấp và dựng thử image (chủ dự án quyết;
   # image dựng bản release từ mọi mã Rust), song song với gate nên không làm lâu thêm; mẫu file chỉ áp cho pull request.
   # Theo mẫu ở cả push `main`: MCP OAuth, luật cảnh báo, MSRV. Commit phát hành luôn đổi `Cargo.toml` và `Cargo.lock` nên MCP
   # OAuth và MSRV chạy trên đúng commit được phát hành; luật cảnh báo chỉ chạy khi `deploy/prometheus` đổi (kết quả chỉ
@@ -109,7 +109,7 @@ jobs:
             [ -z "$base" ] && { echo true; return; }
             if grep -E -q "$1" <<<"$changed"; then echo true; else echo false; fi
           }
-          # Chỉ pull request lọc theo mẫu; push `main` và chạy tay luôn chạy (D-20261121-ci-batch-release-faster).
+          # Chỉ pull request lọc theo mẫu; push `main` và chạy tay luôn chạy.
           pr_touches() {
             if [ "$EVENT" = pull_request ]; then touches "$1"; else echo true; fi
           }
@@ -128,20 +128,20 @@ jobs:
           upgrade="$(pr_touches '(^|/)migrations?(/|\.rs$)|(^|/)entity(/|\.rs$)|^crates/kernel/src/data/|^Cargo\.lock$|^xtask/src/upgrade\.rs$|^crates/app/tests/.*upgrade|^\.github/workflows/|(^|/)Dockerfile')"
           if [ "$upgrade" = false ] && declares_records; then upgrade=true; fi
           {
-            # Test nâng cấp (D-20261121-ci-batch-release-faster): thứ có thể đổi dạng dữ liệu đã lưu.
+            # Test nâng cấp: thứ có thể đổi dạng dữ liệu đã lưu.
             echo "upgrade=$upgrade"
             # Dựng thử image (~25 phút): trên pull request chỉ khi chạm chính thứ dựng image — Dockerfile, compose, about.*,
-            # toolchain, workflow phát hành image (D-20261129-faster-pre-1-0). Cargo.lock, deny.toml và ci.yml không còn
+            # toolchain, workflow phát hành image. Cargo.lock, deny.toml và ci.yml không còn
             # kéo theo: push `main` luôn dựng, lỗi image do thư viện lộ ra ở đó.
             echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|about\.toml|about\.hbs|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
-            # OAuth cho MCP bằng client MCP chính thức (D-20261127-mcp-sdk-ci-check).
+            # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
-            # Chữ ký của phần ổn định trong kernel / testkit (D-20261130-stable-signatures-job).
+            # Chữ ký của phần ổn định trong kernel / testkit.
             echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
             echo "alerts=$(touches '^deploy/prometheus/|^\.github/workflows/ci\.yml$')"
           } >> "$GITHUB_OUTPUT"
-          # Có chạm Rust không (D-20261125-ci-skip-rust): MSRV.
+          # Có chạm Rust không: MSRV.
           if [ -n "$base" ]; then
             echo "rust=$(scripts/rust-changed.sh "$base")" >> "$GITHUB_OUTPUT"
           else
@@ -166,7 +166,7 @@ jobs:
           fi
           # Chạy tay có thể bật riêng `publish-check` (thử job trên một nhánh mà không phải mở PR phát hành).
           [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH_CHECK" = true ] && release=true
-          # PR thường chạy bản nhanh (D-20261202-ci-fast-pr, chủ dự án quyết): bỏ các job chỉ cần trước phát hành —
+          # PR thường chạy bản nhanh (chủ dự án quyết): bỏ các job chỉ cần trước phát hành —
           # semver (chỉ cảnh báo khi còn 0.x), test nâng cấp, dựng image, MCP OAuth, chữ ký phần ổn định, MSRV. Push `main`
           # ngay sau khi merge vẫn chạy chúng (bản phát hành dùng lại CI xanh của commit trên `main`); PR phát hành hay PR
           # mang nhãn `full-ci` chạy đủ. Mẫu file ở trên vẫn áp khi chạy đủ.
@@ -226,7 +226,7 @@ jobs:
           echo "gate: $GATE"
           # Lần chạy bị huỷ vì đã có commit mới hơn trên cùng PR (concurrency.cancel-in-progress) thì
           # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả
-          # (D-20261125-ci-cancelled-not-failed). Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
+          #. Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
           superseded() {
             [ "$EVENT" = pull_request ] || return 1
@@ -270,14 +270,14 @@ jobs:
         working-directory: sdk/typescript
         run: npm test
       # SDK phát hành dạng mã nguồn `.ts`, người dùng biên dịch bằng TypeScript của họ: kiểm thêm bản thấp nhất cam kết
-      # hỗ trợ (D-20261125-typescript-range), không chỉ bản 7 dùng để phát triển.
+      # hỗ trợ, không chỉ bản 7 dùng để phát triển.
       - name: tsc --noEmit (lowest supported TypeScript)
         working-directory: sdk/typescript
         run: npx --yes --package typescript@5.0.4 -- tsc --noEmit
 
   # Đăng nhập OAuth cho MCP bằng client MCP CHÍNH THỨC (`@modelcontextprotocol/sdk`, ghim ở scripts/mcp-oauth/) tới
   # `autoxide serve` thật, trên SQLite rồi PostgreSQL: khám phá `/.well-known`, đăng ký client, PKCE, consent, gọi tool,
-  # refresh, thu hồi (D-20261127-mcp-sdk-ci-check). Chỉ chạy khi thay đổi chạm phần có thể đổi luồng đó (job `plan`).
+  # refresh, thu hồi. Chỉ chạy khi thay đổi chạm phần có thể đổi luồng đó (job `plan`).
   mcp-oauth:
     name: MCP OAuth with the official MCP SDK client
     needs: plan
@@ -320,11 +320,11 @@ jobs:
   # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs, modules/*/src/lib.rs,
   #   modules/*/src/api*): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
   # - Còn lại: bỏ qua, job vẫn báo xong. Job riêng, không nằm trên đường của gate.
-  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (D-242, D-20261129-faster-pre-1-0:
+  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (:
   # công tắc theo `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
   # Crate chia ra 4 máy (`--shard k/4`), mỗi máy một target dir chung cho mọi crate của nó; job
-  # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định (D-20261125-semver-job-time).
-  # Chế độ (release / pull-request / skip) do job `plan` tính (D-20261127-ci-runner-budget).
+  # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định.
+  # Chế độ (release / pull-request / skip) do job `plan` tính.
   semver-shards:
     name: semver ${{ matrix.shard }}/4
     needs: plan
@@ -378,7 +378,7 @@ jobs:
           retention-days: 1
 
   # Phần ổn định của kernel và testkit không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện kernel bọc
-  # (D-20261130-stable-signatures-job): dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
+  #: dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
   # liệu; chỉ chạy khi thay đổi chạm kernel, testkit, xtask hay thư viện.
   stable-signatures:
     name: stable API signatures
@@ -431,7 +431,7 @@ jobs:
           echo "plan: $PLAN ($MODE), shards: $SHARDS"
           # Lần chạy bị huỷ vì đã có commit mới hơn trên cùng PR (concurrency.cancel-in-progress) thì
           # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả
-          # (D-20261125-ci-cancelled-not-failed). Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
+          #. Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
           superseded() {
             [ "$EVENT" = pull_request ] || return 1
@@ -475,7 +475,7 @@ jobs:
           fi
           [ "$SHARDS" = success ]
 
-  # Đóng gói như crates.io (docs/RELEASING.md, "Đăng lên crates.io"; D-20261127-ci-runner-budget): `cargo xtask publish-check`
+  # Đóng gói như crates.io (docs/RELEASING.md, "Đăng lên crates.io"): `cargo xtask publish-check`
   # chạy `cargo package` cho mọi crate sẽ đăng rồi build từng gói từ bản đã đóng với phiên bản thư viện mới nhất hợp lệ.
   # Chỉ trên PR PHÁT HÀNH (đổi `version`) hay khi chạy tay với `publish-check` bật, song song với mọi job khác; trước đây
   # chạy tay trên máy (~85 phút). auto-release.yml chỉ xem CI của push `main`, không xem job này: chờ nó xanh rồi mới
@@ -510,12 +510,11 @@ jobs:
 
   upgrade:
     # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to` (đặc tả 31
-    # B1, D-246). Ma trận nâng cấp (bước 71 G3, D-20261130-upgrade-matrix): từ bản trước (thêm kịch bản bản cũ và mới
+    # B1). Ma trận nâng cấp (bước 71 G3): từ bản trước (thêm kịch bản bản cũ và mới
     # chạy song song, nhiều khách có database riêng) và từ bản cũ nhất còn hỗ trợ (`OLDEST_UPGRADE_FROM`), trên cả hai
     # database. Không trong `./gate.sh`: cần tải hay build image của tag cũ.
     name: upgrade from the ${{ matrix.from }} release (${{ matrix.database }})
-    # Pull request: chỉ khi thay đổi có thể đổi dạng dữ liệu đã lưu; push `main` và chạy tay: luôn (job `plan`,
-    # D-20261121-ci-batch-release-faster).
+    # Pull request: chỉ khi thay đổi có thể đổi dạng dữ liệu đã lưu; push `main` và chạy tay: luôn (job `plan`).
     needs: plan
     if: ${{ needs.plan.outputs.upgrade == 'true' }}
     runs-on: ubuntu-24.04
@@ -562,7 +561,7 @@ jobs:
           DATABASE: ${{ matrix.database }}
           FROM: ${{ matrix.from }}
 
-  # Kiểm bảo mật và cú pháp của chính các workflow (D-20261123-supply-chain): zizmor (quyền token, action chưa ghim
+  # Kiểm bảo mật và cú pháp của chính các workflow: zizmor (quyền token, action chưa ghim
   # SHA hay SHA không thuộc repo của action, chèn lệnh từ dữ liệu PR, trigger nguy hiểm, lộ credential qua checkout)
   # và actionlint (cú pháp, biểu thức, shellcheck cho `run:`). Cấu hình zizmor: .github/zizmor.yml. Chạy trên máy:
   # `pip install zizmor==<bản ở STACK.md> actionlint-py` rồi `zizmor --offline .github && actionlint`.
@@ -609,16 +608,16 @@ jobs:
           # Nhánh khác (chưa có PR) cũng được fetch nhưng KHÔNG quét — xem `--log-opts` bên dưới.
           fetch-depth: 0
       - name: gitleaks
-        # Image ghim theo digest ở .github/gitleaks/Dockerfile, cùng chỗ gate.sh đọc (D-20261125-gitleaks-digest).
+        # Image ghim theo digest ở .github/gitleaks/Dockerfile, cùng chỗ gate.sh đọc.
         # `--log-opts=HEAD`: không truyền thì gitleaks quét MỌI ref đã fetch (`git log --all`), nên một nhánh
         # của phiên khác làm đỏ mọi PR. HEAD là ref đang checkout (PR: merge ref = lịch sử main + commit của PR;
-        # push lên main: main) và vẫn là TOÀN BỘ lịch sử đi tới được từ đó (D-20261125-gitleaks-scope).
+        # push lên main: main) và vẫn là TOÀN BỘ lịch sử đi tới được từ đó.
         run: |
           image="$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)"
           docker run --rm -v "$PWD:/repo" "$image" \
             git /repo --no-banner --redact --config /repo/.gitleaks.toml --log-opts=HEAD
 
-  # DCO (D-20261126-road-to-1-0, G8): mỗi commit của pull request có `Signed-off-by`, trừ khi người mở PR là người duy trì
+  # DCO (G8): mỗi commit của pull request có `Signed-off-by`, trừ khi người mở PR là người duy trì
   # (login trong CODEOWNERS của nhánh ĐÍCH, đọc từ base chứ không từ PR; login do GitHub xác thực). Chỉ chạy trên pull request: push main đã đi qua PR.
   dco:
     name: DCO sign-off
@@ -639,7 +638,7 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: scripts/check-dco.sh "$BASE_SHA" "$HEAD_SHA" "$PR_AUTHOR"
 
-  # MSRV (D-20261126-road-to-1-0, G8; docs/COMPATIBILITY.md, "Minimum supported Rust version"): biên dịch cả workspace
+  # MSRV (G8; docs/COMPATIBILITY.md, "Minimum supported Rust version"): biên dịch cả workspace
   # bằng đúng `rust-version` của Cargo.toml — thấp hơn toolchain ghim — để một tính năng ngôn ngữ mới không lọt vào mà
   # không ai biết. Chỉ `cargo check` (không test): MSRV là lời hứa "biên dịch được". Thay đổi không chạm Rust thì bỏ
   # qua như phần nặng của gate (`scripts/rust-changed.sh`, quyết ở job `plan`; push main so với lần CI xanh gần nhất).
@@ -673,7 +672,7 @@ jobs:
         # `+$MSRV` thắng `rust-toolchain.toml`. `--locked`: Cargo.lock không được đổi.
         run: cargo "+$MSRV" check --workspace --locked
 
-  # Giấy phép bên thứ ba (D-20261126-third-party-licenses): `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
+  # Giấy phép bên thứ ba: `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
   # mẫu `about.hbs` / `about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm không có phụ thuộc chạy
   # (danh sách bên thứ ba của SDK rỗng).
   licenses:
@@ -693,7 +692,7 @@ jobs:
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - run: cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
       # Dữ liệu nhúng trong binary (danh sách mật khẩu đã lộ, MIT) phải được ghi công trong mọi bản phân phối
-      # (D-20261127-breached-passwords): văn bản sinh ra phải còn mục "Bundled data".
+      #: văn bản sinh ra phải còn mục "Bundled data".
       - name: The license file credits bundled data
         run: grep -q 'Copyright (c) 2018 Daniel Miessler' "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
       - name: The SDK has no runtime dependencies
@@ -712,7 +711,7 @@ jobs:
       - run: pipx run reuse==6.3.0 lint
 
   # Dựng thử image (không push) khi pull request chạm thứ dựng image (Dockerfile, compose, about.*, toolchain, workflow phát hành
-  # image; không chạy trên mọi PR, D-20261129-faster-pre-1-0):
+  # image; không chạy trên mọi PR):
   # `cargo auditable chef cook`, RUSTFLAGS, `cargo about` chạy lần đầu ở đây chứ không phải lúc phát hành. Kiểm thêm binary
   # có danh sách crate nhúng (`.dep-v0`) và image có văn bản giấy phép bên thứ ba. Push main và chạy tay luôn dựng (job `plan`).
   image-build:
@@ -768,7 +767,7 @@ jobs:
   # bên trên xanh hay bị bỏ qua theo đường dẫn (`skipped` tính là đạt); `failure` / `cancelled` tính là trượt. Thêm job
   # mới vào CI thì thêm vào `needs` ở đây. `parts` và `semver-shards` không nằm trong `needs`: job `gate` và `semver` đã gộp
   # chúng (kể cả ca bị huỷ vì commit mới hơn). Lần chạy bị huỷ vì PR có commit mới hơn thì không báo đỏ
-  # (D-20261125-ci-cancelled-not-failed), như job `gate`.
+  #, như job `gate`.
   ci-ok:
     name: ci-ok
     if: ${{ always() && !github.event.repository.private }}

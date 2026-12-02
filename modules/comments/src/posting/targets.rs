@@ -1,9 +1,9 @@
 //! Đích của bình luận: cặp (`target_type`, `target_id`) — không foreign key, không đọc bảng của
 //! module sở hữu. Loại đích phải nằm trong `AUTOXIDE_COMMENTS_TARGET_TYPES`; loại có bộ tra trong
-//! sổ đối tượng của kernel (D-123, vd `content.entry`) thì đích phải có và công khai.
+//! sổ đối tượng của kernel (vd `content.entry`) thì đích phải có và công khai.
 //!
 //! Mở / đóng / ẩn theo đích (quản trị viên, tool MCP), tự đóng sau `closes_at`, và nghe event
-//! vòng đời mà module sở hữu khai qua `Module::resource_events` (D-202): `Closed` → đóng,
+//! vòng đời mà module sở hữu khai qua `Module::resource_events`: `Closed` → đóng,
 //! `Removed` → đóng và ẩn. `comments` không viết cứng tên event của module nào. Số đếm nằm ở
 //! `comments_targets`, đếm theo lô tối đa 100 đích.
 
@@ -211,7 +211,7 @@ impl CommentsService {
             let column = target::Model::PENDING_COUNT;
             select = select.filter(if pending { column.gt(0) } else { column.eq(0) });
         }
-        // Khoá chính là (khách, loại, mã): con trỏ theo `uid` (UUIDv7 cấp khi tạo, D-270).
+        // Khoá chính là (khách, loại, mã): con trỏ theo `uid` (UUIDv7 cấp khi tạo).
         let found =
             select.page_keyed(target::Model::UID, |row| row.uid.unwrap_or_default(), page).await?;
         Ok(found.map(Target::from_row))
@@ -342,7 +342,7 @@ impl CommentsService {
         if existing.is_none() {
             ensure_target(&transaction, tenant, &self.config, kind, id, now).await?;
         }
-        // Khoá dòng đích rồi mới tính trạng thái mới (D-181): hai lần đổi cùng lúc (quản trị ẩn
+        // Khoá dòng đích rồi mới tính trạng thái mới: hai lần đổi cùng lúc (quản trị ẩn
         // đích, module chủ đổi hạn đóng) nối đuôi nhau trên Postgres — bên sau thấy `hidden` bên
         // trước vừa ghi, không ghi đè lệnh ẩn bằng giá trị cũ, không phát `TargetClosed` hai lần.
         let before = transaction
@@ -430,7 +430,7 @@ pub(crate) fn owner_events(
         .collect()
 }
 
-/// Bên nhận event vòng đời của module sở hữu đích (`Module::resource_events`, D-202).
+/// Bên nhận event vòng đời của module sở hữu đích (`Module::resource_events`).
 pub(crate) struct OwnerEvents {
     pub service: Arc<CommentsService>,
     pub events: Vec<ResourceEvent>,

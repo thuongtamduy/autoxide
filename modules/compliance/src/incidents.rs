@@ -1,5 +1,5 @@
 //! Sự cố dữ liệu cá nhân (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, NĐ 356/2025/NĐ-CP — báo trong 72 giờ
-//! từ khi phát hiện; cần đối chiếu văn bản gốc / người có chuyên môn pháp lý; D-360):
+//! từ khi phát hiện; cần đối chiếu văn bản gốc / người có chuyên môn pháp lý):
 //!
 //! - Ghi sự cố → `report_due_at` = `detected_at` + giờ của quy tắc `privacy.incident` (dữ liệu có ngày
 //!   hiệu lực, mặc định 72).

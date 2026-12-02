@@ -1,9 +1,9 @@
 # Phát hành một phiên bản
 
-Quy trình cho agent và chủ dự án (D-078). **Phát hành gom nhiều bước thành một bản lớn**
-(D-248, thay D-171): xong một bước thì chỉ merge vào `main` (gate nhanh xanh, PR merge kiểu
+Quy trình cho agent và chủ dự án. **Phát hành gom nhiều bước thành một bản lớn**
+: xong một bước thì chỉ merge vào `main` (gate nhanh xanh, PR merge kiểu
 rebase), không phát hành. Gate đầy đủ (SQLite và Postgres) chỉ bắt buộc ở bước phát hành bên dưới
-(D-300): đỏ thì sửa trên nhánh làm việc, merge bản sửa, rồi mới phát hành. Agent tự phát hành, không hỏi, khi xong trọn một **giai đoạn** của
+: đỏ thì sửa trên nhánh làm việc, merge bản sửa, rồi mới phát hành. Agent tự phát hành, không hỏi, khi xong trọn một **giai đoạn** của
 `docs/ROADMAP.md` (A, B, C…: mọi bước của giai đoạn đã `[x]`). Ngoài lúc đó chỉ phát hành khi chủ
 dự án giao. Không phát hành giữa bước, không phát hành khi mục `[Unreleased]` của `CHANGELOG.md`
 trống sau khi gộp mảnh (bước 4).
@@ -24,15 +24,15 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
 - Sửa lỗi, không đổi hành vi: tăng `y` (`0.1.0` → `0.1.1`).
 - Thêm tính năng, hoặc (khi còn `0.x`) thay đổi phá vỡ ở cấu hình, CLI hay hợp đồng
   module: tăng `x` (`0.1.1` → `0.2.0`) và ghi rõ ở mục **Changed** / **Removed**.
-- API HTTP `/api/v1` không bao giờ phá vỡ: endpoint thay thế đi qua deprecation (D-059).
-- **Từ `1.0.0`** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`, D-20261123-compatibility-policy):
+- API HTTP `/api/v1` không bao giờ phá vỡ: endpoint thay thế đi qua deprecation.
+- **Từ `1.0.0`** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`):
   patch chỉ sửa lỗi; minor thêm, không phá vỡ; phá vỡ hợp đồng (REST, mã lỗi, cấu hình, migration, tool MCP,
   event, CLI, Rust API của kernel / testkit / `autoxide::Autoxide` / `api` của module core và official) chỉ ở
   bản major. Bản minor chạm hợp đồng thì kiểm theo bảng của trang đó trước khi merge.
 
 ## Kiểm hợp đồng REST/MCP (`cargo xtask api-diff`)
 
-Cùng công tắc với `cargo-semver-checks` bên dưới (D-20261129-faster-pre-1-0): còn `0.x` thì api-diff chỉ in danh sách
+Cùng công tắc với `cargo-semver-checks` bên dưới: còn `0.x` thì api-diff chỉ in danh sách
 phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtask/api-breaking-allow.json` không bắt buộc. **Từ
 `1.0.0` gate tự chặn lại**, không cần sửa gì: phá vỡ cố ý cần dòng trong file đó kèm quyết định. Bản phát hành `1.0.0`
 (so với tag `v0.x`) và bản tăng major chỉ báo.
@@ -53,7 +53,7 @@ phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtas
 - Crate chia ra 4 máy (`semver 1/4` … `4/4`, `cargo xtask semver --shard k/4`); job **"Rust API compatibility
   (cargo-semver-checks)"** gộp kết quả thành một mục và là tên check ổn định. Mỗi máy dựng mọi crate của nó trong
   một target dir chung (`target/semver-checks`) thay vì mỗi crate một thư mục riêng như công cụ tự làm
-  (D-20261125-semver-job-time). Đủ 28 crate: khoảng 23 phút thời gian chờ thực, phần chậm nhất 22 phút (đo ở
+. Đủ 28 crate: khoảng 23 phút thời gian chờ thực, phần chậm nhất 22 phút (đo ở
   #506); giới hạn mỗi phần 45 phút.
 
 Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần sửa workflow:
@@ -81,13 +81,13 @@ Ghi cho người ngoài ở [`SECURITY.md`](../SECURITY.md#supported-versions) (
   rồi đẩy tag `vX.Y.Z+1` tay lên commit của nhánh đó (workflow `Release` chạy theo push tag). `Auto release` chỉ
   nhìn `main`, không gắn tag cho nhánh `release/*`. Bản sửa trên `main` cũng ra trong bản phát hành kế tiếp của
   `main`. Job `verify` của `Release` thấy phiên bản thấp hơn bản chính thức cao nhất đã có nên không gắn image
-  `latest` và không đánh dấu "Latest release" của GitHub (D-20261123-supply-chain); thẻ `X.Y` của dòng cũ vẫn được
+  `latest` và không đánh dấu "Latest release" của GitHub; thẻ `X.Y` của dòng cũ vẫn được
   cập nhật.
 - Hết hạn hỗ trợ của một dòng thì xoá nó khỏi bảng trong `SECURITY.md`.
 
 ## Website tài liệu có phiên bản
 
-Mỗi bản phát hành tự đăng bộ tài liệu của đúng tag lên GitHub Pages (nhánh `gh-pages`, D-20261126-docs-site-mdbook): `Auto
+Mỗi bản phát hành tự đăng bộ tài liệu của đúng tag lên GitHub Pages (nhánh `gh-pages`): `Auto
 release` tạo tag bằng `GITHUB_TOKEN` (không kích hoạt workflow nào theo `push: tags`) nên gọi tường minh `release.yml` và
 `docs-site.yml` bằng `workflow_dispatch` ở cùng chỗ. Tag đẩy tay thì `docs-site.yml` chạy theo `push: tags`.
 
@@ -99,7 +99,7 @@ release` tạo tag bằng `GITHUB_TOKEN` (không kích hoạt workflow nào theo
 ## Khi làm việc hằng ngày
 
 Mỗi thay đổi hành vi mà người dùng thấy (API, cấu hình, CLI, migration, Docker) thêm một **file
-mảnh** vào `changelog.d/`, **không sửa `CHANGELOG.md`** (D-20261119-changelog-fragments): tên
+mảnh** vào `changelog.d/`, **không sửa `CHANGELOG.md`**: tên
 `<tên>.<mục>.md` — `<tên>` chữ thường, số, `-` (vd `step45-checkout`); `<mục>` là `added`, `changed`,
 `deprecated`, `removed`, `fixed`, `security`, hay `upgrade` ("Upgrade notes", in đầu tiên: việc người vận hành phải làm
 khi nâng lên bản này — bước tay của `autoxide upgrade --confirm`, migration thu hẹp không lùi được, biến cấu hình đổi tên
@@ -110,12 +110,11 @@ không còn xung đột ở `CHANGELOG.md`; xem `changelog.d/README.md`.
 ## Các bước phát hành
 
 Agent chuẩn bị bản phát hành và merge PR phát hành; khi CI trên `main` của commit đó xanh, workflow `Auto release`
-(`.github/workflows/auto-release.yml`, D-20261121-auto-release) tự gắn tag `vX.Y.Z` và gọi workflow `Release`. Workflow `Release` (`.github/workflows/release.yml`,
-D-175, D-197) chạy lại gate (chia nhiều máy như CI, chung `gate.yml`, D-20261120-release-gate-sharded) — **trừ khi** workflow CI trên `main` của đúng SHA của tag đã `success` (gate SQLite + Postgres 16 và 18, upgrade-test, quét secret): khi đó job `ci-result` cho bỏ qua gate (D-20261121-ci-batch-release-faster); chưa có lần chạy, đang chạy hay đỏ thì gate chạy như cũ —, build và đăng image Docker (`linux/amd64` và `linux/arm64`) lên
+(`.github/workflows/auto-release.yml`) tự gắn tag `vX.Y.Z` và gọi workflow `Release`. Workflow `Release` (`.github/workflows/release.yml`) chạy lại gate (chia nhiều máy như CI, chung `gate.yml`) — **trừ khi** workflow CI trên `main` của đúng SHA của tag đã `success` (gate SQLite + Postgres 16 và 18, upgrade-test, quét secret): khi đó job `ci-result` cho bỏ qua gate; chưa có lần chạy, đang chạy hay đỏ thì gate chạy như cũ —, build và đăng image Docker (`linux/amd64` và `linux/arm64`) lên
 `ghcr.io/<owner>/autoxide:X.Y.Z` và `:X.Y` bằng `GITHUB_TOKEN`, đính kèm chứng thực nguồn gốc build
 và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHANGELOG.md`. Workflow chỉ chạy khi
 repo công khai; `./gate.sh` trên máy vẫn là gate bắt buộc trước khi đẩy tag. **Repo đang riêng
-tư (D-199): workflow bị bỏ qua, làm bước 1–7 rồi theo "Khi repo còn riêng tư" bên dưới thay cho
+tư: workflow bị bỏ qua, làm bước 1–7 rồi theo "Khi repo còn riêng tư" bên dưới thay cho
 bước 8.**
 
 1. Đưa nhánh lên `main` mới nhất: `git fetch origin`, rồi `git rebase origin/main`. Phiên
@@ -129,7 +128,7 @@ bước 8.**
    nhất ở dòng "Trạng thái" của `docs/ROADMAP.md`.
 3. Chạy `cargo xtask migration-releases record X.Y.Z` (sau khi đổi `version`): ghi các migration lần đầu có ở bản này
    vào `crates/app/migration-releases.json` — `autoxide rollback --to X.Y.Z` của các bản sau dựa vào đó
-   (D-20261126-upgrade-rollback). Commit file cùng PR phát hành.
+. Commit file cùng PR phát hành.
 4. Chạy `cargo xtask changelog`: gộp mọi mảnh trong `changelog.d/` vào `## [Unreleased]` (mỗi mảnh vào
    cuối mục của nó) và xoá các mảnh. Rồi trong `CHANGELOG.md`: đổi `## [Unreleased]` thành `## [X.Y.Z] - YYYY-MM-DD`, thêm một
    mục `## [Unreleased]` trống ở trên, cập nhật hai dòng liên kết ở cuối file. Workflow kiểm
@@ -139,17 +138,17 @@ bước 8.**
    khoảng 1 giờ trên máy 4 nhân và ~5 GB đĩa — `rm -rf target/semver-checks` sau đó): nó in mục `### Breaking (Rust)`
    gồm thay đổi phá vỡ của mọi crate hợp đồng (xem "Kiểm hợp đồng Rust") so với tag trước — job `semver`
    của PR phát hành in sẵn mục này ở tóm tắt; chép vào mục `## [X.Y.Z]`. Không in gì thì không thêm mục. Còn
-   `0.x` thì chỉ báo cáo, không chặn (D-167, D-242); từ `1.0` có phá vỡ ở bản không tăng major thì không
+   `0.x` thì chỉ báo cáo, không chặn; từ `1.0` có phá vỡ ở bản không tăng major thì không
    phát hành.
 5. Commit `release: vX.Y.Z`, chạy gate (`./gate.sh`, cả SQLite lẫn Postgres) trên bản này. `cargo xtask publish-check`
    (các crate vẫn đóng gói và build được như trên crates.io, xem "Đăng lên crates.io") không cần chạy tay: job
    "crates.io packaging (publish-check)" của CI chạy nó trên PR phát hành, song song với các job khác
-   (D-20261127-ci-runner-budget; ~1,5 giờ). **Chờ job này xanh rồi mới merge PR phát hành**: auto-release.yml chỉ xem CI
+   (~1,5 giờ). **Chờ job này xanh rồi mới merge PR phát hành**: auto-release.yml chỉ xem CI
    của push vào `main`, không xem job này. Đỏ thì sửa trước khi merge. Muốn thử trước trên một nhánh: Actions → CI → Run
    workflow, bật `publish-check`. Rồi
    chạy test nâng cấp: `cargo xtask upgrade-test` — bản phát hành trước (image Docker của nó; tải
    không được thì build từ tag, lâu) ghi dữ liệu, bản này đọc lại trên cùng database, cả SQLite lẫn
-   Postgres (D-246). Cần Docker; đỏ thì không phát hành. Job `upgrade` của CI chạy cùng lệnh.
+   Postgres. Cần Docker; đỏ thì không phát hành. Job `upgrade` của CI chạy cùng lệnh.
 6. Đẩy nhánh, mở PR vào `main`, merge kiểu rebase để commit `release: vX.Y.Z` nằm nguyên
    trên `main`:
 
@@ -159,7 +158,7 @@ bước 8.**
    gh pr merge <số PR> --rebase --delete-branch
    ```
 
-7. **Tag tự gắn** (D-20261121-auto-release): khi workflow CI của push vào `main` trên commit chứa bản phát hành
+7. **Tag tự gắn**: khi workflow CI của push vào `main` trên commit chứa bản phát hành
    (merge commit của PR, có `version = "X.Y.Z"` mới và mục `## [X.Y.Z]` trong `CHANGELOG.md`) kết thúc `success`,
    workflow `Auto release` tạo tag có chú thích `vX.Y.Z` trên **đúng commit đó** rồi gọi `Release` trên tag. Không
    đẩy tag tay, không nhờ chủ dự án bấm Publish. Tag `vX.Y.Z` đã có thì `Auto release` không làm gì, nên các lần
@@ -190,7 +189,7 @@ bước 8.**
    gh attestation verify /tmp/autoxide-vX.Y.Z/autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --owner <owner>
    ```
 
-   Workflow ký không cần khoá nào (D-20261123-supply-chain): image có chứng thực nguồn gốc build, chứng thực SBOM và
+   Workflow ký không cần khoá nào: image có chứng thực nguồn gốc build, chứng thực SBOM và
    chữ ký cosign; binary Linux (amd64, arm64 — chép từ image), binary macOS (arm64, x86_64) và Windows (x86_64) dựng ở
    `native-binaries.yml`, gói SDK và SBOM có chứng thực cho từng file, cộng `SHA256SUMS` ký bằng cosign
    (`SHA256SUMS.sigstore.json`). Nền tảng native nào dựng hỏng thì bản phát hành vẫn ra, thiếu file đó và ghi chú nói rõ.
@@ -206,7 +205,7 @@ bước 8.**
 
 Mỗi bản phát hành có một bảng năm chỉ số, do workflow `Release metrics` (`.github/workflows/release-metrics.yml`, `release.yml` gọi như một job sau khi đăng bản; chạy tay cho tag đã có bằng `workflow_dispatch`) dựng, ghi vào trang tóm tắt của lần chạy và vào ghi chú bản phát hành (`scripts/release-metrics.py`). Chỉ số
 **đã đo mà không đạt** ghi "KHÔNG ĐẠT" trong bảng và báo cảnh báo (không làm đỏ workflow `Release`: bản đã đăng, đỏ cũng không rút lại được); **chưa đo** thì ghi "chưa đo" / "chờ …", không bịa số. Bản 1.0 chỉ phát hành khi
-cả năm đều đã đo và đạt (chủ dự án duyệt lúc chốt, D-20261126-road-to-1-0).
+cả năm đều đã đo và đạt (chủ dự án duyệt lúc chốt).
 
 | Chỉ số | Ngưỡng 1.0 | Đo bằng gì | Tự động? |
 | ------ | ---------- | ---------- | -------- |
@@ -238,10 +237,10 @@ Thêm một dòng vào `runs` của `docs/quality/first-module-timing.json` mỗ
 ## Bản thử trước bản major (release candidate)
 
 Bản major là cam kết dài hạn ([`docs/COMPATIBILITY.md`](COMPATIBILITY.md)), nên ra qua một hay nhiều bản thử
-`X.0.0-rc.N` trước — lần đầu là `1.0.0-rc.1` (D-20261123-supply-chain). Mở `rc.1` và lên bản chính thức đều do **chủ
+`X.0.0-rc.N` trước — lần đầu là `1.0.0-rc.1`. Mở `rc.1` và lên bản chính thức đều do **chủ
 dự án quyết** (`1.0` là lúc chủ dự án tuyên bố API ổn định); agent kiểm tiêu chí bên dưới và báo khi đạt.
 
-**Thời gian và kênh phản hồi** (D-20261126-release-1-0-readiness): giai đoạn bản thử kéo dài **2–4 tuần** (tối thiểu 14
+**Thời gian và kênh phản hồi**: giai đoạn bản thử kéo dài **2–4 tuần** (tối thiểu 14
 ngày kể từ bản thử cuối, tiêu chí 1 bên dưới; quá 4 tuần mà còn lỗi nghiêm trọng mở thì chủ dự án quyết kéo dài hay
 lùi). Người ngoài báo phản hồi ở GitHub Discussions (mục "Release candidate") hay mở issue gắn nhãn `rc-feedback`; lỗi
 nghiêm trọng gắn thêm `release-blocker`. Khi ra `rc.1`, ghi trong trang Release và README hai việc: bản thử dành cho ai
@@ -292,7 +291,7 @@ Khi ra `1.0.0`, chủ dự án thêm check **"Rust API compatibility (cargo-semv
 ## Đăng lên crates.io (chưa bật — chờ chủ dự án)
 
 Mọi crate trừ `xtask` và module mẫu `notes` đã **sẵn sàng** cho crates.io nhưng **chưa đăng**
-(D-20261121-external-modules): đăng là việc không hoàn tác được (một phiên bản đã đăng chỉ "yank" được, tên crate
+: đăng là việc không hoàn tác được (một phiên bản đã đăng chỉ "yank" được, tên crate
 giữ vĩnh viễn) và cần tài khoản của chủ dự án. Agent không tự đăng, không đổi `publish = false`.
 
 Giữ cho sẵn sàng (đã chạy mỗi lần gate và mỗi lần phát hành):
@@ -323,7 +322,7 @@ Khi chủ dự án bảo đăng, lần đầu (làm tay, một lần):
 Từ lần sau (tự động, không secret lâu dài): thêm vào `release.yml` một job `crates` chạy sau `publish`, quyền
 `id-token: write`, dùng action `rust-lang/crates-io-auth-action` lấy token ngắn hạn qua OIDC rồi chạy
 `cargo publish --workspace --exclude xtask --exclude autoxide-notes`. Job này CHƯA có trong workflow: thêm nó cùng
-lúc với bước 3, ghim action theo SHA như mọi action khác (D-20261121-pin-ci-deps). Cách cấu hình Trusted Publishing
+lúc với bước 3, ghim action theo SHA như mọi action khác. Cách cấu hình Trusted Publishing
 và tên action nên đối chiếu lại tài liệu crates.io lúc làm (https://crates.io/docs/trusted-publishing).
 
 Sau khi đăng: sửa `docs/guides/writing-a-module.md` (+ bản `.vi.md`) và `examples/external-module/Cargo.toml` để
@@ -331,7 +330,7 @@ hướng dẫn phụ thuộc bằng phiên bản crates.io thay cho git tag.
 
 ## Khi repo còn riêng tư
 
-Chủ dự án giữ repo riêng tư (D-199), nên đẩy tag không kích hoạt gì. Sau bước 6:
+Chủ dự án giữ repo riêng tư, nên đẩy tag không kích hoạt gì. Sau bước 6:
 
 1. Tạo bản phát hành trên GitHub, ghi chú là phần `## [X.Y.Z]` của `CHANGELOG.md`:
 
@@ -364,7 +363,7 @@ Khi chủ dự án công khai repo (bước 50 của lộ trình), bỏ phần n
 Tag đã đẩy mà chưa có image trên ghcr.io (Release bị bỏ qua lúc repo riêng tư, hay chạy lại thì gate đỏ vì
 thứ mới sau ngày phát hành): Actions → "Release image (existing tag)" → Run workflow trên `main`, nhập tag
 (vd `v0.14.0`). Workflow build mã nguồn của tag và đăng `X.Y.Z`, `X.Y` như Release, không chạy gate, không
-tạo bản phát hành (D-20261120-upgrade-image). Job `upgrade` của CI kéo image này thay vì build lại bản cũ.
+tạo bản phát hành. Job `upgrade` của CI kéo image này thay vì build lại bản cũ.
 
 Lần đầu workflow đăng image, gói trên GitHub Container Registry mặc định là riêng tư: chủ repo
 vào trang của gói (Packages → autoxide → Package settings → Change visibility) đổi thành Public
@@ -386,7 +385,7 @@ Nhiều phiên agent có thể làm song song trên các nhánh khác nhau. Lúc
 
 Dependabot (`.github/dependabot.yml`) mở pull request mỗi tuần, gom bản minor/patch của
 thư viện Rust thành một PR; npm của `sdk/typescript`, image Docker và action của GitHub mỗi loại một PR. Chỉ đề xuất
-bản đã ra ít nhất 7 ngày (`cooldown`, D-20261123-supply-chain); bản vá lỗ hổng thì không chờ. CI chạy gate trên PR (khi repo công khai); người duyệt hoặc agent
+bản đã ra ít nhất 7 ngày (`cooldown`); bản vá lỗ hổng thì không chờ. CI chạy gate trên PR (khi repo công khai); người duyệt hoặc agent
 vẫn chạy `./gate.sh` trên máy, xanh mới merge. Bản lớn (major) đến từng PR riêng: đọc
 CHANGELOG của thư viện (skill `check-library-api`) trước khi merge. Lỗ hổng thư viện được
 `cargo deny check` trong gate bắt; đỏ thì nâng thư viện hoặc ghi ngoại lệ có lý do trong

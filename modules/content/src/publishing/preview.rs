@@ -1,4 +1,4 @@
-//! Link xem trước bản nháp (D-102): token ký HMAC-SHA256 bằng
+//! Link xem trước bản nháp: token ký HMAC-SHA256 bằng
 //! `AUTOXIDE_CONTENT_PREVIEW_SECRET`, chứa ID mục và hạn dùng; không lưu bảng. Chưa cấu hình
 //! secret thì tính năng tắt (`content.preview_disabled`).
 //!
@@ -29,8 +29,7 @@ type HmacSha256 = Hmac<Sha256>;
 impl ContentService {
     /// Token xem trước mục `id` của khách `tenant`, hết hạn sau
     /// `AUTOXIDE_CONTENT_PREVIEW_TTL_SECONDS`. Cần `content.write` (hay `content.write_own` trên
-    /// mục của mình); không cần `content.read`: quyền sửa mục là đủ, như khôi phục revision
-    /// (D-111).
+    /// mục của mình); không cần `content.read`: quyền sửa mục là đủ, như khôi phục revision.
     pub(crate) async fn preview_token(
         &self,
         tenant: &TenantContext,

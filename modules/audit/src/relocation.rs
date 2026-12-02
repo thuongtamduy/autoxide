@@ -1,4 +1,4 @@
-//! Audit log khi tách / gộp khách (bước 38, D-20261118-step38-relocation).
+//! Audit log khi tách / gộp khách (bước 38).
 //!
 //! Chuỗi băm không di chuyển được dòng (đổi khách của một dòng làm gãy cả hai chuỗi), nên audit tự
 //! làm phần của mình: các dòng **về thứ đi theo** (`subject` chứa ID của một nút trong nhánh hay của
@@ -122,7 +122,7 @@ impl RelocateTable for AuditRelocation {
         _context: &RelocationContext,
         _source: &AllTenantsTx,
     ) -> Result<u64, Error> {
-        // Dòng gốc ở lại nguồn: chuỗi của nguồn không gãy (Luật Kế toán, D-183).
+        // Dòng gốc ở lại nguồn: chuỗi của nguồn không gãy (Luật Kế toán).
         Ok(0)
     }
 }

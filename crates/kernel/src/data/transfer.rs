@@ -1,5 +1,5 @@
 //! Copies the data of the modules from one database to another: SQLite to
-//! Postgres or the reverse (D-070). Used when an installation grows and moves to
+//! Postgres or the reverse. Used when an installation grows and moves to
 //! Postgres, or to bring real data to a dev machine.
 //!
 //! - Both databases must have the SAME schema version (the same migrations applied). The target must be a
@@ -418,7 +418,7 @@ impl TablePlan {
 /// to count, copy and delete the rows of ONE tenant (moving a tenant between two placements, spec 33).
 ///
 /// - Leaves out `<module>_migrations` tables and control-plane tables (only the control database holds data).
-/// - Every other table must have a `tenant_id` column (the tenant-level table rule, D-253); if missing it
+/// - Every other table must have a `tenant_id` column (the tenant-level table rule); if missing it
 ///   is an error instead of copying the whole table.
 /// - The tenant's rows are read through a connection that always sees the latest data ([`fresh`]): the read pool
 ///   (on SQLite it does not hold the single write connection; on Postgres without a read replica it reaches the
@@ -554,7 +554,7 @@ impl TenantTables {
     }
 }
 
-/// Columns left out of a tenant's data export (step 35, D-328): password / token hashes, secrets,
+/// Columns left out of a tenant's data export (step 35): password / token hashes, secrets,
 /// sealed data. They do not help the tenant when taking their data away, and only add risk if the export leaks.
 pub fn is_secret_column(name: &str) -> bool {
     name.ends_with("_hash")

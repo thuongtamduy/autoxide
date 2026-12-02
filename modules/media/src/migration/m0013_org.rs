@@ -1,6 +1,6 @@
-//! Item thuộc một nút của cây tổ chức (bước 34, D-208): cửa hàng, người bán trên sàn có thư viện
+//! Item thuộc một nút của cây tổ chức (bước 34): cửa hàng, người bán trên sàn có thư viện
 //! riêng. `org_id`: item cũ ở nút gốc (= ID của khách). Cột NULL được ở database, điền ngay ở đây
-//! và service luôn ghi (D-304 mục 6). Thư mục và nhãn giữ cấp khách.
+//! và service luôn ghi. Thư mục và nhãn giữ cấp khách.
 
 use autoxide_kernel::migration::prelude::*;
 use sea_orm::{ConnectionTrait, Statement};

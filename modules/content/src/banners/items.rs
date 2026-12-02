@@ -1,4 +1,4 @@
-//! Banner của vị trí (bước 55, D-236): cần `content.banners` ở nút của banner (`org_id`, gốc = mọi
+//! Banner của vị trí (bước 55): cần `content.banners` ở nút của banner (`org_id`, gốc = mọi
 //! cửa hàng). Kiểm ảnh (thư viện `media`), link và trang được chọn (sổ đối tượng) chạy TRƯỚC
 //! transaction ghi: transaction phải ngắn, không gọi module khác.
 
@@ -108,7 +108,7 @@ pub(crate) struct BannerFilter {
     pub locale: Option<String>,
 }
 
-/// Ai gọi: người qua REST, hay agent qua tool MCP (chỉ tạo / sửa bản nháp — D-109).
+/// Ai gọi: người qua REST, hay agent qua tool MCP (chỉ tạo / sửa bản nháp).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Via {
     Rest,
@@ -522,7 +522,7 @@ async fn ensure_room(
     Ok(())
 }
 
-/// Khoá dòng vị trí banner tới hết `transaction` ghi (D-181): đếm số banner (`max_items`) và lấy
+/// Khoá dòng vị trí banner tới hết `transaction` ghi: đếm số banner (`max_items`) và lấy
 /// `position` kế tiếp rồi mới ghi — hai lần tạo cùng lúc từng cùng đếm thiếu trên Postgres, vượt
 /// `max_items` và trùng `position`.
 async fn lock_placement(transaction: &TenantTx, placement_id: Uuid) -> Result<(), Error> {

@@ -133,7 +133,7 @@ pub(crate) struct ItemChanges {
     pub caption: Option<String>,
     /// Ảnh trang trí (`alt` trống có chủ ý).
     pub decorative: Option<bool>,
-    /// `alt` viết từ gợi ý của AI (D-362).
+    /// `alt` viết từ gợi ý của AI.
     pub alt_ai_assisted: Option<bool>,
     /// `Some(None)`: chuyển về thư mục gốc.
     pub folder_id: Option<Option<Uuid>>,
@@ -147,7 +147,7 @@ pub(crate) struct ItemChanges {
 pub(crate) struct ItemDetails {
     pub item: Item,
     pub tags: Vec<String>,
-    /// `alt` theo ngôn ngữ (ngôn ngữ → alt), D-202.
+    /// `alt` theo ngôn ngữ (ngôn ngữ → alt).
     pub alts: std::collections::BTreeMap<String, String>,
     /// Ảnh thu nhỏ theo cỡ, hẹp trước.
     pub variants: Vec<crate::images::variants::VariantPair>,
@@ -158,7 +158,7 @@ pub(crate) struct MediaService {
     pub(crate) storage: Arc<dyn Storage>,
     pub(crate) outbox: Outbox,
     pub(crate) jobs: JobQueue,
-    /// Mô hình AI của module `ai` (bản "đã tắt" khi chưa cấu hình): gợi ý alt text (D-109).
+    /// Mô hình AI của module `ai` (bản "đã tắt" khi chưa cấu hình): gợi ý alt text.
     pub(crate) ai: Arc<dyn autoxide_kernel::ai::TextModel>,
     pub(crate) config: MediaConfig,
     /// Sổ đối tượng của kernel: tên người tải lên (`auth.user`) mà không biết module `auth`.
@@ -240,7 +240,7 @@ impl MediaService {
     }
 
     /// Nơi lưu nội dung của khách `tenant`: khoá có tiền tố khách (`tenants/<id>/…`), khách mặc
-    /// định không tiền tố nên khoá cũ vẫn đúng (D-259).
+    /// định không tiền tố nên khoá cũ vẫn đúng.
     pub(crate) fn store(&self, tenant: &TenantContext) -> TenantStorage {
         TenantStorage::new(self.storage.clone(), tenant)
     }
@@ -529,7 +529,7 @@ impl MediaService {
             update = update.set(Item::VISIBILITY, visibility.as_str().to_owned());
         }
         if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
             update = update.filter(Item::UPDATED_AT.eq(expected));
         }
         // Không dòng nào đổi (như `RecordNotUpdated` cũ): báo vì sao.
@@ -831,7 +831,7 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<Value, 
 }
 
 /// Tài khoản bị xoá: item người đó tải lên KHÔNG bị xoá — thư viện là của chung, không
-/// của người tải (D-086) — chỉ bỏ liên kết tới người đó (`uploaded_by` thành `NULL`).
+/// của người tải — chỉ bỏ liên kết tới người đó (`uploaded_by` thành `NULL`).
 async fn unlink_deleted_user(event: &Delivered) -> Result<(), Error> {
     let Some(user_id) = deleted_user(event) else {
         return Ok(());
@@ -856,8 +856,8 @@ pub(crate) fn item_target(tenant: &TenantContext, item: &Item) -> OrgTarget {
     OrgTarget::new(org, item.uploaded_by)
 }
 
-/// Khoá dòng thư mục `folder` tới hết `transaction` (`FOR UPDATE`, D-181), nên lệnh xoá thư mục chạy cùng lúc phải chờ rồi thấy item / thư mục con
-/// mới (D-086). `false` nếu thư mục không còn. Thư mục gốc luôn có.
+/// Khoá dòng thư mục `folder` tới hết `transaction` (`FOR UPDATE`), nên lệnh xoá thư mục chạy cùng lúc phải chờ rồi thấy item / thư mục con
+/// mới. `false` nếu thư mục không còn. Thư mục gốc luôn có.
 pub(crate) async fn touch_folder(transaction: &TenantTx, folder: Uuid) -> Result<bool, Error> {
     if folder == crate::entity::ROOT {
         return Ok(true);
@@ -898,7 +898,7 @@ fn check_length(field: &str, value: Option<&str>, max: usize, problems: &mut Vec
 }
 
 /// Đường dẫn tải nội dung của `item`, kèm phiên bản: đổi khi nội dung đổi, nên trình
-/// duyệt và CDN giữ được lâu (D-086).
+/// duyệt và CDN giữ được lâu.
 pub(crate) fn content_url(item: &Item) -> String {
     format!("/api/v1/media/{}/content?v={}", item.id, item.version_id)
 }

@@ -1,10 +1,10 @@
-//! Module `files`: nơi lưu file cho mọi module (D-066).
+//! Module `files`: nơi lưu file cho mọi module.
 //!
 //! Có `AUTOXIDE_FILES_S3_BUCKET` thì lưu trên S3 (hay dịch vụ tương thích S3); không có
 //! thì lưu trong thư mục `AUTOXIDE_FILES_DIR`. Module khác dùng `dyn Storage`
 //! (`autoxide_kernel::storage`) mà không cần biết file nằm ở đâu.
 //!
-//! Người dùng tải file lên, xem, tải xuống và xoá qua `/api/v1/files` (D-067); thông
+//! Người dùng tải file lên, xem, tải xuống và xoá qua `/api/v1/files`; thông
 //! tin file nằm trong bảng `files_file`, có giới hạn kích thước và loại.
 
 pub mod api;
@@ -50,7 +50,7 @@ struct FilesModule {
     config: Option<FilesConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for FilesModule {
     fn manifest(&self) -> Manifest {
         // Tải lên nhận tới giới hạn file, thay cho giới hạn chung của request (manifest được đọc lại sau
@@ -63,12 +63,12 @@ impl Module for FilesModule {
             "files",
             "File storage for every module, on disk or on S3-compatible storage.",
         )
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .limits([service::STORAGE_LIMIT])
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::FileRow>()])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation): file không gắn nút, ở lại khách nguồn
+        // Tách / gộp khách (bước 38): file không gắn nút, ở lại khách nguồn
         // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
         .relocation(Relocation::new().stay(&["files_file"]).ephemeral(&["files_uploads"]))
         .permissions(permissions::all())

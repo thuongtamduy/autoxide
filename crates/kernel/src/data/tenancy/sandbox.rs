@@ -1,4 +1,4 @@
-//! Test tenants (sandbox, step 38, D-232, D-20261118-step38-sandbox).
+//! Test tenants (sandbox, step 38).
 //!
 //! A tenant owner creates a trial copy carrying the real tenant's CONFIGURATION (no personal data): one
 //! `kernel_tenants` row of kind `sandbox`, `sandbox_of` = the source tenant, `parent_id` NULL (not a child
@@ -91,7 +91,7 @@ pub const SANDBOXES_MANAGE: Permission = Permission::new(
 .with_risk(crate::access::Risk::Destructive);
 
 /// Number of sandboxes a tenant holds at once. 1 when the plan sets nothing, including tenants with no
-/// subscription (each sandbox costs resources, D-232).
+/// subscription (each sandbox costs resources).
 pub const SANDBOXES_LIMIT: Limit = Limit::count(
     "kernel.sandboxes",
     "Sandboxes (test copies) a tenant can keep at the same time; 1 when the plan does not say.",
@@ -201,8 +201,7 @@ pub fn sandbox_nested() -> Error {
 }
 
 /// `tenancy.sandbox_needs_tenant_access` (403): platform staff create a sandbox (copying configuration,
-/// products) of another tenant without having entered that tenant through a support-access grant
-/// (D-20261121-export-entry).
+/// products) of another tenant without having entered that tenant through a support-access grant.
 pub fn sandbox_needs_tenant_access(tenant: uuid::Uuid) -> Error {
     Error::forbidden(
         "tenancy.sandbox_needs_tenant_access",

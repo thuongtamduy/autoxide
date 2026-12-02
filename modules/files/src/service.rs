@@ -10,7 +10,7 @@
 //!   file mồ côi ở nơi lưu (ghi log), người dùng không thấy gì sai.
 //!
 //! Theo khách (bước 33): mọi hàm nhận `&TenantContext`; dòng ở database của khách, lọc `.scoped`;
-//! nội dung ở nơi lưu của khách (`TenantStorage`: khoá có tiền tố khách, D-259).
+//! nội dung ở nơi lưu của khách (`TenantStorage`: khoá có tiền tố khách).
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
@@ -190,7 +190,7 @@ impl FileService {
 
     /// Thông tin và nội dung của file `id`. `unchanged(etag)` trả `true` (client đã có đúng bản
     /// này, `If-None-Match`) thì trả `None` mà KHÔNG mở nội dung — với S3, mở là một lần GET tính
-    /// tiền rồi bỏ dở (D-157).
+    /// tiền rồi bỏ dở.
     pub(crate) async fn download(
         &self,
         tenant: &TenantContext,
@@ -373,7 +373,7 @@ pub(crate) fn check_name(name: &str) -> Result<String, Error> {
 }
 
 /// Ký tự định dạng vô hình đổi cách tên hiện ra: đảo chiều chữ (`invoice\u{202E}fdp.exe` hiện
-/// thành `invoiceexe.pdf`), chữ rộng 0, gạch nối mềm (D-157).
+/// thành `invoiceexe.pdf`), chữ rộng 0, gạch nối mềm.
 fn is_invisible(c: char) -> bool {
     matches!(
         c,

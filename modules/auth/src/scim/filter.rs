@@ -1,4 +1,4 @@
-//! Bộ lọc SCIM (RFC 7644 §3.4.2.2), mức Autoxide hỗ trợ (D-20261121-scim): so sánh `eq`, `ne`,
+//! Bộ lọc SCIM (RFC 7644 §3.4.2.2), mức Autoxide hỗ trợ: so sánh `eq`, `ne`,
 //! `co`, `sw`, `ew`, `pr`; nối bằng `and` / `or` (`and` chặt hơn), ngoặc `( … )`. Không có `not`,
 //! `gt` / `ge` / `lt` / `le` và bộ lọc giá trị lồng `attr[…]` ở tham số `filter` — gặp thì
 //! `invalidFilter`. Bộ lọc giá trị trong đường dẫn PATCH (`emails[type eq "work"]`) dùng cùng bộ
@@ -353,7 +353,7 @@ mod tests {
     }
 }
 
-/// Thử phá bộ lọc SCIM (D-20261123-property-fuzzing): chuỗi do máy chủ danh tính của khách gửi tới.
+/// Thử phá bộ lọc SCIM: chuỗi do máy chủ danh tính của khách gửi tới.
 #[cfg(test)]
 mod properties {
     use super::*;

@@ -11,7 +11,7 @@
 //!   hành trước bằng image Docker của nó; chạy trong CI và lúc phát hành (xem `upgrade.rs`).
 //! - `check` — kiểm luật ranh giới của workspace (xem `boundaries.rs`), bản dịch i18n
 //!   (`i18n.rs`), tài liệu EN / VI (`docs.rs`), doc comment tiếng Anh của phần công khai
-//!   (`doc_language.rs`), mục lục quyết định (`decisions.rs`), mảnh thay đổi
+//!   (`doc_language.rs`), mảnh thay đổi
 //!   (`changelog.rs`), lọc theo khách (`tenant_scope.rs`), tool MCP theo phạm vi
 //!   (`mcp_principal.rs`; chỗ cũ chờ sửa ở `baseline.rs`), handler kiểm quyền trước khi đọc tham số trang
 //!   (`permission_first.rs`) và độ dài
@@ -28,11 +28,9 @@
 //! - `migration-releases record <X.Y.Z> [--from <file>]` — ghi các migration lần đầu có ở bản X.Y.Z vào
 //!   `crates/app/migration-releases.json` cho `autoxide rollback`; chạy lúc phát hành (xem `migration_releases.rs`).
 //! - `changelog` — gộp các mảnh trong `changelog.d/` vào `## [Unreleased]` của `CHANGELOG.md` rồi
-//!   xoá chúng; chạy lúc phát hành (xem `changelog.rs`, D-20261119-changelog-fragments).
+//!   xoá chúng; chạy lúc phát hành (xem `changelog.rs`).
 //! - `coverage-api [--run]` — endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` chưa
 //!   được test nào gọi thành công; `--run` chạy `test-all` để đo trước (xem `coverage.rs`).
-//! - `decisions` — sinh lại mục lục `docs/decisions/INDEX.md` từ nhật ký quyết định (xem
-//!   `decisions.rs`).
 //! - `new-module <module> <entity>` — sinh module mới từ khuôn `modules/notes` (xem
 //!   `scaffold.rs`). `new-module --external <dir> <module> <entity>
 //!   [--core-path <dir>]` — sinh một workspace Cargo riêng ngoài repo (module, binary, README, AGENTS.md,
@@ -44,12 +42,11 @@
 //!   `./gate.sh --quick` (xem `affected.rs`). `--base <ref> --keep-env`: trên database của
 //!   `TEST_DATABASE_URL` thay vì SQLite; phần test của `./gate.sh --pr` (CI cho pull request).
 //! - `test-filter --base <ref>` — in filterset của nextest chọn đúng các crate mà `test-affected
-//!   --base <ref>` chạy; CI dùng khi chạy test từ archive (`./gate.sh --pr --only build`,
-//!   D-20261120-ci-nextest-archive).
+//!   --base <ref>` chạy; CI dùng khi chạy test từ archive (`./gate.sh --pr --only build`).
 //! - `test-shards [--tests <file> --filter <file>] [--postgres-18]` — in matrix các máy chạy test của CI: gate đầy đủ chia cố định,
-//!   pull request chia theo số test được chọn (xem `test_shards.rs`, D-20261127-ci-runner-budget).
+//!   pull request chia theo số test được chọn (xem `test_shards.rs`).
 //! - Hai lệnh test trên nhận thêm `--shard <k>/<n>` ở cuối: chỉ chạy phần thứ k trong n phần của
-//!   mọi test, để CI chạy n phần trên n máy cùng lúc (`./gate.sh --shard`, D-20261119-ci-faster).
+//!   mọi test, để CI chạy n phần trên n máy cùng lúc (`./gate.sh --shard`).
 
 mod address_keys;
 mod affected;
@@ -62,7 +59,6 @@ mod boundaries;
 mod changelog;
 mod contract_tiers;
 mod coverage;
-mod decisions;
 mod deploy_metrics;
 mod doc_language;
 mod docs;
@@ -103,8 +99,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask doctor                        is this machine ready to work on Autoxide? (read-only)
        cargo xtask check-module <dir>            the module rules of `check`, on a crate outside this repository
        cargo xtask coverage-api [--run]          endpoints and MCP tools no test calls successfully
-       cargo xtask decisions                     regenerate docs/decisions/INDEX.md
-       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, SDK, decisions index)
+       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
@@ -156,7 +151,6 @@ fn main() -> ExitCode {
         ["check-module", dir] => check_module(dir),
         ["coverage-api"] => coverage_api(false),
         ["coverage-api", "--run"] => coverage_api(true),
-        ["decisions"] => decisions(),
         ["regen"] => regen(false),
         ["regen", "--check"] => regen(true),
         ["changelog"] => changelog(),
@@ -298,11 +292,9 @@ fn regen(check: bool) -> ExitCode {
         for file in &stale {
             println!("regen: rewrote {file}");
         }
-        // SDK đọc `docs/openapi.json` vừa ghi; mục lục quyết định không nằm trong git.
+        // SDK đọc `docs/openapi.json` vừa ghi.
         let version = semver::workspace_version(&workspace.root)?;
-        let sdk_ok = sdk::run(&workspace.root, false, &version)?;
-        decisions::write_index(&workspace.root)?;
-        Ok(sdk_ok)
+        sdk::run(&workspace.root, false, &version)
     });
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -390,11 +382,11 @@ fn check() -> ExitCode {
     let violations = match boundaries::check_workspace(&workspace).and_then(|mut violations| {
         violations.extend(i18n::check_translations(&workspace)?);
         violations.extend(docs::check_docs(&workspace.root)?);
-        // Doc comment của phần công khai viết tiếng Anh (D-20261123-english-rustdoc).
+        // Doc comment của phần công khai viết tiếng Anh.
         violations.extend(doc_language::check(&workspace.root)?);
         violations.extend(publish::check(&workspace)?);
         violations.extend(tenancy::check_entities(&workspace)?);
-        // Hai luật bảo mật có danh sách chỗ cũ chờ sửa (D-20261121-security-lints).
+        // Hai luật bảo mật có danh sách chỗ cũ chờ sửa.
         let mut security = tenant_scope::check(&workspace)?;
         security.extend(mcp_principal::check(&workspace)?);
         let security = baseline::apply(&workspace.root, security)?;
@@ -402,32 +394,31 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(security.violations);
-        // Lớp kernel thay thư viện (D-20261126-library-isolation): chỗ cũ chờ chuyển ở `library-baseline.txt`.
+        // Lớp kernel thay thư viện: chỗ cũ chờ chuyển ở `library-baseline.txt`.
         let layer = library_layer::check(&workspace)?;
         let layer = baseline::apply_file(&workspace.root, library_layer::BASELINE, layer)?;
         for warning in &layer.warnings {
             eprintln!("{warning}");
         }
         violations.extend(layer.violations);
-        // Hợp đồng module một đường (D-20261126-module-manifest): module còn khai bằng hàm cũ ở
+        // Hợp đồng module một đường: module còn khai bằng hàm cũ ở
         // `module-contract-legacy.txt`, chỉ giảm.
         let mut contract = module_contract::check(&workspace)?;
-        // Getter và hàm đăng ký cũ của `StartContext` (D-20261128-contribute), cùng file danh sách.
+        // Getter và hàm đăng ký cũ của `StartContext`, cùng file danh sách.
         contract.extend(module_contract::check_start_context(&workspace)?);
         let contract = baseline::apply_file(&workspace.root, module_contract::BASELINE, contract)?;
         for warning in &contract.warnings {
             eprintln!("{warning}");
         }
         violations.extend(contract.violations);
-        // Đường cũ của `autoxide_kernel::time` (nhận / trả kiểu `jiff`): chỗ cũ ở `time-legacy-baseline.txt`, chỉ giảm
-        // (D-20261128-time-duration-ops).
+        // Đường cũ của `autoxide_kernel::time` (nhận / trả kiểu `jiff`): chỗ cũ ở `time-legacy-baseline.txt`, chỉ giảm.
         let time = time_legacy::check(&workspace)?;
         let time = baseline::apply_file(&workspace.root, time_legacy::BASELINE, time)?;
         for warning in &time.warnings {
             eprintln!("{warning}");
         }
         violations.extend(time.violations);
-        // Ba hạng của phần công khai (D-20261126-contract-tiers): `api` của module ổn định không lộ `unstable::`.
+        // Ba hạng của phần công khai: `api` của module ổn định không lộ `unstable::`.
         // Chỗ cũ chờ sửa ở `module-api-tier-baseline.txt`, chỉ giảm.
         let tiers = contract_tiers::check(&workspace)?;
         let tiers = baseline::apply_file(&workspace.root, contract_tiers::BASELINE, tiers)?;
@@ -438,36 +429,43 @@ fn check() -> ExitCode {
         violations.extend(library_layer::check_private_paths(&workspace)?);
         violations.extend(library_layer::check_single_copies(&workspace.root)?);
         violations.extend(library_layer::check_strict(&workspace)?);
-        // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định (D-20261128-migration-safety).
-        violations.extend(migration_safety::check(&workspace)?);
+        // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định. Trước 1.0 chỉ cảnh báo: chưa cam kết
+        // nâng cấp không gián đoạn (cùng công tắc phiên bản với `api-diff` và `semver`).
+        let unsafe_migrations = migration_safety::check(&workspace)?;
+        if semver::is_stable(&semver::workspace_version(&workspace.root)?) {
+            violations.extend(unsafe_migrations);
+        } else {
+            for violation in &unsafe_migrations {
+                println!("warning (before 1.0, not blocking): {violation}");
+            }
+        }
         // Kiểu công khai lớn thêm không làm vỡ người dùng; `#[deprecated]` nêu cái thay thế (bước 71 G1).
         violations.extend(exhaustive::check(&workspace.root)?);
-        violations.extend(decisions::check(&workspace.root)?);
         violations.extend(changelog::check(&workspace.root)?);
         violations.extend(metric_labels::check(&workspace.root)?);
-        // Khoá giới hạn theo địa chỉ client gom theo khối (D-20261125-address-keys).
+        // Khoá giới hạn theo địa chỉ client gom theo khối.
         violations.extend(address_keys::check(&workspace.root)?);
-        // Link giao diện trong thư theo khách (D-20261125-tenant-link-templates).
+        // Link giao diện trong thư theo khách.
         violations.extend(site_links::check(&workspace.root)?);
         violations.extend(deploy_metrics::check(&workspace.root)?);
-        // Handler kiểm quyền trước khi đọc tham số trang (D-20261126-permission-before-page).
+        // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
         violations.extend(toolchain::check(&workspace.root)?);
-        // Danh sách file mà PR chỉ đổi chúng thì CI bỏ phần Rust (D-20261125-ci-skip-rust).
+        // Danh sách file mà PR chỉ đổi chúng thì CI bỏ phần Rust.
         violations.extend(rust_free::check(&workspace)?);
-        // Hình dạng thống nhất của API trên docs/openapi.json (D-20261121-api-shape).
+        // Hình dạng thống nhất của API trên docs/openapi.json.
         let shape = api_shape::check(&workspace.root)?;
         for warning in &shape.warnings {
             eprintln!("{warning}");
         }
         violations.extend(shape.violations);
-        // Lệnh rủi ro chờ người duyệt khi agent gọi (D-20261128-agent-approval-audit).
+        // Lệnh rủi ro chờ người duyệt khi agent gọi.
         let approval = api_approval::check(&workspace.root)?;
         for warning in &approval.warnings {
             eprintln!("{warning}");
         }
         violations.extend(approval.violations);
-        // Quy trình nhiều bước cho agent khớp OpenAPI (D-20261128-machine-discovery).
+        // Quy trình nhiều bước cho agent khớp OpenAPI.
         violations.extend(arazzo::check(&workspace.root)?);
         let lengths = lengths::check(&workspace.root)?;
         if let Some(warning) = lengths.warning {
@@ -493,7 +491,7 @@ fn check() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Chữ ký của phần ổn định (D-20261126-contract-tiers): rustdoc JSON của kernel và testkit với feature mặc định.
+/// Chữ ký của phần ổn định: rustdoc JSON của kernel và testkit với feature mặc định.
 fn stable_signatures() -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
         let found = stable_signatures::run(&workspace.root)?;
@@ -519,22 +517,6 @@ fn stable_signatures() -> ExitCode {
         }
         Err(error) => {
             eprintln!("xtask stable-signatures: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn decisions() -> ExitCode {
-    let result = workspace::load()
-        .map_err(|error| error.to_string())
-        .and_then(|workspace| decisions::write_index(&workspace.root));
-    match result {
-        Ok(count) => {
-            println!("decisions: wrote {} ({count} decisions)", decisions::INDEX_FILE);
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("xtask decisions: {error}");
             ExitCode::FAILURE
         }
     }

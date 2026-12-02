@@ -32,7 +32,7 @@ Nhận xét chung:
   - **thiết kế nói sai so với đặc tả**, ví dụ trạng thái đơn, bút toán, quyền, tên permission;
   - **đặc tả tự mâu thuẫn**, ví dụ bút toán giữa 36, 45 và 46, hạn thanh toán VietQR;
   - **thiếu hẳn**, ví dụ nội dung theo website, job API, COD trên sàn.
-- Có sáu chỗ phải **đối chiếu văn bản luật gốc** (D-186):
+- Có sáu chỗ phải **đối chiếu văn bản luật gốc**:
   - bán trước khi thông báo website: bị cấm hay chỉ bị phạt;
   - hạn trả lời yêu cầu dữ liệu cá nhân;
   - thời điểm lập hoá đơn;

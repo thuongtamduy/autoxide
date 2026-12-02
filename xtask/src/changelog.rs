@@ -1,4 +1,4 @@
-//! Ghi thay đổi theo file mảnh (D-20261119-changelog-fragments): mỗi PR thêm một file nhỏ vào
+//! Ghi thay đổi theo file mảnh: mỗi PR thêm một file nhỏ vào
 //! `changelog.d/` thay vì sửa `CHANGELOG.md`, nên hai PR song song không bao giờ đụng cùng dòng.
 //! Lúc phát hành, `cargo xtask changelog` gộp mọi mảnh vào mục `## [Unreleased]` rồi xoá chúng.
 //!

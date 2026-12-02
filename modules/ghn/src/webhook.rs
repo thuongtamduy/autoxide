@@ -74,7 +74,7 @@ pub(crate) fn parse(account: &CarrierAccount, body: &[u8]) -> Result<Vec<Carrier
     ])
 }
 
-/// Thử phá webhook của GHN (D-20261123-property-fuzzing): thân do bất kỳ ai biết địa chỉ webhook gửi.
+/// Thử phá webhook của GHN: thân do bất kỳ ai biết địa chỉ webhook gửi.
 #[cfg(test)]
 mod properties {
     use super::*;

@@ -1,4 +1,4 @@
-//! Headers of every sandbox response (D-232): `Autoxide-Sandbox: true` tells machines they are on a
+//! Headers of every sandbox response: `Autoxide-Sandbox: true` tells machines they are on a
 //! test copy, `X-Robots-Tag: noindex, nofollow` keeps search engines from listing a test website.
 //!
 //! The HTTP layer puts a cell into the request's extensions; the place that resolves the request's tenant

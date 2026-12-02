@@ -366,7 +366,7 @@ async fn module_nhan_database_va_khai_route() {
         let routes = modules.routes();
         let names: Vec<&str> = routes.iter().map(|(name, _)| *name).collect();
         // Hai module nội bộ luôn đứng đầu; `kernel` có sổ module, `antispam` có endpoint lấy
-        // token form. Cuối cùng là `me`: endpoint "của tôi" của kernel dưới `/api/v1/me` (D-207).
+        // token form. Cuối cùng là `me`: endpoint "của tôi" của kernel dưới `/api/v1/me`.
         assert_eq!(names, ["kernel", "antispam", "users", "notes", "pinger", "me"]);
         let paths: Vec<Vec<String>> = routes
             .into_iter()

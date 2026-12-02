@@ -11,7 +11,7 @@
 //! lần xoá ghi event của đúng khách. Dọn mồ côi chạy một lần cho cả bản cài (database điều khiển),
 //! quét mọi nơi lưu (nơi lưu chung và nơi lưu riêng của từng placement,
 //! [`DatabaseRegistry::file_stores`]): nội dung của khách mặc định ở `media/…`, của khách khác ở
-//! `tenants/<khách>/media/…` (D-259); mỗi khoá được đối chiếu với **database của chính khách đó**
+//! `tenants/<khách>/media/…`; mỗi khoá được đối chiếu với **database của chính khách đó**
 //! (tra qua sổ database), chỉ với khách đang lưu file ở nơi đang quét. Khoá của khách không còn
 //! trong sổ thì để nguyên.
 

@@ -128,7 +128,7 @@ pub(crate) const LATE_PAYMENT: &str = "late_payment";
 pub(crate) const REFUND_FAILED: &str = "refund_failed";
 
 /// Lượt hoàn mà kết quả ở đối tác chưa rõ (đối tác có thể đã nhận lệnh): giữ phần giữ chỗ, người vận hành kiểm ở phía
-/// đối tác, không hoàn tay khi chưa rõ (D-20261130-unclaimed-payments, kiểm độc lập #698 vòng 3).
+/// đối tác, không hoàn tay khi chưa rõ (kiểm độc lập #698 vòng 3).
 pub(crate) const REFUND_UNKNOWN: &str = "refund_unknown";
 
 /// Đối tác báo đã hoàn một lượt `ledger` đã ghi hỏng: người vận hành đối chiếu (có thể đã hoàn tay — hoàn hai lần).
@@ -209,7 +209,7 @@ impl LedgerService {
 impl LedgerService {
     /// `dyn Ledger::report_unclaimed`: mở mục `late_payment` của khoản `payment` (một lần, theo khoá chống trùng) cho
     /// người vận hành ghi tay hay hoàn — khoản module nguồn nhận mà không tính, cũng không tự hoàn được vì người đối
-    /// soát đã quyết về nó (vd chấp nhận số thiếu) (D-20261130-unclaimed-payments). Hoàn đủ sau đó thì mục tự đóng.
+    /// soát đã quyết về nó (vd chấp nhận số thiếu). Hoàn đủ sau đó thì mục tự đóng.
     pub(crate) async fn report_unclaimed(
         &self,
         tenant: &TenantContext,

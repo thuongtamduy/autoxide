@@ -63,7 +63,7 @@ struct ShippingModule {
     config: Option<ShippingConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, event nghe, trait cho module khác).
 impl Module for ShippingModule {
     fn manifest(&self) -> Manifest {
@@ -74,7 +74,7 @@ impl Module for ShippingModule {
              tiers, free shipping, store pickup), carriers plugged in as connectors, shipments with \
              parcels and tracking, and cash-on-delivery reconciliation.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(Stability::Experimental)
         .migrations(migration::all)

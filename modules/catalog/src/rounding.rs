@@ -1,4 +1,4 @@
-//! Làm tròn giá đẹp (D-222): giá về bội số của `step` (vd 1.000 đồng), hay về dạng `k × step +
+//! Làm tròn giá đẹp: giá về bội số của `step` (vd 1.000 đồng), hay về dạng `k × step +
 //! ending` (vd `step` 10.000, `ending` 9.000 → 129.000, 199.000). Chỉ dùng số nguyên trên đơn vị
 //! nhỏ nhất, không số thực. Dùng cho bảng giá suy ra và đổi giá hàng loạt (và sau này giá theo kênh,
 //! quy đổi tiền tệ).

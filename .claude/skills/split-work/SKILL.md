@@ -77,7 +77,7 @@ bước thì là ứng viên chạy song song (vd bước 34: module `address` s
   agent nào sửa file của agent khác.
 - **File dùng chung do agent chính giữ:** `Cargo.toml` gốc, `Cargo.lock`, chỗ đăng
   ký module, `docs/ROADMAP.md`, `STACK.md`,
-  `CLAUDE.md`. Mục lục quyết định `INDEX.md` không nằm trong git nên không cần giữ. Quyết định mới mỗi mục một file nên subagent tự ghi được, không giẫm nhau.
+  `CLAUDE.md`, `docs/DECISIONS.md`.
   Subagent cần đổi những file này thì báo lại, agent chính sửa.
 - **Migration không chia song song** trong cùng một module: thứ tự là một phần của
   nội dung.

@@ -6,7 +6,7 @@
 //! Postgres.
 //!
 //! `promotions_legal_packs`, `promotions_legal_limits`, `promotions_notice_rules` là bảng **mặt
-//! điều khiển** (D-198): dữ liệu luật dùng chung mọi khách, không có `tenant_id`.
+//! điều khiển**: dữ liệu luật dùng chung mọi khách, không có `tenant_id`.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -131,7 +131,7 @@ impl MigrationTrait for CreatePromotions {
 
 /// Chương trình và bản dịch.
 async fn create_programs(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
-    // Chương trình là luật (D-222). Mọi số tiền của chương trình cùng `currency`. `version`: số
+    // Chương trình là luật. Mọi số tiền của chương trình cùng `currency`. `version`: số
     // phiên bản hiện tại (`promotions_versions`).
     let mut promotions = table("promotions_promotions");
     promotions
@@ -254,7 +254,7 @@ async fn create_rules(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     )
     .await?;
 
-    // Điều kiện mở rộng (D-222): `values` là mảng JSON; biên dịch thành struct khi nạp.
+    // Điều kiện mở rộng: `values` là mảng JSON; biên dịch thành struct khi nạp.
     let mut conditions = child("promotions_conditions");
     conditions
         .col(schema::string_len("kind", 32))

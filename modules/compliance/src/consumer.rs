@@ -1,4 +1,4 @@
-//! Bảo vệ người tiêu dùng (bước 37, D-364; Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15 và NĐ
+//! Bảo vệ người tiêu dùng (bước 37; Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15 và NĐ
 //! 55/2024/NĐ-CP, hiệu lực 01/7/2024 — cần đối chiếu văn bản gốc / người có chuyên môn pháp lý):
 //!
 //! - Lý do được ẩn nội dung của người tiêu dùng (đánh giá, bình luận) là dữ liệu có ngày hiệu lực:

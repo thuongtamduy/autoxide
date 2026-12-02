@@ -1,5 +1,4 @@
-//! Cột `last_sign_in_at` của `auth_user`: lúc người dùng mở phiên gần nhất (đề bài giao diện B1,
-//! D-265). Tài khoản có sẵn để `NULL` (chưa biết) tới lần đăng nhập sau.
+//! Cột `last_sign_in_at` của `auth_user`: lúc người dùng mở phiên gần nhất (đề bài giao diện B1). Tài khoản có sẵn để `NULL` (chưa biết) tới lần đăng nhập sau.
 
 use autoxide_kernel::migration::prelude::*;
 

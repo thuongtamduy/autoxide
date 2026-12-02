@@ -1,4 +1,4 @@
-//! Lệnh `autoxide backup` và `autoxide restore` (D-073).
+//! Lệnh `autoxide backup` và `autoxide restore`.
 //!
 //! Bản backup là một thư mục, đọc được trên mọi máy và cho mọi cách cài:
 //!
@@ -100,7 +100,7 @@ pub(crate) async fn run_backup(
 }
 
 /// Như [`run_backup`]; `only` (với `all`): chỉ sao lưu các placement có tên trong đó — `autoxide upgrade` bỏ qua
-/// placement không còn migration chờ (D-20261130-upgrade-rest). Database chính luôn được sao lưu.
+/// placement không còn migration chờ. Database chính luôn được sao lưu.
 pub(crate) async fn run_backup_of(
     settings: Settings,
     directory: PathBuf,
@@ -114,7 +114,7 @@ pub(crate) async fn run_backup_of(
         eprintln!("autoxide: warning: {warning}");
     }
     // Không đòi database đủ migration: backup trước khi nâng cấp là lúc database còn ở bản cũ. Bản backup giữ đúng
-    // schema của nguồn (D-20261126-upgrade-rollback), nên chương trình của bản đó restore được.
+    // schema của nguồn, nên chương trình của bản đó restore được.
     let runtime = runtime::start(settings, Migrations::Ignore).await?;
     let result = async {
         let migrator = runtime.modules.migrator().map_err(|error| error.to_string())?;
@@ -411,7 +411,7 @@ pub(crate) async fn load_files(storage: Arc<dyn Storage>, directory: &Path) -> R
             let path = entry.path();
             let kind = entry.file_type().await.map_err(|error| error.to_string())?;
             // Bản backup chỉ chứa file thường và thư mục. Symlink có thể trỏ ra ngoài (vd
-            // một file hệ thống) và đưa nó vào kho lưu, nên từ chối (D-079).
+            // một file hệ thống) và đưa nó vào kho lưu, nên từ chối.
             if kind.is_symlink() {
                 return Err(format!(
                     "{} is a symbolic link; a backup made by `autoxide backup` has none",
@@ -541,7 +541,7 @@ mod tests {
     }
 
     /// Nguồn là database gate đang chọn; khôi phục vào một file SQLite mới.
-    /// Thư mục backup chỉ chủ của nó mở được (D-158).
+    /// Thư mục backup chỉ chủ của nó mở được.
     #[cfg(unix)]
     #[test]
     fn thu_muc_backup_chi_chu_mo_duoc() {

@@ -1,4 +1,4 @@
-//! Báo khi có hàng lại theo cửa hàng (bước 42 mục 9, D-201, D-20261119-step42-restock-alerts).
+//! Báo khi có hàng lại theo cửa hàng (bước 42 mục 9).
 //!
 //! - Đăng ký: `POST /public/restock-alerts`. Người đã đăng nhập (không nêu email / số) được báo vào tài
 //!   khoản ngay. Khách vãng lai nêu email hay số điện thoại, qua lớp chống spam (`SpamGuard`), rồi

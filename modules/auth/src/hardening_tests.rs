@@ -99,7 +99,7 @@ async fn dang_ky_tra_loi_nhu_nhau() {
 }
 
 /// Access token của phiên đã kết thúc bị từ chối ngay, không chờ hết hạn
-/// (D-20261121-access-token-revocation): đăng xuất chỉ kết thúc đúng phiên đó; đổi mật khẩu kết thúc
+///: đăng xuất chỉ kết thúc đúng phiên đó; đổi mật khẩu kết thúc
 /// mọi phiên cũ, chỉ cặp token mới trả về dùng được. Đổi refresh token vẫn ở trong cùng phiên.
 #[tokio::test]
 async fn access_token_cua_phien_da_ket_thuc_bi_tu_choi_ngay() {
@@ -148,7 +148,7 @@ async fn access_token_cua_phien_da_ket_thuc_bi_tu_choi_ngay() {
 }
 
 /// Trường lạ (gõ sai tên) trong thân request bị từ chối 422 `invalid_body`, nêu tên trường, thay vì
-/// bị lặng lẽ bỏ qua (D-20261121-api-shape).
+/// bị lặng lẽ bỏ qua.
 #[tokio::test]
 async fn truong_la_trong_than_request_bi_tu_choi() {
     TestDatabase::run(async |test| {

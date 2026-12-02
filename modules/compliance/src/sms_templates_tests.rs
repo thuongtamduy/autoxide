@@ -1,4 +1,4 @@
-//! Mẫu câu SMS mang mã khách tự sửa (bước 70 P9, D-20261125-sms-templates): chưa đặt thì câu mặc định; đặt qua
+//! Mẫu câu SMS mang mã khách tự sửa (bước 70 P9): chưa đặt thì câu mặc định; đặt qua
 //! cấu hình theo khách thì gửi đúng câu khách đặt; mẫu thiếu `{code}` hay có chỗ điền lạ bị từ chối. Cả SQLite
 //! và Postgres.
 

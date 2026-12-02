@@ -13,7 +13,7 @@ pub(crate) struct Model {
     pub tenant_id: TenantKey,
     pub target_type: String,
     pub target_id: String,
-    /// UUIDv7 cấp khi tạo (dòng cũ: cấp ở migration `m0012`), cho cursor của danh sách (D-270);
+    /// UUIDv7 cấp khi tạo (dòng cũ: cấp ở migration `m0012`), cho cursor của danh sách;
     /// unique trong khách (`comments_targets_uid_key`).
     pub uid: Option<Uuid>,
     /// `open` hoặc `closed`.
@@ -26,7 +26,7 @@ pub(crate) struct Model {
     pub published_count: i32,
     /// Số bình luận chờ duyệt.
     pub pending_count: i32,
-    /// Số bình luận gốc (câu hỏi) đang hiện (D-202).
+    /// Số bình luận gốc (câu hỏi) đang hiện.
     pub published_thread_count: i32,
     /// Số bình luận gốc chờ duyệt.
     pub pending_thread_count: i32,

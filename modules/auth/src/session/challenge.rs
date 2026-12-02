@@ -56,7 +56,7 @@ pub(crate) async fn open(
 
 /// Xin một lượt nhập mã của `mfa_token`, TRƯỚC khi kiểm mã: (ID lượt, người dùng). Câu
 /// `UPDATE` có điều kiện đếm lượt này; hết lượt hay hết hạn thì từ chối — nhiều request
-/// cùng lúc không vượt được [`MAX_ATTEMPTS`] lần đoán (D-079).
+/// cùng lúc không vượt được [`MAX_ATTEMPTS`] lần đoán.
 pub(crate) async fn claim_attempt(
     tenant: &TenantContext,
     mfa_token: &str,
