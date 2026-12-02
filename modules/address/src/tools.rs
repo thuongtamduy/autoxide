@@ -158,8 +158,8 @@ pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
                 let service = validate.clone();
                 async move {
                     let input = AddressInput::new(input.country, input.province_code, input.commune_code, input.line);
-                    let address = service.check(input, "").await.map_err(Error::validation)?;
-                    Ok::<_, Error>(serde_json::json!({ "data": address }))
+                    // Trả thẳng `Address` (cùng kiểu REST trả trong `Data<Address>`); tool tự bọc `data` một lớp.
+                    service.check(input, "").await.map_err(Error::validation)
                 }
             },
         )

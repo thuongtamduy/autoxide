@@ -107,7 +107,8 @@ async fn doi_ho_tro_cau_tra_loi_mau_chia_phieu_va_phieu_khach_vang_lai() {
         let page = json!({"kind": "page", "title": "Chính sách đổi trả"});
         let page = id(&expect(app, "POST", "/api/v1/content/entries", admin, Some(page), 201).await);
         let link = json!({"id": ticket, "target": format!("content.entry:{page}")});
-        call_tool(app, admin, "support.link_ticket", link).await;
+        let links = call_tool(app, admin, "support.link_ticket", link).await;
+        assert_eq!(links, json!([format!("content.entry:{page}")]), "{links}");
         call_tool(app, admin, "support.update_ticket", json!({"id": ticket, "status": "solved", "resolution": "answered"})).await;
         call_tool(app, admin, "support.preview_auto_reply", json!({"org_id": root, "text": "Bao lâu thì giao hàng?"})).await;
         let rating = json!({"rating": 5, "note": "Nhanh", "token": token});
