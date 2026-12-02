@@ -159,9 +159,11 @@ pub(crate) async fn module_tables<C: ConnectionTrait>(
 ) -> Result<Vec<String>, TransferError> {
     let backend = connection.get_database_backend();
     let sql = match backend {
-        // `rowid` của `sqlite_master` tăng theo thứ tự tạo.
+        // `rowid` của `sqlite_master` tăng theo thứ tự tạo. Bỏ bảng ảo (FTS5) và bảng phụ của nó: chỉ mục
+        // dựng lại từ bảng nguồn bằng trigger khi chép dòng, không chép thẳng.
         DatabaseBackend::Sqlite => {
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+             AND name NOT IN (SELECT name FROM pragma_table_list WHERE type IN ('virtual', 'shadow')) \
              ORDER BY rowid"
         }
         // `oid` của `pg_class` tăng theo thứ tự tạo.

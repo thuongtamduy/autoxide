@@ -385,3 +385,153 @@ async fn backend_gia_thay_duoc_khong_sua_module() {
     .await
     .unwrap();
 }
+
+/// Chỉ mục "chứa" (FTS5 trigram trên SQLite, `pg_trgm` trên Postgres) chỉ thu hẹp: kết quả giống hệt `LIKE`
+/// — có dấu / không dấu, chuỗi con giữa từ, ký tự đặc biệt của FTS5 và của `LIKE`, chuỗi ngắn dưới 3 ký tự,
+/// sửa rồi đồng bộ lại, xoá — và không lộ sang khách khác dùng chung database (bảng chỉ mục chung mọi khách).
+#[tokio::test]
+async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
+    TestDatabase::run(async |test| {
+        let products = Arc::new(Products::default());
+        let app = TestApp::builder(test)
+            .tenant("a")
+            .tenant("b")
+            .module(Shop(products.clone()))
+            .build()
+            .await
+            .unwrap();
+        let index = app.modules().api::<SearchIndex>().unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let ids: Vec<Uuid> = (0..6).map(|_| Uuid::now_v7()).collect();
+        let rows = [
+            ("Cà phê sữa đá", "Đậm đà"),
+            ("Ca phe muoi", "Không dấu"),
+            ("Mã a_b-1", "50% giảm"),
+            (r#"Hộp "quà" Tết"#, "OR NEAR AND *"),
+            ("Trà đào", "Mát lạnh"),
+            ("Bánh mì", "Nóng giòn"),
+        ];
+        for (id, (name, description)) in ids.iter().zip(rows) {
+            products.put(&a, product(*id, root_of(a.id()), name, description));
+        }
+        index.sync(&a, KIND, &ids).await.unwrap();
+        // Khách `b` cùng database có tài liệu cùng chữ: không lọt sang `a` và ngược lại.
+        let other = Uuid::now_v7();
+        products.put(&b, product(other, root_of(b.id()), "Cà phê của b", ""));
+        index.sync(&b, KIND, &[other]).await.unwrap();
+
+        let search = async |tenant: &TenantContext, text: &str| {
+            names(&index.search(tenant, Some(&admin()), request(text)).await.unwrap())
+        };
+        assert_eq!(search(&a, "phê").await, ["Cà phê sữa đá", "Ca phe muoi"]);
+        assert_eq!(search(&a, "ca phe").await, ["Ca phe muoi", "Cà phê sữa đá"]);
+        assert_eq!(search(&a, "CÀ PHÊ").await, ["Cà phê sữa đá", "Ca phe muoi"]);
+        assert_eq!(search(&a, "ui").await, ["Ca phe muoi"], "chuỗi ngắn: quét như cũ");
+        assert_eq!(search(&a, "a_b").await, ["Mã a_b-1"], "`_` không phải ký tự đại diện");
+        assert_eq!(search(&a, "50%").await, ["Mã a_b-1"]);
+        assert!(search(&a, "5%0").await.is_empty());
+        assert_eq!(search(&a, r#""quà""#).await, [r#"Hộp "quà" Tết"#], "ngoặc kép không vỡ cú pháp FTS5");
+        assert_eq!(search(&a, "or near").await, [r#"Hộp "quà" Tết"#]);
+        assert_eq!(search(&a, "ánh mì nóng").await, Vec::<String>::new(), "tên và mô tả là hai dòng");
+        assert_eq!(search(&a, "nóng giòn").await, ["Bánh mì"]);
+        assert_eq!(search(&b, "phê").await, ["Cà phê của b"]);
+        assert!(search(&b, "trà").await.is_empty());
+
+        // Sửa rồi đồng bộ lại: chữ cũ biến khỏi chỉ mục, chữ mới tìm được.
+        products.put(&a, product(ids[4], root_of(a.id()), "Trà chanh", "Mát lạnh"));
+        index.sync(&a, KIND, &[ids[4]]).await.unwrap();
+        assert!(search(&a, "đào").await.is_empty());
+        assert_eq!(search(&a, "chanh").await, ["Trà chanh"]);
+        // Xoá: không còn trong kết quả; dựng lại chỉ mục cho cùng kết quả.
+        products.delete(&a, ids[5]);
+        index.sync(&a, KIND, &[ids[5]]).await.unwrap();
+        assert!(search(&a, "bánh").await.is_empty());
+        index.rebuild(&a, Some(KIND)).await.unwrap();
+        assert_eq!(search(&a, "phê").await, ["Cà phê sữa đá", "Ca phe muoi"]);
+        assert_eq!(search(&b, "phê").await, ["Cà phê của b"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chỉ mục "chứa" thật sự có trong database (không âm thầm bỏ qua): bảng FTS5 trên SQLite, index GIN trên
+/// Postgres; và chạy đúng trên nhánh database đang test.
+#[tokio::test]
+async fn chi_muc_chua_co_trong_database() {
+    use sea_orm::ConnectionTrait as _;
+    TestDatabase::run(async |test| {
+        let products = Arc::new(Products::default());
+        let (app, _) = app(test, &products).await;
+        let connection = app.default_tenant().database().read().clone();
+        let backend = connection.get_database_backend();
+        let sql = match backend {
+            sea_orm::DbBackend::Sqlite => {
+                "SELECT name FROM sqlite_master WHERE name LIKE 'kernel_search_docs_%_text' ORDER BY name"
+            }
+            _ => {
+                "SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() \
+                 AND indexname LIKE 'kernel_search_docs_%_text' ORDER BY indexname"
+            }
+        };
+        let rows = connection
+            .query_all_raw(autoxide_kernel::database::statement(backend, sql, Vec::<sea_orm::Value>::new()))
+            .await
+            .unwrap();
+        let found: Vec<String> = rows.iter().map(|row| row.try_get("", "name").unwrap()).collect();
+        assert_eq!(found, ["kernel_search_docs_exact_key_text", "kernel_search_docs_fold_key_text"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đo tìm kiếm trên 100 000 tài liệu (chạy tay: `cargo test -p autoxide-kernel --test integration
+/// do_tim_kiem_100k -- --ignored --nocapture`, thêm `TEST_DATABASE_URL` để đo Postgres).
+#[tokio::test]
+#[ignore = "đo hiệu năng, chạy tay"]
+async fn do_tim_kiem_100k() {
+    const WORDS: [&str; 24] = [
+        "cà", "phê", "sữa", "đá", "bánh", "mì", "phở", "bò", "gà", "trà", "đường", "muối", "dầu",
+        "ăn", "nước", "mắm", "gạo", "thơm", "rau", "cải", "chua", "ngọt", "cay", "nóng",
+    ];
+    TestDatabase::run(async |test| {
+        let products = Arc::new(Products::default());
+        let (app, index) = app(test, &products).await;
+        let tenant = app.default_tenant();
+        let root = root_of(DEFAULT_TENANT);
+        let mut seed = 42u64;
+        let mut word = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            WORDS[usize::try_from(seed >> 59).unwrap() % WORDS.len()]
+        };
+        let started = std::time::Instant::now();
+        for batch in 0..100 {
+            let mut ids = Vec::new();
+            for row in 0..1000 {
+                let id = Uuid::now_v7();
+                let name: Vec<&str> = (0..3).map(|_| word()).collect();
+                let mut body: Vec<&str> = (0..40).map(|_| word()).collect();
+                if (batch * 1000 + row) % 10_000 == 0 {
+                    body.push("xylanh");
+                }
+                products.put(&tenant, product(id, root, &name.join(" "), &body.join(" ")));
+                ids.push(id);
+            }
+            index.sync(&tenant, KIND, &ids).await.unwrap();
+        }
+        println!("nạp 100k: {:?}", started.elapsed());
+        for text in ["xylanh", "phở bò", "pho bo", "zzzqqq", "ca", "dầu ăn nước"] {
+            let mut times = Vec::new();
+            let mut found = 0;
+            for _ in 0..5 {
+                let started = std::time::Instant::now();
+                let hits = index.search(&tenant, Some(&admin()), request(text)).await.unwrap();
+                times.push(started.elapsed());
+                found = hits.data.len();
+            }
+            times.sort();
+            println!("{text:>14}: {found:>2} kết quả, trung vị {:?}", times[2]);
+        }
+    })
+    .await
+    .unwrap();
+}

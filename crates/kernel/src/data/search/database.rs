@@ -9,8 +9,9 @@
 //!
 //! Four-tier ranking (`fetch_page_tiers`): title with exact diacritics, content with exact diacritics, title
 //! without diacritics, content without diacritics; within each tier by ID. "Contains" is `LIKE` as in every
-//! search box: it behaves the same on SQLite and Postgres and scans the rows left after the tenant / kind /
-//! scope filters.
+//! search box, so both databases return the same rows; a trigram index on `exact_key` and `fold_key`
+//! ([`text_index`](super::text_index): FTS5 on SQLite, `pg_trgm` on Postgres) narrows the rows the `LIKE`
+//! checks, for text of three characters or more.
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
@@ -20,6 +21,7 @@ use uuid::Uuid;
 
 use super::backend::{SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest};
 use super::index::Kinds;
+use super::text_index::{TextColumn, text_index};
 use crate::error::Error;
 use crate::migration::prelude::*;
 use crate::pagination::{Page, fetch_page_tiers};
@@ -87,6 +89,10 @@ pub(crate) mod filter {
         }
     }
 }
+
+/// The two full-text columns with a "contains" index ([`AddSearchTextIndex`]).
+const EXACT_TEXT: TextColumn = TextColumn { table: "kernel_search_docs", column: "exact_key" };
+const FOLD_TEXT: TextColumn = TextColumn { table: "kernel_search_docs", column: "fold_key" };
 
 /// Longest filter value (the column is indexed).
 const MAX_FILTER_VALUE: usize = 200;
@@ -269,18 +275,29 @@ impl SearchBackend for DatabaseSearch {
             }
         }
         let text = request.text.trim();
+        let read = tenant.database().read();
         let tiers: Vec<Condition> = if text.is_empty() {
             vec![Condition::all()]
         } else {
+            // Chỉ mục "chứa" thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định (tên nằm trong
+            // toàn văn nên điều kiện của toàn văn đúng cho cả hạng "tên").
+            let index = text_index(read.get_database_backend());
+            let narrowed = |target: TextColumn, key: String| {
+                let mut condition = Condition::all();
+                if let Some(narrow) = index.narrow(target, &key) {
+                    condition = condition.add(narrow);
+                }
+                condition
+            };
+            let exact = narrowed(EXACT_TEXT, crate::search::exact_key(text));
+            let folded = narrowed(FOLD_TEXT, crate::search::fold(text));
             vec![
-                Condition::all()
-                    .add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
-                Condition::all().add(crate::search::contains_exact(doc::Column::ExactKey, text)),
-                Condition::all().add(crate::search::contains(doc::Column::PrimaryFold, text)),
-                Condition::all().add(crate::search::contains(doc::Column::FoldKey, text)),
+                exact.clone().add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
+                exact.add(crate::search::contains_exact(doc::Column::ExactKey, text)),
+                folded.clone().add(crate::search::contains(doc::Column::PrimaryFold, text)),
+                folded.add(crate::search::contains(doc::Column::FoldKey, text)),
             ]
         };
-        let read = tenant.database().read();
         let page =
             fetch_page_tiers(select, &tiers, doc::Column::Id, |row| row.id, &request.page, read)
                 .await?;
@@ -369,5 +386,29 @@ impl MigrationTrait for CreateSearchDocs {
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager.drop_table(Table::drop().table("kernel_search_filters").to_owned()).await?;
         manager.drop_table(Table::drop().table("kernel_search_docs").to_owned()).await
+    }
+}
+
+/// Migration adding the "contains" index of `exact_key` and `fold_key` (tenant level, every data database).
+pub(crate) struct AddSearchTextIndex;
+
+impl MigrationName for AddSearchTextIndex {
+    fn name(&self) -> &str {
+        "m0046_search_text_index"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddSearchTextIndex {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        let index = text_index(manager.get_database_backend());
+        index.create(manager, EXACT_TEXT).await?;
+        index.create(manager, FOLD_TEXT).await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        let index = text_index(manager.get_database_backend());
+        index.drop(manager, FOLD_TEXT).await?;
+        index.drop(manager, EXACT_TEXT).await
     }
 }

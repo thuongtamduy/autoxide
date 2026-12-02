@@ -18,9 +18,20 @@ use super::{BodyNode, choice, parent_filter, present, sorted_page_request};
 use crate::entries::{Entry, EntryFields, EntryFilter, EntrySort, Kind, NewEntry, Status};
 use crate::service::ContentService;
 
-/// A post or page — its working draft.
+/// A post or page — its working draft, with the body.
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct EntryResponse {
+    #[serde(flatten)]
+    pub(crate) summary: EntrySummaryResponse,
+    /// The body, a ProseMirror / Tiptap JSON document.
+    #[schema(value_type = BodyNode)]
+    pub(crate) body: Value,
+}
+
+/// A post or page as lists return it: every field of the working draft except the body (read it
+/// with `GET /api/v1/content/entries/{id}`).
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
+pub(crate) struct EntrySummaryResponse {
     id: Uuid,
     kind: Kind,
     /// The custom content type of an entry of kind `custom` (`GET /types`); `null` otherwise.
@@ -42,9 +53,6 @@ pub(crate) struct EntryResponse {
     slug: String,
     /// Short summary.
     excerpt: String,
-    /// The body, a ProseMirror / Tiptap JSON document.
-    #[schema(value_type = BodyNode)]
-    body: Value,
     /// Version of the list of allowed body nodes (currently 1).
     body_schema_version: i32,
     /// Words in the body (for Vietnamese: syllables).
@@ -116,6 +124,21 @@ pub(crate) async fn describe(
     tenant: &TenantContext,
     entries: Vec<Entry>,
 ) -> Result<Vec<EntryResponse>, Error> {
+    let bodies: Vec<Value> = entries
+        .iter()
+        .map(|entry| serde_json::from_str(&entry.body).unwrap_or(Value::Null))
+        .collect();
+    let summaries = summarize(service, tenant, entries).await?;
+    Ok(summaries.into_iter().zip(bodies).map(|(summary, body)| EntryResponse { summary, body }).collect())
+}
+
+/// Như [`describe`] nhưng không kèm thân bài: danh sách chỉ trả bản tóm tắt (thân bài một trang 50 mục
+/// có thể vài chục KB; người cần thân bài đọc `GET /entries/{id}`).
+pub(crate) async fn summarize(
+    service: &ContentService,
+    tenant: &TenantContext,
+    entries: Vec<Entry>,
+) -> Result<Vec<EntrySummaryResponse>, Error> {
     let ids: Vec<Uuid> = entries.iter().map(|entry| entry.id).collect();
     let mut terms = service.term_ids(tenant, &ids).await?;
     let mut authors = service.author_ids(tenant, &ids).await?;
@@ -136,7 +159,7 @@ pub(crate) async fn describe(
             let stale = outdated.contains(&entry.id);
             let public = live.remove(&entry.id);
             let entry_tags = tags.remove(&entry.id.to_string()).unwrap_or_default();
-            let mut response = entry_response(entry, term_ids, author_ids, stale);
+            let mut response = entry_summary(entry, term_ids, author_ids, stale);
             response.tags = entry_tags;
             if let Some((path, published_at)) = public {
                 response.path = Some(path);
@@ -147,15 +170,15 @@ pub(crate) async fn describe(
         .collect())
 }
 
-/// API trả mục như thế nào.
-fn entry_response(
+/// API trả mục (trừ thân bài) như thế nào.
+fn entry_summary(
     entry: Entry,
     term_ids: Vec<Uuid>,
     author_ids: Vec<Uuid>,
     translation_outdated: bool,
-) -> EntryResponse {
+) -> EntrySummaryResponse {
     let custom_fields = crate::entries::stored_custom(&entry);
-    EntryResponse {
+    EntrySummaryResponse {
         translation_outdated,
         translated_from_revision_id: entry.translated_from_revision_id,
         term_ids,
@@ -163,7 +186,6 @@ fn entry_response(
         kind: Kind::parse(&entry.kind).unwrap_or(Kind::Post),
         type_id: entry.type_id,
         status: Status::of(&entry),
-        body: serde_json::from_str(&entry.body).unwrap_or(Value::Null),
         id: entry.id,
         locale: entry.locale,
         translation_group_id: entry.translation_group_id,
@@ -446,9 +468,9 @@ pub(crate) struct UpdateEntryRequest {
     pub save_revision: bool,
 }
 
-/// List posts and pages (drafts included).
+/// List posts and pages (drafts included), without their bodies.
 ///
-/// Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
+/// Each item has every field of `GET /entries/{id}` except `body`. Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
 /// custom fields with `cf.<key>=<eq|in|gte|lte|prefix>:<value>`, e.g. `cf.owner=eq:ada`.
 #[endpoint(
     get,
@@ -457,7 +479,7 @@ pub(crate) struct UpdateEntryRequest {
     operation_id = "list_content_entries",
     params(EntriesQuery, SortChoicePageQuery),
     responses(
-        (status = 200, description = "One page of entries.", body = Page<EntryResponse>),
+        (status = 200, description = "One page of entries, without their bodies.", body = Page<EntrySummaryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `content.read`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A filter or paging parameter is invalid; see `errors`.", body = Problem),
@@ -470,7 +492,7 @@ pub(crate) async fn list_entries(
     Query(query): Query<EntriesQuery>,
     Query(paging): Query<SortChoicePageQuery>,
     Query(raw): Query<std::collections::HashMap<String, String>>,
-) -> Result<Page<EntryResponse>, Error> {
+) -> Result<Page<EntrySummaryResponse>, Error> {
     // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422.
     principal.require(&crate::permissions::CONTENT_READ)?;
     let mut problems = Vec::new();
@@ -483,7 +505,7 @@ pub(crate) async fn list_entries(
     let page = sorted_page_request(paging, filter.sort.default_order(), problems)?;
     let page = service.list(&tenant, &principal, &filter, &page).await?;
     let autoxide_kernel::pagination::Page { data, pagination } = page;
-    Ok(Page { data: describe(&service, &tenant, data).await?, pagination })
+    Ok(Page { data: summarize(&service, &tenant, data).await?, pagination })
 }
 
 /// Create a post or page as a draft.

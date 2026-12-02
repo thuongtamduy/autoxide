@@ -335,6 +335,8 @@ impl Module for KernelModule {
                 NAME,
                 &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
             ),
+            // Chỉ mục "chứa" của tìm kiếm mặc định: FTS5 trigram (SQLite), `pg_trgm` (Postgres) (G16).
+            Box::new(crate::search::database::AddSearchTextIndex),
         ]
     }
 
