@@ -82,7 +82,7 @@ pub(super) async fn pay(app: &TestApp, amount: i64, reference: &str) -> crate::a
     ledger(app).create_payment(&tenant, Actor::system(), payment).await.unwrap().into_inner()
 }
 
-async fn clearing(app: &TestApp) -> i64 {
+pub(super) async fn clearing(app: &TestApp) -> i64 {
     let key = AccountKey::new(root_of(DEFAULT_TENANT), "clearing.gateway", Currency::VND)
         .with_counterparty(Counterparty::new("partner", "fake"));
     ledger(app).balance(&app.default_tenant(), key, None).await.unwrap().minor()

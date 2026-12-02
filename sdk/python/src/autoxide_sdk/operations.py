@@ -18675,7 +18675,8 @@ class Operations:
 
         Signed in: an order you placed. Allowed until the status the shop's policy says
         (`orders.buyer_cancel_until`, by default while the order is not being prepared yet); a paid
-        order is refunded through the payment partner.
+        order is refunded through the payment partner (if the partner is busy, the refund is sent again
+        by the server — never refunded twice).
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 
@@ -20107,7 +20108,8 @@ class Operations:
 
         Requires `orders.manage` at the order's shop and the `If-Match` header with the order's
         `ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it
-        through the payment partner. An AI agent cannot cancel an order that still holds money (refund it
+        through the payment partner (if the partner is busy, the refunds stay `pending` and are sent again
+        by the server — never refunded twice). An AI agent cannot cancel an order that still holds money (refund it
         first with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
