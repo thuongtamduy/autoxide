@@ -197,6 +197,8 @@ pub(crate) struct ChangeInput {
     /// An active recurring price of that plan.
     price_id: Option<Uuid>,
     /// Where billing reminders go.
+    // Cùng luật kiểm với REST (`ChangeRequest`): MCP không đặt được điều REST từ chối.
+    #[validate(email)]
     billing_email: Option<String>,
     /// Your reference for this change, 1 to 200 characters.
     reference: String,
