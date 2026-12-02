@@ -224,8 +224,10 @@ SDK, mục lục quyết định); gate trên máy kiểm sớm bằng `cargo xt
 - Nhiều phiên song song (D-20261201-develop-branch, chủ dự án quyết): việc gom vào nhánh `develop` (push vào đó không
   chạy CI). Phiên con làm nhánh riêng tách từ `develop`, gate theo `GATE_LOCAL`, push nhánh, **không mở PR**, báo phiên
   điều phối. Chỉ phiên điều phối push `develop`: kiểm báo cáo, gộp, `cargo xtask regen`, `cargo xtask check` +
-  `cargo xtask sdk --check`. Gộp `develop` → `main` bằng một PR, CI chạy đủ ở đó, đỏ thì sửa trên `develop`, **chờ CI xanh
-  mới merge**. PR chỉ xung đột ở file sinh tự động thì không cần gộp lại (D-20261119-merge-batches). Phát hành dùng lại CI
+  `cargo xtask sdk --check`. Gộp `develop` → `main` bằng một PR **bật auto-merge** (`gh api -X PUT …/pulls/<số>/ccr/auto_merge -f
+  merge_method=merge`; ruleset bắt `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh) rồi làm tiếp, **không ngồi chờ CI**; đỏ
+  thì sửa trên `develop`, push lại. Gom 1–2 lần mỗi ngày, mỗi lần nhiều việc. PR thường chạy CI bản nhanh, job chỉ cần trước
+  phát hành chạy ở push `main`; nhãn `full-ci` ép chạy đủ (D-20261202-ci-fast-pr, chủ dự án quyết). PR chỉ xung đột ở file sinh tự động thì không cần gộp lại (D-20261119-merge-batches). Phát hành dùng lại CI
   xanh của đúng commit trên `main`; merge PR phát hành là đủ, tag và Release tự chạy (D-20261121-auto-release).
 - Xong một mục: đánh dấu trong `docs/ROADMAP.md`, rồi `git commit` cục bộ. Xong trọn một
   bước (mọi mục `[x]`, gate nhanh xanh) thì merge vào `main`, **không** phát hành: gom nhiều

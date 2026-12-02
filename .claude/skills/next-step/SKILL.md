@@ -81,7 +81,8 @@ hứng, đừng nhảy cóc.
 
    Kết thúc thông điệp bằng dòng ghi công mà phiên làm việc yêu cầu.
 4. Mục vừa xong là mục cuối của bước (mọi mục của bước đã `[x]`): gate nhanh xanh thì
-   **merge vào `main`**, không phát hành, không chờ gate đầy đủ (D-300). Chỉ phát hành (theo `docs/RELEASING.md`, không hỏi) khi
+   **merge vào `main`** qua PR `develop` → `main` bật auto-merge, không ngồi chờ CI (D-20261202-ci-fast-pr), không phát
+   hành, không chờ gate đầy đủ (D-300). Chỉ phát hành (theo `docs/RELEASING.md`, không hỏi) khi
    bước đó là bước cuối của một giai đoạn của lộ trình, hay khi chủ dự án bảo (D-248).
 
 ## 6. Đi tiếp hay dừng
