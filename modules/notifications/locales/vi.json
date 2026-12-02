@@ -48,8 +48,6 @@
   "notifications.push_subscription_not_found": "Không có đăng ký nhận thông báo đẩy này của bạn.",
   "notifications.recipient_unknown": "Khách không có người dùng mang ID này.",
   "notifications.template_draft_not_found": "Mẫu này chưa có bản nháp; lưu bản nháp bằng `PUT …/draft` trước.",
-  "notifications.template_invalid": "Mẫu dùng giá trị mà loại thông báo không có: {params}.",
-  "notifications.template_not_found": "Khách chưa thay câu chữ này; câu mặc định đang được dùng.",
   "notifications.template_not_published": "Mẫu này chưa có bản đã xuất bản đang dùng; câu chữ mặc định đang áp dụng.",
   "notifications.template_version_not_found": "Không có phiên bản đã xuất bản này của mẫu (chỉ giữ 20 bản gần nhất).",
   "notifications.test_address_unverified": "Email của bạn chưa được xác minh; mail thử chỉ gửi tới địa chỉ đã xác minh của chính bạn.",
@@ -60,7 +58,6 @@
   "text:A notification template draft was published as a new version and is now in use (`kind`, `channel`, `locale`, `version`).": "Bản nháp của một mẫu thông báo đã được xuất bản thành phiên bản mới và đang được dùng (`kind`, `channel`, `locale`, `version`).",
   "text:A person changed which notifications they get (`user_id`, `changes`).": "Một người vừa đổi loại thông báo mình nhận (`user_id`, `changes`).",
   "text:A published notification template is no longer in use; the default text applies again (`kind`, `channel`, `locale`).": "Một mẫu thông báo đã xuất bản thôi được dùng; câu chữ mặc định áp dụng lại (`kind`, `channel`, `locale`).",
-  "text:A replaced text was removed; the default text applies again (`kind`, `channel`, `locale`).": "Câu chữ thay thế vừa bị gỡ; câu mặc định dùng lại (`kind`, `channel`, `locale`).",
   "text:An older published version of a notification template is in use again (`kind`, `channel`, `locale`, `version`).": "Một phiên bản đã xuất bản trước đó của mẫu thông báo được dùng lại (`kind`, `channel`, `locale`, `version`).",
   "text:Change the branding of the tenant's HTML emails (name, logo, colors, footer).": "Đổi thương hiệu của mail HTML của khách (tên, logo, màu, chân thư).",
   "text:Notification templates": "Mẫu thông báo",
@@ -73,5 +70,5 @@
   "text:Send security and transactional notifications of a declared kind to people of the tenant.": "Gửi thông báo bảo mật và giao dịch thuộc một loại đã khai tới người của khách.",
   "text:Settings": "Cài đặt",
   "text:The branding of the tenant's HTML emails changed.": "Thương hiệu của mail HTML của khách đã đổi.",
-  "text:The text of a notification kind was replaced for the tenant (`kind`, `channel`, `locale`).": "Câu chữ của một loại thông báo vừa được thay cho khách (`kind`, `channel`, `locale`)."
+  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`)."
 }

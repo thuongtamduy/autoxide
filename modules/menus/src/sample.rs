@@ -29,7 +29,7 @@ impl SampleData for SampleMenus {
             org_id: None,
             items: vec![link("Home", "/"), link("About", "/about"), link("Contact", "/contact")],
         };
-        // Không có principal: dữ liệu mẫu do hệ thống ghi (như lệnh nhập menu cũ). Chạy lại thì menu đã có — giữ
+        // Không có principal: dữ liệu mẫu do hệ thống ghi. Chạy lại thì menu đã có — giữ
         // nguyên, không tạo bản thứ hai (luật của `SampleData`).
         match self.0.create_checked(tenant, None, input, false).await {
             Ok(_) => Ok(()),

@@ -610,47 +610,6 @@ pub(crate) async fn list_terms(
     Ok(public_cache(page))
 }
 
-/// A navigation menu as readers see it.
-#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
-pub(crate) struct PublicMenu {
-    key: String,
-    /// The language actually returned (the default language when the menu is not translated).
-    locale: String,
-    items: Vec<PublicMenuItem>,
-}
-
-/// An item of a public menu.
-#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
-pub(crate) struct PublicMenuItem {
-    label: String,
-    /// The address: a path in the site (for an entry), or the address given. Empty for a
-    /// term: build its address from `term`.
-    href: String,
-    entry_id: Option<Uuid>,
-    term: Option<PublicTerm>,
-    #[schema(no_recursion)]
-    children: Vec<PublicMenuItem>,
-}
-
-fn menu_items(nodes: Vec<crate::taxonomy::menus::PublicNode>) -> Vec<PublicMenuItem> {
-    nodes
-        .into_iter()
-        .map(|node| PublicMenuItem {
-            label: node.label,
-            href: node.href,
-            entry_id: node.entry_id,
-            term: node.term.map(|term| PublicTerm {
-                id: term.id,
-                taxonomy: term.taxonomy,
-                name: term.name,
-                slug: term.slug,
-                locale: term.locale,
-            }),
-            children: menu_items(node.children),
-        })
-        .collect()
-}
-
 /// The language of a public read.
 #[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
@@ -658,35 +617,6 @@ pub(crate) struct LocaleQuery {
     /// Language, e.g. `vi`; one the website writes in.
     #[param(example = "vi")]
     locale: String,
-}
-
-/// Get a navigation menu (public).
-///
-/// No sign-in needed. Items pointing to entries that are not published are left out, with
-/// their sub-items. A menu missing in the language falls back to the default language.
-#[endpoint(
-    get,
-    path = "/public/menus/{key}",
-    public,
-    operation_id = "get_public_content_menu",
-    security((), ("bearer" = [])),
-    params(("key" = String, Path, description = "Key of the menu, e.g. `main`."), LocaleQuery),
-    responses(
-        (status = 200, description = "The menu.", body = Data<PublicMenu>),
-        (status = 404, description = "No such menu; code `content.menu_not_found`.", body = Problem),
-        (status = 422, description = "The language is not supported; see `errors`.", body = Problem),
-    )
-)]
-pub(crate) async fn get_menu(
-    State(service): State<Arc<ContentService>>,
-    tenant: TenantContext,
-    _principal: Option<Principal>,
-    Path(key): Path<String>,
-    Query(query): Query<LocaleQuery>,
-) -> Result<PublicCache<Data<PublicMenu>>, Error> {
-    let (menu, nodes) = service.public_menu(&tenant, &key, &query.locale).await?;
-    let data = PublicMenu { key: menu.key, locale: menu.locale, items: menu_items(nodes) };
-    Ok(public_cache(Data { data }))
 }
 
 /// A category or tag as readers see it.

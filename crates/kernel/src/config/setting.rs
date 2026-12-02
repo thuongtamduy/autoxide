@@ -30,16 +30,12 @@ pub struct Setting {
     pub secret: bool,
     /// Illustrative value for `.env.example` when there is no default.
     pub example: Option<&'static str>,
-    /// The name this variable had before it was renamed: still read when the new name is not set, with a warning
-    /// naming the new one ([`SettingValue::rename_warning`](super::SettingValue::rename_warning)), for at least
-    /// one minor release and six months (`docs/COMPATIBILITY.md`). Set it with [`Setting::renamed_from`].
-    pub old_name: Option<&'static str>,
 }
 
 impl Setting {
     // `const fn`: gọi được lúc biên dịch, nên `Setting` khai được bằng `const`.
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        Setting { name, description, default: None, secret: false, example: None, old_name: None }
+        Setting { name, description, default: None, secret: false, example: None }
     }
 
     pub const fn with_default(mut self, default: &'static str) -> Self {
@@ -54,14 +50,6 @@ impl Setting {
 
     pub const fn with_example(mut self, example: &'static str) -> Self {
         self.example = Some(example);
-        self
-    }
-
-    /// The variable used to be called `old`: keep reading `old` when this name is not set, and warn (`autoxide
-    /// serve` logs it, `autoxide doctor` and `autoxide config` show it). The way to rename a setting without
-    /// breaking an existing `.env`.
-    pub const fn renamed_from(mut self, old: &'static str) -> Self {
-        self.old_name = Some(old);
         self
     }
 }

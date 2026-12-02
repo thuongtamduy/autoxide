@@ -41,7 +41,7 @@ pub(crate) const CONTENT_DELETE: Permission =
         .with_risk(Risk::Destructive)
         .scoped();
 pub(crate) const CONTENT_MANAGE: Permission =
-    Permission::new("content.manage", "Manage categories, tags, authors, menus and redirects.");
+    Permission::new("content.manage", "Manage categories, tags, authors and redirects.");
 
 pub(crate) const CONTENT_BANNERS: Permission = Permission::new(
     "content.banners",

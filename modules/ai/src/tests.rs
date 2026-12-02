@@ -424,9 +424,9 @@ async fn khoa_mo_hinh_va_han_muc_theo_khach() {
             .build()
             .await
             .unwrap();
-        // Tên theo quy ước kết nối đối tác; tên cũ (`ai.api_key`) vẫn được nhận.
+        // Tên theo quy ước kết nối đối tác.
         for (name, value) in
-            [("ai.api_key", "shop-key"), ("ai.connection.text.model", "shop-model")]
+            [("ai.connection.text.api_key", "shop-key"), ("ai.connection.text.model", "shop-model")]
         {
             let answer = app
                 .request(

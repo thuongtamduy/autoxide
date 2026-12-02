@@ -95,13 +95,12 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // `compliance`); loại sự kiện và phễu của mọi module đọc từ kernel, nên module đăng ký sau
         // vẫn khai được.
         Box::new(autoxide_analytics::module()),
-        // Menu của website: cần `dyn Media` (ảnh của ô gợi ý) và đọc menu cũ của
-        // `content` để nhập sang, nên đứng sau cả hai. Đối tượng đích tra qua sổ đối tượng của
-        // kernel, nên module đăng ký sau vẫn được menu trỏ tới.
+        // Menu của website: cần `dyn Media` (ảnh của ô gợi ý), nên đứng sau `media`. Đối
+        // tượng đích tra qua sổ đối tượng của kernel, nên module đăng ký sau vẫn được menu trỏ tới.
         Box::new(autoxide_menus::module()),
         // Sản phẩm (bước 41): cần `dyn Media` (ảnh sản phẩm) và `dyn TaxEngine` (luật giá bán cho
-        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm.
-        // Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
+        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm
+        // dùng được. Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
         Box::new(autoxide_catalog::module()),
         // Kho (bước 42): cần `dyn Catalog` (biến thể, combo, chế độ bán) nên đứng sau `catalog`;
         // dùng `dyn OrgDirectory` (loại nút) và `dyn Ledger` (công nợ nhà cung cấp) nếu có. `orders`

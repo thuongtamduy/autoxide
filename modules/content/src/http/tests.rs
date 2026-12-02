@@ -103,7 +103,7 @@ async fn send(
 }
 
 /// Vòng đời qua HTTP và mọi endpoint công khai: nháp không bao giờ lộ; `If-Match` bắt buộc;
-/// bản dịch thiếu là 404; cache được và trả 304; sitemap, feed, menu, link xem trước.
+/// bản dịch thiếu là 404; cache được và trả 304; sitemap, feed, link xem trước.
 #[tokio::test]
 async fn vong_doi_va_endpoint_cong_khai() {
     TestDatabase::run(async |test| {
@@ -160,12 +160,6 @@ async fn vong_doi_va_endpoint_cong_khai() {
         assert_eq!(send(&app, "GET", "/public/feed?locale=en&limit=0", None, &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let author = send(&app, "GET", "/public/authors/nobody", None, &[], None).await;
         assert_eq!(author.json()["code"], "content.author_not_found");
-
-        let menu = json!({"items": [{"label": "Blog", "entry_id": id}]});
-        let put = send(&app, "PUT", "/menus/main?locale=en", Some("admin"), &[("if-match", "*")], Some(menu)).await;
-        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
-        let public_menu = send(&app, "GET", "/public/menus/main?locale=vi", None, &[], None).await.json();
-        assert_eq!((public_menu["data"]["locale"].as_str(), public_menu["data"]["items"][0]["href"].as_str()), (Some("en"), Some("/blog/duong-den-da-lat")));
 
         // Link xem trước: thấy bản nháp mới nhất, không được cache.
         let draft = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
@@ -390,40 +384,6 @@ async fn da_duyet_ai_van_hien_sau_xoa_tai_khoan() {
             (shown["entry"]["ai_generated"].as_bool(), shown["entry"]["ai_reviewed"].as_bool()),
             (Some(true), Some(true)),
             "{shown}"
-        );
-    })
-    .await
-    .unwrap();
-}
-
-/// Menu cũ vẫn chạy như trước nhưng báo deprecated, sunset và endpoint thay thế.
-#[tokio::test]
-async fn menu_cu_bao_deprecated() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let body = json!({"items": [{"label": "Home", "url": "/"}]});
-        let put =
-            send(&app, "PUT", "/menus/main", Some("admin"), &[("if-match", "*")], Some(body)).await;
-        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
-        for (method, uri, who) in [
-            ("GET", "/menus", Some("admin")),
-            ("GET", "/menus/main", Some("admin")),
-            ("GET", "/public/menus/main?locale=en", None),
-        ] {
-            let response = send(&app, method, uri, who, &[], None).await;
-            assert_eq!(response.status_code(), StatusCode::OK, "{uri}");
-            assert!(response.headers().contains_key("deprecation"), "{uri}");
-            assert!(response.header("sunset").contains("2027"), "{uri}");
-            assert!(response.header("link").contains("/api/v1/menus"), "{uri}");
-        }
-        assert!(put.headers().contains_key("deprecation"));
-        let document = serde_json::to_value(app.openapi()).unwrap();
-        assert_eq!(
-            document["paths"]["/api/v1/content/public/menus/{key}"]["get"]["deprecated"],
-            true
-        );
-        assert!(
-            document["paths"]["/api/v1/content/public/posts"]["get"].get("deprecated").is_none()
         );
     })
     .await

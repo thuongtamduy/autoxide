@@ -103,7 +103,7 @@ mảnh** vào `changelog.d/`, **không sửa `CHANGELOG.md`**: tên
 `<tên>.<mục>.md` — `<tên>` chữ thường, số, `-` (vd `step45-checkout`); `<mục>` là `added`, `changed`,
 `deprecated`, `removed`, `fixed`, `security`, hay `upgrade` ("Upgrade notes", in đầu tiên: việc người vận hành phải làm
 khi nâng lên bản này — bước tay của `autoxide upgrade --confirm`, migration thu hẹp không lùi được, biến cấu hình đổi tên
-bằng `Setting::renamed_from`) — nội dung là các gạch đầu dòng tiếng Anh đúng như sẽ
+hay bị bỏ) — nội dung là các gạch đầu dòng tiếng Anh đúng như sẽ
 nằm trong changelog. `cargo xtask check` (trong gate) kiểm tên và nội dung. Nhiều phiên song song
 không còn xung đột ở `CHANGELOG.md`; xem `changelog.d/README.md`.
 

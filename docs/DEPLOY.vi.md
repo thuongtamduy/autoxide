@@ -681,10 +681,6 @@ lưu trước các luật này mà không thoả thì được giữ nhưng khô
 `problem: kernel.public_url_unverified` hay `kernel.link_unverified`, và nó chạy lại khi tên miền được xác
 minh.
 
-Cấu hình kết nối của mail và AI đã đổi tên theo dạng này. Tên cũ (`mail.smtp_url`, `mail.from`,
-`ai.api_key`, `ai.model`) vẫn dùng được: giá trị khách đã đặt dưới tên cũ tiếp tục có hiệu lực, và
-`PUT` / `DELETE` vẫn nhận tên cũ. Danh sách chỉ hiện tên hiện tại.
-
 Có hai cách dừng một khách, độc lập với nhau:
 
 - **Tạm khoá** — `autoxide tenant suspend <khách>` (mở lại bằng `resume`), hoặc `PATCH

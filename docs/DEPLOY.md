@@ -704,11 +704,6 @@ rules that does not meet them is kept but not used; `GET /api/v1/kernel/settings
 `problem: kernel.public_url_unverified` or `kernel.link_unverified`, and it works again once the
 domain is verified.
 
-The connection settings of mail and AI were renamed to this pattern. Their former names
-(`mail.smtp_url`, `mail.from`, `ai.api_key`, `ai.model`) still work: a value a tenant set under a
-former name keeps applying, and `PUT` / `DELETE` accept the former name. The list shows the
-current names only.
-
 A tenant can be stopped in two ways, independent of each other:
 
 - **Suspended** — `autoxide tenant suspend <tenant>` (back with `resume`), or `PATCH
