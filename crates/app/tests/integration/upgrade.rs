@@ -217,7 +217,15 @@ impl Api {
         body: Option<Body>,
     ) -> Answer {
         let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+        // POST cần quyền bắt buộc `Idempotency-Key` từ bản này; bản cũ bỏ qua header lạ. Mỗi lượt gọi một khoá
+        // mới — bài này không gọi lại cùng một lệnh. Test tự đặt khoá qua `headers` thì dùng khoá đó.
+        let sets_key = headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("idempotency-key"));
+        let new_key = (method == reqwest::Method::POST && !sets_key)
+            .then(|| uuid::Uuid::now_v7().to_string());
         let mut request = self.http.request(method, format!("{}{path}", self.base));
+        if let Some(key) = &new_key {
+            request = request.header("idempotency-key", key.as_str());
+        }
         if let Some(token) = token {
             request = request.header("authorization", format!("Bearer {token}"));
         }
