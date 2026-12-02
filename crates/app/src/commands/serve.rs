@@ -40,42 +40,60 @@ pub fn run() -> ExitCode {
     }
 }
 
-/// Tệp SQLite (và thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
+/// Tệp SQLite (và các thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
 /// `serve` rồi từ chối chạy (còn migration chưa áp dụng, cổng bận…), để lại tệp 4 KB không có bảng nào.
 struct CreatedByThisRun {
+    config: autoxide_kernel::config::DatabaseConfig,
     file: Option<std::path::PathBuf>,
-    directory: Option<std::path::PathBuf>,
+    /// Thư mục chưa có lúc bắt đầu, từ sâu nhất lên (xoá theo thứ tự này, thư mục nào còn gì thì dừng).
+    directories: Vec<std::path::PathBuf>,
 }
 
 impl CreatedByThisRun {
     fn watch(config: &autoxide_kernel::config::DatabaseConfig) -> Self {
         let Some(file) = config.url.sqlite_path().filter(|path| !path.exists()) else {
-            return Self { file: None, directory: None };
+            return Self { config: config.clone(), file: None, directories: Vec::new() };
         };
-        let directory = file
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty() && !parent.exists())
-            .map(std::path::Path::to_path_buf);
-        Self { file: Some(file), directory }
+        let mut directories = Vec::new();
+        let mut next = file.parent();
+        while let Some(directory) = next.filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
+            directories.push(directory.to_path_buf());
+            next = directory.parent();
+        }
+        Self { config: config.clone(), file: Some(file), directories }
     }
 
-    /// Xoá tệp SQLite do lần chạy này tạo, nhưng CHỈ khi SQLite tự xác nhận nó không có bảng nào (kể cả phần còn
-    /// nằm trong `-wal`: kích thước tệp chính không nói lên gì ở chế độ WAL). Tệp có bảng, hay nghi ngờ gì thì
-    /// giữ nguyên. Lỗi xoá bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
+    /// Xoá tệp SQLite do lần chạy này tạo, nhưng CHỈ khi (1) lấy được khoá migration — `migrate up` hay một
+    /// `serve` khác đang chạy thì khoá bận và ta bỏ qua — và (2) SQLite tự xác nhận nó không có bảng nào (kể cả
+    /// phần còn nằm trong `-wal`: kích thước tệp chính không nói lên gì ở chế độ WAL). Tệp có bảng, hay nghi ngờ
+    /// gì thì giữ nguyên. Còn một khe hở cỡ micro giây: tiến trình khác vừa mở tệp mà chưa kịp lấy khoá. Lỗi xoá
+    /// bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
     async fn clean_up(&self) {
+        use autoxide_kernel::migration::MigrationLock;
         let Some(file) = &self.file else { return };
-        if !autoxide_kernel::database::sqlite_file_has_no_tables(file).await {
-            return;
+        let wait = std::time::Duration::from_millis(500);
+        let Ok(lock) = MigrationLock::acquire(&self.config, wait).await else { return };
+        if autoxide_kernel::database::sqlite_file_has_no_tables(file).await {
+            let _ = std::fs::remove_file(file);
+            for suffix in ["-wal", "-shm"] {
+                let mut side = file.clone().into_os_string();
+                side.push(suffix);
+                let _ = std::fs::remove_file(side);
+            }
         }
-        let _ = std::fs::remove_file(file);
-        for suffix in ["-wal", "-shm"] {
-            let mut side = file.clone().into_os_string();
-            side.push(suffix);
-            let _ = std::fs::remove_file(side);
-        }
-        if let Some(directory) = &self.directory {
-            // `remove_dir` chỉ xoá thư mục rỗng.
-            let _ = std::fs::remove_dir(directory);
+        let _ = lock.release().await;
+        // Tệp khoá nằm cạnh tệp database; chỉ xoá khi tệp database đã đi (Windows không xoá được tệp đang giữ,
+        // nên làm sau khi nhả khoá).
+        if !file.exists() {
+            for lock_file in MigrationLock::lock_files(&self.config) {
+                let _ = std::fs::remove_file(lock_file);
+            }
+            for directory in &self.directories {
+                // `remove_dir` chỉ xoá thư mục rỗng.
+                if std::fs::remove_dir(directory).is_err() {
+                    break;
+                }
+            }
         }
     }
 }
@@ -416,6 +434,56 @@ mod tests {
         created.clean_up().await;
         assert!(file.exists(), "tệp đã có bảng không bị xoá");
         let _ = db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Tệp có từ trước (dù trống) thì lần chạy này không coi là của mình: không bao giờ xoá.
+    #[tokio::test]
+    async fn don_dep_bo_qua_tep_co_tu_truoc() {
+        let root = scratch("existing");
+        let file = root.join("data").join("d.sqlite");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"").unwrap();
+        CreatedByThisRun::watch(&config_for(&file)).clean_up().await;
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Tiến trình khác (`migrate up`, `serve` khác) đang giữ khoá migration: không xoá gì, dù tệp chưa có bảng.
+    #[tokio::test]
+    async fn don_dep_nhuong_khi_khoa_migration_dang_bi_giu() {
+        use autoxide_kernel::migration::MigrationLock;
+        let root = scratch("locked");
+        let file = root.join("data").join("e.sqlite");
+        let config = config_for(&file);
+        let created = CreatedByThisRun::watch(&config);
+        let settings = sqlite_settings(&file, "127.0.0.1:0");
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        let other =
+            MigrationLock::acquire(&config, std::time::Duration::from_secs(5)).await.unwrap();
+        created.clean_up().await;
+        assert!(file.exists(), "khoá đang bị giữ thì không dọn");
+        other.release().await.unwrap();
+        let _ = db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Thư mục lồng nhau do lần chạy tạo, kèm tệp khoá migration: dọn sạch tới thư mục sâu nhất chưa có từ trước.
+    #[tokio::test]
+    async fn don_dep_xoa_ca_tep_khoa_va_thu_muc_long_nhau() {
+        let root = scratch("nested");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("a").join("b").join("f.sqlite");
+        let config = config_for(&file);
+        let created = CreatedByThisRun::watch(&config);
+        let settings = sqlite_settings(&file, "127.0.0.1:0");
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        let _ = db.close().await;
+        created.clean_up().await;
+        assert!(!root.join("a").exists(), "a/b/ do lần chạy tạo phải được dọn, kể cả tệp khoá");
+        assert!(root.exists(), "thư mục có từ trước không bị đụng");
         let _ = std::fs::remove_dir_all(&root);
     }
 
