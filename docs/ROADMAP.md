@@ -437,6 +437,25 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       webhooks `Fanout`, media, files cleanup/uploads — trên SQLite giữ write lock thêm một lượt)
 - [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
+  - [x] Cây khoá của kernel (`security/keys/`: `KeyProvider`, `LocalKeyProvider` + kho `AUTOXIDE_KEY_STORE`,
+        `kernel_tenant_keys`, `kernel_data_keys`, `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá
+        khách huỷ tenant key)
+  - [x] Chuỗi audit có khoá `audit-v2` (HMAC theo khách, đầu chuỗi có chữ ký, data upgrade ký đầu chuỗi có sẵn)
+  - [ ] Neo chuỗi audit ra ngoài: `AuditAnchor`, khoá ký Ed25519, job `audit.anchor`, `autoxide audit verify --anchors`
+  - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
+        `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
+        §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module
+        mà phiên khác đang sửa
+  - [ ] Retention key: bọc lại DEK của bảng trong `Module::retained_tables` trước khi xoá khách huỷ tenant key
+  - [ ] `KeyProvider` của module bộ nối (KMS / Vault) cắm thay `LocalKeyProvider` (hiện kernel luôn dùng bản local);
+        lệnh xoay khoá chuỗi audit (`DataKeys::rotate` đã có, chưa có lệnh CLI)
+  - [ ] Rủi ro nhỏ từ kiểm độc lập (02/12), chưa sửa: `keys rotate-kek` chạy cùng lúc xoá khách có thể ghi lại file khoá
+        vừa huỷ (đừng chạy song song; nên khoá theo khách); khoá chuỗi đã nghỉ vẫn kiểm được dòng ở mọi số thứ tự (ghi
+        số thứ tự lúc nghỉ khoá); doctor chưa báo lỗi ở production khi khoá gốc nằm trong database mà chuỗi audit dựa
+        vào nó, chưa kiểm quyền kho khoá lúc khởi động; `DataKeys` (hạng `unstable`) mở `bytes()` / `provider()` cho
+        mọi module — §14.2 l muốn bộ khoá nội bộ kernel; khách mới chưa tự có tenant key (chạy lại `keys init`);
+        `autoxide migrate down kernel N` lùi riêng `k0003` khi `audit` còn `v2` thì mất khoá chuỗi (rollback theo phiên
+        bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"
 - [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
       chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
       của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
