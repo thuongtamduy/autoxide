@@ -36,7 +36,7 @@ const OAUTH_GRANT_REVOKED: &str = "auth.oauth_revoked";
 /// Bộ nhận mọi event.
 pub(crate) struct EventTrigger(pub Arc<Automations>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for EventTrigger {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let tenant = &event.tenant;

@@ -79,6 +79,7 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(SETTINGS_MANAGE),
         Tool::new(
             "delete_setting",
@@ -93,6 +94,7 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(SETTINGS_MANAGE)
         .destructive()
         .requires_approval_for_agent(),

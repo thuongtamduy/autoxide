@@ -428,3 +428,74 @@ async fn doctor_bao_placement_chua_san_sang() {
     .await
     .unwrap();
 }
+
+/// Số kết nối của client tới database tên `name` (Postgres; đọc qua database điều khiển). Không đếm tiến trình nền
+/// của Postgres (autovacuum).
+async fn connections_to(control: &Database, name: &str) -> i64 {
+    let sql = "SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend'";
+    let row = control
+        .read()
+        .query_one_raw(autoxide_kernel::database::statement(
+            sea_orm::DbBackend::Postgres,
+            sql,
+            [name.into()],
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    row.try_get("", "n").unwrap()
+}
+
+/// `close_placements` trả hết kết nối tới placement ngay, kể cả khi module đã khởi động còn giữ sổ database sống (bỏ
+/// `Modules` không đủ: các lệnh dựng nhiều chương trình trong một tiến trình, như `autoxide upgrade`, từng giữ kết nối
+/// tới mọi placement tới hết tiến trình và làm Postgres hết chỗ). Sổ vẫn dùng được: lần sau mở pool mới.
+#[tokio::test]
+async fn dong_pool_placement_tra_ket_noi() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let url = test.extra_database().await.unwrap();
+        setup
+            .placements
+            .add(NewPlacement::new("p1", PlacementKind::Shared, url.parse().unwrap()))
+            .await
+            .unwrap();
+        setup.placements.up_all().await.unwrap();
+        let id = setup.placements.list().await.unwrap().into_iter().find(|p| p.name == "p1");
+        let id = autoxide_kernel::tenancy::PlacementId::from_uuid(id.unwrap().id);
+        let p1 = setup.registry.placement_database(id).await.unwrap();
+        let select = Query::select().expr(Expr::val(1)).to_owned();
+        p1.read().query_one(&select).await.unwrap();
+        assert_eq!(setup.registry.open_databases(), 1);
+        let postgres = url.starts_with("postgres");
+        let name = url.rsplit('/').next().unwrap().split('?').next().unwrap().to_owned();
+        if postgres {
+            assert!(connections_to(setup.registry.control(), &name).await > 0);
+        }
+
+        setup.registry.close_placements().await;
+        assert_eq!(setup.registry.open_databases(), 0);
+        if postgres {
+            // Tiến trình phục vụ của Postgres thoát ngay sau khi kết nối đóng, nhưng không đồng bộ với lời gọi đóng:
+            // đếm lại tới khi về 0 (trước khi sửa, kết nối còn tới hết tiến trình test).
+            let mut left = connections_to(setup.registry.control(), &name).await;
+            for _ in 0..50 {
+                if left == 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                left = connections_to(setup.registry.control(), &name).await;
+            }
+            assert_eq!(left, 0);
+        }
+        // Bản clone cũ thuộc pool đã đóng: báo lỗi, không mở lại kết nối ngầm.
+        assert!(p1.read().query_one(&select).await.is_err());
+        // Sổ vẫn dùng được: mở pool mới.
+        let again = setup.registry.placement_database(id).await.unwrap();
+        again.read().query_one(&select).await.unwrap();
+        assert_eq!(setup.registry.open_databases(), 1);
+        setup.registry.close_placements().await;
+        setup.registry.control().clone().close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

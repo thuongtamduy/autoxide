@@ -84,6 +84,14 @@ pub fn diff_tools(old: &Value, new: &Value, today: Date) -> Report {
             (Some(old_output), Some(new_output))
                 if !old_output.is_null() && !new_output.is_null() =>
             {
+                // Schema kết quả là văn bản độc lập: `$ref` trỏ tới `#/$defs/…` của chính nó, nên giải `$ref`
+                // trong chính schema đó chứ không trong cả manifest.
+                let mut compare = Comparison {
+                    old_doc: old_output,
+                    new_doc: new_output,
+                    report: &mut inner,
+                    visited: HashSet::new(),
+                };
                 compare.schema(
                     &format!("{name} result $"),
                     old_output,

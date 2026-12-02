@@ -656,7 +656,7 @@ pub(crate) struct MigrationRunRef {
 }
 
 /// Result of the `kernel.migrate_placements` tool: a dry run or the run just queued.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(untagged)]
 enum ToolAnswer {
     DryRun(MigrationDryRun),

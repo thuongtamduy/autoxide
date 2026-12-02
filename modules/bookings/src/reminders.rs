@@ -2,8 +2,7 @@
 //! trước giờ bắt đầu. Gửi trước với khoá chống trùng, đánh dấu sau: job chạy lại (hay hai máy cùng
 //! chạy) không gửi lần hai — `notifications` trả lại tin đã có cho cùng khoá.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
@@ -66,15 +65,15 @@ impl Mark {
 
 /// Mốc cần nhắc của lịch `row` lúc này, nếu có. Lịch đặt trong vòng 24 giờ chỉ nhận lần 2 giờ.
 fn due(row: &Booking, at: Timestamp) -> Option<Mark> {
-    let left = row.starts_at - at;
-    if left <= SignedDuration::ZERO {
+    let left = row.starts_at.since(at);
+    if left <= Duration::ZERO {
         return None;
     }
-    if left <= SignedDuration::from_hours(2) {
+    if left <= Duration::from_hours(2) {
         return row.reminded_2h_at.is_none().then_some(Mark::TwoHours);
     }
-    let booked_early = row.starts_at - row.created_at > SignedDuration::from_hours(24);
-    (left <= SignedDuration::from_hours(24) && booked_early && row.reminded_24h_at.is_none())
+    let booked_early = row.starts_at.since(row.created_at) > Duration::from_hours(24);
+    (left <= Duration::from_hours(24) && booked_early && row.reminded_24h_at.is_none())
         .then_some(Mark::Day)
 }
 
@@ -101,7 +100,7 @@ impl BookingsService {
             .find::<Booking>()
             .filter(booking::Model::STATUS.eq(CONFIRMED.to_owned()))
             .filter(booking::Model::STARTS_AT.gt(at))
-            .filter(booking::Model::STARTS_AT.lte(at + SignedDuration::from_hours(24)))
+            .filter(booking::Model::STARTS_AT.lte(at + Duration::from_hours(24)))
             .select((booking::Model::TENANT_ID, booking::Model::ID))
             .limit(500)
             .all()
@@ -142,7 +141,8 @@ impl BookingsService {
             .map(|found| found.name)
             .unwrap_or_default();
         let zone = self.settings.timezone(tenant, OrgId::from_uuid(row.org_id)).await?;
-        let time = row.starts_at.in_zone(&zone).strftime("%H:%M %d/%m/%Y").to_string();
+        let local = row.starts_at.to_local(&zone);
+        let time = format!("{} {}", local.time().to_hm(), local.date().format("%d/%m/%Y"));
         let path = if row.customer_user_id.is_some() {
             format!("/api/v1/bookings/me/bookings/{id}/calendar.ics")
         } else {
@@ -207,7 +207,7 @@ async fn mark_at(
 
 struct SendReminders(Arc<BookingsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SendReminders {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0
@@ -223,7 +223,7 @@ mod tests {
 
     fn row(starts_in_hours: i64, booked_hours_before: i64) -> Booking {
         let at = Timestamp::now();
-        let starts_at = at + SignedDuration::from_hours(starts_in_hours);
+        let starts_at = at + Duration::from_hours(starts_in_hours);
         Booking {
             id: Uuid::nil(),
             tenant_id: TenantKey::new(TenantId::from_uuid(Uuid::nil())),
@@ -233,7 +233,7 @@ mod tests {
             session_id: None,
             seats: 1,
             starts_at,
-            ends_at: starts_at + SignedDuration::from_hours(1),
+            ends_at: starts_at + Duration::from_hours(1),
             status: CONFIRMED.to_owned(),
             customer_user_id: None,
             customer_name: "A".to_owned(),
@@ -253,7 +253,7 @@ mod tests {
             cancelled_at: None,
             cancel_reason: None,
             created_by: None,
-            created_at: starts_at - SignedDuration::from_hours(booked_hours_before),
+            created_at: starts_at - Duration::from_hours(booked_hours_before),
             updated_at: at,
         }
     }

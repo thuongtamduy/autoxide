@@ -64,35 +64,53 @@ fn page_of(
 }
 
 /// A block type usable in layouts.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Schema)]
 struct BlockView {
+    /// Name of the block type.
     name: &'static str,
+    /// Module that declares the block type.
     module: &'static str,
     /// One sentence on when to use the block.
     use_when: &'static str,
+    /// Whether the block reads data from its module.
     has_data: bool,
     /// Whether the block holds other blocks in `children`.
     holds_blocks: bool,
+    /// JSON Schema of the block's `props`.
     props_schema: Value,
 }
 
 /// A page's block layout with its `version`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Schema)]
 struct LayoutView {
+    /// Id of the page.
     id: Uuid,
     /// Pass it back as `version` to `update_page_layout`.
     version: String,
     /// `true` when the draft body is a block layout (otherwise a rich text document).
     is_layout: bool,
+    /// The draft body.
     body: Value,
 }
 
-/// A value with its `version` (the `ETag` of REST).
-#[derive(Debug, Serialize)]
-struct Versioned<T> {
+// Hai kiểu cụ thể thay cho một kiểu generic `Versioned<T>`: schema kết quả của tool MCP (`outputSchema`)
+// cần mọi kiểu con có tên trong `$defs`, mà derive của utoipa không liệt kê tham số generic.
+/// A theme variant with its `version` (the `ETag` of REST).
+#[derive(Debug, Serialize, Schema)]
+struct VersionedVariant {
+    /// Send it back as `version` to change the variant.
     version: String,
     #[serde(flatten)]
-    data: T,
+    data: ThemeVariantResponse,
+}
+
+/// A content type with its `version` (the `ETag` of REST).
+#[derive(Debug, Serialize, Schema)]
+struct VersionedType {
+    /// Send it back as `version` to change the type.
+    version: String,
+    #[serde(flatten)]
+    data: ContentTypeResponse,
 }
 
 /// No arguments.
@@ -327,6 +345,7 @@ fn layout_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(CONTENT_WRITE)
         .or_requires(CONTENT_WRITE_OWN),
         Tool::new(
@@ -351,6 +370,7 @@ fn layout_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(CONTENT_WRITE)
         .or_requires(CONTENT_WRITE_OWN),
     ]
@@ -394,7 +414,7 @@ fn site_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                         }
                     };
                     let version = etag(row.updated_at);
-                    Ok::<Versioned<ThemeVariantResponse>, Error>(Versioned {
+                    Ok::<VersionedVariant, Error>(VersionedVariant {
                         version,
                         data: variant_response(row),
                     })
@@ -434,7 +454,7 @@ fn site_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                         }
                     };
                     let version = etag(row.updated_at);
-                    Ok::<Versioned<ContentTypeResponse>, Error>(Versioned {
+                    Ok::<VersionedType, Error>(VersionedType {
                         version,
                         data: type_response(row),
                     })

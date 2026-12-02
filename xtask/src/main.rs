@@ -69,6 +69,7 @@ mod hints;
 mod i18n;
 mod lengths;
 mod library_layer;
+mod mcp_contract;
 mod mcp_principal;
 mod metric_labels;
 mod migration_releases;
@@ -466,6 +467,12 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(approval.violations);
+        // Hợp đồng tool MCP: tiêu đề, gợi ý, schema kết quả có kiểu.
+        let contract = mcp_contract::check(&workspace.root)?;
+        for warning in &contract.warnings {
+            eprintln!("{warning}");
+        }
+        violations.extend(contract.violations);
         // Quy trình nhiều bước cho agent khớp OpenAPI.
         violations.extend(arazzo::check(&workspace.root)?);
         let lengths = lengths::check(&workspace.root)?;

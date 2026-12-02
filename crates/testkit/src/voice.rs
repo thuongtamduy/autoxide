@@ -8,13 +8,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Headers;
 use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::voice::{
     BrowserSession, BrowserSessionRequest, CallStatus, OutboundCall, ProviderCall,
     VoiceCapabilities, VoiceNotification, VoiceProvider, provider_unavailable, signature_invalid,
 };
-use axum::http::HeaderMap;
 use bytes::Bytes;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -191,11 +191,11 @@ impl VoiceProvider for FakeVoiceProvider {
     fn verify_webhook(
         &self,
         _tenant: TenantId,
-        headers: &HeaderMap,
+        headers: &Headers,
         body: &[u8],
     ) -> Result<Vec<VoiceNotification>, Error> {
-        let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-        let (Some(signature), Some(timestamp)) = (header(SIGNATURE), header(TIMESTAMP)) else {
+        let (Some(signature), Some(timestamp)) = (headers.get(SIGNATURE), headers.get(TIMESTAMP))
+        else {
             return Err(signature_invalid());
         };
         let timestamp: i64 = timestamp.parse().map_err(|_| signature_invalid())?;

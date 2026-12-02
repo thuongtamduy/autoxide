@@ -217,6 +217,13 @@ pub(crate) struct UpdateOidcProviderInput {
     enabled: Option<bool>,
 }
 
+/// The result of revoking an API key.
+#[derive(Debug, serde::Serialize, Schema)]
+struct Revoked {
+    /// Id of the revoked key.
+    revoked: Uuid,
+}
+
 pub(crate) fn all(state: &Arc<HttpState>) -> Vec<Tool> {
     let mut tools = users(state);
     tools.extend(oidc(state));
@@ -321,6 +328,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(ROLES_MANAGE)
         .requires_approval_for_agent(),
         Tool::new(
@@ -332,10 +340,11 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = delete.clone();
                 async move {
                     state.roles.delete_as(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(serde_json::json!({ "deleted": input.id }))
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
         )
+        .idempotent()
         .requires(ROLES_MANAGE)
         .destructive()
         .requires_approval_for_agent(),
@@ -374,6 +383,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(ROLES_MANAGE)
         .requires_approval_for_agent(),
     ]
@@ -439,10 +449,11 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = revoke.clone();
                 async move {
                     state.api_keys.revoke(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(serde_json::json!({ "revoked": input.id }))
+                    Ok::<_, Error>(Revoked { revoked: input.id })
                 }
             },
         )
+        .idempotent()
         .for_any_signed_in()
         .destructive(),
     ]
@@ -530,6 +541,7 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(USERS_MANAGE),
     ]
 }
@@ -935,6 +947,7 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(OIDC_MANAGE),
         Tool::new(
             "delete_oidc_provider",
@@ -943,10 +956,11 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = delete.clone();
                 async move {
                     state.oidc.providers.delete(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(serde_json::json!({ "deleted": input.id }))
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
         )
+        .idempotent()
         .requires(OIDC_MANAGE)
         .destructive()
         .requires_approval_for_agent(),
@@ -998,6 +1012,7 @@ fn invitations(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(INVITATIONS_MANAGE)
         .requires_approval_for_agent(),
         Tool::new(
@@ -1028,6 +1043,7 @@ fn invitations(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(INVITATIONS_MANAGE),
     ]
 }
@@ -1102,6 +1118,7 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(ROLES_MANAGE)
         .requires_approval_for_agent(),
     ]

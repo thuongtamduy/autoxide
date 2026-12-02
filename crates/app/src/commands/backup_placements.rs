@@ -121,7 +121,7 @@ pub(crate) async fn restore_placement(
     let (directory, manifest) = placement_backup(directory, &name).await?;
     let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
     let result = restore_into(&runtime, &directory, &name, &manifest).await;
-    let _ = runtime.database.close().await;
+    let _ = runtime.close().await;
     result
 }
 

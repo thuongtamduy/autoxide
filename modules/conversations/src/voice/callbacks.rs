@@ -3,8 +3,7 @@
 //! Nhân viên bấm gọi: transaction ngắn khoá dòng, `open → calling`, ghi cuộc gọi `queued` → commit →
 //! NGOÀI transaction gọi nhà cung cấp với số hiển thị là hotline của cửa hàng.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::time::Duration as StdDuration;
 
 use autoxide_kernel::access::Principal;
@@ -32,7 +31,7 @@ pub(crate) type Callback = callback::Model;
 /// Mục đích mã hoá số điện thoại của yêu cầu gọi lại (`seal`).
 pub(crate) const PHONE_PURPOSE: &str = "conversations.callback_phone";
 /// Yêu cầu mở quá `window_end` chừng này thì hết hạn.
-const EXPIRE_AFTER: SignedDuration = SignedDuration::from_hours(2);
+const EXPIRE_AFTER: Duration = Duration::from_hours(2);
 pub(crate) const EXPIRE_CALLBACKS: &str = "conversations.expire_callbacks";
 
 /// Yêu cầu gọi lại của người mua.
@@ -107,8 +106,8 @@ impl ConversationsService {
         let at = now();
         let days = i64::from(self.config.callback_days_ahead);
         let in_hours = new.window_start < new.window_end
-            && new.window_start >= at - SignedDuration::from_mins(5)
-            && new.window_end <= at + SignedDuration::from_hours(24 * days)
+            && new.window_start >= at - Duration::from_mins(5)
+            && new.window_end <= at + Duration::from_hours(24 * days)
             && covers(&hours_of(&line), line.utc_offset_minutes, new.window_start, new.window_end);
         if !in_hours {
             return Err(Error::new(
@@ -524,7 +523,7 @@ pub(crate) struct ExpireCallbacks(
     pub autoxide_kernel::tenancy::DatabaseRegistry,
 );
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireCallbacks {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         // tenant-scope: lịch chạy một lần cho cả database, tìm khách còn yêu cầu mở; mỗi khách sau đó xử lý qua

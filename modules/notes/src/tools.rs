@@ -92,6 +92,7 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(NOTES_WRITE),
         Tool::new(
             "delete_note",
@@ -104,6 +105,7 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(NOTES_WRITE)
         .destructive(),
     ]

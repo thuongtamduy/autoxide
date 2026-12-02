@@ -79,6 +79,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
             },
         )
         // Không `read_only`: `catalog.import` là quyền mức ghi.
+        .idempotent()
         .requires(IMPORT),
         Tool::new(
             "suggest_copy",
@@ -95,6 +96,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(PRODUCTS_WRITE),
     ]
 }

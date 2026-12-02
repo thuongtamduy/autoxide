@@ -179,6 +179,7 @@ pub(crate) fn all(service: &Arc<ShippingService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(SHIPMENTS_MANAGE),
         Tool::new(
             "cancel_shipment",
@@ -191,6 +192,7 @@ pub(crate) fn all(service: &Arc<ShippingService>) -> Vec<Tool> {
                 }
             },
         )
+        .open_world()
         .requires(SHIPMENTS_MANAGE)
         .destructive()
         .requires_approval_for_agent(),
@@ -209,6 +211,7 @@ pub(crate) fn all(service: &Arc<ShippingService>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(SHIPMENTS_MANAGE),
         Tool::new(
             "list_cod_discrepancies",

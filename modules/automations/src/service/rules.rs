@@ -12,8 +12,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use autoxide_kernel::time::{self, Timestamp};
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::{TimeZone, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -417,7 +416,7 @@ impl Automations {
         match orgs.setting(tenant, org, "organizations.timezone").await {
             Ok(found) => found
                 .and_then(|setting| setting.value)
-                .and_then(|value| value.as_str().and_then(time::zone))
+                .and_then(|value| value.as_str().and_then(TimeZone::get))
                 .unwrap_or(TimeZone::UTC),
             Err(error) => {
                 tracing::warn!(%error, "cannot read the time zone of a unit; using UTC");
@@ -442,7 +441,7 @@ async fn save(
 
 /// Tên IANA của múi giờ để lưu (`Asia/Ho_Chi_Minh`); múi nào ở đây cũng lấy theo tên nên luôn có tên.
 fn zone_name(zone: &TimeZone) -> String {
-    zone.iana_name().unwrap_or("UTC").to_owned()
+    zone.name().to_owned()
 }
 
 /// Lần chạy theo lịch kế tiếp của luật đang bật.

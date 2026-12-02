@@ -310,6 +310,25 @@ fn ma_thoat() {
     assert_eq!(code(Outcome::Refused), ExitCode::from(EXIT_FAILURE));
 }
 
+/// Lệnh dùng pool cỡ lệnh: không quá 2 kết nối ghi / 2 đọc mỗi database, kể cả khi cấu hình nêu nhiều hơn; ít hơn thì
+/// giữ nguyên.
+#[test]
+fn pool_co_lenh() {
+    let dir = scratch("pools");
+    let url = format!("sqlite://{}", dir.join("db.sqlite").display());
+    let mut big = settings(&url, &dir);
+    big.config.database.read_connections = 10;
+    big.config.tenancy.read_connections = 4;
+    big.config.tenancy.write_connections = 5;
+    big.config.database.write_connections = 1;
+    let small = command_pools(big);
+    assert_eq!(small.config.database.read_connections, COMMAND_CONNECTIONS);
+    assert_eq!(small.config.tenancy.read_connections, COMMAND_CONNECTIONS);
+    assert_eq!(small.config.database.write_connections, 1);
+    assert_eq!(small.config.tenancy.write_connections, COMMAND_CONNECTIONS);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn thu_muc_sao_luu_mac_dinh() {
     let dir = default_backup_dir(Some("0.19.0"));
@@ -559,6 +578,8 @@ async fn nhieu_khach_song_song_luot_upgrade() {
             migrator.down(target, "kernel", 1).await.unwrap();
         }
         p1.close().await.unwrap();
+        // Như một tiến trình khác: pool placement mở để dựng dữ liệu không giữ kết nối trong lúc nâng cấp.
+        registry.close_placements().await;
 
         let backup = dir.join("backup");
         let arguments = Arguments {

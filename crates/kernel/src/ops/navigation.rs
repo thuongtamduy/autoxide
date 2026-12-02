@@ -303,7 +303,8 @@ pub(crate) fn tools(state: NavigationState) -> Vec<Tool> {
                     let mobile = is_mobile(input.device.as_deref())?;
                     let view =
                         state.view(&tenant, &principal, input.org_id, Language::En, mobile).await?;
-                    Ok::<Data<NavigationView>, Error>(Data { data: view })
+                    // Trả thẳng `view`: lớp MCP bọc `{"data": …}` như REST (trả `Data` sẽ thành hai lớp `data`).
+                    Ok::<NavigationView, Error>(view)
                 }
             },
         )

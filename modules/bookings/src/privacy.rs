@@ -20,7 +20,7 @@ use crate::service::now;
 /// Phần dữ liệu cá nhân của `bookings`.
 pub(crate) struct BookingPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for BookingPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let rows = tenant
@@ -58,7 +58,7 @@ impl PersonalData for BookingPrivacy {
 
 /// Tài khoản bị xoá: xoá thông tin cá nhân khỏi lịch của người đó và gỡ nhân viên khỏi tài khoản,
 /// trong khách của event. Nhận lại event không sao: lần sau không còn dòng nào khớp.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for BookingPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {

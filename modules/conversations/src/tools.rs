@@ -6,13 +6,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::views::{MessageResponse, ThreadResponse};
 use crate::http::voice::{CallResponse, CallbackResponse};
@@ -23,7 +22,7 @@ use crate::threads::ThreadFilter;
 use crate::voice::callbacks::CallbackFilter;
 
 /// Filters of the conversation list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ListConversationsInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListInput {
@@ -45,7 +44,7 @@ pub(crate) struct ListInput {
 }
 
 /// A conversation to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ConversationIdInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ThreadId {
@@ -54,7 +53,7 @@ pub(crate) struct ThreadId {
 }
 
 /// The calls of a conversation, one page.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ConversationCallsInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CallsInput {
@@ -71,7 +70,7 @@ pub(crate) struct CallsInput {
 }
 
 /// A message to send.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ConversationReplyInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReplyInput {
@@ -85,7 +84,7 @@ pub(crate) struct ReplyInput {
 }
 
 /// One conversation with its latest messages.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ConversationWithMessages)]
 pub(crate) struct ThreadWithMessages {
     thread: ThreadResponse,
@@ -94,7 +93,7 @@ pub(crate) struct ThreadWithMessages {
 }
 
 /// Filters of the call-back list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ListConversationCallbacksInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CallbacksInput {
@@ -109,7 +108,7 @@ pub(crate) struct CallbacksInput {
 }
 
 /// The draft for an agent.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ConversationDraft)]
 pub(crate) struct DraftResponse {
     /// Text for an agent to edit and send; nothing was sent to the customer.

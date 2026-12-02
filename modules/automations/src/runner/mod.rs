@@ -22,10 +22,10 @@ use autoxide_kernel::access::{AccessPath, Principal};
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -64,7 +64,7 @@ impl Job for RunJob {
 }
 
 /// One step in the log of a run.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 pub(crate) struct StepLog {
     /// Position of the action in the rule, from 0.
     pub index: i32,
@@ -103,7 +103,7 @@ pub(crate) struct Start {
 /// Bộ chạy job `automations.run`.
 pub(crate) struct RunHandler(pub Arc<Automations>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for RunHandler {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else { return Ok(()) };
@@ -164,7 +164,7 @@ impl Automations {
         let recent = transaction
             .find::<run::Model>()
             .filter(run::Model::RULE_ID.eq(rule.id))
-            .filter(run::Model::CREATED_AT.gt(now - SignedDuration::from_hours(1)))
+            .filter(run::Model::CREATED_AT.gt(now - Duration::from_hours(1)))
             .filter(run::Model::STATUS.ne(SKIPPED.to_owned()))
             .count()
             .await?;
@@ -427,7 +427,7 @@ impl Automations {
     /// Lấy lần chạy để chạy: `queued` / `waiting`, hay `running` đã quá hạn giữ.
     async fn claim(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<run::Model>, Error> {
         let now = now();
-        let stale = now - SignedDuration::from_mins(RUNNING_LEASE_MINUTES);
+        let stale = now - Duration::from_mins(RUNNING_LEASE_MINUTES);
         let transaction = tenant.db().begin_write().await?;
         let claimed = transaction
             .update::<run::Model>()

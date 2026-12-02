@@ -165,7 +165,7 @@ pub(crate) struct TenantMoveRef {
 }
 
 /// Result of the `move_tenant` tool: the plan (dry run) or the move that has started.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(untagged)]
 enum MoveOutcome {
     Plan(TenantMovePlan),

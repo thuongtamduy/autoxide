@@ -192,13 +192,25 @@ pub(super) fn text_block(text: impl Into<String>) -> Value {
     json!({"type": "text", "text": text.into()})
 }
 
-/// A structured `tools/call` result: the value is in `structuredContent`, with a text copy of that same
-/// value in `content` for clients that read only text (like `CallToolResult::structured` of `rmcp`).
-pub(super) fn tool_result(value: Value, is_error: bool) -> Map<String, Value> {
+/// A successful `tools/call` result: the value is in `structuredContent` (it matches the tool's
+/// `outputSchema`), with a text copy of that same value in `content` for clients that read only text.
+pub(super) fn tool_result(value: Value) -> Map<String, Value> {
     let mut result = Map::new();
     result.insert("content".to_owned(), Value::Array(vec![text_block(value.to_string())]));
     result.insert("structuredContent".to_owned(), value);
-    result.insert("isError".to_owned(), Value::Bool(is_error));
+    result.insert("isError".to_owned(), Value::Bool(false));
+    result
+}
+
+// Lỗi không có `structuredContent`: đặc tả bắt `structuredContent` khớp `outputSchema`, và client (SDK
+// TypeScript) kiểm cả kết quả lỗi nếu có trường này — lỗi mang `code` / `message` sẽ bị từ chối như kết quả
+// sai schema. Thân lỗi vẫn là JSON trong khối văn bản, mô hình đọc được và chương trình parse được.
+/// A tool error result (`isError: true`): the error body (`code`, `message`, `errors`) as JSON text in
+/// `content`, without `structuredContent` (which must match the tool's `outputSchema`).
+pub(super) fn tool_error(body: &Value) -> Map<String, Value> {
+    let mut result = Map::new();
+    result.insert("content".to_owned(), Value::Array(vec![text_block(body.to_string())]));
+    result.insert("isError".to_owned(), Value::Bool(true));
     result
 }
 

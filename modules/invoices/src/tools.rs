@@ -169,6 +169,7 @@ pub(crate) fn all(service: &Arc<InvoicesService>) -> Vec<Tool> {
                 async move { service.issue_manual(&tenant, &principal, input.document_id).await }
             },
         )
+        .open_world()
         .requires(ISSUE)
         .requires_approval_for_agent(),
         Tool::new(

@@ -81,7 +81,7 @@ impl Job for NotifyJob {
 
 pub(crate) struct Unread(pub Arc<ConversationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Unread {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else {
