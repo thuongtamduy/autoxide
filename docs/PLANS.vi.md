@@ -116,7 +116,7 @@ Thay đổi có hiệu lực ngay ở máy chủ làm thay đổi, và sau tối
   mức tối đa).
 - Có `plans.billing.read` / `plans.billing.manage`: `GET /subscription`, `GET /usage`,
   `GET /billing-periods`, `POST /subscription/change` (nâng gói có hiệu lực ngay và tính tiền phần
-  còn lại của kỳ; hạ gói có hiệu lực khi hết kỳ), `POST /subscription/cancel`,
+  còn lại của kỳ; hạ gói có hiệu lực khi hết kỳ; gửi lại cùng lệnh không đổi gì thêm), `POST /subscription/cancel`,
   `POST /subscription/resume`.
 
 ## Vòng đời

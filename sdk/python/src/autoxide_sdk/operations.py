@@ -20768,7 +20768,8 @@ class Operations:
         Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
         (a `proration` billing period charges the rest of the current period); a cheaper one applies
         when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
-        it only stops new use.
+        it only stops new use. Sending the same change again (a retry after a lost answer) changes
+        nothing more: no new charge, no new event.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """

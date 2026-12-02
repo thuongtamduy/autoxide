@@ -460,6 +460,34 @@ async fn hai_lenh_gia_lap_dong_thoi_chi_mot_ket_qua() {
     .unwrap();
 }
 
+/// Hai lệnh giả lập cùng KẾT QUẢ cùng lúc (gọi lại khi chưa có phản hồi): cả hai trả 200, đúng một thông báo, một bút
+/// toán, một event.
+#[tokio::test]
+async fn hai_lenh_gia_lap_cung_ket_qua_cung_luc() {
+    TestDatabase::run(async |test| {
+        let app = app(test, true).await;
+        let shop = app.tenant("shop").await.unwrap();
+        let token = owner(&app, &shop).await;
+        let (id, sandbox) = sandbox(&app, &token, &shop).await;
+        let payment = pay(&app, &sandbox, "S-same").await;
+        let path = simulate_path(&payment);
+        let body = || Some(json!({"outcome": "succeeded"}));
+        let ((first, _, one), (second, _, two)) = tokio::join!(
+            call(&app, Method::POST, &path, &token, &id, Some("same-1"), body()),
+            call(&app, Method::POST, &path, &token, &id, Some("same-2"), body()),
+        );
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK), "{one} / {two}");
+        settle(&app).await;
+        let notice = format!("sandbox:{}", payment.id);
+        assert_eq!(count(&sandbox, "ledger_gateway_events", "provider_event_id", &notice).await, 1);
+        let captured = format!("payment:{}:captured", payment.id);
+        assert_eq!(count(&sandbox, "ledger_entries", "reference", &captured).await, 1);
+        assert_eq!(succeeded_events(&sandbox, payment.id).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
 /// Như hướng dẫn hứa: trong sandbox, đặt một đơn trả bằng thẻ (cổng giả), tìm lượt thu của đơn theo
 /// `source_id`, giả lập "đã thu" → đơn `confirmed` / `paid`. Đủ mọi module như chương trình thật.
 #[tokio::test]

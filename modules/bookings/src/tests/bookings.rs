@@ -815,3 +815,32 @@ async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_lich_nut_khac() {
     .await
     .unwrap();
 }
+
+/// Hai lượt huỷ cùng lúc (khách bấm hai lần, gọi lại khi chưa có phản hồi): cả hai trả lịch đã huỷ, cọc hoàn đúng một lần.
+#[tokio::test]
+async fn hai_luot_huy_cung_luc_hoan_coc_mot_lan() {
+    TestDatabase::run(async |test| {
+        let (shop, ledger) = shop(test).await;
+        let lan = staff(&shop, "Lan").await;
+        let deposit = json!({"deposit": {"kind": "amount", "value": 100000}});
+        let haircut = service(&shop, 60, 0, deposit, &[&lan]).await;
+        let (_, body) = book(&shop, "ann", &haircut, at(next_monday(), 9, 0), json!({})).await;
+        let id = body["data"]["booking"]["id"].as_str().unwrap().to_owned();
+        paid(&shop, &ledger, &id).await;
+        let payment = ledger.last_payment().unwrap().id;
+        let path = format!("/bookings/bookings/{id}/cancel");
+        let ((first, one), (second, two)) = tokio::join!(
+            call(&shop, "POST", &path, Some("ann"), Some(json!({}))),
+            call(&shop, "POST", &path, Some("ann"), Some(json!({}))),
+        );
+        assert_eq!((first, second), (StatusCode::OK, StatusCode::OK), "{one} / {two}");
+        assert_eq!(one["data"]["status"], "cancelled");
+        assert_eq!(two["data"]["deposit"], one["data"]["deposit"]);
+        drain(&shop).await;
+        drain(&shop).await;
+        assert_eq!(ledger.refunds().len(), 1, "{:?}", ledger.refunds());
+        assert!(ledger.refunded(payment) > 0);
+    })
+    .await
+    .unwrap();
+}

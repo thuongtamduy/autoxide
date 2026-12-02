@@ -41,6 +41,38 @@ impl PlansService {
             .map(|email| email.trim().to_owned())
             .filter(|email| !email.is_empty());
         let new_price_id = new_price.as_ref().map(|row| row.id);
+        // Gọi lại cùng lệnh (mất phản hồi): đã đúng như lệnh muốn thì không ghi gì, không event, không kỳ tỉ lệ.
+        let target_reached = if upgrade {
+            sub.plan_id == chosen.id
+                && sub.price_id == new_price_id
+                && sub.scheduled_plan_id.is_none()
+                && sub.scheduled_price_id.is_none()
+        } else {
+            sub.scheduled_plan_id == Some(chosen.id) && sub.scheduled_price_id == new_price_id
+        };
+        let email_kept =
+            email.as_ref().is_none_or(|email| sub.billing_email.as_ref() == Some(email));
+        let addons_kept = match &input.addons {
+            None => true,
+            Some(wanted) => {
+                let mut current: Vec<(Uuid, i32)> = transaction
+                    .find::<addon::Model>()
+                    .filter(addon::Model::TENANT_ID.eq(key(tenant)))
+                    .all()
+                    .await?
+                    .into_iter()
+                    .map(|row| (row.plan_id, row.quantity))
+                    .collect();
+                let mut wanted = wanted.clone();
+                current.sort_unstable();
+                wanted.sort_unstable();
+                current == wanted
+            }
+        };
+        if target_reached && email_kept && addons_kept {
+            transaction.rollback().await?;
+            return Ok(());
+        }
         let mut row = transaction.update::<subscription::Model>();
         if upgrade {
             row = row

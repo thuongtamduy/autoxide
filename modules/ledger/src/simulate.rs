@@ -14,7 +14,7 @@
 //! 2. Khách hiện tại là sandbox (chế độ một khách không có sandbox nên không bao giờ dùng được).
 //! 3. Lượt thu được tạo khi khách đã là sandbox (cờ `sandbox` ghi lúc tạo) VÀ mã ở đối tác do bộ giả của
 //!    kernel cấp (`SANDBOX-…`) — một mã giả không lọt qua chỉ nhờ tiền tố.
-//! 4. Lượt thu còn `pending`.
+//! 4. Lượt thu còn `pending` — trừ khi gửi lại đúng kết quả đã nhận (gọi lại): trả lượt thu như hiện có.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
@@ -170,10 +170,10 @@ impl LedgerService {
             return Err(payment_state(&row.status));
         }
         let provider_ref = row.provider_ref.clone().unwrap_or_default();
-        // Mã thông báo cố định theo lượt thu: mỗi lượt thu chỉ được trả lời giả một lần. Hai lệnh chạy cùng lúc
-        // (cùng qua bước `pending` ở trên) gặp nhau ở ràng buộc duy nhất của `ledger_gateway_events`: lệnh sau
-        // không lưu gì (`None`) và trả 409 `ledger.payment_already_simulated` — không bao giờ hai kết quả cho một
-        // lượt thu, và người gọi thua biết kết quả không phải của mình (G15).
+        // Mã thông báo cố định theo lượt thu: mỗi lượt thu chỉ một kết quả giả. Hai lệnh chạy cùng lúc (cùng qua bước
+        // `pending` ở trên) gặp nhau ở ràng buộc duy nhất của `ledger_gateway_events`: lệnh sau không lưu gì (`None`);
+        // cùng kết quả thì trả lượt thu như hiện có, khác thì 409 `ledger.payment_already_simulated` — không bao giờ
+        // hai kết quả cho một lượt thu, và người gọi thua biết kết quả không phải của mình (G15).
         let notification = GatewayNotification::new(
             event_id.clone(),
             kind,

@@ -106,9 +106,6 @@ pub(crate) struct ChangeRequest {
     /// Where billing reminders go.
     #[validate(email)]
     billing_email: Option<String>,
-    /// Your reference for this change (1 to 200 characters), kept in the audit trail; sending the
-    /// same change again changes nothing more.
-    reference: String,
 }
 
 const fn at_end() -> bool {
@@ -158,7 +155,8 @@ async fn own_subscription(
 /// Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
 /// (a `proration` billing period charges the rest of the current period); a cheaper one applies
 /// when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
-/// it only stops new use.
+/// it only stops new use. Sending the same change again (a retry after a lost answer) changes
+/// nothing more: no new charge, no new event.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
@@ -186,14 +184,6 @@ async fn change_subscription(
 ) -> Result<Data<SubscriptionResponse>, Error> {
     principal.require(&BILLING_MANAGE)?;
     service.ensure_not_store_billed(tenant.id()).await?;
-    let reference = input.reference.trim();
-    if reference.is_empty() || reference.len() > 200 {
-        return Err(Error::validation(vec![FieldError::new(
-            "reference",
-            "length",
-            "must be 1 to 200 characters long",
-        )]));
-    }
     let change = ChangeInput {
         plan_id: input.plan_id,
         price_id: input.price_id,

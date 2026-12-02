@@ -200,8 +200,6 @@ pub(crate) struct ChangeInput {
     // Cùng luật kiểm với REST (`ChangeRequest`): MCP không đặt được điều REST từ chối.
     #[validate(email)]
     billing_email: Option<String>,
-    /// Your reference for this change, 1 to 200 characters.
-    reference: String,
 }
 
 pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
@@ -236,19 +234,11 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
         Tool::new(
             "change_subscription",
             "Move your tenant to another plan: a plan costing at least as much per month applies \
-             at once (the rest of the period is billed), a cheaper one when the period ends.",
+             at once (the rest of the period is billed), a cheaper one when the period ends. \
+             Sending the same change again changes nothing more.",
             move |tenant: TenantContext, principal: Principal, input: ChangeInput| {
                 let service = change.clone();
                 async move {
-                    if input.reference.trim().is_empty() || input.reference.len() > 200 {
-                        return Err(Error::validation(vec![
-                            autoxide_kernel::error::FieldError::new(
-                                "reference",
-                                "length",
-                                "must be 1 to 200 characters long",
-                            ),
-                        ]));
-                    }
                     let change = crate::lifecycle::ChangeInput {
                         plan_id: input.plan_id,
                         price_id: input.price_id,
@@ -269,6 +259,7 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
         )
         .requires(crate::permissions::BILLING_MANAGE)
         .open_world()
+        .idempotent()
         .requires_approval_for_agent(),
     );
     tools

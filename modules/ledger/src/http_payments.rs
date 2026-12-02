@@ -291,7 +291,7 @@ pub(crate) struct SimulatePaymentRequest {
     ),
     request_body = SimulatePaymentRequest,
     responses(
-        (status = 200, description = "The payment after the simulated notification. Sending the same result again (same `outcome` and `amount`) returns the payment as it is now.", body = Data<Payment>),
+        (status = 200, description = "The payment after the simulated notification. Sending the same result again (same `outcome` and `amount`) returns the payment as it is now (it may still be being processed).", body = Data<Payment>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `ledger.reconcile`; code `permission_denied`.", body = Problem),
         (status = 404, description = "Simulation is turned off on this server (`ledger.simulation_disabled`) or no such payment in your scope (`ledger.payment_not_found`).", body = Problem),

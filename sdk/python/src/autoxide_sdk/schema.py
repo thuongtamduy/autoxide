@@ -3648,10 +3648,6 @@ class ChangeRequest(TypedDict):
     #: An active recurring price of that plan.
     price_id: NotRequired[str | None]
 
-    #: Your reference for this change (1 to 200 characters), kept in the audit trail; sending the
-    #: same change again changes nothing more.
-    reference: str
-
 
 class ChannelResultResponse(TypedDict):
     """The draft made for one channel. Nothing is published or sent: review each draft in its module."""

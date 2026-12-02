@@ -2817,11 +2817,6 @@ export type ChangeRequest = {
   plan_id: string;
   /** An active recurring price of that plan. */
   price_id?: string | null;
-  /**
-   * Your reference for this change (1 to 200 characters), kept in the audit trail; sending the
-   * same change again changes nothing more.
-   */
-  reference: string;
 };
 
 /** The draft made for one channel. Nothing is published or sent: review each draft in its module. */

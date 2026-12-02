@@ -57399,7 +57399,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -57407,7 +57407,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends.",
+      "description": "Move your tenant to another plan: a plan costing at least as much per month applies at once (the rest of the period is billed), a cheaper one when the period ends. Sending the same change again changes nothing more.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -57430,15 +57430,10 @@
               "string",
               "null"
             ]
-          },
-          "reference": {
-            "description": "Your reference for this change, 1 to 200 characters.",
-            "type": "string"
           }
         },
         "required": [
-          "plan_id",
-          "reference"
+          "plan_id"
         ],
         "type": "object"
       },

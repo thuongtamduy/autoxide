@@ -93,8 +93,10 @@ order `confirmed` a moment later. `{"outcome": "failed"}` makes the payment fail
 it: a failed payment received nothing, so an `amount` is refused with `422`); an `amount` other
 than the amount due (`{"outcome": "succeeded", "amount": {"amount": "100000", "currency": "VND"}}`)
 puts it in `needs_review`, to practise resolving a difference. Only `pending` payments created inside
-the sandbox can be simulated, once each: of two requests sent at the same time, the second answers
-`409` (`ledger.payment_already_simulated` or `ledger.payment_state`) and changes nothing. Bank transfer
+the sandbox can be simulated, with one result each: sending the same result again (a retry after a lost
+answer) returns the payment as it is now; another result answers `409`
+(`ledger.payment_already_simulated`, or `ledger.payment_state` once the payment is no longer `pending`) and
+changes nothing. Bank transfer
 (VietQR) payments are not supported yet. AI agents use the MCP tool `ledger.simulate_payment`.
 
 ## Bring changes back
