@@ -47,7 +47,7 @@ needs curl 7.82 or newer). Use the password the demo printed:
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.access_token)
 
-curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" --json '{
+curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "kind": "post",
   "title": "Hello from Autoxide",
   "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}

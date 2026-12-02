@@ -46,7 +46,7 @@ Dùng mật khẩu demo đã in:
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
 
-curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" --json '{
+curl -sS $API/api/v1/content/entries -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "kind": "post",
   "title": "Hello from Autoxide",
   "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}

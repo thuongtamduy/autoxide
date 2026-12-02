@@ -44,7 +44,7 @@ curl -sS -X PUT "$URL" -H 'content-type: text/plain' \
 ## 3. Xác nhận
 
 ```bash
-curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 - `201` kèm file mới (cùng hình dạng với `POST /api/v1/files`); gọi lại trả `200` với cùng file, nên thử lại an toàn.

@@ -239,7 +239,7 @@ export API=http://127.0.0.1:8080
 TOKEN=$(curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}' \
   | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
 curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN"
 ```

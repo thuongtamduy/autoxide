@@ -3,7 +3,8 @@
 //! A module marks a risky command with the OpenAPI extension `x-approval: "agent"` on `#[utoipa::path]`. When
 //! the caller is an agent (an API key of kind `agent`), the [`gate`] layer does not let the command run: it
 //! records an **approval request** (`kernel_approval_requests`, tenant level) and returns `202` with that
-//! request. A person holding one of the command's permissions approves or rejects it
+//! request. A person holding one of the command's permissions (at least as widely as the agent: the request keeps the
+//! agent's reach) approves or rejects it
 //! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
@@ -426,7 +427,7 @@ async fn covers_requester(
     }
     let snapshot: crate::access::PrincipalSnapshot =
         serde_json::from_str(requester).map_err(Error::internal)?;
-    let agent = snapshot.restore();
+    let mut agent = snapshot.restore();
     let empty;
     let catalog = match &state.permissions {
         Some(catalog) => catalog,
@@ -437,25 +438,35 @@ async fn covers_requester(
             &empty
         }
     };
+    // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý nhánh
+    // duyệt được lệnh của agent nhánh mình.
+    if let Some(fence) = agent.fence() {
+        let grants = approval.permissions.iter().map(|permission| {
+            (permission.clone(), crate::access::Grant::new(fence, crate::access::Scope::Subtree))
+        });
+        let limit = Principal::with_grants(agent.user_id(), grants).in_tenant(agent.tenant_id());
+        agent = agent.bounded_by(tenant, &limit, catalog).await?;
+    }
     let both = agent.clone().bounded_by(tenant, approver, catalog).await?;
+    let reach = |principal: &Principal, permission: &str| {
+        principal.grant_map().and_then(|map| map.get(permission).cloned()).unwrap_or_default()
+    };
+    // Chỉ xét permission agent thật sự giữ: người duyệt giữ một permission agent không có thì không "phủ" gì cả.
+    let mut held = false;
     for permission in &approval.permissions {
-        if !approver.allows(permission) {
+        let wanted = reach(&agent, permission);
+        if wanted.is_empty() {
             continue;
         }
-        let reach = |principal: &Principal| {
-            principal.grant_map().map(|map| map.get(permission).cloned().unwrap_or_default())
-        };
-        let covered = match (reach(&agent), reach(&both)) {
-            // Agent có mọi permission (admin): chỉ người cũng với tới cả khách mới phủ được.
-            (None, _) => approver.has_all_permissions(),
-            (Some(wanted), Some(kept)) => wanted.iter().all(|grant| kept.contains(grant)),
-            (Some(_), None) => true,
-        };
-        if covered {
+        held = true;
+        if approver.allows(permission)
+            && wanted.iter().all(|grant| reach(&both, permission).contains(grant))
+        {
             return Ok(true);
         }
     }
-    Ok(false)
+    // Agent không giữ permission nào của lệnh: handler từ chối nó, duyệt không mở thêm gì.
+    Ok(!held)
 }
 
 fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
@@ -789,7 +800,8 @@ async fn decide(
 
 /// Approve an agent's command.
 ///
-/// A person holding one of the command's permissions. The agent may then send the command again,
+/// A person holding one of the command's permissions, at least as widely as the agent that asked.
+/// The agent may then send the command again,
 /// once, before `expires_at`. Emits `kernel.approval_decided`.
 #[utoipa::path(
     post,
@@ -801,7 +813,7 @@ async fn decide(
     responses(
         (status = 200, description = "Approved.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not decide it (an agent, or none of its permissions); code `kernel.approval_forbidden`.", body = Problem),
+        (status = 403, description = "You may not decide it: an agent, or none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending (decided or expired); code `kernel.approval_decided`.", body = Problem),
     )
@@ -817,7 +829,8 @@ async fn approve_request(
 
 /// Reject an agent's command.
 ///
-/// A person holding one of the command's permissions; `reason` is shown to the agent. Emits
+/// A person holding one of the command's permissions, at least as widely as the agent that asked;
+/// `reason` is shown to the agent. Emits
 /// `kernel.approval_decided`.
 #[utoipa::path(
     post,
@@ -830,7 +843,7 @@ async fn approve_request(
     responses(
         (status = 200, description = "Rejected.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You may not decide it; code `kernel.approval_forbidden`.", body = Problem),
+        (status = 403, description = "You may not decide it (code `kernel.approval_forbidden`), or you hold its permissions over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending; code `kernel.approval_decided`.", body = Problem),
         (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
@@ -906,7 +919,7 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
         Tool::new(
             "decide_approval",
             "Approve or reject a command an AI agent asked to run. Only a person holding one of \
-             the command's permissions decides; an agent cannot.",
+             the command's permissions at least as widely as the agent decides; an agent cannot.",
             move |tenant: TenantContext, principal: Principal, input: DecideApprovalInput| {
                 let state = state.clone();
                 async move {

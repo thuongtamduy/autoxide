@@ -184,7 +184,8 @@ export function createClient(options: ClientOptions): Client {
     if (token) headers.Authorization = `Bearer ${token}`;
     if (options.language) headers["Accept-Language"] = options.language;
     // A signed-in POST must carry `Idempotency-Key`: one per call, kept for the repeat after a token refresh.
-    if (!request.idempotencyKey && method.toLowerCase() === "post") request = { ...request, idempotencyKey: crypto.randomUUID() };
+    const ownKey = Object.keys(request.headers ?? {}).some((name) => name.toLowerCase() === "idempotency-key");
+    if (!request.idempotencyKey && !ownKey && method.toLowerCase() === "post") request = { ...request, idempotencyKey: newKey() };
     if (request.idempotencyKey) headers["Idempotency-Key"] = request.idempotencyKey;
     if (request.ifNoneMatch) headers["If-None-Match"] = request.ifNoneMatch;
     if (request.ifMatch) headers["If-Match"] = request.ifMatch;
@@ -259,4 +260,14 @@ export function createClient(options: ClientOptions): Client {
     },
   };
   return client;
+}
+
+/** A random UUID (v4): `crypto.randomUUID` where it exists (secure contexts), else from `getRandomValues`. */
+function newKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

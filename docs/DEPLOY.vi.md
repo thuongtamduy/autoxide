@@ -713,7 +713,7 @@ miền của nền tảng.
 
    ```bash
    curl -X POST https://api.example.com/api/v1/kernel/domains \
-     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
      -d '{"domain": "shop.example"}'
    ```
 

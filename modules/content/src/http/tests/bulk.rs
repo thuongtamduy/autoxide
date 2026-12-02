@@ -185,9 +185,11 @@ async fn luu_tru_hang_loat_co_ket_qua_tung_bai() {
                 .request(Method::POST, "/api/v1/kernel/bulk/content.list_content_entries/archive")
                 .token(who)
                 .json(body);
-            if let Some(key) = key {
-                request = request.header("idempotency-key", key);
-            }
+            request = match key {
+                Some(key) => request.header("idempotency-key", key),
+                // Không key thật sự (testkit mặc định tự thêm key cho `POST`).
+                None => request.without_idempotency_key(),
+            };
             request.send()
         };
         let no_key = bulk("admin", None, json!({"ids": [ids[0]]})).await.unwrap();

@@ -43,7 +43,7 @@ curl -X PUT "$API/api/v1/kernel/settings/momo.connection.account.secret_key" \
 # Thử kết nối: Autoxide hỏi MoMo về một thanh toán không có. MoMo trả "không tìm thấy" khi nó nhận bộ
 # khoá của bạn.
 curl -X POST "$API/api/v1/kernel/settings/momo.connection.account.secret_key/test" \
-  -H "Authorization: Bearer $TOKEN"
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 ```
 
 | Cấu hình | Bắt buộc | Là gì |

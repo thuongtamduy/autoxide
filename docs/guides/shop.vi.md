@@ -108,7 +108,7 @@ for pair in client_id=<client id> client_secret=<client secret> provider_account
     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     -d "{\"value\": \"${pair#*=}\"}"
 done
-curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d '{"kind": "vat_invoice", "symbol": "1C26TAA", "year": 2026, "einvoice_provider": "sepay"}'
 ```
 
@@ -116,11 +116,11 @@ curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H 'Con
 khoản đó và tự đặt từng kiện với GHN (`auto_book`):
 
 ```bash
-GHN=$(curl -sS "$API/api/v1/shipping/carrier-accounts" -H "Authorization: Bearer $TOKEN" \
+GHN=$(curl -sS "$API/api/v1/shipping/carrier-accounts" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"carrier_code\": \"ghn\", \"name\": \"GHN\", \"credentials\": {\"token\": \"<GHN token>\"}, \"settings\": {\"shop_id\": <ShopId>}}")
 echo "$GHN" | jq -r .data.webhook_path
-curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"code\": \"ghn\", \"kind\": \"carrier\", \"names\": {\"vi\": \"Giao Hàng Nhanh\", \"en\": \"GHN\"}, \"currency\": \"VND\", \"carrier_account_id\": \"$(echo "$GHN" | jq -r .data.id)\", \"auto_book\": true}"
 ```
 
@@ -130,7 +130,7 @@ hai dãy cùng loại, cùng năm, cùng nút thì chọn một khi phát hành 
 bằng `POST /api/v1/orders/{id}/invoice`.
 
 ```bash
-curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d '{"kind": "vat_invoice", "symbol": "1C26TAA", "year": 2026}'
 ```
 
@@ -150,7 +150,7 @@ lượng. Vùng ghi một tỉnh (`{"country": "VN", "province_code": "01"}`) th
 dùng `default_item_weight_grams`:
 
 ```bash
-ZONE=$(curl -sS "$API/api/v1/shipping/zones" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+ZONE=$(curl -sS "$API/api/v1/shipping/zones" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"name\": \"Viet Nam\", \"regions\": [{\"country\": \"VN\"}]}" | jq -r .data.id)
 METHOD=$(curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"code\": \"standard\", \"kind\": \"table_rate\", \"names\": {\"vi\": \"Giao tiêu chuẩn\", \"en\": \"Standard\"},
@@ -169,7 +169,7 @@ báo của bạn kèm mỗi lần thu tiền.
 Nhập cân nặng và kích thước của một món: GHN tính phí kiện hàng theo đó.
 
 ```bash
-PRODUCT=$(curl -sS "$API/api/v1/catalog/products" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+PRODUCT=$(curl -sS "$API/api/v1/catalog/products" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d '{"kind": "physical", "tax_category": "vat.standard", "locale": "vi", "text": {"name": "Ấm trà"},
        "variant": {"sku": "TEA-1", "weight_grams": 600, "length_mm": 300, "width_mm": 200, "height_mm": 100}}')
 PRODUCT_ID=$(echo "$PRODUCT" | jq -r .data.id)
@@ -177,13 +177,13 @@ VARIANT=$(echo "$PRODUCT" | jq -r '.data.variants[0].id')
 
 LIST=$(curl -sS "$API/api/v1/catalog/price-lists" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name": "Retail", "currency": "VND", "tax_inclusive": true}' | jq -r .data.id)
-curl -sS "$API/api/v1/catalog/price-lists/$LIST/prices" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/catalog/price-lists/$LIST/prices" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d "{\"reference\": \"opening\", \"prices\": [{\"variant_id\": \"$VARIANT\", \"amount\": {\"amount\": \"150000\", \"currency\": \"VND\"}}]}"
 
-curl -sS "$API/api/v1/inventory/adjustments" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/inventory/adjustments" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"reference\": \"opening-1\", \"lines\": [{\"variant_id\": \"$VARIANT\", \"quantity\": 10, \"reason_code\": \"found\", \"unit_cost\": {\"amount\": \"90000\", \"currency\": \"VND\"}}]}"
 
-curl -sS -X POST "$API/api/v1/catalog/products/$PRODUCT_ID/status" -H "Authorization: Bearer $TOKEN" \
+curl -sS -X POST "$API/api/v1/catalog/products/$PRODUCT_ID/status" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H 'If-Match: *' -H 'Content-Type: application/json' -d '{"status": "active"}'
 ```
 
@@ -249,7 +249,7 @@ vì phương thức có `auto_book`:
 
 ```bash
 ORDER=<order id>
-curl -sS "$API/api/v1/orders/$ORDER/shipments" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/orders/$ORDER/shipments" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H 'Content-Type: application/json' -d '{}'
 curl -sS "$API/api/v1/shipping/shipments?order_id=$ORDER" -H "Authorization: Bearer $TOKEN"
 ```

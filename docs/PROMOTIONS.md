@@ -68,18 +68,18 @@ curl -sS -X PUT "$API/api/v1/organizations/units/$ORG/settings/promotions.notice
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"value": "01"}'
 
 # 2. A draft: 10% off with a code, from now for 30 days.
-PROMO=$(curl -sS "$P" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+PROMO=$(curl -sS "$P" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"trigger\": \"code\", \"kind\": \"percent_off\", \"value_bp\": 1000,
        \"currency\": \"VND\", \"locale\": \"vi\", \"title\": \"Giảm 10%\", \"terms\": \"Nhập mã GIAM10\",
        \"starts_at\": \"$(jq -rn 'now | todate')\", \"ends_at\": \"$(jq -rn 'now + 30 * 86400 | todate')\"}" \
   | jq -r .data.id)
 
 # 3. The code buyers type (`"count": 100` instead of `code` generates codes).
-curl -sS "$P/$PROMO/codes" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sS "$P/$PROMO/codes" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
   -d '{"purpose": "redeem", "code": "GIAM10"}'
 
 # 4. What is still missing: a `promotions.notice_required` check names its authority, e.g. `province:01`.
-curl -sS -X POST "$P/$PROMO/activation-check" -H "Authorization: Bearer $TOKEN" | jq '.data.checks'
+curl -sS -X POST "$P/$PROMO/activation-check" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" | jq '.data.checks'
 
 # 5. Record the notice you submitted to that authority, then turn the promotion on.
 curl -sS -X PATCH "$P/$PROMO/notices/province:01" -H "Authorization: Bearer $TOKEN" \

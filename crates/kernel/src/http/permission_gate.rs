@@ -62,15 +62,23 @@ impl Rules {
     }
 }
 
-/// Whether a signed-in `operation` with `method` must carry `Idempotency-Key`: every `POST` (the one method that is
-/// not idempotent, RFC 9110 §9.2.2), unless the operation declares the header itself — then its module decides
-/// (e.g. checkout answers its own `428`; SCIM clients never send the header). `PUT` and `DELETE` are idempotent by
+/// Whether `operation` (one this layer guards: it lists `x-permissions`) with `method` must carry `Idempotency-Key`:
+/// every `POST` (the one method that is not idempotent, RFC 9110 §9.2.2), unless the operation declares the header
+/// itself — then its module decides (e.g. checkout answers its own `428`). Public operations (SCIM, OAuth,
+/// webhooks, public forms) are not guarded and keep the key optional. `PUT` and `DELETE` are idempotent by
 /// definition, `PATCH` here sets fields (and takes `If-Match`): the key stays optional for them.
 //
 // Thiếu key mà gọi lại sau khi mất response là tạo hai bản ghi / trừ tiền hai lần: bắt buộc thì client (SDK, agent)
 // không quên được. Cùng điều kiện với tham số `Idempotency-Key` bắt buộc mà `openapi::finish` ghi vào tài liệu.
 pub(super) fn key_required(method: &str, operation: &utoipa::openapi::path::Operation) -> bool {
-    method.eq_ignore_ascii_case("post")
+    // Chỉ thao tác lớp này canh (`x-permissions`): endpoint công khai (kể cả công khai mà nhận đăng nhập tuỳ chọn,
+    // SCIM, OAuth, webhook) đứng ngoài — tài liệu và lúc chạy dùng chung điều kiện này.
+    let guarded = operation
+        .extensions
+        .as_ref()
+        .is_some_and(|extensions| extensions.contains_key("x-permissions"));
+    guarded
+        && method.eq_ignore_ascii_case("post")
         && !operation.parameters.iter().flatten().any(|parameter| {
             matches!(parameter, utoipa::openapi::RefOr::T(parameter)
                 if parameter.parameter_in == utoipa::openapi::path::ParameterIn::Header

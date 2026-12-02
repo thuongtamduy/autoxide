@@ -71,7 +71,7 @@ curl -X PATCH http://localhost:8080/api/v1/content/entries/$ID \
 
 # Đăng
 curl -X POST http://localhost:8080/api/v1/content/entries/$ID/publish \
-  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1731400000000001"'
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'If-Match: "1731400000000001"'
 ```
 
 - **Bắt buộc `If-Match`** khi sửa hay xoá mục, khi đổi trạng thái mục (đăng, gỡ, lưu trữ,

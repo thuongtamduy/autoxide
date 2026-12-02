@@ -217,6 +217,13 @@ class RefreshTests(unittest.TestCase):
         api.request("get", "/api/v1/auth/me")
         self.assertNotIn("Idempotency-Key", fake.sent[4].headers)
 
+    def test_key_nguoi_goi_dua_qua_headers_duoc_giu(self) -> None:
+        fake = Fake(lambda request, _: answer(201, {"data": {"id": "m1"}}))
+        api = Client("https://api.test", transport=fake)
+        api.request("post", "/api/v1/menus", body={"key": "a"}, headers={"idempotency-key": "mine"})
+        self.assertEqual(fake.sent[0].headers.get("idempotency-key"), "mine")
+        self.assertNotIn("Idempotency-Key", fake.sent[0].headers)
+
     def test_nhieu_request_het_han_cung_luc_chi_refresh_mot_lan(self) -> None:
         token = ["old"]
         refreshes = [0]

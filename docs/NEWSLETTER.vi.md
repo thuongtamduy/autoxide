@@ -145,12 +145,12 @@ lệnh xác nhận, trang lựa chọn và huỷ đăng ký chạy được trê
 ```bash
 # Nháp (newsletter.manage)
 curl -X POST http://localhost:8080/api/v1/newsletter/campaigns \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H "Content-Type: application/json" \
   -d '{"list_id": "…", "subject": "This week", "body_text": "Hello…",
        "body_html": "<p>Hello…</p>", "locale": "en"}'
 # Đọc, rồi gửi đúng phiên bản đó (newsletter.send)
 curl -X POST http://localhost:8080/api/v1/newsletter/campaigns/$ID/send \
-  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1762934400000000"'
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'If-Match: "1762934400000000"'
 ```
 
 - `POST /campaigns/{id}/test {"email": …}` gửi một mail thử. `GET /campaigns/{id}/preview` cho

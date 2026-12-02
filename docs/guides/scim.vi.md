@@ -58,7 +58,7 @@ Ví dụ các lệnh, như hệ thống danh tính gọi:
 
 <!-- example: create-user -->
 ```bash
-curl -sS "$API/api/v1/auth/scim/v2/Users" -H "Authorization: Bearer $SCIM" -H "Idempotency-Key: $(uuidgen)" \
+curl -sS "$API/api/v1/auth/scim/v2/Users" -H "Authorization: Bearer $SCIM" \
   --json '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"grace@example.com","externalId":"8f2c1e","name":{"givenName":"Grace","familyName":"Hopper"},"emails":[{"value":"grace@example.com","type":"work","primary":true}],"active":true}'
 # expect: 201
 # save: USER=.id

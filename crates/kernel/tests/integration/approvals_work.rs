@@ -361,6 +361,19 @@ async fn agent_xoa_tag_phai_cho_duyet() {
         assert_eq!(body["data"]["permissions"], json!(["kernel.tags.manage"]));
         let person = app.delete(&path).token("owner").send().await.unwrap();
         assert_ne!(person.status(), StatusCode::ACCEPTED);
+        // Yêu cầu giữ phạm vi của agent lúc xin (để kiểm người duyệt).
+        use sea_orm::ConnectionTrait;
+        use sea_orm::sea_query::ExprTrait;
+        let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+        let select = sea_orm::sea_query::Query::select()
+            .column(sea_orm::sea_query::Alias::new("requester"))
+            .from(sea_orm::sea_query::Alias::new("kernel_approval_requests"))
+            .and_where(sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("id")).eq(id))
+            .to_owned();
+        let row = app.database().read().query_one(&select).await.unwrap().unwrap();
+        let requester: Option<String> = row.try_get("", "requester").unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&requester.unwrap()).unwrap();
+        assert!(snapshot.to_string().contains("kernel.tags.manage"), "{snapshot}");
     })
     .await
     .unwrap();
@@ -484,9 +497,14 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
             Uuid::from_u128(2),
             [(PERMISSION.to_owned(), Grant::new(branch, Scope::Unit))],
         );
+        let branch_head = Principal::with_grants(
+            Uuid::from_u128(3),
+            [(PERMISSION.to_owned(), Grant::new(branch, Scope::Subtree))],
+        );
         let app = TestApp::builder(test)
             .user("boss", 1, &[PERMISSION])
             .principal("manager", manager)
+            .principal("branch_head", branch_head)
             .build()
             .await
             .unwrap();
@@ -519,6 +537,27 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
         let approved = approve("manager", narrow).await;
         assert_eq!(approved.status(), StatusCode::OK, "{}", approved.json());
         assert_eq!(approved.json()["data"]["status"], "approved");
+
+        // Từ chối cũng kiểm phạm vi.
+        let wide = insert_scoped_request(&app, &wide_agent, PERMISSION).await;
+        let reject = app
+            .post(&format!("/api/v1/kernel/approvals/{wide}/reject"))
+            .token("manager")
+            .json(json!({"reason": "no"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reject.status(), StatusCode::FORBIDDEN, "{}", reject.json());
+        assert_eq!(reject.json()["code"], "kernel.approval_out_of_scope");
+
+        // Key agent gắn nhánh (fence): dù chủ key có permission cả khách, agent chỉ với tới nhánh — quản lý cả nhánh
+        // duyệt được; quản lý chỉ một đơn vị (không cả nhánh) thì không.
+        let fenced = wide_agent.clone().with_fence(branch);
+        let fenced_request = insert_scoped_request(&app, &fenced, PERMISSION).await;
+        let refused = approve("manager", fenced_request.clone()).await;
+        assert_eq!(refused.json()["code"], "kernel.approval_out_of_scope", "{}", refused.json());
+        let approved = approve("branch_head", fenced_request).await;
+        assert_eq!(approved.status(), StatusCode::OK, "{}", approved.json());
     })
     .await
     .unwrap();

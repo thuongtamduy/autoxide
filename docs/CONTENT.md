@@ -72,7 +72,7 @@ curl -X PATCH http://localhost:8080/api/v1/content/entries/$ID \
 
 # Publish
 curl -X POST http://localhost:8080/api/v1/content/entries/$ID/publish \
-  -H "Authorization: Bearer $TOKEN" -H 'If-Match: "1731400000000001"'
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'If-Match: "1731400000000001"'
 ```
 
 - **`If-Match` is required** to change or delete an entry, to change its state (publish,
