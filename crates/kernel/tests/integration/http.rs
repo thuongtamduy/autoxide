@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, CorsOrigins, HttpConfig};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::http::{self, Api, Shutdown, ValidJson};
 use autoxide_kernel::response::{Data, Problem};
 use axum::Router;
@@ -26,7 +27,6 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 struct CreateNote {

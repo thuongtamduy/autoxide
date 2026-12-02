@@ -132,20 +132,14 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm)
-      - [ ] Chặn 1.0: gỡ cầu tạm `ConnectionTrait` trên handle của `db` (các hàm kernel nhận handle thay connection) và
-            `TenantContext::database()` thô; baseline `raw-database` của `xtask/library-baseline.txt` về rỗng. Đã có (#615 và PR kế): hàm kernel tự dựng câu nhận `db::Executor` thay
-            `ConnectionTrait` — `Outbox::record`, `SyncLog`, kiểm quyền, `OneTimeTokens`, `JobQueue::enqueue*`,
-            `job::runs::{track, progress, set_result}`, `OrgTree::*`, `DirectUploads::*`, `SearchIndex::enqueue`,
-            `Distribution::publish`, `custom_fields::write_index`, `numbering::{next, current}`, `antispam` (`Checked::claim`,
-            `purge_nonces`). Hoãn so với kế hoạch ban đầu:
-            đưa chỗ dùng cầu về kết nối cũ thì nâng baseline `raw-database` (cấm), chuyển sang `Record` là chuyển một
-            phần module mà các phiên khác đang sửa — nên làm ở cụm của từng module. Còn: (a) chỗ module chạy câu
-            SeaORM trên handle, chuyển sang `Record` rồi mới gỡ cầu: `auth` `oauth/` (gồm `fetch_page` trên handle ở
-            `grants.rs`), `ledger` `reconcile.rs` / `payment_refunds.rs` / `simulate.rs`, `compliance` `phone_locks.rs`,
-            `conversations` `voice/recordings.rs`, `orders` `payment_attempts.rs`; (b) hàm kernel chạy câu do module dựng
-            (`fetch_page*`, `rows::lock*`) không nhận handle, gỡ cùng đường cũ; (c) thứ tự khi gỡ cầu: xoá hai `impl
-            ConnectionTrait` của `Read`/`Tx` trước, rồi thêm `impl Executor` riêng cho chúng; (d) `raw-database` về rỗng
-            theo cụm
+      - [ ] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
+            `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
+            `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
+            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật
+      - [ ] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
+            kernel luôn bật (testkit là thành viên) — code của binary gọi API chỉ công khai khi `testing` (vd
+            `TenantContext::database()`) qua gate, chỉ vỡ khi dựng `-p autoxide`. Thêm bước `cargo check -p autoxide`
+            (hay clippy) không bật `testing` vào gate
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
@@ -158,11 +152,6 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             thôi trả `axum::Router`; `TestResponse::status()` / `headers()` / `body(Body)` và trường
             `McpClientError::status` (kiểu `http`) gắn `#[deprecated]` khi không test nào trong repo còn gọi, gỡ bản minor
             sau; `status_code()` là hàm ở lại sau 1.0 (không đổi kiểu trả về của `status()`)
-      - [ ] Chặn 1.0: quyết `http::Validate` còn gắn với `validator` hay không (impl chung cho kiểu của `validator`, derive
-            của kernel sinh mã của `validator_derive`); bỏ thì kernel tự kiểm năm luật, lỗi giữ nguyên mã. Đã quyết: bỏ. Đã làm: derive của kernel
-            cài thẳng `http::Validate`, gọi hàm kiểm của kernel (`http::check`), lỗi trùng từng trường với derive của
-            `validator` (test so). Còn: gỡ impl chung `impl<T: validator::Validate> Validate for T` và `From<ValidationErrors>
-            for Error` khi module cuối bỏ `validator` (theo cụm)
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
@@ -170,13 +159,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       thư viện đã có lớp
       - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
             `catalog` đã chuyển
-      - [ ] Chuyển nốt `invoices` (kể cả `documents.rs`), `plans` (job đối soát hạn mức), `automations`, `ledger`
-            (kể cả `simulate.rs`) sang handle đọc mới `read_latest()` — bỏ `begin_write()` + rollback chỉ để đọc
       - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
             xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
-            `#[validate(email)]` (`http::check::email`, luật HTML5 của `validator`) từ chối; `billing_email` của
-            `plans` vẫn kiểm bằng luật sau. Gộp về một luật khi gỡ `validator` khỏi `http::check`, chặn thêm ký tự
-            định dạng (Cf) ở `email::is_valid`
+            `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
+            bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
+            chặn thêm ký tự định dạng (Cf) ở `email::is_valid`
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
@@ -231,24 +218,28 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
   - [ ] Còn lại: huỷ dời khách, migrate placement, nhập sản
-        phẩm (chưa có cách dừng giữa chừng); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
+        phẩm (chưa có cách dừng giữa chừng — thiết kế: như lượt xuất, thêm cột `cancel_requested` vào bảng lượt; tool
+        huỷ chỉ đặt cờ, bước đang chạy kiểm cờ theo vòng 2 giây bằng `select!` và bỏ transaction chép ở đích (rollback,
+        không còn gì để xoá); dời khách chỉ huỷ được trước `switched` như `TenantMoves::abort`, rồi gắn
+        `cancel_with`; migrate placement dừng giữa hai migration, không giữa một migration; nhập sản phẩm dừng giữa hai
+        lô, lô đã ghi giữ nguyên); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
         `conversations`, `ledger`, `plans`; `plans.change_subscription` (và REST) bắt `reference` nhưng không dùng — doc REST hứa "gọi
         lại không đổi gì thêm" mà gọi lại vẫn ghi event (dùng làm khoá rồi mới đánh `idempotent`, hay bỏ trường);
         gọi lại `plans.provision_tenant` sau khi mất response chỉ nhận `tenant_slug_taken`, không có id lượt cấp phát
         và MCP không có tool liệt kê lượt cấp phát; `plans.update_plan` xoá rồi chèn lại grants mà event chỉ giữ
         code / name / status (cân nhắc `destructive`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
-  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_cancelled` mất nếu ghi event lỗi sau khi đã đổi
-        trạng thái rồi người dùng huỷ lại (như `request()`); đường task không gắn cảnh báo deprecation của tool trạng
-        thái (gắn ở `tasks/get` thì số đo gọi tool cũ tăng theo mỗi lượt hỏi); `ttlMs` của task là `null` dù lượt xuất có
-        hạn lưu (cần `Background` khai hạn lưu); chưa test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); có
-        sẵn từ trước: lượt xuất `failed` không được job chạy lại dù `max_attempts: 3`; lượt dời khách hết lượt thử lại để
-        task `working` mãi (cần cờ `gave_up` cho `TenantMove`, có migration); MCP báo `module_not_enabled` /
-        `tenant_read_only` trước `quota_exhausted` (REST ngược lại; `call_tool` dùng chung với `automations`, đổi thứ tự
-        là quyết định riêng); có sẵn từ trước, cả REST: huỷ đơn đã trả tiền mà bước hoàn (`refund_cancelled`) lỗi tạm thì
-        gọi huỷ lại trả `Already`, không hoàn lại, không job nào quét lượt hoàn `pending` của `orders` (cần job quét, hay
-        gọi lại hoàn khi `Already` nhưng giữ đúng phần `keep` của người mua huỷ); `ledger.resolve_exception` hỏng ở
-        transaction cuối để mục kẹt `resolving`, gọi lại trả như đã xong (cần job quét); `bookings.cancel_booking`,
+  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_requested` mất nếu ghi event lỗi sau khi lượt đã
+        tạo (xin lại trả lượt đang chạy mà không ghi bù — sửa như huỷ: id event cố định + `Outbox::record_once`); cờ
+        `gave_up` của dời khách không được đặt khi lượt thử cuối hết thời gian, panic hay tiến trình chết giữa lượt (worker
+        đưa job vào dead-letter mà không gọi handler — cần móc "job hỏng hẳn" của job queue); chưa
+        test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); để lại sau khi sửa "gọi lại không làm lại" ở module
+        tiền (kiểm độc lập): huỷ cả đơn có khoản trả bằng điểm / thẻ quà tặng (`tender.*`) ghi lượt hoàn `manual` mà không
+        ai trả lại điểm (có từ trước; cần `Tender` trả lại điểm — quyết định riêng của `customers`); phần giữ lại của người
+        mua huỷ muộn (`post_retention`, bút toán) lỗi sau khi huỷ thì gọi lại không ghi lại (lượt hoàn vẫn đúng, chỉ thiếu
+        bút toán thu nhập); mục `ledger` kẹt `resolving` từ trước khi mục nhớ thanh toán đã nhận (`claimed_payment_id`
+        trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
+        `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`); còn: `bookings.cancel_booking`,
         `ledger.simulate_payment` gọi lại trả 409 thay vì bản hiện có. Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
@@ -319,15 +310,12 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
-- [ ] Kernel: phá vòng tham chiếu (`Arc` qua các ô late-binding `Later` giữa service module) giữ `DatabaseRegistry`
-      sống sau khi bỏ `Runtime` — pool placement không tự đóng (G3 đo được); rồi đổi mọi lệnh CLI sang `runtime.close()`
-      và kiểm `TestApp` không rò kết nối
-- [ ] eKYC ở sandbox không tự xong: `start` trả `Pending` mã `sandbox:…`, nhưng `compliance` chỉ hỏi `fetch` khi có callback
-      ký bởi nhà cung cấp thật — lượt thử ở sandbox đứng `pending` mãi. Cần đường hoàn tất lượt giả (vd `compliance` xếp
-      job hỏi `fetch` ngay khi phiên là `Pending`), quyết theo khách như `fetch`
-- [ ] `PartnerGuard::sandbox` coi `tenant_not_found` là khách thật: job của một sandbox đã bị xoá hẳn khỏi sổ khách có thể
-      gọi đối tác thật (không sinh kết quả giả cho ai; có từ trước, kiểm độc lập eKYC nêu). Cân nhắc từ chối thay vì rơi
-      sang đối tác thật khi khách không có trong sổ ở chế độ nhiều khách
+- [ ] `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
+      mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
+      `SalePriceSource` khi có module cài nó
+- [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
+      Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
+      thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
@@ -435,15 +423,19 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
 
-- [ ] G3 còn lại: báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module (phần `upgrade`,
-      `doctor` báo bản mới, compose/Kubernetes, ma trận nâng cấp trong CI đã xong qua #687, #689)
 - [ ] G4 còn lại: đăng SDK Python lên PyPI (chủ dự án tạo dự án trên PyPI trước); chạy bộ eval agent với mô hình thật
       (chủ dự án thêm secret). Đã xong: người duyệt phải phủ phạm vi của agent, `approve` gắn duyệt, `mcp-approval`
       đối chiếu tool ↔ endpoint, 5 tool trả kiểu có schema, chống prompt injection, `Problem.type` URI,
       `Idempotency-Key` bắt buộc, khung eval agent
-- [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
-      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
-      thêm `.etag()`
+  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
+        lúc xin (chủ key được nới quyền trong 24 giờ thì lệnh "mọi thứ tôi thấy" chạy rộng hơn lúc duyệt — cần
+        `bounded_by` theo `requester` khi gửi lại); grant `own` so theo đơn vị, không theo chủ bản ghi; phủ phạm vi chưa
+        nhận `subtree` ở gốc khách = cả khách, hay hợp nhiều grant hẹp phủ một grant rộng (từ chối thừa, phía an toàn);
+        kết quả task MCP (`tasks/get`) chưa mang `_meta` `autoxide/untrusted`; mỗi `POST` đã đăng nhập nay đi qua kho
+        idempotency (thêm hai lệnh ghi trên đường nóng — đo nếu cần)
+- [ ] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
+      nhau không báo khi gộp tài liệu (`crates/kernel/src/http/mod.rs` `webhooks.paths.extend`, `http/webhook.rs`
+      `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động
 - [ ] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc
 - [ ] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
       đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`)
@@ -454,9 +446,28 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
 - [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
-- [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
-      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
-      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
+  - [x] Cây khoá của kernel (`security/keys/`: `KeyProvider`, `LocalKeyProvider` + kho `AUTOXIDE_KEY_STORE`,
+        `kernel_tenant_keys`, `kernel_data_keys`, `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá
+        khách huỷ tenant key)
+  - [x] Chuỗi audit có khoá `audit-v2` (HMAC theo khách, đầu chuỗi có chữ ký, data upgrade ký đầu chuỗi có sẵn)
+  - [ ] Neo chuỗi audit ra ngoài: `AuditAnchor`, khoá ký Ed25519, job `audit.anchor`, `autoxide audit verify --anchors`
+  - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
+        `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
+        §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module
+        mà phiên khác đang sửa
+  - [ ] Retention key: bọc lại DEK của bảng trong `Module::retained_tables` trước khi xoá khách huỷ tenant key
+  - [ ] `KeyProvider` của module bộ nối (KMS / Vault) cắm thay `LocalKeyProvider` (hiện kernel luôn dùng bản local);
+        lệnh xoay khoá chuỗi audit (`DataKeys::rotate` đã có, chưa có lệnh CLI)
+  - [ ] Rủi ro nhỏ từ kiểm độc lập (02/12), chưa sửa: `keys rotate-kek` chạy cùng lúc xoá khách có thể ghi lại file khoá
+        vừa huỷ (đừng chạy song song; nên khoá theo khách); khoá chuỗi đã nghỉ vẫn kiểm được dòng ở mọi số thứ tự (ghi
+        số thứ tự lúc nghỉ khoá); doctor chưa báo lỗi ở production khi khoá gốc nằm trong database mà chuỗi audit dựa
+        vào nó, chưa kiểm quyền kho khoá lúc khởi động; `DataKeys` (hạng `unstable`) mở `bytes()` / `provider()` cho
+        mọi module — §14.2 l muốn bộ khoá nội bộ kernel; khách mới chưa tự có tenant key (chạy lại `keys init`);
+        `autoxide migrate down kernel N` lùi riêng `k0003` khi `audit` còn `v2` thì mất khoá chuỗi (rollback theo phiên
+        bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"
+- [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
+      loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
+      (chạm thuế, không tự sửa)
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`
@@ -464,7 +475,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `tenancy/migration.rs`) và các migration `m00xx` của `auth`, `content`, `media`, `menus`, `notes` — các chỗ này
       chưa có tham số nên đổi sang `statement(backend, sql, [])` là đủ (kiểm thêm: migration đã phát hành không sửa,
       đổi chỉ khi lúc sửa migration khác)
-- [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
+- [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi; phần đã xong ở
+      [`roadmap/done.md`](roadmap/done.md) mục G16):
   - [x] Mỗi request đã đăng nhập tốn ~2 ms CPU — **xong qua #691** (SQLite build với QPSG; `auth/me`
         1,79 → 0,99 ms CPU, 1 786 → 3 156 req/s trên máy cloud 4 vCPU). **Nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL
         ở mọi lần chạy (~32% CPU, ≈0,7 ms/request): SQLite 3.54.1 (`libsqlite3-sys` 0.40, nâng 21/11, commit `13600c80`)
@@ -475,33 +487,23 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
         lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
         settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
-  - [ ] Sau đó: jemalloc (`#[global_allocator]`; đo bằng LD_PRELOAD: Postgres 0,93 → 0,67 ms) — ghi STACK.md + quyết
-        định, kiểm Windows/musl; chỉ ping kết nối khi nhàn rỗi lâu (`test_before_acquire_if_idle_for`, SeaORM,
-        `crates/kernel/src/data/database.rs:412-419`, Postgres +13% rps); gộp bớt lớp middleware `from_fn`; bớt span
-        tracing trên đường nóng. Postgres: Autoxide ~1,0 ms + Postgres ~0,57 ms mỗi `auth/me`
-  - [ ] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần (`crates/kernel/src/http/idempotency.rs:107-113` rồi
-        handler) → middleware cất `Principal` vào extensions, extractor dùng lại
-  - [ ] List `content` trả nguyên `body` từng dòng (54 KB / 50 dòng) → list trả bản tóm tắt, thân bài chỉ ở `GET
-        /entries/{id}` (phá vỡ — làm trước 1.0)
-  - [ ] `kernel/find` trên Postgres tụt ở 50 kết nối (pool đọc 10 cạn; `crates/kernel/src/ops/find.rs:373-389`) →
-        giới hạn module hỏi song song, kiểm quyền/module bật một lượt trong bộ nhớ
-  - [ ] Tìm kiếm `LIKE '%…%'` quét cả bảng (`crates/kernel/src/data/search.rs:69`) → tìm kiếm toàn văn sau một trait
-        (FTS5 / `tsvector` hay `pg_trgm`), test cả hai database, ghi quyết định
-  - [ ] SQLite: nhật ký request dùng chung bên ghi duy nhất → tuỳ chọn lấy mẫu (chỉ lệnh ghi và lỗi)
-  - [ ] Heap lúc rảnh ~163 MiB, RSS ~300 MiB → đo heap chứa gì trước khi tối ưu
-  - [ ] G9: chạy `load.yml` lần đầu để điền `docs/quality/load-baseline.json` (đang toàn `null`), thêm chỉ số "CPU ms /
-        request"; sửa xong thì cập nhật `docs/CAPACITY.md` EN+VI (đang cao hơn đo thực 3–4 lần)
+  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: Postgres chậm hơn với cụm toàn âm tiết rất phổ biến (bộ đo 24
+        âm tiết, 100k dòng: "dầu ăn nước" 32 → ~140 ms; trigram lossy, Postgres tự chọn GIN vì ước sai) — đo lại trên
+        dữ liệu thật, cân nhắc `pg_trgm` `word_similarity` hay cột `tsvector` cho cụm nhiều từ; ô tìm của module trên
+        bảng lớn (`support` tickets, `forms` submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`
+  - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
+        nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
+        từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
+- [ ] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
+      thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
+      cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi); thêm test qua `Sender`
+      cho dòng giao cũ thiếu `sandbox` (hiện chỉ test hàm `with_sandbox_flag`)
 - [ ] CodeQL: soát các cảnh báo còn mở trên `main` (~60, có mức critical) — **cần chủ dự án cho xem danh sách**: phiên
       G17 gọi `code-scanning/alerts` bị từ chối quyền (403 "Resource not accessible by integration"). Phần tên file
       đã xong: không còn file `tests_*.rs` (đổi thành `*_tests.rs` ở #688), `paths-ignore` khớp `is_test_file`
-- [ ] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
-      bận (chạy riêng xanh)
-- [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
-      `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
-- [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

@@ -150,20 +150,28 @@ impl SecretKey {
         let sealer = self
             .sealer
             .get_or_try_init(|| async {
-                let current = self.derive(super::seal::PURPOSE).await?;
-                let mut previous: Vec<[u8; 32]> = Vec::new();
-                for old in self.previous.iter() {
-                    previous.push(derive_from(old, super::seal::PURPOSE)?);
-                }
-                if self.configured.is_some()
-                    && let Some(stored) = read_key(self.database.read()).await?
-                {
-                    previous.push(derive_from(&stored, super::seal::PURPOSE)?);
-                }
+                let (current, previous) = self.key_ring(super::seal::PURPOSE).await?;
                 Sealer::new(current, previous)
             })
             .await?;
         Ok(sealer.clone())
+    }
+
+    /// The key derived for `purpose` from the current master key, and the keys derived for it from every old
+    /// master key (`AUTOXIDE_SECRET_KEY_PREVIOUS` and, when `AUTOXIDE_SECRET_KEY` is set, the key the kernel
+    /// generated earlier in the database): what encrypts, and what may still open.
+    pub(crate) async fn key_ring(&self, purpose: &str) -> Result<([u8; 32], Vec<[u8; 32]>), Error> {
+        let current = self.derive(purpose).await?;
+        let mut previous: Vec<[u8; 32]> = Vec::new();
+        for old in self.previous.iter() {
+            previous.push(derive_from(old, purpose)?);
+        }
+        if self.configured.is_some()
+            && let Some(stored) = read_key(self.database.read()).await?
+        {
+            previous.push(derive_from(&stored, purpose)?);
+        }
+        Ok((current, previous))
     }
 
     /// `true` when the master key comes from `AUTOXIDE_SECRET_KEY`; `false` when the kernel generated it
@@ -272,6 +280,14 @@ impl KeyConfig {
     pub(crate) fn is_configured(&self) -> bool {
         let keys = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         keys.configured.is_some()
+    }
+
+    /// SHA-256 of the configured master key, first 8 hex characters (`None` when not configured).
+    pub(crate) fn fingerprint(&self) -> Option<String> {
+        let keys = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keys.configured.as_ref().map(|key| {
+            Sha256::digest(key).iter().take(4).map(|byte| format!("{byte:02x}")).collect()
+        })
     }
 
     /// The program's `SecretKey` on `database`.

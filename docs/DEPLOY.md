@@ -1140,6 +1140,49 @@ For a rolling update behind a load balancer:
 With a single server and no load balancer, keep the drain at `0`: there is nowhere else to
 send requests, and the drain would only delay the stop.
 
+## Keys for encrypted data and the audit log
+
+Two things use keys beyond `AUTOXIDE_SECRET_KEY` (the master key):
+
+- **The audit log is signed.** Each tenant's audit chain is keyed with an HMAC key of its own, kept in the table
+  `kernel_data_keys` and wrapped with the installation key (derived from `AUTOXIDE_SECRET_KEY`). Someone who can write to
+  the database cannot edit, delete or insert audit entries without
+  `autoxide doctor` (check `audit.chain`) reporting it. Nothing to configure. What it does **not** catch yet: an older
+  signed chain head put back (from a backup) with the entries after it deleted, or the whole database restored to an
+  older copy — keep backups out of reach of whoever runs the database.
+- **Tenant keys** (for encrypting sensitive personal data field by field, rolled out module by module): one random key
+  per tenant, kept in a **key store** — a directory outside the database and outside its backups, set with
+  `AUTOXIDE_KEY_STORE` (an absolute path, `0700`, files `0600`). The database only records a check value of each key,
+  so a copy of the database alone opens nothing.
+
+**Create the keys.** Set `AUTOXIDE_KEY_STORE` on every server (servers share one key store: a shared volume, or one
+copy restored on each), then:
+
+```sh
+autoxide keys init     # creates the key of every tenant that has none; never replaces a key
+autoxide keys status   # one line per tenant: key ready / missing / destroyed, data keys
+```
+
+Run `autoxide keys init` again after creating tenants. A key the database recorded but the key store does not have is
+an error (`db.tenant_key_missing`): Autoxide never creates a new key in its place, because data under the old key would
+be lost silently.
+
+**Back up the key store** apart from the database: another place, other credentials. Restoring needs a key store
+backup **as new as or newer than** the database backup (a tenant created after the key store backup has lost its key)
+and the `AUTOXIDE_SECRET_KEY` that wrapped it. Keep key store backups no longer than you must keep deleted tenants'
+data: erasing a tenant destroys its key, and the encrypted data in older database backups becomes unreadable only
+once every copy of that key is gone.
+
+**Rotate the installation key** (routine, or after a leak): set the new `AUTOXIDE_SECRET_KEY` with the old one in
+`AUTOXIDE_SECRET_KEY_PREVIOUS` on every server, restart, run `autoxide secrets reseal` and `autoxide keys rotate-kek`
+(wraps every tenant key and every installation-wrapped data key again, without changing any of them), back up the key
+store again, then remove the old key. With the master key kept in the database (`AUTOXIDE_SECRET_KEY` unset), a copy of
+the database and of the key store together open everything: `autoxide doctor` warns.
+
+**Losing a key.** Losing the key store (or the `AUTOXIDE_SECRET_KEY` that wraps it) loses the data encrypted under
+those tenant keys — restore the key store from its backup. Losing the audit chain key (a deleted `kernel_data_keys`
+row, or a lost `AUTOXIDE_SECRET_KEY`) loses the ability to **verify** the audit log, not the entries themselves.
+
 ## Scheduled backups
 
 Besides `autoxide backup` run by hand, every process that runs background work backs up every

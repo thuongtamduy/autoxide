@@ -25,6 +25,7 @@
 # API key (1 000 000 request/phút để không có 429, burst LOADTEST_RATE_LIMIT_BURST, mặc định 30 như
 # cấu hình mặc định — lô của `database` là burst / 4) để đo chi phí đếm mỗi request.
 # LOADTEST_ONLY=api_key chỉ chạy bài GET /auth/me bằng API key (so nhanh trước / sau).
+# LOADTEST_ONLY=find chỉ chạy tìm xuyên module (`GET /kernel/find`) ở 50 kết nối, và đọc thường trong lúc tìm.
 #
 # Bộ dữ liệu cỡ thật (bước 39 B2): LOADTEST_DATASET=small|full sinh dữ liệu bằng `scripts/bench-seed.sh`
 # (binary build với `--features bench-seed`; bài hai ngôn ngữ `en,vi`) rồi thêm các bài đọc công khai
@@ -33,7 +34,7 @@
 #
 # Đo hằng tuần trên CI (71-G9, `.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
 # list có pagination, tạo bản ghi, MCP tools/call, đọc có xác thực) và LOADTEST_JSON_OUT=<file> ghi thêm mỗi bài
-# một dòng JSON (name, connections, rps, p50/p95/p99 tính bằng mili giây, tỉ lệ 2xx) cho `scripts/load-compare.py`
+# một dòng JSON (name, connections, rps, p50/p95/p99 tính bằng mili giây, tỉ lệ 2xx, CPU ms của máy chủ mỗi request) cho `scripts/load-compare.py`
 # so với `docs/quality/load-baseline.json`. Số liệu CI là số của runner chung, nhiễu: dùng ngưỡng rộng, không so tuyệt đối.
 #
 # Máy tạo tải và máy chủ chạy chung một máy nên tranh CPU: số đo là cận dưới, dùng để so
@@ -157,14 +158,23 @@ sleep 2 # để bộ phát event ghi audit log
 AUTH="authorization: Bearer $TOKEN"
 MCP_BODY='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"auth.whoami","arguments":{}}}'
 
+# Thời gian CPU (user + system, đơn vị tick) máy chủ đã dùng: trường 14 và 15 của /proc/<pid>/stat.
+server_cpu_ticks() {
+  awk '{ print $14 + $15 }' "/proc/$SERVER/stat"
+}
+
 # run <tên> <số kết nối> <tham số oha…>
 run() {
   local name="$1" connections="$2"
   shift 2
+  local cpu_before cpu_after
+  cpu_before="$(server_cpu_ticks)"
   oha --no-tui -z "$DURATION" -c "$connections" --output-format json "$@" >result.json
-  python3 - "$name" "$connections" <<'PY'
+  cpu_after="$(server_cpu_ticks)"
+  python3 - "$name" "$connections" "$((cpu_after - cpu_before))" "$(getconf CLK_TCK)" <<'PY'
 import json, os, sys
 name, connections = sys.argv[1], sys.argv[2]
+cpu_ticks, clk_tck = int(sys.argv[3]), int(sys.argv[4])
 r = json.load(open("result.json"))
 s, p = r["summary"], r["latencyPercentiles"]
 codes = r.get("statusCodeDistribution", {})
@@ -174,6 +184,9 @@ errors = sum(dist.values())
 ok = sum(v for k, v in codes.items() if k.startswith("2"))
 total = sum(codes.values()) + errors
 ms = lambda v: f"{(v or 0) * 1000:8.2f}"
+# CPU của tiến trình máy chủ (user + system, mọi thread) chia cho số request: chi phí thật của một request, ít phụ
+# thuộc số kết nối và máy tạo tải hơn request/s.
+cpu_ms = 1000 * cpu_ticks / clk_tck / max(total, 1)
 out = os.environ.get("LOADTEST_JSON_OUT")
 if out:
     with open(out, "a") as handle:
@@ -181,10 +194,11 @@ if out:
             "name": name, "connections": int(connections), "rps": s["requestsPerSec"],
             "p50_ms": (p.get("p50") or 0) * 1000, "p95_ms": (p.get("p95") or 0) * 1000,
             "p99_ms": (p.get("p99") or 0) * 1000, "ok_ratio": ok / max(total, 1),
+            "cpu_ms_per_request": cpu_ms,
         }) + "\n")
 bad = {k: v for k, v in codes.items() if not k.startswith("2")}
 note = (f"  non-2xx {bad}" if bad else "") + (f"  errors {dist}" if errors else "")
-print(f"| {name:<34} | {connections:>5} | {s['requestsPerSec']:>9.0f} | {ms(p.get('p50'))} | {ms(p.get('p95'))} | {ms(p.get('p99'))} | {100 * ok / max(total, 1):6.2f}% |{note}")
+print(f"| {name:<34} | {connections:>5} | {s['requestsPerSec']:>9.0f} | {ms(p.get('p50'))} | {ms(p.get('p95'))} | {ms(p.get('p99'))} | {cpu_ms:7.3f} | {100 * ok / max(total, 1):6.2f}% |{note}")
 PY
 }
 
@@ -253,8 +267,8 @@ if [ -n "${LOADTEST_SOAK:-}" ]; then
 fi
 echo "## $backend ($TENANCY) — $(nproc) CPU, ${DURATION} mỗi bài"
 echo
-echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms |  Thành công |"
-echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: |"
+echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms | CPU ms/req |  Thành công |"
+echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: | ------: |"
 # Đọc công khai của website trên bộ dữ liệu cỡ thật (bước 39 B2): không đăng nhập, như trình duyệt
 # hay CDN gọi. Lấy địa chỉ thật từ chính API (bài thứ 10 của trang đầu, danh mục đầu, ảnh của bài).
 public_reads() {
@@ -296,6 +310,16 @@ if [ "${LOADTEST_ONLY:-}" = hot ]; then
   curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
   exit 0
 fi
+if [ "${LOADTEST_ONLY:-}" = find ]; then
+  # Tìm xuyên module (Ctrl K) hỏi nhiều nguồn, mỗi nguồn một kết nối đọc: đo ở 50 kết nối, rồi đọc thường chạy cùng lúc
+  # với tìm để thấy tìm có rút cạn pool đọc của request khác không.
+  run "find (q=user)" 50 -H "$AUTH" "$BASE/api/v1/kernel/find?q=user"
+  oha --no-tui -z "$DURATION" -c 50 --output-format json -H "$AUTH" "$BASE/api/v1/kernel/find?q=user" >/dev/null &
+  finding=$!
+  run "read (auth/me) trong lúc tìm" 16 -H "$AUTH" "$BASE/api/v1/auth/me"
+  wait "$finding"
+  exit 0
+fi
 if [ "${LOADTEST_ONLY:-}" = api_key ]; then
   run "GET /auth/me (API key, ${LOADTEST_RATE_LIMIT_STORE:-off})" "$CONNECTIONS" -H "authorization: Bearer $API_KEY" "$BASE/api/v1/auth/me"
   run "MCP auth.whoami (API key, ${LOADTEST_RATE_LIMIT_STORE:-off})" "$CONNECTIONS" -m POST -H "authorization: Bearer $API_KEY" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
@@ -317,8 +341,8 @@ if [ -n "${LOADTEST_DATASET:-}" ]; then public_reads; fi
 echo
 echo "### Tăng dần số kết nối: đọc (GET /auth/me) và ghi (PATCH /auth/users/{id})"
 echo
-echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms |  Thành công |"
-echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: |"
+echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms | CPU ms/req |  Thành công |"
+echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: | ------: |"
 for connections in $RAMP; do
   run "đọc" "$connections" -H "$AUTH" "$BASE/api/v1/auth/me"
 done
@@ -330,8 +354,8 @@ if [ "$TENANCY" = multi ]; then
   echo
   echo "### Người dùng của một khách (máy chủ có $((${LOADTEST_TENANTS:-100} + ${LOADTEST_DEDICATED:-10} + 1)) khách)"
   echo
-  echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms |  Thành công |"
-  echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: |"
+  echo "| Bài đo                             | Kết nối |  Request/s |   p50 ms |   p95 ms |   p99 ms | CPU ms/req |  Thành công |"
+  echo "| ---------------------------------- | ----: | --------: | -------: | -------: | -------: | ------: | ------: |"
   # `LOADTEST_PLAN=1` (bước 35): khách s1 có thuê bao gói bật mọi module (không giới hạn), s2 không
   # có — so lớp chặn theo gói của hai đường. Bản chưa có module `plans` thì bỏ qua bước gán gói.
   slugs="s1 d1"

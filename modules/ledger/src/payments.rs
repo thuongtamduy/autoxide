@@ -439,7 +439,7 @@ impl LedgerService {
         handle.find::<PaymentRow>().filter(PaymentRow::ID.eq(id)).one().await
     }
 
-    /// Thanh toán `id` đọc qua đường ghi (bản vừa ghi; read replica có thể chưa thấy).
+    /// Thanh toán `id` đọc bản commit mới nhất (bản vừa ghi; read replica có thể chưa thấy).
     pub(crate) async fn fresh_payment(
         tenant: &TenantContext,
         id: Uuid,
@@ -730,6 +730,20 @@ impl LedgerService {
         received: Money,
         via: &str,
     ) -> Result<bool, Error> {
+        self.capture_for(tenant, id, received, via, None).await
+    }
+
+    /// Như [`capture`](Self::capture); `claim`: mục chờ đã nhận việc khớp thanh toán này — đánh dấu mục "chính lệnh
+    /// này đã ghi thu" (`claim_captured`) CÙNG transaction chuyển thanh toán `succeeded`, để bên hoàn tất mục biết
+    /// tiền của mục đã vào sổ hay thanh toán được thu bằng đường khác.
+    pub(crate) async fn capture_for(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        received: Money,
+        via: &str,
+        claim: Option<Uuid>,
+    ) -> Result<bool, Error> {
         let current = Self::fresh_payment(tenant, id).await?.ok_or_else(payment_not_found)?;
         if current.status == "succeeded" {
             return Ok(false);
@@ -820,6 +834,18 @@ impl LedgerService {
             outbox
                 .record(&transaction, tenant, Actor::system(), payment_subject(id), &event)
                 .await?;
+            if let Some(claim) = claim {
+                transaction
+                    .update::<crate::entity::Exception>()
+                    .set(crate::entity::Exception::CLAIM_CAPTURED, true)
+                    .filter(crate::entity::Exception::ID.eq(claim))
+                    .filter(
+                        crate::entity::Exception::STATUS.eq(crate::reconcile::RESOLVING.to_owned()),
+                    )
+                    .filter(crate::entity::Exception::CLAIMED_PAYMENT_ID.eq(Some(id)))
+                    .exec()
+                    .await?;
+            }
             transaction.commit().await?;
             Ok(())
         })
@@ -1011,8 +1037,8 @@ pub(crate) fn collected(row: &PaymentRow) -> i64 {
     row.captured_minor.unwrap_or(row.amount_minor)
 }
 
-/// Bản ghi khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read replica
-/// có thể chưa thấy (như đọc qua kết nối ghi trước đây). Không khoá dòng.
+/// Bản ghi khớp `condition` đọc bản commit mới nhất (`read_latest()`): thấy bản vừa commit mà read replica có thể chưa
+/// thấy, không mở transaction ghi. Không khoá dòng.
 pub(crate) async fn fresh<R: Record>(
     tenant: &TenantContext,
     condition: Cond<R>,
@@ -1020,8 +1046,5 @@ pub(crate) async fn fresh<R: Record>(
 where
     R::Scope: AcceptedBy<InTenant>,
 {
-    let transaction = tenant.db().begin_write().await?;
-    let found = transaction.find::<R>().filter(condition).one().await?;
-    transaction.rollback().await?;
-    Ok(found)
+    tenant.db().read_latest().find::<R>().filter(condition).one().await
 }

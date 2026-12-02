@@ -12,6 +12,7 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpCo
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::{Background, NoInput, Tool};
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
@@ -21,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 const RUN: Permission = Permission::new("work.run", "Run background work.");
 
@@ -235,4 +235,37 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
     })
     .await
     .unwrap();
+}
+
+/// Như `Works`, nhưng tool trạng thái `get` bị khai deprecated.
+struct OldStatus(Board);
+
+impl Module for OldStatus {
+    fn name(&self) -> &'static str {
+        "work"
+    }
+
+    fn permissions(&self) -> Vec<Permission> {
+        vec![RUN]
+    }
+
+    fn tools(&self) -> Vec<Tool> {
+        Works(self.0.clone()).tools()
+    }
+
+    fn deprecations(&self) -> Vec<http::Deprecation> {
+        vec![http::Deprecation::tool("get", "2026-12-01").successor("cancel")]
+    }
+}
+
+/// Task gọi tool trạng thái thay người gọi nên client không thấy cảnh báo deprecation của nó; tới hạn bỏ thì task
+/// hỏng. Khởi động báo lỗi: người viết module phải trỏ `Background` sang tool dùng thay trước.
+#[test]
+fn tool_trang_thai_deprecated_bi_chan_luc_khoi_dong() {
+    let modules = Modules::new(vec![Box::new(OldStatus(Board::default()))]).unwrap();
+    let error = modules.tools().unwrap_err().to_string();
+    assert!(
+        error.contains("runs in the background with tool `get`, which is deprecated"),
+        "{error}"
+    );
 }

@@ -97,7 +97,7 @@ async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
             .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
             .await
             .unwrap();
-        assert_eq!(refused.structured_content.unwrap()["code"], "kernel.approval_forbidden");
+        assert_eq!(refused.structured_content.unwrap()["code"], "kernel.approval_session_required");
         agent.cancel().await.unwrap();
 
         let person = app.mcp("boss").await.unwrap();

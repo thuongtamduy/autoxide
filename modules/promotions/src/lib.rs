@@ -165,11 +165,10 @@ impl Module for PromotionsModule {
             context.block_data(block.name, block_data.clone())?;
         }
         // `catalog` không gọi thẳng `dyn Promotions` được (promotions phụ thuộc catalog — gọi ngược
-        // là vòng phụ thuộc), nên promotions cắm nguồn giá giảm tự động vào catalog. Catalog thật
-        // luôn có điểm cắm; bản giả trong test có thể không có thì bỏ qua.
-        if let Ok(extensions) = context.require::<dyn autoxide_catalog::api::CatalogExtensions>() {
-            extensions.set_sale_price_source(Arc::new(provider::SalePrices(service.clone())));
-        }
+        // là vòng phụ thuộc), nên promotions công bố nguồn giá giảm tự động; catalog đọc muộn (`later`).
+        context.provide::<dyn autoxide_catalog::api::SalePriceSource>(Arc::new(
+            provider::SalePrices(service.clone()),
+        ))?;
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
             Arc::new(vouchers::PromotionsPrivacy),

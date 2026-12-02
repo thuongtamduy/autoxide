@@ -96,6 +96,11 @@ axum = { version = "0.8", features = ["ws"] }
 # để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
 # Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.
 matchit = "0.8"
+# Bộ cấp phát bộ nhớ của binary `autoxide` (không của kernel hay module): jemalloc ít tranh lock giữa các thread
+# hơn bộ cấp phát của glibc khi tải cao. Không có cho Windows MSVC — binary đó dùng bộ cấp phát của hệ điều hành.
+# `background_threads`: một luồng nền trả trang nhớ đã giải phóng về hệ điều hành; không có thì máy chủ rảnh giữ mãi
+# phần đã dùng lúc khởi động (đo RSS lúc rảnh 246 → 171 MB trên SQLite).
+tikv-jemallocator = { version = "0.7", features = ["background_threads"] }
 tower-http = { version = "0.7", features = [
   "catch-panic",
   "compression-br",
@@ -127,7 +132,7 @@ utoipa-scalar = { version = "0.4", features = ["axum"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 validator = { version = "0.21", features = ["derive"] }
-# Tên miền Unicode → ASCII (UTS 46) khi kiểm email ở `auth`: cùng crate và bước mà `validator` dùng, đã có trong cây phụ
+# Tên miền Unicode → ASCII (UTS 46) khi kiểm email ở `auth` và `#[validate(email)]` của kernel; đã có trong cây phụ
 # thuộc qua `url`.
 idna = "1.1"
 uuid = { version = "1.29", features = ["serde", "v7"] }

@@ -723,3 +723,55 @@ async fn ma_sandbox_o_khach_that_khong_xac_thuc_ho_so() {
     .await
     .unwrap();
 }
+
+/// Sandbox: lượt định danh giả tự hoàn tất. Không nhà cung cấp thật nào gửi callback ký cho lượt `sandbox:…`, nên
+/// trước đây hồ sơ đứng `pending` mãi; nay `start` ghi một callback giả và xếp job xử lý, job hỏi `fetch` (lớp bọc
+/// sandbox trả kết quả giả) và hồ sơ thành `verified`. Nhà cung cấp thật không bị gọi lần nào.
+#[tokio::test]
+async fn sandbox_tu_hoan_tat_luot_dinh_danh_gia() {
+    TestDatabase::run(async |test| {
+        let verifier = Arc::new(FakeIdentityVerifier::new());
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .provide::<dyn IdentityVerifier>(verifier.clone())
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let acme = app.tenant("acme").await.unwrap();
+        let path = format!("/api/v1/kernel/tenants/{}/sandboxes", acme.id());
+        let created = app
+            .request(Method::POST, &path)
+            .token("owner")
+            .json(json!({"name": "Try"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{:?}", created.json());
+        let id: Uuid = created.json()["data"]["id"].as_str().unwrap().parse().unwrap();
+        run_jobs(&app).await;
+        let sandbox = autoxide_kernel::tenancy::TenantId::from_uuid(id);
+        assert!(app.registry().tenant(sandbox).await.unwrap().is_sandbox());
+
+        let gate = app.api::<dyn KycGate>().unwrap();
+        let subject = Subject::User(Uuid::from_u128(9));
+        let party = autoxide_kernel::identity::PartyType::Individual;
+        let session = gate.start(sandbox, subject.clone(), party, None).await.unwrap();
+        assert_eq!(session.kind, "pending");
+        assert_eq!(gate.status(sandbox, subject.clone()).await.unwrap().status, "pending");
+        run_jobs(&app).await;
+        let status = gate.status(sandbox, subject).await.unwrap();
+        assert_eq!(status.status, "verified", "{status:?}");
+        assert!(verifier.started.lock().unwrap().is_empty(), "the real provider was started");
+        assert!(verifier.fetched.lock().unwrap().is_empty(), "the real provider was asked");
+
+        // Khách thật: lượt vẫn chờ callback của nhà cung cấp, không có job giả.
+        let real = Subject::User(Uuid::from_u128(10));
+        let session = gate.start(acme.id(), real.clone(), party, None).await.unwrap();
+        run_jobs(&app).await;
+        assert_ne!(gate.status(acme.id(), real).await.unwrap().status, "verified", "{session:?}");
+    })
+    .await
+    .unwrap();
+}

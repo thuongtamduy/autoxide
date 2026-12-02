@@ -25,7 +25,7 @@ use sea_orm::{ConnectionTrait, SqlErr};
 use uuid::Uuid;
 
 use super::{BACKUP_PREFIX, BackupSink, StorageSink, write_backup};
-use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use crate::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use crate::database::Database;
 use crate::error::Error;
 use crate::job::{JobContext, JobHandler, Schedule};
@@ -90,11 +90,7 @@ impl BackupConfig {
             if hours == 0 { Ok(0) } else { parse_in_range(raw, 1u64, 720) }
         });
         let keep = reader.get_with(&KEEP, |raw| parse_in_range(raw, 1u64, 365));
-        let include_files = reader.get_with(&INCLUDE_FILES, |raw| match raw {
-            "true" => Ok(true),
-            "false" => Ok(false),
-            _ => Err("must be `true` or `false`".to_owned()),
-        });
+        let include_files = reader.get_with(&INCLUDE_FILES, parse_bool);
         Ok(BackupConfig { interval_hours: interval?, keep: keep?, include_files: include_files? })
     }
 

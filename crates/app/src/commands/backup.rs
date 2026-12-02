@@ -96,7 +96,7 @@ pub(crate) async fn run_backup(
     directory: PathBuf,
     all: bool,
 ) -> Result<String, String> {
-    run_backup_of(settings, directory, all, None).await
+    run_backup_of(super::command_pools(settings), directory, all, None).await
 }
 
 /// Như [`run_backup`]; `only` (với `all`): chỉ sao lưu các placement có tên trong đó — `autoxide upgrade` bỏ qua
@@ -228,6 +228,7 @@ async fn skipped_placements(
 /// hình; trả nội dung in ra. Mọi kiểm làm trên bản sao TRƯỚC khi chạm đích: lỗi biết trước thì đích
 /// còn nguyên, sửa cấu hình rồi chạy lại được.
 pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Result<String, String> {
+    let settings = super::command_pools(settings);
     let manifest = read_manifest(&directory).await?;
     if let Some(name) = manifest["placement"]["name"].as_str() {
         return Err(format!(
@@ -578,7 +579,9 @@ mod tests {
                 crate::settings::read(&source).unwrap()
             };
             let multi = |url: &str| with_modules(url, "all");
-            let settings = multi(test.url());
+            // Pool của chính test (database chính, sổ placement) cũng cỡ lệnh: bản này chạy song song với test khác
+            // trên một Postgres bận (từng đỏ vì "pool timed out" khi Postgres hết chỗ).
+            let settings = crate::commands::command_pools(multi(test.url()));
             let database = Database::connect(&settings.config.database).await.unwrap();
             let single = DatabaseRegistry::new(
                 database.clone(),
@@ -740,6 +743,7 @@ mod tests {
             assert!(!partial.join(MANIFEST).exists());
             let refused = run_restore(multi(test.url()), partial).await.unwrap_err();
             assert!(refused.contains("is not a backup made by `autoxide backup`"), "{refused}");
+            registry.close_placements().await;
             database.close().await.unwrap();
         })
         .await

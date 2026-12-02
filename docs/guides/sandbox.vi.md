@@ -53,8 +53,10 @@ Trong sandbox:
 - **Mail** chỉ tới email đã xác minh của nhân viên vào được sandbox. Mail tới người khác bị giữ lại,
   không gửi.
 - **Webhook** chỉ gửi tới URL bắt đầu bằng một tiền tố trong cài đặt khách `kernel.sandbox.webhook_urls`
-  (đặt trong sandbox; mặc định rỗng). Lần giao khác nhận trạng thái `sandboxed`. Mọi lần giao gửi từ sandbox
-  mang header `Autoxide-Sandbox: true`, để bên nhận phân biệt dữ liệu thử với dữ liệu thật.
+  (đặt trong sandbox; mặc định rỗng). Lần giao khác nhận trạng thái `sandboxed`. Thân đã ký của mọi lần giao
+  có `"sandbox": true` khi gửi từ sandbox (`false` nếu không), để bên nhận phân biệt dữ liệu thử với dữ liệu
+  thật: kiểm chữ ký rồi đọc trường này. Lần giao từ sandbox còn mang header `Autoxide-Sandbox: true`, tiện để
+  lọc, nhưng header không nằm trong phần ký — đừng chỉ dựa vào nó.
 
 Mọi thứ bị giữ lại nằm trong hộp thư giả của sandbox:
 

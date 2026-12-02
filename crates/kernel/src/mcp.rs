@@ -52,11 +52,11 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use crate::http::Validate;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::{PartialSchema, ToSchema};
-use validator::Validate;
 
 use crate::access::{Permission, Principal};
 use crate::error::{Error, FieldError};

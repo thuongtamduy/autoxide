@@ -50,7 +50,8 @@ utoipa-axum.workspace = true
 utoipa-scalar.workspace = true
 url.workspace = true
 uuid.workspace = true
-validator.workspace = true
+# Tên miền Unicode → ASCII (UTS 46) khi kiểm `#[validate(email)]` (`http::check::email`).
+idna.workspace = true
 zeroize.workspace = true
 
 [features]
@@ -79,6 +80,8 @@ tokio-tungstenite.workspace = true
 # nằm ở `autoxide-host`.
 metrics-exporter-prometheus.workspace = true
 tracing-subscriber.workspace = true
+# Chỉ cho test so luật kiểm đầu vào của kernel (`http::check`, `#[derive(Validate)]`) với luật cũ của `validator`.
+validator.workspace = true
 
 [[bench]]
 name = "hot_paths"

@@ -206,7 +206,7 @@ For a tenant-level table:
   title or email may exist in two tenants. Two exceptions: keys made only of UUIDs (the primary
   key `id`, globally unique), and indexes that sweep the whole database (expiry, queues,
   retention) — they do not start with `tenant_id` and their name ends in `_sweep_idx`.
-- A list of one tenant ordered by id (`fetch_page` over `.scoped(&tenant)` with no other selective
+- A list of one tenant ordered by id (`Find::page` on `tenant.db()` with no other selective
   filter) needs an index on `(tenant_id, id)`; add it with
   `autoxide_kernel::tenancy::migration::list_index("m00NN_…", vec!["<table>"])`.
 - The helpers `outbox_migration`, `jobs_migration` and the other kernel tables already follow
@@ -215,28 +215,33 @@ For a tenant-level table:
 The test kit and `cargo xtask check` refuse a table or entity without `tenant_id` that is not
 declared as one of the other kinds, and an index that breaks the rule above.
 
-**Filter every query.** The entity implements `TenantScoped` (one line naming its column), and
-the service takes the `TenantContext` of the customer — handlers get it as an extractor next to
-`Principal`; events carry it in `event.tenant`; jobs in `JobContext::tenant`:
+**Filter every query.** The record is declared with `#[derive(Record)]` and
+`#[record(table = "…", scope = tenant)]`, its `tenant_id` field is a `TenantKey`, and the service takes
+the `TenantContext` of the customer — handlers get it as an extractor next to `Principal`; events carry
+it in `event.tenant`; jobs in `JobContext::tenant`. Every query goes through the tenant's handles,
+`tenant.db()`, which filter every tenant record by that tenant:
 
 ```rust
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
+#[derive(Record, Clone, Debug)]
+#[record(table = "notes_note", scope = tenant)]
+pub(crate) struct Note {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub title: String,
 }
 
-// In the service: the database comes from the tenant, every query adds `.scoped(tenant)`.
-let note = Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
-let transaction = tenant.database().begin_write().await?;
-ActiveModel { id: Set(Uuid::now_v7()), tenant_id: Set(tenant.id().as_uuid()), /* … */ }
-    .insert(&transaction)
+// In the service: reads on `read()`, writes in one short `begin_write()` transaction.
+let note = tenant.db().read().find::<Note>().filter(Note::ID.eq(id)).one().await?;
+let transaction = tenant.db().begin_write().await?;
+transaction
+    .insert(Note { id: Uuid::now_v7(), tenant_id: TenantKey::new(tenant.id()), title })
+    .exec()
     .await?;
+transaction.commit().await?;
 ```
 
-`.scoped` works on `find`, `find_also_related`, `update_many`, `delete_many` and on
-`Entity::update(model).validate()?` / `Entity::delete(model).validate()?`. An insert has no filter:
-set `tenant_id` yourself. Trait methods of `api` that read or change data take a
+An insert of a row of another tenant is refused; the module never names `tenant_id` in a filter. Trait methods of `api` that read or change data take a
 `&TenantContext` too. Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the transaction of the
 change; a clean-up that sweeps every tenant uses `enqueue_database` and a `_sweep_idx` index.
 
@@ -296,11 +301,11 @@ has the id of the tenant. `modules/notes` is the full example.
   `Permission::new("notes.read", "…").scoped()`. Only a scoped permission can be given for less
   than the whole tenant; a permission that is not scoped (settings, catalogues) always reaches the
   whole tenant.
-- **List.** Limit the query with the caller's scope, next to `.scoped(&tenant)`:
+- **List.** Limit the query with the caller's scope:
 
   ```rust
-  let scope = principal.scope_condition(&NOTES_READ, Column::OrgId, Some(Column::OwnerId))?;
-  let select = Entity::find().filter(scope).scoped(tenant);
+  let scope = principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?;
+  tenant.db().read().find::<Note>().filter(scope).page(Note::ID, page).await
   ```
 
   Pass `None` for the owner column when records have no owner; `own` then means `unit`.
@@ -447,7 +452,7 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   collects every problem of the input into one `Error::validation(…)`: callers see all
   their mistakes at once.
 - Answer with `Data<T>`, `Created::new("/<name>/<id>", …)` (201 with a `Location` header)
-  for a new record, `Page<T>` (lists, via `fetch_page` with
+  for a new record, `Page<T>` (lists, via `Find::page` with
   `limit`/`cursor`/`order`) or an `Error` (sent as RFC 9457 Problem Details).
 - A record that can be changed carries `updated_at`. Return it with
   `Tagged { version: row.updated_at, data }` (adds `ETag`) from its `GET` and its update;
@@ -460,7 +465,7 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `security((), ("bearer" = []))`.
 - To make `If-Match` mandatory on an update, call `if_match.required()?` instead of
   `expected()?` (missing header: 428).
-- Lists sorted by something other than creation time use `fetch_page_by` (keyset
+- Lists sorted by something other than creation time use `Find::page_by` (keyset
   pagination on `(column, id)`, with an index on both); text search uses
   `autoxide_kernel::search` on a lower-cased column. A `GET` that returns an `ETag`
   answers `304` to a matching `If-None-Match` without extra code.
@@ -660,15 +665,15 @@ databases.
   `decimal::to_column` / `from_column`; in JSON use `DecimalString` (a string such as
   `"0.08"`; bad input is `decimal.invalid`).
 - **Change a balance with one conditional update**, never "read, check, write":
-  `rows::adjust::<Entity, _>(&transaction, Column::BalanceMinor, Column::Id.eq(id), -amount,
-  Bounds::NON_NEGATIVE)` returns `0` when the balance is not enough (or the row is gone)
+  `transaction.update::<Wallet>().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE)
+  .filter(Wallet::ID.eq(id)).exec()` returns `0` when the balance is not enough (or the row is gone)
   and never lets the column overflow. Concurrent requests queue on the row; the balance
   never goes below the floor.
 - **When you must read before you write** (check a status, move between two rows), lock
-  the rows first with `rows::lock_one` / `rows::lock` inside `Database::begin_write()`.
-  Lock several rows **in one consistent order** — `rows::lock(…, Column::Id)` locks by id —
+  the rows first with `find::<R>().for_update()` inside `tenant.db().begin_write()`.
+  Lock several rows **in one consistent order** — order the locking query by id —
   so two transactions never wait for each other in a circle (deadlock).
-- **Retry on conflict**: wrap the whole write in `Database::write_with_retry(move || async
+- **Retry on conflict**: wrap the whole write in `tenant.db().write_with_retry(move || async
   move { … })`. It runs the closure again when PostgreSQL reports a deadlock or a
   serialization failure, or SQLite stays busy; any other error returns at once. The
   closure opens its own transaction and must be safe to run again: no mail, no network
@@ -995,11 +1000,11 @@ Rules the core follows:
       where agents need a guide or a template
 - [ ] Error codes prefixed and translated
 - [ ] Data about users exported (`PersonalData`) and deleted on `USER_DELETED`
-- [ ] Money as `Money`; balances changed with `rows::adjust`, rows locked in id order,
+- [ ] Money as `Money`; balances changed with `Update::adjust`, rows locked in id order,
       lasting commands deduplicated by `reference`
-- [ ] Tenant-level tables have `tenant_id` first in every key and index; every query `.scoped`;
+- [ ] Tenant-level tables have `tenant_id` first in every key and index; every query on `tenant.db()`;
       `seed_tenant` safe to run again; a leak test (`leak_check`)
-- [ ] Data of a unit: `org_id`, permissions `.scoped()`, lists with `scope_condition`, writes with
+- [ ] Data of a unit: `org_id`, permissions `.scoped()`, lists with `principal.scope`, writes with
       `require_write_at` in the transaction; a branch leak test (`branch_leak_check`)
 - [ ] Features and limits declared; limits reserved before the write, confirmed or released after
 - [ ] Tests on both databases, including concurrent writes

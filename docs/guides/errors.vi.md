@@ -115,6 +115,7 @@ người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đ�
 | 409 | `<module>.…_taken`, `conflict` | Giá trị duy nhất đã có người dùng, hoặc trạng thái không cho phép | Hiện `detail` cạnh trường |
 | 412 | `precondition_failed` | Có người đã sửa bản ghi sau khi bạn đọc | Đọc lại, hiện bản mới, áp lại thay đổi |
 | 413 | `payload_too_large` | Thân request hay file lớn hơn máy chủ nhận | Báo giới hạn; file lớn thì [tải thẳng lên nơi lưu](direct-uploads.vi.md) |
+| 416 | `range_not_satisfiable`, `<module>.range_not_satisfiable` | Đoạn `Range` xin đọc nằm ngoài file; `Content-Range: bytes */<size>` cho biết cỡ file | Xin lại đoạn nằm trong cỡ file, hay bỏ `Range` |
 | 422 | `validation_failed` | Đầu vào sai; **mọi** trường sai nằm trong `errors[]` | Hiện từng `errors[].detail` cạnh `errors[].field` của nó |
 | 422 | `invalid_body` | Trường lạ hay viết sai, sai kiểu JSON | Lỗi của ứng dụng: sửa request |
 | 422 | `idempotency_key_reused` | Cùng key gửi với một request khác | Lỗi của ứng dụng: mỗi thao tác một key mới |

@@ -141,7 +141,7 @@ async fn remove(tenant: &TenantContext, key: &str, user_id: Uuid) -> Result<(), 
 }
 
 /// When to show the work again.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[schema(as = WorkSnoozeRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SnoozeRequest {
@@ -150,7 +150,7 @@ pub(crate) struct SnoozeRequest {
 }
 
 /// Who should do the work.
-#[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
 #[schema(as = WorkAssignRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AssignRequest {

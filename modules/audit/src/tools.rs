@@ -88,10 +88,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
-    use autoxide_kernel::database::Database;
     use autoxide_kernel::event::{Delivered, EventHandler};
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
     use serde_json::json;
 
@@ -100,17 +97,8 @@ mod tests {
     #[tokio::test]
     async fn tool_doc_audit_log_nhu_rest() {
         TestDatabase::run(async |test| {
-            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-            let mut reader = ConfigReader::new(&source);
-            let config = Config::read(&mut reader);
-            let (config, _) = reader.finish(config).unwrap();
-            let database = Database::connect(&config.database).await.unwrap();
-            Migrator::new(vec![ModuleMigrations::new("audit", crate::migration::all())])
-                .unwrap()
-                .up(&database)
-                .await
-                .unwrap();
-            let recorder = crate::recorder::Recorder;
+            let database = crate::chain::tests::database(test).await;
+            let recorder = crate::chain::tests::recorder(&database);
             for (module, name) in [("auth", "auth.user_updated"), ("files", "files.file_deleted")] {
                 let event = Delivered::new(
                     autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())

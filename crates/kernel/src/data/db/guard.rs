@@ -5,7 +5,7 @@
 //! the log names the table, and the metric `kernel_tenant_guard_blocked_total` counts it.
 //!
 //! The query builder of `db` already adds the filter, so for its statements the guard is a second line. It is
-//! the only line for SeaORM statements a module still runs on a tenant handle (the transition bridge) and for
+//! the only line for the statements of kernel functions that take a handle (`Executor`) and for
 //! hand-written SQL (`handle.sql(…)`), whose text the kernel cannot build itself.
 //!
 //! What the guard catches: a forgotten filter (the bug class the source lint `tenant-scope` looks for), on both
@@ -112,8 +112,8 @@ pub(crate) fn check(tenant: Option<Uuid>, statement: &Statement) -> Result<(), E
 
 /// Checks `statement` before a handle of `ControlPlane::tenant` runs it (`control_plane_rows`): it must not touch a
 /// tenant table that is not a declared control-plane table — the tenant's own tables are in the tenant's database,
-/// whatever filter the statement carries. Covers what the query builder does not build: hand-written SQL, the
-/// SeaORM bridge, kernel functions through `Executor`.
+/// whatever filter the statement carries. Covers what the query builder does not build: hand-written SQL,
+/// kernel functions through `Executor`.
 pub(crate) fn check_control_plane(
     control_plane_rows: bool,
     statement: &Statement,

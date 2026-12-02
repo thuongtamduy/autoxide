@@ -20431,7 +20431,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -20448,10 +20468,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -20650,7 +20666,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -20873,7 +20888,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -20890,10 +20925,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -21092,7 +21123,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -21441,7 +21471,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -21458,10 +21508,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -21660,7 +21706,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -22326,7 +22371,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List posts and pages, drafts included, newest first. Filter by kind, language, status, parent page, text, category/tag or author. Follow `pagination.next_cursor` with the same filters for more.",
+      "description": "List posts and pages, drafts included, newest first, without their bodies (read one with `get`). Filter by kind, language, status, parent page, text, category/tag or author. Follow `pagination.next_cursor` with the same filters for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the entry list; omitted fields do not filter.",
@@ -22419,81 +22464,8 @@
       "name": "content.list",
       "output_schema": {
         "$defs": {
-          "BodyMark": {
-            "description": "A mark of a `text` node: `bold`, `italic`, `underline`, `strike`, `code`, or `link`\n(`attrs.href`: `http://`, `https://`, `mailto:` or a path starting with `/`).",
-            "properties": {
-              "attrs": {
-                "additionalProperties": {},
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "type": "object"
-          },
-          "BodyNode": {
-            "description": "A node of a body, in the ProseMirror / Tiptap JSON shape. The server accepts only these\n`type`s (anything else is refused):\n\n- blocks: `paragraph`, `heading` (`attrs.level` 2–4), `bulletList`, `orderedList`\n  (`attrs.start`), `listItem`, `blockquote`, `codeBlock` (`attrs.language`; plain\n  `text` only), `horizontalRule`, `image` (`attrs.mediaId` — a media item id — `alt`,\n  `caption`; no `src`), `table`, `tableRow`, `tableHeader`, `tableCell` (`attrs.colspan`,\n  `rowspan`, `colwidth`), `embed` (`attrs.url`, an `https://` address on an allowed host; or\n  `attrs.kind` + `attrs.id`, a record of another module such as `catalog.product`, which must\n  exist — public reads list it in `embeds`);\n- inline: `text` (with `marks`), `hardBreak`.\n\nThe root is `{\"type\": \"doc\", \"content\": [...]}`.",
-            "properties": {
-              "attrs": {
-                "additionalProperties": {},
-                "description": "Attributes; only those listed for the type.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
-              "content": {
-                "description": "Child nodes.",
-                "items": {
-                  "$ref": "#/$defs/BodyNode"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              },
-              "marks": {
-                "description": "Marks of a `text` node.",
-                "items": {
-                  "$ref": "#/$defs/BodyMark"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              },
-              "text": {
-                "description": "The text of a `text` node.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "description": "Node type.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "type": "object"
-          },
-          "EntryResponse": {
-            "description": "A post or page — its working draft.",
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -22510,10 +22482,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -22712,7 +22680,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -22814,7 +22781,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "$ref": "#/$defs/EntryResponse"
+              "$ref": "#/$defs/EntrySummaryResponse"
             },
             "type": "array"
           },
@@ -23976,7 +23943,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -23993,10 +23980,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -24195,7 +24178,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -24402,7 +24384,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -24419,10 +24421,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -24621,7 +24619,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -25482,7 +25479,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -25499,10 +25516,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -25701,7 +25714,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -27209,7 +27221,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -27226,10 +27258,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -27428,7 +27456,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -27710,7 +27737,27 @@
             "type": "object"
           },
           "EntryResponse": {
-            "description": "A post or page — its working draft.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/EntrySummaryResponse"
+              },
+              {
+                "properties": {
+                  "body": {
+                    "$ref": "#/$defs/BodyNode",
+                    "description": "The body, a ProseMirror / Tiptap JSON document."
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A post or page — its working draft, with the body."
+          },
+          "EntrySummaryResponse": {
+            "description": "A post or page as lists return it: every field of the working draft except the body (read it\nwith `GET /api/v1/content/entries/{id}`).",
             "properties": {
               "ai_assisted": {
                 "description": "A person wrote or edited the content from AI suggestions (e.g. applied\n`seo-suggestions`). Public endpoints return it so the interface labels the content\n(Vietnam's Law on Artificial Intelligence 134/2025/QH15, from 2026-03-01).",
@@ -27727,10 +27774,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "body": {
-                "$ref": "#/$defs/BodyNode",
-                "description": "The body, a ProseMirror / Tiptap JSON document."
               },
               "body_schema_version": {
                 "description": "Version of the list of allowed body nodes (currently 1).",
@@ -27929,7 +27972,6 @@
               "title",
               "slug",
               "excerpt",
-              "body",
               "body_schema_version",
               "word_count",
               "reading_time_minutes",
@@ -39637,6 +39679,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -39684,6 +39730,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],
@@ -42379,6 +42426,10 @@
                 "example": "main",
                 "type": "string"
               },
+              "gave_up": {
+                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -42426,6 +42477,7 @@
               "state",
               "tables",
               "rows",
+              "gave_up",
               "created_at",
               "updated_at"
             ],

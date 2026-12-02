@@ -807,3 +807,63 @@ trên SQLite và PostgreSQL (mỗi lần một database trống), ghi mỗi bài
 - **Benchmark vi mô:** `cargo bench -p autoxide-kernel --bench hot_paths` (divan). Chạy cùng workflow, chỉ báo số — ns trên
   runner chung quá nhiễu để làm ngưỡng. Dùng để so trước / sau một thay đổi trên cùng máy.
 
+
+## Bộ cấp phát, pool, tìm xuyên module, nhật ký request (G16) — 02/12/2026
+
+Máy cloud 4 vCPU dùng chung, máy tạo tải cùng máy, PostgreSQL 16 cùng máy. `LOADTEST_ONLY=hot scripts/loadtest.sh`
+(10 giây mỗi bài, 64 kết nối), mỗi bản 2 lượt xen kẽ, lấy trung bình. "Gốc" = `develop` b2a1ef4e; "gốc + jemalloc" = gốc
+chạy với `LD_PRELOAD=libjemalloc.so.2` (tách riêng lợi của bộ cấp phát); "mới" = jemalloc trong binary + ping khi rảnh
++ idempotency xác thực một lần + `find` giới hạn song song + nhật ký request lấy mẫu (`auto`). CPU ms/req = thời gian
+CPU (user + system) của tiến trình máy chủ chia số request — cột mới của `scripts/loadtest.sh`.
+
+| Bài | DB | Gốc req/s (CPU ms) | Gốc + jemalloc | Mới | p95 ms gốc → mới |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `auth/me` | SQLite | 2 175 (1,44) | 4 519 (0,81) | 4 798 (0,74) | 36,3 → 18,3 |
+| `auth/me` | Postgres | 1 983 (1,11) | 3 698 (0,64) | 3 786 (0,60) | 39,9 → 21,4 |
+| list 50 dòng | SQLite | 1 297 (2,51) | 1 755 (2,07) | 1 740 (2,00) | 56,7 → 41,0 |
+| list 50 dòng | Postgres | 1 542 (1,44) | 2 390 (1,07) | 2 944 (0,80) | 50,4 → 27,2 |
+| tạo file 4 KiB | SQLite | 965 (2,13) | 1 029 (1,99) | 1 373 (1,47) | 79,4 → 56,4 |
+| tạo file 4 KiB | Postgres | 1 274 (1,64) | 1 630 (1,34) | 1 654 (1,31) | 65,7 → 49,8 |
+| MCP `tools/call` | SQLite | 2 394 (1,33) | 4 360 (0,84) | 4 533 (0,79) | 33,1 → 17,7 |
+| MCP `tools/call` | Postgres | 1 555 (1,35) | 3 314 (0,69) | 3 367 (0,67) | 49,3 → 24,2 |
+
+- **jemalloc** là phần lớn: bộ cấp phát glibc tranh lock giữa các thread của tokio. Đăng nhập (Argon2id, 20 lần/giây)
+  p95 nhích ~3–5 ms với jemalloc (32 → 36 ms) — trong nhiễu của bài 20 request/s, theo dõi ở `load.yml`.
+- **Ping khi rảnh** (`test_before_acquire_if_idle_for(30 s)`): phần chênh "gốc + jemalloc" → "mới" của list Postgres
+  (+23%); `auth/me` +2%.
+- **Nhật ký request lấy mẫu** (SQLite, `AUTOXIDE_REQUEST_LOG_READS=auto` so với `all` trên cùng binary): `auth/me`
+  4 298 → 4 798 req/s, tạo file 1 242 → 1 373 (dòng nhật ký của mỗi lần đọc xếp hàng chung bên ghi duy nhất). Postgres:
+  `auto` giữ đủ, không đổi.
+- **`kernel/find`** (`LOADTEST_ONLY=find`, 50 kết nối tìm, rồi `auth/me` 16 kết nối chạy cùng lúc với tìm):
+
+  | DB | Bản | find req/s (p95 ms) | `auth/me` trong lúc tìm req/s (p95 ms) |
+  | --- | --- | ---: | ---: |
+  | Postgres | gốc + jemalloc | 2 577 (24,3) | 500 (38,7) |
+  | Postgres | mới | 3 121 (19,5) | 780 (23,8) |
+  | SQLite | gốc + jemalloc | 4 506 (13,7) | 845 (23,6) |
+  | SQLite | mới | 5 477 (11,8) | 1 258 (15,7) |
+
+- **Middleware, span:** `/health/live` (mọi lớp chung, không database) tốn ~0,10–0,12 ms CPU mỗi request, log `warn`
+  hay `info` chênh trong nhiễu (±15% giữa các lượt). Gộp các lớp `from_fn` lợi ít hơn mức đo phân biệt được: không làm.
+- **Idempotency:** lệnh tạo có `Idempotency-Key` xác thực một lần thay vì hai (test `idempotency_auth` đếm số lần gọi bộ
+  xác thực); bộ đo tải không gửi khoá nên không có số req/s riêng.
+
+### Heap lúc rảnh
+
+Bản debug của gốc (bộ cấp phát glibc, để valgrind thấy) chạy `serve` trên SQLite trống, `valgrind --tool=massif`, rảnh 60
+giây: heap ~119 MiB. Theo đường gọi: ~75 MiB là cấu trúc OpenAPI của `utoipa` (`OpenApi` mà `serve` giữ tới lúc tắt máy
+chỉ vì lấy `api.router` ra khỏi `Api` — phần còn lại của struct chỉ được giải phóng khi hàm kết thúc), ~14 MiB cây
+`serde_json::Value` (tài liệu theo module, schema tool MCP), ~9 MiB cache trang SQLite, ~2 MiB JSON OpenAPI dựng sẵn,
+~19 MiB còn lại rải rác. Bản release: RSS lúc rảnh ~240 MiB = ~160 MiB vùng nhớ ẩn danh + ~85 MiB trang của chính binary
+(224 MB, phần lớn là code). Sửa: `serve` bỏ `api.openapi` ngay sau khi lấy router. Riêng sửa này không đổi RSS: bộ
+cấp phát giữ lại trang đã giải phóng khi máy chủ rảnh. Thêm feature `background_threads` của jemalloc (một luồng nền trả
+trang rảnh về hệ điều hành) thì thấy:
+
+| DB | RSS gốc (ẩn danh + file) | RSS mới |
+| --- | ---: | ---: |
+| SQLite | 246 MB (163 + 83) | 171 MB (85 + 86) |
+| Postgres | 240 MB (156 + 84) | 165 MB (79 + 87) |
+
+Bộ đo nóng với `background_threads` không chậm hơn (chênh trong nhiễu; Postgres list 2 688 → 3 109 req/s). Phần còn lại
+~85 MB ẩn danh: cây `serde_json::Value` của tài liệu theo module và schema tool MCP, cache trang SQLite, stack của thread —
+không có chỗ rẻ để bớt thêm.

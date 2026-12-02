@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
+use crate::http::Validate;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use validator::Validate;
 
 use super::{SETTINGS_MANAGE, SettingsService};
 use crate::access::Principal;

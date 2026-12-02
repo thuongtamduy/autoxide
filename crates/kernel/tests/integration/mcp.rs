@@ -10,6 +10,7 @@ use autoxide_kernel::access::{Authenticator, Permission, Principal};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::http::{self, MCP_PATH};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::{Module, Modules};
@@ -23,7 +24,6 @@ use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
 

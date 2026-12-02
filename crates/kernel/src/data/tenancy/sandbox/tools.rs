@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
+use crate::http::Validate;
 use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::mailbox::SandboxMessage;
 use super::service::{NewSandbox, Sandbox, SandboxCreated, TenantSandboxes};

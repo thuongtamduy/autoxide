@@ -40,4 +40,5 @@ For developers who extend the core:
 - [Your first module](first-module.md): `cargo xtask new-module --minimal`, one endpoint in under 50 lines, then one part at a time
 - [Module recipes](module-recipes.md): add a field, a list, a permission, a background job, an MCP tool — each pointing to real code
 - [Writing a module in your own repository](writing-a-module.md): your module and your server next to the official modules, tests on both databases, no fork
+- [Moving your module to a newer Autoxide](upgrading-modules.md): reading `### Breaking (Rust)`, changing the tag, the usual compiler errors and fixes
 - [Common Rust compiler errors when writing a module](rust-errors.md): nine errors from the first week, what they mean here, how to fix them (for developers)

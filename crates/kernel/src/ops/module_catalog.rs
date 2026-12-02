@@ -20,12 +20,12 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use validator::Validate;
 
 use crate::access::{Permission, Principal};
 use crate::database::Database;

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::http::Validate;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,6 @@ use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{TENANTS_MOVE, TenantMove, TenantMovePlan, TenantMoves};
 use crate::access::Principal;
@@ -214,7 +214,9 @@ pub(crate) fn tools(moves: Arc<TenantMoves>) -> Vec<Tool> {
                 }))
             })
             .working(&["copying", "copied", "switched"])
-            // Bước lỗi ghi `error` rồi job tự thử lại: task vẫn `working`, lỗi nằm trong câu báo.
+            // Bước lỗi ghi `error` rồi job tự thử lại: task vẫn `working`, lỗi nằm trong câu báo. Job hết lượt
+            // thử (`gave_up`): task thất bại, không `working` mãi.
+            .failed_when("gave_up")
             .completed(&["done"]),
         ),
         Tool::new(

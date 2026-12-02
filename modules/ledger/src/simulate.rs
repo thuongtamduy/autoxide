@@ -185,7 +185,7 @@ impl LedgerService {
             tracing::warn!(code = error.code(), "simulated notification left to the job");
         }
         tracing::info!(payment_id = %row.id, sandbox = %tenant.id(), "simulated partner notification");
-        // Đọc kết quả qua đường ghi (transaction ngắn, chỉ đọc): vừa ghi xong, read replica có thể chưa thấy và trả
+        // Đọc kết quả trên bản commit mới nhất (`read_latest()`): vừa ghi xong, read replica có thể chưa thấy và trả
         // bản `pending` cũ.
         let found = Self::fresh_payment(tenant, row.id).await?;
         describe_payment(&found.ok_or_else(crate::payments::payment_not_found)?)
