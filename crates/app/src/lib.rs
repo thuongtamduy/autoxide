@@ -187,6 +187,14 @@ enum Command {
     /// encrypted secrets. Run `autoxide migrate up` first.
     Secrets(commands::secrets::Arguments),
 
+    /// Manage the keys that encrypt data at rest: create tenant keys, show them, rotate the
+    /// installation key.
+    ///
+    /// `autoxide keys init` creates the key of every tenant in AUTOXIDE_KEY_STORE; `autoxide
+    /// keys status` shows them; `autoxide keys rotate-kek` wraps them again after rotating
+    /// AUTOXIDE_SECRET_KEY. Run `autoxide migrate up` first.
+    Keys(commands::keys::Arguments),
+
     /// Manage the tenants (customers) of the installation: create, list, show, suspend, resume.
     ///
     /// Runs with the rights of whoever operates the server. Creating tenants needs
@@ -322,6 +330,7 @@ fn dispatch(command: Command) -> ExitCode {
         Command::Placement(arguments) => commands::placement::run(&arguments),
         Command::Restore(arguments) => commands::backup::restore(&arguments),
         Command::Secrets(arguments) => commands::secrets::run(&arguments),
+        Command::Keys(arguments) => commands::keys::run(&arguments),
         Command::Serve => commands::serve::run(),
         Command::Task(arguments) => commands::task::run(&arguments),
         Command::Tenant(arguments) => commands::tenant::run(&arguments),

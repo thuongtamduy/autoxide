@@ -104,6 +104,10 @@ pub(crate) struct KernelModule {
     backups: Option<Arc<crate::backup::scheduled::ScheduledBackups>>,
     /// Modules that have job / event tables, for `GET /kernel/ops/backlog` (step 39).
     backlog: crate::job::backlog::BacklogModules,
+    /// `AUTOXIDE_KEY_STORE`: directory of the tenant keys (step 71 G16); filled at `configure`.
+    key_store: Option<std::path::PathBuf>,
+    /// Data keys of every tenant; available after `start`.
+    data_keys: Option<crate::security::keys::DataKeys>,
 }
 
 impl KernelModule {
@@ -164,6 +168,8 @@ impl KernelModule {
             backup_config: crate::backup::scheduled::BackupConfig::default(),
             backups: None,
             backlog,
+            key_store: None,
+            data_keys: None,
         }
     }
 
@@ -335,6 +341,8 @@ impl Module for KernelModule {
                 NAME,
                 &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
             ),
+            // Cây khoá cho dữ liệu lưu trữ: khoá của khách, khoá dữ liệu đã bọc (bước 71 G16).
+            Box::new(crate::security::keys::schema::CreateKeyTables),
         ]
     }
 
@@ -405,12 +413,14 @@ impl Module for KernelModule {
         let source_timeout = crate::ops::work::read_source_timeout(reader);
         let backup_config = crate::backup::scheduled::BackupConfig::read(reader);
         let provider_bytes = crate::contracts::provider::read_setting(reader);
+        let key_store = crate::security::keys::read_key_store(reader);
         if let Some(seconds) = request_timeout(reader) {
             self.request_timeout = std::time::Duration::from_secs(seconds);
         }
         self.backup_config = backup_config?;
         crate::contracts::provider::set_max_response_bytes(provider_bytes?);
         self.keys.set(secret?, previous?);
+        self.key_store = key_store?;
         self.public_url = public_url?;
         self.max_flags = max_flags?;
         self.templates = crate::template::TemplateEngine::new(template_bytes?);
@@ -800,7 +810,20 @@ impl Module for KernelModule {
     }
 
     fn checks(&self) -> Vec<crate::doctor::Check> {
-        match &self.registry {
+        let mut checks = Vec::new();
+        if let (Some(registry), Some(keys)) = (&self.registry, &self.data_keys) {
+            checks.push(crate::doctor::Check::new(
+                "keys",
+                "Every tenant key the databases recorded is in the key store, unchanged; the key \
+                 store is private.",
+                Arc::new(crate::security::keys::KeysProbe {
+                    keys: keys.clone(),
+                    databases: registry.clone(),
+                    master_configured: self.keys.is_configured(),
+                }),
+            ));
+        }
+        checks.extend(match &self.registry {
             Some(registry) => vec![
                 crate::doctor::Check::new(
                     "backup_age",
@@ -817,7 +840,8 @@ impl Module for KernelModule {
                 ),
             ],
             None => Vec::new(),
-        }
+        });
+        checks
     }
 
     fn tasks(&self) -> Vec<crate::task::Task> {
@@ -873,6 +897,10 @@ impl Module for KernelModule {
         context.personal_data(flags.clone())?;
         self.flags.fill(flags);
         let key = self.keys.key_for(context.database());
+        // Khoá dữ liệu của mọi khách (bước 71 G16): audit ký chuỗi băm, trường nhạy cảm mã hoá.
+        let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
+        self.data_keys = Some(data_keys.clone());
+        context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
         // Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
         context.tenancy().use_secret_key(key.clone());
         let settings = Arc::new(crate::tenancy::settings::SettingsService::new(
@@ -898,7 +926,8 @@ impl Module for KernelModule {
                 context.outbox()?,
             )
             .with_entitlements(context.entitlements())
-            .with_setup(self.move_setup.clone()),
+            .with_setup(self.move_setup.clone())
+            .with_data_keys(data_keys),
         );
         self.admin = Some(admin.clone());
         self.sandboxes.start(context, admin.clone())?;

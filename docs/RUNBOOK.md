@@ -93,6 +93,11 @@ secrets, provider credentials) and keys the hashes of visitors' IP addresses.
    the **database** (or a backup) leaked together with the key, the secrets inside must be treated as exposed: ask the
    tenants to rotate their provider credentials and webhook secrets.
 
+**The key store (`AUTOXIDE_KEY_STORE`) or a copy of it.** Together with the database (or a backup) and the master key,
+it opens the encrypted fields of every tenant in it. Rotate the installation key as above, then run
+`autoxide keys rotate-kek` and back up the key store again; delete old key store backups. A copy of the key store
+without the master key that wraps it opens nothing.
+
 **An API key or a provider credential.** Revoke the key (`DELETE /api/v1/auth/all-api-keys/{id}` for any user's key, with
 `auth.users.manage`; users revoke their own with `DELETE /api/v1/auth/api-keys/{id}`); `POST /api/v1/auth/api-keys/{id}/rotate`
 replaces one with a new key. A provider credential (payment, SMS, shipping) is changed in the provider's console first,

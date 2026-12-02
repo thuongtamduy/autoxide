@@ -970,3 +970,23 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## k0003_key_tables
++ table kernel_data_keys
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column purpose varchar(120) NOT NULL
+    column kind varchar(16) NOT NULL
+    column sealed_key text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column retired_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
+    index kernel_data_keys_lookup (tenant_id, purpose, kind, id)
++ table kernel_tenant_keys
+    column tenant_id uuid_text NOT NULL
+    column provider varchar(32) NOT NULL
+    column check_value varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column destroyed_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (tenant_id)

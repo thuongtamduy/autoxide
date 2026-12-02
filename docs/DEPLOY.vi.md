@@ -1094,6 +1094,46 @@ hai giai đoạn:
 Chỉ một máy chủ, không có bộ cân bằng tải thì để khoảng rút là `0`: không có nơi nào khác
 để gửi request, rút chỉ làm việc dừng chậm thêm.
 
+## Khoá cho dữ liệu mã hoá và nhật ký kiểm toán
+
+Ngoài `AUTOXIDE_SECRET_KEY` (khoá gốc), hai thứ dùng khoá riêng:
+
+- **Nhật ký kiểm toán (audit log) có chữ ký.** Chuỗi audit của mỗi tenant ký bằng một khoá HMAC riêng, lưu ở bảng
+  `kernel_data_keys` và bọc bằng khoá của bản cài (suy từ `AUTOXIDE_SECRET_KEY`). Người ghi được database không sửa, xoá,
+  chèn dòng audit mà `autoxide doctor` (bước `audit.chain`) không báo. Không cần cấu hình. Điều nó **chưa** bắt được:
+  đặt lại một đầu chuỗi đã ký cũ (lấy từ backup) rồi xoá các dòng sau nó, hay khôi phục cả database về bản cũ — hãy giữ
+  backup ngoài tầm tay của người quản trị database.
+- **Khoá của tenant** (để mã hoá từng trường dữ liệu cá nhân nhạy cảm, áp dần theo module): mỗi tenant một khoá ngẫu
+  nhiên, giữ trong **kho khoá** — một thư mục nằm ngoài database và ngoài backup của database, đặt bằng
+  `AUTOXIDE_KEY_STORE` (đường dẫn tuyệt đối, quyền `0700`, file `0600`). Database chỉ ghi dấu vân tay của mỗi khoá, nên
+  chỉ có bản sao database thì không mở được gì.
+
+**Tạo khoá.** Đặt `AUTOXIDE_KEY_STORE` trên mọi server (các server dùng chung một kho khoá: volume dùng chung, hoặc
+khôi phục cùng một bản trên từng máy), rồi:
+
+```sh
+autoxide keys init     # tạo khoá cho mọi tenant chưa có; không bao giờ thay khoá đã có
+autoxide keys status   # mỗi tenant một dòng: khoá sẵn sàng / thiếu / đã huỷ, khoá dữ liệu
+```
+
+Chạy lại `autoxide keys init` sau khi tạo tenant mới. Khoá mà database đã ghi nhận nhưng kho khoá không có là lỗi
+(`db.tenant_key_missing`): Autoxide không bao giờ tạo khoá mới thay vào, vì dữ liệu dưới khoá cũ sẽ mất mà không ai hay.
+
+**Backup kho khoá** tách khỏi database: nơi khác, quyền truy cập khác. Khôi phục cần bản backup kho khoá **mới bằng
+hoặc mới hơn** bản backup database (tenant tạo sau bản backup kho khoá sẽ mất khoá) và đúng `AUTOXIDE_SECRET_KEY` đã bọc
+nó. Đừng giữ backup kho khoá lâu hơn thời hạn phải xoá dữ liệu của tenant đã xoá: xoá tenant huỷ khoá của nó, và dữ
+liệu mã hoá trong các bản backup database cũ chỉ thật sự không đọc được khi mọi bản sao của khoá đó đã mất.
+
+**Xoay khoá của bản cài** (định kỳ, hay khi lộ): đặt `AUTOXIDE_SECRET_KEY` mới, khoá cũ vào
+`AUTOXIDE_SECRET_KEY_PREVIOUS`, trên mọi server, khởi động lại, chạy `autoxide secrets reseal` và
+`autoxide keys rotate-kek` (bọc lại mọi khoá tenant và mọi khoá dữ liệu bọc bằng khoá bản cài, không đổi khoá nào), backup
+lại kho khoá, rồi gỡ khoá cũ. Nếu khoá gốc nằm trong database (không đặt `AUTOXIDE_SECRET_KEY`) thì bản sao database cộng
+bản sao kho khoá mở được mọi thứ: `autoxide doctor` cảnh báo.
+
+**Mất khoá.** Mất kho khoá (hay `AUTOXIDE_SECRET_KEY` bọc nó) là mất dữ liệu mã hoá dưới các khoá tenant đó — khôi phục kho
+khoá từ backup. Mất khoá chuỗi audit (dòng `kernel_data_keys` bị xoá, hay mất `AUTOXIDE_SECRET_KEY`) là mất khả năng
+**kiểm** audit log, không mất các dòng audit.
+
 ## Backup theo lịch
 
 Ngoài `autoxide backup` chạy tay, mọi tiến trình chạy việc nền backup mọi database nó lo, mỗi
