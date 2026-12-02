@@ -255,7 +255,12 @@ async fn nguoi_mua_huy_sau_moc_chot_cong_loi_tam_van_giu_dung_phan_giu_lai() {
         let refunds = super::refund_rows(&shop.ledger);
         assert_eq!(refunds.len(), 1, "{refunds:?}");
         assert_eq!(refunds[0].1, 49_500, "hoàn phần trả trước trừ phần giữ lại");
-        assert!(shop.ledger.refunds().iter().all(|refund| refund.status == "succeeded"));
+        // `ledger` báo xong lượt hoàn nó đã giữ chỗ.
+        let done = &shop.ledger.refunds()[0];
+        let body =
+            json!({"refund_id": done.id, "payment_id": done.payment_id, "source_module": "orders"});
+        emit(&shop, &super::PaymentRefunded(body)).await;
+        drain(&shop).await;
         assert_eq!(minor(&mine(&shop, id).await["totals"]["refunded"]), 49_500);
     })
     .await

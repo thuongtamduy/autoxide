@@ -196,8 +196,13 @@ impl OrdersService {
         match self.send(tenant, row).await {
             Ok(sent) => Ok(sent),
             Err(error) => {
-                metrics::counter!("orders_refund_send_failures_total").increment(1);
-                release(tenant, id, lease).await?;
+                // Bị từ chối hẳn: `send` đã ghi `failed` và đếm riêng.
+                if !autoxide_ledger::api::refund_refused(&error) {
+                    metrics::counter!("orders_refund_send_failures_total").increment(1);
+                    if let Err(released) = release(tenant, id, lease).await {
+                        tracing::warn!(refund_id = %id, code = released.code(), "refund claim not released; it expires by itself");
+                    }
+                }
                 Err(error)
             }
         }
@@ -220,12 +225,24 @@ impl OrdersService {
         let amount = Money::from_columns(row.amount_minor, &row.currency)?;
         match (&self.ledger, paid.ledger_payment_id) {
             (Some(ledger), Some(ledger_payment)) => {
-                let intent = NewRefund::new(
-                    ledger_payment,
-                    amount,
-                    row.reason.clone(),
-                    format!("orders:refund:{}", row.id),
-                );
+                let key = format!("orders:refund:{}", row.id);
+                // `ledger` đã giữ chỗ lượt hoàn này ở lần gửi trước (đối tác lỗi tạm sau đó): từ đây lịch
+                // `ledger.retry_refunds` là bên DUY NHẤT gửi lại tới đối tác — `orders` gửi chen thì đối tác có thể
+                // nhận hai lần gửi cùng lúc và `ledger` phải xếp lượt hoàn vào `unknown`. Chỉ ghi mã của `ledger`
+                // rồi chờ event `ledger.payment_refunded` (hay ghi kết quả nếu đã có).
+                if let Some(found) =
+                    ledger.refund_by_reference(tenant, ledger_payment, &key).await?
+                {
+                    match found.status.as_str() {
+                        "succeeded" => {
+                            self.finish(tenant, row.id, SUCCEEDED, Some(found.id)).await?
+                        }
+                        "failed" => self.finish(tenant, row.id, FAILED, Some(found.id)).await?,
+                        _ => self.note_ledger_refund(tenant, row.id, found.id).await?,
+                    }
+                    return latest(tenant, row.id).await;
+                }
+                let intent = NewRefund::new(ledger_payment, amount, row.reason.clone(), key);
                 let answer = match ledger.refund(tenant, Actor::system(), intent).await {
                     Ok(answer) => answer.into_inner(),
                     // Cổng / sổ từ chối hẳn (không hỗ trợ hoàn, vượt số còn lại): lượt hoàn hỏng,
@@ -446,8 +463,14 @@ impl OrdersService {
                     continue;
                 }
             };
-            let Some(row) = claim(&tenant, id, Some(stale)).await? else {
-                continue;
+            // Lỗi database ở một lượt không cắt ngang cả lô.
+            let row = match claim(&tenant, id, Some(stale)).await {
+                Ok(Some(row)) => row,
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!(refund_id = %id, code = error.code(), "refund not claimed; retried later");
+                    continue;
+                }
             };
             sent += 1;
             if row.created_at < now - OVERDUE_AFTER {
@@ -455,9 +478,13 @@ impl OrdersService {
                 tracing::error!(order_id = %row.order_id, refund_id = %id, "refund still not taken by the ledger after an hour; check the payment at the ledger");
             }
             let lease = row.send_lease_until;
-            if let Err(error) = self.send(&tenant, row).await {
+            if let Err(error) = self.send(&tenant, row).await
+                && !autoxide_ledger::api::refund_refused(&error)
+            {
                 metrics::counter!("orders_refund_send_failures_total").increment(1);
-                release(&tenant, id, lease).await?;
+                if let Err(released) = release(&tenant, id, lease).await {
+                    tracing::warn!(refund_id = %id, code = released.code(), "refund claim not released; it expires by itself");
+                }
                 tracing::warn!(refund_id = %id, code = error.code(), "refund still not taken by the ledger; resent later");
             }
         }
@@ -670,7 +697,14 @@ pub(crate) async fn reserve_share(
         return Ok(());
     }
     let mut owed = amount.min(left_on_order(current, &earlier));
-    collected.sort_by_key(|row| std::cmp::Reverse(left_of(row, &earlier)));
+    // Khoản qua cổng trước, khoản trả bằng điểm / thẻ quà tặng (`tender.*`) sau cùng: lượt hoàn của khoản đó ghi
+    // `manual` mà không ai trả lại điểm khi huỷ một phần — chỉ dùng tới khi tiền qua cổng không đủ.
+    collected.sort_by_key(|row| {
+        (
+            row.method.starts_with(crate::tenders::METHOD_PREFIX),
+            std::cmp::Reverse(left_of(row, &earlier)),
+        )
+    });
     for row in collected {
         if owed <= 0 {
             break;
