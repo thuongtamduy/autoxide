@@ -237,7 +237,6 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
     use autoxide_kernel::tenancy::Relocation;
     Relocation::new()
         .copy_on_split(&[
-            "notifications_templates",
             "notifications_template_drafts",
             "notifications_template_versions",
             "notifications_template_live",

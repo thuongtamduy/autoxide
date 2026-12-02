@@ -1,10 +1,8 @@
 use super::*;
 use crate::publishing::redirects::Resolved;
 use crate::taxonomy::authors::AuthorInput;
-use crate::taxonomy::menus::ItemInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Duration;
 
 fn name(locale: &str, name: &str) -> TermInput {
     TermInput { locale: Some(locale.into()), name: Some(name.into()), ..Default::default() }
@@ -279,82 +277,6 @@ async fn tac_gia() {
     .unwrap();
 }
 
-/// Menu: thay cả cây, `If-Match`; mọi lỗi kèm vị trí; bản công khai tính đường dẫn, ẩn mục
-/// chưa công khai (cả nhánh con), dùng ngôn ngữ mặc định khi thiếu.
-#[tokio::test]
-async fn menu() {
-    TestDatabase::run(async |test| {
-        let (content, _, database) = service(test, config(&[])).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = editor();
-        let about = content.create(&tenant, &ada, page("About", None)).await.unwrap();
-        let hidden = content.create(&tenant, &ada, page("Hidden", None)).await.unwrap();
-        content.publish(&tenant, &ada, about.id, None, None, false).await.unwrap();
-        let item = |label: &str,
-                    entry: Option<Uuid>,
-                    url: Option<&str>,
-                    children: Vec<ItemInput>| ItemInput {
-            label: label.into(),
-            entry_id: entry,
-            term_id: None,
-            url: url.map(str::to_owned),
-            children,
-        };
-        let tree = vec![
-            item(
-                "About",
-                Some(about.id),
-                None,
-                vec![item("Docs", None, Some("https://example.com/docs"), vec![])],
-            ),
-            item(
-                "Hidden",
-                Some(hidden.id),
-                None,
-                vec![item("Under hidden", None, Some("/x"), vec![])],
-            ),
-        ];
-        let (menu, nodes) =
-            content.put_menu(&tenant, &ada, "main", None, tree.clone(), None).await.unwrap();
-        assert_eq!((menu.locale.as_str(), nodes.len(), nodes[0].children.len()), ("en", 2, 1));
-        let stale = content
-            .put_menu(
-                &tenant,
-                &ada,
-                "main",
-                None,
-                tree.clone(),
-                Some(menu.created_at - Duration::from_secs(1)),
-            )
-            .await;
-        assert_eq!(stale.unwrap_err().kind(), ErrorKind::PreconditionFailed);
-        content.put_menu(&tenant, &ada, "main", None, tree, Some(menu.updated_at)).await.unwrap();
-
-        let bad = vec![item("", None, None, vec![item("x", None, Some("javascript:x"), vec![])])];
-        let error =
-            content.put_menu(&tenant, &ada, "Main Menu", None, bad, None).await.unwrap_err();
-        let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
-        assert_eq!(
-            fields,
-            ["key", "items[0].label", "items[0].entry_id", "items[0].children[0].url"]
-        );
-
-        let (shown, nodes) = content.public_menu(&tenant, "main", "vi").await.unwrap();
-        assert_eq!(shown.locale, "en", "falls back to the default language");
-        assert_eq!(nodes.len(), 1, "unpublished target hidden with its sub-items");
-        assert_eq!(
-            (nodes[0].href.as_str(), nodes[0].children[0].href.as_str()),
-            ("/about", "https://example.com/docs")
-        );
-        assert_eq!(
-            content.public_menu(&tenant, "footer", "en").await.unwrap_err().code(),
-            "content.menu_not_found"
-        );
-    })
-    .await
-    .unwrap();
-}
-
 /// Sổ đối tượng `content.term`: tên theo ngôn ngữ (thiếu thì mặc định), đường dẫn công
 /// khai, tra theo lô, danh mục con có giới hạn; `content.entry` trả ảnh đại diện.
 #[tokio::test]
@@ -438,65 +360,6 @@ async fn so_doi_tuong_content_term() {
         let entries = crate::resource::EntryResolver;
         let found = entries.resolve_many(&tenant, &[entry.id.to_string()], None).await.unwrap();
         assert_eq!(found[&entry.id.to_string()].image, Some(cover));
-    })
-    .await
-    .unwrap();
-}
-
-/// Menu cũ đọc được qua `LegacyMenus` cho module `menus` nhập sang: cây và đích giữ
-/// nguyên.
-#[tokio::test]
-async fn doc_menu_cu() {
-    use crate::api::{LegacyMenuItem, LegacyMenus, LegacyTarget};
-    TestDatabase::run(async |test| {
-        let (content, _, database) = service(test, config(&[])).await;
-        let tenant = TenantContext::default_on(database.clone());
-        let ada = editor();
-        let about = content.create(&tenant, &ada, page("About", None)).await.unwrap();
-        let travel = content
-            .create_term(&tenant, &ada, Taxonomy::Category, name("en", "Travel"))
-            .await
-            .unwrap();
-        let tree = vec![
-            ItemInput {
-                label: "About".into(),
-                entry_id: Some(about.id),
-                children: vec![ItemInput {
-                    label: "Docs".into(),
-                    url: Some("/docs".into()),
-                    ..ItemInput::default()
-                }],
-                ..ItemInput::default()
-            },
-            ItemInput {
-                label: "Travel".into(),
-                term_id: Some(travel.term.id),
-                ..ItemInput::default()
-            },
-        ];
-        content.put_menu(&tenant, &ada, "main", None, tree, None).await.unwrap();
-        let menus = content.legacy_menus(&tenant).await.unwrap();
-        assert_eq!(menus.len(), 1);
-        assert_eq!((menus[0].key.as_str(), menus[0].locale.as_str()), ("main", "en"));
-        assert_eq!(
-            menus[0].items,
-            [
-                LegacyMenuItem {
-                    label: "About".into(),
-                    target: LegacyTarget::Entry(about.id),
-                    children: vec![LegacyMenuItem {
-                        label: "Docs".into(),
-                        target: LegacyTarget::Url("/docs".into()),
-                        children: vec![],
-                    }],
-                },
-                LegacyMenuItem {
-                    label: "Travel".into(),
-                    target: LegacyTarget::Term(travel.term.id),
-                    children: vec![],
-                },
-            ]
-        );
     })
     .await
     .unwrap();

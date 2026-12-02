@@ -26,8 +26,7 @@ macro_rules! events {
 
 events! {
     PREFERENCES_UPDATED, PreferencesUpdated, "notifications.preferences_updated", "A person changed which notifications they get (`user_id`, `changes`).";
-    TEMPLATE_UPDATED, TemplateUpdated, "notifications.template_updated", "The text of a notification kind was replaced for the tenant (`kind`, `channel`, `locale`).";
-    TEMPLATE_DELETED, TemplateDeleted, "notifications.template_deleted", "A replaced text was removed; the default text applies again (`kind`, `channel`, `locale`).";
+    TEMPLATE_UPDATED, TemplateUpdated, "notifications.template_updated", "The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).";
     TEMPLATE_PUBLISHED, TemplatePublished, "notifications.template_published", "A notification template draft was published as a new version and is now in use (`kind`, `channel`, `locale`, `version`).";
     TEMPLATE_ROLLED_BACK, TemplateRolledBack, "notifications.template_rolled_back", "An older published version of a notification template is in use again (`kind`, `channel`, `locale`, `version`).";
     TEMPLATE_UNPUBLISHED, TemplateUnpublished, "notifications.template_unpublished", "A published notification template is no longer in use; the default text applies again (`kind`, `channel`, `locale`).";

@@ -116,12 +116,11 @@ async fn bieu_mau_binh_luan_menu_va_thu_vien_anh() {
         expect(&app, "GET", &format!("/api/v1/comments/public/comments/{comment}"), ANONYMOUS, None, 200).await;
         expect(&app, "GET", &format!("/api/v1/comments/public/comments/{comment}/replies"), ANONYMOUS, None, 200).await;
 
-        // Menu: tạo bằng REST, đọc và xoá bằng tool; nhập menu cũ của `content` (thử trước).
+        // Menu: tạo bằng REST, đọc và xoá bằng tool.
         let menu = json!({"key": "main", "locale": "vi", "items": [{"label": "Trang chủ", "url": "/"}]});
         let menu = id(&expect(&app, "POST", "/api/v1/menus", ADMIN, Some(menu), 201).await);
         call_tool(&app, ADMIN, "menus.get_menu", json!({"id": menu})).await;
         call_tool(&app, ADMIN, "menus.delete_menu", json!({"id": menu})).await;
-        expect(&app, "POST", "/api/v1/menus/import-content", ADMIN, Some(json!({"dry_run": true})), 200).await;
 
         // Ảnh: thư mục rỗng xoá được; ảnh vào thùng rác rồi khôi phục.
         let folder = id(&expect(&app, "POST", "/api/v1/media/folders", ADMIN, Some(json!({"name": "Tạm"})), 201).await);

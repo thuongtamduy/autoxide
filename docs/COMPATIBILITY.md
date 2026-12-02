@@ -234,11 +234,11 @@ and a problem that only shows there may not be fixed. `autoxide doctor` reports 
 
 | Database   | Supported                                            | Tested by the CI                                   |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18 — the majors the PostgreSQL project still maintains, from 16 up | 16 on every pull request; 16 and 18 on `main` and before every release |
+| PostgreSQL | 16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; **19 recommended** | 16 on every pull request; 16, 18 and 19 on `main` and before every release |
 | SQLite     | 3.45 or newer                                        | the SQLite bundled in the binary (3.54)           |
 
 - **PostgreSQL policy.** A new PostgreSQL major is added in a minor release once the full gate passes on it, and the
-  CI then tests the oldest and the newest supported major. A major is dropped only after the
+  CI tests every supported major (today 16, 18 and 19; 19 is the recommended one for new installations). A major is dropped only after the
   [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining it (PostgreSQL 16: November
   2028), announced in the changelog one minor release ahead; `doctor` warns from that date. Upgrading PostgreSQL itself
   (`pg_upgrade`, dump and restore) needs nothing from Autoxide.

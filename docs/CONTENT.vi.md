@@ -3,7 +3,8 @@
 *English: [CONTENT.md](CONTENT.md)*
 
 Module `content` giữ bài viết và trang của một website, nhiều ngôn ngữ, có bản nháp, lịch sử,
-hẹn giờ, danh mục, thẻ, tác giả, menu và chuyển hướng. Module chỉ có API: trang quản trị và
+hẹn giờ, danh mục, thẻ, tác giả và chuyển hướng (menu của website là module
+[`menus`](MENUS.vi.md)). Module chỉ có API: trang quản trị và
 chính website là các dự án riêng gọi vào nó. Module nằm dưới `/api/v1/content`. Hợp đồng đầy
 đủ, với mọi tham số và mã lỗi, ở [`openapi.json`](openapi.json) (và ở `/api/docs` khi
 `AUTOXIDE_HTTP_API_DOCS=true`).
@@ -21,7 +22,7 @@ chính website là các dự án riêng gọi vào nó. Module nằm dưới `/a
 | `content.publish`     | Đăng, gỡ, lưu trữ, chuyển trang, hẹn giờ; danh mục và tác giả của mục đang công khai |
 | `content.publish_own` | Chỉ đăng và gỡ mục do chính bên gọi tạo; không lưu trữ, hẹn giờ hay chuyển trang đang công khai |
 | `content.delete`      | Xoá hẳn mục                                                                  |
-| `content.manage`      | Danh mục, thẻ, tác giả, menu, chuyển hướng, vị trí hiển thị                  |
+| `content.manage`      | Danh mục, thẻ, tác giả, chuyển hướng, vị trí hiển thị                        |
 | `content.banners`     | Banner của vị trí hiển thị, theo nút                                         |
 
 Gán cho một role bằng `PUT /api/v1/auth/roles/{id}`. Role `admin` có đủ. Người đọc website
@@ -74,7 +75,7 @@ curl -X POST http://localhost:8080/api/v1/content/entries/$ID/publish \
 ```
 
 - **Bắt buộc `If-Match`** khi sửa hay xoá mục, khi đổi trạng thái mục (đăng, gỡ, lưu trữ,
-  chuyển, khôi phục, hẹn giờ), khi sửa danh mục / thẻ, tác giả, chuyển hướng, và khi thay menu:
+  chuyển, khôi phục, hẹn giờ), và khi sửa danh mục / thẻ, tác giả, chuyển hướng:
   gửi `ETag` vừa đọc (`*` để sửa bất kể phiên bản). Thiếu: `428 precondition_required`; có người
   sửa trước: `412 precondition_failed` — đọc lại rồi sửa lại. Nhờ vậy hai người biên tập (hay hai
   AI agent) không ghi đè lên nhau. Xoá danh mục / thẻ, tác giả, chuyển hướng và gắn danh mục / tác
@@ -117,7 +118,7 @@ Website chỉ ghép tên miền và, nếu dùng, tiền tố ngôn ngữ (`/vi/
 - Chuyển hướng cũng làm tay được (`/api/v1/content/redirects`, permission `content.manage`):
   `301`, `302`, `307`, `308` tới một mục hay một địa chỉ, hoặc `410`. Vòng lặp bị từ chối
   (`content.redirect_loop`). Địa chỉ trong site bắt đầu bằng đúng một `/`: `//host` (trình duyệt
-  hiểu là site khác) bị từ chối, ở đây và trong menu.
+  hiểu là site khác) bị từ chối, ở đây và trong link.
 
 ## Ngôn ngữ
 
@@ -128,7 +129,7 @@ Khi có nhiều khách hàng (tenant), hai biến này là mặc định của m
 `content.locales` và `content.default_locale` của mình (quản trị của khách gọi
 `PUT /api/v1/kernel/settings/{name}`, permission `kernel.settings.manage`; nhân sự nền tảng gọi
 `PUT /api/v1/kernel/tenants/{id}/settings/{name}`). Ngôn ngữ của khách áp cho mọi thứ của khách đó:
-mục, term, menu, chuyển hướng nhận ngôn ngữ nào, `locale` của route công khai, và phần `content` của
+mục, term, chuyển hướng nhận ngôn ngữ nào, `locale` của route công khai, và phần `content` của
 `GET /api/v1/kernel/client-config` cho request nêu khách. Ngôn ngữ mặc định của khách không nằm
 trong danh sách ngôn ngữ của khách thì dùng mặc định của máy chủ nếu nó nằm trong danh sách, không
 thì ngôn ngữ đầu tiên. Mục đã viết bằng ngôn ngữ mà khách bỏ đi vẫn giữ nguyên. Mã sai bị từ chối
@@ -140,10 +141,10 @@ ngay lúc đặt; gọi `DELETE` cấu hình đó để về giá trị của m�
 - **Bài và trang không bao giờ lấy ngôn ngữ khác thay thế**: thiếu bản dịch là `404`, để
   canonical và `hreflang` luôn đúng. Mục công khai liệt kê các bản dịch của nó (`translations`,
   dùng cho `hreflang`).
-- Tên danh mục, thẻ và menu thì lấy ngôn ngữ mặc định khi thiếu; câu trả lời ghi ngôn ngữ thật
+- Tên danh mục và thẻ thì lấy ngôn ngữ mặc định khi thiếu; câu trả lời ghi ngôn ngữ thật
   đã dùng (`locale`).
 
-## Danh mục, thẻ, tác giả, menu
+## Danh mục, thẻ, tác giả
 
 Permission `content.manage`.
 
@@ -156,11 +157,8 @@ Permission `content.manage`.
   thiệu, ảnh đại diện (ID media), website — có thể gắn với một tài khoản (`user_id`). Một mục có
   thể có nhiều tác giả, theo thứ tự: `PUT /api/v1/content/entries/{id}/authors`. Gắn term hay
   tác giả cho mục cần quyền sửa mục đó, không cần `content.read`.
-- **Menu** (`/api/v1/content/menus/{key}?locale=`): một cây mục (tối đa 4 cấp, 200 mục), mỗi
-  mục trỏ tới một bài / trang, một term, hoặc một địa chỉ. `PUT` thay cả cây (`If-Match: *` để
-  tạo mới). **Đã deprecated** (sunset 14/05/2027): menu của website chuyển sang module `menus`, mục
-  trỏ được tới đối tượng của module bất kỳ; chép menu sang bằng
-  `autoxide task menus.import_content_menus` ([`MENUS.vi.md`](MENUS.vi.md)).
+- Menu của website không thuộc module này: module [`menus`](MENUS.vi.md) giữ chúng, và mục của
+  menu trỏ được tới bài / trang (`content.entry`) và term (`content.term`).
 
 ## Cửa hàng và website
 
@@ -192,7 +190,6 @@ Không cần đăng nhập. Chỉ trả bản đã đăng — không bao giờ t
 | ----------------------------------------------------- | ------------------------------------------------------------ |
 | `GET /public/resolve?locale=&path=`                   | Thứ ở một địa chỉ: `entry`, `redirect` hoặc `gone`           |
 | `GET /public/posts?locale=&term_id=&author_id=&q=`    | Bài đã đăng, mới nhất trước, có pagination (`q`: tối đa 200 ký tự) |
-| `GET /public/menus/{key}?locale=`                     | Menu kèm `href` đã tính; đã deprecated, dùng `GET /api/v1/menus/public/{key}` |
 | `GET /public/terms/{taxonomy}/{slug}?locale=`         | Trang của một danh mục hay thẻ                               |
 | `GET /public/authors/{slug}`                          | Trang của một tác giả                                        |
 | `GET /public/sitemap?locale=`                         | Mọi địa chỉ đang công khai, kèm bản dịch cho `hreflang`, có pagination |
@@ -207,7 +204,7 @@ menu trỏ tới danh mục rỗng sẽ ra trang 404 cho tới khi có bài mang
 **Nhiều site trên một máy chủ.** Máy chủ có nhiều khách thì mỗi khách là một site riêng: endpoint
 công khai trả lời cho khách của request — tên miền riêng của khách, hay header `Autoxide-Tenant`
 (tên rút gọn của khách). Hai khách được dùng cùng slug, cùng địa chỉ, cùng slug tác giả và term,
-cùng menu và chuyển hướng; khách này không bao giờ thấy bài của khách kia. `ETag` của khách này
+cùng chuyển hướng; khách này không bao giờ thấy bài của khách kia. `ETag` của khách này
 không bao giờ khớp ở khách khác.
 
 **Hiển thị một địa chỉ.** Với mỗi request, website gọi `resolve` với ngôn ngữ và đường dẫn, rồi
@@ -238,9 +235,8 @@ trong [README](../README.vi.md)) cho `content.entry_published`, `content.entry_u
 ```
 
 `path` là địa chỉ mới (`null` khi không còn công khai), `stale_paths` là mọi địa chỉ đã đổi, kể
-cả của trang con. Menu, term và tác giả phát `content.menu_changed`, `content.term_changed` và
-`content.author_changed`; các event này không kèm danh sách trang bị ảnh hưởng (một thẻ có thể
-nằm trên hàng nghìn bài). Hãy gắn cho mỗi trang đã cache tag theo ID term và tác giả của nó (ví dụ
+cả của trang con. Term và tác giả phát `content.term_changed` và `content.author_changed`; các event
+này không kèm danh sách trang bị ảnh hưởng (một thẻ có thể nằm trên hàng nghìn bài). Hãy gắn cho mỗi trang đã cache tag theo ID term và tác giả của nó (ví dụ
 `term:<id>`, `author:<id>`) rồi làm mới các tag đó khi nhận event — đổi tên hay xoá thẻ, tác
 giả (kể cả khi xoá tài khoản) sẽ làm mới mọi trang đang hiện nó.
 

@@ -45,15 +45,16 @@ async fn chinh_sach_cua_khach_chi_ap_cho_khach_do() {
 
         // Mật khẩu: khách siết lên 18; khách `b` vẫn theo máy chủ (15).
         let body = json!({"email": "bob@example.com", "name": "Bob", "password": SEVENTEEN});
-        let (status, _, refused) = call_with(&app, "POST", "/register", &HOME, Some(body)).await;
+        let (status, _, refused) =
+            call_with(&app, "POST", "/registrations", &HOME, Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
         assert_eq!(refused["errors"][0]["field"], "password", "{refused}");
         assert!(refused["errors"][0].to_string().contains("18"), "{refused}");
         let other = json!({"email": "bob@example.com", "name": "Bob", "password": SEVENTEEN});
         let headers = [("autoxide-tenant", "b")];
-        let (status, _, created) =
-            call_with(&app, "POST", "/register", &headers, Some(other)).await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let (status, _, accepted) =
+            call_with(&app, "POST", "/registrations", &headers, Some(other)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
 
         // Phiên: 1 ngày thay vì 30 của máy chủ; làm mới cũng theo mức của khách.
         let tokens = login(&app).await;

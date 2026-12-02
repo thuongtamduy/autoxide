@@ -27,9 +27,6 @@ pub fn render_env_example(values: &[SettingValue]) -> String {
             output.push_str(&line);
             output.push('\n');
         }
-        if let Some(old) = setting.old_name {
-            output.push_str(&format!("# Formerly {old} (still read, with a warning).\n"));
-        }
         match (setting.default, value.optional) {
             (Some(default), _) => {
                 output.push_str(&format!("# Default: {default}\n#{}={default}\n", setting.name));

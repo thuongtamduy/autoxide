@@ -43,7 +43,7 @@
 //!   `TEST_DATABASE_URL` thay vì SQLite; phần test của `./gate.sh --pr` (CI cho pull request).
 //! - `test-filter --base <ref>` — in filterset của nextest chọn đúng các crate mà `test-affected
 //!   --base <ref>` chạy; CI dùng khi chạy test từ archive (`./gate.sh --pr --only build`).
-//! - `test-shards [--tests <file> --filter <file>] [--postgres-18]` — in matrix các máy chạy test của CI: gate đầy đủ chia cố định,
+//! - `test-shards [--tests <file> --filter <file>] [--postgres-newer]` — in matrix các máy chạy test của CI: gate đầy đủ chia cố định,
 //!   pull request chia theo số test được chọn (xem `test_shards.rs`).
 //! - Hai lệnh test trên nhận thêm `--shard <k>/<n>` ở cuối: chỉ chạy phần thứ k trong n phần của
 //!   mọi test, để CI chạy n phần trên n máy cùng lúc (`./gate.sh --shard`).
@@ -117,7 +117,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask test-affected --base <ref> --keep-env   on TEST_DATABASE_URL instead of SQLite
        cargo xtask test-all [--doc]               every test, on TEST_DATABASE_URL (default SQLite)
        cargo xtask test-filter --base <ref>       nextest filterset of the crates test-affected would run
-       cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-18]   CI test machines (JSON matrix)
+       cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-newer]   CI test machines (JSON matrix)
        ... test-all | test-affected ... --shard <k>/<n>   only part k of n of the tests
        ... semver ... --shard <k>/<n>             only part k of n of the contract crates";
 
@@ -750,7 +750,7 @@ fn test_filter(base: &str) -> ExitCode {
 
 fn test_shards(args: &[&str]) -> ExitCode {
     let (mut tests, mut filter) = (None, None);
-    let mut postgres_18 = false;
+    let mut postgres_newer = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
@@ -768,7 +768,7 @@ fn test_shards(args: &[&str]) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             },
-            "--postgres-18" => postgres_18 = true,
+            "--postgres-newer" => postgres_newer = true,
             _ => {
                 eprintln!("{USAGE}");
                 return ExitCode::FAILURE;
@@ -800,6 +800,6 @@ fn test_shards(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    println!("{}", test_shards::matrix(selected, postgres_18));
+    println!("{}", test_shards::matrix(selected, postgres_newer));
     ExitCode::SUCCESS
 }

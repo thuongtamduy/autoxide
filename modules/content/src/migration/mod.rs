@@ -29,6 +29,7 @@ mod m0033_campaign_drafts;
 mod m0034_not_found_paths;
 mod m0035_list_indexes;
 pub(crate) mod m0036_word_index;
+mod m0037_drop_old_menus;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::tenancy::migration::TenantTable;
@@ -206,5 +207,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0035_list_indexes::Migration),
         // Chỉ mục từ của bản công khai: bảng `content_published_words`, giống nhau trên hai database (PT-15).
         Box::new(m0036_word_index::Migration),
+        // Bỏ menu cũ (bước 17): menu của website là module `menus`.
+        Box::new(m0037_drop_old_menus::Migration),
     ]
 }

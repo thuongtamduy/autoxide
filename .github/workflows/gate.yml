@@ -22,8 +22,8 @@ name: Gate (reusable)
 on:
   workflow_call:
     inputs:
-      postgres-18:
-        description: "Also run the tests on PostgreSQL 18 (besides the minimum supported 16)"
+      postgres-newer:
+        description: "Also run the tests on the newer supported PostgreSQL versions 18 and 19 (besides the minimum supported 16)"
         type: boolean
         default: false
 
@@ -290,11 +290,11 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
-          POSTGRES_18: ${{ inputs.postgres-18 }}
+          POSTGRES_NEWER: ${{ inputs.postgres-newer }}
         run: |
           args=()
           [ "$EVENT_NAME" = pull_request ] && args+=(--tests target/gate-archive/tests.json --filter target/gate-archive/filter)
-          [ "$POSTGRES_18" = true ] && args+=(--postgres-18)
+          [ "$POSTGRES_NEWER" = true ] && args+=(--postgres-newer)
           matrix="$(cargo xtask test-shards "${args[@]}")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" | jq -r '.[].name'
@@ -323,15 +323,15 @@ jobs:
         # `--partition count:k/n`). Không build nên chia thêm máy rẻ: mỗi máy chỉ tải archive rồi chạy.
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
-        # Postgres thấp nhất được hỗ trợ (STACK.md) và mới nhất: `postgres-18` tắt thì chỉ chạy bản thấp
+        # Postgres được hỗ trợ (STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
         # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main và chạy tay
-        # thì chạy cả hai.
+        # thì chạy cả ba.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     services:
       # Job SQLite cũng có service Postgres (khởi động song song với checkout, không tốn thời gian)
       # cho matrix khỏi rẽ nhánh; nó không dùng tới.
       postgres:
-        image: ${{ matrix.target.postgres == '18' && 'postgres:18-alpine' || 'postgres:16-alpine' }}
+        image: postgres:${{ matrix.target.postgres }}-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]

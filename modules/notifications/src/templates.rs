@@ -1,20 +1,12 @@
-//! Dựng nội dung tin: mẫu khách tự soạn đang dùng ([`crate::custom`]), rồi câu chữ thay thế cũ
-//! của khách (`notifications_templates`, chỉ chỗ điền `{tên}`), rồi mẫu mặc định theo i18n.
+//! Dựng nội dung tin: mẫu khách tự soạn đang dùng ([`crate::custom`]), rồi mẫu mặc định theo i18n.
 
-use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
-use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 
 use crate::api::{Channel, NotificationKind};
-use crate::entity::{Message, Template};
-use crate::events;
-use crate::permissions::TEMPLATES_MANAGE;
-use crate::service::{NotificationsService, kind_unknown, now};
+use crate::entity::Message;
+use crate::service::{NotificationsService, kind_unknown};
 
 /// Nội dung đã dựng của một tin.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,62 +47,8 @@ pub(crate) fn fill(template: &str, params: &[(String, String)]) -> Option<String
     Some(text)
 }
 
-/// Tên các chỗ điền `{tên}` trong `template`.
-pub(crate) fn placeholders(template: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut rest = template;
-    while let Some(start) = rest.find('{') {
-        let after = &rest[start + 1..];
-        if let Some((name, _)) = after.split_once('}')
-            && !name.is_empty()
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
-            if !names.iter().any(|known: &String| known == name) {
-                names.push(name.to_owned());
-            }
-            rest = &after[name.len() + 1..];
-        } else {
-            rest = after;
-        }
-    }
-    names
-}
-
-pub(crate) fn template_invalid(params: &[String]) -> Error {
-    Error::new(
-        ErrorKind::Validation,
-        "notifications.template_invalid",
-        "The template uses values the notification kind does not have: {params}.",
-    )
-    .with_param("params", params.join(", "))
-}
-
-pub(crate) fn template_not_found() -> Error {
-    Error::not_found(
-        "notifications.template_not_found",
-        "The tenant has not replaced this text; the default text is in use.",
-    )
-}
-
-/// Câu chữ thay thế gửi lên.
-#[derive(Debug, Clone)]
-pub(crate) struct TemplateInput {
-    pub title: String,
-    pub body: String,
-    pub short: String,
-    pub zns_template_id: Option<String>,
-}
-
-/// Câu thay thế của (loại, kênh, ngôn ngữ); khách do handle lọc.
-fn template_key(kind: &str, channel: &str, locale: &str) -> Cond<Template> {
-    Cond::all()
-        .with(Template::KIND.eq(kind.to_owned()))
-        .with(Template::CHANNEL.eq(channel.to_owned()))
-        .with(Template::LOCALE.eq(locale.to_owned()))
-}
-
 impl NotificationsService {
-    /// Nội dung của tin `row`: câu thay thế của khách (đúng loại, kênh, ngôn ngữ) nếu điền được, rồi bản
+    /// Nội dung của tin `row`: mẫu khách tự soạn đang dùng (đúng loại, kênh, ngôn ngữ) nếu dựng được, rồi bản
     /// dịch của mẫu mặc định, rồi câu tiếng Anh của mẫu mặc định.
     pub(crate) async fn render(
         &self,
@@ -137,35 +75,23 @@ impl NotificationsService {
                 }
             }
         }
-        let custom = tenant
-            .db()
-            .read()
-            .find::<Template>()
-            .filter(template_key(&row.kind, &row.channel, &row.locale))
-            .one()
-            .await?;
         let mut params = NotificationsService::params_of(&row.params);
         if let Some(link) = &row.link {
             params.push(("link".to_owned(), link.clone()));
         }
         let language = Language::from_tag(&row.locale).unwrap_or(Language::En);
-        let pick = |part: &str, english: &str, custom: Option<&str>| {
-            custom
-                .filter(|text| !text.is_empty())
+        let pick = |part: &str, english: &str| {
+            self.translations
+                .text(&format!("{}.{part}", kind.key()), language)
                 .and_then(|text| fill(text, &params))
-                .or_else(|| {
-                    self.translations
-                        .text(&format!("{}.{part}", kind.key()), language)
-                        .and_then(|text| fill(text, &params))
-                })
                 .or_else(|| fill(english, &params))
                 .unwrap_or_else(|| english.to_owned())
         };
         let template = kind.template;
         Ok(Rendered {
-            title: pick("title", template.title, custom.as_ref().map(|row| row.title.as_str())),
-            body: pick("body", template.body, custom.as_ref().map(|row| row.body.as_str())),
-            short: pick("short", template.short, custom.as_ref().map(|row| row.short.as_str())),
+            title: pick("title", template.title),
+            body: pick("body", template.body),
+            short: pick("short", template.short),
             html: None,
             fallback,
         })
@@ -190,31 +116,6 @@ impl NotificationsService {
             },
             fallback: false,
         })
-    }
-
-    /// Một trang câu thay thế của khách: theo loại, rồi ID (UUIDv7 cấp lúc ghi lần đầu; dòng cũ được cấp
-    /// theo kênh rồi ngôn ngữ ở migration `m0011`), keyset trong database (index
-    /// `notifications_templates_page`).
-    pub(crate) async fn list_templates(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        page: &PageRequest,
-    ) -> Result<Page<Template>, Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
-        // Theo loại rồi `id` (index `notifications_templates_page`); `id` luôn có (m0011).
-        tenant
-            .db()
-            .read()
-            .find::<Template>()
-            .page_by_keyed(
-                Template::KIND,
-                |row| row.kind.clone(),
-                Template::ID,
-                |row| row.id.unwrap_or_default(),
-                page,
-            )
-            .await
     }
 
     /// Kiểm (loại, kênh, ngôn ngữ) của đường dẫn mẫu; trả loại và ngôn ngữ chuẩn.
@@ -251,143 +152,6 @@ impl NotificationsService {
             _ => Err(Error::validation(problems)),
         }
     }
-
-    pub(crate) async fn put_template(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        target: (&str, &str, &str),
-        input: TemplateInput,
-    ) -> Result<Template, Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
-        let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let mut problems = Vec::new();
-        for (field, value, max) in [
-            ("title", &input.title, 300),
-            ("body", &input.body, 20_000),
-            ("short", &input.short, 500),
-        ] {
-            if value.trim().is_empty() || value.chars().count() > max {
-                problems.push(
-                    FieldError::new(field, "length", "must be 1 to {max} characters")
-                        .with_param("max", max),
-                );
-            }
-        }
-        if let Some(id) = &input.zns_template_id
-            && (id.is_empty() || id.len() > 64)
-        {
-            problems.push(FieldError::new(
-                "zns_template_id",
-                "length",
-                "must be 1 to 64 characters",
-            ));
-        }
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-        // Chỉ dùng được chỗ điền mà mẫu mặc định có (cùng tham số module gửi kèm).
-        let mut known = placeholders(kind.template.title);
-        known.extend(placeholders(kind.template.body));
-        known.extend(placeholders(kind.template.short));
-        known.push("link".to_owned());
-        let mut unknown: Vec<String> = [&input.title, &input.body, &input.short]
-            .into_iter()
-            .flat_map(|text| placeholders(text))
-            .filter(|name| !known.contains(name))
-            .collect();
-        unknown.dedup();
-        if !unknown.is_empty() {
-            return Err(template_invalid(&unknown));
-        }
-        let transaction = tenant.db().begin_write().await?;
-        // Ghi lại (upsert) giữ `id` của dòng: `id` không nằm trong danh sách cột cập nhật.
-        transaction
-            .insert(Template {
-                tenant_id: TenantKey::new(tenant.id()),
-                kind: kind.key().to_owned(),
-                channel: channel.as_str().to_owned(),
-                locale: locale.to_owned(),
-                id: Some(uuid::Uuid::now_v7()),
-                title: input.title,
-                body: input.body,
-                short: input.short,
-                zns_template_id: input.zns_template_id,
-                updated_by: Some(principal.user_id()),
-                updated_at: now(),
-            })
-            .on_conflict_update(
-                [
-                    Template::TENANT_ID.key(),
-                    Template::KIND.key(),
-                    Template::CHANNEL.key(),
-                    Template::LOCALE.key(),
-                ],
-                [
-                    Template::TITLE.updated(),
-                    Template::BODY.updated(),
-                    Template::SHORT.updated(),
-                    Template::ZNS_TEMPLATE_ID.updated(),
-                    Template::UPDATED_BY.updated(),
-                    Template::UPDATED_AT.updated(),
-                ],
-            )
-            .exec()
-            .await?;
-        let event = events::TemplateUpdated(
-            json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale}),
-        );
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                Some(format!("notifications.template:{}", kind.key())),
-                &event,
-            )
-            .await?;
-        let saved = transaction
-            .find::<Template>()
-            .filter(template_key(kind.key(), channel.as_str(), locale))
-            .one()
-            .await?
-            .ok_or_else(|| Error::internal("a notification template vanished"))?;
-        transaction.commit().await?;
-        Ok(saved)
-    }
-
-    pub(crate) async fn delete_template(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        target: (&str, &str, &str),
-    ) -> Result<(), Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
-        let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let transaction = tenant.db().begin_write().await?;
-        let deleted = transaction
-            .delete::<Template>()
-            .filter(template_key(kind.key(), channel.as_str(), locale))
-            .exec()
-            .await?;
-        if deleted == 0 {
-            return Err(template_not_found());
-        }
-        let event = events::TemplateDeleted(
-            json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale}),
-        );
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                Some(format!("notifications.template:{}", kind.key())),
-                &event,
-            )
-            .await?;
-        transaction.commit().await?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -400,6 +164,5 @@ mod tests {
         assert_eq!(fill("Order {code} {x}", &params).as_deref(), Some("Order {x} !"));
         assert_eq!(fill("Order {missing}", &params), None);
         assert_eq!(fill("a { b } {}", &params).as_deref(), Some("a { b } {}"));
-        assert_eq!(placeholders("{a} {b} {a} { c }"), ["a", "b"]);
     }
 }

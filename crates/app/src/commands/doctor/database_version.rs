@@ -13,7 +13,7 @@ use autoxide_kernel::time::Date;
 /// PostgreSQL của CI (`.github/workflows/gate.yml`): thêm bản lớn mới khi CI đã xanh trên nó; bỏ bản cũ theo chính sách
 /// ở tài liệu đó (báo trước một bản minor).
 const POSTGRES_MAJORS: &[(u32, (i16, i8, i8))] =
-    &[(16, (2028, 11, 9)), (17, (2029, 11, 8)), (18, (2030, 11, 14))];
+    &[(16, (2028, 11, 9)), (17, (2029, 11, 8)), (18, (2030, 11, 14)), (19, (2031, 11, 13))];
 
 /// Bản SQLite thấp nhất được hỗ trợ. Binary và image chính thức nhúng sẵn SQLite (feature `bundled` của sqlx) nên chỉ
 /// bản dựng lại với SQLite của hệ điều hành mới có thể thấp hơn.
@@ -124,6 +124,7 @@ mod tests {
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
         assert!(finding.message.contains("PostgreSQL 16.4"), "{}", finding.message);
         assert_eq!(judge_postgres(180_001, day(2026, 11, 28)).status, Status::Ok);
+        assert_eq!(judge_postgres(190_000, day(2026, 11, 28)).status, Status::Ok);
     }
 
     #[test]
@@ -131,7 +132,7 @@ mod tests {
         let old = judge_postgres(150_008, day(2026, 11, 28));
         assert_eq!(old.status, Status::Warning);
         assert!(old.message.contains("older than"), "{}", old.message);
-        let new = judge_postgres(190_000, day(2026, 11, 28));
+        let new = judge_postgres(200_000, day(2026, 11, 28));
         assert_eq!(new.status, Status::Warning);
         assert!(new.message.contains("newer than"), "{}", new.message);
         let ended = judge_postgres(160_010, day(2028, 11, 9));

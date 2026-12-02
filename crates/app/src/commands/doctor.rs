@@ -132,9 +132,6 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     let Settings { config, mut modules, values, .. } = settings;
     let mut lines = vec![line("configuration", Some(Finding::ok("The configuration is valid.")))];
     lines.push(line("modules", Some(Finding::ok(crate::modules::summary(&modules)))));
-    if let Some(finding) = probe_renamed(&values) {
-        lines.push(line("renamed_settings", Some(finding)));
-    }
     if let Some(finding) = probe_hsts(&values, &config.http) {
         lines.push(line("hsts", Some(finding)));
     }
@@ -269,16 +266,6 @@ fn newer_database_hint(module: &str) -> String {
              leaves it as it is."
         )
     }
-}
-
-/// Biến đặt bằng tên cũ (`Setting::renamed_from`): vẫn chạy tới bản lớn sau, nên chỉ cảnh báo.
-fn probe_renamed(values: &[autoxide_kernel::config::SettingValue]) -> Option<Finding> {
-    let warnings: Vec<String> = values.iter().filter_map(|value| value.rename_warning()).collect();
-    (!warnings.is_empty()).then(|| {
-        Finding::warning(warnings.join("; ")).with_hint(
-            "Rename each variable in your environment or `.env`; old names stop working in the next major release.",
-        )
-    })
 }
 
 /// Module đang tắt mà database còn dữ liệu của nó (bước 70 P3): người nâng cấp phải thấy điều này. Tắt có chủ ý
@@ -457,7 +444,7 @@ mod tests {
                     ("configuration", "ok"),
                     ("modules", "ok"),
                     ("database", "ok"),
-                    // Bản database của CI (PostgreSQL 16 / 18, SQLite nhúng) nằm trong danh sách được hỗ trợ.
+                    // Bản database của CI (PostgreSQL 16 / 18 / 19, SQLite nhúng) nằm trong danh sách được hỗ trợ.
                     // Dòng này đỏ từ 09/11/2028 (ngày PostgreSQL 16 hết được vá, `POSTGRES_MAJORS` ở
                     // `doctor/database_version.rs`) nếu CI còn chạy PostgreSQL 16: đúng ngày chính sách bỏ bản 16 —
                     // nâng bản thấp nhất của CI (gate.yml) và `docs/COMPATIBILITY.md`, đừng sửa bài test.
@@ -543,25 +530,6 @@ mod tests {
         })
         .await
         .unwrap();
-    }
-
-    /// Biến đặt bằng tên cũ: cảnh báo kèm cách sửa, không hỏng.
-    #[test]
-    fn bao_bien_dat_bang_ten_cu() {
-        const RENAMED: autoxide_kernel::config::Setting =
-            autoxide_kernel::config::Setting::new("AUTOXIDE_NEW_NAME", "A renamed setting.")
-                .with_default("1")
-                .renamed_from("AUTOXIDE_OLD_NAME");
-        let probe = |pairs: &[(&str, &str)]| {
-            let source = ConfigSource::from_pairs(pairs.iter().copied());
-            let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-            let _: u32 = reader.get(&RENAMED).unwrap();
-            probe_renamed(reader.values())
-        };
-        assert!(probe(&[("AUTOXIDE_NEW_NAME", "2")]).is_none());
-        let finding = probe(&[("AUTOXIDE_OLD_NAME", "2")]).unwrap();
-        assert_eq!(finding.status, Status::Warning);
-        assert!(finding.message.contains("rename it to AUTOXIDE_NEW_NAME"), "{}", finding.message);
     }
 
     #[test]

@@ -7,7 +7,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use autoxide_content::api::LegacyMenus;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{
     AcceptedBy, Col, Queries, Tenant, TenantKey, TenantTx, count, is_unique_violation,
@@ -50,8 +49,6 @@ pub(crate) struct Dependencies {
     pub resources: ResourceDirectory,
     /// Ảnh của ô gợi ý.
     pub media: Arc<dyn Media>,
-    /// Menu cũ của `content`, khi có module đó (lệnh nhập).
-    pub legacy: Option<Arc<dyn LegacyMenus>>,
     /// Cây tổ chức: ngôn ngữ của từng website. `None`: app không có `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// Cấu hình theo khách (`menus.locales`, `menus.default_locale`); `None` trong test dựng tay.
@@ -62,7 +59,6 @@ pub(crate) struct MenuService {
     outbox: Outbox,
     pub(crate) resources: ResourceDirectory,
     pub(crate) media: Arc<dyn Media>,
-    pub(crate) legacy: Option<Arc<dyn LegacyMenus>>,
     pub(crate) orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     pub(crate) config: MenusConfig,
     pub(crate) cache: PublicCache,
@@ -75,7 +71,6 @@ impl MenuService {
             outbox,
             resources: dependencies.resources,
             media: dependencies.media,
-            legacy: dependencies.legacy,
             orgs: dependencies.orgs,
             config,
             cache: PublicCache::default(),
@@ -147,8 +142,8 @@ impl MenuService {
     }
 
     /// Như [`create`](Self::create), không kiểm permission. `check_targets`: hỏi sổ đối tượng
-    /// xem đích có thật không (lệnh nhập menu cũ bỏ bước này: đích đã mất thì menu công khai tự
-    /// ẩn mục đó, không làm hỏng cả lần nhập).
+    /// xem đích có thật không (dữ liệu mẫu bỏ bước này: đích đã mất thì menu công khai tự ẩn mục
+    /// đó).
     pub(crate) async fn create_checked(
         &self,
         tenant: &TenantContext,
@@ -324,7 +319,7 @@ impl MenuService {
         Ok(())
     }
 
-    /// Menu theo khoá và ngôn ngữ của website `site` (đọc công khai, nhập menu cũ): menu của
+    /// Menu theo khoá và ngôn ngữ của website `site` (đọc công khai): menu của
     /// chính website, không có thì của website cấp trên gần nhất (menu của cả khách dùng chung cho
     /// mọi website chưa có menu riêng).
     pub(crate) async fn find_by_key(

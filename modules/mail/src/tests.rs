@@ -306,10 +306,10 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
             .build()
             .await
             .unwrap();
-        // Tên theo quy ước kết nối đối tác; tên cũ (`mail.from`) vẫn được nhận.
+        // Tên theo quy ước kết nối đối tác.
         for (name, value) in [
             ("mail.connection.smtp.url", format!("smtp://127.0.0.1:{port}")),
-            ("mail.from", "Shop <hello@shop.example>".to_owned()),
+            ("mail.connection.smtp.from", "Shop <hello@shop.example>".to_owned()),
         ] {
             let answer = app
                 .request(Method::PUT, &format!("/api/v1/kernel/settings/{name}"))

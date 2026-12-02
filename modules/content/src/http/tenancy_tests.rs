@@ -208,7 +208,7 @@ async fn trang_cong_khai_theo_host() {
 }
 
 /// Người của khách `b` (mọi permission của `content`) không thấy bài, tác giả, danh mục, chuyển
-/// hướng hay menu của khách `a` qua bất kỳ `GET` hay tool MCP chỉ đọc nào.
+/// hướng của khách `a` qua bất kỳ `GET` hay tool MCP chỉ đọc nào.
 #[tokio::test]
 async fn khong_ro_ri_giua_khach() {
     TestDatabase::run(async |test| {
@@ -237,17 +237,6 @@ async fn khong_ro_ri_giua_khach() {
         let body =
             json!({"from_path": format!("/old-{marker}"), "to_entry_id": entry, "status_code": 301});
         let redirect = create(&app, "admin-a", "/redirects", body).await;
-        let menu = json!({"items": [{"label": marker, "entry_id": entry}]});
-        let put = send(
-            &app,
-            Method::PUT,
-            &format!("/menus/{marker}?locale=en"),
-            Some("admin-a"),
-            &[("if-match", "*")],
-            Some(menu),
-        )
-        .await;
-        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         // Khách `a` thấy dữ liệu của mình (bài rò rỉ không đạt vì lý do khác).
         let own = send(&app, Method::GET, "/public/sitemap", Some("admin-a"), &[], None).await;
         assert!(own.text().contains(&entry), "{}", own.text());
@@ -262,7 +251,6 @@ async fn khong_ro_ri_giua_khach() {
             ("term_id", term_id),
             ("id", id(&redirect)),
             ("slug", marker.to_owned()),
-            ("key", marker.to_owned()),
         ];
         // `b`: database riêng; `c`: cùng database với `a` (chỉ bộ lọc theo khách ngăn rò rỉ).
         for reader in ["admin-b", "admin-c"] {

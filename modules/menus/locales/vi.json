@@ -24,7 +24,6 @@
   "field:only with `auto_children: true`": "chỉ dùng cùng `auto_children: true`",
   "field:sub-items would go past {max_depth} levels": "mục con sẽ vượt quá {max_depth} cấp",
   "menus.children_unsupported": "Có mục tự lấy mục con từ một loại đối tượng không có mục con; xem `errors`.",
-  "menus.import_source_missing": "Chưa cài module `content`, nên không có menu cũ để nhập.",
   "menus.menu_exists": "Đã có menu `{key}` ở ngôn ngữ `{locale}`; hãy thay mục của menu đó thay vì tạo lại.",
   "menus.menu_not_found": "Không có menu `{id}`.",
   "menus.public_menu_not_found": "Không có menu `{key}` ở ngôn ngữ `{locale}`.",

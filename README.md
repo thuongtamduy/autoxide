@@ -520,7 +520,7 @@ restart.
 ### Running the tests against your own PostgreSQL
 
 Tests pick their database from `TEST_DATABASE_URL`. Unset means SQLite. To use
-PostgreSQL 16 or newer, point it at any database on a server where the user may
+PostgreSQL (19 recommended; 16 and 18 supported), point it at any database on a server where the user may
 `CREATE DATABASE` — every test creates its own empty database and drops it
 afterwards:
 

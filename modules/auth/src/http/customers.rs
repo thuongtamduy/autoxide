@@ -255,10 +255,11 @@ mod tests {
             let tenant = services.tenant.clone();
             // Đăng ký người mua mở mặc định, kể cả khi máy chủ tắt tự đăng ký của nhân sự.
             let body = json!({"email": "ann@example.com", "name": "Ann", "password": PASSWORD, "realm": "customer"});
-            let (status, _, created) = call(&app, "POST", "/register", None, Some(body)).await;
-            assert_eq!(status, StatusCode::CREATED, "{created}");
+            let (status, _, accepted) =
+                call(&app, "POST", "/registrations", None, Some(body)).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
             let staff = json!({"email": "bob@example.com", "name": "Bob", "password": PASSWORD});
-            let (status, _, _) = call(&app, "POST", "/register", None, Some(staff)).await;
+            let (status, _, _) = call(&app, "POST", "/registrations", None, Some(staff)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "nhân sự vẫn theo cấu hình máy chủ");
 
             // Đăng nhập nhầm realm: như sai mật khẩu.
@@ -275,7 +276,8 @@ mod tests {
             assert_eq!(status, StatusCode::FORBIDDEN);
 
             // Không gán role được cho người mua; nhân sự quản lý người mua qua `/customers`.
-            let ann_id = created["data"]["id"].as_str().unwrap().to_owned();
+            let found = services.users.find_by_email_in(&tenant, Realm::Customer, "ann@example.com");
+            let ann_id = found.await.unwrap().unwrap().id.to_string();
             let admin_id = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
             let write = tenant.db().begin_write().await.unwrap();
             crate::role::grant_admin(&write, &tenant, admin_id).await.unwrap();

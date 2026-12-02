@@ -1,4 +1,4 @@
-//! Route REST cho quản trị (dưới `/api/v1/notifications`): câu chữ thay thế, gửi thông báo, nhật ký
+//! Route REST cho quản trị (dưới `/api/v1/notifications`): gửi thông báo, nhật ký
 //! gửi, thông báo của nền tảng. Permission được kiểm trong service TRƯỚC mọi bước tra cứu hay kiểm
 //! đầu vào.
 
@@ -8,9 +8,9 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
@@ -19,173 +19,15 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::{Notification, Outcome, Recipient};
-use crate::entity::{Message, Template};
+use crate::entity::Message;
 use crate::messages::MessageFilter;
-use crate::permissions::{SEND, TEMPLATES_MANAGE};
+use crate::permissions::SEND;
 use crate::platform::NewPlatformNotice;
 use crate::service::NotificationsService;
-use crate::templates::TemplateInput;
 
 pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
-    routes![
-        list_templates,
-        put_template,
-        delete_template,
-        send_notification,
-        list_messages,
-        get_message,
-        send_platform_notice,
-    ]
-    .with_state(service)
-}
-
-// ---- Mẫu -----------------------------------------------------------------------------------------
-
-/// A text of the tenant that replaces the default text of a kind on one channel and language.
-#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
-#[schema(as = NotificationTemplate)]
-pub(crate) struct TemplateResponse {
-    kind: String,
-    channel: String,
-    locale: String,
-    title: String,
-    body: String,
-    /// For SMS, ZNS and push.
-    short: String,
-    /// Approved Zalo ZNS template id (channel `zns`).
-    zns_template_id: Option<String>,
-    updated_at: Timestamp,
-}
-
-impl From<Template> for TemplateResponse {
-    fn from(row: Template) -> Self {
-        TemplateResponse {
-            kind: row.kind,
-            channel: row.channel,
-            locale: row.locale,
-            title: row.title,
-            body: row.body,
-            short: row.short,
-            zns_template_id: row.zns_template_id,
-            updated_at: row.updated_at,
-        }
-    }
-}
-
-/// A text to replace the default one. Use only the `{name}` values of the default text (and
-/// `{link}`).
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-#[schema(as = NotificationTemplateRequest)]
-pub(crate) struct TemplateRequest {
-    #[schema(example = "Order {code} is on its way")]
-    title: String,
-    body: String,
-    short: String,
-    zns_template_id: Option<String>,
-}
-
-/// List the replaced texts of the tenant.
-///
-/// Requires `notifications.templates.manage`. Kinds and channels without a row use the default text.
-/// By kind, then in the order the texts were first saved (`order=desc` reverses it); paged with
-/// `limit` / `cursor`.
-#[endpoint(
-    get,
-    path = "/templates",
-    permission = "notifications.templates.manage",
-    operation_id = "list_notification_templates",
-    params(NaturalOrderPageQuery),
-    responses(
-        (status = 200, description = "One page of the replaced texts, by kind.", body = Page<TemplateResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn list_templates(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Page<TemplateResponse>, Error> {
-    principal.require(&TEMPLATES_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
-    let rows = service.list_templates(&tenant, &principal, &page).await?;
-    Ok(rows.map(TemplateResponse::from))
-}
-
-/// Replace the text of a kind on one channel and language.
-///
-/// Requires `notifications.templates.manage`. Advertising always gets the label and the
-/// unsubscribe link added; a text cannot remove them.
-#[endpoint(
-    put,
-    path = "/templates/{kind}/{channel}/{locale}",
-    permission = "notifications.templates.manage",
-    operation_id = "set_notification_template",
-    params(
-        ("kind" = String, Path, description = "Key of the kind, e.g. `orders.order_shipped`."),
-        ("channel" = String, Path, description = "One channel of the kind, e.g. `email`."),
-        ("locale" = String, Path, description = "`en` or `vi`."),
-    ),
-    request_body = TemplateRequest,
-    responses(
-        (status = 200, description = "The replaced text.", body = Data<TemplateResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a value the kind does not have (`notifications.template_invalid`), or another invalid value (every problem in `errors`).", body = Problem),
-    )
-)]
-async fn put_template(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((kind, channel, locale)): Path<(String, String, String)>,
-    ValidJson(input): ValidJson<TemplateRequest>,
-) -> Result<Data<TemplateResponse>, Error> {
-    let input = TemplateInput {
-        title: input.title,
-        body: input.body,
-        short: input.short,
-        zns_template_id: input.zns_template_id,
-    };
-    let row = service.put_template(&tenant, &principal, (&kind, &channel, &locale), input).await?;
-    Ok(Data { data: row.into() })
-}
-
-/// Go back to the default text of a kind on one channel and language.
-///
-/// Requires `notifications.templates.manage`.
-///
-/// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[endpoint(
-    delete,
-    path = "/templates/{kind}/{channel}/{locale}",
-    permission = "notifications.templates.manage",
-    approval = "agent",
-    operation_id = "delete_notification_template",
-    params(
-        ("kind" = String, Path, description = "Key of the kind."),
-        ("channel" = String, Path, description = "Channel."),
-        ("locale" = String, Path, description = "`en` or `vi`."),
-    ),
-    responses(
-        (status = 204, description = "Removed; the default text applies."),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No replaced text there; code `notifications.template_not_found`.", body = Problem),
-        (status = 422, description = "Unknown kind, channel or language; code `notifications.kind_unknown` or `validation_failed`.", body = Problem),
-    )
-)]
-async fn delete_template(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((kind, channel, locale)): Path<(String, String, String)>,
-) -> Result<NoContent, Error> {
-    service.delete_template(&tenant, &principal, (&kind, &channel, &locale)).await?;
-    Ok(NoContent)
+    routes![send_notification, list_messages, get_message, send_platform_notice,]
+        .with_state(service)
 }
 
 // ---- Gửi và nhật ký ------------------------------------------------------------------------------

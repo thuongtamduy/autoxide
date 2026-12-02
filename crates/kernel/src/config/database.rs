@@ -10,7 +10,8 @@ use super::{ConfigReader, Invalid, Setting, parse_in_range};
 pub const DATABASE_URL: Setting = Setting::new(
     "DATABASE_URL",
     "Database to use. SQLite: `sqlite://path/to/file.sqlite` (the file and its directory are \
-     created when missing). PostgreSQL 16 or newer: `postgres://user:password@host:5432/database`.",
+     created when missing). PostgreSQL (19 recommended; 16 and 18 supported): \
+     `postgres://user:password@host:5432/database`.",
 )
 .with_default("sqlite://data/autoxide.sqlite")
 // URL của Postgres chứa mật khẩu.

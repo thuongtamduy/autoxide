@@ -3,7 +3,8 @@
 *Tiếng Việt: [CONTENT.vi.md](CONTENT.vi.md)*
 
 The `content` module keeps the posts and pages of a website, in several languages, with
-drafts, history, scheduling, categories, tags, authors, menus and redirects. It is API only:
+drafts, history, scheduling, categories, tags, authors and redirects (website menus are the
+[`menus`](MENUS.md) module). It is API only:
 the admin screens and the website itself are separate projects that call it. It lives under
 `/api/v1/content`. The full contract, with every parameter and error code, is in
 [`openapi.json`](openapi.json) (and at `/api/docs` when `AUTOXIDE_HTTP_API_DOCS=true`).
@@ -21,7 +22,7 @@ ids, and they must be public before the entry can be published.
 | `content.publish`     | Publishing, taking down, archiving, moving pages, scheduling; the terms and authors of a published entry |
 | `content.publish_own` | Publishing and taking down only entries the caller created; no archive, schedule or moving published pages |
 | `content.delete`      | Deleting entries for good                                                    |
-| `content.manage`      | Categories, tags, authors, menus, redirects, display placements              |
+| `content.manage`      | Categories, tags, authors, redirects, display placements                     |
 | `content.banners`     | Banners of display placements, per organization unit                         |
 
 Give them to a role with `PUT /api/v1/auth/roles/{id}`. The `admin` role has them all.
@@ -75,8 +76,8 @@ curl -X POST http://localhost:8080/api/v1/content/entries/$ID/publish \
 ```
 
 - **`If-Match` is required** to change or delete an entry, to change its state (publish,
-  unpublish, archive, move, restore, schedule), to change a term, author or redirect, and to
-  replace a menu: send the `ETag` you read (`*` to change it whatever its version). Missing:
+  unpublish, archive, move, restore, schedule), and to change a term, author or redirect:
+  send the `ETag` you read (`*` to change it whatever its version). Missing:
   `428 precondition_required`; someone changed it since: `412 precondition_failed` — read it
   again and reapply your change. This keeps two editors (or AI agents) from overwriting each
   other. Deleting a term, author or redirect and setting an entry's terms or authors do not
@@ -122,7 +123,7 @@ The website only adds its domain and, if it uses one, a language prefix (`/vi/�
 - Redirects can also be made by hand (`/api/v1/content/redirects`, permission
   `content.manage`): `301`, `302`, `307`, `308` to an entry or an address, or `410`. Loops
   are refused (`content.redirect_loop`). An address in the site starts with a single `/`:
-  `//host` (which browsers read as another site) is refused, here and in menus.
+  `//host` (which browsers read as another site) is refused, here and in links.
 
 ## Languages
 
@@ -133,7 +134,7 @@ With several tenants, these are the default of every tenant: a tenant can set it
 `content.locales` and `content.default_locale` (its administrator with
 `PUT /api/v1/kernel/settings/{name}`, permission `kernel.settings.manage`; platform staff with
 `PUT /api/v1/kernel/tenants/{id}/settings/{name}`). Its languages then apply to everything of that
-tenant: what entries, terms, menus and redirects accept, the `locale` of public routes, and the
+tenant: what entries, terms and redirects accept, the `locale` of public routes, and the
 `content` part of `GET /api/v1/kernel/client-config` for requests that name the tenant. When the
 tenant's default language is not one of its languages, the server's default is used if it is one of
 them, otherwise the first of them. Entries already written in a language a tenant drops stay as
@@ -146,10 +147,10 @@ server's value.
 - **Posts and pages never fall back to another language**: a missing translation is `404`, so
   canonical and `hreflang` stay right. Published entries list their translations
   (`translations`, for `hreflang`).
-- Names of categories, tags and menus fall back to the default language; the answer says which
+- Names of categories and tags fall back to the default language; the answer says which
   language it used (`locale`).
 
-## Categories, tags, authors, menus
+## Categories, tags, authors
 
 Permission `content.manage`.
 
@@ -162,11 +163,8 @@ Permission `content.manage`.
   bio, avatar (a media id), website — optionally linked to a user account (`user_id`). An
   entry can have several, in order: `PUT /api/v1/content/entries/{id}/authors`. Setting the
   terms or authors of an entry needs the right to edit it, not `content.read`.
-- **Menus** (`/api/v1/content/menus/{key}?locale=`): a tree of items (at most 4 levels, 200
-  items), each pointing to an entry, a term, or an address. `PUT` replaces the whole tree
-  (`If-Match: *` to create one). **Deprecated** (sunset 14 May 2027): website menus moved to the
-  `menus` module, whose items can point to objects of any module; copy yours with
-  `autoxide task menus.import_content_menus` ([`MENUS.md`](MENUS.md)).
+- Website menus are not part of this module: the [`menus`](MENUS.md) module keeps them, and
+  their items can point to entries (`content.entry`) and terms (`content.term`).
 
 ## Stores and websites
 
@@ -199,7 +197,6 @@ No sign-in needed. Only published versions are ever returned — drafts never.
 | ----------------------------------------------------- | ---------------------------------------------------------- |
 | `GET /public/resolve?locale=&path=`                   | What lives at an address: `entry`, `redirect` or `gone`    |
 | `GET /public/posts?locale=&term_id=&author_id=&q=`    | Published posts, newest first, paged (`q`: at most 200 characters) |
-| `GET /public/menus/{key}?locale=`                     | A menu with computed `href`s; deprecated, use `GET /api/v1/menus/public/{key}` |
 | `GET /public/terms/{taxonomy}/{slug}?locale=`         | A category or tag page                                     |
 | `GET /public/authors/{slug}`                          | An author page                                             |
 | `GET /public/sitemap?locale=`                         | Every published address, with `hreflang` alternates, paged |
@@ -215,7 +212,7 @@ a post carries the category.
 **Several sites on one server.** On a server with several tenants, each tenant is its own site:
 the public endpoints answer for the tenant of the request — its own domain, or the
 `Autoxide-Tenant` header (its short name). Two tenants may use the same slugs, addresses,
-author and term slugs, menus and redirects; one never sees the other's entries. An `ETag` from
+author and term slugs and redirects; one never sees the other's entries. An `ETag` from
 one tenant never matches in another.
 
 **Rendering an address.** For each request, the website calls `resolve` with the language
@@ -247,8 +244,8 @@ to purge:
 ```
 
 `path` is the new address (`null` when no longer published), `stale_paths` every address
-that changed, subpages included. Menus, terms and authors send `content.menu_changed`,
-`content.term_changed` and `content.author_changed`; these carry no list of affected pages
+that changed, subpages included. Terms and authors send `content.term_changed` and
+`content.author_changed`; these carry no list of affected pages
 (a tag can be on thousands). Tag each cached page with its term and author ids (for example
 `term:<id>`, `author:<id>`) and revalidate those tags when such an event arrives — renaming or
 deleting a tag or an author, including when an account is deleted, then refreshes every page

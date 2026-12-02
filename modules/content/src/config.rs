@@ -13,8 +13,8 @@ pub(crate) const LOCALES: Setting = Setting::new(
 
 pub(crate) const DEFAULT_LOCALE: Setting = Setting::new(
     "AUTOXIDE_CONTENT_DEFAULT_LOCALE",
-    "Language used when a request names none, and for category, tag and menu names missing in \
-     a language. Must be one of AUTOXIDE_CONTENT_LOCALES.",
+    "Language used when a request names none, and for category and tag names missing in a \
+     language. Must be one of AUTOXIDE_CONTENT_LOCALES.",
 )
 .with_default("en");
 

@@ -11,8 +11,6 @@ pub(crate) mod embedding_state;
 pub(crate) mod entry;
 pub(crate) mod entry_author;
 pub(crate) mod entry_term;
-pub(crate) mod menu;
-pub(crate) mod menu_item;
 pub(crate) mod not_found_path;
 pub(crate) mod page_template;
 pub(crate) mod placement;

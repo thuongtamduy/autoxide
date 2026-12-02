@@ -4,22 +4,22 @@
 use autoxide_kernel::tenancy::OrgSetting;
 use serde_json::Value;
 
-/// Khách cho người mua tự tạo tài khoản (`POST /register` với `realm: customer`).
+/// Khách cho người mua tự tạo tài khoản (`POST /registrations` với `realm: customer`).
 pub(crate) const CUSTOMER_REGISTRATION: OrgSetting = OrgSetting::new(
     "auth.customer_registration",
     "Whether customers can create their own accounts on this tenant's shop \
-     (`POST /api/v1/auth/register` with `realm: customer`). Read at the root unit.",
+     (`POST /api/v1/auth/registrations` with `realm: customer`). Read at the root unit.",
 )
 .with_default("true")
 .with_schema(r#"{"type":"boolean"}"#)
 .checked(boolean);
 
-/// Khách cho người lạ tự tạo tài khoản nhân sự (`POST /register` với `realm: staff`, đăng nhập OIDC lần đầu); chưa
+/// Khách cho người lạ tự tạo tài khoản nhân sự (`POST /registrations` với `realm: staff`, đăng nhập OIDC lần đầu); chưa
 /// đặt thì theo biến chung `AUTOXIDE_AUTH_SELF_REGISTRATION` (mục 2 của đợt cấu hình theo khách).
 pub(crate) const STAFF_REGISTRATION: OrgSetting = OrgSetting::new(
     "auth.staff_registration",
     "Whether anyone may create their own staff account in this tenant (`POST \
-     /api/v1/auth/register` with `realm: staff`, or a first sign-in with a sign-in provider that \
+     /api/v1/auth/registrations` with `realm: staff`, or a first sign-in with a sign-in provider that \
      allows sign-up). New accounts get no role. Unset: the server's \
      AUTOXIDE_AUTH_SELF_REGISTRATION. Read at the root unit.",
 )

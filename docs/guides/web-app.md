@@ -161,8 +161,7 @@ if (me.mfa_required) {
   entries.
 - `POST /api/v1/auth/registrations` always answers `202` with the same body for a valid request, whether or
   not the email already has an account (the owner gets a notice by mail instead), so it never reveals who
-  is registered. Tell the user to check their mail, then sign in. (`POST /api/v1/auth/register`, which
-  answered `409 auth.email_taken`, is deprecated and will be removed on 2027-05-21.)
+  is registered. Tell the user to check their mail, then sign in.
 
 ## 5. Change a record without overwriting someone else (ETag)
 
