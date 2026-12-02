@@ -981,7 +981,6 @@ dependencies = [
  "jiff",
  "metrics",
  "rust_decimal",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",

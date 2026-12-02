@@ -383,6 +383,16 @@ impl ControlPlane {
         AllTenants::counted(&self.database, self.module, reason)
     }
 
+    /// Handles of one tenant on the control-plane database: the rows of `tenant` in the control-plane tables of this
+    /// module that carry a `tenant_id` (a subscription, a usage counter, a billing period). They work exactly like
+    /// `tenant.db()` — every tenant record read, updated or deleted is filtered by `tenant`, an insert of a row of
+    /// another tenant is refused before anything is sent, the runtime tenant guard checks every statement — but on
+    /// this database, wherever the tenant's own data is placed. Global records run as usual. Not a sweep: not counted
+    /// in `kernel_all_tenant_queries`. A query over several tenants uses [`all_tenants`](Self::all_tenants).
+    pub fn tenant(&self, tenant: crate::tenancy::TenantId) -> TenantDb<'_> {
+        TenantDb { database: &self.database, tenant: tenant.as_uuid() }
+    }
+
     /// Like [`all_tenants`](Self::all_tenants), on another database of the installation: a placement's own
     /// database, from [`DatabaseRegistry::databases`](crate::tenancy::DatabaseRegistry::databases). For a check
     /// or a sweep that must look at every database (`autoxide doctor` verifying every tenant's data). Counted in

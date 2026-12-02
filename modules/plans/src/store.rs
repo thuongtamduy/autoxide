@@ -561,7 +561,7 @@ impl PlansService {
     /// Khách tự đổi / huỷ / tiếp tục thuê bao: thuê bao đang do cửa hàng thu tiền thì phải làm trong
     /// cửa hàng (`plans.store_billed`) — không thì "tiếp tục" thành gói không ai thu tiền.
     pub(crate) async fn ensure_not_store_billed(&self, tenant: TenantId) -> Result<(), Error> {
-        let read = self.every("check whether a tenant is billed by an app store").read();
+        let read = self.control.tenant(tenant).read();
         let bought = read
             .find::<purchase::Model>()
             .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
@@ -592,7 +592,8 @@ impl PlansService {
         tenant: TenantId,
         page: &PageRequest,
     ) -> Result<Page<purchase::Model>, Error> {
-        self.every("list the store purchases of a tenant")
+        self.control
+            .tenant(tenant)
             .read()
             .find::<purchase::Model>()
             .filter(purchase::Model::TENANT_ID.eq(key(tenant)))

@@ -10,7 +10,8 @@ impl PlansService {
         tenant: TenantId,
         page: &PageRequest,
     ) -> Result<Page<grant::Model>, Error> {
-        self.every("list the overrides of a tenant")
+        self.control
+            .tenant(tenant)
             .read()
             .find::<grant::Model>()
             .filter(grant::Model::TENANT_ID.eq(key(tenant)))
@@ -207,7 +208,8 @@ impl PlansService {
         tenant: TenantId,
         now: Timestamp,
     ) -> Result<TenantEntitlements, Error> {
-        let read = self.every("compute the entitlements of a tenant").read();
+        // Đường nóng (quyền dùng của mỗi request khi hết bộ nhớ đệm): handle của chính khách, không phải quét mọi khách.
+        let read = self.control.tenant(tenant).read();
         let current = read
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.eq(key(tenant)))

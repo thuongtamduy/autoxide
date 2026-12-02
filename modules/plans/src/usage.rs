@@ -9,8 +9,7 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::db::{
-    AllTenantsTx, Bounds, Cond, EveryTenant, Handle, Queries as _, TenantKey, count,
-    is_unique_violation,
+    Bounds, Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count, is_unique_violation,
 };
 use autoxide_kernel::entitlement::{
     Limit, LimitKind, UsageCounter, limit_exceeded, quota_exhausted, reference_reused,
@@ -88,8 +87,10 @@ impl PlansService {
         let max = if part { entitlements.part_limit(key) } else { entitlements.limit(key) };
         let at = now();
         let id = tenant_key(tenant);
-        let every = self.every("hold a limit of a tenant");
-        let transaction = every.begin_write().await?;
+        // Giữ chỗ, xác nhận, trả lại, ghi lượng dùng, đối soát một khách: handle của chính khách trên database điều khiển
+        // (lọc khách tự động; đường nóng không đếm là quét mọi khách).
+        let db = self.control.tenant(tenant);
+        let transaction = db.begin_write().await?;
         let held = transaction
             .insert(reservation::Model {
                 id: Uuid::now_v7(),
@@ -111,7 +112,7 @@ impl PlansService {
             // Gọi lại cùng `reference`: cùng lượng và còn giữ → không giữ thêm. Transaction hỏng sau lỗi (Postgres):
             // bỏ, đọc lại qua đường ghi trong transaction ngắn mới.
             drop(transaction);
-            let transaction = every.begin_write().await?;
+            let transaction = db.begin_write().await?;
             let existing = transaction
                 .find::<reservation::Model>()
                 .filter(hold_of(id, key, reference))
@@ -178,7 +179,7 @@ impl PlansService {
         let id = tenant_key(tenant);
         // Một transaction ghi ngắn (trước đây hai câu autocommit): đổi `held` → `confirmed` có điều kiện trong câu
         // `UPDATE`; không đổi được thì đọc lại chỗ giữ trong cùng transaction.
-        let transaction = self.every("confirm a limit hold of a tenant").begin_write().await?;
+        let transaction = self.control.tenant(tenant).begin_write().await?;
         let changed = transaction
             .update::<reservation::Model>()
             .set(reservation::Model::STATUS, "confirmed".to_owned())
@@ -236,7 +237,7 @@ impl PlansService {
         only_held: bool,
     ) -> Result<(), Error> {
         let id = tenant_key(tenant);
-        let transaction = self.every("release a limit hold of a tenant").begin_write().await?;
+        let transaction = self.control.tenant(tenant).begin_write().await?;
         let Some(row) = transaction
             .find::<reservation::Model>()
             .for_update()
@@ -292,7 +293,7 @@ impl PlansService {
         let at = now();
         let period = month_start(at);
         let id = tenant_key(tenant);
-        let transaction = self.every("record metered usage of a tenant").begin_write().await?;
+        let transaction = self.control.tenant(tenant).begin_write().await?;
         let inserted = transaction
             .insert(usage_record::Model {
                 id: Uuid::now_v7(),
@@ -393,7 +394,7 @@ impl PlansService {
             for (key, parts, counter) in &limits {
                 for _ in 0..RECONCILE_ATTEMPTS {
                     // Qua đường ghi (transaction ngắn chỉ đọc), như `reconcile_one` đọc lại dưới khoá.
-                    let fresh = every.begin_write().await?;
+                    let fresh = self.control.tenant(tenant).begin_write().await?;
                     let before = marks(&fresh, tenant, key).await?;
                     fresh.rollback().await?;
                     let mut targets = vec![((*key).to_owned(), counter.count(&context).await?)];
@@ -438,7 +439,7 @@ impl PlansService {
         seen: &Mark,
     ) -> Result<Reconciled, Error> {
         let id = tenant_key(tenant);
-        let transaction = self.every("reconcile the usage of a tenant").begin_write().await?;
+        let transaction = self.control.tenant(tenant).begin_write().await?;
         ensure_usage(&transaction, id, key, NO_PERIOD).await?;
         // Khoá dòng lượng dùng: lần giữ / trả đang chờ cộng trừ dòng này phải đợi tới khi ghi xong
         // (chúng cộng trừ tương đối sau đó, nên vẫn đúng); chụp sổ dưới khoá là ảnh nhất quán.
@@ -510,7 +511,7 @@ impl PlansService {
     /// Lượng đang dùng của hạn mức `key` ở kỳ `period`.
     async fn used(&self, tenant: TenantId, key: &str, period: &str) -> Result<i64, Error> {
         // Qua đường ghi (transaction ngắn chỉ đọc): số vừa ghi, read replica có thể chưa thấy.
-        let transaction = self.every("read the usage of a tenant").begin_write().await?;
+        let transaction = self.control.tenant(tenant).begin_write().await?;
         let found = transaction
             .find::<usage::Model>()
             .filter(usage_filter(tenant_key(tenant), key, period))
@@ -524,7 +525,8 @@ impl PlansService {
     pub(crate) async fn usage(&self, tenant: TenantId, at: Timestamp) -> Result<Usage, Error> {
         let period = month_start(at);
         let rows = self
-            .every("read the usage of a tenant")
+            .control
+            .tenant(tenant)
             .read()
             .find::<usage::Model>()
             .filter(usage::Model::TENANT_ID.eq(tenant_key(tenant)))
@@ -587,7 +589,7 @@ struct Mark {
 }
 
 /// Ảnh sổ của khoá `key` và mọi phần `key.<phần>` của khách `tenant` (lượng dùng không theo kỳ).
-async fn marks<H: Handle<Access = EveryTenant>>(
+async fn marks<H: Handle<Access = InTenant>>(
     connection: &H,
     tenant: TenantId,
     key: &str,
@@ -652,7 +654,7 @@ fn hold_of(tenant: TenantKey, key: &str, reference: &str) -> Cond<reservation::M
 /// Bảo đảm có dòng `plans_usage` (chèn với 0, đã có thì thôi) — cả hai database có `ON CONFLICT
 /// DO NOTHING`.
 async fn ensure_usage(
-    transaction: &AllTenantsTx,
+    transaction: &TenantTx,
     tenant: TenantKey,
     key: &str,
     period: &str,

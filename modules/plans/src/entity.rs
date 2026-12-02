@@ -24,6 +24,8 @@ pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         RecordInfo::of::<crate::store::entity::product::Model>(),
         RecordInfo::of::<crate::store::entity::purchase::Model>(),
         RecordInfo::of::<crate::store::entity::notification::Model>(),
+        RecordInfo::of::<crate::signup::entity::Model>(),
+        RecordInfo::of::<crate::provisioning::entity::Model>(),
     ]
 }
 

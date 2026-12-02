@@ -176,7 +176,8 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<entity::Model>, Error> {
-        self.every("read the billing profile of a tenant")
+        self.control
+            .tenant(tenant)
             .read()
             .find::<entity::Model>()
             .filter(entity::Model::TENANT_ID.eq(crate::service::key(tenant)))

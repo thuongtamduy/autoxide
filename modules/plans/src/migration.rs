@@ -10,6 +10,7 @@ use autoxide_kernel::migration::prelude::*;
 
 mod m0016_list_indexes;
 mod m0017_billing_period_payment;
+mod m0018_created_tenant;
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -47,6 +48,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0016_list_indexes::Migration),
         // Id lượt thu đã trả kỳ.
         Box::new(m0017_billing_period_payment::Migration),
+        // Cột khách vừa tạo của hàng đợi đăng ký / cấp phát: `tenant_id` → `created_tenant_id`.
+        Box::new(m0018_created_tenant::Migration),
     ]
 }
 

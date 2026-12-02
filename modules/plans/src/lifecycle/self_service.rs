@@ -1,0 +1,231 @@
+//! Khách tự đổi gói, huỷ, tiếp tục thuê bao (tách khỏi `lifecycle.rs` theo trách nhiệm; chỉ di chuyển code).
+
+use super::*;
+
+impl PlansService {
+    // ---- Khách tự đổi / huỷ / tiếp tục --------------------------------------------------------
+
+    /// Khách đổi gói: nâng (giá theo tháng không thấp hơn) có hiệu lực ngay, kèm kỳ tỉ lệ cho phần
+    /// còn lại của kỳ; hạ thì hẹn tới hết kỳ (không hoàn tiền).
+    pub(crate) async fn change(
+        &self,
+        actor: Actor,
+        tenant: TenantId,
+        input: ChangeInput,
+    ) -> Result<(), Error> {
+        let at = now();
+        let transaction = self.every("change the plan of a tenant").begin_write().await?;
+        let chosen = plan_of(&transaction, input.plan_id).await?;
+        if chosen.kind != "base" || chosen.status != "active" {
+            return Err(plan_not_active(&chosen.code));
+        }
+        let new_price = match input.price_id {
+            Some(id) => Some(
+                price_of(&transaction, Some(id))
+                    .await?
+                    .filter(|row| row.plan_id == chosen.id && row.active && row.kind == "recurring")
+                    .ok_or_else(|| price_not_found(id))?,
+            ),
+            None => None,
+        };
+        let sub =
+            lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
+        if !["trialing", "active"].contains(&sub.status.as_str()) {
+            return Err(invalid_transition(&sub.status));
+        }
+        let old_price = price_of(&transaction, sub.price_id).await?;
+        let before = subscription_json(&sub);
+        let upgrade = monthly(new_price.as_ref()) >= monthly(old_price.as_ref());
+        let email = input
+            .billing_email
+            .map(|email| email.trim().to_owned())
+            .filter(|email| !email.is_empty());
+        let new_price_id = new_price.as_ref().map(|row| row.id);
+        let mut row = transaction.update::<subscription::Model>();
+        if upgrade {
+            row = row
+                .set(subscription::Model::PLAN_ID, chosen.id)
+                .set(subscription::Model::PRICE_ID, new_price_id)
+                .set(subscription::Model::SCHEDULED_PLAN_ID, None)
+                .set(subscription::Model::SCHEDULED_PRICE_ID, None);
+        } else {
+            row = row
+                .set(subscription::Model::SCHEDULED_PLAN_ID, Some(chosen.id))
+                .set(subscription::Model::SCHEDULED_PRICE_ID, new_price_id);
+        }
+        if let Some(email) = email {
+            row = row.set(subscription::Model::BILLING_EMAIL, Some(email));
+        }
+        let after = saved_subscription(
+            row.set(subscription::Model::UPDATED_AT, at)
+                .filter(subscription::Model::ID.eq(sub.id))
+                .filter(subscription::Model::TENANT_ID.eq(sub.tenant_id))
+                .returning()
+                .await?,
+        )?;
+        // Nâng gói giữa kỳ đang tính tiền: kỳ tỉ lệ cho phần còn lại.
+        if upgrade
+            && sub.status == "active"
+            && let Some(price) = &new_price
+        {
+            let old = old_price.as_ref().map_or(0, |row| row.amount_minor);
+            let amount = proration(
+                old,
+                price.amount_minor,
+                sub.current_period_start,
+                sub.current_period_end,
+                at,
+            );
+            if amount > 0 {
+                let period = NewPeriod {
+                    kind: "proration",
+                    plan_id: chosen.id,
+                    price_id: Some(price.id),
+                    amount,
+                    currency: &price.amount_currency,
+                    start: at,
+                    end: sub.current_period_end,
+                    due: at,
+                };
+                self.insert_period(&transaction, &after, period).await?;
+            }
+        }
+        if let Some(addons) = input.addons {
+            transaction
+                .delete::<addon::Model>()
+                .filter(addon::Model::TENANT_ID.eq(key(tenant)))
+                .exec()
+                .await?;
+            for (plan_id, quantity) in addons {
+                let extra = plan_of(&transaction, plan_id).await?;
+                if extra.kind != "addon"
+                    || extra.status != "active"
+                    || !(1..=1000).contains(&quantity)
+                {
+                    return Err(Error::new(ErrorKind::Validation, "plans.addon_not_allowed", "`{code}` is not the right kind of plan here: a subscription has one base plan and any number of add-ons.").with_param("code", extra.code));
+                }
+                transaction
+                    .insert(addon::Model {
+                        tenant_id: key(tenant),
+                        plan_id,
+                        quantity,
+                        created_at: at,
+                    })
+                    .exec()
+                    .await?;
+            }
+        }
+        let event = events::SubscriptionPlanChanged(
+            json!({ "tenant_id": tenant, "before": before, "after": subscription_json(&after), "scheduled": !upgrade }),
+        );
+        self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
+        let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+        self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
+        transaction.commit().await?;
+        self.cache.forget(tenant);
+        Ok(())
+    }
+
+    /// Huỷ thuê bao: `at_period_end` → hết kỳ mới huỷ (tiếp tục được tới lúc đó); không thì huỷ
+    /// ngay (chỉ đọc, giữ dữ liệu `retention_days`).
+    pub(crate) async fn cancel(
+        &self,
+        actor: Actor,
+        tenant: TenantId,
+        at_period_end: bool,
+    ) -> Result<(), Error> {
+        let at = now();
+        let transaction = self.every("cancel the subscription of a tenant").begin_write().await?;
+        let sub =
+            lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
+        if ["canceled", "deleted"].contains(&sub.status.as_str()) {
+            return Err(invalid_transition(&sub.status));
+        }
+        if at_period_end {
+            if !["trialing", "active", "past_due"].contains(&sub.status.as_str()) {
+                return Err(invalid_transition(&sub.status));
+            }
+            set_cancel_at_period_end(&transaction, &sub, true, at).await?;
+        } else {
+            let plan = plan_of(&transaction, sub.plan_id).await?;
+            let delete_after = at + Duration::from_hours(24 * (i64::from(plan.retention_days)));
+            self.move_to(&transaction, sub, "canceled", at, |row| {
+                row.set(subscription::Model::CANCELED_AT, Some(at))
+                    .set(subscription::Model::DELETE_AFTER, Some(delete_after))
+            })
+            .await?;
+        }
+        let _ = actor;
+        transaction.commit().await?;
+        self.cache.forget(tenant);
+        if !at_period_end {
+            self.offer_export(tenant).await;
+        }
+        Ok(())
+    }
+
+    /// Tiếp tục: bỏ hẹn huỷ cuối kỳ; thuê bao đã huỷ (chưa tới hạn xoá) thì đăng ký lại, kỳ mới bắt
+    /// đầu từ bây giờ.
+    pub(crate) async fn resume(&self, tenant: TenantId) -> Result<(), Error> {
+        let at = now();
+        let transaction = self.every("resume the subscription of a tenant").begin_write().await?;
+        let sub =
+            lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
+        match sub.status.as_str() {
+            "canceled" if sub.delete_after.is_none_or(|after| after > at) => {
+                let price = price_of(&transaction, sub.price_id).await?;
+                let end = period_end(at, price.as_ref())?;
+                let after = self
+                    .move_to(&transaction, sub, "active", at, |row| {
+                        row.set(subscription::Model::CURRENT_PERIOD_START, at)
+                            .set(subscription::Model::CURRENT_PERIOD_END, end)
+                            .set(subscription::Model::CANCELED_AT, None)
+                            .set(subscription::Model::DELETE_AFTER, None)
+                            .set(subscription::Model::CANCEL_AT_PERIOD_END, false)
+                            .set(subscription::Model::SUSPENDED_AT, None)
+                            .set(subscription::Model::GRACE_ENDS_AT, None)
+                    })
+                    .await?;
+                // Đăng ký lại có giá: kỳ đầu phải trả.
+                if let Some(price) = price.filter(|row| row.amount_minor > 0) {
+                    let period = NewPeriod {
+                        kind: "initial",
+                        plan_id: after.plan_id,
+                        price_id: Some(price.id),
+                        amount: price.amount_minor,
+                        currency: &price.amount_currency,
+                        start: at,
+                        end,
+                        due: at,
+                    };
+                    self.insert_period(&transaction, &after, period).await?;
+                }
+            }
+            "trialing" | "active" | "past_due" if sub.cancel_at_period_end => {
+                set_cancel_at_period_end(&transaction, &sub, false, at).await?;
+            }
+            status => return Err(invalid_transition(status)),
+        }
+        transaction.commit().await?;
+        self.cache.forget(tenant);
+        Ok(())
+    }
+}
+
+/// Đặt cờ huỷ cuối kỳ của thuê bao `sub` (chỉ hai cột `cancel_at_period_end`, `updated_at`).
+async fn set_cancel_at_period_end(
+    transaction: &AllTenantsTx,
+    sub: &subscription::Model,
+    value: bool,
+    at: Timestamp,
+) -> Result<(), Error> {
+    transaction
+        .update::<subscription::Model>()
+        .set(subscription::Model::CANCEL_AT_PERIOD_END, value)
+        .set(subscription::Model::UPDATED_AT, at)
+        .filter(subscription::Model::ID.eq(sub.id))
+        .filter(subscription::Model::TENANT_ID.eq(sub.tenant_id))
+        .exec()
+        .await?;
+    Ok(())
+}

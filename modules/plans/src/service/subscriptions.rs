@@ -9,7 +9,7 @@ impl PlansService {
         &self,
         tenant: TenantId,
     ) -> Result<Option<SubscriptionRow>, Error> {
-        let read = self.every("read the subscription of a tenant").read();
+        let read = self.control.tenant(tenant).read();
         let Some(subscription) = read
             .find::<subscription::Model>()
             .filter(subscription::Model::TENANT_ID.eq(key(tenant)))
