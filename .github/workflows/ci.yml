@@ -346,7 +346,7 @@ jobs:
           # Cả lịch sử và tag: so với tag phát hành trước hay nhánh gốc của PR.
           fetch-depth: 0
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-semver-checks@0.51.0
       - name: cargo xtask semver
@@ -574,7 +574,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: zizmor@1.32.0
       # Không có action cài actionlint được ghim sẵn: tải bản phát hành chính thức, kiểm SHA-256 ghim ở đây.
