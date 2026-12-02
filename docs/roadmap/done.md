@@ -1163,6 +1163,12 @@ cả SQLite và Postgres.
       dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
 - [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
       `docs/CAPACITY.md` EN+VI theo số đo thật
+- [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
+      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
+      dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,
+      Postgres 151 → 3 ms; chữ ngắn / phổ biến như cũ
+- [x] List `content` (`GET /entries`, tool MCP `content.list`, xuất danh sách) trả `EntrySummaryResponse` không có
+      `body`; thân bài ở `GET /entries/{id}` (phá vỡ)
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 

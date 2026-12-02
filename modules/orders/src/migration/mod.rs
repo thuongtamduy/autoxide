@@ -12,6 +12,7 @@ mod m0014_reviews_risk;
 mod m0015_warranty_fields;
 mod m0016_advance;
 mod m0017_list_indexes;
+mod m0018_refund_resend;
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -65,6 +66,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Gửi lại lượt hoàn an toàn: hạn nhận việc gửi, index cho job `orders.resend_refunds`.
+        Box::new(m0018_refund_resend::Migration),
     ]
 }
 

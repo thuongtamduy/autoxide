@@ -22,6 +22,7 @@
 mod backend;
 pub(crate) mod database;
 mod index;
+pub(crate) mod text_index;
 
 pub use backend::{
     OrgScope, SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest,

@@ -21,6 +21,7 @@ same rules.
 ## How to work
 
 1. Look before you write: `content.search` or `content.list` to avoid a duplicate entry.
+   `content.list` returns entries without their `body`: read one with `content.get`.
 2. Create a draft with `content.create_draft` (`kind`, `title`, `locale`, `excerpt`, `body`).
    Send `ai_generated: true` for text you generated.
 3. Change it with `content.update`: pass the `version` you read; on `precondition_failed`, read
