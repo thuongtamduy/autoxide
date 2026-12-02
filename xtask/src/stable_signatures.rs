@@ -154,6 +154,15 @@ pub fn check(
     for id in &reachable.trait_impls {
         let Some(item) = doc.index.get(id) else { continue };
         let block = item.get("inner").and_then(|inner| inner.get("impl")).unwrap_or(&Value::Null);
+        // Cài một trait thử nghiệm (`impl DnsTxtLookup for FakeDns`): chỉ gọi được khi bật feature, nên phần này
+        // thuộc hạng thử nghiệm cùng trait — không xét.
+        let trait_id = block.get("trait").and_then(|t| t.get("id")).and_then(id_of);
+        if trait_id.as_ref().is_some_and(|id| {
+            !reachable.ids.contains(id)
+                && doc.declared_path(id).is_some_and(|full| is_unstable(&full, unstable))
+        }) {
+            continue;
+        }
         let mut found = BTreeSet::new();
         for part in ["trait", "for", "generics"] {
             references(block.get(part).unwrap_or(&Value::Null), &mut found);
@@ -178,7 +187,11 @@ pub fn check(
     }
     for id in &reachable.ids {
         let Some(full) = doc.declared_path(id) else { continue };
-        if !is_unstable(&full, unstable) || allowed.contains(&full.as_str()) {
+        // Danh sách cho phép gồm cả phần của item đó (hàm, biến thể của enum).
+        let allowed_item = allowed
+            .iter()
+            .any(|path| full == *path || full.starts_with(&format!("{path}::")));
+        if !is_unstable(&full, unstable) || allowed_item {
             continue;
         }
         let at = doc.index.get(id).map(|item| location(item)).unwrap_or_else(|| full.clone());
@@ -614,6 +627,14 @@ mod tests {
         let from = found.iter().find(|v| v.message.starts_with("`impl From for Shown`")).unwrap();
         assert_eq!((from.rule, from.location.as_str()), ("stable-signatures-unstable", "src/x.rs:9"));
         assert!(from.message.contains("k::x::Hidden"));
+    }
+
+    #[test]
+    fn cai_trait_thu_nghiem_thi_khong_bao() {
+        // `From` coi như trait thử nghiệm (khai trong `core::convert`): cài nó thuộc hạng thử nghiệm.
+        let unstable = vec!["k::x::Hidden".to_owned(), "core::convert".to_owned()];
+        let found = check(&doc_with_impls(), &HashSet::new(), &unstable, &[]).unwrap();
+        assert!(found.iter().all(|v| v.message.starts_with("`open`")), "{found:?}");
     }
 
     #[test]
