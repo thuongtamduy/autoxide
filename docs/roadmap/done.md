@@ -1123,6 +1123,15 @@ cả SQLite và Postgres.
   - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
         test hai nhánh mới của `words.rs`
 
+### G16 — Việc theo sau lô 4 (29/11/2026)
+
+- [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
+      `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
+      dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,
+      Postgres 151 → 3 ms; chữ ngắn / phổ biến như cũ
+- [x] List `content` (`GET /entries`, tool MCP `content.list`, xuất danh sách) trả `EntrySummaryResponse` không có
+      `body`; thân bài ở `GET /entries/{id}` (phá vỡ)
+
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
 - [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688

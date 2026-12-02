@@ -7,12 +7,20 @@
 //!   the rows whose column contains it as a substring.
 //! - Postgres: a GIN index with `gin_trgm_ops` (extension `pg_trgm`), which serves `LIKE '%…%'` itself.
 //!
+//! SQLite's planner (built with STAT4 + QPSG) cannot estimate FTS5 matches and always prefers the B-tree index,
+//! so [`TextIndex::narrow`] counts the matches up to [`DRIVE_LIMIT`]: under it, the query starts from them
+//! (`CROSS JOIN` keeps that order); over it the text is common and the usual plan fills a page early. Postgres
+//! misjudges how many rows `LIKE '%…%'` matches as well, so it gets the same count before the indexed condition
+//! is added.
+//!
 //! The search still filters with the same `LIKE` (see [`crate::search::contains`]): the index only narrows the
 //! rows to check, so both databases return exactly the same rows as before, with or without the index. Text
 //! shorter than three characters cannot use a trigram index on either database: those searches scan as before.
 
-use sea_orm::sea_query::{Expr, ExprTrait as _, LikeExpr};
-use sea_orm::{ConnectionTrait as _, DbBackend, DbErr};
+use sea_orm::sea_query::{
+    Alias, Asterisk, Expr, ExprTrait as _, LikeExpr, Query, SelectStatement,
+};
+use sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr};
 
 use crate::migration::prelude::SchemaManager;
 
@@ -42,10 +50,18 @@ pub(crate) trait TextIndex: Send + Sync {
     /// Removes what [`create`](Self::create) made (migration `down`).
     async fn drop(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr>;
 
-    /// A condition on `target.table` the index serves, true for every row whose column contains `key` (`key`
-    /// already in the column's stored form). `None` when no index can help (text too short): the caller's own
-    /// `LIKE` then scans. Never the only filter: the caller keeps its `LIKE`, which decides.
-    fn narrow(&self, target: TextColumn, key: &str) -> Option<Expr>;
+    /// Prepares `query` (a select over `target.table`) for a search of the rows whose column contains `key`
+    /// (already in the column's stored form). Returns `true` when the caller should add `column LIKE '%key%'`
+    /// to its conditions, because the index serves that condition itself. Either way the caller's own `LIKE`
+    /// conditions decide; nothing changes when no index helps (a key shorter than three characters, or text
+    /// so common that the usual plan fills a page sooner).
+    async fn narrow(
+        &self,
+        connection: &DatabaseConnection,
+        query: &mut SelectStatement,
+        target: TextColumn,
+        key: &str,
+    ) -> Result<bool, DbErr>;
 }
 
 /// The implementation for `backend`.
@@ -59,6 +75,29 @@ pub(crate) fn text_index(backend: DbBackend) -> &'static dyn TextIndex {
 
 fn long_enough(key: &str) -> bool {
     key.chars().count() >= MIN_CHARS
+}
+
+/// Most rows matching the index for which a search goes through the index (SQLite). Over it the text is
+/// common: the usual plan (primary key order, `LIMIT`) fills a page after few rows, while going through the
+/// index reads and sorts every match.
+const DRIVE_LIMIT: u64 = 1000;
+
+/// The same for Postgres, lower: a trigram index is lossy (a phrase of common syllables gives tens of thousands
+/// of candidates to recheck for a few hundred real matches), an FTS5 phrase is not.
+const TRIGRAM_DRIVE_LIMIT: u64 = 200;
+
+/// Whether `rows` (a select of the candidate rows) has fewer than `limit` rows, counting no further.
+async fn few(connection: &DatabaseConnection, mut rows: SelectStatement, limit: u64) -> Result<bool, DbErr> {
+    // tenant-scope: đếm dòng khớp chỉ mục của mọi khách trong database chỉ để chọn cách đọc; không trả dòng nào.
+    let probe = Query::select()
+        .expr(Expr::cust("COUNT(*)"))
+        .from_subquery(rows.limit(limit).to_owned(), Alias::new("m"))
+        .to_owned();
+    let found = match connection.query_one(&probe).await? {
+        Some(row) => row.try_get_by_index::<i64>(0)?,
+        None => 0,
+    };
+    Ok(found < i64::try_from(limit).unwrap_or(i64::MAX))
 }
 
 /// SQLite: FTS5 `trigram`, contentless, kept in step by triggers.
@@ -117,21 +156,51 @@ impl TextIndex for Fts5 {
         Ok(())
     }
 
-    fn narrow(&self, target: TextColumn, key: &str) -> Option<Expr> {
-        if !long_enough(key) {
-            return None;
+    async fn narrow(
+        &self,
+        connection: &DatabaseConnection,
+        query: &mut SelectStatement,
+        target: TextColumn,
+        key: &str,
+    ) -> Result<bool, DbErr> {
+        let Some(matches) = fts_matches(target, key) else {
+            return Ok(false);
+        };
+        if !few(connection, matches.clone(), DRIVE_LIMIT).await? {
+            return Ok(false);
         }
-        let fts = target.index_name();
-        // Cụm trong ngoặc kép: FTS5 coi mọi ký tự bên trong là chữ thường, trừ `"` (viết đôi).
-        let phrase = format!("\"{}\"", key.replace('"', "\"\""));
-        Some(Expr::cust_with_values(
-            format!(
-                "\"{table}\".rowid IN (SELECT rowid FROM \"{fts}\" WHERE \"{fts}\" MATCH ?)",
-                table = target.table
-            ),
-            [phrase],
-        ))
+        // Bộ lập kế hoạch của SQLite (build với STAT4 + QPSG) không đoán được số dòng khớp FTS5 và luôn chọn đi theo
+        // index (tenant_id, kind): `CROSS JOIN` buộc thứ tự — dòng khớp chỉ mục trước, rồi tra bảng theo `rowid`.
+        // Bảng con mang đúng tên bảng gốc nên mọi điều kiện còn lại của `query` (khách, loại, phạm vi, `LIKE`)
+        // giữ nguyên.
+        let table = target.table;
+        let rows = Query::select()
+            .column((Alias::new(table), Asterisk))
+            .from_subquery(matches, Alias::new("m"))
+            .cross_join(Alias::new(table))
+            .and_where(Expr::cust(format!("\"{table}\".rowid = \"m\".\"rowid\"")))
+            .to_owned();
+        query.from_clear().from_subquery(rows, Alias::new(table));
+        // Cột không có index trên SQLite (chỉ mục là bảng FTS5 riêng): thêm `LIKE` chỉ tốn thêm.
+        Ok(false)
     }
+}
+
+/// `rowid`s of the rows whose column may contain `key` (FTS5 phrase); `None` when `key` is too short.
+fn fts_matches(target: TextColumn, key: &str) -> Option<SelectStatement> {
+    if !long_enough(key) {
+        return None;
+    }
+    let fts = target.index_name();
+    // Cụm trong ngoặc kép: FTS5 coi mọi ký tự bên trong là chữ thường, trừ `"` (viết đôi).
+    let phrase = format!("\"{}\"", key.replace('"', "\"\""));
+    Some(
+        Query::select()
+            .expr_as(Expr::cust("rowid"), Alias::new("rowid"))
+            .from(Alias::new(fts.as_str()))
+            .and_where(Expr::cust_with_values(format!("\"{fts}\" MATCH ?"), [phrase]))
+            .to_owned(),
+    )
 }
 
 /// Postgres: GIN `gin_trgm_ops` (extension `pg_trgm`).
@@ -209,57 +278,63 @@ impl TextIndex for Trigram {
         Ok(())
     }
 
-    fn narrow(&self, target: TextColumn, key: &str) -> Option<Expr> {
+    async fn narrow(
+        &self,
+        connection: &DatabaseConnection,
+        _query: &mut SelectStatement,
+        target: TextColumn,
+        key: &str,
+    ) -> Result<bool, DbErr> {
+        // Index GIN phục vụ thẳng `LIKE '%…%'` trên cột, nhưng Postgres đoán số dòng của mẫu này rất sai (đo: chuỗi
+        // 2 ký tự hay cụm chữ phổ biến, ước 10 dòng, thật 58 000 ứng viên): tự đếm (tới trần) rồi mới cho dùng.
         if !long_enough(key) {
-            return None;
+            return Ok(false);
         }
-        // Chính `LIKE` trên cột có index GIN: Postgres dùng index cho điều kiện này.
-        let pattern = format!("%{}%", crate::search::escape_like(key));
-        Some(
-            Expr::col((
-                sea_orm::sea_query::Alias::new(target.table),
-                sea_orm::sea_query::Alias::new(target.column),
-            ))
-            .like(LikeExpr::new(pattern).escape('\\')),
-        )
+        // tenant-scope: chỉ đếm để chọn cách đọc, xem `few`.
+        let rows = Query::select()
+            .expr(Expr::val(1))
+            .from(Alias::new(target.table))
+            .and_where(contains(target, key))
+            .to_owned();
+        few(connection, rows, TRIGRAM_DRIVE_LIMIT).await
     }
+}
+
+/// `column LIKE '%key%' ESCAPE '\'`: the condition the Postgres GIN index serves.
+fn contains(target: TextColumn, key: &str) -> Expr {
+    let pattern = format!("%{}%", crate::search::escape_like(key));
+    Expr::col((Alias::new(target.table), Alias::new(target.column)))
+        .like(LikeExpr::new(pattern).escape('\\'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_orm::sea_query::{PostgresQueryBuilder, Query, SqliteQueryBuilder};
+    use sea_orm::sea_query::{PostgresQueryBuilder, SqliteQueryBuilder};
 
-    const TARGET: TextColumn = TextColumn { table: "t", column: "k" };
-
-    fn sql(expr: Expr, postgres: bool) -> String {
-        let query = Query::select().expr(Expr::val(1)).and_where(expr).to_owned();
-        if postgres {
-            query.to_string(PostgresQueryBuilder)
-        } else {
-            query.to_string(SqliteQueryBuilder)
-        }
-    }
+    const TARGET: TextColumn = TextColumn { table: "t", column: "f" };
 
     #[test]
     fn chuoi_ngan_khong_dung_chi_muc() {
-        assert!(Fts5.narrow(TARGET, "ca").is_none());
-        assert!(Trigram.narrow(TARGET, "cà").is_none());
-        assert!(Fts5.narrow(TARGET, "cà p").is_some());
+        assert!(fts_matches(TARGET, "ca").is_none());
+        assert!(fts_matches(TARGET, "cà p").is_some());
     }
 
     #[test]
     fn cum_fts5_thoat_ngoac_kep() {
-        let condition = Fts5.narrow(TARGET, r#"a"b%"#).unwrap();
+        let matches = fts_matches(TARGET, r#"a"b%"#).unwrap();
         assert_eq!(
-            sql(condition, false),
-            r#"SELECT 1 WHERE "t".rowid IN (SELECT rowid FROM "t_k_text" WHERE "t_k_text" MATCH '"a""b%"')"#
+            matches.to_string(SqliteQueryBuilder),
+            r#"SELECT rowid AS "rowid" FROM "t_f_text" WHERE "t_f_text" MATCH '"a""b%"'"#
         );
     }
 
     #[test]
     fn trigram_la_like_da_thoat() {
-        let condition = Trigram.narrow(TARGET, "50%_a").unwrap();
-        assert_eq!(sql(condition, true), r#"SELECT 1 WHERE "t"."k" LIKE E'%50\\%\\_a%' ESCAPE E'\\'"#);
+        let query = Query::select().expr(Expr::val(1)).and_where(contains(TARGET, "50%_a")).to_owned();
+        assert_eq!(
+            query.to_string(PostgresQueryBuilder),
+            r#"SELECT 1 WHERE "t"."f" LIKE E'%50\\%\\_a%' ESCAPE E'\\'"#
+        );
     }
 }

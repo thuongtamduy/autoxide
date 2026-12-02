@@ -9,7 +9,7 @@
 //!
 //! Four-tier ranking (`fetch_page_tiers`): title with exact diacritics, content with exact diacritics, title
 //! without diacritics, content without diacritics; within each tier by ID. "Contains" is `LIKE` as in every
-//! search box, so both databases return the same rows; a trigram index on `exact_key` and `fold_key`
+//! search box, so both databases return the same rows; a trigram index on `fold_key`
 //! ([`text_index`](super::text_index): FTS5 on SQLite, `pg_trgm` on Postgres) narrows the rows the `LIKE`
 //! checks, for text of three characters or more.
 
@@ -90,8 +90,9 @@ pub(crate) mod filter {
     }
 }
 
-/// The two full-text columns with a "contains" index ([`AddSearchTextIndex`]).
-const EXACT_TEXT: TextColumn = TextColumn { table: "kernel_search_docs", column: "exact_key" };
+/// The full-text column with a "contains" index ([`AddSearchTextIndex`]). Only the folded one: a match with
+/// exact diacritics is also a folded match, and `pg_trgm` splits words at letters with diacritics under a
+/// non-UTF-8-aware `LC_CTYPE`, which makes an index of `exact_key` nearly useless (measured: 58% of rows).
 const FOLD_TEXT: TextColumn = TextColumn { table: "kernel_search_docs", column: "fold_key" };
 
 /// Longest filter value (the column is indexed).
@@ -279,23 +280,22 @@ impl SearchBackend for DatabaseSearch {
         let tiers: Vec<Condition> = if text.is_empty() {
             vec![Condition::all()]
         } else {
-            // Chỉ mục "chứa" thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định (tên nằm trong
-            // toàn văn nên điều kiện của toàn văn đúng cho cả hạng "tên").
-            let index = text_index(read.get_database_backend());
-            let narrowed = |target: TextColumn, key: String| {
-                let mut condition = Condition::all();
-                if let Some(narrow) = index.narrow(target, &key) {
-                    condition = condition.add(narrow);
-                }
-                condition
+            // Chỉ mục "chứa" của toàn văn không dấu thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định.
+            let indexed = text_index(read.get_database_backend())
+                .narrow(read, sea_orm::QueryTrait::query(&mut select), FOLD_TEXT, &crate::search::fold(text))
+                .await?;
+            // Điều kiện index phục vụ (Postgres) đúng sẵn với mọi hạng: khớp có dấu thì khớp không dấu (bỏ dấu là đổi
+            // từng ký tự), tên nằm trong toàn văn.
+            let base = if indexed {
+                Condition::all().add(crate::search::contains(doc::Column::FoldKey, text))
+            } else {
+                Condition::all()
             };
-            let exact = narrowed(EXACT_TEXT, crate::search::exact_key(text));
-            let folded = narrowed(FOLD_TEXT, crate::search::fold(text));
             vec![
-                exact.clone().add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
-                exact.add(crate::search::contains_exact(doc::Column::ExactKey, text)),
-                folded.clone().add(crate::search::contains(doc::Column::PrimaryFold, text)),
-                folded.add(crate::search::contains(doc::Column::FoldKey, text)),
+                base.clone().add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
+                base.clone().add(crate::search::contains_exact(doc::Column::ExactKey, text)),
+                base.clone().add(crate::search::contains(doc::Column::PrimaryFold, text)),
+                Condition::all().add(crate::search::contains(doc::Column::FoldKey, text)),
             ]
         };
         let page =
@@ -389,7 +389,7 @@ impl MigrationTrait for CreateSearchDocs {
     }
 }
 
-/// Migration adding the "contains" index of `exact_key` and `fold_key` (tenant level, every data database).
+/// Migration adding the "contains" index of `fold_key` (tenant level, every data database).
 pub(crate) struct AddSearchTextIndex;
 
 impl MigrationName for AddSearchTextIndex {
@@ -401,14 +401,10 @@ impl MigrationName for AddSearchTextIndex {
 #[async_trait::async_trait]
 impl MigrationTrait for AddSearchTextIndex {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        let index = text_index(manager.get_database_backend());
-        index.create(manager, EXACT_TEXT).await?;
-        index.create(manager, FOLD_TEXT).await
+        text_index(manager.get_database_backend()).create(manager, FOLD_TEXT).await
     }
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        let index = text_index(manager.get_database_backend());
-        index.drop(manager, FOLD_TEXT).await?;
-        index.drop(manager, EXACT_TEXT).await
+        text_index(manager.get_database_backend()).drop(manager, FOLD_TEXT).await
     }
 }

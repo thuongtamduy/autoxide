@@ -459,12 +459,12 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         tracing trên đường nóng. Postgres: Autoxide ~1,0 ms + Postgres ~0,57 ms mỗi `auth/me`
   - [ ] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần (`crates/kernel/src/http/idempotency.rs:107-113` rồi
         handler) → middleware cất `Principal` vào extensions, extractor dùng lại
-  - [ ] List `content` trả nguyên `body` từng dòng (54 KB / 50 dòng) → list trả bản tóm tắt, thân bài chỉ ở `GET
-        /entries/{id}` (phá vỡ — làm trước 1.0)
   - [ ] `kernel/find` trên Postgres tụt ở 50 kết nối (pool đọc 10 cạn; `crates/kernel/src/ops/find.rs:373-389`) →
         giới hạn module hỏi song song, kiểm quyền/module bật một lượt trong bộ nhớ
-  - [ ] Tìm kiếm `LIKE '%…%'` quét cả bảng (`crates/kernel/src/data/search.rs:69`) → tìm kiếm toàn văn sau một trait
-        (FTS5 / `tsvector` hay `pg_trgm`), test cả hai database, ghi quyết định
+  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: Postgres chậm hơn với cụm toàn âm tiết rất phổ biến (bộ đo 24
+        âm tiết, 100k dòng: "dầu ăn nước" 32 → ~140 ms; trigram lossy, Postgres tự chọn GIN vì ước sai) — đo lại trên
+        dữ liệu thật, cân nhắc `pg_trgm` `word_similarity` hay cột `tsvector` cho cụm nhiều từ; ô tìm của module trên
+        bảng lớn (`support` tickets, `forms` submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`
   - [ ] SQLite: nhật ký request dùng chung bên ghi duy nhất → tuỳ chọn lấy mẫu (chỉ lệnh ghi và lỗi)
   - [ ] Heap lúc rảnh ~163 MiB, RSS ~300 MiB → đo heap chứa gì trước khi tối ưu
   - [ ] G9: chạy `load.yml` lần đầu để điền `docs/quality/load-baseline.json` (đang toàn `null`), thêm chỉ số "CPU ms /

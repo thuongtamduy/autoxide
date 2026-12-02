@@ -51,7 +51,7 @@ use crate::service::ContentService;
 
 pub(crate) use assist::{SearchHit, SeoReport, SeoSuggestion, TranslationRequestResponse};
 pub(crate) use banners::{BannerResponse, banner_response};
-pub(crate) use entries::{EntriesQuery, EntryResponse, EntrySummaryResponse, describe, summarize};
+pub(crate) use entries::{EntriesQuery, EntryResponse, describe, summarize};
 pub(crate) use history::{RevisionResponse, revision};
 pub(crate) use public::{Resolution, resolution};
 pub(crate) use public_banners::placement as public_placement;

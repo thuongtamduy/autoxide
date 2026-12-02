@@ -426,7 +426,7 @@ async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
         assert_eq!(search(&a, "phê").await, ["Cà phê sữa đá", "Ca phe muoi"]);
         assert_eq!(search(&a, "ca phe").await, ["Ca phe muoi", "Cà phê sữa đá"]);
         assert_eq!(search(&a, "CÀ PHÊ").await, ["Cà phê sữa đá", "Ca phe muoi"]);
-        assert_eq!(search(&a, "ui").await, ["Ca phe muoi"], "chuỗi ngắn: quét như cũ");
+        assert_eq!(search(&a, "oi").await, ["Ca phe muoi"], "chuỗi ngắn: quét như cũ");
         assert_eq!(search(&a, "a_b").await, ["Mã a_b-1"], "`_` không phải ký tự đại diện");
         assert_eq!(search(&a, "50%").await, ["Mã a_b-1"]);
         assert!(search(&a, "5%0").await.is_empty());
@@ -449,6 +449,39 @@ async fn chi_muc_chua_cho_cung_ket_qua_nhu_like() {
         index.rebuild(&a, Some(KIND)).await.unwrap();
         assert_eq!(search(&a, "phê").await, ["Cà phê sữa đá", "Ca phe muoi"]);
         assert_eq!(search(&b, "phê").await, ["Cà phê của b"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chữ phổ biến (nhiều dòng khớp chỉ mục hơn trần dùng chỉ mục trên SQLite): đi đường thường, kết quả và trang
+/// vẫn đúng; chữ hiếm trong cùng bảng đi từ chỉ mục.
+#[tokio::test]
+async fn chu_pho_bien_va_chu_hiem_cung_dung() {
+    TestDatabase::run(async |test| {
+        let products = Arc::new(Products::default());
+        let (app, index) = app(test, &products).await;
+        let tenant = app.default_tenant();
+        let root = root_of(DEFAULT_TENANT);
+        let mut ids = Vec::new();
+        for row in 0..1100 {
+            let id = Uuid::now_v7();
+            let name = if row == 700 { "Chung cư hiếm".to_owned() } else { format!("Chung {row}") };
+            products.put(&tenant, product(id, root, &name, "Hàng chung"));
+            ids.push(id);
+        }
+        for chunk in ids.chunks(200) {
+            index.sync(&tenant, KIND, chunk).await.unwrap();
+        }
+        let mut first = request("chung");
+        first.page = PageRequest::try_from(PageQuery::new(Some("5".to_owned()), None, Some("asc".to_owned())).with_count(true)).unwrap();
+        let page = index.search(&tenant, Some(&admin()), first).await.unwrap();
+        assert_eq!(page.pagination.total, Some(1100));
+        assert_eq!(names(&page), ["Chung 0", "Chung 1", "Chung 2", "Chung 3", "Chung 4"]);
+        let hits = index.search(&tenant, Some(&admin()), request("cư hiếm")).await.unwrap();
+        assert_eq!(names(&hits), ["Chung cư hiếm"]);
+        let hits = index.search(&tenant, Some(&admin()), request("cu hiem")).await.unwrap();
+        assert_eq!(names(&hits), ["Chung cư hiếm"]);
     })
     .await
     .unwrap();
@@ -478,7 +511,7 @@ async fn chi_muc_chua_co_trong_database() {
             .await
             .unwrap();
         let found: Vec<String> = rows.iter().map(|row| row.try_get("", "name").unwrap()).collect();
-        assert_eq!(found, ["kernel_search_docs_exact_key_text", "kernel_search_docs_fold_key_text"]);
+        assert_eq!(found, ["kernel_search_docs_fold_key_text"]);
     })
     .await
     .unwrap();
@@ -519,6 +552,13 @@ async fn do_tim_kiem_100k() {
             index.sync(&tenant, KIND, &ids).await.unwrap();
         }
         println!("nạp 100k: {:?}", started.elapsed());
+        // Như database thật: SQLite lập thống kê lúc mở kết nối ghi (`PRAGMA optimize`), Postgres nhờ
+        // autovacuum. Không có thống kê, SQLite chọn đi theo khoá chính thay vì theo chỉ mục văn bản.
+        {
+            use sea_orm::ConnectionTrait as _;
+            let connection = tenant.database().write();
+            connection.execute_unprepared("ANALYZE").await.unwrap();
+        }
         for text in ["xylanh", "phở bò", "pho bo", "zzzqqq", "ca", "dầu ăn nước"] {
             let mut times = Vec::new();
             let mut found = 0;
