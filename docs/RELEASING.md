@@ -112,10 +112,7 @@ không còn xung đột ở `CHANGELOG.md`; xem `changelog.d/README.md`.
 Agent chuẩn bị bản phát hành và merge PR phát hành; khi CI trên `main` của commit đó xanh, workflow `Auto release`
 (`.github/workflows/auto-release.yml`) tự gắn tag `vX.Y.Z` và gọi workflow `Release`. Workflow `Release` (`.github/workflows/release.yml`) chạy lại gate (chia nhiều máy như CI, chung `gate.yml`) — **trừ khi** workflow CI trên `main` của đúng SHA của tag đã `success` (gate SQLite + Postgres 16 và 18, upgrade-test, quét secret): khi đó job `ci-result` cho bỏ qua gate; chưa có lần chạy, đang chạy hay đỏ thì gate chạy như cũ —, build và đăng image Docker (`linux/amd64` và `linux/arm64`) lên
 `ghcr.io/<owner>/autoxide:X.Y.Z` và `:X.Y` bằng `GITHUB_TOKEN`, đính kèm chứng thực nguồn gốc build
-và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHANGELOG.md`. Workflow chỉ chạy khi
-repo công khai; `./gate.sh` trên máy vẫn là gate bắt buộc trước khi đẩy tag. **Repo đang riêng
-tư: workflow bị bỏ qua, làm bước 1–7 rồi theo "Khi repo còn riêng tư" bên dưới thay cho
-bước 8.**
+và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHANGELOG.md`. `./gate.sh` trên máy vẫn là gate bắt buộc trước khi đẩy tag.
 
 1. Đưa nhánh lên `main` mới nhất: `git fetch origin`, rồi `git rebase origin/main`. Phiên
    khác có thể đã merge trong lúc mình làm — xem "Khi hai phiên đụng nhau" bên dưới.
@@ -327,37 +324,6 @@ và tên action nên đối chiếu lại tài liệu crates.io lúc làm (https
 
 Sau khi đăng: sửa `docs/guides/writing-a-module.md` (+ bản `.vi.md`) và `examples/external-module/Cargo.toml` để
 hướng dẫn phụ thuộc bằng phiên bản crates.io thay cho git tag.
-
-## Khi repo còn riêng tư
-
-Chủ dự án giữ repo riêng tư, nên đẩy tag không kích hoạt gì. Sau bước 6:
-
-1. Tạo bản phát hành trên GitHub, ghi chú là phần `## [X.Y.Z]` của `CHANGELOG.md`:
-
-   ```bash
-   awk '/^## \[X.Y.Z\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md > notes.md
-   gh release create vX.Y.Z --title "Autoxide vX.Y.Z" --notes-file notes.md --verify-tag
-   ```
-
-   Không có `gh` hay quyền tạo bản phát hành thì dừng ở tag đã đẩy và báo chủ dự án tạo bản phát
-   hành trên trang Releases (chọn tag, dán phần `## [X.Y.Z]` của `CHANGELOG.md`).
-   Đính kèm gói SDK TypeScript: `(cd sdk/typescript && npm pack)` tạo `autoxide-sdk-X.Y.Z.tgz`;
-   `gh release upload vX.Y.Z sdk/typescript/autoxide-sdk-X.Y.Z.tgz` (hoặc kéo file vào trang phát hành).
-2. Image Docker chỉ khi chủ dự án muốn và đưa token GitHub có quyền `write:packages` — thiếu thì
-   bỏ qua và báo lại, không tự tạo hay lưu token. Chỉ build được `linux/amd64`, không kèm chứng
-   thực:
-
-   ```bash
-   docker build -t ghcr.io/<owner>/autoxide:X.Y.Z -t ghcr.io/<owner>/autoxide:X.Y .
-   echo "$TOKEN" | docker login ghcr.io -u <owner> --password-stdin
-   docker push ghcr.io/<owner>/autoxide:X.Y.Z
-   docker push ghcr.io/<owner>/autoxide:X.Y
-   ```
-
-3. Bước 9 (`cargo clean`) như trên.
-
-Khi chủ dự án công khai repo (bước 50 của lộ trình), bỏ phần này.
-
 ## Image cho một tag đã phát hành
 
 Tag đã đẩy mà chưa có image trên ghcr.io (Release bị bỏ qua lúc repo riêng tư, hay chạy lại thì gate đỏ vì
