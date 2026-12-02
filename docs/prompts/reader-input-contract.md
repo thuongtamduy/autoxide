@@ -1,6 +1,6 @@
 # Hợp đồng chung: dữ liệu người đọc gửi lên (`forms`, `newsletter`, `comments`)
 
-Viết sau giai đoạn 0 của [`forms-newsletter-comments.md`](forms-newsletter-comments.md). Ba module
+Viết sau giai đoạn 0 của `forms-newsletter-comments.md`. Ba module
 phải làm GIỐNG NHAU ở mọi điểm dưới đây; chỗ nào hợp đồng không nói thì theo `CLAUDE.md` và đề bài
 của module. Phần nền nằm trong kernel (…) — đọc doc comment của từng mục trước khi
 dùng, đừng tự chế cách khác.

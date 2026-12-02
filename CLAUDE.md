@@ -19,15 +19,9 @@ Dựng một lõi backend Rust **tiêu chuẩn, đầy đủ, nhanh, tối ưu, 
 bảo trì; chạy trên **cả SQLite và Postgres**; có REST + OpenAPI và MCP. Core xong khi mọi bước của lộ trình xanh trên cả
 hai database.
 
-| Tiêu chí        | Nghĩa là                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| Tiêu chuẩn      | Theo chuẩn ngành: REST, OpenAPI, JWT, TOTP, Argon2id, UUIDv7, OTLP                         |
-| Đầy đủ          | Mỗi tính năng có test, tài liệu, xử lý lỗi; chạy trên cả hai database                      |
-| Nhanh           | Đường nóng không query thừa, list có index và pagination, không chặn thread async          |
-| Tối ưu          | Đo trước rồi mới tối ưu; không đổi tính đúng lấy tốc độ; không thêm thư viện thừa          |
-| Dễ phát triển   | Thêm module không phải sửa core; ranh giới rõ; một cách làm cho mỗi việc                   |
-| Hiện đại        | Bản ổn định mới nhất của Rust và thư viện; không dùng API deprecated                       |
-| Phù hợp AI      | Xem mục "Thân thiện với AI"                                                                |
+Nghĩa cụ thể: theo chuẩn ngành (REST, OpenAPI, JWT, TOTP, Argon2id, UUIDv7, OTLP); mỗi tính năng có test, tài liệu, xử
+lý lỗi; đường nóng không query thừa, list có index và pagination; đo trước rồi mới tối ưu; thêm module không sửa core, mỗi
+việc một cách làm; bản ổn định mới nhất của thư viện, không API deprecated.
 
 Trước khi làm và trước khi báo xong, tự hỏi: việc này có đưa core tới gần "xong" không; có làm core khó nâng cấp, khó bảo
 trì, khó cắm module hơn không; có chạy trên cả SQLite và Postgres không. Thấy lạc thì dừng, quay về lộ trình, nói rõ với
@@ -41,6 +35,8 @@ cửa hàng, SaaS theo tính năng, chuỗi cha-con, sàn). Hệ quả:
 - Người lạ tự cài và dùng được: mặc định hợp lý, lỗi rõ, tài liệu cài đặt đủ.
 - Repo công khai: viết mọi thứ như người lạ sẽ đọc; không tên máy chủ, IP, đường dẫn riêng, thông tin cá nhân. **Secret
   không bao giờ vào git.**
+- **Phạm vi:** làm theo thứ tự `docs/ROADMAP.md`; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
+  (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
 - **Đường tới 1.0** (chủ dự án): đóng băng tính năng nghiệp vụ mới, làm bước 71 của lộ trình theo hướng dài hạn. Không
   dựng module mới trước 1.0, trừ bộ nối nhà cung cấp thật (SePay, MoMo, Giao Hàng Nhanh, eSMS, SePay eInvoice). Module
   nghiệp vụ hiện có là danh sách đóng (xem `crates/app/src/modules.rs`); thêm module cần chủ dự án giao.
@@ -82,24 +78,17 @@ dung, thuế, thanh toán, sở hữu trí tuệ.
 
 ## Thân thiện với AI
 
-**Agent phát triển được repo:** luật ở đây, việc tiếp ở lộ trình, quyết định ở `docs/DECISIONS.md`, quy trình ở skill, đúng
-sai do gate phán; tên rõ, file không quá dài, mỗi việc một cách làm.
-
-**Agent dùng được sản phẩm:**
-
-- OpenAPI là hợp đồng đầy đủ, luôn khớp code (`docs/openapi.json`, sinh bằng `autoxide openapi`, phục vụ ở
-  `/api/v1/openapi.json`). Mỗi handler: một dòng `///` (summary) và `description` cho từng response.
-- Lỗi có `code` ổn định và `message` nói rõ phải sửa gì. Cùng envelope, pagination, cách lọc ở mọi endpoint.
-- Lệnh ghi an toàn khi gọi lại (idempotency key). Có API key cho máy. Có MCP endpoint: module khai tool gắn permission, gọi
-  cùng service layer như REST.
+- **Agent phát triển được repo:** luật ở đây, việc ở lộ trình, quyết định ở `docs/DECISIONS.md`, quy trình ở skill, đúng sai
+  do gate phán; tên rõ, file ngắn, mỗi việc một cách làm.
+- **Agent dùng được sản phẩm:** OpenAPI đầy đủ và khớp code (`docs/openapi.json`, phục vụ ở `/api/v1/openapi.json`; mỗi
+  handler một dòng `///` làm summary và `description` cho từng response); lỗi có `code` ổn định và `message` nói rõ phải
+  sửa gì; cùng envelope, pagination, cách lọc ở mọi endpoint; lệnh ghi an toàn khi gọi lại (idempotency key); có API key;
+  có MCP endpoint (tool gắn permission, gọi cùng service layer như REST).
 
 ## Chia agent
 
-Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước. Giao việc dùng Opus, effort trung bình mặc định,
-cao cho bảo mật, tiền, thuế, cách ly khách, migration và kiểm độc lập; giữ phiên con sống và giao nhiều việc liên tiếp cùng
-vùng code. Mỗi việc nhỏ, phạm vi rõ, một push; kernel làm trước module, phần chạm bảo mật / tiền / cách ly khách là việc
-riêng. Agent biên dịch mỗi agent một worktree; file dùng chung do agent chính giữ; agent chính kiểm lại báo cáo và chạy gate
-trên bản đã gộp. Không ghi số đo của máy nào vào repo.
+Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước. Phần chạm bảo mật / tiền / thuế / cách ly khách /
+migration và kiểm độc lập giao effort cao; còn lại trung bình.
 
 ## Không đoán API thư viện
 
@@ -108,41 +97,17 @@ phiên bản đang ghim bằng skill `check-library-api` và để `cargo check`
 
 ## Gate — định nghĩa "xong"
 
-Lệnh: **`./gate.sh --quick`** trước mỗi commit; **`./gate.sh`** (đầy đủ, cả hai database) bắt buộc xanh trước khi phát hành.
-Các bước và biến môi trường ghi ở đầu `gate.sh`.
+Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main` bằng auto-merge, phát hành): skill `ship`.
 
-- Công tắc **`GATE_LOCAL`** = `on` (mặc định) | `off` (chủ dự án chọn; agent không tự tắt, nghe "tắt gate" / "bật gate"
-  thì đổi và chuyển lời cho phiên con). `off`: gate chạy fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không
-  test; agent chạy thêm `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa. Không
-  chạy bộ test tổng trên máy — CI chạy. Khi `off`, **CI xanh thay "gate nhanh xanh"** ở mọi luật.
-- Tới 1.0: trên máy chỉ chạy test của crate đang sửa, trên SQLite; Postgres do CI kiểm.
-- Gate đỏ thì sửa code — không nới gate, không tắt lint, không bỏ qua test. Ngoại lệ thật cần thì ghi vào
-  `docs/DECISIONS.md`.
-- Đổi cấu hình hay API: `cargo xtask regen` (sinh lại `openapi.json`, `mcp-tools.json`, `.env.example`, SDK). Ba bài test giữ
-  tài liệu khớp code: `.env.example`, `docs/openapi.json` (kèm mô tả đủ), luật sở hữu bảng.
+- `./gate.sh --quick` xanh trước mỗi commit (hay CI xanh khi `GATE_LOCAL=off`); `./gate.sh` đầy đủ xanh trước phát hành.
+- Gate đỏ thì sửa code — không nới gate, không tắt lint, không bỏ qua test. Ngoại lệ thật cần thì ghi `docs/DECISIONS.md`.
 - Code mới phải có test. Thứ ghi đồng thời (job, idempotency, refresh token) có test đồng thời trên cả hai database.
-- Test chạm database dùng `TestDatabase::run(async |database| { … })` của `autoxide-testkit` (database trống mỗi test, chọn
-  theo `TEST_DATABASE_URL`); test qua REST / MCP dựng app bằng `TestApp::builder(test)`. Không tự mở kết nối cố định.
-- `unwrap` / `expect` trong test: trong `#[cfg(test)] mod tests`, hay trong `tests/` với `#![allow(…)]` đầu file. Trong
-  `src/` không tắt các lint này.
+- Test chạm database dùng `TestDatabase::run(async |database| { … })` của `autoxide-testkit`; test qua REST / MCP dựng app
+  bằng `TestApp::builder(test)`. Không tự mở kết nối cố định.
+- `unwrap` / `expect` chỉ trong test (`#[cfg(test)] mod tests`, hay `tests/` với `#![allow(…)]` đầu file).
 - Test tích hợp của một crate là **một** chương trình: file trong `tests/integration/`, khai `mod <tên>;` ở
   `tests/integration/main.rs`; không tạo `tests/<tên>.rs` rời.
-- Thay đổi người dùng thấy: thêm `changelog.d/<tên>.<mục>.md`, không sửa `CHANGELOG.md`.
-- Lời nhắc "có thay đổi chưa commit / chưa push" lúc dừng lượt đến từ nền tảng, không vượt luật gate: chưa xanh thì chưa push
-  (commit cục bộ thì được).
-
-### Nhánh, merge, phát hành
-
-- Việc gom vào nhánh `develop` (push vào đó không chạy CI). Phiên con: nhánh riêng tách từ `develop`, gate theo
-  `GATE_LOCAL`, push nhánh, **không mở PR**, báo phiên điều phối. Chỉ phiên điều phối push `develop` (kiểm báo cáo, gộp,
-  `cargo xtask regen`, `cargo xtask check`, `cargo xtask sdk --check`).
-- Gộp `develop` → `main` bằng một PR **bật auto-merge** (`gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f
-  merge_method=merge`; `main` bắt `ci-ok` xanh) rồi làm tiếp, **không ngồi chờ CI**. Đỏ thì sửa trên `develop`, push lại;
-  push mới có thể tắt auto-merge — đọc `auto_merge` của PR, `null` thì bật lại. Gom 1–2 lần mỗi ngày.
-- PR thường chạy CI bản nhanh; job chỉ cần trước phát hành chạy ở push `main`; nhãn `full-ci` ép chạy đủ.
-- Xong một mục: đánh dấu trong `docs/ROADMAP.md`, commit. Xong trọn một bước thì gộp vào `main`, **không** phát hành; phát
-  hành khi xong một giai đoạn của lộ trình hay khi chủ dự án bảo, theo `docs/RELEASING.md` (merge PR phát hành là đủ, tag
-  và Release tự chạy, dùng lại CI xanh của commit trên `main`).
+- Đổi cấu hình hay API: `cargo xtask regen`. Thay đổi người dùng thấy: `changelog.d/<tên>.<mục>.md`.
 
 ## Bố cục workspace
 
@@ -159,13 +124,10 @@ Các bước và biến môi trường ghi ở đầu `gate.sh`.
   Mỗi crate có `license.workspace = true` và `[lints] workspace = true`.
 - Crate module chỉ mở `pub mod api;` (trait và kiểu cho module khác) và `pub fn module(…)`; còn lại riêng tư. Module khác
   chỉ dùng `autoxide_<tên>::api::…`; `api` không tham chiếu phần bên trong.
-- Crate `autoxide` còn là thư viện: phần công khai chỉ có `autoxide::Autoxide` (`Autoxide::new().run()`); module ở repo
-  khác ghép bằng `.module(…)`. `examples/external-module/` là workspace Cargo riêng (`./gate.sh --only example`).
+- Crate `autoxide` còn là thư viện: phần công khai chỉ có `autoxide::Autoxide`; module ở repo khác ghép bằng `.module(…)`.
 - Module cài trait `Module` (`autoxide_kernel::module`), đăng ký ở đúng một chỗ: `crates/app/src/modules.rs`. Thứ tĩnh khai
   trong `Module::manifest` (`Manifest::new(…)…`), thứ cần service đăng ký trên `StartContext` trong `start`. Core cần module
-  khai thêm gì thì thêm hàm vào `Manifest` / `StartContext`, không bắt module cũ sửa. Hàm khai báo cũ của `Module` chỉ còn
-  cho module trong `xtask/module-contract-legacy.txt` (chỉ giảm).
-- `cargo xtask check` kiểm các luật trên.
+  khai thêm gì thì thêm hàm vào `Manifest` / `StartContext`, không bắt module cũ sửa. `cargo xtask check` kiểm các luật trên.
 
 ## Luật kiến trúc
 
@@ -240,8 +202,3 @@ Các bước và biến môi trường ghi ở đầu `gate.sh`.
 - Trong tiếng Việt, thuật ngữ kỹ thuật giữ tiếng Anh, không dịch (gate, port, key, lock, thread, transaction, migration,
   index, event, job queue, retry, role, permission, token, trait, handler, endpoint, secret, deprecated…), cùng mọi tên thư
   viện, lệnh, kiểu dữ liệu. Thuật ngữ khó lần đầu xuất hiện trong tài liệu cho chủ dự án thì giải thích ngắn trong ngoặc.
-
-## Phạm vi
-
-Làm theo thứ tự `docs/ROADMAP.md`. Không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md` (microservice, MySQL,
-MongoDB) khi chủ dự án chưa mở. GraphQL đã mở, làm trước 1.0 (mục G7 của lộ trình).

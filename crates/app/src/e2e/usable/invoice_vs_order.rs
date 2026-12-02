@@ -1,7 +1,7 @@
 //! Hoá đơn của đơn so với số đơn đã chốt (LG-10, kiểm độc lập #575 V2–V5) trên chương trình thật — `orders`,
 //! `catalog`, `shipping`, `tax`, `invoices` (cả SQLite và Postgres): phí giao trên hoá đơn giá chưa thuế, đơn trộn hai
-//! chế độ giá — hoá đơn mang chế độ giá của từng dòng và thuế cố định của phí giao nên ra đúng số khách trả
-//! —, hàng chịu hai tầng thuế (TTĐB rồi GTGT).
+//! chế độ giá (hoá đơn mang chế độ giá của từng dòng và thuế cố định của phí giao nên ra đúng số khách trả), hàng chịu
+//! hai tầng thuế (TTĐB rồi GTGT).
 
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::{TestApp, TestDatabase};

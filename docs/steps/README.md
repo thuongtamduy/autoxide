@@ -31,28 +31,14 @@ Mỗi bước của `docs/ROADMAP.md` từ 30 tới 49, và bước 51 tới 68,
 
 | Bước | Đặc tả | Module / phần chính |
 |---|---|---|
-| 30 | [30-public-launch.md](30-public-launch.md) | CI, phát hành, file OSS, WebP, deploy không gián đoạn |
 | 31 | [31-api-contract.md](31-api-contract.md) | Chặn thay đổi phá vỡ, SDK TypeScript, test nâng cấp |
-| 32 | [32-layout-cleanup.md](32-layout-cleanup.md) | Bố cục module và kernel, việc để lại |
-| 33 | [33-tenancy.md](33-tenancy.md) | `kernel::tenancy`, mặt điều khiển, `tenant_id` mọi bảng — ba nhóm A/B/C |
-| 34 | [34-organizations-identity.md](34-organizations-identity.md) | `address`, `organizations`, quyền theo độ sâu, danh tính hai lớp |
-| 35 | [35-plans-subscriptions.md](35-plans-subscriptions.md) | `plans`, quyền dùng, hạn mức, thuê bao |
-| 36 | [36-money-ledger-tax.md](36-money-ledger-tax.md) | `tax`, `ledger` (gồm thanh toán), `invoices` |
-| 37 | [37-compliance.md](37-compliance.md) | `compliance`, `notifications` |
-| 38 | [38-cross-database-reporting.md](38-cross-database-reporting.md) | `reporting`, phân phối cha → con, tách / gộp khách |
-| 39 | [39-operations-performance.md](39-operations-performance.md) | Backup, số đo, cảnh báo, đo tải |
-| 40 | [40-core-capabilities.md](40-core-capabilities.md) | Header bảo mật, MCP, OIDC, tải thẳng S3, SSE, rate limit |
 | 51 | [51-ui-contracts.md](51-ui-contracts.md) | Sổ điều hướng, hộp việc, tìm xuyên phân hệ, số liệu tóm tắt, hoạt động, nhúng bản ghi trong nội dung; view đã lưu, thao tác hàng loạt, giải thích quyền, lệnh cần duyệt cho agent, ghi chú trên bản ghi |
 | 52 | [52-admin-experience.md](52-admin-experience.md) | Bàn kỹ thuật, hoàn tác, AI trong quản trị, thông báo, sức khoẻ người bán và tuân thủ |
-| 53 | [53-support.md](53-support.md) | `support`: phiếu hỗ trợ khách hàng, SLA theo giờ làm, phân công theo nút, chuyển sang khiếu nại |
 | 54 | [54-authorization.md](54-authorization.md) | Phân quyền chuẩn hàng đầu: hợp đồng quyền trong OpenAPI, deny, rào, chia sẻ bản ghi, step-up, nâng quyền đúng lúc, hai người, quyền theo trường, mô phỏng, rà soát, AuthZEN |
 | 55 | [55-storefront.md](55-storefront.md) | Banner theo vị trí, bộ sưu tập sản phẩm, thông tin cửa hàng công khai |
 | 56 | [56-imports.md](56-imports.md) | `imports`: chuyển dữ liệu từ Shopify, WooCommerce, Haravan, Sapo, KiotViet, giữ đường dẫn cũ |
-| 57 | [57-analytics.md](57-analytics.md) | `analytics`: số liệu truy cập không cookie, phễu, theo dõi theo người khi đồng ý |
-| 58 | [58-automations.md](58-automations.md) | `automations`: luật "khi … thì …" chạy tool MCP với quyền người tạo, chờ duyệt, chống vòng lặp |
 | 67 | [67-page-builder.md](67-page-builder.md) | Trang dựng từ khối, AI tạo trang, bộ giao diện website, kiểm tra sức khoẻ website (`content` + sổ khối của kernel) |
 | 68 | [68-menus.md](68-menus.md) | Menu của website trỏ tới bản ghi của mọi module (`menus` + sổ đối tượng) |
-| 59–66 | [59](59-wholesale.md) · [60](60-bookings.md) · [61](61-conversations.md) · [62](62-recurring.md) · [63](63-multi-currency.md) · [64](64-ads.md) · [65](65-apps.md) · [66](66-scim.md) | Bán sỉ B2B, đặt lịch, chat, bán theo kỳ, đa tiền tệ, quảng cáo trong sàn, chợ ứng dụng OAuth, SCIM |
 | 41–49 | [41](41-catalog.md) · [42](42-inventory.md) · [43](43-promotions.md) · [44](44-shipping.md) · [45](45-orders.md) · [46](46-marketplace.md) · [47](47-customers.md) · [48](48-channels.md) · [49](49-affiliate.md) | Module thương mại |
 
 ## Luật chung đã chốt

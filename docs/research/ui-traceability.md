@@ -9,8 +9,8 @@ API thiếu thì viết đề bài cho teammate.
 ## Cách làm
 
 - Hai agent chỉ đọc, chia theo ranh giới nghiệp vụ:
-  - **A, nền tảng và quản trị chung** (bước 15–35, 37–40, 50–52): [`ui-trace/A-nen-tang.md`](ui-trace/A-nen-tang.md).
-  - **B, thương mại và website bán hàng** (bước 36, 41–49): [`ui-trace/B-thuong-mai.md`](ui-trace/B-thuong-mai.md).
+  - **A, nền tảng và quản trị chung** (bước 15–35, 37–40, 50–52): `ui-trace/A-nen-tang.md`.
+  - **B, thương mại và website bán hàng** (bước 36, 41–49): `ui-trace/B-thuong-mai.md`.
 - Mỗi khẳng định "không có trong lộ trình" đều ghi kèm từ khoá đã tìm.
 - Agent chính kiểm lại các phát hiện chính bằng tài liệu trong repo. Có một phát hiện sai và đã loại: báo
   cáo B ghi đặc tả 46 "có nhắc COD", nhưng 5 chỗ khớp chỉ là chữ `code`.
@@ -42,7 +42,7 @@ Nhận xét chung:
 
 ## Ai làm gì
 
-- **Lộ trình, đặc tả, API:** đề bài cho teammate [`docs/prompts/ui-trace-roadmap.md`](../prompts/ui-trace-roadmap.md),
+- **Lộ trình, đặc tả, API:** đề bài cho teammate `docs/prompts/ui-trace-roadmap.md`,
   kèm 10 hướng đã chọn (H1–H10). Hai đề bài trước vẫn giữ: `ui-api-gaps.md` và `ui-help-api.md`.
 - **Thiết kế:** agent chính làm. Theo dõi bằng danh sách dưới đây.
 

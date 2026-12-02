@@ -42,22 +42,24 @@ jobs:
       # Gọi workflow Release bằng `workflow_dispatch`.
       actions: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.workflow_run.head_sha }}
+      # Không checkout code của lần chạy CI (mẫu `workflow_run` + checkout bị OpenSSF Scorecard coi là nguy hiểm): chỉ
+      # cần hai file của đúng commit đó, đọc qua API.
       - name: Tag the release commit and start Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          read_file() { gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/$1?ref=$SHA"; }
+          cargo_toml="$(read_file Cargo.toml)"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' <<<"$cargo_toml" | head -n 1)"
+          [ -n "$version" ] || { echo "::error::Could not read the version from Cargo.toml at $SHA."; exit 1; }
           tag="v$version"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
             echo "Tag $tag already exists: nothing to release."
             exit 0
           fi
-          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+          changelog="$(read_file CHANGELOG.md)"
+          if ! grep -q "^## \[$version\]" <<<"$changelog"; then
             echo "::notice::Version $version has no section in CHANGELOG.md: not a release commit, no tag created."
             exit 0
           fi
