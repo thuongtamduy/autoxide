@@ -147,6 +147,15 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0049_scim_owners::Migration),
         // Đổi token cho agent (RFC 8693).
         Box::new(m0050_oauth_exchange::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "auth",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }
 

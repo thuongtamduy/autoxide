@@ -121,3 +121,50 @@
     column locked_until timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, key)
     index analytics_throttle_window_sweep_idx (window_started_at)
+
+## k0001_trace_context
+~ table analytics_events
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column site_org_id uuid NOT NULL
+    column occurred_at timestamp with time zone NOT NULL
+    column day character varying(10) NOT NULL
+    column type character varying(64) NOT NULL
+    column session_key character varying(32) NOT NULL
+    column user_id uuid NULL
+    column path character varying(512) NOT NULL
+    column referrer_host character varying(255) NULL
+    column source character varying(255) NOT NULL
+    column landing boolean NOT NULL
+    column utm_source character varying(100) NULL
+    column utm_medium character varying(100) NULL
+    column utm_campaign character varying(100) NULL
+    column utm_term character varying(100) NULL
+    column utm_content character varying(100) NULL
+    column object character varying(200) NULL
+    column props text NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    index analytics_events_day_idx (tenant_id, day)
+    index analytics_events_time_idx (tenant_id, occurred_at)
+    index analytics_events_user_idx (tenant_id, user_id)
+~ table analytics_jobs
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column kind character varying(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by character varying(64) NULL
+    column claimed_until timestamp with time zone NULL
+    column completed_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column unique_key character varying(200) NULL
+    column created_at timestamp with time zone NOT NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index analytics_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index analytics_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)

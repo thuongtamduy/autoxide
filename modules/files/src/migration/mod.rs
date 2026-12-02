@@ -35,5 +35,14 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "files"),
         // Bảng `files_uploads`: lượt tải thẳng lên S3 (bước 40 P4).
         autoxide_kernel::upload::uploads_migration("m0007_create_uploads", "files"),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "files",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }

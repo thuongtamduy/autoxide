@@ -240,6 +240,9 @@ pub struct Delivered {
     pub subject: Option<String>,
     pub payload: serde_json::Value,
     pub occurred_at: Timestamp,
+    /// Trace context of the request that recorded the event (`traceparent`), when the outbox stores it: the
+    /// delivery's span joins that trace.
+    pub(crate) traceparent: Option<String>,
 }
 
 impl Delivered {
@@ -260,6 +263,7 @@ impl Delivered {
             subject: None,
             payload,
             occurred_at: Timestamp::now(),
+            traceparent: None,
         }
     }
 

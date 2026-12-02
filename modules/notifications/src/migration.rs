@@ -37,6 +37,15 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0011_template_ids::Migration),
         // Bỏ câu thay thế cũ: mẫu có nháp / xuất bản là cách duy nhất đổi nội dung tin.
         Box::new(m0012_drop_old_templates::Migration),
+        // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            "notifications",
+            &[
+                autoxide_kernel::migration::HelperTable::Events,
+                autoxide_kernel::migration::HelperTable::Jobs,
+            ],
+        ),
     ]
 }
 

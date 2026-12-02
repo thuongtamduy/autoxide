@@ -32,6 +32,8 @@ pub struct ClaimedJob {
     /// Including this attempt.
     pub attempts: i32,
     pub max_attempts: i32,
+    /// Trace context of the request that put the job in the queue (`traceparent`), when the table stores it.
+    pub traceparent: Option<String>,
 }
 
 /// One claim: at most `limit` pending jobs from table `table` (only of tenant `tenant` if given) for worker
@@ -153,15 +155,18 @@ fn update(request: &ClaimRequest<'_>, candidates: SelectStatement) -> UpdateStat
         .value(Alias::new("claimed_until"), request.until)
         .value(Alias::new("attempts"), Expr::col(Alias::new("attempts")).add(1))
         .and_where(Expr::col(Alias::new("id")).in_subquery(candidates))
-        .returning(Query::returning().columns([
-            Alias::new("tenant_id"),
-            Alias::new("id"),
-            Alias::new("kind"),
-            Alias::new("payload"),
-            Alias::new("attempts"),
-            Alias::new("max_attempts"),
-        ]))
+        .returning(Query::returning().columns(returned_columns(request.table)))
         .to_owned()
+}
+
+/// The columns a claim returns; `traceparent` only when table `table` has it.
+fn returned_columns(table: &str) -> Vec<Alias> {
+    let mut columns =
+        ["tenant_id", "id", "kind", "payload", "attempts", "max_attempts"].map(Alias::new).to_vec();
+    if crate::telemetry::carries_trace(table) {
+        columns.push(Alias::new(crate::telemetry::TRACEPARENT));
+    }
+    columns
 }
 
 async fn run(
@@ -179,6 +184,11 @@ async fn run(
                 payload: row.try_get("", "payload")?,
                 attempts: row.try_get("", "attempts")?,
                 max_attempts: row.try_get("", "max_attempts")?,
+                // Cột không có trong câu trả về (bảng chưa có cột): không có trace để nối.
+                traceparent: row
+                    .try_get::<Option<String>>("", crate::telemetry::TRACEPARENT)
+                    .ok()
+                    .flatten(),
             })
         })
         .collect()

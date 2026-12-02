@@ -2,7 +2,7 @@
 //!
 //! The event (outbox) table and the job table grew over several roadmap steps, so an existing module lists
 //! each step: `outbox_migration`, `outbox_actor_migration`, `jobs_migration`,
-//! `tenancy::migration::adopt(…)`, `outbox_access_migration`. A NEW module has no such history; it calls
+//! `tenancy::migration::adopt(…)`, `outbox_access_migration`, `telemetry::trace_context_migration`. A NEW module has no such history; it calls
 //! [`helper_tables`] and gets exactly that chain under fixed names. Existing modules keep their own list;
 //! an applied migration is never renamed.
 
@@ -26,7 +26,7 @@ pub enum HelperTable {
 /// use autoxide_kernel::migration::{HelperTable, helper_tables};
 ///
 /// let migrations = helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]);
-/// assert_eq!(migrations.len(), 6);
+/// assert_eq!(migrations.len(), 8);
 /// ```
 ///
 /// Each table has its own chain of migrations with fixed names (`k_events_…`, `k_jobs_…`), so a
@@ -41,10 +41,20 @@ pub fn helper_tables(module: &'static str, tables: &[HelperTable]) -> Vec<Box<dy
         migrations.push(crate::event::outbox_actor_migration("k_events_2_actor", module));
         migrations.push(adopt("k_events_3_tenancy", vec![crate::event::tenant_table(module)]));
         migrations.push(crate::event::outbox_access_migration("k_events_4_access", module));
+        migrations.push(crate::telemetry::trace_context_migration(
+            "k_events_5_trace",
+            module,
+            &[HelperTable::Events],
+        ));
     }
     if tables.contains(&HelperTable::Jobs) {
         migrations.push(crate::job::jobs_migration("k_jobs_1_create", module));
         migrations.push(adopt("k_jobs_2_tenancy", vec![crate::job::tenant_table(module)]));
+        migrations.push(crate::telemetry::trace_context_migration(
+            "k_jobs_3_trace",
+            module,
+            &[HelperTable::Jobs],
+        ));
     }
     migrations
 }
@@ -67,8 +77,10 @@ mod tests {
                 "k_events_2_actor",
                 "k_events_3_tenancy",
                 "k_events_4_access",
+                "k_events_5_trace",
                 "k_jobs_1_create",
-                "k_jobs_2_tenancy"
+                "k_jobs_2_tenancy",
+                "k_jobs_3_trace"
             ]
         );
         // Thêm bảng job về sau = một lời gọi thứ hai: tên không trùng với lời gọi đầu.

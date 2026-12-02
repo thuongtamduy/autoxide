@@ -576,7 +576,8 @@ into a new database.
 | `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` | How long a CDN may keep a public read (default `60`), see [A CDN in front of Autoxide](#a-cdn-in-front-of-autoxide) |
 | `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` | Several tenants: requests one tenant may make per minute, all its users and API keys together (default `0`, off), so a busy tenant cannot slow the others; over it, 429 `tenant_rate_limited` with `Retry-After`. A plan's limit `kernel.api_rate_per_minute` replaces it for that tenant (in a plan `0` blocks every request; here `0` means off). Only signed-in callers are counted, against the tenant they act in (their own, or one that delegated work to them): requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the per-address limit, so nobody can use up a tenant's budget from outside. A write batch counts once. With `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` a small burst means nearly one database write per request: prefer `memory` for low levels on a single server |
 | `AUTOXIDE_HTTP_METRICS` | Prometheus metrics at `/metrics`, which has no authentication. Add `AUTOXIDE_HTTP_METRICS_ADDRESS` (e.g. `127.0.0.1:9090`) to serve it on its own port, away from the API; without it, `/metrics` is on the API port: block it in your reverse proxy (Caddy: `respond /metrics 404`) and scrape it from the machine itself |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Send traces to an OpenTelemetry collector |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Send traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run the collector next to the server) |
+| `AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS` | `true`: also send metrics, logs to that collector (default `false`). Prometheus `/metrics` and logs on stderr stay as configured; exported logs carry the trace and span id. `OTEL_METRIC_EXPORT_INTERVAL` sets the metric export period in milliseconds (default `60000`) |
 
 Check the configuration without starting anything: `autoxide config`. It lists every
 setting with its value (secrets hidden) and reports every problem at once.
@@ -1352,8 +1353,10 @@ without bound). To look into one tenant:
   `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` on 5xx),
   jobs and event deliveries are `process <kind or event>` (`messaging.*`), calls to providers are client
   spans (`server.address`, never the URL). Every outgoing call (providers, AI, object storage, identity
-  providers, webhooks) carries `traceparent`, so a service that traces joins the same trace. The resource
-  carries `service.name` and `service.version`.
+  providers, webhooks) carries `traceparent`, so a service that traces joins the same trace. A job queued or
+  an event recorded during a request keeps that request's `traceparent` in its row: the job run and the event
+  delivery are child spans of the request, in the same trace, even when they run later or in a worker process.
+  The resource carries `service.name` and `service.version`.
   `traceparent` holds only random trace and span ids, never data; it also reaches addresses tenants choose
   (webhook targets, OAuth client metadata), as W3C Trace Context intends.
 - **Usage.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) gives the tenant's use of
