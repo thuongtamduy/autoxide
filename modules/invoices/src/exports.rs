@@ -825,7 +825,7 @@ impl InvoicesService {
 /// Job `invoices.build_export`.
 pub(crate) struct BuildExportJob(pub Arc<InvoicesService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for BuildExportJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
