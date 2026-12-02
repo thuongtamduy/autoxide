@@ -46,23 +46,17 @@ autoxide = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 
-async-trait = "0.1"
-axum = "0.8"
-sea-orm = { version = "2.0", default-features = false, features = ["macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"
-utoipa = "6.0"
-utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v7"] }
-validator = { version = "0.21", features = ["derive"] }
 ```
 
 Ba điều cần biết:
 
 - **Cả ba crate của core dùng cùng một tag.** Khi đó cargo build một bản kernel; hai tag khác nhau cho ra hai kernel có kiểu không khớp nhau.
-- **Thư viện bên dưới core không thuộc hợp đồng module.** `sea-orm`, `axum`, `utoipa`… lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa: module chạm chúng qua các lớp của kernel (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — xem "Độ ổn định của hợp đồng module" trong [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md)). Chỉ các thư viện từ vựng (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) là dùng chung với core; giữ đúng phiên bản lớn của chúng. Tới 1.0 ví dụ này còn khai vài thư viện đã bọc (nó có trước các lớp đó và chuyển cùng các module chính thức); trong lúc còn dùng thì giữ đúng phiên bản lớn của chúng, và viết code mới theo các lớp của kernel. Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng. Với `sea-orm`, tắt feature mặc định như trên.
+- **Thư viện bên dưới core không thuộc hợp đồng module.** `sea-orm`, `axum`, `utoipa`… lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa: module chạm chúng qua các lớp của kernel (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — xem "Độ ổn định của hợp đồng module" trong [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md)). Chỉ các thư viện từ vựng (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) là dùng chung với core; giữ đúng phiên bản lớn của chúng. Module không khai `sea-orm`, `axum`, `utoipa` hay `validator` (`cargo xtask check-module` chặn). Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng.
 - **Phiên bản thư viện.** Phụ thuộc bằng git không mang theo `Cargo.lock` của core: cargo chọn bản tương thích mới nhất của từng thư viện. Để bắt đầu từ đúng các phiên bản mà bản phát hành đã được kiểm, chép `Cargo.lock` của tag đó vào repo của bạn trước lần build đầu (cargo tự bỏ phần bạn không dùng). Hãy commit `Cargo.lock` của bạn.
 
 [`Cargo.toml` của ví dụ](../../examples/external-module/Cargo.toml) còn đặt các lint của core (không `unsafe`, không `unwrap` ngoài test) và một profile build giữ cho chương trình test nhỏ; hãy chép cả hai, cùng [`clippy.toml`](../../examples/external-module/clippy.toml) và [`.cargo/config.toml`](../../examples/external-module/.cargo/config.toml): file này build SQLite đi kèm với `SQLITE_ENABLE_QPSG`, thiếu nó SQLite biên dịch lại hầu hết câu SQL ở mỗi lần chạy (khoảng gấp đôi CPU mỗi request; `autoxide doctor` cảnh báo).
@@ -77,18 +71,16 @@ name = "acme-bookmarks"
 version = "0.1.0"
 edition = "2024"
 
+# Tên module, để `#[derive(Record)]` kiểm mọi bảng tên `bookmarks_…`.
+[package.metadata.autoxide]
+module = "bookmarks"
+
 [dependencies]
-async-trait.workspace = true
 autoxide-kernel.workspace = true
-axum.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 autoxide-testkit.workspace = true
@@ -105,7 +97,7 @@ Crate của module mở ra cho crate khác đúng hai thứ: `pub mod api` (trai
 | [`src/api.rs`](../../examples/external-module/bookmarks/src/api.rs) | hợp đồng cho module khác |
 | [`src/config.rs`](../../examples/external-module/bookmarks/src/config.rs) | cấu hình |
 | [`src/migration/`](../../examples/external-module/bookmarks/src/migration/mod.rs) | bảng |
-| [`src/entity.rs`](../../examples/external-module/bookmarks/src/entity.rs) | entity SeaORM của từng bảng |
+| [`src/entity.rs`](../../examples/external-module/bookmarks/src/entity.rs) | bản ghi của từng bảng (`#[derive(Record)]`) |
 | [`src/permissions.rs`](../../examples/external-module/bookmarks/src/permissions.rs) | permission |
 | [`src/events.rs`](../../examples/external-module/bookmarks/src/events.rs) | event |
 | [`src/service.rs`](../../examples/external-module/bookmarks/src/service.rs) | toàn bộ logic |
@@ -115,7 +107,7 @@ Crate của module mở ra cho crate khác đúng hai thứ: `pub mod api` (trai
 | [`locales/vi.json`](../../examples/external-module/bookmarks/locales/vi.json) | câu chữ tiếng Việt |
 | [`src/tests.rs`](../../examples/external-module/bookmarks/src/tests.rs) | test |
 
-`lib.rs` là mục lục. Mọi hàm của `Module` trừ `name` đều có mặc định, nên module chỉ khai thứ nó có:
+`lib.rs` là mục lục. `manifest` khai mọi thứ biết được trước khi máy chủ chạy; `start` dựng service và đăng ký những gì cần service:
 
 ```rust
 pub mod api;
@@ -126,8 +118,15 @@ pub fn module() -> impl Module {
 }
 
 impl Module for BookmarksModule {
-    fn name(&self) -> &'static str {
-        "bookmarks"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("bookmarks", "Bookmarks: links each user keeps, with a title.")
+            .depends_on(["auth"])
+            .migrations(migration::all)
+            .records([RecordInfo::of::<entity::Bookmark>()])
+            .permissions(permissions::all())
+            .events(events::all())
+            .translation("vi", include_str!("../locales/vi.json"))
+            .schedules([retention::schedule()])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -135,26 +134,14 @@ impl Module for BookmarksModule {
         Ok(())
     }
 
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let config = self.config.clone().unwrap_or_default();
-        let service = Arc::new(BookmarkService::new(context.outbox()?, config));
-        self.service = Some(service.clone());
+        let service = Arc::new(BookmarkService::new(context.kernel()?));
+        context.subscribe(Subscription::new(USER_DELETED, service.clone()))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
+        // … the scheduled job …
         context.provide::<dyn api::Bookmarks>(service)
     }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    // … events, translations, subscriptions, jobs, schedules, tools …
 }
 ```
 
@@ -175,7 +162,7 @@ Những luật quan trọng nhất, mỗi luật có trong file ví dụ nêu t�
   ```
 
   Chỉ xin thứ module dùng (`&[HelperTable::Events]` cho module không có job). Mỗi bảng phụ trợ là một chuỗi migration riêng, tên cố định, nên bảng cần thêm về sau là một lời gọi nữa **ở cuối** danh sách, không bao giờ sửa lời gọi trước. Module chính thức của core giữ danh sách từng bước cũ của mình, vì các tên đó đã ghi trong database đang chạy.
-- **Logic ở service** (`service.rs`): mọi hàm nhận `TenantContext` của khách, đọc qua `tenant.database().read()`, ghi trong một transaction `begin_write()` ngắn, và lọc mọi truy vấn bằng `.scoped(tenant)`. Lệnh ghi lưu event của nó trong cùng transaction (`Outbox::record`).
+- **Logic ở service** (`service.rs`): mọi hàm nhận `TenantContext` của khách, đọc qua `tenant.db().read()` và ghi trong một transaction `tenant.db().begin_write()` ngắn; các handle này tự lọc mọi truy vấn theo khách, module không tự viết bộ lọc `tenant_id`. Lệnh ghi lưu event của nó trong cùng transaction (`Outbox::record`).
 - **Handler và tool chỉ gọi service** (`http.rs`, `tools.rs`): lấy dữ liệu vào (`ValidJson<T>`), kiểm permission (`principal.require(&BOOKMARKS_WRITE)?`), gọi một hàm của service, trả `Data<T>`, `Page<T>` hoặc `Created<T>`. Route đăng ký bằng `routes!` để có mặt trong tài liệu OpenAPI; dòng `///` và `description` của từng response được chép vào đó, nên viết bằng tiếng Anh cho người gọi API.
 - **Lỗi** mang một `code` ổn định có tiền tố module (`bookmarks.url_taken`) và câu tiếng Anh; câu tiếng Việt nằm dưới cùng mã đó trong `locales/vi.json`.
 - **Cấu hình** (`config.rs`) khai một lần bằng `Setting` và đọc qua `ConfigReader`, không bao giờ `std::env::var`. Dùng tiền tố riêng của bạn (`ACME_…`); `AUTOXIDE_…` là của core.
