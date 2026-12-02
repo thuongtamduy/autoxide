@@ -315,8 +315,9 @@ fn downgrade_mac(key: &DataKey, tenant: TenantKey, sequence: i64, hash: &str) ->
 /// Lỗi khi đầu chuỗi không ký đúng: không nối thêm, không ký lại — ký lại sẽ "rửa" chuỗi đã bị sửa.
 pub(crate) fn head_refused(state: HeadState) -> Error {
     Error::internal(format!(
-        "the audit chain head is not validly signed ({state:?}): the audit log was tampered with or \
-         not upgraded; nothing is appended — run `autoxide doctor`"
+        "the audit chain head is not validly signed ({state:?}): the audit log was tampered with, or a \
+         rollback was left half done (then run the rollback again, then `autoxide migrate up`); nothing \
+         is appended — run `autoxide doctor`"
     ))
 }
 
