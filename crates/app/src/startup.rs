@@ -83,6 +83,17 @@ pub const STARTUP_TASKS: Setting = Setting::new(
 )
 .with_example("address.import,tax.import_pack,promotions.load_legal_data");
 
+pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
+    "AUTOXIDE_UNCHECKED_PLACEMENTS",
+    "Placements (tenant databases, by name) that `autoxide serve` may start without checking, when it \
+     cannot reach them, for data of modules that are not selected (see AUTOXIDE_MODULES). Without it, one \
+     unreachable placement stops the whole server, because a module turned off by mistake would silently \
+     hide its data from that placement's tenants. A listed placement that can be reached is still checked. \
+     Remove the name once the placement is back, and run `autoxide doctor` to check it. Comma-separated; \
+     empty: none.",
+)
+.with_example("eu-1");
+
 // Không phải việc lúc khởi động, nhưng đọc cùng chỗ để `.env.example` liệt kê cạnh các biến của chương trình (không
 // thuộc module nào). Chỉ `autoxide doctor` dùng (bước 71 G3 phần d).
 pub const UPDATE_CHECK: Setting = Setting::new(
@@ -112,6 +123,8 @@ pub struct StartupConfig {
     /// Nạp dữ liệu mẫu của mọi module (`SampleData`) vào khách mặc định, sau các task. Không đọc từ biến môi trường:
     /// chỉ `autoxide demo` bật (bước 71 G6), nên `serve` không bao giờ tự ghi dữ liệu mẫu vào database thật.
     pub sample_data: bool,
+    /// Placement được khởi động mà không xem khi không kết nối được (`AUTOXIDE_UNCHECKED_PLACEMENTS`).
+    pub unchecked_placements: Vec<String>,
 }
 
 /// Quản trị viên đầu tiên cần tạo.
@@ -149,6 +162,11 @@ impl StartupConfig {
         let password = reader.optional::<String>(&BOOTSTRAP_ADMIN_PASSWORD);
         let password_file = reader.optional::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_FILE);
         let tasks = reader.optional_with(&STARTUP_TASKS, parse_tasks);
+        let unchecked = reader.optional_with(&UNCHECKED_PLACEMENTS, |raw| {
+            Ok::<Vec<String>, String>(
+                raw.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect(),
+            )
+        });
         let password_out = reader.get::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_OUT);
         // Chỉ `doctor` dùng: giá trị lạ không được làm `serve` từ chối khởi động, nên đọc dễ dãi (chỉ `false` / `0` / `no` /
         // `off` là tắt).
@@ -160,6 +178,7 @@ impl StartupConfig {
         });
         let (migrate, email, password, password_file, tasks, password_out, update_check) =
             (migrate?, email?, password?, password_file?, tasks?, password_out?, update_check?);
+        let unchecked_placements = unchecked?.unwrap_or_default();
         let email = email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
         let password = match (password, password_file) {
             (Some(_), Some(_)) => {
@@ -194,6 +213,7 @@ impl StartupConfig {
             tasks: tasks.unwrap_or_default(),
             update_check,
             sample_data: false,
+            unchecked_placements,
         })
     }
 
