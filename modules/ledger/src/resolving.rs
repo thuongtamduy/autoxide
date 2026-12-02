@@ -3,10 +3,11 @@
 //! `succeeded` thì không làm gì), đóng mục (`resolving` → `resolved` + event `ledger.exception_resolved`).
 //!
 //! Hỏng giữa bước 2 và 3 (lỗi ở transaction cuối, tiến trình dừng) để mục kẹt `resolving` với thanh toán có thể đã
-//! ghi thu. Mục nhớ lệnh đã nhận nó, nên: gọi lại đúng cách xử lý và đúng thanh toán hoàn tất mục; lịch
+//! ghi thu. Mục nhớ lệnh đã nhận nó (và cờ `claim_captured`, đặt cùng transaction ghi thu), nên: gọi lại đúng cách xử lý và đúng thanh toán hoàn tất mục; lịch
 //! `ledger.finish_resolving` hoàn tất mục đứng yên quá [`STALE_AFTER`]. Mục đã nhận không bao giờ mở lại (ghi thu
 //! lỗi thì giữ `resolving` và làm tiếp sau): mở lại thì khớp được sang thanh toán khác trong khi bút toán của thanh
-//! toán đầu có thể đã ghi. Ghi thu và bút toán vẫn đúng một lần (bút
+//! toán đầu có thể đã ghi. Ngoại lệ duy nhất: thanh toán đã được thu bằng đường khác (webhook, sao kê, mục khác cùng
+//! thanh toán) mà mục chưa đánh dấu — tiền của mục chưa vào sổ — thì mục về `open`. Ghi thu và bút toán vẫn đúng một lần (bút
 //! toán theo mã `payment:<id>:captured`, đổi trạng thái thanh toán sau khoá dòng), event đóng mục một lần (đóng mục chỉ
 //! từ `resolving`, trên dòng đã khoá).
 
@@ -56,6 +57,7 @@ impl LedgerService {
             .set(Exception::STATUS, RESOLVING.to_owned())
             .set(Exception::RESOLUTION, Some(claim.label.to_owned()))
             .set(Exception::CLAIMED_PAYMENT_ID, Some(claim.payment))
+            .set(Exception::CLAIM_CAPTURED, false)
             .set(Exception::NOTE, claim.note.clone())
             .set(Exception::RESOLVED_BY, Some(claim.by))
             .set(Exception::UPDATED_AT, now())
@@ -86,7 +88,11 @@ impl LedgerService {
     ) -> Result<Exception, Error> {
         let db = tenant.db();
         let id = row.id;
-        self.capture_claimed(tenant, &row).await?;
+        if !self.capture_claimed(tenant, &row).await?
+            && let Some(reopened) = Self::reopen_if_taken(tenant, id).await?
+        {
+            return Ok(reopened);
+        }
         let outbox = &self.outbox;
         db.write_with_retry(move || async move {
             let transaction = db.begin_write().await?;
@@ -97,8 +103,8 @@ impl LedgerService {
                 .one()
                 .await?
                 .ok_or_else(exception_not_found)?;
-            // Lệnh khác (gọi lại, lịch) đã đóng mục: trả như hiện có.
-            if row.status != RESOLVING {
+            // Lệnh khác (gọi lại, lịch) đã đóng mục: trả như hiện có. Chưa chắc tiền của mục đã vào sổ: không đóng.
+            if row.status != RESOLVING || !row.claim_captured {
                 return Ok(row);
             }
             let label = row.resolution.clone().unwrap_or_default();
@@ -130,8 +136,17 @@ impl LedgerService {
         .await
     }
 
-    /// Ghi thu thanh toán mà mục `row` đã nhận, đúng số mục nêu (gọi lại an toàn).
-    async fn capture_claimed(&self, tenant: &TenantContext, row: &Exception) -> Result<(), Error> {
+    /// Ghi thu thanh toán mà mục `row` đã nhận, đúng số mục nêu (gọi lại an toàn), đánh dấu mục cùng transaction. Trả
+    /// `true` khi chính lệnh của mục đã ghi thu (lần này hay lần trước); `false` khi thanh toán đã được thu bằng đường
+    /// khác (webhook, sao kê, mục khác) — tiền của mục chưa vào sổ.
+    async fn capture_claimed(
+        &self,
+        tenant: &TenantContext,
+        row: &Exception,
+    ) -> Result<bool, Error> {
+        if row.claim_captured {
+            return Ok(true);
+        }
         let payment = row
             .claimed_payment_id
             .ok_or_else(|| Error::internal("a claimed exception has no payment"))?;
@@ -139,15 +154,59 @@ impl LedgerService {
         let found = Self::fresh_payment(tenant, payment)
             .await?
             .ok_or_else(crate::payments::payment_not_found)?;
-        // Lần trước đã ghi thu xong (hỏng ở bước đóng mục): chỉ còn đóng mục.
-        if found.status == "succeeded" {
-            return Ok(());
+        if found.status != "succeeded" {
+            let details: Value = serde_json::from_str(&row.details).unwrap_or_default();
+            let received = matchable(row, &details, &found)?;
+            let accept = row.resolution.as_deref() == Some(ACCEPT_RECEIVED);
+            let via = if accept { crate::payments::VIA_ACCEPTED } else { "manual" };
+            self.capture_for(tenant, found.id, received, via, Some(row.id)).await?;
         }
-        let details: Value = serde_json::from_str(&row.details).unwrap_or_default();
-        let received = matchable(row, &details, &found)?;
-        let accept = row.resolution.as_deref() == Some(ACCEPT_RECEIVED);
-        let via = if accept { crate::payments::VIA_ACCEPTED } else { "manual" };
-        self.capture(tenant, found.id, received, via).await.map(|_| ())
+        // Đánh dấu nằm cùng transaction chuyển `succeeded`: đọc lại mục sau khi thấy thanh toán đã thu là đủ biết ai
+        // đã thu.
+        let marked = tenant
+            .db()
+            .read_latest()
+            .find::<Exception>()
+            .filter(Exception::ID.eq(row.id))
+            .one()
+            .await?
+            .is_some_and(|stored| stored.claim_captured);
+        Ok(marked)
+    }
+
+    /// Thanh toán của mục `id` đã được thu bằng đường khác (không phải lệnh của mục): tiền của mục chưa vào sổ, chưa
+    /// bút toán nào của mục — trả mục về `open` (xoá phần đã nhận) để người vận hành khớp đúng. Quyết trên dòng đã
+    /// khoá; mục đã được đánh dấu ghi thu trong lúc đó thì không mở (trả `None`, đi tiếp tới đóng mục).
+    async fn reopen_if_taken(tenant: &TenantContext, id: Uuid) -> Result<Option<Exception>, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<Exception>()
+            .filter(Exception::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(exception_not_found)?;
+        if row.status != RESOLVING || row.claim_captured {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
+        let reopened = transaction
+            .update::<Exception>()
+            .set(Exception::STATUS, "open".to_owned())
+            .set(Exception::RESOLUTION, None::<String>)
+            .set(Exception::CLAIMED_PAYMENT_ID, None::<Uuid>)
+            .set(Exception::NOTE, None::<String>)
+            .set(Exception::RESOLVED_BY, None::<Uuid>)
+            .set(Exception::UPDATED_AT, now())
+            .filter(Exception::ID.eq(id))
+            .returning()
+            .await?
+            .pop()
+            .ok_or_else(exception_not_found)?;
+        transaction.commit().await?;
+        metrics::counter!("ledger_exception_claims_taken_total").increment(1);
+        tracing::warn!(tenant_id = %tenant.id(), exception_id = %id, "the claimed payment was collected another way; the item is open again");
+        Ok(Some(reopened))
     }
 
     /// Lịch `ledger.finish_resolving`: mục `resolving` đứng yên quá [`STALE_AFTER`] trên `database` (mọi khách) →
@@ -163,6 +222,8 @@ impl LedgerService {
             .read()
             .find::<Exception>()
             .filter(Exception::STATUS.eq(RESOLVING.to_owned()))
+            // Mục kẹt từ trước khi mục nhớ thanh toán đã nhận: không biết lệnh nào — để người vận hành xem.
+            .filter(Exception::CLAIMED_PAYMENT_ID.is_not_null())
             .filter(Exception::UPDATED_AT.lt(stale))
             .select((Exception::TENANT_ID, Exception::ID))
             .limit(200)

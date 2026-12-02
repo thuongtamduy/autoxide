@@ -1,6 +1,8 @@
 //! Cột `claimed_payment_id` của `ledger_exceptions` (mục `resolving` nhớ thanh toán đang được ghi thu, để gọi lại hay
-//! lịch `ledger.finish_resolving` hoàn tất đúng lệnh đã nhận mục) và index cho lịch đó (quét mục `resolving` theo
-//! `updated_at`, như `ledger_refunds_status_sweep_idx`). Chỉ thêm cột nullable và index: không phá bản đang chạy.
+//! lịch `ledger.finish_resolving` hoàn tất đúng lệnh đã nhận mục), cột `claim_captured` (chính lệnh đó đã ghi thu) và
+//! index cho lịch đó (quét mục `resolving` theo
+//! `updated_at`, như `ledger_refunds_status_sweep_idx`). Chỉ thêm cột (nullable / có mặc định) và index: không phá
+//! bản đang chạy.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -27,6 +29,14 @@ impl MigrationTrait for Migration {
             )
             .await?;
         manager
+            .alter_table(
+                Table::alter()
+                    .table(TABLE)
+                    .add_column(schema::boolean("claim_captured").default(false))
+                    .to_owned(),
+            )
+            .await?;
+        manager
             .create_index(
                 Index::create()
                     .name(INDEX)
@@ -40,6 +50,9 @@ impl MigrationTrait for Migration {
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager.drop_index(Index::drop().name(INDEX).table(Alias::new(TABLE)).to_owned()).await?;
+        manager
+            .alter_table(Table::alter().table(TABLE).drop_column("claim_captured").to_owned())
+            .await?;
         manager
             .alter_table(Table::alter().table(TABLE).drop_column("claimed_payment_id").to_owned())
             .await

@@ -730,6 +730,20 @@ impl LedgerService {
         received: Money,
         via: &str,
     ) -> Result<bool, Error> {
+        self.capture_for(tenant, id, received, via, None).await
+    }
+
+    /// Như [`capture`](Self::capture); `claim`: mục chờ đã nhận việc khớp thanh toán này — đánh dấu mục "chính lệnh
+    /// này đã ghi thu" (`claim_captured`) CÙNG transaction chuyển thanh toán `succeeded`, để bên hoàn tất mục biết
+    /// tiền của mục đã vào sổ hay thanh toán được thu bằng đường khác.
+    pub(crate) async fn capture_for(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        received: Money,
+        via: &str,
+        claim: Option<Uuid>,
+    ) -> Result<bool, Error> {
         let current = Self::fresh_payment(tenant, id).await?.ok_or_else(payment_not_found)?;
         if current.status == "succeeded" {
             return Ok(false);
@@ -820,6 +834,14 @@ impl LedgerService {
             outbox
                 .record(&transaction, tenant, Actor::system(), payment_subject(id), &event)
                 .await?;
+            if let Some(claim) = claim {
+                transaction
+                    .update::<crate::entity::Exception>()
+                    .set(crate::entity::Exception::CLAIM_CAPTURED, true)
+                    .filter(crate::entity::Exception::ID.eq(claim))
+                    .exec()
+                    .await?;
+            }
             transaction.commit().await?;
             Ok(())
         })

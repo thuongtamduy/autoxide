@@ -365,6 +365,7 @@ pub(crate) async fn insert_exception(
             created_at: at,
             updated_at: at,
             claimed_payment_id: None,
+            claim_captured: false,
         })
         .on_conflict_do_nothing([Exception::TENANT_ID.key(), Exception::DEDUPE_KEY.key()])
         .exec()
@@ -540,7 +541,7 @@ impl LedgerService {
                 .ok_or_else(exception_not_found)?;
             let event = events::ExceptionResolved(json!({
                 "exception_id": saved.id, "kind": saved.kind, "subject": saved.subject,
-                "resolution": label,
+                "resolution": label, "resolved_by": saved.resolved_by,
             }));
             outbox
                 .record(

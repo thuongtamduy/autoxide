@@ -157,3 +157,28 @@ async fn ket_sau_khi_da_ghi_thu_thi_dong_muc_khong_mo_lai() {
     .await
     .unwrap();
 }
+
+/// Mục kẹt mà thanh toán đã nhận lại được thu bằng đường khác (webhook của chính nó) trước khi lệnh của mục ghi thu:
+/// tiền của mục chưa vào sổ — mục về `open` cho người vận hành khớp đúng, không bị đóng mất.
+#[tokio::test]
+async fn thanh_toan_da_thu_bang_duong_khac_thi_muc_mo_lai() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let (_, id) = short_paid(&app, &gateway).await;
+        let other = pay(&app, 50_000, "W").await;
+        assert_eq!(
+            webhook(&app, gateway.paid(other.id, vnd(50_000), "evt-w")).await,
+            StatusCode::OK
+        );
+        drain(&app).await;
+        assert_eq!(status(&app, other.id).await, "succeeded");
+        stuck(&app, id, other.id, 10).await;
+        run_finish_job(&app).await;
+        let reopened = item(&app, id).await;
+        assert_eq!(reopened.status, "open");
+        assert_eq!(reopened.claimed_payment_id, None);
+        assert_eq!(clearing(&app).await, 50_000, "chỉ tiền của webhook, không ghi gì cho mục");
+    })
+    .await
+    .unwrap();
+}

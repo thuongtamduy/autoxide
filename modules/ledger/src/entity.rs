@@ -279,6 +279,9 @@ pub(crate) struct Exception {
     /// Mục `resolving`: thanh toán mà lệnh khớp / nhận số thực thu đang ghi thu (cùng `resolution`, `note`,
     /// `resolved_by` của lệnh đó) — gọi lại cùng cách xử lý hay lịch `ledger.finish_resolving` hoàn tất đúng lệnh đó.
     pub claimed_payment_id: Option<Uuid>,
+    /// Lệnh đã nhận mục chính là bên ghi thu `claimed_payment_id` (đặt cùng transaction chuyển thanh toán
+    /// `succeeded`): chỉ khi đó mục mới được đóng — thanh toán được thu bằng đường khác thì tiền của mục chưa vào sổ.
+    pub claim_captured: bool,
 }
 
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
