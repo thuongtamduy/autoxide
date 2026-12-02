@@ -203,7 +203,9 @@ fn ly_do_loi_dich_theo_ngon_ngu() {
     let now = autoxide_kernel::time::Timestamp::now();
     let row = crate::entity::payment::Model {
         id: uuid::Uuid::now_v7(),
-        tenant_id: uuid::Uuid::now_v7(),
+        tenant_id: autoxide_kernel::db::TenantKey::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(uuid::Uuid::now_v7()),
+        ),
         order_id: uuid::Uuid::now_v7(),
         purpose: "order".to_owned(),
         method: "card".to_owned(),

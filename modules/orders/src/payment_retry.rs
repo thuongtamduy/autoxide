@@ -74,15 +74,7 @@ impl OrdersService {
             return Err(errors::payment_retry_too_many(retry_after));
         }
         let payments = self.reopen_payments(tenant, row, return_url).await?;
-        Self::remember_guest_request(
-            tenant.database().write(),
-            tenant,
-            row.id,
-            ACTION,
-            reference,
-            &print,
-        )
-        .await?;
+        Self::remember_guest_request_now(tenant, row.id, ACTION, reference, &print).await?;
         Ok(Submitted::Created(payments))
     }
 }

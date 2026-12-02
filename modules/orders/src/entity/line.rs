@@ -1,16 +1,16 @@
 //! Bảng `orders_lines`: một dòng của đơn (bản chụp lúc đặt).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Date;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "orders_lines")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "orders_lines", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub order_id: Uuid,
     pub line_key: String,
     pub parent_line_id: Option<Uuid>,
@@ -44,12 +44,4 @@ pub struct Model {
     pub advance_minor: Option<i64>,
     pub preorder_commit_at: Option<Timestamp>,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

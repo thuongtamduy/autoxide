@@ -7,13 +7,13 @@
 //! (link, ảnh) đã kiểm miền theo quy tắc `moit.checklist.*` rồi dựng lại.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::normalize_domain;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -316,8 +316,7 @@ impl ComplianceService {
             None => Ok(root),
             Some(org) if org == root => Ok(root),
             Some(org) => {
-                let lineage =
-                    OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?;
+                let lineage = OrgTree::ancestors(&tenant.db().read(), tenant.id(), org).await?;
                 if lineage.is_empty() {
                     Err(autoxide_kernel::unstable::tenancy::site_not_found(org))
                 } else {
@@ -375,14 +374,12 @@ impl ComplianceService {
             return Err(Error::validation(problems));
         }
         let org = self.website_org(tenant, input.org_id).await?;
-        principal
-            .require_at(tenant.database().read(), &LEGAL_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_at(&tenant.db().read(), &LEGAL_MANAGE, OrgTarget::new(org, None)).await?;
         let domain = domain.unwrap_or_default();
         let at = now();
         let row = website::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: org.as_uuid(),
             domain: domain.clone(),
             channel: input.channel.unwrap_or_else(|| "website".to_owned()),
@@ -397,15 +394,11 @@ impl ComplianceService {
             created_at: at,
             updated_at: at,
         };
-        let transaction = tenant.database().begin_write().await?;
-        let saved =
-            website::ActiveModel::from(row).insert(&transaction).await.map_err(|error| {
-                if crate::service::is_unique_violation(&error) {
-                    domain_taken(&domain)
-                } else {
-                    error.into()
-                }
-            })?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
+            if is_unique_violation(&error) { domain_taken(&domain) } else { error }
+        })?;
+        let saved = row;
         let event = events::WebsiteCreated(json!({
             "website_id": saved.id, "org_id": saved.org_id, "domain": saved.domain,
             "kind": saved.website_kind,
@@ -432,17 +425,15 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<website::Model, Error> {
         principal.require(permission)?;
-        let row = website::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let row = read
+            .find::<website::Model>()
+            .filter(website::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(website_not_found)?;
         principal
-            .require_at(
-                tenant.database().read(),
-                permission,
-                OrgTarget::new(OrgId::from_uuid(row.org_id), None),
-            )
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { website_not_found() } else { error }
@@ -465,9 +456,15 @@ impl ComplianceService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<website::Model>, Error> {
-        let scope = principal.scope_condition(&LEGAL_READ, website::Column::OrgId, None)?;
-        let select = website::Entity::find().scoped(tenant).filter(scope);
-        fetch_page(select, website::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let no_owner = None::<Col<website::Model, Uuid>>;
+        let scope = principal.scope(&LEGAL_READ, website::Model::ORG_ID, no_owner)?;
+        tenant
+            .db()
+            .read()
+            .find::<website::Model>()
+            .filter(scope)
+            .page(website::Model::ID, page)
+            .await
     }
 
     /// Ghi `row` nếu bản ghi còn ở phiên bản `version`, kèm event; 0 dòng → 412.
@@ -479,22 +476,14 @@ impl ComplianceService {
         version: Timestamp,
         event: &E,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let result = website::Entity::update_many()
-            .set(website::ActiveModel::from(row.clone()).reset_all())
-            .filter(website::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(website::Column::Id.eq(row.id))
-            .filter(website::Column::UpdatedAt.eq(version))
-            .exec(&transaction)
-            .await
-            .map_err(|error| {
-                if crate::service::is_unique_violation(&error) {
-                    domain_taken(&row.domain)
-                } else {
-                    error.into()
-                }
-            })?;
-        if result.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        let written =
+            website::save(&transaction, row, website::Model::UPDATED_AT.eq(version))
+                .await
+                .map_err(|error| {
+                    if is_unique_violation(&error) { domain_taken(&row.domain) } else { error }
+                })?;
+        if written == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         self.outbox
@@ -533,7 +522,7 @@ impl ComplianceService {
         if let Some(org) = change.org_id {
             let org = self.website_org(tenant, Some(org)).await?;
             principal
-                .require_at(tenant.database().read(), &LEGAL_MANAGE, OrgTarget::new(org, None))
+                .require_at(&tenant.db().read(), &LEGAL_MANAGE, OrgTarget::new(org, None))
                 .await?;
             row.org_id = org.as_uuid();
         }
@@ -667,12 +656,14 @@ impl ComplianceService {
         tenant: &TenantContext,
         website: Uuid,
     ) -> Result<Vec<website_page::Model>, Error> {
-        Ok(website_page::Entity::find()
-            .scoped(tenant)
-            .filter(website_page::Column::WebsiteId.eq(website))
-            .order_by_asc(website_page::Column::PageKind)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<website_page::Model>()
+            .filter(website_page::Model::WEBSITE_ID.eq(website))
+            .order_asc(website_page::Model::PAGE_KIND)
+            .all()
+            .await
     }
 
     /// Gắn trang `entry` (bài / trang của `content`) làm trang `page_kind` của website.
@@ -702,22 +693,20 @@ impl ComplianceService {
             )]));
         }
         let row = website_page::Model {
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             website_id: site.id,
             page_kind: page_kind.to_owned(),
             resource: format!("{PAGE_RESOURCE}:{entry}"),
             linked_at: now(),
         };
-        let transaction = tenant.database().begin_write().await?;
-        website_page::Entity::delete_many()
-            .filter(website_page::Column::TenantId.eq(row.tenant_id))
-            .filter(website_page::Column::WebsiteId.eq(row.website_id))
-            .filter(website_page::Column::PageKind.eq(page_kind))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<website_page::Model>()
+            .filter(website_page::Model::WEBSITE_ID.eq(row.website_id))
+            .filter(website_page::Model::PAGE_KIND.eq(page_kind.to_owned()))
+            .exec()
             .await?;
-        website_page::Entity::insert(website_page::ActiveModel::from(row.clone()))
-            .exec_without_returning(&transaction)
-            .await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::WebsiteUpdated(json!({
             "website_id": site.id, "org_id": site.org_id, "domain": site.domain, "kind": site.website_kind,
             "page_kind": page_kind,
@@ -743,14 +732,14 @@ impl ComplianceService {
         page_kind: &str,
     ) -> Result<(), Error> {
         let site = self.website_in_scope(tenant, principal, &LEGAL_MANAGE, id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let result = website_page::Entity::delete_many()
-            .filter(website_page::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(website_page::Column::WebsiteId.eq(site.id))
-            .filter(website_page::Column::PageKind.eq(page_kind))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let removed = transaction
+            .delete::<website_page::Model>()
+            .filter(website_page::Model::WEBSITE_ID.eq(site.id))
+            .filter(website_page::Model::PAGE_KIND.eq(page_kind.to_owned()))
+            .exec()
             .await?;
-        if result.rows_affected > 0 {
+        if removed > 0 {
             let event = events::WebsiteUpdated(json!({
                 "website_id": site.id, "org_id": site.org_id, "domain": site.domain, "kind": site.website_kind,
                 "page_kind": page_kind,
@@ -777,25 +766,26 @@ impl ComplianceService {
         domains: &[String],
         org: OrgId,
     ) -> Result<website::Model, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         for domain in domains {
             if let Some(domain) = normalize_domain(domain) {
-                let found = website::Entity::find()
-                    .scoped(tenant)
-                    .filter(website::Column::Domain.eq(domain))
-                    .one(read)
+                let found = read
+                    .find::<website::Model>()
+                    .filter(website::Model::DOMAIN.eq(domain))
+                    .one()
                     .await?;
                 if let Some(found) = found {
                     return Ok(found);
                 }
             }
         }
-        website::Entity::find()
-            .scoped(tenant)
-            .filter(website::Column::OrgId.eq(org.as_uuid()))
-            .filter(website::Column::MoitStatus.is_in(["notified", "registered"]))
-            .order_by_asc(website::Column::Id)
-            .one(read)
+        read.find::<website::Model>()
+            .filter(website::Model::ORG_ID.eq(org.as_uuid()))
+            .filter(
+                website::Model::MOIT_STATUS.is_in(["notified".to_owned(), "registered".to_owned()]),
+            )
+            .order_asc(website::Model::ID)
+            .one()
             .await?
             .ok_or_else(website_not_found)
     }

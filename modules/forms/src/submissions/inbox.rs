@@ -21,7 +21,6 @@ use crate::forms::Form;
 use crate::forms::fields::{self, Field};
 use crate::permissions::{FORMS_EXPORT, FORMS_READ, FORMS_REVIEW};
 use crate::service::{FormsService, from_json, now, submission_not_found};
-use autoxide_kernel::csv;
 
 /// Where a submission is in the inbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
@@ -384,38 +383,6 @@ impl FormsService {
         let exports = self.exports_of(tenant, form_ids).await?;
         self.purge_exports(tenant, exports).await?;
         Ok(deleted)
-    }
-
-    /// Bài gửi của form `form_id` dạng CSV (tên file, nội dung). Cần `forms.export`. `status`
-    /// `None`: mọi trạng thái trừ `spam`. Form nhiều bài thì xuất qua job
-    /// (`submissions/exports.rs`): cùng nội dung, từng byte.
-    pub(crate) async fn export_csv(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        form_id: Uuid,
-        status: Option<SubmissionStatus>,
-        ids: &[Uuid],
-    ) -> Result<(String, String), Error> {
-        principal.require(&FORMS_EXPORT)?;
-        let form = self.find_form(tenant, form_id).await?;
-        self.check_form(tenant, principal, &FORMS_EXPORT, &form.row).await?;
-        let columns = self.export_columns(tenant, &form).await?;
-        let mut text = String::from(csv::BOM);
-        text.push_str(&csv::line(&columns.header));
-        let mut cursor = None;
-        loop {
-            let (rows, next) =
-                self.export_page(tenant, form_id, status, ids, &columns.keys, cursor).await?;
-            for row in &rows {
-                text.push_str(&csv::line(row));
-            }
-            match next {
-                Some(next) => cursor = Some(next),
-                None => break,
-            }
-        }
-        Ok((export_file_name(&form), text))
     }
 
     /// Cột của bản xuất: cột cố định, rồi trường của phiên bản hiện hành, rồi trường chỉ có ở

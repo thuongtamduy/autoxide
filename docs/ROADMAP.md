@@ -279,10 +279,17 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [x] Gỡ đường tương thích cũ: menu cũ của `content` và lệnh nhập sang `menus`; `POST /auth/register`; alias tên cấu
       hình cũ và cơ chế `Setting::renamed_from`; `verify_webhook` của thanh toán; `RelocateTable::copy`/`clean`; bảng câu
       thay thế `notifications_templates` (kiểm độc lập phần bảo mật / tiền / cách ly khách: đạt)
-- [ ] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
+- [x] Phần tương thích cũ còn lại: `TenantSetting::formerly` (kernel, không còn ai dùng); `verify_callback` cạnh
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
+- [ ] Sau khi gộp G2 compliance: `kyc.rs` gọi thẳng trait, gỡ `verify_identity_callback`
+- [ ] Kernel: handle "đọc trên kết nối ghi" không mở transaction ghi. Hiện `automations`, `webhooks`, `catalog`,
+      `invoices` đọc bản mới nhất bằng `begin_write()` rồi rollback; trên SQLite đó là `BEGIN IMMEDIATE`, giữ quyền ghi
+      chỉ để đọc, nằm ngoài `write_with_retry` — dưới tải ghi cao dễ quá thời gian chờ (kiểm độc lập G2 nêu). Đo trước
+- [ ] Bảo mật (kiểm độc lập G10 nêu, có từ trước): `GuardedIdentity::fetch` (`crates/kernel/src/data/tenancy/sandbox/partners.rs`)
+      trả `Verified` cho mọi reference `sandbox:…` mà không kiểm khách là sandbox; `compliance` `kyc.rs` gọi `fetch` với
+      reference lấy từ callback. Kiểm khách sandbox trong `fetch` (hay truyền tenant vào) — chạm bảo mật, kiểm độc lập
 - [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
@@ -382,9 +389,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Hoá đơn: chế độ giá (gồm / chưa thuế) theo từng dòng, dòng phí giao thuế cố định; `update_draft` khi khoá chỉ so
       `status`, không so `updated_at` → hai PATCH đồng thời ghi đè dòng của nhau (cần so `updated_at` hay `version`)
 - [ ] `ledger`: `bookings` và `plans` chưa gọi `Ledger::keep_late_payment`
-- [ ] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
+- [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
-      thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config`
+      thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config` — xong ở #690
+- [ ] Còn hai bản đọc cờ `true` / `false` của cấu hình trùng `autoxide_kernel::config::parse_bool`, chuyển sang dùng bản
+      của kernel: `boolean` ở `modules/auth/src/config.rs` (không bỏ khoảng trắng hai đầu như `parse_bool`) và `flag` ở
+      `modules/comments/src/config.rs` (giống hệt). `parse_flag` của `auth` (`step_up.rs`, `api_key/approval.rs`) trả
+      `FieldError` cho cài đặt theo khách, không phải cấu hình — gom thành một hàm chung của `auth` nếu muốn
 - [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
 

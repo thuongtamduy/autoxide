@@ -39,6 +39,7 @@ mod filter_parse;
 mod find_limits;
 mod health;
 mod http;
+mod identity_callback;
 mod index_conds;
 mod job;
 mod job_lease;

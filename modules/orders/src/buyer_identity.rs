@@ -6,18 +6,18 @@
 //! khoản hay mua vãng lai với cùng số điện thoại / địa chỉ vẫn bị đếm chung. Bản thô không rời
 //! module này: chỉ HMAC bằng khoá riêng của khách.
 
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_shipping::api::Address;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect};
 use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
-use crate::entity::order;
+use crate::entity::order::Model as Order;
 use crate::service::OrdersService;
 
 /// Nhãn dẫn khoá HMAC của địa chỉ (khác nhãn của khoá liên hệ trong kernel).
@@ -90,23 +90,26 @@ impl OrdersService {
             keys.push(self.address_buyer_key(tenant, address).await?);
         }
         let first_order = if buyer.is_some() || phone_key.is_some() {
-            let mut who = Condition::any();
+            // Tài khoản HOẶC số điện thoại (nhóm OR có ít nhất một điều kiện: nhánh này chỉ chạy khi có một
+            // trong hai), VÀ đơn chưa huỷ.
+            let mut who = Cond::any();
             if let Some(buyer) = buyer {
-                who = who.add(order::Column::BuyerUserId.eq(buyer));
+                who = who.with(Order::BUYER_USER_ID.eq(Some(buyer)));
             }
             if let Some(key) = &phone_key {
-                who = who.add(order::Column::BuyerKey.eq(key.clone()));
+                who = who.with(Order::BUYER_KEY.eq(Some(key.clone())));
             }
-            let earlier: Option<Uuid> = order::Entity::find()
-                .select_only()
-                .column(order::Column::Id)
+            let earlier: Vec<(Uuid,)> = tenant
+                .db()
+                .read()
+                .find::<Order>()
                 .filter(who)
-                .filter(order::Column::Status.ne(OrderStatus::Cancelled.as_str()))
-                .scoped(tenant)
-                .into_tuple()
-                .one(tenant.database().read())
+                .filter(Order::STATUS.ne(OrderStatus::Cancelled.as_str().to_owned()))
+                .select((Order::ID,))
+                .limit(1)
+                .all()
                 .await?;
-            earlier.is_none()
+            earlier.is_empty()
         } else {
             false
         };

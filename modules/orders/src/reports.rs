@@ -18,22 +18,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::db::{Col, Cond, Queries as _, count, count_distinct, sum};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::pagination::{
-    Order, Page, PageQuery, PageRequest, Pagination, page_of, text_key_cursor,
-};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, page_of};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::list_exports::{ExportInfo, ExportPage, ExportQuery, ExportSource};
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Func, Query};
-use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    QueryTrait as _, Select,
-};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::{line, order};
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as OrderRow;
 use crate::permissions::{READ, REPORTS_READ};
 use crate::service::OrdersService;
 
@@ -76,17 +71,7 @@ pub(crate) struct SalesRow {
 }
 
 /// (số đơn, tổng trả, giảm, thuế, đã hoàn, khoá gom).
-type GroupRow<K> = (i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>, K);
-/// (sản phẩm, số đơn, số lượng, tổng trả, giảm, thuế).
-type ProductRow = (Uuid, i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
-
-fn sum(column: order::Column) -> Expr {
-    Func::cast_as(Func::sum(Expr::col(column)), Alias::new("BIGINT")).into()
-}
-
-fn sum_line(column: line::Column) -> Expr {
-    Func::cast_as(Func::sum(Expr::col(column)), Alias::new("BIGINT")).into()
-}
+type GroupRow<K> = (i64, i64, i64, i64, i64, K);
 
 impl OrdersService {
     /// `GET /reports/sales`: một trang.
@@ -116,109 +101,101 @@ impl OrdersService {
                 "must be after `from`, at most 366 days later",
             )]));
         }
-        let scope = principal.scope_condition(&REPORTS_READ, order::Column::OrgId, None)?;
-        let counted = Condition::all()
-            .add(scope)
-            .add(order::Column::PlacedAt.gte(from))
-            .add(order::Column::PlacedAt.lt(to))
-            .add(order::Column::Currency.eq(currency.code()))
-            .add(order::Column::Status.is_not_in(["pending_payment", "cancelled"]));
-        let read = tenant.database().read();
+        let scope =
+            principal.scope(&REPORTS_READ, OrderRow::ORG_ID, None::<Col<OrderRow, Uuid>>)?;
+        // Phạm vi quyền VÀ khoảng thời gian VÀ loại tiền VÀ trạng thái được tính.
+        let counted = [
+            scope,
+            OrderRow::PLACED_AT.gte(from),
+            OrderRow::PLACED_AT.lt(to),
+            OrderRow::CURRENCY.eq(currency.code().to_owned()),
+            !OrderRow::STATUS.is_in(["pending_payment".to_owned(), "cancelled".to_owned()]),
+        ];
+        let read = tenant.db().read();
+        let orders = || {
+            counted
+                .iter()
+                .cloned()
+                .fold(read.find::<OrderRow>(), |find, condition: Cond<OrderRow>| {
+                    find.filter(condition)
+                })
+        };
+        // `org` / `channel` / `product`: keyset trên tổng của nhóm (`page_ranked`, `HAVING` trong SQL).
         match group_by {
-            GroupBy::Org | GroupBy::Channel => {
-                let column = if group_by == GroupBy::Org {
-                    order::Column::OrgId
-                } else {
-                    order::Column::Channel
-                };
-                let groups = order::Entity::find()
-                    .select_only()
-                    .filter(counted)
-                    .scoped(tenant)
-                    .column_as(order::Column::Id.count(), "orders")
-                    .column_as(sum(order::Column::TotalMinor), "gross")
-                    .column_as(sum(order::Column::DiscountMinor), "discount")
-                    .column_as(sum(order::Column::TaxMinor), "tax")
-                    .column_as(sum(order::Column::RefundedMinor), "refunded")
-                    .column(column)
-                    .group_by(column);
-                let cursor = cursor_name(group_by);
-                let after = after_key(page, &cursor, group_by)?;
-                let total = groups_total(groups.clone(), page, read).await?;
-                let select = ranked(groups, sum(order::Column::TotalMinor), column, after, page);
-                let rows: Vec<SalesRow> = if group_by == GroupBy::Org {
-                    let found: Vec<GroupRow<Uuid>> = select.into_tuple().all(read).await?;
-                    found
-                        .into_iter()
-                        .map(|row| group_row(row, |org: Uuid| org.to_string()))
-                        .collect()
-                } else {
-                    let found: Vec<GroupRow<String>> = select.into_tuple().all(read).await?;
-                    found.into_iter().map(|row| group_row(row, |channel| channel)).collect()
-                };
-                Ok(ranked_page(rows, &cursor, page, total))
+            GroupBy::Org => {
+                let found = orders()
+                    .select((
+                        count::<OrderRow>(),
+                        sum(OrderRow::TOTAL_MINOR),
+                        sum(OrderRow::DISCOUNT_MINOR),
+                        sum(OrderRow::TAX_MINOR),
+                        sum(OrderRow::REFUNDED_MINOR),
+                        OrderRow::ORG_ID,
+                    ))
+                    .group_by(OrderRow::ORG_ID)
+                    .page_ranked(sum(OrderRow::TOTAL_MINOR), OrderRow::ORG_ID, page)
+                    .await?;
+                Ok(rows_of(found, |org: Uuid| org.to_string()))
+            }
+            GroupBy::Channel => {
+                let found = orders()
+                    .select((
+                        count::<OrderRow>(),
+                        sum(OrderRow::TOTAL_MINOR),
+                        sum(OrderRow::DISCOUNT_MINOR),
+                        sum(OrderRow::TAX_MINOR),
+                        sum(OrderRow::REFUNDED_MINOR),
+                        OrderRow::CHANNEL,
+                    ))
+                    .group_by(OrderRow::CHANNEL)
+                    .page_ranked(sum(OrderRow::TOTAL_MINOR), OrderRow::CHANNEL, page)
+                    .await?;
+                Ok(rows_of(found, |channel: String| channel))
             }
             GroupBy::Product => {
-                let ids = Query::select()
-                    .column(order::Column::Id)
-                    .from(order::Entity)
-                    .and_where(order::Column::TenantId.eq(tenant.id().as_uuid()))
-                    .cond_where(counted)
-                    .to_owned();
-                let groups = line::Entity::find()
-                    .select_only()
-                    .column(line::Column::ProductId)
-                    .column_as(
-                        Expr::from(Func::cast_as(
-                            Func::count_distinct(Expr::col(line::Column::OrderId)),
-                            Alias::new("BIGINT"),
-                        )),
-                        "orders",
-                    )
-                    .column_as(sum_line(line::Column::Quantity), "quantity")
-                    .column_as(sum_line(line::Column::TotalMinor), "gross")
-                    .column_as(sum_line(line::Column::DiscountMinor), "discount")
-                    .column_as(sum_line(line::Column::TaxMinor), "tax")
-                    .filter(line::Column::OrderId.in_subquery(ids))
-                    .scoped(tenant)
-                    .group_by(line::Column::ProductId);
-                let cursor = cursor_name(group_by);
-                let after = after_key(page, &cursor, group_by)?;
-                let total = groups_total(groups.clone(), page, read).await?;
-                let select = ranked(
-                    groups,
-                    sum_line(line::Column::TotalMinor),
-                    line::Column::ProductId,
-                    after,
-                    page,
-                );
-                let found: Vec<ProductRow> = select.into_tuple().all(read).await?;
-                let rows = found
+                let ids = counted
+                    .iter()
+                    .cloned()
+                    .fold(read.sub(OrderRow::ID), |sub, condition| sub.filter(condition));
+                let found = read
+                    .find::<Line>()
+                    .filter(Line::ORDER_ID.in_sub(ids))
+                    .select((
+                        Line::PRODUCT_ID,
+                        count_distinct(Line::ORDER_ID),
+                        sum(Line::QUANTITY),
+                        sum(Line::TOTAL_MINOR),
+                        sum(Line::DISCOUNT_MINOR),
+                        sum(Line::TAX_MINOR),
+                    ))
+                    .group_by(Line::PRODUCT_ID)
+                    .page_ranked(sum(Line::TOTAL_MINOR), Line::PRODUCT_ID, page)
+                    .await?;
+                let data = found
+                    .data
                     .into_iter()
                     .map(|(product, orders, quantity, gross, discount, tax)| SalesRow {
                         key: product.to_string(),
                         orders,
-                        quantity: Some(quantity.unwrap_or(0)),
-                        gross: gross.unwrap_or(0),
-                        discount: discount.unwrap_or(0),
-                        tax: tax.unwrap_or(0),
+                        quantity: Some(quantity),
+                        gross,
+                        discount,
+                        tax,
                         refunded: 0,
                     })
                     .collect();
-                Ok(ranked_page(rows, &cursor, page, total))
+                Ok(Page { data, pagination: found.pagination })
             }
             GroupBy::Day | GroupBy::Month => {
-                let found: Vec<(Timestamp, i64, i64, i64, i64)> = order::Entity::find()
-                    .select_only()
-                    .column(order::Column::PlacedAt)
-                    .column(order::Column::TotalMinor)
-                    .column(order::Column::DiscountMinor)
-                    .column(order::Column::TaxMinor)
-                    .column(order::Column::RefundedMinor)
-                    .filter(counted)
-                    .scoped(tenant)
-                    .into_tuple()
-                    .all(read)
+                let found: Vec<(Timestamp, i64, i64, i64, i64)> = orders()
+                    .select((
+                        OrderRow::PLACED_AT,
+                        OrderRow::TOTAL_MINOR,
+                        OrderRow::DISCOUNT_MINOR,
+                        OrderRow::TAX_MINOR,
+                        OrderRow::REFUNDED_MINOR,
+                    ))
+                    .all()
                     .await?;
                 let format = if group_by == GroupBy::Day { "%Y-%m-%d" } else { "%Y-%m" };
                 let mut buckets: BTreeMap<String, SalesRow> = BTreeMap::new();
@@ -239,121 +216,22 @@ impl OrdersService {
     }
 }
 
-/// Tên thứ tự trong con trỏ của báo cáo theo nhóm: mỗi cách gom một tên, con trỏ của cách gom khác bị từ chối.
-fn cursor_name(group_by: GroupBy) -> String {
-    let name = match group_by {
-        GroupBy::Org => "org",
-        GroupBy::Channel => "channel",
-        GroupBy::Product => "product",
-        GroupBy::Day => "day",
-        GroupBy::Month => "month",
-    };
-    format!("sales:{name}")
-}
-
-/// Tổng và khoá của nhóm cuối trang trước (con trỏ `<tổng>\u{1f}<khoá>`); hỏng thì 422 ở `cursor`.
-fn after_key(
-    page: &PageRequest,
-    cursor: &str,
-    group_by: GroupBy,
-) -> Result<Option<(i64, sea_orm::Value)>, Error> {
-    let Some(key) = page.text_key_after(cursor)? else { return Ok(None) };
-    let invalid = || {
-        Error::validation(vec![FieldError::new(
-            "cursor",
-            "invalid",
-            "must be the `next_cursor` value of a previous page of the same list and sort, unchanged",
-        )])
-    };
-    let (gross, value) = key.split_once('\u{1f}').ok_or_else(invalid)?;
-    let gross = gross.parse::<i64>().map_err(|_| invalid())?;
-    let value = match group_by {
-        GroupBy::Channel => sea_orm::Value::from(value.to_owned()),
-        _ => sea_orm::Value::from(Uuid::parse_str(value).map_err(|_| invalid())?),
-    };
-    Ok(Some((gross, value)))
-}
-
-/// Thêm keyset (`HAVING`), thứ tự và `LIMIT limit + 1` vào câu gom: tổng trả nhiều trước (`asc`), cùng tổng thì
-/// khoá tăng dần; `desc` đảo cả hai.
-fn ranked<E: EntityTrait>(
-    groups: Select<E>,
-    gross: Expr,
-    key: E::Column,
-    after: Option<(i64, sea_orm::Value)>,
-    page: &PageRequest,
-) -> Select<E> {
-    let most_first = page.order() == Order::Asc;
-    let mut select = groups;
-    if let Some((total, value)) = after {
-        let (beyond, tie) = if most_first {
-            (gross.clone().lt(total), key.gt(value))
-        } else {
-            (gross.clone().gt(total), key.lt(value))
-        };
-        select = select.having(
-            Condition::any()
-                .add(beyond)
-                .add(Condition::all().add(gross.clone().eq(total)).add(tie)),
-        );
-    }
-    let (gross_order, key_order) = if most_first {
-        (sea_orm::Order::Desc, sea_orm::Order::Asc)
-    } else {
-        (sea_orm::Order::Asc, sea_orm::Order::Desc)
-    };
-    select.order_by(gross, gross_order).order_by(key, key_order).limit(u64::from(page.limit()) + 1)
-}
-
-/// Số nhóm (với `count=true`, trang đầu): đếm trên subquery `GROUP BY`, chạy được trên cả hai database.
-async fn groups_total<E: EntityTrait>(
-    groups: Select<E>,
-    page: &PageRequest,
-    read: &impl ConnectionTrait,
-) -> Result<Option<u64>, Error> {
-    if !page.wants_total() {
-        return Ok(None);
-    }
-    let count = Query::select()
-        .expr(Expr::cust("COUNT(*)"))
-        .from_subquery(groups.into_query(), Alias::new("groups"))
-        .to_owned();
-    let total: i64 = match read.query_one(&count).await? {
-        Some(row) => row.try_get_by_index(0)?,
-        None => 0,
-    };
-    Ok(Some(u64::try_from(total).unwrap_or_default()))
-}
-
-/// Cắt dòng thừa (`limit + 1`) và dựng con trỏ từ nhóm cuối.
-fn ranked_page(
-    mut rows: Vec<SalesRow>,
-    cursor: &str,
-    page: &PageRequest,
-    total: Option<u64>,
-) -> Page<SalesRow> {
-    let limit = page.limit() as usize;
-    let has_more = rows.len() > limit;
-    rows.truncate(limit);
-    let next = has_more
-        .then(|| rows.last())
-        .flatten()
-        .map(|row| text_key_cursor(cursor, &format!("{}\u{1f}{}", row.gross, row.key)));
-    Page { data: rows, pagination: Pagination::new(page.limit(), next).with_total(total) }
-}
-
-/// Dòng của câu gom theo nút / kênh.
-fn group_row<K>(row: GroupRow<K>, key: impl Fn(K) -> String) -> SalesRow {
-    let (orders, gross, discount, tax, refunded, value) = row;
-    SalesRow {
-        key: key(value),
-        orders,
-        quantity: None,
-        gross: gross.unwrap_or(0),
-        discount: discount.unwrap_or(0),
-        tax: tax.unwrap_or(0),
-        refunded: refunded.unwrap_or(0),
-    }
+/// Trang dòng báo cáo từ trang nhóm theo nút / kênh.
+fn rows_of<K>(found: Page<GroupRow<K>>, key: impl Fn(K) -> String) -> Page<SalesRow> {
+    let data = found
+        .data
+        .into_iter()
+        .map(|(orders, gross, discount, tax, refunded, value)| SalesRow {
+            key: key(value),
+            orders,
+            quantity: None,
+            gross,
+            discount,
+            tax,
+            refunded,
+        })
+        .collect();
+    Page { data, pagination: found.pagination }
 }
 
 /// Cột xuất của danh sách đơn.

@@ -11700,10 +11700,14 @@ class Operations:
     ) -> ExportResponse:
         """`POST /api/v1/forms/{id}/submissions/exports`: Export the submissions of a form as CSV, in the background.
 
-        Requires `forms.export`. For forms with many submissions: the file is written by a
-        background job, then `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer)
-        gives a download link. Same content as `GET /{id}/submissions/export`, byte for byte. One
-        export per form at a time. The file holds personal data and is deleted after
+        Requires `forms.export`. The file is written by a background job, then
+        `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.
+        One row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,
+        `locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields
+        first, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,
+        every cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a
+        leading `'` so spreadsheets do not run them as formulas. Export picked submissions with
+        `ids`. One export per form at a time. The file holds personal data and is deleted after
         `AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by
         email or the form is deleted.
         """
@@ -11797,28 +11801,6 @@ class Operations:
         return cast(
             'ErasedResponse',
             self._call('delete', '/api/v1/forms/data', query={'email': email}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def forms_export_form_submissions(
-        self,
-        id: str,
-        *,
-        format: str | None = None,
-        status: Literal["new", "read", "archived", "spam"] | None = None,
-        ids: str | None = None,
-    ) -> str:
-        """`GET /api/v1/forms/{id}/submissions/export`: Export the submissions of a form as CSV.
-
-        Requires `forms.export`. One row per submission, oldest first; columns `id`,
-        `created_at`, `status`, `form_version`, `locale`, `email`, `page_url`, `referrer`, then
-        one column per field key (current fields first, then fields only older versions had).
-        UTF-8 with a byte order mark, CRLF line ends, every cell quoted. Cells starting with `=`,
-        `+`, `-`, `@`, tab or carriage return get a leading `'` so spreadsheets do not run them as
-        formulas.
-        """
-        return cast(
-            'str',
-            self._call('get', '/api/v1/forms/{id}/submissions/export', path_params={'id': id}, query={'format': format, 'status': status, 'ids': ids}),
         )
 
     def forms_export_forms_email_data(
@@ -15257,8 +15239,7 @@ class Operations:
         Requires `kernel.settings.manage` held at the tenant's root unit (a role of a branch, or an
         API key bound to a branch, is refused: settings apply to the whole tenant). Creates or replaces
         the value; sending it again is safe. A secret value is stored encrypted and the answer does
-        not contain it. The former name of a renamed setting is still accepted; the answer carries the
-        current name.
+        not contain it.
         """
         return cast(
             'TenantSettingState',

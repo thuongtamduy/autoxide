@@ -5,20 +5,18 @@
 //! giờ, hết hạn thì làm theo `orders.pickup_expired_action`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::checkout::Contact;
-use crate::entity::{order, pickup};
+use crate::entity::order::Model as Order;
+use crate::entity::pickup::Model as Pickup;
 use crate::errors;
 use crate::events::{Change, PickupExpired, PickupReady, PickupReminder};
 use crate::jobs::BATCH;
@@ -68,11 +66,11 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<order::Model, Error> {
+    ) -> Result<Order, Error> {
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(tenant.database().read(), &MANAGE, target).await?;
+        principal.require_at(&tenant.db().read(), &MANAGE, target).await?;
         if row.pickup_org_id.is_none() {
             let status = OrderStatus::parse(&row.status).unwrap_or(OrderStatus::Cancelled);
             return Err(errors::pickup_not_allowed(status));
@@ -85,12 +83,8 @@ impl OrdersService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<Option<pickup::Model>, Error> {
-        Ok(pickup::Entity::find()
-            .filter(pickup::Column::OrderId.eq(id))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?)
+    ) -> Result<Option<Pickup>, Error> {
+        tenant.db().read().find::<Pickup>().filter(Pickup::ORDER_ID.eq(id)).one().await
     }
 
     /// Báo đơn nhận tại cửa hàng `id` đã sẵn sàng (`orders.manage`): nhận đơn nếu còn
@@ -100,7 +94,7 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<pickup::Model, Error> {
+    ) -> Result<Pickup, Error> {
         let row = self.pickup_order(tenant, principal, id).await?;
         let hold_days = row
             .shipping_option
@@ -110,59 +104,56 @@ impl OrdersService {
             .filter(|days| *days > 0)
             .unwrap_or(DEFAULT_HOLD_DAYS);
         let actor = Actor::user(principal.user_id());
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = lifecycle::lock(&transaction, tenant, id).await?;
-                if let Some(existing) = pickup::Entity::find()
-                    .filter(pickup::Column::OrderId.eq(id))
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?
-                {
-                    return Ok(existing);
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let current = lifecycle::lock(&transaction, id).await?;
+            if let Some(existing) =
+                transaction.find::<Pickup>().filter(Pickup::ORDER_ID.eq(id)).one().await?
+            {
+                return Ok(existing);
+            }
+            let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
+            let current = match status {
+                OrderStatus::Confirmed => {
+                    let accept = Transition::new(OrderStatus::Preparing, Cause::Staff, actor);
+                    lifecycle::apply(&transaction, tenant, outbox, current, &accept, |update| {
+                        update
+                    })
+                    .await?;
+                    lifecycle::lock(&transaction, id).await?
                 }
-                let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
-                let current = match status {
-                    OrderStatus::Confirmed => {
-                        let accept = Transition::new(OrderStatus::Preparing, Cause::Staff, actor);
-                        lifecycle::apply(&transaction, tenant, outbox, current, &accept, |_| {})
-                            .await?;
-                        lifecycle::lock(&transaction, tenant, id).await?
-                    }
-                    OrderStatus::Preparing => current,
-                    other => return Err(errors::pickup_not_allowed(other)),
-                };
-                let now = crate::service::now();
-                let pickup_org = current.pickup_org_id.unwrap_or(current.org_id);
-                let saved = pickup::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    order_id: Set(id),
-                    pickup_org_id: Set(pickup_org),
-                    status: Set(READY.to_owned()),
-                    code: Set(new_code()),
-                    ready_at: Set(now),
-                    hold_until: Set(now + Duration::from_hours(24 * hold_days)),
-                    reminded_at: Set(None),
-                    handed_over_at: Set(None),
-                    handed_over_to: Set(None),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                }
-                .insert(&transaction)
-                .await?;
-                let event = PickupReady(Change::after(json!({
-                    "order_id": id, "tenant_id": current.tenant_id, "org_id": current.org_id,
-                    "channel": current.channel, "number": current.number,
-                    "buyer_user_id": current.buyer_user_id, "pickup_org_id": pickup_org,
-                    "pickup_code": saved.code, "hold_until": saved.hold_until,
-                })));
-                outbox.record(&transaction, tenant, actor, subject(id), &event).await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+                OrderStatus::Preparing => current,
+                other => return Err(errors::pickup_not_allowed(other)),
+            };
+            let now = crate::service::now();
+            let pickup_org = current.pickup_org_id.unwrap_or(current.org_id);
+            let saved = Pickup {
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: id,
+                pickup_org_id: pickup_org,
+                status: READY.to_owned(),
+                code: new_code(),
+                ready_at: now,
+                hold_until: now + Duration::from_hours(24 * hold_days),
+                reminded_at: None,
+                handed_over_at: None,
+                handed_over_to: None,
+                created_at: now,
+                updated_at: now,
+            };
+            transaction.insert(saved.clone()).exec().await?;
+            let event = PickupReady(Change::after(json!({
+                "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
+                "channel": current.channel, "number": current.number,
+                "buyer_user_id": current.buyer_user_id, "pickup_org_id": pickup_org,
+                "pickup_code": saved.code, "hold_until": saved.hold_until,
+            })));
+            outbox.record(&transaction, tenant, actor, subject(id), &event).await?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     /// Giao đơn nhận tại cửa hàng `id` (`orders.manage`) cho người đọc đúng mã, hay cho người nhận
@@ -173,78 +164,81 @@ impl OrdersService {
         principal: &Principal,
         id: Uuid,
         collector: Collector,
-    ) -> Result<order::Model, Error> {
+    ) -> Result<Order, Error> {
         self.pickup_order(tenant, principal, id).await?;
         let actor = Actor::user(principal.user_id());
-        let (database, outbox, collector) = (tenant.database(), &self.outbox, &collector);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = lifecycle::lock(&transaction, tenant, id).await?;
-                let stored = pickup::Entity::find()
-                    .filter(pickup::Column::OrderId.eq(id))
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?
-                    .ok_or_else(errors::pickup_not_ready)?;
-                if stored.status == PICKED_UP {
-                    return Ok(current);
-                }
-                let handed_to = match collector {
-                    Collector::Code(code) if code.trim() == stored.code => json!({"by": "code"}),
-                    Collector::Proxy { name, phone } => {
-                        let contact: Option<Contact> = serde_json::from_str(&current.contact).ok();
-                        let matches = contact.is_some_and(|contact| {
-                            contact.proxy_name.is_some_and(|proxy| same_name(&proxy, name))
-                                && contact.proxy_phone.is_some_and(|proxy| {
-                                    phone_digits(&proxy) == phone_digits(phone)
-                                })
-                        });
-                        if !matches {
-                            return Err(errors::pickup_code_invalid());
-                        }
-                        json!({"by": "proxy", "name": name, "phone": phone})
+        let (db, outbox, collector) = (tenant.db(), &self.outbox, &collector);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let current = lifecycle::lock(&transaction, id).await?;
+            let stored = transaction
+                .find::<Pickup>()
+                .filter(Pickup::ORDER_ID.eq(id))
+                .one()
+                .await?
+                .ok_or_else(errors::pickup_not_ready)?;
+            if stored.status == PICKED_UP {
+                return Ok(current);
+            }
+            let handed_to = match collector {
+                Collector::Code(code) if code.trim() == stored.code => json!({"by": "code"}),
+                Collector::Proxy { name, phone } => {
+                    let contact: Option<Contact> = serde_json::from_str(&current.contact).ok();
+                    let matches = contact.is_some_and(|contact| {
+                        contact.proxy_name.is_some_and(|proxy| same_name(&proxy, name))
+                            && contact
+                                .proxy_phone
+                                .is_some_and(|proxy| phone_digits(&proxy) == phone_digits(phone))
+                    });
+                    if !matches {
+                        return Err(errors::pickup_code_invalid());
                     }
-                    Collector::Code(_) => return Err(errors::pickup_code_invalid()),
-                };
-                let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
-                if status != OrderStatus::Preparing {
-                    return Err(errors::pickup_not_allowed(status));
+                    json!({"by": "proxy", "name": name, "phone": phone})
                 }
-                let deliver = Transition::new(OrderStatus::Delivered, Cause::Staff, actor);
-                lifecycle::apply(&transaction, tenant, outbox, current, &deliver, |_| {}).await?;
-                let now = crate::service::now();
-                let mut done: pickup::ActiveModel = stored.into();
-                done.status = Set(PICKED_UP.to_owned());
-                done.handed_over_at = Set(Some(now));
-                done.handed_over_to = Set(Some(handed_to.to_string()));
-                done.updated_at = Set(now);
-                done.update(&transaction).await?;
-                let delivered = lifecycle::lock(&transaction, tenant, id).await?;
-                transaction.commit().await?;
-                Ok(delivered)
-            })
-            .await
+                Collector::Code(_) => return Err(errors::pickup_code_invalid()),
+            };
+            let status = OrderStatus::parse(&current.status).unwrap_or(OrderStatus::Cancelled);
+            if status != OrderStatus::Preparing {
+                return Err(errors::pickup_not_allowed(status));
+            }
+            let deliver = Transition::new(OrderStatus::Delivered, Cause::Staff, actor);
+            lifecycle::apply(&transaction, tenant, outbox, current, &deliver, |update| update)
+                .await?;
+            let now = crate::service::now();
+            transaction
+                .update::<Pickup>()
+                .set(Pickup::STATUS, PICKED_UP.to_owned())
+                .set(Pickup::HANDED_OVER_AT, Some(now))
+                .set(Pickup::HANDED_OVER_TO, Some(handed_to.to_string()))
+                .set(Pickup::UPDATED_AT, now)
+                .filter(Pickup::ORDER_ID.eq(stored.order_id))
+                .exec()
+                .await?;
+            let delivered = lifecycle::lock(&transaction, id).await?;
+            transaction.commit().await?;
+            Ok(delivered)
+        })
+        .await
     }
 
     /// Job `orders.expire_pickups`: nhắc một lần khi còn dưới 24 giờ; hết hạn thì huỷ và hoàn
     /// tiền (`cancel_refund`, mặc định) hay chỉ đánh dấu hết hạn, vẫn giao được (`keep_waiting`).
-    pub(crate) async fn expire_pickups(&self, database: &Database) -> Result<u64, Error> {
+    pub(crate) async fn expire_pickups(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         let soon = crate::service::now() + Duration::from_hours(24);
-        let due: Vec<(Uuid, Uuid)> = pickup::Entity::find()
-            .select_only()
-            .column(pickup::Column::TenantId)
-            .column(pickup::Column::OrderId)
-            .filter(pickup::Column::Status.eq(READY))
-            .filter(pickup::Column::HoldUntil.lte(soon))
-            .order_by_asc(pickup::Column::HoldUntil)
+        // tenant-scope: job nhắc / hết hạn giữ hàng của mọi khách; mỗi đơn xử lý qua khách của nó.
+        let due: Vec<(TenantKey, Uuid)> = database
+            .read()
+            .find::<Pickup>()
+            .filter(Pickup::STATUS.eq(READY.to_owned()))
+            .filter(Pickup::HOLD_UNTIL.lte(soon))
+            .select((Pickup::TENANT_ID, Pickup::ORDER_ID))
+            .order_asc(Pickup::HOLD_UNTIL)
             .limit(BATCH)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut handled = 0;
         for (tenant_id, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await?;
             match self.expire_pickup(&tenant, id).await {
                 Ok(true) => handled += 1,
                 Ok(false) => {}
@@ -271,16 +265,16 @@ impl OrdersService {
         }
         let policy = self.policy(tenant, OrgId::from_uuid(row.org_id)).await?;
         let cancel = policy.pickup_cancel_on_expiry;
-        let (database, outbox) = (tenant.database(), &self.outbox);
-        let applied = database
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        let applied = db
             .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let current = lifecycle::lock(&transaction, tenant, id).await?;
-                let Some(latest) = pickup::Entity::find()
-                    .filter(pickup::Column::OrderId.eq(id))
-                    .filter(pickup::Column::Status.eq(READY))
-                    .scoped(tenant)
-                    .one(&transaction)
+                let transaction = db.begin_write().await?;
+                let current = lifecycle::lock(&transaction, id).await?;
+                let Some(latest) = transaction
+                    .find::<Pickup>()
+                    .filter(Pickup::ORDER_ID.eq(id))
+                    .filter(Pickup::STATUS.eq(READY.to_owned()))
+                    .one()
                     .await?
                 else {
                     return Ok(None);
@@ -298,19 +292,20 @@ impl OrdersService {
                             outbox,
                             current.clone(),
                             &transition,
-                            |row| {
-                                row.cancel_reason = Set(reason);
-                            },
+                            |update| update.set(Order::CANCEL_REASON, reason),
                         )
                         .await?,
                     );
                 }
-                let mut expired: pickup::ActiveModel = latest.into();
-                expired.status = Set(EXPIRED.to_owned());
-                expired.updated_at = Set(crate::service::now());
-                expired.update(&transaction).await?;
+                transaction
+                    .update::<Pickup>()
+                    .set(Pickup::STATUS, EXPIRED.to_owned())
+                    .set(Pickup::UPDATED_AT, crate::service::now())
+                    .filter(Pickup::ORDER_ID.eq(latest.order_id))
+                    .exec()
+                    .await?;
                 let event = PickupExpired(Change::after(json!({
-                    "order_id": id, "tenant_id": current.tenant_id, "org_id": current.org_id,
+                    "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
                     "channel": current.channel, "number": current.number,
                     "buyer_user_id": current.buyer_user_id,
                     "action": if cancel { "cancel_refund" } else { "keep_waiting" },
@@ -329,37 +324,34 @@ impl OrdersService {
     async fn remind_pickup(
         &self,
         tenant: &TenantContext,
-        row: &order::Model,
-        stored: pickup::Model,
+        row: &Order,
+        stored: Pickup,
     ) -> Result<bool, Error> {
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let (row, stored) = (row, &stored);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let changed = pickup::Entity::update_many()
-                    .col_expr(pickup::Column::RemindedAt, crate::service::now().into())
-                    .filter(pickup::Column::OrderId.eq(row.id))
-                    .filter(pickup::Column::RemindedAt.is_null())
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                if changed.rows_affected == 0 {
-                    return Ok(false);
-                }
-                let event = PickupReminder(Change::after(json!({
-                    "order_id": row.id, "tenant_id": row.tenant_id, "org_id": row.org_id,
-                    "channel": row.channel, "number": row.number,
-                    "buyer_user_id": row.buyer_user_id, "pickup_org_id": stored.pickup_org_id,
-                    "hold_until": stored.hold_until,
-                })));
-                outbox
-                    .record(&transaction, tenant, Actor::system(), subject(row.id), &event)
-                    .await?;
-                transaction.commit().await?;
-                Ok(true)
-            })
-            .await
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let changed = transaction
+                .update::<Pickup>()
+                .set(Pickup::REMINDED_AT, Some(crate::service::now()))
+                .filter(Pickup::ORDER_ID.eq(row.id))
+                .filter(Pickup::REMINDED_AT.is_null())
+                .exec()
+                .await?;
+            if changed == 0 {
+                return Ok(false);
+            }
+            let event = PickupReminder(Change::after(json!({
+                "order_id": row.id, "tenant_id": row.tenant_id.as_uuid(), "org_id": row.org_id,
+                "channel": row.channel, "number": row.number,
+                "buyer_user_id": row.buyer_user_id, "pickup_org_id": stored.pickup_org_id,
+                "hold_until": stored.hold_until,
+            })));
+            outbox.record(&transaction, tenant, Actor::system(), subject(row.id), &event).await?;
+            transaction.commit().await?;
+            Ok(true)
+        })
+        .await
     }
 }
 

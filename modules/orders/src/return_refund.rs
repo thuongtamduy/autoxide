@@ -210,7 +210,9 @@ mod tests {
     fn line(key: &str, quantity: i64, subtotal: i64, total: i64) -> line::Model {
         line::Model {
             id: Uuid::now_v7(),
-            tenant_id: Uuid::nil(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+            ),
             order_id: Uuid::nil(),
             line_key: key.to_owned(),
             parent_line_id: None,
@@ -251,7 +253,9 @@ mod tests {
         let now = Timestamp::now();
         order::Model {
             id: Uuid::now_v7(),
-            tenant_id: Uuid::nil(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+            ),
             org_id: Uuid::nil(),
             checkout_id: None,
             number: "2026-000001".to_owned(),

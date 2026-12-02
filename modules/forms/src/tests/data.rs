@@ -1,4 +1,4 @@
-//! Dữ liệu đã gửi: CSV, xuất / xoá theo email, dọn theo thời hạn, tài khoản bị xoá.
+//! Dữ liệu đã gửi: CSV (qua bản xuất bằng job), xuất / xoá theo email, dọn theo thời hạn, tài khoản bị xoá.
 
 use super::*;
 use autoxide_kernel::time::Duration;
@@ -7,7 +7,12 @@ use autoxide_kernel::time::Timestamp;
 #[tokio::test]
 async fn xuat_csv_chan_injection_va_tim_theo_chu() {
     TestDatabase::run(async |test| {
-        let (service, _, database) = service(test, FormsConfig::default()).await;
+        let (service, _, database, _) = crate::testing::service_with_storage(
+            test,
+            FormsConfig::default(),
+            AntispamConfig::default().min_fill(std::time::Duration::ZERO),
+        )
+        .await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
         let mut evil = answers("=HYPERLINK(\"http://evil\",\"x\")", "eve@example.com");
@@ -23,17 +28,26 @@ async fn xuat_csv_chan_injection_va_tim_theo_chu() {
         .await
         .unwrap();
 
+        let exporter = user(&["export"]);
         assert_eq!(
             service
-                .export_csv(&tenant, &user(&["read"]), form.row.id, None, &[])
+                .request_export(&tenant, &user(&["read"]), form.row.id, None, &[])
                 .await
                 .unwrap_err()
                 .code(),
             "permission_denied"
         );
-        let (name, text) =
-            service.export_csv(&tenant, &user(&["export"]), form.row.id, None, &[]).await.unwrap();
+        let view =
+            service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
+        FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
+        let ready = service.get_export(&tenant, &exporter, view.row.id).await.unwrap();
+        let (url, _) = ready.download.unwrap();
+        let (expires, signature) = super::exports::link_parts(&url);
+        let (name, file) =
+            service.download_export(&tenant, view.row.id, expires, &signature).await.unwrap();
         assert_eq!(name, "contact-submissions.csv");
+        let bytes = super::exports::bytes_of(file).await;
+        let text = String::from_utf8(bytes).unwrap();
         let lines: Vec<&str> = text.split("\r\n").collect();
         assert!(lines[0].starts_with("\u{feff}\"id\",\"created_at\",\"status\""), "{}", lines[0]);
         assert!(lines[0].ends_with("\"name\",\"email\",\"message\",\"agree\""), "{}", lines[0]);

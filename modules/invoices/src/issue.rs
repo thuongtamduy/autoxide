@@ -12,31 +12,31 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::numbering;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::einvoice::{
     EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
     EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
 };
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine, NewReversal};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{Buyer, Document, NewDocument, NewDocumentLine, is_sales_kind};
+use crate::documents::{lock_document, saved_one};
 use crate::entity::{document, line, series};
 use crate::events;
 use crate::permissions::{CORRECT, ISSUE, READ};
 use crate::service::{
-    InvoicesService, describe, document_not_found, mandate_missing, money, no_active_series, now,
-    retention_until, series_inactive, series_not_found,
+    InvoicesService, describe, describe_fresh, document_not_found, fresh, mandate_missing, money,
+    no_active_series, now, retention_until, series_inactive, series_not_found,
 };
 
 pub(crate) const SUBMIT_EINVOICE: &str = "invoices.submit_einvoice";
@@ -207,14 +207,11 @@ impl InvoicesService {
         id: Uuid,
         guard: Option<&Principal>,
     ) -> Result<Document, Error> {
-        let database = tenant.database();
+        let db = tenant.db();
         // Đường ghi, không qua read replica: `version_seen` lấy từ đây, replica trễ sẽ cho `draft_changed` giả
         // ngay sau một PATCH (hay sau `adjust` / `create_document` của job).
-        let current = document::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(database.write())
-            .await?
-            .ok_or_else(document_not_found)?;
+        let current =
+            fresh(tenant, document::Model::ID.eq(id)).await?.ok_or_else(document_not_found)?;
         let seller_org = OrgId::from_uuid(current.on_behalf_of_org_id.unwrap_or(current.org_id));
         // Ngoài transaction: ảnh chụp người bán (đọc database điều khiển qua `TaxEngine`).
         let seller = if current.status == "draft" {
@@ -232,9 +229,9 @@ impl InvoicesService {
             // Điều chỉnh / thay thế: thuế theo ngày của chứng từ gốc, không theo ngày lập. Đường ghi như `current`:
             // replica trễ chưa có gốc vừa lập thì điều chỉnh sẽ tính theo thuế suất hôm nay.
             let original = match current.related_document_id {
-                Some(original) => {
-                    self.original_tax_date(database.write(), tenant, original).await?
-                }
+                Some(original) => fresh(tenant, document::Model::ID.eq(original))
+                    .await?
+                    .and_then(|row| row.issue_date),
                 None => None,
             };
             let on = original.or(current.issue_date).unwrap_or(today);
@@ -256,12 +253,10 @@ impl InvoicesService {
         let version_seen = current.updated_at;
         let (outbox, jobs, seller, fx, recomputed) =
             (&self.outbox, &self.jobs, &seller, &fx, &recomputed);
-        let issued = database
+        let issued = db
             .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = rows::lock_one(&transaction, document::Entity::find_by_id(id).scoped(tenant))
-                    .await?
-                    .ok_or_else(document_not_found)?;
+                let transaction = db.begin_write().await?;
+                let row = lock_document(&transaction, id).await?;
                 // Nháp bị sửa sau khi đọc (thuế tính lại, tỉ giá chụp, ngày lập — mọi thứ quyết ngoài transaction
                 // theo bản đọc): kết quả không còn khớp nháp đang lưu. Kiểm ngay sau khi khoá, trước khi cấp số.
                 if row.status == "draft" && row.updated_at != version_seen {
@@ -275,11 +270,16 @@ impl InvoicesService {
                     "draft" => {}
                     "rejected" => {
                         // Gửi lại cùng số.
-                        let mut active: document::ActiveModel = row.clone().into();
-                        active.status = Set("issued".to_owned());
-                        active.rejection_reason = Set(None);
-                        active.updated_at = Set(now());
-                        let saved = document::Entity::update(active).exec(&transaction).await?;
+                        let saved = saved_one(
+                            transaction
+                                .update::<document::Model>()
+                                .set(document::Model::STATUS, "issued".to_owned())
+                                .set(document::Model::REJECTION_REASON, None)
+                                .set(document::Model::UPDATED_AT, now())
+                                .filter(document::Model::ID.eq(id))
+                                .returning()
+                                .await?,
+                        )?;
                         jobs.enqueue(
                             &transaction,
                             tenant,
@@ -295,9 +295,10 @@ impl InvoicesService {
                 let issue_date = row.issue_date.unwrap_or(today);
                 let pinned = match row.series_id {
                     Some(series_id) => Some(
-                        series::Entity::find_by_id(series_id)
-                            .scoped(tenant)
-                            .one(&transaction)
+                        transaction
+                            .find::<series::Model>()
+                            .filter(series::Model::ID.eq(series_id))
+                            .one()
                             .await?
                             .ok_or_else(series_not_found)?,
                     ),
@@ -311,14 +312,14 @@ impl InvoicesService {
                 let symbol_row = match pinned {
                     Some(found) => found,
                     None => {
-                        let found = series::Entity::find()
-                            .scoped(tenant)
-                            .filter(series::Column::OrgId.eq(row.org_id))
-                            .filter(series::Column::Kind.eq(row.kind.as_str()))
-                            .filter(series::Column::Year.eq(issue_date.year()))
-                            .filter(series::Column::Status.eq("active"))
+                        let found = transaction
+                            .find::<series::Model>()
+                            .filter(series::Model::ORG_ID.eq(row.org_id))
+                            .filter(series::Model::KIND.eq(row.kind.clone()))
+                            .filter(series::Model::YEAR.eq(i32::from(issue_date.year())))
+                            .filter(series::Model::STATUS.eq("active".to_owned()))
                             .limit(2)
-                            .all(&transaction)
+                            .all()
                             .await?;
                         match found.as_slice() {
                             [only] => only.clone(),
@@ -347,26 +348,29 @@ impl InvoicesService {
                     )]));
                 }
                 if let Some(principal_org) = row.on_behalf_of_org_id
-                    && !Self::has_mandate(&transaction, tenant, principal_org, row.org_id, &row.kind, issue_date).await?
+                    && !Self::has_mandate(&transaction, principal_org, row.org_id, &row.kind, issue_date).await?
                 {
                     return Err(mandate_missing());
                 }
                 let number = numbering::next(&transaction, tenant.id(), &format!("invoices:{}", symbol_row.id)).await?;
                 let at = now();
-                let mut active: document::ActiveModel = row.clone().into();
+                // Chỉ ghi các cột đổi (như các `Set` của `ActiveModel` trước đây).
+                let mut update = transaction.update::<document::Model>();
                 if let Some(computed) = recomputed {
-                    active.subtotal_minor = Set(computed.subtotal.minor());
-                    active.tax_minor = Set(computed.tax.minor());
-                    active.total_minor = Set(computed.total.minor());
-                    active.tax_snapshot = Set(computed.snapshot.to_string());
+                    update = update
+                        .set(document::Model::SUBTOTAL_MINOR, computed.subtotal.minor())
+                        .set(document::Model::TAX_MINOR, computed.tax.minor())
+                        .set(document::Model::TOTAL_MINOR, computed.total.minor())
+                        .set(document::Model::TAX_SNAPSHOT, computed.snapshot.to_string());
                     Self::write_lines(&transaction, tenant, id, computed).await?;
                 }
-                active.series_id = Set(Some(symbol_row.id));
-                active.number = Set(Some(number));
-                active.status = Set("issued".to_owned());
-                active.issue_date = Set(Some(issue_date));
-                active.retention_until = Set(Some(retention_until(issue_date)));
-                active.seller = Set(seller.to_string());
+                update = update
+                    .set(document::Model::SERIES_ID, Some(symbol_row.id))
+                    .set(document::Model::NUMBER, Some(number))
+                    .set(document::Model::STATUS, "issued".to_owned())
+                    .set(document::Model::ISSUE_DATE, Some(issue_date))
+                    .set(document::Model::RETENTION_UNTIL, Some(retention_until(issue_date)))
+                    .set(document::Model::SELLER, seller.to_string());
                 if let Some(fx) = fx {
                     // Quy đổi từ đúng tổng sẽ lưu (tính lại, hay tổng đang khoá), không từ tổng đọc ngoài
                     // transaction — một lần sửa nháp xen giữa không làm sai tổng quy đổi.
@@ -376,15 +380,21 @@ impl InvoicesService {
                         fx.base_total.currency(),
                         autoxide_kernel::decimal::Rounding::HalfUp,
                     )?;
-                    active.exchange_rate = Set(Some(autoxide_kernel::decimal::to_column(fx.rate)));
-                    active.exchange_rate_id = Set(Some(fx.rate_id));
-                    active.base_currency = Set(Some(base_total.currency().code().to_owned()));
-                    active.base_total_minor = Set(Some(base_total.minor()));
+                    update = update
+                        .set(document::Model::EXCHANGE_RATE, Some(autoxide_kernel::decimal::to_column(fx.rate)))
+                        .set(document::Model::EXCHANGE_RATE_ID, Some(fx.rate_id))
+                        .set(document::Model::BASE_CURRENCY, Some(base_total.currency().code().to_owned()))
+                        .set(document::Model::BASE_TOTAL_MINOR, Some(base_total.minor()));
                 }
-                active.issued_by = Set(actor.user_id);
-                active.issued_at = Set(Some(at));
-                active.updated_at = Set(at);
-                let saved = document::Entity::update(active).exec(&transaction).await?;
+                let saved = saved_one(
+                    update
+                        .set(document::Model::ISSUED_BY, actor.user_id)
+                        .set(document::Model::ISSUED_AT, Some(at))
+                        .set(document::Model::UPDATED_AT, at)
+                        .filter(document::Model::ID.eq(id))
+                        .returning()
+                        .await?,
+                )?;
                 // Chứng từ sửa sai: đánh dấu chứng từ gốc.
                 if let (Some(original), Some(relation)) = (saved.related_document_id, saved.relation.as_deref()) {
                     let status = if relation == "replacement" { "replaced" } else { "adjusted" };
@@ -393,18 +403,19 @@ impl InvoicesService {
                     // `cancelled` và không phát hành — không thì doanh thu bị ghi hai lần. Câu
                     // `UPDATE` có điều kiện khoá dòng gốc trên Postgres: bên sau chờ bên trước
                     // commit rồi xét lại điều kiện.
-                    let corrected = document::Entity::update_many()
-                        .col_expr(document::Column::Status, status.into())
-                        .col_expr(document::Column::UpdatedAt, at.into())
-                        .filter(document::Column::Id.eq(original))
-                        .filter(document::Column::TenantId.eq(tenant.id().as_uuid()))
-                        .filter(document::Column::Status.is_in(CORRECTABLE))
-                        .exec(&transaction)
+                    let corrected = transaction
+                        .update::<document::Model>()
+                        .set(document::Model::STATUS, status.to_owned())
+                        .set(document::Model::UPDATED_AT, at)
+                        .filter(document::Model::ID.eq(original))
+                        .filter(document::Model::STATUS.is_in(CORRECTABLE.map(str::to_owned)))
+                        .exec()
                         .await?;
-                    if corrected.rows_affected == 0 {
-                        let now_status = document::Entity::find_by_id(original)
-                            .filter(document::Column::TenantId.eq(tenant.id().as_uuid()))
-                            .one(&transaction)
+                    if corrected == 0 {
+                        let now_status = transaction
+                            .find::<document::Model>()
+                            .filter(document::Model::ID.eq(original))
+                            .one()
                             .await?
                             .map(|row| row.status)
                             .unwrap_or_default();
@@ -431,7 +442,7 @@ impl InvoicesService {
             })
             .await?;
         self.post_issue(tenant, &issued).await?;
-        describe(database.write(), tenant, issued).await
+        describe_fresh(tenant, issued).await
     }
 
     /// Ghi sổ cho chứng từ bán hàng đã phát hành (gọi lại không ghi trùng). Chứng từ thay thế đảo
@@ -456,9 +467,12 @@ impl InvoicesService {
         original: Uuid,
         reference: &str,
     ) -> Result<(), Error> {
-        let found = document::Entity::find_by_id(original)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(original))
+            .one()
             .await?
             .ok_or_else(document_not_found)?;
         // Cùng `reference` + cùng nội dung → `dyn Ledger::post` trả lại bút toán đã ghi (không ghi
@@ -491,7 +505,7 @@ impl InvoicesService {
         let Some(kind) = einvoice_kind(&row.kind) else {
             return Err(Error::internal("this document kind has no e-invoice"));
         };
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let currency = Currency::parse(&row.currency)?;
         let seller: Value = serde_json::from_str(&row.seller).unwrap_or_default();
         let party = |value: &Value| {
@@ -504,11 +518,8 @@ impl InvoicesService {
             .tax_code(buyer.tax_code)
             .address(buyer.address)
             .email(buyer.email);
-        let lines = line::Entity::find()
-            .scoped(tenant)
-            .filter(line::Column::DocumentId.eq(row.id))
-            .all(read)
-            .await?;
+        let lines =
+            read.find::<line::Model>().filter(line::Model::DOCUMENT_ID.eq(row.id)).all().await?;
         let mut items = Vec::with_capacity(lines.len());
         let mut totals: Vec<EInvoiceTaxTotal> = Vec::new();
         for item in lines.iter().filter(|item| item.kind != "note") {
@@ -553,13 +564,18 @@ impl InvoicesService {
         };
         let related = match (row.related_document_id, row.relation.as_deref()) {
             (Some(original), Some(relation)) => {
-                let found = document::Entity::find_by_id(original).scoped(tenant).one(read).await?;
+                let found = read
+                    .find::<document::Model>()
+                    .filter(document::Model::ID.eq(original))
+                    .one()
+                    .await?;
                 match found {
                     Some(found) => {
                         let symbol = match found.series_id {
-                            Some(id) => series::Entity::find_by_id(id)
-                                .scoped(tenant)
-                                .one(read)
+                            Some(id) => read
+                                .find::<series::Model>()
+                                .filter(series::Model::ID.eq(id))
+                                .one()
                                 .await?
                                 .map(|row| row.symbol),
                             None => None,
@@ -604,10 +620,7 @@ impl InvoicesService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        let Some(row) =
-            document::Entity::find_by_id(id).scoped(tenant).one(database.write()).await?
-        else {
+        let Some(row) = fresh(tenant, document::Model::ID.eq(id)).await? else {
             return Ok(());
         };
         if row.status != "issued" {
@@ -615,7 +628,13 @@ impl InvoicesService {
         }
         let Some(found) = (match row.series_id {
             Some(series_id) => {
-                series::Entity::find_by_id(series_id).scoped(tenant).one(database.read()).await?
+                tenant
+                    .db()
+                    .read()
+                    .find::<series::Model>()
+                    .filter(series::Model::ID.eq(series_id))
+                    .one()
+                    .await?
             }
             None => None,
         }) else {
@@ -625,18 +644,22 @@ impl InvoicesService {
         let provider = self.provider(name)?;
         let invoice = self.einvoice_of(tenant, &row, &found.symbol).await?;
         let answer = provider.issue(tenant.id(), &invoice).await?;
-        document::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(document::Column::Status, "submitting".into())
-            .col_expr(document::Column::ProviderRef, Some(answer.provider_ref.clone()).into())
-            .col_expr(document::Column::ProviderNumber, answer.number.into())
-            .col_expr(document::Column::LookupCode, answer.lookup_code.clone().into())
-            .col_expr(document::Column::AuthorityCode, answer.authority_code.clone().into())
-            .col_expr(document::Column::UpdatedAt, now().into())
-            .filter(document::Column::Id.eq(id))
-            .filter(document::Column::Status.eq("issued"))
-            .exec(database.write())
+        // Câu `UPDATE` có điều kiện trạng thái, trong transaction ghi ngắn (trước đây chạy autocommit); gọi nhà
+        // cung cấp ở trên, ngoài transaction.
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<document::Model>()
+            .set(document::Model::STATUS, "submitting".to_owned())
+            .set(document::Model::PROVIDER_REF, Some(answer.provider_ref.clone()))
+            .set(document::Model::PROVIDER_NUMBER, answer.number)
+            .set(document::Model::LOOKUP_CODE, answer.lookup_code.clone())
+            .set(document::Model::AUTHORITY_CODE, answer.authority_code.clone())
+            .set(document::Model::UPDATED_AT, now())
+            .filter(document::Model::ID.eq(id))
+            .filter(document::Model::STATUS.eq("issued".to_owned()))
+            .exec()
             .await?;
+        transaction.commit().await?;
         self.check_status(tenant, id).await
     }
 
@@ -655,10 +678,7 @@ impl InvoicesService {
 
     /// Hỏi nhà cung cấp trạng thái của chứng từ `submitting` `id`.
     pub(crate) async fn check_status(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-        let database = tenant.database();
-        let Some(row) =
-            document::Entity::find_by_id(id).scoped(tenant).one(database.write()).await?
-        else {
+        let Some(row) = fresh(tenant, document::Model::ID.eq(id)).await? else {
             return Ok(());
         };
         let (Some(provider_ref), Some(series_id)) = (row.provider_ref.clone(), row.series_id)
@@ -668,8 +688,13 @@ impl InvoicesService {
         if row.status != "submitting" {
             return Ok(());
         }
-        let Some(found) =
-            series::Entity::find_by_id(series_id).scoped(tenant).one(database.read()).await?
+        let Some(found) = tenant
+            .db()
+            .read()
+            .find::<series::Model>()
+            .filter(series::Model::ID.eq(series_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -684,65 +709,70 @@ impl InvoicesService {
         };
         let outbox = &self.outbox;
         let (authority, reason) = (&authority, &reason);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(row) =
-                    rows::lock_one(&transaction, document::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                else {
-                    return Ok(());
-                };
-                if row.status != "submitting" {
-                    return Ok(());
-                }
-                let mut active: document::ActiveModel = row.clone().into();
-                active.status = Set(next.to_owned());
-                if authority.is_some() {
-                    active.authority_code = Set(authority.clone());
-                }
-                // Số do nhà cung cấp cấp lúc chấp nhận (số hợp lệ về thuế) — giữ số đã có nếu nhà
-                // cung cấp không trả.
-                if number.is_some() {
-                    active.provider_number = Set(number);
-                }
-                active.rejection_reason = Set(reason.clone());
-                active.updated_at = Set(now());
-                document::Entity::update(active).exec(&transaction).await?;
-                let subject = Some(format!("invoices.document:{id}"));
-                if next == "accepted" {
-                    let event = events::DocumentAccepted(
-                        json!({"document_id": id, "authority_code": authority}),
-                    );
-                    outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
-                } else {
-                    let event =
-                        events::DocumentRejected(json!({"document_id": id, "reason": reason}));
-                    outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
-                }
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(row) = transaction
+                .find::<document::Model>()
+                .for_update()
+                .filter(document::Model::ID.eq(id))
+                .one()
+                .await?
+            else {
+                return Ok(());
+            };
+            if row.status != "submitting" {
+                return Ok(());
+            }
+            let mut update = transaction
+                .update::<document::Model>()
+                .set(document::Model::STATUS, next.to_owned());
+            if authority.is_some() {
+                update = update.set(document::Model::AUTHORITY_CODE, authority.clone());
+            }
+            // Số do nhà cung cấp cấp lúc chấp nhận (số hợp lệ về thuế) — giữ số đã có nếu nhà
+            // cung cấp không trả.
+            if number.is_some() {
+                update = update.set(document::Model::PROVIDER_NUMBER, number);
+            }
+            saved_one(
+                update
+                    .set(document::Model::REJECTION_REASON, reason.clone())
+                    .set(document::Model::UPDATED_AT, now())
+                    .filter(document::Model::ID.eq(id))
+                    .returning()
+                    .await?,
+            )?;
+            let subject = Some(format!("invoices.document:{id}"));
+            if next == "accepted" {
+                let event = events::DocumentAccepted(
+                    json!({"document_id": id, "authority_code": authority}),
+                );
+                outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+            } else {
+                let event = events::DocumentRejected(json!({"document_id": id, "reason": reason}));
+                outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
-    /// Lịch: hỏi trạng thái mọi chứng từ `submitting` trên `database`.
-    pub(crate) async fn poll_einvoices(
-        &self,
-        database: &autoxide_kernel::database::Database,
-    ) -> Result<u64, Error> {
-        let pending: Vec<(Uuid, Uuid)> = document::Entity::find()
-            .select_only()
-            .column(document::Column::TenantId)
-            .column(document::Column::Id)
-            .filter(document::Column::Status.eq("submitting"))
+    /// Lịch: hỏi trạng thái mọi chứng từ `submitting` trên database của `job`.
+    pub(crate) async fn poll_einvoices(&self, job: &JobContext) -> Result<u64, Error> {
+        let pending = job
+            .all_tenants("poll e-invoices being submitted")
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::STATUS.eq("submitting".to_owned()))
+            .select((document::Model::TENANT_ID, document::Model::ID))
             .limit(200)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut checked = 0;
         for (tenant, id) in pending {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             if let Err(error) = self.check_status(&tenant, id).await {
                 tracing::warn!(document_id = %id, error = %error, "e-invoice status check failed");
             }
@@ -767,9 +797,12 @@ impl InvoicesService {
             )
             .with_param("status", row.status));
         };
-        let found = series::Entity::find_by_id(series_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<series::Model>()
+            .filter(series::Model::ID.eq(series_id))
+            .one()
             .await?
             .ok_or_else(series_not_found)?;
         let name = found.einvoice_provider.unwrap_or_default();
@@ -794,10 +827,12 @@ impl InvoicesService {
                 "must be 1 to 500 characters long",
             )]));
         }
-        let database = tenant.database();
-        let row = document::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(database.read())
+        let db = tenant.db();
+        let row = db
+            .read()
+            .find::<document::Model>()
+            .filter(document::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(document_not_found)?;
         match row.status.as_str() {
@@ -805,7 +840,7 @@ impl InvoicesService {
                 // Lần trước đã ghi `cancelled` nhưng đảo bút toán (sau commit) có thể đã hỏng (lỗi tạm, kỳ sổ đã
                 // khoá…): gọi lại mỗi lần — `ledger` trả lại theo `reference`, `already_reversed` là xong.
                 self.reverse_posting(tenant, id, &format!("invoices:{id}:cancelled")).await?;
-                return describe(database.read(), tenant, row).await;
+                return describe(&db.read(), row).await;
             }
             "issued" | "submitting" | "accepted" | "rejected" => {}
             _ => {
@@ -820,9 +855,11 @@ impl InvoicesService {
         // 01/6/2025 (NĐ 70/2025) chỉ điều chỉnh hay thay thế (LG-9). Bị cơ quan thuế từ chối thì chưa có hoá đơn
         // hợp lệ nào, huỷ ở đây không cần báo nhà cung cấp.
         let provider = match row.series_id {
-            Some(series_id) => series::Entity::find_by_id(series_id)
-                .scoped(tenant)
-                .one(database.read())
+            Some(series_id) => db
+                .read()
+                .find::<series::Model>()
+                .filter(series::Model::ID.eq(series_id))
+                .one()
                 .await?
                 .and_then(|found| found.einvoice_provider),
             None => None,
@@ -847,12 +884,10 @@ impl InvoicesService {
             }
         }
         let (outbox, seen) = (&self.outbox, &row.status);
-        let saved = database
+        let saved = db
             .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = rows::lock_one(&transaction, document::Entity::find_by_id(id).scoped(tenant))
-                    .await?
-                    .ok_or_else(document_not_found)?;
+                let transaction = db.begin_write().await?;
+                let row = lock_document(&transaction, id).await?;
                 if row.status == "cancelled" {
                     return Ok(row);
                 }
@@ -865,10 +900,15 @@ impl InvoicesService {
                     )
                     .with_param("status", row.status));
                 }
-                let mut active: document::ActiveModel = row.into();
-                active.status = Set("cancelled".to_owned());
-                active.updated_at = Set(now());
-                let saved = document::Entity::update(active).exec(&transaction).await?;
+                let saved = saved_one(
+                    transaction
+                        .update::<document::Model>()
+                        .set(document::Model::STATUS, "cancelled".to_owned())
+                        .set(document::Model::UPDATED_AT, now())
+                        .filter(document::Model::ID.eq(id))
+                        .returning()
+                        .await?,
+                )?;
                 let event = events::DocumentCancelled(json!({
                     "document_id": id, "source_module": saved.source_module, "source_id": saved.source_id,
                 }));
@@ -878,7 +918,7 @@ impl InvoicesService {
             })
             .await?;
         self.reverse_posting(tenant, id, &format!("invoices:{id}:cancelled")).await?;
-        describe(database.write(), tenant, saved).await
+        describe_fresh(tenant, saved).await
     }
 
     /// Huỷ qua REST / MCP: cần `invoices.correct`.
@@ -1035,7 +1075,7 @@ pub(crate) struct PollJob(pub Arc<InvoicesService>);
 #[async_trait::async_trait]
 impl JobHandler for PollJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.poll_einvoices(&job.database).await.map(|_| ())
+        self.0.poll_einvoices(job).await.map(|_| ())
     }
 }
 

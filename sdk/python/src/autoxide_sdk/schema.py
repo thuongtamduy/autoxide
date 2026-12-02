@@ -7037,6 +7037,11 @@ class CreateEntryRequest(TypedDict):
 class CreateExportRequest(TypedDict):
     """What to export. The body may be omitted."""
 
+    #: Only these submissions: 1 to 200 submission ids (e.g. the rows picked in a list); ids of
+    #: another form's submissions are left out. Picked submissions are exported whatever their
+    #: status, `spam` too, unless `status` is also given. Omitted: every submission of the form.
+    ids: NotRequired[list[str] | None]
+
     status: NotRequired[SubmissionStatus | None]
 
 

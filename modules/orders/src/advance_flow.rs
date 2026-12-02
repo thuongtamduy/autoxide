@@ -3,17 +3,14 @@
 //! toán qua `ledger`, hạn `balance_due_hours`), người mua mở lại link hết hạn, phần còn lại thành công →
 //! `paid`. Quá hạn và huỷ có giữ lại ở `advance_cancel.rs`.
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -21,7 +18,10 @@ use crate::advance::{
     self, ADVANCE_PAID, AWAITING_ADVANCE, BALANCE_PAID, BALANCE_REQUESTED, PAYMENT_LINK,
     PURPOSE_BALANCE, Split, SplitLine, Terms,
 };
-use crate::entity::{advance_plan, line, order, payment};
+use crate::entity::advance_plan::Model as AdvancePlan;
+use crate::entity::line::Model as Line;
+use crate::entity::order::Model as Order;
+use crate::entity::payment::Model as Payment;
 use crate::errors;
 use crate::events::{Change, PreorderBalanceRequested};
 use crate::payments;
@@ -96,17 +96,12 @@ impl OrdersService {
     }
 
     /// Kế hoạch trả trước của đơn, nếu có.
-    pub(crate) async fn advance_plan(
+    pub(crate) async fn advance_plan<H: Handle<Access = InTenant>>(
         &self,
-        connection: &impl ConnectionTrait,
-        tenant: &TenantContext,
+        handle: &H,
         order_id: Uuid,
-    ) -> Result<Option<advance_plan::Model>, Error> {
-        Ok(advance_plan::Entity::find()
-            .filter(advance_plan::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .one(connection)
-            .await?)
+    ) -> Result<Option<AdvancePlan>, Error> {
+        handle.find::<AdvancePlan>().filter(AdvancePlan::ORDER_ID.eq(order_id)).one().await
     }
 
     /// Hàng đặt trước của đơn đã về đủ (mọi dòng đặt trước còn hiệu lực đã chia hàng): kế hoạch
@@ -117,18 +112,19 @@ impl OrdersService {
         tenant: &TenantContext,
         order_id: Uuid,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        let Some(plan) = self.advance_plan(database.read(), tenant, order_id).await? else {
+        let db = tenant.db();
+        let Some(plan) = self.advance_plan(&db.read(), order_id).await? else {
             return Ok(());
         };
         if plan.status != ADVANCE_PAID {
             return Ok(());
         }
-        let lines = line::Entity::find()
-            .filter(line::Column::OrderId.eq(order_id))
-            .filter(line::Column::SaleMode.eq("preorder"))
-            .scoped(tenant)
-            .all(database.read())
+        let lines = db
+            .read()
+            .find::<Line>()
+            .filter(Line::ORDER_ID.eq(order_id))
+            .filter(Line::SALE_MODE.eq("preorder".to_owned()))
+            .all()
             .await?;
         let ready = lines
             .iter()
@@ -138,34 +134,41 @@ impl OrdersService {
         }
         let terms: Terms = serde_json::from_str(&plan.terms).map_err(Error::internal)?;
         let outbox = &self.outbox;
-        let opened = database
+        let opened = db
             .write_with_retry(move || {
                 let terms = terms.clone();
                 async move {
-                    let transaction = database.begin_write().await?;
-                    let current = crate::lifecycle::lock(&transaction, tenant, order_id).await?;
+                    let transaction = db.begin_write().await?;
+                    let current = crate::lifecycle::lock(&transaction, order_id).await?;
                     let at = now();
                     let due = at + Duration::from_hours(terms.balance_due_hours);
-                    let moved = advance_plan::Entity::update_many()
-                        .col_expr(advance_plan::Column::Status, Expr::value(BALANCE_REQUESTED))
-                        .col_expr(advance_plan::Column::BalanceAttempt, Expr::value(1))
-                        .col_expr(advance_plan::Column::BalanceRequestedAt, Expr::value(at))
-                        .col_expr(advance_plan::Column::BalanceDueAt, Expr::value(due))
-                        .col_expr(advance_plan::Column::UpdatedAt, Expr::value(at))
-                        .filter(advance_plan::Column::OrderId.eq(order_id))
-                        .filter(advance_plan::Column::Status.eq(ADVANCE_PAID))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                    let moved = transaction
+                        .update::<AdvancePlan>()
+                        .set(AdvancePlan::STATUS, BALANCE_REQUESTED.to_owned())
+                        .set(AdvancePlan::BALANCE_ATTEMPT, 1)
+                        .set(AdvancePlan::BALANCE_REQUESTED_AT, Some(at))
+                        .set(AdvancePlan::BALANCE_DUE_AT, Some(due))
+                        .set(AdvancePlan::UPDATED_AT, at)
+                        .filter(AdvancePlan::ORDER_ID.eq(order_id))
+                        .filter(AdvancePlan::STATUS.eq(ADVANCE_PAID.to_owned()))
+                        .exec()
                         .await?;
-                    if moved.rows_affected == 0 {
+                    if moved == 0 {
                         return Ok(false);
                     }
                     let balance = current.total_minor - current.paid_minor + current.refunded_minor;
-                    balance_row(tenant, &current, balance.max(0), 1, &current.payment_method)
-                        .insert(&transaction)
+                    transaction
+                        .insert(balance_row(
+                            tenant,
+                            &current,
+                            balance.max(0),
+                            1,
+                            &current.payment_method,
+                        ))
+                        .exec()
                         .await?;
                     let event = PreorderBalanceRequested(Change::after(json!({
-                        "order_id": order_id, "tenant_id": current.tenant_id,
+                        "order_id": order_id, "tenant_id": current.tenant_id.as_uuid(),
                         "org_id": current.org_id, "buyer_user_id": current.buyer_user_id,
                         "amount": Money::from_columns(balance.max(0), &current.currency)?,
                         "due_at": due,
@@ -198,10 +201,10 @@ impl OrdersService {
         tenant: &TenantContext,
         order_id: Uuid,
         return_url: Option<String>,
-    ) -> Result<payment::Model, Error> {
-        let database = tenant.database();
+    ) -> Result<Payment, Error> {
+        let db = tenant.db();
         let plan = self
-            .advance_plan(database.read(), tenant, order_id)
+            .advance_plan(&db.read(), order_id)
             .await?
             .filter(|plan| plan.status == BALANCE_REQUESTED)
             .ok_or_else(errors::balance_not_requested)?;
@@ -209,73 +212,67 @@ impl OrdersService {
         if plan.balance_due_at.is_some_and(|due| due <= at) {
             return Err(errors::balance_overdue());
         }
-        let latest = self.latest_balance(database.read(), tenant, order_id).await?;
+        let latest = self.latest_balance(&db.read(), order_id).await?;
         let reusable = latest.as_ref().filter(|row| {
             row.status == payments::PENDING && row.expires_at.is_none_or(|expires| expires > at)
         });
         if reusable.is_none() {
             let attempt = plan.balance_attempt;
             let previous = latest.as_ref().map(|row| row.method.clone());
-            database
-                .write_with_retry(|| async {
-                    let transaction = database.begin_write().await?;
-                    let current = crate::lifecycle::lock(&transaction, tenant, order_id).await?;
-                    // Khoá dòng kế hoạch bằng `UPDATE … WHERE balance_attempt = <cũ>`: hai lần bấm cùng
-                    // lúc chỉ một lần mở link mới.
-                    let moved = advance_plan::Entity::update_many()
-                        .col_expr(advance_plan::Column::BalanceAttempt, Expr::value(attempt + 1))
-                        .col_expr(advance_plan::Column::UpdatedAt, Expr::value(at))
-                        .filter(advance_plan::Column::OrderId.eq(order_id))
-                        .filter(advance_plan::Column::BalanceAttempt.eq(attempt))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    if moved.rows_affected == 0 {
-                        return Ok(());
-                    }
-                    // Link cũ đã bị thay: `superseded` — đối tác vẫn thu nó muộn thì hoàn, không tính
-                    // vào đơn (cùng đường với lần thử lại của tiền đơn, UT-6).
-                    payment::Entity::update_many()
-                        .col_expr(
-                            payment::Column::Status,
-                            Expr::value(crate::payment_attempts::SUPERSEDED),
-                        )
-                        .col_expr(payment::Column::UpdatedAt, Expr::value(at))
-                        .filter(payment::Column::OrderId.eq(order_id))
-                        .filter(payment::Column::Purpose.eq(PURPOSE_BALANCE))
-                        .filter(payment::Column::Status.eq(payments::PENDING))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    let balance = current.total_minor - current.paid_minor + current.refunded_minor;
-                    let method = previous.clone().unwrap_or_else(|| current.payment_method.clone());
-                    balance_row(tenant, &current, balance.max(0), attempt + 1, &method)
-                        .insert(&transaction)
-                        .await?;
-                    transaction.commit().await?;
-                    Ok(())
-                })
-                .await?;
+            db.write_with_retry(|| async {
+                let transaction = db.begin_write().await?;
+                let current = crate::lifecycle::lock(&transaction, order_id).await?;
+                // Khoá dòng kế hoạch bằng `UPDATE … WHERE balance_attempt = <cũ>`: hai lần bấm cùng
+                // lúc chỉ một lần mở link mới.
+                let moved = transaction
+                    .update::<AdvancePlan>()
+                    .set(AdvancePlan::BALANCE_ATTEMPT, attempt + 1)
+                    .set(AdvancePlan::UPDATED_AT, at)
+                    .filter(AdvancePlan::ORDER_ID.eq(order_id))
+                    .filter(AdvancePlan::BALANCE_ATTEMPT.eq(attempt))
+                    .exec()
+                    .await?;
+                if moved == 0 {
+                    return Ok(());
+                }
+                // Link cũ đã bị thay: `superseded` — đối tác vẫn thu nó muộn thì hoàn, không tính
+                // vào đơn (cùng đường với lần thử lại của tiền đơn, UT-6).
+                transaction
+                    .update::<Payment>()
+                    .set(Payment::STATUS, crate::payment_attempts::SUPERSEDED.to_owned())
+                    .set(Payment::UPDATED_AT, at)
+                    .filter(Payment::ORDER_ID.eq(order_id))
+                    .filter(Payment::PURPOSE.eq(PURPOSE_BALANCE.to_owned()))
+                    .filter(Payment::STATUS.eq(payments::PENDING.to_owned()))
+                    .exec()
+                    .await?;
+                let balance = current.total_minor - current.paid_minor + current.refunded_minor;
+                let method = previous.clone().unwrap_or_else(|| current.payment_method.clone());
+                transaction
+                    .insert(balance_row(tenant, &current, balance.max(0), attempt + 1, &method))
+                    .exec()
+                    .await?;
+                transaction.commit().await?;
+                Ok(())
+            })
+            .await?;
         }
         self.start_payment(tenant, order_id, return_url).await?;
-        self.latest_balance(database.read(), tenant, order_id)
-            .await?
-            .ok_or_else(errors::balance_not_requested)
+        self.latest_balance(&db.read(), order_id).await?.ok_or_else(errors::balance_not_requested)
     }
 
-    async fn latest_balance(
+    async fn latest_balance<H: Handle<Access = InTenant>>(
         &self,
-        connection: &impl ConnectionTrait,
-        tenant: &TenantContext,
+        handle: &H,
         order_id: Uuid,
-    ) -> Result<Option<payment::Model>, Error> {
-        Ok(payment::Entity::find()
-            .filter(payment::Column::OrderId.eq(order_id))
-            .filter(payment::Column::Purpose.eq(PURPOSE_BALANCE))
-            .scoped(tenant)
-            .order_by_desc(payment::Column::Id)
-            .one(connection)
-            .await?)
+    ) -> Result<Option<Payment>, Error> {
+        handle
+            .find::<Payment>()
+            .filter(Payment::ORDER_ID.eq(order_id))
+            .filter(Payment::PURPOSE.eq(PURPOSE_BALANCE.to_owned()))
+            .order_desc(Payment::ID)
+            .one()
+            .await
     }
 
     /// Người mua mở lại link trả phần còn lại của đơn của mình.
@@ -284,7 +281,7 @@ impl OrdersService {
         tenant: &TenantContext,
         buyer: Uuid,
         order_id: Uuid,
-    ) -> Result<payment::Model, Error> {
+    ) -> Result<Payment, Error> {
         let row = self.order(tenant, order_id).await?;
         if row.buyer_user_id != Some(buyer) {
             return Err(errors::order_not_found());
@@ -296,38 +293,38 @@ impl OrdersService {
 /// Khoản `pending` của phần còn lại, lần thử `attempt`.
 fn balance_row(
     tenant: &TenantContext,
-    order: &order::Model,
+    order: &Order,
     amount: i64,
     attempt: i32,
     method: &str,
-) -> payment::ActiveModel {
+) -> Payment {
     let at = now();
     // Phần còn lại không thu bằng COD (người mua đã chọn trả online lúc đặt).
     let method = if method == "cod" { "gateway" } else { method };
-    payment::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        order_id: Set(order.id),
-        purpose: Set(PURPOSE_BALANCE.to_owned()),
-        method: Set(method.to_owned()),
-        gateway: Set(None),
-        ledger_payment_id: Set(None),
-        external_id: Set(None),
-        reference: Set(payments::reference(
+    Payment {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        order_id: order.id,
+        purpose: PURPOSE_BALANCE.to_owned(),
+        method: method.to_owned(),
+        gateway: None,
+        ledger_payment_id: None,
+        external_id: None,
+        reference: payments::reference(
             order.id,
             PURPOSE_BALANCE,
             u32::try_from(attempt).unwrap_or(1),
-        )),
-        amount_minor: Set(amount),
-        currency: Set(order.currency.clone()),
-        tendered_minor: Set(None),
-        status: Set(payments::PENDING.to_owned()),
-        action: Set(None),
-        expires_at: Set(None),
-        succeeded_at: Set(None),
-        installment: Set(None),
-        created_at: Set(at),
-        updated_at: Set(at),
+        ),
+        amount_minor: amount,
+        currency: order.currency.clone(),
+        tendered_minor: None,
+        status: payments::PENDING.to_owned(),
+        action: None,
+        expires_at: None,
+        succeeded_at: None,
+        installment: None,
+        created_at: at,
+        updated_at: at,
     }
 }
 
@@ -336,25 +333,25 @@ pub(crate) fn plan_row(
     tenant: &TenantContext,
     order_id: Uuid,
     planned: &Planned,
-) -> Result<advance_plan::ActiveModel, Error> {
+) -> Result<AdvancePlan, Error> {
     let terms = serde_json::to_string(&planned.terms).map_err(Error::internal)?;
     let at = now();
-    Ok(advance_plan::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        order_id: Set(order_id),
-        currency: Set(planned.split.upfront.currency().code().to_owned()),
-        advance_minor: Set(planned.split.advance.minor()),
-        upfront_minor: Set(planned.split.upfront.minor()),
-        balance_minor: Set(planned.split.balance.minor()),
-        balance_method: Set(PAYMENT_LINK.to_owned()),
-        terms_sha256: Set(sha256(&terms)),
-        terms: Set(terms),
-        status: Set(AWAITING_ADVANCE.to_owned()),
-        balance_attempt: Set(0),
-        balance_requested_at: Set(None),
-        balance_due_at: Set(None),
-        created_at: Set(at),
-        updated_at: Set(at),
+    Ok(AdvancePlan {
+        tenant_id: TenantKey::new(tenant.id()),
+        order_id,
+        currency: planned.split.upfront.currency().code().to_owned(),
+        advance_minor: planned.split.advance.minor(),
+        upfront_minor: planned.split.upfront.minor(),
+        balance_minor: planned.split.balance.minor(),
+        balance_method: PAYMENT_LINK.to_owned(),
+        terms_sha256: sha256(&terms),
+        terms,
+        status: AWAITING_ADVANCE.to_owned(),
+        balance_attempt: 0,
+        balance_requested_at: None,
+        balance_due_at: None,
+        created_at: at,
+        updated_at: at,
     })
 }
 
@@ -368,6 +365,6 @@ pub(crate) fn status_after_payment(purpose: &str) -> Option<&'static str> {
 }
 
 /// Hàng đặt trước của đơn có kế hoạch chưa trả đủ thì chưa giao được.
-pub(crate) fn preorder_blocked(plan: Option<&advance_plan::Model>) -> bool {
+pub(crate) fn preorder_blocked(plan: Option<&AdvancePlan>) -> bool {
     plan.is_some_and(|plan| plan.status != BALANCE_PAID && plan.status != advance::CANCELLED)
 }

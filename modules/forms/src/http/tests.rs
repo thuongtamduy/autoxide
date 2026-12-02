@@ -1,6 +1,6 @@
 //! Test qua HTTP (router thật của kernel, cùng module `antispam` thật) và MCP (client thật):
 //! endpoint công khai không lộ phần riêng tư, câu trả lời giống hệt cho bài nhận / dính bẫy /
-//! quá nhiều lần, gửi lại cùng token, `If-Match` bắt buộc, CSV, xuất / xoá theo email, giới hạn
+//! quá nhiều lần, gửi lại cùng token, `If-Match` bắt buộc, CSV (bằng job), xuất / xoá theo email, giới hạn
 //! thân request, tool MCP. Gate chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::time::Duration;
@@ -59,6 +59,22 @@ async fn send(
         request = request.header(name, value);
     }
     request.send().await.unwrap()
+}
+
+/// Xuất CSV bằng job như người gọi API: yêu cầu (thân `body`), chạy job, xem bản xuất, tải qua
+/// link ký. Trả câu trả lời của link tải.
+async fn exported(app: &TestApp, form: &str, body: Value) -> TestResponse {
+    let path = format!("/forms/{form}/submissions/exports");
+    let asked = send(app, "POST", &path, Some("admin"), &[], Some(body)).await;
+    assert_eq!(asked.status_code(), StatusCode::CREATED, "{}", asked.json());
+    let export = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+    let worker = app.modules().worker(4).unwrap();
+    while worker.run_once().await.unwrap() > 0 {}
+    let ready =
+        send(app, "GET", &format!("/forms/exports/{export}"), Some("admin"), &[], None).await;
+    assert_eq!(ready.json()["data"]["state"], "ready", "{}", ready.json());
+    let url = ready.json()["data"]["download_url"].as_str().unwrap().to_owned();
+    app.get(&url).send().await.unwrap()
 }
 
 fn definition() -> Value {
@@ -202,14 +218,14 @@ async fn vong_doi_qua_http() {
         let stale = send(&app, "PATCH", &format!("/forms/submissions/{submission}"), Some("admin"), &[("if-match", &version)], Some(json!({"status": "archived"}))).await;
         assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
 
-        // CSV.
-        let csv = send(&app, "GET", &format!("/forms/{id}/submissions/export?format=csv"), Some("admin"), &[], None).await;
+        // CSV: chỉ qua bản xuất bằng job; bản xuất đồng bộ cũ không còn.
+        let csv = exported(&app, &id, json!({})).await;
         assert_eq!(csv.status_code(), StatusCode::OK);
         assert_eq!(csv.header("content-type"), "text/csv; charset=utf-8");
         assert!(csv.header("content-disposition").starts_with("attachment; filename=\"contact-submissions.csv\""));
         assert!(csv.text().contains("\"ada@example.com\""));
-        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("reader"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
-        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export?format=xlsx"), Some("admin"), &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(send(&app, "POST", &format!("/forms/{id}/submissions/exports"), Some("reader"), &[], Some(json!({}))).await.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("admin"), &[], None).await.status_code(), StatusCode::NOT_FOUND);
 
         // Xuất / xoá theo email.
         let data = send(&app, "GET", "/forms/data?email=ADA@example.com", Some("admin"), &[], None).await;
@@ -421,14 +437,14 @@ async fn xuat_csv_lon_qua_http() {
         assert_eq!((ready.json()["data"]["state"].as_str(), ready.json()["data"]["row_count"].as_i64()), (Some("ready"), Some(1)));
         let url = ready.json()["data"]["download_url"].as_str().unwrap().to_owned();
 
-        // Link tải: không cần đăng nhập, cùng nội dung và header như bản đồng bộ.
+        // Link tải: không cần đăng nhập; file CSV, không lưu đệm, tải về với tên của form.
         let file = app.get(&url).send().await.unwrap();
         assert_eq!(file.status_code(), StatusCode::OK);
-        let direct = send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("admin"), &[], None).await;
-        assert_eq!(file.body(), direct.body());
-        for name in ["content-type", "cache-control", "content-disposition"] {
-            assert_eq!(file.header(name), direct.header(name));
-        }
+        assert!(file.text().starts_with("\u{feff}\"id\",\"created_at\""), "{}", file.text());
+        assert!(file.text().contains("\"ada@example.com\""));
+        assert_eq!(file.header("content-type"), "text/csv; charset=utf-8");
+        assert_eq!(file.header("cache-control"), "no-store");
+        assert!(file.header("content-disposition").starts_with("attachment; filename=\"contact-submissions.csv\""));
         let tampered = url.replace("signature=", "signature=00");
         let refused = app.get(&tampered).send().await.unwrap();
         assert_eq!((refused.status_code(), refused.json()["code"].as_str()), (StatusCode::FORBIDDEN, Some("forms.export_link_invalid")));
@@ -677,8 +693,8 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
     .unwrap();
 }
 
-/// Đề bài giao diện W-059: xuất CSV đúng các bài đã chọn (`ids`), nhân bản form (đóng, không chép
-/// bài, key tự đặt không trùng).
+/// Đề bài giao diện W-059: xuất CSV đúng các bài đã chọn (`ids` của bản xuất bằng job), nhân bản
+/// form (đóng, không chép bài, key tự đặt không trùng).
 #[tokio::test]
 async fn xuat_bai_da_chon_va_nhan_ban_form() {
     TestDatabase::run(async |test| {
@@ -696,15 +712,28 @@ async fn xuat_bai_da_chon_va_nhan_ban_form() {
             submissions.push(sent.json()["data"]["id"].as_str().unwrap().to_owned());
         }
 
-        let picked = format!("/forms/{id}/submissions/export?ids={}", submissions[1]);
-        let csv = send(&app, "GET", &picked, Some("admin"), &[], None).await;
+        let csv = exported(&app, &id, json!({"ids": [submissions[1]]})).await;
         assert_eq!(csv.status_code(), StatusCode::OK);
         let text = csv.text();
         assert!(text.contains("b@example.com") && !text.contains("a@example.com"), "{text}");
-        let all = send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("admin"), &[], None).await;
+        let all = exported(&app, &id, json!({})).await;
         assert!(all.text().contains("a@example.com") && all.text().contains("b@example.com"));
-        let bad = send(&app, "GET", &format!("/forms/{id}/submissions/export?ids=nope"), Some("admin"), &[], None).await;
-        assert_eq!((bad.status_code(), bad.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("ids")));
+        // Mã sai dạng, danh sách rỗng, quá 200 mã: 422 trên `ids`, báo cùng lỗi `status` một lần.
+        let exports = format!("/forms/{id}/submissions/exports");
+        let too_many: Vec<String> = (0..201).map(|_| uuid::Uuid::now_v7().to_string()).collect();
+        for (body, code) in [
+            (json!({"ids": ["nope"]}), "invalid"),
+            (json!({"ids": []}), "length"),
+            (json!({"ids": too_many}), "length"),
+        ] {
+            let bad = send(&app, "POST", &exports, Some("admin"), &[], Some(body)).await;
+            assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.json());
+            assert_eq!((bad.json()["errors"][0]["field"].as_str(), bad.json()["errors"][0]["code"].as_str()), (Some("ids"), Some(code)), "{}", bad.json());
+        }
+        let both = send(&app, "POST", &exports, Some("admin"), &[], Some(json!({"status": "lost", "ids": ["nope"]}))).await;
+        let both = both.json();
+        let fields: Vec<&str> = both["errors"].as_array().unwrap().iter().map(|e| e["field"].as_str().unwrap()).collect();
+        assert_eq!(fields, ["status", "ids"], "{both}");
 
         let copy = send(&app, "POST", &format!("/forms/{id}/duplicate"), Some("admin"), &[], Some(json!({}))).await;
         assert_eq!(copy.status_code(), StatusCode::CREATED, "{}", copy.json());

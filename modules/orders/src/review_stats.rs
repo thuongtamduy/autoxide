@@ -1,14 +1,15 @@
 //! Thống kê công khai của đánh giá một sản phẩm: sao, có ảnh, theo biến thể, bản tóm tắt AI đã duyệt
 //! (website bán hàng hiện sẵn: tóm tắt AI chỉ hiện khi người duyệt).
 
-use sea_orm::sea_query::{Alias, Expr, Func};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;
 
+use autoxide_kernel::db::{Queries as _, count};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 
-use crate::entity::{review, review_stat, review_summary};
+use crate::entity::review::Model as Review;
+use crate::entity::review_stat::Model as ReviewStat;
+use crate::entity::review_summary::Model as Summary;
 use crate::reviews::PUBLISHED;
 use crate::service::OrdersService;
 
@@ -21,7 +22,7 @@ pub(crate) struct Stats {
     pub with_media: i64,
     /// Số đánh giá và tổng sao theo biến thể (biến thể, số, tổng sao).
     pub by_variant: Vec<(Uuid, i64, i64)>,
-    pub summary: Option<review_summary::Model>,
+    pub summary: Option<Summary>,
 }
 
 impl OrdersService {
@@ -32,41 +33,37 @@ impl OrdersService {
         product_id: Uuid,
         locale: &str,
     ) -> Result<Stats, Error> {
-        let read = tenant.database().read();
-        let row = review_stat::Entity::find()
-            .filter(review_stat::Column::ProductId.eq(product_id))
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let row =
+            read.find::<ReviewStat>().filter(ReviewStat::PRODUCT_ID.eq(product_id)).one().await?;
+        let summary = read
+            .find::<Summary>()
+            .filter(Summary::APPROVED_KEY.eq(Some(format!("{product_id}:{locale}"))))
+            .one()
             .await?;
-        let summary = review_summary::Entity::find()
-            .filter(review_summary::Column::ApprovedKey.eq(format!("{product_id}:{locale}")))
-            .scoped(tenant)
-            .one(read)
+        // Theo biến thể: một câu `GROUP BY` trên index (tenant, product, status, …). Nhóm thêm theo số sao
+        // (cột `INTEGER`, tối đa 5 nhóm mỗi biến thể) rồi cộng tổng sao ở đây: lớp `db` chỉ cộng cột `BIGINT`.
+        let groups: Vec<(Uuid, i32, i64)> = read
+            .find::<Review>()
+            .filter(Review::PRODUCT_ID.eq(product_id))
+            .filter(Review::STATUS.eq(PUBLISHED.to_owned()))
+            .select((Review::VARIANT_ID, Review::RATING, count::<Review>()))
+            .group_by(Review::VARIANT_ID)
+            .group_by(Review::RATING)
+            .order_asc(Review::VARIANT_ID)
+            .all()
             .await?;
-        // Theo biến thể: một câu `GROUP BY` trên index (tenant, product, status, …).
-        let by_variant: Vec<(Uuid, i64, Option<i64>)> = review::Entity::find()
-            .select_only()
-            .column(review::Column::VariantId)
-            .column_as(review::Column::Id.count(), "reviews")
-            .column_as(
-                Expr::from(Func::cast_as(
-                    Func::sum(Expr::col(review::Column::Rating)),
-                    Alias::new("BIGINT"),
-                )),
-                "rating_sum",
-            )
-            .filter(review::Column::ProductId.eq(product_id))
-            .filter(review::Column::Status.eq(PUBLISHED))
-            .scoped(tenant)
-            .group_by(review::Column::VariantId)
-            .order_by_asc(review::Column::VariantId)
-            .into_tuple()
-            .all(read)
-            .await?;
-        let by_variant = by_variant
-            .into_iter()
-            .map(|(variant, count, sum)| (variant, count, sum.unwrap_or(0)))
-            .collect();
+        let mut by_variant: Vec<(Uuid, i64, i64)> = Vec::new();
+        for (variant, rating, count) in groups {
+            let rating_sum = i64::from(rating) * count;
+            match by_variant.last_mut() {
+                Some(last) if last.0 == variant => {
+                    last.1 += count;
+                    last.2 += rating_sum;
+                }
+                _ => by_variant.push((variant, count, rating_sum)),
+            }
+        }
         Ok(match row {
             Some(row) => Stats {
                 count: row.review_count,

@@ -1,25 +1,15 @@
 //! Bảng của module `compliance`. `compliance_rules` là bảng mặt điều khiển (luật dùng chung mọi khách);
 //! mọi bảng khác là cấp khách hàng (`tenant_id`).
 
-macro_rules! tenant_scoped {
-    () => {
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    };
-}
-
 pub(crate) mod rule {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_rules")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_rules", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub jurisdiction: String,
         pub key: String,
@@ -34,30 +24,24 @@ pub(crate) mod rule {
         pub source: String,
         pub imported_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod policy {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_policies")]
+    // Khoá chính ghép (`tenant_id`, `key`): không cột nào mang `#[record(primary_key)]`.
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_policies", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub key: String,
         /// JSON.
         pub value: String,
         pub updated_by: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod kyc_profile {
@@ -158,16 +142,16 @@ pub(crate) mod kyc_callback {
 }
 
 pub(crate) mod document {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_documents")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_documents", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// ID nút, hay `''` cho văn bản cấp khách.
         pub org_key: String,
         pub kind: String,
@@ -178,22 +162,19 @@ pub(crate) mod document {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod version {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_document_versions")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_document_versions", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub document_id: Uuid,
         pub version: i32,
         pub locale: String,
@@ -207,22 +188,19 @@ pub(crate) mod version {
         pub published_by: Option<Uuid>,
         pub published_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod acceptance {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_acceptances")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_acceptances", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub document_id: Uuid,
         pub version: i32,
         pub version_id: Uuid,
@@ -239,22 +217,19 @@ pub(crate) mod acceptance {
         pub sha256: String,
         pub accepted_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod consent {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_consents")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_consents", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `user`, `email`, `phone`.
         pub subject_kind: String,
         /// ID người dùng, hay SHA-256 của email / số đã chuẩn hoá.
@@ -271,22 +246,19 @@ pub(crate) mod consent {
         pub withdrawn_at: Option<Timestamp>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod consent_record {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_consent_records")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_consent_records", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub consent_id: Uuid,
         /// `grant` hay `withdraw`.
         pub action: String,
@@ -296,9 +268,6 @@ pub(crate) mod consent_record {
         pub source_ref: String,
         pub recorded_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod account_verification {
@@ -389,16 +358,16 @@ pub(crate) mod phone_failure {
 }
 
 pub(crate) mod legal_profile {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_legal_profiles")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_legal_profiles", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// Nút sở hữu; nút gốc = cả khách.
         pub org_id: Uuid,
         /// `individual`, `household_business`, `organization`.
@@ -421,21 +390,49 @@ pub(crate) mod legal_profile {
         pub updated_at: Timestamp,
     }
 
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
+    /// Ghi mọi cột của hồ sơ `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (vd phiên bản
+    /// `updated_at` chưa đổi — kiểm trong chính câu `UPDATE`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    pub(crate) async fn save(
+        transaction: &autoxide_kernel::db::TenantTx,
+        row: &Model,
+        guard: autoxide_kernel::db::Cond<Model>,
+    ) -> Result<u64, autoxide_kernel::error::Error> {
+        transaction
+            .update::<Model>()
+            .set(Model::ORG_ID, row.org_id)
+            .set(Model::ENTITY_TYPE, row.entity_type.clone())
+            .set(Model::LEGAL_NAME, row.legal_name.clone())
+            .set(Model::TRADE_NAME, row.trade_name.clone())
+            .set(Model::TAX_CODE, row.tax_code.clone())
+            .set(Model::REGISTRATION_NUMBER, row.registration_number.clone())
+            .set(Model::REGISTRATION_ISSUED_ON, row.registration_issued_on.clone())
+            .set(Model::REGISTRATION_ISSUED_BY, row.registration_issued_by.clone())
+            .set(Model::ADDRESS, row.address.clone())
+            .set(Model::REPRESENTATIVE_NAME, row.representative_name.clone())
+            .set(Model::REPRESENTATIVE_TITLE, row.representative_title.clone())
+            .set(Model::PHONE, row.phone.clone())
+            .set(Model::EMAIL, row.email.clone())
+            .set(Model::KYC_PROFILE_ID, row.kyc_profile_id)
+            .set(Model::CREATED_AT, row.created_at)
+            .set(Model::UPDATED_AT, row.updated_at)
+            .filter(Model::ID.eq(row.id))
+            .filter(guard)
+            .exec()
+            .await
+    }
 }
 
 pub(crate) mod website {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_websites")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_websites", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// Nút của website; nút gốc = website của cả khách.
         pub org_id: Uuid,
         /// Chữ thường, tên quốc tế dạng punycode.
@@ -458,46 +455,66 @@ pub(crate) mod website {
         pub updated_at: Timestamp,
     }
 
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
+    /// Ghi mọi cột của website `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (phiên bản
+    /// `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    pub(crate) async fn save(
+        transaction: &autoxide_kernel::db::TenantTx,
+        row: &Model,
+        guard: autoxide_kernel::db::Cond<Model>,
+    ) -> Result<u64, autoxide_kernel::error::Error> {
+        transaction
+            .update::<Model>()
+            .set(Model::ORG_ID, row.org_id)
+            .set(Model::DOMAIN, row.domain.clone())
+            .set(Model::CHANNEL, row.channel.clone())
+            .set(Model::WEBSITE_KIND, row.website_kind.clone())
+            .set(Model::MOIT_STATUS, row.moit_status.clone())
+            .set(Model::MOIT_REFERENCE, row.moit_reference.clone())
+            .set(Model::SUBMITTED_AT, row.submitted_at)
+            .set(Model::DECIDED_AT, row.decided_at)
+            .set(Model::LOGO_LINK_URL, row.logo_link_url.clone())
+            .set(Model::LOGO_IMAGE_URL, row.logo_image_url.clone())
+            .set(Model::CHECKLIST_VERSION, row.checklist_version)
+            .set(Model::CREATED_AT, row.created_at)
+            .set(Model::UPDATED_AT, row.updated_at)
+            .filter(Model::ID.eq(row.id))
+            .filter(guard)
+            .exec()
+            .await
+    }
 }
 
 pub(crate) mod website_page {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_website_pages")]
+    // Khoá chính ghép (`tenant_id`, `website_id`, `page_kind`): không cột nào mang `#[record(primary_key)]`.
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_website_pages", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub website_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub page_kind: String,
         /// `content.entry:<id>`.
         pub resource: String,
         pub linked_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 // ---- Dữ liệu cá nhân -------------------------------------------------------------------
 
 pub(crate) mod purpose {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_purposes")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_purposes", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub key: String,
         /// `service`, `marketing`, `analytics`, `legal`, `kyc`.
         pub category: String,
@@ -515,22 +532,19 @@ pub(crate) mod purpose {
         pub updated_by: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod incident {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_incidents")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_incidents", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub title: String,
         pub description: String,
         /// `low`, `medium`, `high`, `critical`.
@@ -553,42 +567,66 @@ pub(crate) mod incident {
         pub updated_at: Timestamp,
     }
 
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
+    /// Ghi mọi cột của sự cố `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (phiên bản
+    /// `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    pub(crate) async fn save(
+        transaction: &autoxide_kernel::db::TenantTx,
+        row: &Model,
+        guard: autoxide_kernel::db::Cond<Model>,
+    ) -> Result<u64, autoxide_kernel::error::Error> {
+        transaction
+            .update::<Model>()
+            .set(Model::TITLE, row.title.clone())
+            .set(Model::DESCRIPTION, row.description.clone())
+            .set(Model::SEVERITY, row.severity.clone())
+            .set(Model::STATUS, row.status.clone())
+            .set(Model::DETECTED_AT, row.detected_at)
+            .set(Model::REPORT_DUE_AT, row.report_due_at)
+            .set(Model::REMINDED_HOURS, row.reminded_hours)
+            .set(Model::AUTHORITY_NOTIFIED_AT, row.authority_notified_at)
+            .set(Model::AUTHORITY_REFERENCE, row.authority_reference.clone())
+            .set(Model::SUBJECTS_NOTIFIED_AT, row.subjects_notified_at)
+            .set(Model::DATA_CATEGORIES, row.data_categories.clone())
+            .set(Model::AFFECTED_COUNT, row.affected_count)
+            .set(Model::CREATED_BY, row.created_by)
+            .set(Model::CREATED_AT, row.created_at)
+            .set(Model::UPDATED_AT, row.updated_at)
+            .filter(Model::ID.eq(row.id))
+            .filter(guard)
+            .exec()
+            .await
+    }
 }
 
 pub(crate) mod incident_entry {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_incident_entries")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_incident_entries", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub incident_id: Uuid,
         pub body: String,
         pub author_user_id: Option<Uuid>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod subject_request {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_subject_requests")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_subject_requests", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `access`, `erasure`, `rectification`, `objection`, `restriction`, `withdrawal`.
         pub kind: String,
         /// `email`, `post`, `phone`, `authority`, `other`.
@@ -612,23 +650,50 @@ pub(crate) mod subject_request {
         pub fulfil_due_at: Option<Timestamp>,
     }
 
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
+    /// Ghi mọi cột của yêu cầu `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (phiên bản
+    /// `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    pub(crate) async fn save(
+        transaction: &autoxide_kernel::db::TenantTx,
+        row: &Model,
+        guard: autoxide_kernel::db::Cond<Model>,
+    ) -> Result<u64, autoxide_kernel::error::Error> {
+        transaction
+            .update::<Model>()
+            .set(Model::KIND, row.kind.clone())
+            .set(Model::CHANNEL, row.channel.clone())
+            .set(Model::SUBJECT_KIND, row.subject_kind.clone())
+            .set(Model::SUBJECT, row.subject.clone())
+            .set(Model::RECEIVED_AT, row.received_at)
+            .set(Model::DUE_AT, row.due_at)
+            .set(Model::STATUS, row.status.clone())
+            .set(Model::REASON, row.reason.clone())
+            .set(Model::NOTES, row.notes.clone())
+            .set(Model::HANDLED_BY, row.handled_by)
+            .set(Model::CLOSED_AT, row.closed_at)
+            .set(Model::CREATED_BY, row.created_by)
+            .set(Model::CREATED_AT, row.created_at)
+            .set(Model::UPDATED_AT, row.updated_at)
+            .set(Model::FULFIL_DUE_AT, row.fulfil_due_at)
+            .filter(Model::ID.eq(row.id))
+            .filter(guard)
+            .exec()
+            .await
+    }
 }
 
 // ---- Mã theo dõi quảng cáo và đồng ý cookie --------------------------------------
 
 pub(crate) mod tracking_tag {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_tracking_tags")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_tracking_tags", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// Nút của website (gốc = cả khách).
         pub org_id: Uuid,
         /// Khoá nhà cung cấp cho sẵn (`ga4`, `gtm`, `google_ads`, `meta`, `tiktok`, `zalo`).
@@ -640,22 +705,18 @@ pub(crate) mod tracking_tag {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod cookie_setting {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_cookie_settings")]
+    // Khoá chính ghép (`tenant_id`, `org_id`): không cột nào mang `#[record(primary_key)]`.
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_cookie_settings", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         pub enabled: bool,
         /// JSON: nhóm tuỳ chọn khách bật (`preferences`, `analytics`, `marketing`).
@@ -668,22 +729,19 @@ pub(crate) mod cookie_setting {
         pub updated_by: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod cookie_consent {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_cookie_consents")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_cookie_consents", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         /// Mã ngẫu nhiên do giao diện tạo, giữ trong cookie cần thiết.
         pub consent_id: String,
@@ -695,24 +753,21 @@ pub(crate) mod cookie_consent {
         pub user_id: Option<Uuid>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 // ---- Vụ việc: báo vi phạm, khiếu nại, cung cấp thông tin cho cơ quan --------------------
 
 pub(crate) mod case {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_cases")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_cases", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint`, `other`.
         pub kind: String,
         /// Đích `<module>.<loại>:<id>` hay `''`.
@@ -753,40 +808,74 @@ pub(crate) mod case {
         pub updated_at: Timestamp,
     }
 
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
+    /// Ghi mọi cột của vụ `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (phiên bản
+    /// `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    pub(crate) async fn save(
+        transaction: &autoxide_kernel::db::TenantTx,
+        row: &Model,
+        guard: autoxide_kernel::db::Cond<Model>,
+    ) -> Result<u64, autoxide_kernel::error::Error> {
+        transaction
+            .update::<Model>()
+            .set(Model::KIND, row.kind.clone())
+            .set(Model::TARGET, row.target.clone())
+            .set(Model::RESPONDENT_ORG_ID, row.respondent_org_id)
+            .set(Model::REPORTER_KIND, row.reporter_kind.clone())
+            .set(Model::REPORTER_USER_ID, row.reporter_user_id)
+            .set(Model::REPORTER_NAME, row.reporter_name.clone())
+            .set(Model::REPORTER_EMAIL, row.reporter_email.clone())
+            .set(Model::REPORTER_PHONE, row.reporter_phone.clone())
+            .set(Model::CHANNEL, row.channel.clone())
+            .set(Model::CLAIM, row.claim.clone())
+            .set(Model::RIGHTS, row.rights.clone())
+            .set(Model::STATUS, row.status.clone())
+            .set(Model::RESTRICTED, row.restricted)
+            .set(Model::DECISION, row.decision.clone())
+            .set(Model::DECISION_REASON, row.decision_reason.clone())
+            .set(Model::ACK_DUE_AT, row.ack_due_at)
+            .set(Model::ACKNOWLEDGED_AT, row.acknowledged_at)
+            .set(Model::RESPOND_BY, row.respond_by)
+            .set(Model::DECIDE_BY, row.decide_by)
+            .set(Model::DECIDED_AT, row.decided_at)
+            .set(Model::DECIDED_BY, row.decided_by)
+            .set(Model::TRACKING_HASH, row.tracking_hash.clone())
+            .set(Model::SPAM_REASON, row.spam_reason.clone())
+            .set(Model::OVERDUE_NOTIFIED, row.overdue_notified.clone())
+            .set(Model::CREATED_BY, row.created_by)
+            .set(Model::CREATED_AT, row.created_at)
+            .set(Model::UPDATED_AT, row.updated_at)
+            .filter(Model::ID.eq(row.id))
+            .filter(guard)
+            .exec()
+            .await
+    }
 }
 
 pub(crate) mod case_respondent {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_case_respondents")]
+    // Khoá chính ghép (`tenant_id`, `case_id`, `user_id`): không cột nào mang `#[record(primary_key)]`.
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_case_respondents", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub case_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
         pub user_id: Uuid,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod case_entry {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_case_entries")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_case_entries", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub case_id: Uuid,
         /// `note`, `status`, `response`, `evidence`, `restriction`, `decision`, `disclosure`.
         pub kind: String,
@@ -798,22 +887,19 @@ pub(crate) mod case_entry {
         pub files: String,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod disclosure {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_disclosures")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_disclosures", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub case_id: Option<Uuid>,
         pub authority: String,
         pub request_reference: String,
@@ -826,15 +912,33 @@ pub(crate) mod disclosure {
         pub disclosed_by: Uuid,
         pub disclosed_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 /// Bản ghi lớp `db` của module (`#[derive(Record)]`), cho bước đối chiếu lúc khởi động.
 pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
     use autoxide_kernel::db::RecordInfo;
     vec![
+        RecordInfo::of::<rule::Model>(),
+        RecordInfo::of::<policy::Model>(),
+        RecordInfo::of::<document::Model>(),
+        RecordInfo::of::<version::Model>(),
+        RecordInfo::of::<acceptance::Model>(),
+        RecordInfo::of::<consent::Model>(),
+        RecordInfo::of::<consent_record::Model>(),
+        RecordInfo::of::<purpose::Model>(),
+        RecordInfo::of::<legal_profile::Model>(),
+        RecordInfo::of::<website::Model>(),
+        RecordInfo::of::<website_page::Model>(),
+        RecordInfo::of::<incident::Model>(),
+        RecordInfo::of::<incident_entry::Model>(),
+        RecordInfo::of::<subject_request::Model>(),
+        RecordInfo::of::<tracking_tag::Model>(),
+        RecordInfo::of::<cookie_setting::Model>(),
+        RecordInfo::of::<cookie_consent::Model>(),
+        RecordInfo::of::<case::Model>(),
+        RecordInfo::of::<case_respondent::Model>(),
+        RecordInfo::of::<case_entry::Model>(),
+        RecordInfo::of::<disclosure::Model>(),
         RecordInfo::of::<kyc_profile::Model>(),
         RecordInfo::of::<kyc_attempt::Model>(),
         RecordInfo::of::<kyc_callback::Model>(),

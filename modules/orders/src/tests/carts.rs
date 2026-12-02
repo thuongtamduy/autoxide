@@ -2,17 +2,15 @@
 
 use super::CatalogExt as _;
 use super::money;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt};
+use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 
 use super::{Call, drain, minor, shop};
-use crate::entity::cart;
+use crate::entity::cart::Model as Cart;
 
 /// Tạo giỏ ở cửa hàng `org`; trả (id, cart_token nếu vãng lai).
 async fn new_cart(call: &Call<'_>, org: OrgId) -> (String, Option<String>) {
@@ -285,13 +283,15 @@ async fn gio_bo_do_phat_event_mot_lan_va_nhan_vien_xem_theo_pham_vi() {
             .send("PUT", &format!("/carts/{guest_id}/lines/{shirt}"), Some(json!({"quantity": 1})))
             .await;
         let tenant = shop.default_tenant();
-        cart::Entity::update_many()
-            .col_expr(cart::Column::UpdatedAt, Expr::value(Timestamp::now() - Span::from_hours(3)))
-            .filter(cart::Column::Status.eq("active"))
-            .scoped(&tenant)
-            .exec(shop.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Cart>()
+            .set(Cart::UPDATED_AT, Timestamp::now() - Span::from_hours(3))
+            .filter(Cart::STATUS.eq("active".to_owned()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let marked = run_mark_abandoned(&shop).await;
         assert_eq!(marked, 2);
         assert_eq!(run_mark_abandoned(&shop).await, 0, "only once");
@@ -326,13 +326,13 @@ async fn run_mark_abandoned(shop: &super::Shop) -> u64 {
 }
 
 async fn count_abandoned_events(shop: &super::Shop) -> u64 {
-    use sea_orm::{ConnectionTrait, Statement};
-    let read = shop.database().read();
-    let sql = "SELECT COUNT(*) FROM orders_events WHERE name = 'orders.cart_abandoned'";
-    let row = read
-        .query_one_raw(Statement::from_string(read.get_database_backend(), sql))
+    use autoxide_kernel::db::Queries as _;
+    let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(shop.database())
+        .read()
+        .sql("SELECT COUNT(*) FROM orders_events WHERE name = :name")
+        .bind("name", "orders.cart_abandoned".to_owned())
+        .all()
         .await
-        .unwrap()
         .unwrap();
-    u64::try_from(row.try_get_by_index::<i64>(0).unwrap()).unwrap()
+    u64::try_from(rows[0].0).unwrap()
 }

@@ -3,17 +3,17 @@
 //! liên hệ của đơn; không chắc thì `None` để nhân viên trả lời. Câu trả lời là mẫu câu i18n điền dữ
 //! liệu thật, không phải chữ do mô hình viết.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_support::api::{FactIntent, FactSource, Requester};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
 use crate::api::OrderStatus;
 use crate::checkout::Contact;
-use crate::entity::order;
+use crate::entity::order::Model as Order;
 use crate::guests::DEFAULT_COUNTRY;
 
 pub(crate) const ORDER_STATUS: &str = "orders.order_status";
@@ -52,7 +52,7 @@ impl OrderFacts {
     }
 
     /// Người hỏi có phải chủ đơn `row` không.
-    fn owns(requester: &Requester, row: &order::Model) -> bool {
+    fn owns(requester: &Requester, row: &Order) -> bool {
         match requester {
             Requester::User(user) => row.buyer_user_id == Some(*user),
             Requester::VerifiedPhone(phone) => {
@@ -100,10 +100,12 @@ impl FactSource for OrderFacts {
         else {
             return Ok(None);
         };
-        let row = order::Entity::find()
-            .filter(order::Column::Number.eq(number))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Order>()
+            .filter(Order::NUMBER.eq(number.to_owned()))
+            .one()
             .await?;
         let Some(row) = row else { return Ok(None) };
         if !Self::owns(requester, &row) {

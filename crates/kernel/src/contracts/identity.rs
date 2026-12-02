@@ -259,48 +259,25 @@ pub trait IdentityVerifier: Send + Sync {
 
     async fn fetch(&self, provider_reference: &str) -> Result<VerificationOutcome, Error>;
 
-    /// Verifies the callback signature over the raw body; a wrong signature yields [`callback_invalid`]. A connector
-    /// implements this one (the kernel's [`Headers`](crate::http::Headers)), not
-    /// [`verify_callback`](Self::verify_callback).
+    /// Verifies the callback signature over the **raw body** (constant-time comparison) before reading its
+    /// content; a wrong or missing signature yields [`callback_invalid`]. Every connector implements it: there is no
+    /// default, so a connector cannot accept a callback without checking it. The headers are the kernel's
+    /// [`Headers`](crate::http::Headers), so a connector needs no HTTP library type.
     async fn verify_signed_callback(
         &self,
         headers: &crate::http::Headers,
         body: &[u8],
-    ) -> Result<VerificationOutcome, Error> {
-        let _ = (headers, body);
-        Err(not_verifying(self.provider()))
-    }
-
-    /// Old path, kept while connectors move: callers still call it (through [`verify_identity_callback`]), and by
-    /// default it reads the headers into [`Headers`](crate::http::Headers) and calls
-    /// [`verify_signed_callback`](Self::verify_signed_callback). A connector written before may still implement this
-    /// instead; new connectors implement `verify_signed_callback`.
-    async fn verify_callback(
-        &self,
-        headers: &axum::http::HeaderMap,
-        body: &[u8],
-    ) -> Result<VerificationOutcome, Error> {
-        self.verify_signed_callback(&crate::http::Headers::from_map(headers), body).await
-    }
+    ) -> Result<VerificationOutcome, Error>;
 }
 
-/// Verifies a provider callback received as the kernel's [`Headers`](crate::http::Headers): through
-/// [`IdentityVerifier::verify_callback`], so a connector that still implements only the old function keeps working.
+/// Verifies a provider callback received as the kernel's [`Headers`](crate::http::Headers) and the raw body: calls
+/// [`IdentityVerifier::verify_signed_callback`] of `verifier`.
 pub async fn verify_identity_callback(
     verifier: &dyn IdentityVerifier,
     headers: &crate::http::Headers,
     body: &[u8],
 ) -> Result<VerificationOutcome, Error> {
-    verifier.verify_callback(&headers.to_map(), body).await
-}
-
-// Bộ nối chưa cài hàm kiểm callback nào (cả `verify_signed_callback` lẫn `verify_callback` cũ): lỗi nội bộ nêu tên, không
-// vòng gọi.
-fn not_verifying(provider: &str) -> Error {
-    Error::internal(format!(
-        "identity provider `{provider}` implements neither `verify_signed_callback` nor `verify_callback`; implement \
-         `verify_signed_callback`"
-    ))
+    verifier.verify_signed_callback(headers, body).await
 }
 
 /// `identity_verification_disabled` (503): no provider is configured.
@@ -324,19 +301,17 @@ pub fn callback_invalid() -> Error {
 mod callback_tests {
     use super::*;
 
-    // Bộ nối giả: `New` cài `verify_signed_callback`, `Old` cài `verify_callback` cũ, `Neither` không cài gì.
-    struct New;
-    struct Old;
-    struct Neither;
+    // Bộ nối giả kiểm chữ ký như bộ nối thật: header `X-Signature` phải đúng bằng chữ ký mong đợi.
+    struct Signed;
 
     fn outcome() -> VerificationOutcome {
         VerificationOutcome::new("ref-1", OutcomeStatus::Verified)
     }
 
     #[async_trait::async_trait]
-    impl IdentityVerifier for New {
+    impl IdentityVerifier for Signed {
         fn provider(&self) -> &'static str {
-            "new"
+            "signed"
         }
         fn methods(&self) -> Vec<VerificationMethod> {
             Vec::new()
@@ -359,61 +334,21 @@ mod callback_tests {
         }
     }
 
-    #[async_trait::async_trait]
-    impl IdentityVerifier for Old {
-        fn provider(&self) -> &'static str {
-            "old"
-        }
-        fn methods(&self) -> Vec<VerificationMethod> {
-            Vec::new()
-        }
-        async fn start(&self, _: VerificationRequest) -> Result<VerificationSession, Error> {
-            Err(verification_disabled())
-        }
-        async fn fetch(&self, _: &str) -> Result<VerificationOutcome, Error> {
-            Err(verification_disabled())
-        }
-        async fn verify_callback(
-            &self,
-            headers: &axum::http::HeaderMap,
-            _: &[u8],
-        ) -> Result<VerificationOutcome, Error> {
-            match headers.get("x-signature").map(|value| value.as_bytes()) {
-                Some(b"good") => Ok(outcome()),
-                _ => Err(callback_invalid()),
-            }
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl IdentityVerifier for Neither {
-        fn provider(&self) -> &'static str {
-            "neither"
-        }
-        fn methods(&self) -> Vec<VerificationMethod> {
-            Vec::new()
-        }
-        async fn start(&self, _: VerificationRequest) -> Result<VerificationSession, Error> {
-            Err(verification_disabled())
-        }
-        async fn fetch(&self, _: &str) -> Result<VerificationOutcome, Error> {
-            Err(verification_disabled())
-        }
-    }
-
-    // Bộ nối cài hàm mới hay chỉ cài hàm cũ đều nhận callback qua cầu nối; chữ ký sai bị từ chối; không cài gì thì lỗi
-    // nội bộ nêu tên, không vòng gọi.
+    // Bên gọi đi qua `verify_identity_callback`: chữ ký đúng thì nhận; sai, thiếu hay không đọc được thì từ chối.
     #[tokio::test]
-    async fn bo_noi_cu_va_moi_deu_kiem_duoc_callback() {
+    async fn callback_kiem_chu_ky_qua_ham_bat_buoc() {
         let good = crate::http::Headers::from_pairs([("X-Signature", "good")]);
-        let bad = crate::http::Headers::from_pairs([("X-Signature", "forged")]);
-        for verifier in [&New as &dyn IdentityVerifier, &Old] {
-            let found = verify_identity_callback(verifier, &good, b"{}").await.unwrap();
-            assert_eq!(found.provider_reference, "ref-1", "{}", verifier.provider());
-            let refused = verify_identity_callback(verifier, &bad, b"{}").await.unwrap_err();
-            assert_eq!(refused.code(), "identity_callback_invalid", "{}", verifier.provider());
+        let found = verify_identity_callback(&Signed, &good, b"{}").await.unwrap();
+        assert_eq!(found.provider_reference, "ref-1");
+        let forged = crate::http::Headers::from_pairs([("X-Signature", "forged")]);
+        let missing = crate::http::Headers::new();
+        let mut unreadable = axum::http::HeaderMap::new();
+        unreadable.insert("x-signature", axum::http::HeaderValue::from_bytes(b"\xff").unwrap());
+        unreadable.append("x-signature", axum::http::HeaderValue::from_static("good"));
+        let unreadable = crate::http::Headers::from_map(&unreadable);
+        for headers in [forged, missing, unreadable] {
+            let refused = verify_identity_callback(&Signed, &headers, b"{}").await.unwrap_err();
+            assert_eq!(refused.code(), "identity_callback_invalid", "{headers:?}");
         }
-        let missing = verify_identity_callback(&Neither, &good, b"{}").await.unwrap_err();
-        assert!(missing.to_string().contains("neither"), "{missing}");
     }
 }

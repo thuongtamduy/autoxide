@@ -459,13 +459,13 @@ async fn tom_tat_ai_chi_cong_khai_khi_da_duyet() {
 
 /// Thân các event `name` đã ghi, theo thứ tự ghi.
 async fn event_payloads(shop: &Shop, name: &str) -> Vec<Value> {
-    use sea_orm::{ConnectionTrait as _, Statement};
-    let read = shop.database().read();
-    let sql = format!("SELECT payload FROM orders_events WHERE name = '{name}' ORDER BY id");
-    read.query_all_raw(Statement::from_string(read.get_database_backend(), sql))
+    use autoxide_kernel::db::Queries as _;
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
+        .read()
+        .sql("SELECT payload FROM orders_events WHERE name = :name ORDER BY id")
+        .bind("name", name.to_owned())
+        .all()
         .await
-        .unwrap()
-        .into_iter()
-        .map(|row| serde_json::from_str(&row.try_get_by_index::<String>(0).unwrap()).unwrap())
-        .collect()
+        .unwrap();
+    rows.into_iter().map(|(payload,)| serde_json::from_str(&payload).unwrap()).collect()
 }

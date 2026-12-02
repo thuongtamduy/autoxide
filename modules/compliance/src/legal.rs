@@ -9,14 +9,13 @@
 
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Col, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::tenancy::site_not_found;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -256,8 +255,7 @@ impl ComplianceService {
             None => Ok(root),
             Some(org) if org == root => Ok(root),
             Some(org) => {
-                let lineage =
-                    OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?;
+                let lineage = OrgTree::ancestors(&tenant.db().read(), tenant.id(), org).await?;
                 if lineage.is_empty() { Err(site_not_found(org)) } else { Ok(org) }
             }
         }
@@ -272,13 +270,11 @@ impl ComplianceService {
     ) -> Result<legal_profile::Model, Error> {
         principal.require(&LEGAL_MANAGE)?;
         let org = self.checked_org(tenant, org).await?;
-        principal
-            .require_at(tenant.database().read(), &LEGAL_MANAGE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_at(&tenant.db().read(), &LEGAL_MANAGE, OrgTarget::new(org, None)).await?;
         let at = now();
         let mut row = legal_profile::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: org.as_uuid(),
             entity_type: String::new(),
             legal_name: String::new(),
@@ -322,23 +318,19 @@ impl ComplianceService {
             Ok(()) if !missing.is_empty() => return Err(Error::validation(missing)),
             Ok(()) => {}
         }
-        let transaction = tenant.database().begin_write().await?;
-        let exists = legal_profile::Entity::find()
-            .scoped(tenant)
-            .filter(legal_profile::Column::OrgId.eq(org.as_uuid()))
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let exists = transaction
+            .find::<legal_profile::Model>()
+            .filter(legal_profile::Model::ORG_ID.eq(org.as_uuid()))
+            .exists()
             .await?;
-        if exists.is_some() {
+        if exists {
             return Err(profile_exists(org.as_uuid()));
         }
-        let saved =
-            legal_profile::ActiveModel::from(row).insert(&transaction).await.map_err(|error| {
-                if crate::service::is_unique_violation(&error) {
-                    profile_exists(org.as_uuid())
-                } else {
-                    error.into()
-                }
-            })?;
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
+            if is_unique_violation(&error) { profile_exists(org.as_uuid()) } else { error }
+        })?;
+        let saved = row;
         let event = events::LegalProfileUpdated(
             json!({"profile_id": saved.id, "org_id": saved.org_id, "created": true}),
         );
@@ -364,17 +356,15 @@ impl ComplianceService {
         id: Uuid,
     ) -> Result<legal_profile::Model, Error> {
         principal.require(permission)?;
-        let row = legal_profile::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let row = read
+            .find::<legal_profile::Model>()
+            .filter(legal_profile::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(profile_not_found)?;
         principal
-            .require_at(
-                tenant.database().read(),
-                permission,
-                OrgTarget::new(OrgId::from_uuid(row.org_id), None),
-            )
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { profile_not_found() } else { error }
@@ -397,9 +387,14 @@ impl ComplianceService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<legal_profile::Model>, Error> {
-        let scope = principal.scope_condition(&LEGAL_READ, legal_profile::Column::OrgId, None)?;
-        let select = legal_profile::Entity::find().scoped(tenant).filter(scope);
-        fetch_page(select, legal_profile::Column::Id, |row| row.id, page, tenant.database().read())
+        let no_owner = None::<Col<legal_profile::Model, Uuid>>;
+        let scope = principal.scope(&LEGAL_READ, legal_profile::Model::ORG_ID, no_owner)?;
+        tenant
+            .db()
+            .read()
+            .find::<legal_profile::Model>()
+            .filter(scope)
+            .page(legal_profile::Model::ID, page)
             .await
     }
 
@@ -416,16 +411,10 @@ impl ComplianceService {
         let mut row = before.clone();
         self.apply_profile(tenant, &mut row, input).await?;
         row.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let mut update = legal_profile::Entity::update_many()
-            .set(legal_profile::ActiveModel::from(row.clone()).reset_all())
-            .filter(legal_profile::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(legal_profile::Column::Id.eq(id));
+        let transaction = tenant.db().begin_write().await?;
         // Không gửi `If-Match`: vẫn chống đè giữa lúc đọc và lúc ghi của chính request này.
-        update = update
-            .filter(legal_profile::Column::UpdatedAt.eq(expected.unwrap_or(before.updated_at)));
-        let result = update.exec(&transaction).await?;
-        if result.rows_affected == 0 {
+        let guard = legal_profile::Model::UPDATED_AT.eq(expected.unwrap_or(before.updated_at));
+        if legal_profile::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         let event = events::LegalProfileUpdated(
@@ -454,15 +443,17 @@ impl ComplianceService {
         let mut lineage = if org == root {
             vec![root]
         } else {
-            OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?
+            OrgTree::ancestors(&tenant.db().read(), tenant.id(), org).await?
         };
         if !lineage.contains(&root) {
             lineage.push(root);
         }
-        let rows = legal_profile::Entity::find()
-            .scoped(tenant)
-            .filter(legal_profile::Column::OrgId.is_in(lineage.iter().map(OrgId::as_uuid)))
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<legal_profile::Model>()
+            .filter(legal_profile::Model::ORG_ID.is_in(lineage.iter().map(OrgId::as_uuid)))
+            .all()
             .await?;
         Ok(lineage
             .iter()
