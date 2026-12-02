@@ -60,6 +60,7 @@ pub use manifest::{Manifest, MigrationsFn, UnstableManifest, UpgradesFn};
 pub use registry::{ModuleError, Modules};
 pub use selection::{DormantModule, InactiveModule, MODULES, Selection, SelectionError, Stability};
 pub use started::KernelHandle;
+pub(crate) use started::Loaded;
 
 /// What a module declares to the core.
 ///

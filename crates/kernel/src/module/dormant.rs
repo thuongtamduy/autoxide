@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use super::{Apis, Module, ModuleError};
+use super::{Apis, ModuleError};
 use crate::error::Error;
 use crate::event::{Delivered, EventHandler, Subscription};
 use crate::i18n::Translations;
@@ -135,7 +135,7 @@ impl DormantContext<'_> {
 /// Calls [`Module::dormant`] of every turned-off module, after every enabled module has started; returns the
 /// account-deletion subscriptions they registered.
 pub(super) fn start(
-    dormant: &[Box<dyn Module>],
+    dormant: &[super::Loaded],
     apis: &Apis,
     tenancy: &DatabaseRegistry,
     translations: &Translations,
@@ -156,7 +156,7 @@ pub(super) fn start(
             sync_keep,
             storage: &mut storage,
         };
-        module.dormant(&mut context).map_err(|error| {
+        module.module().dormant(&mut context).map_err(|error| {
             ModuleError::new(format!(
                 "turned-off module `{name}` failed to set up its dormant part: {error}"
             ))
@@ -175,7 +175,7 @@ pub(super) fn start(
 /// One migrator per turned-off module (its own migrations only), keyed on the control database like the
 /// placements' migrator: a move applies them only where the module already has tables.
 pub(super) fn migrators(
-    dormant: &[Box<dyn Module>],
+    dormant: &[super::Loaded],
     keys: &crate::secret::KeyConfig,
     tenancy: &DatabaseRegistry,
 ) -> Result<Vec<(&'static str, crate::migration::Migrator)>, ModuleError> {

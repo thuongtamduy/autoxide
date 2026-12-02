@@ -109,7 +109,7 @@ async fn invoices_and_ledger_declare_their_facts() {
             "invoices.document_issued",
             json!({"org_id": org, "kind": "vat_invoice", "total": vnd(108_000)}),
         );
-        let facts = autoxide_invoices::module().facts().remove(0).extract(&issued).unwrap();
+        let facts = autoxide_invoices::module().manifest().declared_facts()[0].extract(&issued).unwrap();
         assert_eq!(facts.len(), 2);
         assert_eq!(facts[0].amount, Some(vnd(108_000)));
         assert_eq!(facts[0].org_id, Some(OrgId::from_uuid(org)));
@@ -138,7 +138,8 @@ async fn invoices_and_ledger_declare_their_facts() {
                 line("cash.bank", "credit", 108_000),
             ],
         );
-        let sources = autoxide_ledger::module().facts();
+        let manifest = autoxide_ledger::module().manifest();
+        let sources = manifest.declared_facts();
         let facts = sources[0].extract(&posted).unwrap();
         let amounts: Vec<(&str, i64)> =
             facts.iter().map(|fact| (fact.kind, fact.amount.unwrap().minor())).collect();

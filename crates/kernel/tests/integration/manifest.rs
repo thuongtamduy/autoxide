@@ -135,14 +135,14 @@ async fn connect(database: &TestDatabase) -> Database {
 
 #[test]
 fn manifest_thay_cac_ham_khai_bao_cu() {
-    let memo = Memo;
+    let memo = Memo.manifest();
     assert_eq!(memo.name(), "memo");
     assert_eq!(memo.description(), "Short memos.");
-    assert_eq!(memo.stability(), Stability::Experimental);
-    assert_eq!(memo.permissions(), [MEMO_READ]);
-    assert_eq!(memo.events(), [MEMO_CREATED]);
-    assert_eq!(memo.translations().len(), 1);
-    assert!(memo.migrations().is_empty());
+    assert_eq!(memo.declared_stability(), Stability::Experimental);
+    assert_eq!(memo.declared_permissions(), [MEMO_READ]);
+    assert_eq!(memo.declared_events(), [MEMO_CREATED]);
+    assert_eq!(memo.declared_translations().len(), 1);
+    assert!(!memo.has_migrations());
 
     let modules = Modules::new(vec![Box::new(Memo)]).unwrap();
     assert!(modules.names().contains(&"memo"));

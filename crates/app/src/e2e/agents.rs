@@ -38,8 +38,8 @@ fn text(contents: &[ResourceContents]) -> String {
 fn moi_module_co_mo_ta() {
     let missing: Vec<&str> = crate::modules::all()
         .iter()
-        .filter(|module| module.description().trim().is_empty())
-        .map(|module| module.name())
+        .filter(|module| module.manifest().description().trim().is_empty())
+        .map(|module| module.manifest().name())
         .collect();
     assert!(missing.is_empty(), "modules without `Module::description`: {missing:?}");
 }

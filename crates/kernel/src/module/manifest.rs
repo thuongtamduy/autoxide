@@ -126,6 +126,64 @@ impl Manifest {
         self.description
     }
 
+    // Đọc lại thứ đã khai (cho lệnh `autoxide modules`, test): tên `declared_…` vì tên trơn đã là hàm builder.
+
+    /// The declared tier.
+    pub fn declared_stability(&self) -> Stability {
+        self.stability
+    }
+
+    /// Whether the module is declared [`essential`](Self::essential).
+    pub fn declared_essential(&self) -> bool {
+        self.essential
+    }
+
+    /// The declared dependencies, in declaration order.
+    pub fn declared_depends_on(&self) -> &[&'static str] {
+        &self.depends_on
+    }
+
+    /// Whether the module declares migrations.
+    pub fn has_migrations(&self) -> bool {
+        self.migrations.is_some_and(|build| !build().is_empty())
+    }
+
+    /// The declared permissions.
+    pub fn declared_permissions(&self) -> &[Permission] {
+        &self.permissions
+    }
+
+    /// The declared events.
+    pub fn declared_events(&self) -> &[EventInfo] {
+        &self.events
+    }
+
+    /// The declared lifecycle events of the module's object kinds.
+    pub fn declared_resource_events(&self) -> &[crate::resource::ResourceEvent] {
+        &self.resource_events
+    }
+
+    /// The declared per-tenant settings.
+    pub fn declared_tenant_settings(&self) -> &[crate::tenancy::TenantSetting] {
+        &self.tenant_settings
+    }
+
+    /// The declared organization-tree settings.
+    pub fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
+        &self.org_settings
+    }
+
+    /// The declared translations: `(language, JSON content)`.
+    pub fn declared_translations(&self) -> &[(&'static str, &'static str)] {
+        &self.translations
+    }
+
+    /// The declared report fact sources (experimental tier).
+    #[cfg(feature = "unstable")]
+    pub fn declared_facts(&self) -> &[crate::report::FactSource] {
+        &self.unstable.facts
+    }
+
     /// The module's tier (step 70 P3): `Official` (default) runs when the installer chooses nothing;
     /// `Experimental` - API and tables may still change - runs only when explicitly enabled in `AUTOXIDE_MODULES`.
     /// An official module may depend only on official modules.

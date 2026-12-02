@@ -1065,7 +1065,7 @@ async fn huy_lai_sau_khi_dao_but_toan_hong_van_dao_dung_mot_lan() {
         let mut builder =
             TestApp::builder(test).user("clerk", 1, &PERMISSIONS).module(ledger.module());
         for module in crate::modules::all() {
-            if module.name() != "ledger" {
+            if module.manifest().name() != "ledger" {
                 builder = builder.boxed_module(module);
             }
         }

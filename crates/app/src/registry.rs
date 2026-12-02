@@ -58,8 +58,10 @@ mod tests {
     #[test]
     fn module_them_dung_sau_module_chinh_thuc() {
         let extra: Vec<Factory> = vec![Box::new(|| Box::new(Extra))];
-        let names: Vec<&str> =
-            assemble(modules::all(), &extra).iter().map(|module| module.name()).collect();
+        let names: Vec<&str> = assemble(modules::all(), &extra)
+            .iter()
+            .map(|module| module.manifest().name())
+            .collect();
         assert_eq!(names.last(), Some(&"extra"));
         assert_eq!(names.len(), modules::all().len() + 1);
         // Dựng lại lần nữa vẫn ra module mới: hàm tạo gọi được nhiều lần.
