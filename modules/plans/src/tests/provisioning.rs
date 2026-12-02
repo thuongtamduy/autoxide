@@ -91,6 +91,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         .module(crate::module())
         .tenant("beta")
         .user("ops", 1, &OPS)
+        .user("ops2", 5, &OPS)
         .user_in("beta", "pretender", 4, &OPS)
         .build()
         .await
@@ -176,6 +177,14 @@ async fn cap_phat_tao_khach_gan_goi_du_lieu_mau_va_moi_quan_tri() {
         assert_eq!(status, StatusCode::OK, "{replayed}");
         assert_eq!(replayed["data"]["id"], id);
         assert_eq!(replayed["data"]["status"], "done");
+        // Nhân sự khác gửi đúng nội dung đó: không nhận lượt của người khác.
+        let (status, foreign) =
+            call(app, Method::POST, "/plans/provisionings", "ops2", Some(request("acme", &pro)))
+                .await;
+        assert_eq!(
+            (status, foreign["code"].as_str()),
+            (StatusCode::CONFLICT, Some("tenant_slug_taken"))
+        );
         let mut other = request("acme", &pro);
         other["name"] = serde_json::json!("Other");
         let (status, taken) =

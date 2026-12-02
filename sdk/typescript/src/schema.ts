@@ -50895,6 +50895,7 @@ export interface paths {
       requestBody: PlanRequest;
       responses: {
         200: Data_PlanResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;

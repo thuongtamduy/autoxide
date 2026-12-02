@@ -249356,7 +249356,7 @@
         ]
       },
       "put": {
-        "description": "Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new\nmodules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.",
+        "description": "Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new\nmodules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_replace_plan",
         "parameters": [
           {
@@ -249435,6 +249435,16 @@
                 }
               }
             }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -249515,6 +249525,7 @@
         "tags": [
           "plans"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "plans.plans.manage"
         ]

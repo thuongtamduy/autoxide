@@ -279,10 +279,28 @@ impl PlansService {
                 .one()
                 .await
         };
+        // Chỉ trả lượt của chính người gọi (cùng `requested_by`), không phải lượt của một đăng ký: người chỉ có
+        // `plans.provision` không đọc được lượt của người khác qua đường này.
+        let from_operator = signup.is_none();
+        let requested_by = actor.user_id;
+        let replayable = |existing: entity::Model| async move {
+            let mine = from_operator
+                && existing.requested_by == requested_by
+                && same(&existing)
+                && self
+                    .control
+                    .read_latest()
+                    .find::<crate::signup::entity::Model>()
+                    .filter(crate::signup::entity::Model::PROVISIONING_ID.eq(Some(existing.id)))
+                    .one()
+                    .await?
+                    .is_none();
+            if mine { Ok(Submitted::Replayed(existing)) } else { Err(taken()) }
+        };
         if signup.is_none()
             && let Some(existing) = earlier().await?
         {
-            return if same(&existing) { Ok(Submitted::Replayed(existing)) } else { Err(taken()) };
+            return replayable(existing).await;
         }
         match self.tenant_admin()?.get(request.slug.trim()).await {
             Ok(_) => return Err(taken()),
@@ -320,10 +338,8 @@ impl PlansService {
             transaction.rollback().await?;
             // Lệnh cùng slug chạy cùng lúc vừa chèn trước: cùng nội dung thì đó là lượt của mình (gọi lại).
             return match earlier().await? {
-                Some(existing) if signup.is_none() && same(&existing) => {
-                    Ok(Submitted::Replayed(existing))
-                }
-                _ => Err(taken()),
+                Some(existing) => replayable(existing).await,
+                None => Err(taken()),
             };
         }
         if let Some(link) = &signup
@@ -584,7 +600,12 @@ pub(crate) struct Provisioner(pub Arc<PlansService>);
 #[autoxide_kernel::async_trait]
 impl crate::api::Provisioning for Provisioner {
     async fn provision(&self, request: ProvisionRequest) -> Result<ProvisioningStatus, Error> {
-        let row = self.0.start_provisioning(Actor::system(), request, false).await?.into_inner();
+        // Lượt đã có (gọi lại cùng nội dung): trả như hiện có, không chạy lại — job hay lệnh khác có thể đang chạy nó
+        // (chạy chen thì gửi hai thư mời); lượt `failed` chạy lại bằng `retry`.
+        let row = match self.0.start_provisioning(Actor::system(), request, false).await? {
+            Submitted::Created(row) => row,
+            Submitted::Replayed(row) => return Ok(status_of(&row)),
+        };
         let row = self.0.run_provisioning(row.id).await?;
         Ok(status_of(&row))
     }

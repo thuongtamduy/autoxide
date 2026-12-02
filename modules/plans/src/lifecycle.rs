@@ -389,7 +389,14 @@ impl PlansService {
     ) -> Result<(), Error> {
         let NewPeriod { kind, plan_id, price_id, amount, currency, start, end, due } = period;
         let at = now();
-        let reference = period_reference(sub.id, start, kind);
+        let mut reference = period_reference(sub.id, start, kind);
+        // Kỳ tỉ lệ: thêm giá đích — hai lần nâng thật trong cùng một giây (lên hai giá khác nhau) là hai kỳ, không gộp
+        // làm một (thu thiếu). Cùng giá đích trong cùng giây là cùng một lần đổi.
+        if kind == "proration"
+            && let Some(price) = price_id
+        {
+            reference = format!("{reference}:{price}");
+        }
         let period_id = Uuid::now_v7();
         let row = billing_period::Model {
             id: period_id,

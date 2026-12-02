@@ -347,8 +347,8 @@ async fn doi_goi_goi_lai_khong_doi_gi_them() {
         let periods = ok(&app, Method::GET, "/plans/billing-periods", "owner", None).await;
         let prorations =
             periods["data"].as_array().unwrap().iter().filter(|p| p["kind"] == "proration").count();
-        // Không bao giờ hai kỳ cho một lần đổi (mã kỳ tỉ lệ theo giây: lần đổi thật này có thể trùng giây với lần trên).
-        assert!((1..=2).contains(&prorations), "{periods}");
+        // Lần đổi thật này lập đúng một kỳ (kể cả khi trùng giây với lần nâng trên), lần gọi lại không lập thêm.
+        assert_eq!(prorations, 2, "{periods}");
         // Hạ gói hẹn hết kỳ: gọi lại cũng không đổi gì.
         let down = json!({"plan_id": basic.0});
         ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(down.clone())).await;

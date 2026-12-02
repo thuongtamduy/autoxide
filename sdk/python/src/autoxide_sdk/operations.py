@@ -21366,14 +21366,16 @@ class Operations:
         body: PlanRequest,
         if_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> PlanResponse:
+    ) -> PlanResponse | dict[str, Any]:
         """`PUT /api/v1/plans/plans/{id}`: Replace a plan.
 
         Platform staff with `plans.plans.manage`. The body is the whole plan; tenants on it get the new
         modules, features and limits within `AUTOXIDE_PLANS_CACHE_SECONDS`.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
-            'PlanResponse',
+            'PlanResponse | dict[str, Any]',
             self._call('put', '/api/v1/plans/plans/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
