@@ -8829,14 +8829,14 @@ class Operations:
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
-    ) -> Page_EntryResponse:
-        """`GET /api/v1/content/entries`: List posts and pages (drafts included).
+    ) -> Page_EntrySummaryResponse:
+        """`GET /api/v1/content/entries`: List posts and pages (drafts included), without their bodies.
 
-        Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
+        Each item has every field of `GET /entries/{id}` except `body`. Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
         custom fields with `cf.<key>=<eq|in|gte|lte|prefix>:<value>`, e.g. `cf.owner=eq:ada`.
         """
         return cast(
-            'Page_EntryResponse',
+            'Page_EntrySummaryResponse',
             self._call('get', '/api/v1/content/entries', query={'kind': kind, 'type_id': type_id, 'locale': locale, 'status': status, 'parent_id': parent_id, 'q': q, 'term_id': term_id, 'author_id': author_id, 'translation_group_id': translation_group_id, 'sort': sort, 'review_requested': review_requested, 'scheduled': scheduled, 'created_by': created_by, 'ai_generated': ai_generated, 'missing_locale': missing_locale, 'owner_org': owner_org, 'site': site, 'tags_any': tags_any, 'tags_all': tags_all, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
