@@ -1178,6 +1178,12 @@ cả SQLite và Postgres.
       `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
       nguyên văn, `TimeZone::fixed`) trước các module cần chúng — cả hai đã gộp:
       K2 trong #711, K1 (`db/grouped.rs`) qua nhánh `g2-kernel-k1-grouped`; `TimeZone::fixed` có ở `values/time/civil.rs`
+- [x] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
+      bận (chạy riêng xanh) — gốc: hết chỗ Postgres
+      (pool cỡ máy chủ ở `backup` / `restore` và chính test, ~30 kết nối một lượt) → "pool timed out"; lệnh dùng pool
+      cỡ lệnh (`commands::command_pools`). 12 bản song song × 2 vòng: trước 10/24 xanh, sau 24/24
+- [x] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký) — trường `sandbox` trong
+      thân; thân lưu trước bản này được thêm trường trước khi ký; tài liệu sandbox EN + VI
 
 ### 70. Core cho cộng đồng: chạy phần mình cần, mở rộng không fork, cam kết ổn định
 

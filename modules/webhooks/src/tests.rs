@@ -238,6 +238,7 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
         assert!(!headers.contains_key("autoxide-sandbox"), "{headers:?}");
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["type"], DEMO_EVENT);
+        assert_eq!(body["sandbox"], false, "khách thật: {body}");
         assert_eq!(body["data"]["id"], happened.id.to_string());
         assert_eq!(body["data"]["payload"]["after"]["size"], 3);
     })
@@ -744,7 +745,7 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
             description: "test".to_owned(),
             events: vec![DEMO_EVENT.to_owned()],
         };
-        setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        let created = setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
         // Ngữ cảnh sandbox của cùng khách (test dựng tay, không qua sổ khách).
         let sandbox = setup
             .tenant
@@ -778,6 +779,8 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         setup.settings.set(setup.tenant.id(), "kernel.sandbox.webhook_urls", prefix);
         let mut second = event(&setup.database, DEMO_EVENT);
         second.id = Uuid::now_v7();
+        // Event phát trong sandbox mang ngữ cảnh sandbox (như job gửi).
+        second.tenant = sandbox.clone();
         setup.fanout.handle(&second).await.unwrap();
         let next =
             deliveries(&setup.database).await.into_iter().find(|row| row.id != first).unwrap().id;
@@ -788,6 +791,18 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         assert_eq!(requests.len(), 1);
         // G15: lần gửi từ sandbox mang `Autoxide-Sandbox: true`.
         assert_eq!(requests[0].0.get("autoxide-sandbox").map(String::as_str), Some("true"));
+        // Cờ đáng tin nằm trong thân đã ký: sửa `sandbox` thành `false` thì chữ ký không còn khớp.
+        let (headers, body) = &requests[0];
+        let parsed: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed["sandbox"], true, "{parsed}");
+        let id = headers["webhook-id"].as_str();
+        let timestamp: i64 = headers["webhook-timestamp"].parse().unwrap();
+        let signed = crate::signature::sign(&created.secret, id, timestamp, body).unwrap();
+        assert_eq!(headers["webhook-signature"], signed);
+        let forged = body.replace("\"sandbox\":true", "\"sandbox\":false");
+        assert_ne!(&forged, body);
+        let forged = crate::signature::sign(&created.secret, id, timestamp, &forged).unwrap();
+        assert_ne!(headers["webhook-signature"], forged);
     })
     .await
     .unwrap();
@@ -876,8 +891,8 @@ async fn nang_cap_ma_hoa_secret_chay_lai_duoc_va_dao_nguoc() {
     .unwrap();
 }
 
-/// Thân gửi đi dựng từ kiểu `WebhookEvent` (cũng là schema trong mục `webhooks` của OpenAPI) giữ đúng từng byte như bản
-/// dựng bằng `json!` trước đây (chữ ký và bên nhận dựa vào nó), và tài liệu chung có mục `webhooks.event`.
+/// Thân gửi đi dựng từ kiểu `WebhookEvent` (cũng là schema trong mục `webhooks` của OpenAPI) đúng từng byte như bản
+/// dựng bằng `json!` (chữ ký và bên nhận dựa vào nó; G17 thêm `sandbox`), và tài liệu chung có mục `webhooks.event`.
 #[tokio::test]
 async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
     TestDatabase::run(async |test| {
@@ -887,6 +902,7 @@ async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
         let before = json!({
             "type": happened.name,
             "timestamp": happened.occurred_at,
+            "sandbox": false,
             "data": {
                 "id": happened.id,
                 "module": happened.module,
@@ -923,4 +939,16 @@ async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
     })
     .await
     .unwrap();
+}
+
+/// Thân lưu trước khi có trường `sandbox`: thêm trường trước khi ký; thân đã có trường giữ nguyên từng byte.
+#[test]
+fn than_cu_duoc_them_co_sandbox() {
+    let old = r#"{"data":{"id":"x"},"timestamp":"t","type":"demo.thing_happened"}"#;
+    let added: Value =
+        serde_json::from_str(&crate::delivery::with_sandbox_flag(old, true)).unwrap();
+    assert_eq!(added["sandbox"], true);
+    assert_eq!(added["type"], "demo.thing_happened");
+    let current = r#"{"data":{},"sandbox":false,"timestamp":"t","type":"x"}"#;
+    assert_eq!(crate::delivery::with_sandbox_flag(current, true), current);
 }

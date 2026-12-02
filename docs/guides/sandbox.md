@@ -55,8 +55,10 @@ Inside a sandbox:
   kept, not sent.
 - **Webhooks** go only to URLs that start with a prefix in the tenant setting
   `kernel.sandbox.webhook_urls` (set it inside the sandbox; empty by default). Other deliveries get
-  the status `sandboxed`. Every delivery sent from a sandbox carries the header `Autoxide-Sandbox: true`,
-  so your receiver can tell test data from real data.
+  the status `sandboxed`. The signed body of every delivery has `"sandbox": true` when it comes from a
+  sandbox (`false` otherwise), so your receiver can tell test data from real data: check the signature,
+  then the field. Deliveries from a sandbox also carry the header `Autoxide-Sandbox: true`, handy for
+  routing, but the header is not signed — do not trust it alone.
 
 Everything kept back is listed in the sandbox message box:
 

@@ -556,3 +556,94 @@ async fn chi_nhan_su_nen_tang_doi_duoc_khach() {
     .await
     .unwrap();
 }
+
+/// Job dời khách hết lượt thử lại: lượt dời được đánh dấu `gave_up` (task MCP thất bại thay vì `working` mãi), vẫn
+/// nằm ở trạng thái cũ; dời lại tới cùng đích thì tiếp tục và xoá cờ. Trước bản vá, không gì cho biết job đã bỏ cuộc.
+#[tokio::test]
+async fn job_doi_khach_het_luot_thu_danh_dau_bo_cuoc() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        world.seed().await;
+        let answer = world
+            .app
+            .post("/api/v1/kernel/tenants/a/move")
+            .token("platform")
+            .json(json!({"to": "spare", "dry_run": false}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 201);
+        let started = answer.json()["data"].clone();
+        assert_eq!(started["gave_up"], json!(false), "{started}");
+        let id: Uuid = started["id"].as_str().unwrap().parse().unwrap();
+        let status_path = answer.header("location").to_owned();
+        world.app.skip_move_wait().await.unwrap();
+
+        // Bên khác giữ lease (lượt dời vẫn đang chạy): lượt thử cuối của job lỗi `tenant_move_running` nhưng KHÔNG
+        // phải bỏ cuộc.
+        let control = world.app.database().write();
+        let set_runner_until = |until: Timestamp| {
+            Query::update()
+                .table(Alias::new("kernel_tenant_moves"))
+                .value(Alias::new("runner"), "someone-else")
+                .value(Alias::new("runner_until"), until)
+                .and_where(Expr::col(Alias::new("id")).eq(id))
+                .to_owned()
+        };
+        control
+            .execute(&set_runner_until(Timestamp::now() + SignedDuration::from_hours(1)))
+            .await
+            .unwrap();
+        let last = Query::update()
+            .table(Alias::new("kernel_jobs"))
+            .value(Alias::new("attempts"), autoxide_kernel::job::DEFAULT_MAX_ATTEMPTS - 1)
+            .value(Alias::new("failed_at"), Option::<Timestamp>::None)
+            .value(Alias::new("run_at"), Timestamp::now() - SignedDuration::from_secs(1))
+            .and_where(Expr::col(Alias::new("kind")).eq("kernel.move_tenant"))
+            .to_owned();
+        control.execute(&last).await.unwrap();
+        let worker = world.app.modules().worker(4).unwrap();
+        let drain = async || while worker.run_once().await.unwrap() > 0 {};
+        drain().await;
+        let read = world.app.get(&status_path).token("platform").send().await.unwrap().json();
+        assert_eq!(read["data"]["gave_up"], json!(false), "{read}");
+
+        // Lỗi thật ở lượt thử cuối (placement đích không còn trong sổ): bỏ cuộc.
+        control
+            .execute(&set_runner_until(Timestamp::now() - SignedDuration::from_secs(1)))
+            .await
+            .unwrap();
+        let point_to = |placement: Uuid| {
+            Query::update()
+                .table(Alias::new("kernel_tenant_moves"))
+                .value(Alias::new("to_placement_id"), placement)
+                .and_where(Expr::col(Alias::new("id")).eq(id))
+                .to_owned()
+        };
+        let select = Query::select()
+            .column(Alias::new("to_placement_id"))
+            .from(Alias::new("kernel_tenant_moves"))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        let row = control.query_one(&select).await.unwrap().unwrap();
+        let spare: Uuid = row.try_get("", "to_placement_id").unwrap();
+        control.execute(&point_to(Uuid::now_v7())).await.unwrap();
+        control.execute(&last).await.unwrap();
+        drain().await;
+        let read = world.app.get(&status_path).token("platform").send().await.unwrap().json();
+        assert_eq!(read["data"]["gave_up"], json!(true), "{read}");
+        assert_eq!(read["data"]["state"], json!("copying"), "{read}");
+
+        // Sửa xong, dời lại tới cùng đích: tiếp tục lượt cũ, cờ được xoá, chạy xong.
+        control.execute(&point_to(spare)).await.unwrap();
+        let moves = world.moves();
+        let resumed = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
+        assert_eq!(resumed.id, id);
+        assert!(!resumed.gave_up);
+        let done = moves.run(id, "test").await.unwrap();
+        assert_eq!(done.state, "done");
+        assert!(!done.gave_up);
+    })
+    .await
+    .unwrap();
+}
