@@ -725,3 +725,25 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index ledger_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index ledger_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0015_exception_claims
+~ table ledger_exceptions
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column kind varchar(32) NOT NULL
+    column subject varchar(100) NOT NULL
+    column details text NOT NULL
+    column dedupe_key varchar(200) NOT NULL
+    column status varchar(16) NOT NULL
+    column resolution varchar(32) NULL
+    column note varchar(500) NULL
+    column resolved_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column claimed_payment_id uuid_text NULL
+    column claim_captured boolean NOT NULL DEFAULT FALSE
+    column claim_id uuid_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index ledger_exceptions_dedupe_idx (tenant_id, dedupe_key)
+    index ledger_exceptions_status_idx (tenant_id, status, created_at)
+    index ledger_exceptions_status_sweep_idx (status, updated_at)
