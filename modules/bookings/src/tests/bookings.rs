@@ -750,3 +750,55 @@ async fn du_lieu_ca_nhan_xuat_va_xoa_theo_tai_khoan() {
     .await
     .unwrap();
 }
+
+/// Người chỉ có `bookings.manage` / `bookings.read` ở một nút con chỉ thấy lịch của nút đó — có hay không có bộ lọc
+/// (phạm vi và bộ lọc nối bằng AND, không bằng OR).
+#[tokio::test]
+async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_lich_nut_khac() {
+    use autoxide_kernel::access::Scope;
+    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+
+    TestDatabase::run(async |test| {
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let ledger = Arc::new(FakeLedger::new());
+        let module = ledger.module();
+        let shop = app_with(test, |mut builder| {
+            for (token, id) in CUSTOMERS {
+                builder = builder.user(token, id, &[]);
+            }
+            builder
+                .member(
+                    "branch",
+                    0xb7,
+                    branch,
+                    &[("bookings.manage", Scope::Unit), ("bookings.read", Scope::Unit)],
+                )
+                .module(module)
+        })
+        .await;
+        set_setting(&shop, "organizations.timezone", json!("Asia/Ho_Chi_Minh"));
+        let write = shop.database().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Lịch ở nút gốc (nhân viên và dịch vụ của nút gốc).
+        let lan = staff(&shop, "Lan").await;
+        let haircut = service(&shop, 60, 15, json!({}), &[&lan]).await;
+        let (status, body) = book(&shop, "ben", &haircut, at(next_monday(), 9, 0), json!({})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let booked = body["data"]["booking"]["status"].as_str().unwrap().to_owned();
+        for uri in [
+            "/bookings/bookings".to_owned(),
+            format!("/bookings/bookings?status={booked}"),
+            format!("/bookings/bookings?resource_id={lan}"),
+        ] {
+            let (status, page) = call(&shop, "GET", &uri, Some("branch"), None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {page}");
+            assert_eq!(page["data"], json!([]), "{uri}: the unit sees no booking of the root");
+            let all = admin(&shop, "GET", &uri, None, StatusCode::OK).await;
+            assert_eq!(all["data"].as_array().map(Vec::len), Some(1), "{uri}: {all}");
+        }
+    })
+    .await
+    .unwrap();
+}

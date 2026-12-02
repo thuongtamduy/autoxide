@@ -82,8 +82,13 @@ impl BookingsService {
         } else {
             wide
         };
-        let condition = condition.with(filter.condition()?);
-        read.find::<Booking>().filter(condition).page(booking::Model::ID, page).await
+        // Hai `filter` nối bằng AND: phạm vi của người gọi VÀ bộ lọc (`wide` là `Cond::any()`, nên không nối bộ lọc
+        // vào nó bằng `with`).
+        read.find::<Booking>()
+            .filter(condition)
+            .filter(filter.condition()?)
+            .page(booking::Model::ID, page)
+            .await
     }
 
     /// Lịch của chính người dùng (khách có tài khoản).
