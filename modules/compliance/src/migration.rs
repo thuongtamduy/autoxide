@@ -99,7 +99,7 @@ impl MigrationName for KycAndRules {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for KycAndRules {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -288,7 +288,7 @@ impl MigrationName for LegalDocuments {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for LegalDocuments {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -411,7 +411,7 @@ impl MigrationName for Consents {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Consents {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -488,7 +488,7 @@ impl MigrationName for AccountVerification {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AccountVerification {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -575,7 +575,7 @@ impl MigrationName for MoitWebsites {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for MoitWebsites {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -686,7 +686,7 @@ impl MigrationName for Privacy {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Privacy {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -834,7 +834,7 @@ impl MigrationName for Tracking {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Tracking {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -943,7 +943,7 @@ impl MigrationName for Cases {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Cases {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -1095,7 +1095,7 @@ impl MigrationName for ConsentStatsIndex {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for ConsentStatsIndex {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         index(
@@ -1129,7 +1129,7 @@ impl MigrationName for KycReviewNote {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for KycReviewNote {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

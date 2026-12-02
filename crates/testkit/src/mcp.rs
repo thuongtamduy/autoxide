@@ -280,6 +280,10 @@ impl McpClient {
         params: CallToolRequestParams,
     ) -> Result<CallToolResult, McpClientError> {
         let name = params.name.clone().into_owned();
+        // `outputSchema` đọc TRƯỚC khi gọi: tool có thể làm credential của chính client thôi dùng được (key tự thu
+        // hồi chính nó), khi đó `tools/list` sau lời gọi bị 401. Đọc hỏng ở đây thì không chặn lời gọi (test có thể
+        // đang kiểm chính lỗi đó): thử lại sau lời gọi như cũ.
+        let _ = self.output_schemas().await;
         let raw = self.request("tools/call", serialize(&params)).await?;
         // Task hay yêu cầu nhập thêm (client đã khai capability): không phải kết quả của tool, trả nguyên.
         let deferred = raw.get("resultType").is_some();
@@ -310,22 +314,7 @@ impl McpClient {
     /// Checks a successful result against the tool's `outputSchema` (skipped for a tool `tools/list` does not
     /// show).
     async fn check_output(&self, tool: &str, value: Option<&Value>) -> Result<(), McpClientError> {
-        let cached = self.output_schemas.lock().ok().and_then(|slot| slot.clone());
-        let schemas = match cached {
-            Some(schemas) => schemas,
-            None => {
-                let schemas: std::collections::HashMap<String, Value> = self
-                    .list_all_tools()
-                    .await?
-                    .into_iter()
-                    .filter_map(|tool| Some((tool.name, Value::Object(tool.output_schema?))))
-                    .collect();
-                if let Ok(mut slot) = self.output_schemas.lock() {
-                    *slot = Some(schemas.clone());
-                }
-                schemas
-            }
-        };
+        let schemas = self.output_schemas().await?;
         let Some(schema) = schemas.get(tool) else { return Ok(()) };
         let Some(value) = value else {
             return Err(broken(
@@ -342,6 +331,25 @@ impl McpClient {
                 format!("result of `{tool}` does not match its `outputSchema`: {first}"),
             )),
         }
+    }
+
+    /// `outputSchema` of each tool the caller may use, read from `tools/list` once and kept.
+    async fn output_schemas(
+        &self,
+    ) -> Result<std::collections::HashMap<String, Value>, McpClientError> {
+        if let Some(schemas) = self.output_schemas.lock().ok().and_then(|slot| slot.clone()) {
+            return Ok(schemas);
+        }
+        let schemas: std::collections::HashMap<String, Value> = self
+            .list_all_tools()
+            .await?
+            .into_iter()
+            .filter_map(|tool| Some((tool.name, Value::Object(tool.output_schema?))))
+            .collect();
+        if let Ok(mut slot) = self.output_schemas.lock() {
+            *slot = Some(schemas.clone());
+        }
+        Ok(schemas)
     }
 
     /// Every tool the caller may use (follows `nextCursor` through every page).

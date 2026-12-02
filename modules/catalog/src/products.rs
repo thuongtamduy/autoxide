@@ -531,15 +531,15 @@ impl CatalogService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<ProductDetail, Error> {
-        // Đọc trên kết nối ghi (transaction ngắn): thấy ngay thứ chính service vừa ghi.
-        let transaction = tenant.db().begin_write().await?;
-        let row = transaction
+        // `read_latest`: thấy ngay thứ chính service vừa ghi (không qua bản sao đọc), không lấy quyền ghi.
+        let row = tenant
+            .db()
+            .read_latest()
             .find::<ProductRow>()
             .filter(ProductRow::ID.eq(id))
             .one()
             .await?
             .ok_or_else(|| errors::product_not_found(id))?;
-        drop(transaction);
         self.detail(tenant, row).await
     }
 

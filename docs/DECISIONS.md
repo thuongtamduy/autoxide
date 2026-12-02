@@ -96,6 +96,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Phía ghi SQLite đúng một kết nối, WAL, `synchronous=NORMAL`, bật foreign key mọi kết nối. Kết nối đọc bị cấm ghi bằng SQLite read-only và Postgres `default_transaction_read_only=on`. `begin_write()` trên SQLite là `BEGIN IMMEDIATE`, vì `DEFERRED` gây "database is locked" (chủ dự án).
 - SQLite trong bộ nhớ bị từ chối ở cấu hình. `DATABASE_READ_URL` (read replica) chỉ cho Postgres. `AUTOXIDE_DATABASE_WAIT_SECONDS` vừa là thời gian chờ kết nối rảnh vừa là thời gian chờ lock ghi.
 - Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool ghi khi có replica (replica có thể trễ), pool đọc khi không.
+- Module đọc "bản vừa commit" bằng `read_latest()` (`db::Latest`), không bằng `begin_write()` rồi rollback: cùng kết nối `fresh_connection`, không transaction ghi (SQLite không lấy kết nối ghi duy nhất — đo: dưới tải ghi, `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms). Cấm ghi ba lớp: không có `insert`/`update`/`delete`, không là `Executor`; `Connection::execute` từ chối; database từ chối (kết nối đọc chỉ đọc, và trên pool ghi của Postgres có replica mỗi câu bọc transaction `READ ONLY`). Mỗi câu một lượt đọc, không snapshot giữa các câu.
 - Xung đột tạm thời (Postgres `40001`/`40P01`, SQLite `BUSY`/`LOCKED`) chạy lại bằng `write_with_retry` (tối đa 5 lần, 10–80 ms + jitter; closure tự `begin_write` / `commit`); lỗi khác, kể cả vi phạm unique, trả ngay.
 
 ### Lớp dữ liệu `autoxide_kernel::db`
