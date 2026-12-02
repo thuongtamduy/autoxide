@@ -382,7 +382,7 @@ fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
     approval.requested_by == principal.user_id() || may_decide(principal, approval)
 }
 
-/// Duyệt là việc của người trong phiên đăng nhập: không API key, không client OAuth.
+/// Only a person signed in with a session decides approvals: never an API key or an OAuth client.
 fn decides_at_all(principal: &Principal) -> bool {
     principal.is_session()
         && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
