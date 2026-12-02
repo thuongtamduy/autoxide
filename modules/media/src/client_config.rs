@@ -1,4 +1,4 @@
-//! Phần của `media` trong cấu hình cho giao diện (D-271).
+//! Phần của `media` trong cấu hình cho giao diện.
 
 use std::sync::Arc;
 

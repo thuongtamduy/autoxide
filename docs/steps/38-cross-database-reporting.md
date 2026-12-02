@@ -1,9 +1,7 @@
 # Bước 38 — Cây khách hàng xuyên database và báo cáo gộp
 
 > Lộ trình: `docs/ROADMAP.md` bước 38 · Thiết kế: `docs/research/business-foundation.md` trụ 2 (đoạn "Cây
-> khách hàng xuyên database"), mục 5 (mô hình 2 và 4) · Quyết định: D-185, D-190, D-054 (bên nhận event
-> chịu nhận lại), D-184 (reference), D-070 (`autoxide copy`), D-183 (chuỗi băm audit), D-210 (tách / gộp qua
-> API), D-232 (sandbox, nhóm nút)
+> khách hàng xuyên database"), mục 5 (mô hình 2 và 4)
 
 ## Mục tiêu
 
@@ -18,10 +16,10 @@ cha-con nhiều cấp, cha và con chung hay khác database) chạy trọn:
    chạy lại được, không tạo bản trùng.
 3. **Tách / gộp**: tách một nhánh tổ chức thành khách riêng (database riêng) và gộp ngược lại, giữ nguyên ID
    và lịch sử.
-4. **Khách thử nghiệm (sandbox) cách ly** (D-232): chủ khách tạo một bản thử mang **cấu hình** của khách thật
+4. **Khách thử nghiệm (sandbox) cách ly**: chủ khách tạo một bản thử mang **cấu hình** của khách thật
    (không mang dữ liệu cá nhân); trong đó mọi đối tác là bộ giả, mail và webhook không ra ngoài; thứ đã thử
    (trang, theme, mẫu mail, luật tự động hoá…) đẩy sang khách thật thành **bản nháp**.
-5. **Nhóm nút ngoài cây cho báo cáo** (D-232): gom nút bất kỳ của khách thành nhóm tự do (vd "cửa hàng miền
+5. **Nhóm nút ngoài cây cho báo cáo**: gom nút bất kỳ của khách thành nhóm tự do (vd "cửa hàng miền
    Bắc") để lọc / gom báo cáo gộp; nhóm **không cấp quyền**.
 
 Mọi thứ chạy và có test trên cả SQLite (mỗi database một file) và Postgres (mỗi database một database).
@@ -34,10 +32,10 @@ Mọi thứ chạy và có test trên cả SQLite (mỗi database một file) v�
 - Bước 33: `DatabaseRegistry` (mở database của khách bất kỳ, mở lười, có giới hạn), `kernel_placements`
   (`shared` / `dedicated`), worker và bộ phát event chạy trên từng database, `Delivered` mang tenant của
   event, lỗi `tenant_maintenance`, `autoxide copy` mở rộng để dời cả một khách.
-- Bước 36 đã merge: `ledger`, `invoices` (fact tiền đầu tiên; tỉ giá qua `dyn Ledger::exchange_rate` — D-237).
-- Mục sandbox (D-232) cần thêm bước 35 (hạn mức gói, quyền dùng) và bước 37 (`SmsSender`, `IdentityVerifier`):
+- Bước 36 đã merge: `ledger`, `invoices` (fact tiền đầu tiên; tỉ giá qua `dyn Ledger::exchange_rate`).
+- Mục sandbox cần thêm bước 35 (hạn mức gói, quyền dùng) và bước 37 (`SmsSender`, `IdentityVerifier`):
   bộ giả của kernel thay đúng các trait đó.
-- Làm song song được với 40, 41–45. Bước 39 làm **sau** bước này (rà index phủ cả bảng của 38 — D-237). Module 41–45 tự khai fact của mình theo cơ chế ở đây (bước 45 có mục
+- Làm song song được với 40, 41–45. Bước 39 làm **sau** bước này (rà index phủ cả bảng của 38). Module 41–45 tự khai fact của mình theo cơ chế ở đây (bước 45 có mục
   "event cho kho báo cáo gộp").
 
 ## Phạm vi
@@ -47,12 +45,12 @@ Mọi thứ chạy và có test trên cả SQLite (mỗi database một file) v�
 | Chỗ | Nội dung |
 |---|---|
 | `src/report.rs` (mới) | kiểu `Fact`, `Measure`, `FactSource` — hợp đồng trung lập để module khai số liệu cho báo cáo |
-| `src/module.rs` | `Module::facts()` và `Module::relocation()` kèm cài đặt mặc định (D-038); `StartContext::fact_sources()` |
+| `src/module.rs` | `Module::facts()` và `Module::relocation()` kèm cài đặt mặc định; `StartContext::fact_sources()` |
 | `src/tenancy/distribution.rs` (mới) | khung phân phối cha → con: `Distributor`, `DistributionApply`, `distribution_migration(module)` |
 | `src/tenancy/relocate.rs` (mới) | tách / gộp khách: chính sách theo bảng, kế hoạch (dry-run), chép có lọc + đổi `tenant_id`, kiểm, chuyển, dọn; bảng `kernel_relocations` (mặt điều khiển) |
 | `src/transfer.rs` | thêm chép **có lọc dòng và ghi đè cột** (dùng lại đọc theo snapshot, ghi theo kiểu cột của đích) |
-| `src/tenancy/sandbox/` (mới) | sandbox (D-232): tạo / gia hạn / xoá, sao cấu hình qua `Distributor`, đẩy sang khách thật, `Partners` (sổ đối tác) và bộ giả của đối tác, hộp thư giả, lớp HTTP gắn header sandbox |
-| `src/module.rs` (thêm) | `Module::sandbox_copy()`, `Module::promotable()` kèm cài đặt mặc định (D-038, D-232); `StartContext::partners()` |
+| `src/tenancy/sandbox/` (mới) | sandbox: tạo / gia hạn / xoá, sao cấu hình qua `Distributor`, đẩy sang khách thật, `Partners` (sổ đối tác) và bộ giả của đối tác, hộp thư giả, lớp HTTP gắn header sandbox |
+| `src/module.rs` (thêm) | `Module::sandbox_copy()`, `Module::promotable()` kèm cài đặt mặc định; `StartContext::partners()` |
 
 **Module mới** `modules/reporting` · crate `autoxide-reporting` — đăng ký **cuối cùng** trong
 `crates/app/src/modules.rs`. Sở hữu bảng `reporting_…`, permission `reporting.*`, lỗi `reporting.*`.
@@ -62,7 +60,7 @@ không có `org_id` (mặc định suy từ phân loại bảng của bước 33
 gộp riêng (nối vào chuỗi băm của database đích). CLI `crates/app/src/commands/tenant.rs`: `autoxide tenant
 split|merge|relocation-status`.
 
-Thêm cho sandbox và nhóm nút (D-232):
+Thêm cho sandbox và nhóm nút:
 
 - `organizations`: bảng `organizations_group`, `organizations_group_member`, REST / tool MCP nhóm, trait
   `OrgGroups` trong `api`; khai `sandbox_copy` cho cây tổ chức và cài đặt nút.
@@ -80,7 +78,7 @@ Thêm cho sandbox và nhóm nút (D-232):
 **Ngoài phạm vi**: dashboard / giao diện (luật 9); báo cáo theo nghiệp vụ của module chưa có (đơn hàng,
 tồn kho — module đó tự khai fact khi dựng); kho dữ liệu cột (OLAP) hay database báo cáo ngoài SQLite /
 Postgres; đồng bộ hai chiều con → cha của dữ liệu nghiệp vụ (chỉ số liệu báo cáo đi lên, dữ liệu đi xuống
-bằng phân phối); sao người mua, đơn, sổ cái, thông báo sang sandbox; bộ nối đối tác thật trong sandbox (D-232).
+bằng phân phối); sao người mua, đơn, sổ cái, thông báo sang sandbox; bộ nối đối tác thật trong sandbox.
 
 ## Thiết kế
 
@@ -117,7 +115,7 @@ pub fn fact_sources(&self) -> Vec<(&'static str /* module */, FactSource)>;
 ```rust
 /// Module cài để áp một bản ghi của khách cha vào khách con — gọi service của chính module, trong ngữ cảnh con.
 #[async_trait] pub trait DistributionApply: Send + Sync {
-    /// Phải idempotent: tạo bằng `reference = "dist:{parent_tenant}:{record_kind}:{record_id}"` (D-184), cập nhật
+    /// Phải idempotent: tạo bằng `reference = "dist:{parent_tenant}:{record_kind}:{record_id}"`, cập nhật
     /// chỉ khi `version` lớn hơn `source_version` đang lưu ở con (UPDATE … WHERE source_version < ?).
     async fn apply(&self, child: &TenantContext, actor: Actor, item: &DistributionItem) -> Result<Applied, Error>;
 }
@@ -159,7 +157,7 @@ fn relocation(&self) -> Relocation { Relocation::inferred() }
 }
 ```
 
-**Kernel `tenancy::sandbox`** (D-232) — khách thử nghiệm và sổ đối tác:
+**Kernel `tenancy::sandbox`** — khách thử nghiệm và sổ đối tác:
 
 ```rust
 pub enum TenantKind { Production, Sandbox }             // cột `kernel_tenants.kind`
@@ -188,7 +186,7 @@ impl SandboxInbox {
     async fn allowed(&self, sandbox: &TenantContext, emails: &[String]) -> Result<Vec<bool>, Error>;
 }
 
-// module.rs — API mới, mặc định: không sao gì, không đẩy được gì (D-038).
+// module.rs — API mới, mặc định: không sao gì, không đẩy được gì.
 fn sandbox_copy(&self) -> Option<Arc<dyn SandboxCopy>> { None }
 fn promotable(&self) -> Vec<Promotable> { Vec::new() }
 
@@ -203,7 +201,7 @@ pub struct Promotable { pub kind: &'static str /* `<module>.<loại>`, vd "conte
                         pub description: &'static str, pub apply: Arc<dyn PromoteApply> }
 #[async_trait] pub trait PromoteApply: Send + Sync {
     /// Ghi bản ghi `id` của sandbox sang khách thật qua service của module, LUÔN ở dạng nháp / tắt.
-    /// Idempotent theo `reference = "promote:{sandbox}:{kind}:{id}"` (D-184).
+    /// Idempotent theo `reference = "promote:{sandbox}:{kind}:{id}"`.
     async fn promote(&self, sandbox: &TenantContext, target: &TenantContext, actor: Actor, id: Uuid)
         -> Result<Promoted, Error>;
 }
@@ -212,9 +210,9 @@ pub enum Promoted { CreatedDraft(Uuid), UpdatedDraft(Uuid), Unchanged(Uuid),
 ```
 
 `Distributor::publish` nhận thêm đích `Targets::Sandbox(TenantId)`: hợp lệ khi `sandbox_of` của đích là khách
-gửi (D-232); kiểm "còn là con cháu" của job phân phối chấp nhận đích này.
+gửi; kiểm "còn là con cháu" của job phân phối chấp nhận đích này.
 
-**`organizations::api::OrgGroups`** (D-232) — `organizations` công bố, `reporting` `require` (đăng ký sau):
+**`organizations::api::OrgGroups`** — `organizations` công bố, `reporting` `require` (đăng ký sau):
 
 ```rust
 #[async_trait] pub trait OrgGroups: Send + Sync {
@@ -241,8 +239,8 @@ Cột như bước 36: UUIDv7, UTC, tiền = `<tên>_minor` + `<tên>_currency`,
 |---|---|---|
 | `reporting_local_facts` | `id`, `tenant_id` (khách **nguồn**), `source_event_id`, `fact_index` (thứ tự trong event), `kind`, `org_id`, `occurred_at`, `local_day` (ngày theo múi giờ của nút nguồn), `amount_minor`, `amount_currency`, `quantity`, `dimensions` (JSON), `created_at`, `forwarded_at` (null = chưa đẩy) | unique (`tenant_id`, `source_event_id`, `fact_index`); index (`tenant_id`, `forwarded_at`, `id`) |
 | `reporting_facts` | kho của cây — chỉ ở database của **khách gốc** của cây: `id` (= id fact cục bộ), `tenant_id` (khách gốc), `source_tenant_id`, `kind`, `org_id`, `occurred_at`, `local_day`, `amount_*`, `quantity`, `dimensions`, `received_at` | unique (`tenant_id`, `source_tenant_id`, `id`); index (`tenant_id`, `kind`, `local_day`); index (`tenant_id`, `source_tenant_id`, `kind`, `local_day`) |
-| `reporting_daily` | cộng dồn theo ngày: `tenant_id` (gốc), `source_tenant_id`, `org_id` (nút gốc = ID khách khi số liệu không nêu nút — D-20261118-step38-report-facts), `kind`, `local_day`, `currency` (chuỗi rỗng khi không có tiền), `amount_minor`, `quantity`, `fact_count` | PK (`tenant_id`, `source_tenant_id`, `org_id`, `kind`, `local_day`, `currency`) |
-| `reporting_fact_dimensions` | chiều của số liệu trong kho (D-20261118-step38-report-facts): `tenant_id` (gốc), `fact_id`, `name`, `value` | PK (`tenant_id`, `fact_id`, `name`); index (`tenant_id`, `name`, `value`, `fact_id`) |
+| `reporting_daily` | cộng dồn theo ngày: `tenant_id` (gốc), `source_tenant_id`, `org_id` (nút gốc = ID khách khi số liệu không nêu nút), `kind`, `local_day`, `currency` (chuỗi rỗng khi không có tiền), `amount_minor`, `quantity`, `fact_count` | PK (`tenant_id`, `source_tenant_id`, `org_id`, `kind`, `local_day`, `currency`) |
+| `reporting_fact_dimensions` | chiều của số liệu trong kho: `tenant_id` (gốc), `fact_id`, `name`, `value` | PK (`tenant_id`, `fact_id`, `name`); index (`tenant_id`, `name`, `value`, `fact_id`) |
 | `reporting_rehomes` | nhật ký dời kho khi cây đổi (tách, gộp, đổi khách cha): `id`, `tenant_id` (khách bị dời), `from_root`, `to_root`, `status`, `moved_facts`, `started_at`, `finished_at` | index (`tenant_id`, `started_at`) |
 
 Không có `user_id` hay dữ liệu cá nhân trong fact → kho gộp không phải xoá gì khi có `USER_DELETED`, và
@@ -257,7 +255,7 @@ của con nằm ở database của gốc).
 | `<module>_distribution_targets` | `id`, `tenant_id` (cha), `distribution_id`, `target_tenant_id`, `status` (`pending`/`applied`/`skipped`/`failed`), `applied_record_id`, `outcome`, `attempts`, `last_error`, `applied_at` | unique (`tenant_id`, `distribution_id`, `target_tenant_id`) |
 
 Ở khách con, bảng của module lưu `source_tenant_id`, `source_record_id`, `source_version` trên bản ghi nhận
-được (cột của module, không phải bảng chung) cùng `reference` theo D-184.
+được (cột của module, không phải bảng chung) cùng `reference`.
 
 **Kernel `tenancy::relocate`** — mặt điều khiển: `kernel_relocations` (`id`, `kind` `split`/`merge`,
 `source_tenant_id`, `target_tenant_id`, `org_id` (gốc nhánh tách / nút nhận khi gộp), `placement`
@@ -265,9 +263,9 @@ của con nằm ở database của gốc).
 `cleaned` → `done`; hoặc `failed`; `requested` cho yêu cầu của khách), `plan` (JSON: bảng, số dòng, cảnh báo, xung
 đột), `options` (slug, tên, lý do, khách gốc trước / sau), `error`, `runner`, `created_by`, `created_at`, `updated_at`)
 — migration kernel `m0035_create_relocations`. Khách hàng có thêm trạng thái `merged` (không thêm cột `merged_into`:
-khách nhận đọc từ lượt gộp — D-20261118-step38-relocation).
+khách nhận đọc từ lượt gộp).
 
-**Kernel `tenancy::sandbox`** (D-232):
+**Kernel `tenancy::sandbox`**:
 
 - `kernel_tenants` (mặt điều khiển) thêm cột bằng migration mới: `kind` (`production` / `sandbox`, NOT NULL,
   dòng cũ nhận `production`), `sandbox_of` (uuid NULL, khách gốc; không FK), `sandbox_expires_at` (NULL với khách
@@ -279,7 +277,7 @@ khách nhận đọc từ lượt gộp — D-20261118-step38-relocation).
 |---|---|---|
 | `kernel_sandbox_messages` | hộp thư giả: `tenant_id` (sandbox), `id`, `channel` (`mail` / `sms` / `zns` / `webhook` / `partner`), `recipient` (email, số, URL hay tên đối tác), `subject` (NULL), `body` (`text`, cắt 64 KiB), `reason` (`recipient_not_allowed` / `url_not_allowed` / `partner_double`), `created_at` | PK (`tenant_id`, `id`); index (`tenant_id`, `created_at`, `id`); index (`tenant_id`, `channel`, `created_at`) |
 
-**`organizations`** (D-232) — cấp khách:
+**`organizations`** — cấp khách:
 
 | Bảng | Cột | Khoá / index |
 |---|---|---|
@@ -291,7 +289,7 @@ khách nhận đọc từ lượt gộp — D-20261118-step38-relocation).
 1. **Rút fact (ở database nguồn)**: `reporting` đăng ký `Subscription::new(source.event, handler)` cho mỗi
    `FactSource`. Bộ phát event của database nguồn giao event → handler gọi `extract` → tính `local_day` theo
    múi giờ của nút (cài đặt kế thừa của bước 34; không có nút thì múi giờ khách) → INSERT
-   `reporting_local_facts` ON CONFLICT DO NOTHING (nhận lại event không tạo bản trùng — D-054). Không đụng
+   `reporting_local_facts` ON CONFLICT DO NOTHING (nhận lại event không tạo bản trùng). Không đụng
    database khác ở bước này, nên database của gốc đang bảo trì không làm hỏng event.
 2. **Đẩy lên kho của cây**: lịch `reporting.forward` (mỗi `AUTOXIDE_REPORTING_FORWARD_SECONDS`, mặc định 5,
    chạy trên từng database): với mỗi khách có fact `forwarded_at IS NULL`, lấy tối đa 500 dòng theo `id`, xác
@@ -340,7 +338,7 @@ khách nhận đọc từ lượt gộp — D-20261118-step38-relocation).
 ### Luồng 3 — tách và gộp
 
 Nguồn và đích luôn là **hai database khác nhau** (`tenancy.relocation_same_database`): muốn tách vào database chung
-hay gộp hai khách cùng database thì dời một khách trước bằng `autoxide tenant move` (D-20261118-step38-relocation). Khách
+hay gộp hai khách cùng database thì dời một khách trước bằng `autoxide tenant move`. Khách
 mới có ID = ID nút gốc N.
 
 **Tách** nhánh gốc N của khách T thành khách T' (`autoxide tenant split --tenant T --org N --name … --placement
@@ -381,14 +379,14 @@ Chạy được với mọi cặp vị trí: SQLite → SQLite, Postgres → Pos
 `transfer.rs` nên cặp SQLite ↔ Postgres cũng chạy (gate chỉ chạy một loại mỗi lượt — test cặp chéo khi có cả
 hai URL, như test của `autoxide copy`).
 
-### Luồng 4 — khách thử nghiệm (sandbox) cách ly (D-232)
+### Luồng 4 — khách thử nghiệm (sandbox) cách ly
 
 **Tạo.** Chủ khách (`kernel.sandboxes.manage` ở khách thật) gọi `POST /api/v1/kernel/tenants/{id}/sandboxes`
 `{name, products?, role_id?}`:
 
 1. Kiểm `{id}` là khách hiện tại của người gọi (hay nhân sự nền tảng), là khách thật (sandbox của sandbox →
    `tenancy.sandbox_nested`), và giữ chỗ hạn mức gói `kernel.sandboxes` (`Limit::count`, gói không đặt thì 1 — kể cả khách không có thuê bao: ngoại lệ có chủ đích của
-   "không thuê bao = không giới hạn" ở bước 35, vì mỗi sandbox tốn tài nguyên — D-232;
+   "không thuê bao = không giới hạn" ở bước 35, vì mỗi sandbox tốn tài nguyên;
    vượt → `limit_exceeded` của bước 35) với `reference = "kernel.sandbox:<id>"`.
 2. Ghi `kernel_tenants` `Provisioning`, `kind = sandbox`, `sandbox_of = {id}`, `parent_id` NULL,
    `sandbox_expires_at = now + AUTOXIDE_TENANCY_SANDBOX_DAYS`, **cùng placement với khách gốc**: khách gốc ở
@@ -397,7 +395,7 @@ hai URL, như test của `autoxide copy`).
 3. `seed_tenant` của mọi module như khách mới (bước 33), rồi job `kernel.sandbox_copy`: duyệt module theo thứ
    tự đăng ký, gọi `SandboxCopy::items` của từng module, `Distributor::publish(…, Targets::Sandbox(id))` — dùng
    lại hạ tầng phân phối cha → con, nên chạy lại không tạo bản trùng. Trả `Created` (201 + `Location`) với
-   `status = provisioning` và id job; tiến độ qua job API chung (D-213). Xong thì `Active`, event
+   `status = provisioning` và id job; tiến độ qua job API chung. Xong thì `Active`, event
    `kernel.sandbox_created`; `auth` nghe event, tạo `auth_delegation` từ khách gốc sang sandbox với `role_id`
    (mặc định role `admin` của khách gốc), hết hạn cùng sandbox — nhân viên vào sandbox bằng đường uỷ quyền của
    bước 34 (header `Autoxide-Tenant`), không có tài khoản riêng.
@@ -451,12 +449,12 @@ bị tạm khoá → sandbox của nó cũng bị chặn; khách gốc bị xoá
   khách thật (có `source_record_id`) thành bản nháp / bản sửa đổi chờ đăng của chính bản ghi gốc; bản ghi tạo
   mới trong sandbox thành bản ghi mới ở khách thật. Bản đang đăng / đang bật không bao giờ bị ghi đè.
 - Trùng tên / đường dẫn (slug) / mã ở khách thật → mục đó `conflict` kèm trường và câu báo, mục khác vẫn chạy.
-- Chạy lại: `reference` (D-184) tìm thấy bản đã đẩy → `UpdatedDraft` nếu nội dung đổi và bản đó còn là nháp,
+- Chạy lại: `reference` tìm thấy bản đã đẩy → `UpdatedDraft` nếu nội dung đổi và bản đó còn là nháp,
   `Unchanged` nếu không đổi — không tạo trùng.
 - Trả `Data<PromoteResult>`: mỗi mục `{kind, id, outcome, target_id, conflict}`; event `kernel.sandbox_promoted`
   (số mục theo kết quả) ghi ở khách thật.
 
-### Luồng 5 — nhóm nút ngoài cây cho báo cáo (D-232)
+### Luồng 5 — nhóm nút ngoài cây cho báo cáo
 
 - Nhóm là tập nút tự do trong **một** khách (vd "cửa hàng miền Bắc", "cửa hàng nhượng quyền"), không theo cây,
   một nút ở nhiều nhóm được. Quản lý ở `organizations` (`organizations.groups.manage`, chỉ cấp ở độ sâu `tenant`
@@ -466,7 +464,7 @@ bị tạm khoá → sandbox của nó cũng bị chặn; khách gốc bị xoá
   người gọi (cùng luật lọc ở Luồng 1 bước 4); nút ngoài phạm vi bị bỏ và response ghi `excluded_org_count` (tổng
   và theo từng nhóm khi `group_by=group`). Nhóm chỉ lọc fact của chính khách sở hữu nhóm (`source_tenant_id` =
   khách người gọi), không lọc khách con.
-- `group_by=group` cần `group_ids` (thiếu → 422, D-20261118-step38-groups): một fact thuộc nút ở hai nhóm được tính ở cả hai nhóm — tổng các nhóm có thể lớn hơn tổng
+- `group_by=group` cần `group_ids` (thiếu → 422): một fact thuộc nút ở hai nhóm được tính ở cả hai nhóm — tổng các nhóm có thể lớn hơn tổng
   chung (ghi trong mô tả OpenAPI).
 - Xoá nút / lưu trữ nút không xoá thành viên (báo cáo lịch sử vẫn gom được); xoá nhóm không xoá fact.
 
@@ -477,7 +475,7 @@ bị tạm khoá → sandbox của nó cũng bị chặn; khách gốc bị xoá
 | Method + path | Permission | Tóm tắt |
 |---|---|---|
 | `GET /kinds` | `reporting.read` | các loại fact đã khai (kind, mô tả, đơn vị: tiền / số, dimension được phép) |
-| `GET /summary?kind=&from=&to=&group_by=day\|week\|month\|tenant\|org\|group&tenant_ids=&org_ids=&group_ids=&currency=` | `reporting.read` | tổng theo nhóm: `by_currency[]` (`amount`, `quantity`, `count`), `converted` (khi có `currency`), `missing_rates[]`, `excluded_org_count` (khi có `group_ids` / `group_by=group`, D-232); đọc `reporting_daily`; khoảng tối đa 366 ngày khi nhóm theo ngày (`reporting.range_too_large`) |
+| `GET /summary?kind=&from=&to=&group_by=day\|week\|month\|tenant\|org\|group&tenant_ids=&org_ids=&group_ids=&currency=` | `reporting.read` | tổng theo nhóm: `by_currency[]` (`amount`, `quantity`, `count`), `converted` (khi có `currency`), `missing_rates[]`, `excluded_org_count` (khi có `group_ids` / `group_by=group`); đọc `reporting_daily`; khoảng tối đa 366 ngày khi nhóm theo ngày (`reporting.range_too_large`) |
 | `GET /facts?kind=&from=&to=&tenant_ids=&org_ids=&group_ids=&dimensions=<tên>:<giá trị>,…` | `reporting.read` | `Page` fact thô để xem chi tiết (`fetch_page`, `limit`/`cursor`/`order`) |
 | `GET /lag` | `reporting.manage` | với từng khách trong cây: số fact chưa đẩy, fact cũ nhất chưa đẩy, lần đẩy cuối |
 | `POST /rebuild` | `reporting.manage` | đặt lại `forwarded_at` của fact cục bộ còn giữ cho một khách (đẩy lại; unique chặn trùng); trả số dòng |
@@ -489,12 +487,12 @@ Phân phối không có route chung ở kernel: module dùng nó tự mở `POST
 
 Tách / gộp: CLI (`autoxide tenant split|merge|relocation-status`) là cách chính cho người vận hành. Mặt điều
 khiển thêm `POST /api/v1/kernel/relocations` (`dry_run` mặc định `true`) và `GET /api/v1/kernel/relocations/{id}`
-— chỉ nhân sự nền tảng (`kernel.tenants.relocate` + tài khoản khách nền tảng, D-210, D-20261118-step38-relocation),
+— chỉ nhân sự nền tảng (`kernel.tenants.relocate` + tài khoản khách nền tảng),
 chạy bằng job `kernel.relocate`. Khách không tự tách / gộp: khách chỉ gửi yêu cầu
 (`POST /api/v1/kernel/tenant/relocation-requests`, `GET …/{id}`, permission `kernel.relocations.request`), yêu cầu vào
 hộp việc của nhân sự nền tảng (nguồn việc `kernel.relocation_requests`), nhân sự chạy nó bằng `request_id`.
 
-**`/api/v1/kernel`** — sandbox (D-232):
+**`/api/v1/kernel`** — sandbox:
 
 | Method + path | Permission | Tóm tắt |
 |---|---|---|
@@ -508,14 +506,14 @@ hộp việc của nhân sự nền tảng (nguồn việc `kernel.relocation_re
 
 Sandbox `{id}` không phải sandbox của khách người gọi → `tenancy.sandbox_not_found` (404, không lộ tồn tại).
 
-**`/api/v1/organizations`** — nhóm nút (D-232):
+**`/api/v1/organizations`** — nhóm nút:
 
 | Method + path | Permission | Tóm tắt |
 |---|---|---|
 | `GET /groups?q=` | `organizations.units.read` | `Page` nhóm; `member_count` chỉ đếm nút trong phạm vi người gọi, `excluded_org_count` số nút ngoài phạm vi |
 | `POST /groups` `{name, description?}` | `organizations.groups.manage` | → `Created` |
 | `GET /groups/{id}` · `PATCH /groups/{id}` · `DELETE /groups/{id}` | units.read · groups.manage (`If-Match`) · groups.manage | |
-| `GET /groups/{id}/members` | `organizations.units.read` | `Page` nút thành viên **trong phạm vi** người gọi; số nút ngoài phạm vi là `excluded_org_count` của `GET /groups/{id}` (D-20261118-step38-groups) |
+| `GET /groups/{id}/members` | `organizations.units.read` | `Page` nút thành viên **trong phạm vi** người gọi; số nút ngoài phạm vi là `excluded_org_count` của `GET /groups/{id}` |
 | `POST /groups/{id}/members` `{org_ids}` | `organizations.groups.manage` | thêm (gọi lại không trùng); nút không thuộc khách → `organizations.group_member_invalid` |
 | `DELETE /groups/{id}/members/{org_id}` | `organizations.groups.manage` | bỏ một nút; không có thì vẫn 204 |
 
@@ -524,7 +522,7 @@ Sandbox `{id}` không phải sandbox của khách người gọi → `tenancy.sa
 `reporting.kinds`, `reporting.summary`, `reporting.facts` (cùng service, cùng permission với REST; nhận
 `group_ids`). Không có tool cho tách / gộp (việc của người vận hành, không hoàn tác được bằng một lệnh).
 
-D-232: `kernel.sandboxes.list`, `kernel.sandboxes.create`, `kernel.sandboxes.extend`, `kernel.sandboxes.promote`,
+`kernel.sandboxes.list`, `kernel.sandboxes.create`, `kernel.sandboxes.extend`, `kernel.sandboxes.promote`,
 `kernel.sandbox_messages.list` (read-only, gọi trong sandbox) — agent thử cấu hình trong sandbox rồi đẩy sang;
 không có tool xoá sandbox (chỉ REST có người). `organizations.list_groups` (read-only),
 `organizations.create_group`, `organizations.add_group_members`, `organizations.remove_group_member`.
@@ -533,9 +531,9 @@ không có tool xoá sandbox (chỉ REST có người). `organizations.list_grou
 
 `reporting` không phát event nghiệp vụ. Kernel: `kernel.relocation_started`, `kernel.relocation_failed` (ghi ở khách
 nguồn), `kernel.relocation_finished` (ghi ở khách nhận, kèm khách gốc trước / sau — `reporting` nghe để dời kho), vào
-audit (D-20261118-step38-relocation), `tenancy.delegated_access` (nếu bước 34 chưa có).
+audit, `tenancy.delegated_access` (nếu bước 34 chưa có).
 
-D-232: kernel `kernel.sandbox_created`, `kernel.sandbox_extended`, `kernel.sandbox_deleted` (ghi ở khách gốc;
+kernel `kernel.sandbox_created`, `kernel.sandbox_extended`, `kernel.sandbox_deleted` (ghi ở khách gốc;
 payload: id sandbox, hạn — `auth` nghe `created` / `deleted` để tạo / thu hồi uỷ quyền), `kernel.sandbox_promoted`
 (ở khách thật). `organizations`: `organizations.group_created`, `organizations.group_updated`,
 `organizations.group_deleted`, `organizations.group_members_changed` (payload: id nhóm, số nút thêm / bỏ).
@@ -546,7 +544,7 @@ payload: id sandbox, hạn — `auth` nghe `created` / `deleted` để tạo / t
 `reporting.rehome` (job, khi nghe `kernel.relocation_finished`); `<module>.distribute` (job của module
 dùng `Distributor`, `unique_key` theo đích). Mọi bộ chạy chịu được chạy lại.
 
-D-232: `kernel.sandbox_copy` (job, `unique_key = "sandbox_copy:{sandbox}"`, chạy lại tiếp từ module / con trỏ
+`kernel.sandbox_copy` (job, `unique_key = "sandbox_copy:{sandbox}"`, chạy lại tiếp từ module / con trỏ
 đã xong), `kernel.expire_sandboxes` (lịch mỗi giờ, database điều khiển, `NO_TENANT`).
 
 ### Cấu hình (Setting)
@@ -557,11 +555,11 @@ D-232: `kernel.sandbox_copy` (job, `unique_key = "sandbox_copy:{sandbox}"`, ch�
 | `AUTOXIDE_REPORTING_FORWARD_BATCH` | 500 | số fact mỗi transaction ở database gốc |
 | `AUTOXIDE_REPORTING_LOCAL_RETENTION_DAYS` | 35 | giữ fact cục bộ đã đẩy để đẩy lại / dời kho |
 | `AUTOXIDE_RELOCATION_DRAIN_SECONDS` | 300 | chờ outbox / job của khách rỗng trước khi tách / gộp |
-| `AUTOXIDE_TENANCY_SANDBOX_DAYS` | 30 | sandbox không gia hạn thì hết hạn sau chừng này ngày (1–365) (D-232) |
-| `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` | 50 | trần của tuỳ chọn `products` khi tạo sandbox (0–1000) (D-232) |
-| `AUTOXIDE_TENANCY_SANDBOX_DOMAIN` | (trống) | tên miền cha của website sandbox (`<slug>.<giá trị>`); trống = chỉ vào bằng header (D-232) |
+| `AUTOXIDE_TENANCY_SANDBOX_DAYS` | 30 | sandbox không gia hạn thì hết hạn sau chừng này ngày (1–365) |
+| `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` | 50 | trần của tuỳ chọn `products` khi tạo sandbox (0–1000) |
+| `AUTOXIDE_TENANCY_SANDBOX_DOMAIN` | (trống) | tên miền cha của website sandbox (`<slug>.<giá trị>`); trống = chỉ vào bằng header |
 
-Cài đặt theo khách (D-232, `Module::tenant_settings` của kernel): `kernel.sandbox.webhook_urls` — danh sách tiền
+Cài đặt theo khách (`Module::tenant_settings` của kernel): `kernel.sandbox.webhook_urls` — danh sách tiền
 tố URL webhook được gửi thật từ sandbox; chỉ có nghĩa ở sandbox.
 
 Sinh lại `.env.example`.
@@ -571,7 +569,7 @@ Sinh lại `.env.example`.
 `reporting.read` (có phạm vi `unit` / `subtree` / `tenant` như mọi permission của bước 34),
 `reporting.manage`. Tách / gộp dùng permission nhân sự nền tảng của bước 33/34 (không phải permission của khách).
 
-D-232: `kernel.sandboxes.read`, `kernel.sandboxes.manage` (chỉ cấp ở độ sâu `tenant`; role `admin` của khách có);
+`kernel.sandboxes.read`, `kernel.sandboxes.manage` (chỉ cấp ở độ sâu `tenant`; role `admin` của khách có);
 `organizations.groups.manage` (chỉ cấp ở độ sâu `tenant`). Đọc nhóm dùng `organizations.units.read` có sẵn.
 
 ### Mã lỗi (`locales/vi.json`)
@@ -587,17 +585,17 @@ D-232: `kernel.sandboxes.read`, `kernel.sandboxes.manage` (chỉ cấp ở độ
 | `tenancy.distribution_target_invalid` (kernel) | 422 | Khách `{tenant}` không phải khách con của khách gửi. |
 | `tenancy.relocation_conflict` (kernel) | 409 | Không tách / gộp được: {count} xung đột, xem báo cáo của lần chạy `{id}`. |
 | `tenancy.relocation_in_progress` (kernel) | 409 | Khách này đang có một lần tách / gộp chưa xong (`{id}`). Chạy tiếp bằng `--resume` hoặc chờ nó xong. |
-| `tenancy.relocation_not_found`, `…_org_invalid`, `…_same_database`, `…_tenant_exists`, `…_not_active`, `…_platform`, `…_cycle`, `…_schema_differs`, `…_drain_timeout`, `…_count_mismatch` (kernel, D-20261118-step38-relocation) | 404 / 409 | Xem `crates/kernel/locales/vi.json`. |
-| `tenancy.sandbox_not_found` (kernel, D-232) | 404 | Không có bản thử `{id}` của khách hàng này. |
-| `tenancy.sandbox_nested` (kernel, D-232) | 422 | Không tạo được bản thử từ một bản thử; tạo từ khách hàng thật. |
-| `tenancy.sandbox_forbidden` (kernel, D-232) | 403 | Bản thử không làm được việc `{action}`; làm việc này ở khách hàng thật. |
-| `tenancy.promote_kind_unknown` (kernel, D-232) | 422 | Không đẩy được loại `{kind}` sang khách thật. Xem danh sách ở `GET /api/v1/kernel/sandboxes/promotable`. |
-| `tenancy.promote_too_many` (kernel, D-232) | 422 | Mỗi lần đẩy tối đa {max} mục; chia thành nhiều lần. |
-| `reporting.group_not_found` (D-232) | 404 | Không có nhóm nút `{id}` trong khách hàng này. |
-| `organizations.group_not_found` (D-232) | 404 | Không có nhóm nút `{id}`. |
-| `organizations.group_name_taken` (D-232) | 409 | Tên nhóm `{name}` đã được dùng cho một nhóm khác. |
-| `organizations.group_member_invalid` (D-232) | 422 | Các nút sau không thuộc khách hàng này: {ids}. |
-| `organizations.group_too_large` (D-232) | 422 | Mỗi nhóm có tối đa {max} nút. |
+| `tenancy.relocation_not_found`, `…_org_invalid`, `…_same_database`, `…_tenant_exists`, `…_not_active`, `…_platform`, `…_cycle`, `…_schema_differs`, `…_drain_timeout`, `…_count_mismatch` (kernel) | 404 / 409 | Xem `crates/kernel/locales/vi.json`. |
+| `tenancy.sandbox_not_found` (kernel) | 404 | Không có bản thử `{id}` của khách hàng này. |
+| `tenancy.sandbox_nested` (kernel) | 422 | Không tạo được bản thử từ một bản thử; tạo từ khách hàng thật. |
+| `tenancy.sandbox_forbidden` (kernel) | 403 | Bản thử không làm được việc `{action}`; làm việc này ở khách hàng thật. |
+| `tenancy.promote_kind_unknown` (kernel) | 422 | Không đẩy được loại `{kind}` sang khách thật. Xem danh sách ở `GET /api/v1/kernel/sandboxes/promotable`. |
+| `tenancy.promote_too_many` (kernel) | 422 | Mỗi lần đẩy tối đa {max} mục; chia thành nhiều lần. |
+| `reporting.group_not_found` | 404 | Không có nhóm nút `{id}` trong khách hàng này. |
+| `organizations.group_not_found` | 404 | Không có nhóm nút `{id}`. |
+| `organizations.group_name_taken` | 409 | Tên nhóm `{name}` đã được dùng cho một nhóm khác. |
+| `organizations.group_member_invalid` | 422 | Các nút sau không thuộc khách hàng này: {ids}. |
+| `organizations.group_too_large` | 422 | Mỗi nhóm có tối đa {max} nút. |
 
 Vượt hạn mức sandbox dùng `limit_exceeded` (403) của bước 35, không thêm mã.
 
@@ -617,18 +615,18 @@ Vượt hạn mức sandbox dùng `limit_exceeded` (403) của bước 35, khôn
    `kernel`…), `xtask` / testkit kiểm mọi bảng cấp khách có chính sách → **mục 3**.
 8. Tách: trạng thái, `--resume`, chuyển mặt điều khiển, dọn, dời kho báo cáo → **mục 3**.
 9. Gộp + test khứ hồi (tách rồi gộp lại, so toàn bộ dữ liệu với trước khi tách) → **mục 3**.
-10. Route mặt điều khiển `relocations` cho nhân sự nền tảng (dry-run mặc định, job, D-210) + test → **mục D-210**.
+10. Route mặt điều khiển `relocations` cho nhân sự nền tảng (dry-run mặc định, job) + test → **tách / gộp khách qua API**.
 11. Nhóm nút: bảng, REST, tool MCP, event của `organizations`; `OrgGroups` trong `api`; `reporting` nhận
-    `group_ids` / `group_by=group`, giao với phạm vi, `excluded_org_count` → **mục nhóm nút (D-232)**.
+    `group_ids` / `group_by=group`, giao với phạm vi, `excluded_org_count` → **mục nhóm nút**.
 12. Sandbox, phần nền: cột mới của `kernel_tenants`, `TenantKind`, `is_sandbox`, tạo / gia hạn / xoá / hết hạn,
     hạn mức `kernel.sandboxes`, uỷ quyền vào sandbox (`auth`), header `Autoxide-Sandbox` + `noindex`,
-    `Targets::Sandbox` → **mục sandbox (D-232)**.
+    `Targets::Sandbox` → **mục sandbox**.
 13. Sandbox, cách ly: `Partners` + bộ giả của mọi trait đối tác bước 36–37, `kernel_sandbox_messages`, chặn mail
     (`SandboxRecipients`) và webhook; `ledger`, `invoices`, `tax`, `compliance`, `notifications` chuyển sang
-    `Partners`; huy hiệu "bản thử" của `compliance` → **mục sandbox (D-232)**.
+    `Partners`; huy hiệu "bản thử" của `compliance` → **mục sandbox**.
 14. Sandbox, sao và đẩy: `Module::sandbox_copy` / `promotable`, job `kernel.sandbox_copy`; khai cho `kernel`
     (cài đặt), `organizations`, `auth` (role), `content` (trang, menu), `notifications` (mẫu mail); API promote →
-    **mục sandbox (D-232)**.
+    **mục sandbox**.
 15. Tài liệu: `docs/MULTI_TENANCY.md` (+ `.vi.md`) — hoặc tài liệu đa khách của bước 33 nếu đã có tên khác —
     thêm phần báo cáo gộp, phân phối, tách / gộp, nhóm nút, sandbox (sao gì, không sao gì, đối tác luôn
     giả); `docs/MODULE_GUIDE.md` (+ `.vi`): khai `facts()`,
@@ -659,12 +657,12 @@ database trống cùng loại do testkit cấp.
   `merge_roundtrip_restores_original_data` (so từng bảng trước tách và sau gộp), `merge_unique_conflict_fails_with_report`,
   `merge_skips_identical_audit_rows`, `reporting_rehomed_after_split`, `every_tenant_table_has_relocation_policy`.
 - Cặp chéo SQLite ↔ Postgres cho tách (chỉ khi có cả hai URL, như test của `autoxide copy`).
-- Route tách / gộp (D-210): `relocation_api_chi_nhan_su_nen_tang`, `relocation_api_mac_dinh_dry_run`.
-- Nhóm nút (D-232): `nhom_gom_nut_hai_nhanh_nguoi_mot_nhanh_chi_thay_phan_minh` (nhóm có nút ở nhánh A và B,
+- Route tách / gộp: `relocation_api_chi_nhan_su_nen_tang`, `relocation_api_mac_dinh_dry_run`.
+- Nhóm nút: `nhom_gom_nut_hai_nhanh_nguoi_mot_nhanh_chi_thay_phan_minh` (nhóm có nút ở nhánh A và B,
   người chỉ có `reporting.read` ở nhánh A thấy tổng của A, `excluded_org_count` = số nút của B; REST và MCP),
   `nhom_khong_cap_quyen_doc_nut`, `group_by_group_tinh_nut_o_hai_nhom`, `nhom_cua_khach_khac_khong_tim_thay`,
   `them_thanh_vien_goi_lai_khong_trung`, `them_dong_thoi_cung_nut_mot_dong` (đồng thời).
-- Sandbox (D-232), mọi test chạy với sandbox ở database chung và ở database riêng của khách gốc:
+- Sandbox, mọi test chạy với sandbox ở database chung và ở database riêng của khách gốc:
   `sandbox_khong_sao_du_lieu_nguoi_mua` (khách gốc có người mua, đơn, bút toán, thông báo → sandbox không có
   dòng nào; so mọi bảng cấp khách), `sandbox_sao_cau_hinh_khuyen_mai_nhap_luat_tat`, `sandbox_toi_da_n_san_pham`,
   `doi_tac_that_khong_bao_gio_duoc_goi_trong_sandbox` (đăng ký bộ nối thật đếm số lần gọi cho mọi trait đối tác,
@@ -680,8 +678,8 @@ database trống cùng loại do testkit cấp.
 
 ## Tiêu chí xong
 
-- [ ] Mọi mục `- [ ]` của bước 38 trong ROADMAP đánh `[x]` (gồm D-210, sandbox và nhóm nút của D-232).
-- [ ] Mọi trait đối tác có bộ giả trong `Partners`; test chứng minh sandbox không gọi bộ nối thật (D-232).
+- [ ] Mọi mục `- [ ]` của bước 38 trong ROADMAP đánh `[x]` (gồm tách / gộp khách, sandbox và nhóm nút).
+- [ ] Mọi trait đối tác có bộ giả trong `Partners`; test chứng minh sandbox không gọi bộ nối thật.
 - [ ] `./gate.sh` đầy đủ xanh trên SQLite và Postgres; `cargo xtask check` xanh.
 - [ ] Mọi bảng cấp khách của mọi module có chính sách tách / gộp (test hay `xtask` chặn bảng thiếu).
 - [ ] Đo độ trễ báo cáo (từ commit event ở con tới có trong `reporting_daily`) và tải của `reporting.forward`
@@ -701,7 +699,7 @@ database trống cùng loại do testkit cấp.
 - **Transaction xuyên hai database không có**: mọi bước hai database phải là "ghi đích idempotent rồi đánh dấu
   nguồn"; không bao giờ giữ transaction ở database này trong lúc chờ database kia (trên SQLite chặn mọi lệnh
   ghi khác của database đó).
-- **Event handler dài**: bộ phát cắt ở 50 giây (D-158) — handler rút fact chỉ ghi cục bộ; đẩy là job.
+- **Event handler dài**: bộ phát cắt ở 50 giây — handler rút fact chỉ ghi cục bộ; đẩy là job.
 - **Ngày báo cáo**: `local_day` tính theo múi giờ của nút lúc rút fact; đổi múi giờ sau đó không tính lại fact cũ
   (ghi trong tài liệu).
 - **Tổng tiền quy đổi**: không cộng hai loại tiền với nhau trước khi quy đổi; quy đổi theo nhóm (tiền, ngày) rồi
@@ -720,13 +718,13 @@ database trống cùng loại do testkit cấp.
   tuần tự theo database gốc, gom các khách cùng gốc.
 - **Khách cha đổi** (gắn con vào cha khác): gốc đổi → phải dời kho báo cáo (`reporting.rehome`), không thì báo cáo
   của gốc mới thiếu lịch sử và gốc cũ vẫn thấy dữ liệu của khách không còn thuộc mình.
-- **Sandbox lọt vào cây** (D-232): sandbox có `parent_id` NULL; mọi chỗ duyệt cây (`descendants`, phân phối
+- **Sandbox lọt vào cây**: sandbox có `parent_id` NULL; mọi chỗ duyệt cây (`descendants`, phân phối
   `AllChildren`, báo cáo, uỷ quyền theo cây) phải bỏ `kind = sandbox`, không thì số liệu thử lẫn vào báo cáo
   thật. Test `fact_cua_sandbox_khong_vao_kho_cua_cay` giữ điều này.
-- **Giữ `Arc` đối tác từ lúc khởi động** (D-232): module lấy `contributions::<dyn PaymentGateway>()` một lần
+- **Giữ `Arc` đối tác từ lúc khởi động**: module lấy `contributions::<dyn PaymentGateway>()` một lần
   trong `start` rồi dùng cho mọi khách sẽ gọi đối tác thật trong sandbox. Chỉ lấy qua `Partners::get(&tenant)`
   ở từng lần gọi; `xtask` chặn `contributions` / `optional` / `require` với trait đối tác ngoài `Partners`.
-- **Sao cả secret** (D-232): cài đặt khách có `secret = true` (thông tin kết nối đối tác, SMTP) không bao giờ sang
+- **Sao cả secret**: cài đặt khách có `secret = true` (thông tin kết nối đối tác, SMTP) không bao giờ sang
   sandbox — sandbox dùng bộ giả nên không cần, và sao là nhân bản secret.
 - **ID trong sandbox**: cùng database với khách gốc, nhiều bảng có PK chỉ `id` — giữ nguyên ID sẽ đụng khoá. Bản
   sao có ID mới, nối về gốc bằng `source_record_id`; đẩy sang dùng nó để tìm bản ghi gốc.
@@ -734,7 +732,7 @@ database trống cùng loại do testkit cấp.
   luật tự động hoá nhận ở trạng thái tắt dù ở sandbox đang bật. Đăng / bật là thao tác riêng của người ở khách thật.
 - **Mail lách qua đường khác**: `notifications`, `newsletter`, `forms`, `comments` đều gửi qua `dyn Mailer` — chặn
   sandbox nằm ở bên cài `dyn Mailer` (module `mail`), không ở từng module gửi; SMS / ZNS / push đi qua `Partners`.
-- **Nhóm thành lỗ quyền** (D-232): kết quả theo nhóm luôn là giao của thành viên với phạm vi người gọi; không dùng
+- **Nhóm thành lỗ quyền**: kết quả theo nhóm luôn là giao của thành viên với phạm vi người gọi; không dùng
   "người có quyền quản lý nhóm thì xem được cả nhóm". `member_count` / `excluded_org_count` chỉ lộ số lượng, không
   lộ ID hay tên nút ngoài phạm vi.
 
@@ -749,7 +747,7 @@ database trống cùng loại do testkit cấp.
   nằm ở đâu.
 - Luật Kế toán 88/2015, Điều 41: tách / gộp giữ nguyên chứng từ, sổ cái và chuỗi niêm phong; không xoá bản ở nguồn
   trước khi bước `verified` xong.
-- Sandbox (D-232): Luật 91/2025/QH15 + NĐ 356/2025 (hiệu lực 01/01/2026), nguyên tắc tối thiểu hoá — chỉ sao cấu
+- Sandbox: Luật 91/2025/QH15 + NĐ 356/2025 (hiệu lực 01/01/2026), nguyên tắc tối thiểu hoá — chỉ sao cấu
   hình, không sao dữ liệu cá nhân; dữ liệu nhân viên nhập thử trong sandbox xoá theo sandbox. NĐ 52/2013/NĐ-CP
   (sửa bởi NĐ 85/2021/NĐ-CP) và Luật Thương mại điện tử 2025: website bán hàng phải thông báo với Bộ Công Thương —
   website sandbox không bán thật (đối tác giả, `noindex`, ghi "bản thử", không gắn logo đã thông báo); có phải
@@ -770,5 +768,5 @@ Ghi quyết định vào `docs/DECISIONS.md` (skill `record-decision`).
 - **Dữ liệu `TenantWide` có dữ liệu cá nhân** (người mua theo khách — bước 34) khi tách: mặc định `Stay` và báo
   tham chiếu vắt ranh giới trong kế hoạch; chép người mua sang khách mới chỉ khi người vận hành bật cờ và có căn cứ
   pháp lý — chọn và ghi quyết định.
-- **Bộ giả của sandbox trả gì** (D-232): kết quả mặc định (thanh toán thành công…) hay cho người thử chọn kịch bản
+- **Bộ giả của sandbox trả gì**: kết quả mặc định (thanh toán thành công…) hay cho người thử chọn kịch bản
   (thất bại, hết hạn) qua cài đặt của sandbox — khuyến nghị bắt đầu bằng kết quả xác định, thêm kịch bản khi cần.

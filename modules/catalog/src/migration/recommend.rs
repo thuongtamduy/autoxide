@@ -1,4 +1,4 @@
-//! m0013: dữ liệu cho sắp bán chạy / đánh giá (D-201) và gợi ý sản phẩm (B-c14):
+//! m0013: dữ liệu cho sắp bán chạy / đánh giá và gợi ý sản phẩm (B-c14):
 //!
 //! - `catalog_sold_products`: một dòng mỗi (đơn hoàn tất, sản phẩm) từ `orders.order_completed`;
 //!   unique theo đơn nên nhận lại event không đếm hai lần.

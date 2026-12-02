@@ -1,4 +1,4 @@
-//! Bán chạy, điểm đánh giá (D-201) và "thường mua cùng" (B-c14), dựng từ event của `orders`.
+//! Bán chạy, điểm đánh giá và "thường mua cùng" (B-c14), dựng từ event của `orders`.
 //!
 //! - `orders.order_completed` → một dòng `catalog_sold_products` mỗi (đơn, sản phẩm); unique theo
 //!   đơn nên nhận lại event không đếm hai lần. Rồi **tính lại từ đầu** cho các sản phẩm của đơn:

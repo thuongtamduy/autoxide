@@ -1,4 +1,4 @@
-//! `docs/arazzo.json` (quy trình nhiều bước cho AI agent, Arazzo 1.0, D-20261128-machine-discovery) phải khớp
+//! `docs/arazzo.json` (quy trình nhiều bước cho AI agent, Arazzo 1.0) phải khớp
 //! `docs/openapi.json`: mỗi bước gọi một `operationId` có thật, `workflowId` và `stepId` (trong một quy trình) không
 //! trùng. Đổi tên hay gỡ một thao tác mà quên quy trình thì gate đỏ (luật `arazzo`).
 

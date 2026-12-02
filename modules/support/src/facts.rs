@@ -1,4 +1,4 @@
-//! Sổ [`FactSource`] (điểm cắm `SupportFacts`, D-230): module đăng ký sau gắn nguồn câu trả lời từ
+//! Sổ [`FactSource`] (điểm cắm `SupportFacts`): module đăng ký sau gắn nguồn câu trả lời từ
 //! dữ liệu chính xác lúc `start`; trả lời tự động (bước 53 mục 6) tra ý định ở đây.
 
 use std::sync::{Arc, RwLock};

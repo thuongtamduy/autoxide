@@ -1,4 +1,4 @@
-//! The kernel's database layer for modules (D-20261126-kernel-data-layer): records, typed columns, queries
+//! The kernel's database layer for modules: records, typed columns, queries
 //! and writes, without any database library type in a module's code. When the library under it moves to a
 //! new major version, only the kernel changes.
 //!

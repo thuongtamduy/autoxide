@@ -1,5 +1,5 @@
 //! The HTTP language-selection layer: reads `Accept-Language`, translates the error `detail` (and each
-//! cell's), and writes `Content-Language` (D-057).
+//! cell's), and writes `Content-Language`.
 
 use std::sync::Arc;
 
@@ -53,7 +53,7 @@ pub(super) async fn localize(
     problem.status = status.as_u16();
     problem.title = status.canonical_reason().unwrap_or("Error").to_owned();
     problem.detail = translations.message(&error, language);
-    // Câu của từng ô cũng dịch (D-262); `errors` dựng theo đúng thứ tự `error.fields()`.
+    // Câu của từng ô cũng dịch; `errors` dựng theo đúng thứ tự `error.fields()`.
     for (entry, field) in problem.errors.iter_mut().zip(error.fields()) {
         entry.detail = translations.field_message(field, language);
     }

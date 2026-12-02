@@ -1,6 +1,6 @@
 //! Hoàn tiền và đổi trả: `orders_refunds` (mọi lượt hoàn của đơn — huỷ, trả hàng, tranh chấp, hoàn
 //! tay; chống trùng theo `reference`) và `orders_returns` (yêu cầu trả hàng của người mua). Mọi index
-//! có `tenant_id` đứng đầu (D-185); tiền là `<tên>_minor` + `currency` (D-20261119-step45-returns).
+//! có `tenant_id` đứng đầu; tiền là `<tên>_minor` + `currency`.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -79,14 +79,14 @@ async fn returns(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .col(schema::string_len("number", 40))
                 // `requested`, `approved`, `rejected`, `received`, `refunded`, `closed`.
                 .col(schema::string_len("status", 16))
-                // Mã của danh sách `orders.return_reason` (D-223).
+                // Mã của danh sách `orders.return_reason`.
                 .col(schema::string_len("reason_code", 64))
                 .col(schema::text_null("buyer_note"))
                 // `refund`, `exchange`.
                 .col(schema::string_len("resolution", 16))
-                // `pickup`, `drop_off`, `in_store` (D-201).
+                // `pickup`, `drop_off`, `in_store`.
                 .col(schema::string_len("return_method", 16))
-                // JSON: danh sách UUID ảnh (tối đa 6, D-202).
+                // JSON: danh sách UUID ảnh (tối đa 6).
                 .col(schema::text("media_ids"))
                 // JSON: `[{line_id, quantity, received, condition}]`.
                 .col(schema::text("lines"))

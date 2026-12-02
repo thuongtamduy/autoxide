@@ -1,4 +1,4 @@
-//! Sức khoẻ website, phần sau (bước 67, D-20261123-site-health-daily):
+//! Sức khoẻ website, phần sau (bước 67):
 //!
 //! - **Đếm đường dẫn 404.** `GET /public/resolve` không thấy gì thì cộng một lượt vào dòng (website,
 //!   ngôn ngữ + đường dẫn, ngày UTC) của `content_not_found_paths` — một câu `UPDATE` cộng dồn

@@ -410,7 +410,7 @@ các dòng dưới nêu cả việc nên giữ/làm rõ.
 2. **Ô địa chỉ chỉ 2 cấp + gợi ý đổi địa chỉ cũ (có quận/huyện) sang mới** — từ 01/7/2025 không còn cấp huyện;
    khách vẫn nhớ địa chỉ cũ, sổ địa chỉ cũ sẽ sai.
 3. **COD luôn có, hiện ngay ở trang sản phẩm và thanh toán; QR chuyển khoản là lựa chọn số mặc định** — COD vẫn số
-   một, QR là thứ đang lên; tiền đi qua đối tác có giấy phép (D-187).
+   một, QR là thứ đang lên; tiền đi qua đối tác có giấy phép.
 4. **Đặt hàng không cần tài khoản: chỉ cần tên + số điện thoại + địa chỉ, xác nhận bằng OTP hoặc gọi lại; tra đơn
    bằng mã đơn + số điện thoại** — số điện thoại là định danh thật của khách lẻ VN, bắt đăng ký làm rơi đơn.
 5. **Thẻ sản phẩm cố định 5 dòng: tên · 1 dòng thông số then chốt (dung tích/đường kính, dùng bếp từ) · giá + giá

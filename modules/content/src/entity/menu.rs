@@ -3,7 +3,7 @@
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_menus` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_menus` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_menus", scope = tenant)]
 pub(crate) struct MenuRow {

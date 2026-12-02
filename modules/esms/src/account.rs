@@ -1,5 +1,5 @@
-//! Tài khoản eSMS của TỪNG KHÁCH: bốn cấu hình theo khách nhóm `connection`
-//! (D-20261121-provider-accounts). Khách đặt bằng `PUT /api/v1/kernel/settings/{name}`.
+//! Tài khoản eSMS của TỪNG KHÁCH: bốn cấu hình theo khách nhóm `connection`.
+//! Khách đặt bằng `PUT /api/v1/kernel/settings/{name}`.
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::provider::{Environment, ProviderAccounts};
@@ -30,7 +30,7 @@ pub(crate) const BRANDNAME: TenantSetting = TenantSetting::new(
 .group(CONNECTION_GROUP)
 .checked(check_brandname);
 
-// Quy ước chung của mọi bộ nối (D-20261122-provider-environments). eSMS không có host sandbox riêng:
+// Quy ước chung của mọi bộ nối. eSMS không có host sandbox riêng:
 // môi trường thử là trường `Sandbox` trong thân request tới cùng một địa chỉ, nên ở đây môi trường
 // chỉ bật trường đó, không chọn địa chỉ.
 pub(crate) const ENVIRONMENT: TenantSetting = TenantSetting::new(

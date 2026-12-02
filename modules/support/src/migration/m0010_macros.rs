@@ -1,5 +1,5 @@
 //! Câu trả lời mẫu (macro) theo nút, kế thừa xuống nhánh (bước 53 mục 4); cột duyệt cho trả lời
-//! tự động dùng ở mục 6 (D-230).
+//! tự động dùng ở mục 6.
 
 use autoxide_kernel::migration::prelude::*;
 

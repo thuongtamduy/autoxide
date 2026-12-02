@@ -1,4 +1,4 @@
-//! Bảng của module `customers` (lớp `db` của kernel, D-20261126-kernel-data-layer): mỗi bảng một file, record
+//! Bảng của module `customers` (lớp `db` của kernel): mỗi bảng một file, record
 //! tên `Model` trong module của bảng.
 
 pub(crate) mod cart_reminder;

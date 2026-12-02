@@ -6,7 +6,7 @@
 //!   chủ dữ liệu đi theo email.
 //! - Theo tài khoản: chỉ `created_by` của danh sách và chiến dịch. Xuất: những thứ người đó tạo.
 //!   Tài khoản bị xoá (`privacy::USER_DELETED`): bỏ trống `created_by`; danh sách và chiến dịch
-//!   vẫn giữ (là của site). Nhận lại cùng event thì kết quả không đổi (D-054).
+//!   vẫn giữ (là của site). Nhận lại cùng event thì kết quả không đổi.
 
 use autoxide_kernel::db::Queries;
 use autoxide_kernel::error::Error;

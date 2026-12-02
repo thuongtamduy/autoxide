@@ -1,4 +1,4 @@
-//! Nhóm nút ngoài cây trong báo cáo gộp (bước 38, D-232), qua REST và MCP, trên cả SQLite và
+//! Nhóm nút ngoài cây trong báo cáo gộp (bước 38), qua REST và MCP, trên cả SQLite và
 //! Postgres: nhóm không cấp quyền — luôn giao với phạm vi của người xem.
 
 use std::collections::HashMap;

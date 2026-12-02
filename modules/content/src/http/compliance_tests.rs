@@ -1,4 +1,4 @@
-//! Bước 37 (D-362): nhãn "viết từ gợi ý của AI" (`ai_assisted`, Luật Trí tuệ nhân tạo 134/2025/QH15)
+//! Bước 37: nhãn "viết từ gợi ý của AI" (`ai_assisted`, Luật Trí tuệ nhân tạo 134/2025/QH15)
 //! trả ở API quản trị và công khai; bỏ nhãn cần `content.publish`. Chạy trên SQLite và Postgres.
 
 use std::sync::Arc;
@@ -168,7 +168,7 @@ async fn deliver(app: &TestApp, name: &'static str, entry: &str) {
     crate::restriction::Listener.handle(&event).await.unwrap();
 }
 
-/// Bước 37 (D-363): mục bị ẩn vì vụ việc trả 451 và vắng khỏi danh sách, sitemap; hiện lại thì như
+/// Bước 37: mục bị ẩn vì vụ việc trả 451 và vắng khỏi danh sách, sitemap; hiện lại thì như
 /// cũ; nhận lại cùng event không hỏng gì.
 #[tokio::test]
 async fn nhan_lai_event_an_khong_hong() {

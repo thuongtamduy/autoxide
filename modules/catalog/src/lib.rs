@@ -90,7 +90,7 @@ impl Module for CatalogModule {
             "Products, variants, category tree, price lists with history and price floors: the \
              product catalog every commerce module reads.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
         .migrations(migration::all)
@@ -146,7 +146,7 @@ impl Module for CatalogModule {
         .features(service::features())
         .limits([service::PRODUCTS_LIMIT])
         .tenant_settings([config::TENANT_LOCALES])
-        // Quy tắc hàng cấm / có điều kiện: dữ liệu luật dùng chung mọi khách (D-198).
+        // Quy tắc hàng cấm / có điều kiện: dữ liệu luật dùng chung mọi khách.
         .control_plane_tables(["catalog_restriction_rules"])
         .org_settings([bulk::SECOND_PERSON])
         .schedules([
@@ -210,7 +210,7 @@ impl Module for CatalogModule {
             Arc::new(collections::resource::CollectionResolver),
         )?;
         // Sản phẩm và danh mục trong sổ đối tượng: hỏi đáp (`comments`), menu (`menus`), nhãn
-        // `seller` cho người quản lý sản phẩm (D-202, D-238).
+        // `seller` cho người quản lý sản phẩm.
         context.resource_type(
             resources::PRODUCT,
             Arc::new(resources::ProductResolver(service.clone())),

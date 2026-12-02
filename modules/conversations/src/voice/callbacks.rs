@@ -1,4 +1,4 @@
-//! Yêu cầu gọi lại (D-232): người mua xin cửa hàng gọi lại vào số đã xác thực, trong giờ nhận gọi
+//! Yêu cầu gọi lại: người mua xin cửa hàng gọi lại vào số đã xác thực, trong giờ nhận gọi
 //! lại; mỗi cuộc trò chuyện một yêu cầu mở (`open_key`), gửi lại cùng `client_id` trả yêu cầu cũ.
 //! Nhân viên bấm gọi: transaction ngắn khoá dòng, `open → calling`, ghi cuộc gọi `queued` → commit →
 //! NGOÀI transaction gọi nhà cung cấp với số hiển thị là hotline của cửa hàng.
@@ -150,7 +150,7 @@ impl ConversationsService {
             updated_at: at,
         };
         let transaction = tenant.database().begin_write().await?;
-        // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`, D-158).
+        // Trùng `client_id` hay còn yêu cầu mở: không chèn (`ON CONFLICT DO NOTHING`).
         let inserted = callback::Entity::insert(row.clone().into_active_model())
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .exec_without_returning(&transaction)

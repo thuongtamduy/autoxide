@@ -1,5 +1,5 @@
 //! Reading and writing CSV (RFC 4180) with protection against CSV injection — written in-house, no library
-//! needed (D-20261118-step41-kernel-prep). Shared by every export / import: `forms`, the kernel's lists (step
+//! needed. Shared by every export / import: `forms`, the kernel's lists (step
 //! 51 P16), `catalog` and the commerce modules (steps 41–49).
 //!
 //! Writing:

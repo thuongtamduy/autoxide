@@ -1,9 +1,9 @@
-//! Bảng `content_translation_requests`: yêu cầu dịch một mục bằng AI (D-109), chạy bằng job.
+//! Bảng `content_translation_requests`: yêu cầu dịch một mục bằng AI, chạy bằng job.
 
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_translation_requests` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_translation_requests` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_translation_requests", scope = tenant)]
 pub(crate) struct TranslationRequestRow {

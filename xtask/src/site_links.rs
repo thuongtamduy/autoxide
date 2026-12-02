@@ -1,4 +1,4 @@
-//! Link giao diện trong thư phải theo khách (D-20261125-tenant-link-templates).
+//! Link giao diện trong thư phải theo khách.
 //!
 //! Luật `site-links`: mỗi biến cấu hình `AUTOXIDE_…_URL` khai bằng `Setting::new(` trong `crates/` hay `modules/`
 //! hoặc nằm trong [`NOT_SITE_LINKS`] (địa chỉ API đối tác, trang của nền tảng, gốc website đã đổi host qua
@@ -19,7 +19,7 @@ const NOT_SITE_LINKS: &[(&str, &str)] = &[
     ("AUTOXIDE_HTTP_PUBLIC_URL", "địa chỉ của máy chủ API; khách thay bằng `kernel.public_url`"),
     (
         "AUTOXIDE_AUTH_OAUTH_CONSENT_URL",
-        "trang consent của máy chủ uỷ quyền OAuth: một issuer cho cả nền tảng, không gửi qua mail (D-20261126-mcp-oauth)",
+        "trang consent của máy chủ uỷ quyền OAuth: một issuer cho cả nền tảng, không gửi qua mail",
     ),
     ("AUTOXIDE_MAIL_SMTP_URL", "máy chủ gửi thư; khách thay bằng `mail.connection.smtp.url`"),
     ("AUTOXIDE_AI_BASE_URL", "API đối tác"),

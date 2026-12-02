@@ -18,7 +18,7 @@ English: [`page-blocks.md`](page-blocks.md).
    schema không tả.
 4. **Giá, tồn kho và ngày khuyến mại lấy từ dữ liệu, không bao giờ từ chữ.** Khối hiện chúng khai
    `with_data()` và trả giá trị hiện tại lúc đọc trang. AI được dặn không bao giờ viết chúng vào chữ.
-5. **Đổi khối giống đổi API** (D-059): thêm props tuỳ chọn thì được; bỏ props hay đổi nghĩa props là khối mới
+5. **Đổi khối giống đổi API**: thêm props tuỳ chọn thì được; bỏ props hay đổi nghĩa props là khối mới
    (`…_v2`), khối cũ vẫn chạy.
 
 ## 1. Khai khối

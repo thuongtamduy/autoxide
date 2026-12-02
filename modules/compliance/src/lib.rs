@@ -1,14 +1,14 @@
-//! Module `compliance` (bước 37, D-347): tuân thủ pháp luật Việt Nam ở mức nền.
+//! Module `compliance` (bước 37): tuân thủ pháp luật Việt Nam ở mức nền.
 //!
 //! - Định danh (KYC) qua nhà cung cấp ([`autoxide_kernel::identity::IdentityVerifier`]) hay duyệt tay;
 //!   module khác chặn hoạt động cần định danh qua [`api::KycGate`].
 //! - Quy tắc pháp lý là dữ liệu có ngày hiệu lực (gói `rules/vn.json`, nhập vào mặt điều khiển).
 //! - Văn bản pháp lý có phiên bản, bằng chứng chấp nhận ([`api::AcceptanceGate`]).
 //! - Sổ đồng ý theo mục đích ([`api::ConsentLedger`]).
-//! - Xác thực tài khoản đăng nội dung (NĐ 147/2024, D-356): số điện thoại bằng mã SMS một lần, mức
+//! - Xác thực tài khoản đăng nội dung (NĐ 147/2024): số điện thoại bằng mã SMS một lần, mức
 //!   định danh từ KYC ([`api::AccountVerification`], [`api::PostingGate`], `PostingVerifier` của kernel).
 //!
-//! Mọi căn cứ pháp lý ghi trong quy tắc và D-347 đều cần đối chiếu văn bản gốc / người có chuyên môn
+//! Mọi căn cứ pháp lý ghi trong quy tắc đều cần đối chiếu văn bản gốc / người có chuyên môn
 //! pháp lý trước khi chạy thật.
 
 pub mod api;
@@ -106,7 +106,7 @@ impl JobHandler for RulesRefreshJob {
     }
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (endpoint, tool MCP, lệnh, kiểm tra của `doctor`, job, event nghe, trait cho module khác).
 impl Module for ComplianceModule {
     fn manifest(&self) -> Manifest {
@@ -118,7 +118,7 @@ impl Module for ComplianceModule {
         // Tuân thủ pháp luật không phải tính năng bán theo gói (Luật số hai của CLAUDE.md).
         .always_enabled()
         .navigation(navigation())
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(relocation())
         .migrations(migration::all)
         .records(entity::records())
@@ -202,7 +202,7 @@ impl Module for ComplianceModule {
         context.provide::<dyn api::ModerationPolicy>(provider.clone())?;
         // Phiếu hỗ trợ chuyển thành khiếu nại người tiêu dùng (bước 53).
         context.provide::<dyn api::ComplaintIntake>(provider.clone())?;
-        // Bộ hỏi "đã xác thực để đăng nội dung chưa" của kernel (D-202) — `comments` hỏi qua nó.
+        // Bộ hỏi "đã xác thực để đăng nội dung chưa" của kernel — `comments` hỏi qua nó.
         context.contribute::<dyn autoxide_kernel::access::PostingVerifier>(provider.clone())?;
         context.provide::<dyn api::ComplianceRules>(provider)
     }
@@ -397,7 +397,7 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
         .follow("compliance_case_entries", "case_id", "compliance_cases")
         .follow("compliance_disclosures", "case_id", "compliance_cases")
         // Dữ liệu cá nhân theo khách (định danh, đồng ý, yêu cầu của chủ thể): ở lại khách nguồn
-        // khi tách (D-20261118-step38-relocation), chuyển khi gộp.
+        // khi tách, chuyển khi gộp.
         .stay(&[
             "compliance_kyc_profiles",
             "compliance_acceptances",

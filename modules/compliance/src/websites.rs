@@ -1,4 +1,4 @@
-//! Website theo tên miền và trạng thái với Bộ Công Thương (bước 37, D-357): loại `sales` (website bán
+//! Website theo tên miền và trạng thái với Bộ Công Thương (bước 37): loại `sales` (website bán
 //! hàng → thông báo, logo xanh) hay `platform` (sàn / trung gian → đăng ký, logo đỏ); trang bắt buộc
 //! gắn với website; trạng thái và logo cập nhật tay (con người nộp hồ sơ trên online.gov.vn — không
 //! có API công khai).

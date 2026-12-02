@@ -112,7 +112,7 @@ pub async fn leak_check(
     Ok(violations)
 }
 
-/// A pagination cursor from tenant A used in tenant B (step 33, D-259 item 5): for every `GET` that returns a
+/// A pagination cursor from tenant A used in tenant B (step 33): for every `GET` that returns a
 /// page (`pagination.next_cursor`), fetch the first page with `limit=1` as `owner` (a user of A) — once per
 /// value of the `sort` parameter if the endpoint has one, to try column-based cursors too — then send that
 /// cursor as `other` (a user of B). A violation is a successful answer containing a sign of A (`marker` or an

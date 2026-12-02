@@ -1,4 +1,4 @@
-//! Bộ nháp chiến dịch từ một chương trình khuyến mại (bước 67 mục 7, D-109, D-20261123-campaign-drafts):
+//! Bộ nháp chiến dịch từ một chương trình khuyến mại (bước 67 mục 7):
 //! từ một chương trình của `promotions`, AI soạn **bản nháp** trang đích (trang dựng từ khối, qua đúng
 //! đường AI tạo trang), banner (bước 55, ở chính `content`) và chiến dịch `newsletter` — mỗi thứ là bản
 //! nháp ở module của nó, người duyệt từng thứ rồi mới đăng / gửi.

@@ -117,7 +117,7 @@ impl BookingsService {
     ///
     /// Trả khoản `payment_id` được xử lý thế nào: tính làm cọc (kể cả event đến lại sau khi đã tính — bên gọi báo
     /// `ledger` giữ khoản), đã xếp hoàn qua lịch (cọc về muộn / thu thiếu), hay không thuộc lịch nào (lịch không còn,
-    /// không có cọc, đã có cọc bằng khoản khác, khác loại tiền — bên gọi hoàn khoản đó, D-20261130-unclaimed-payments).
+    /// không có cọc, đã có cọc bằng khoản khác, khác loại tiền — bên gọi hoàn khoản đó).
     pub(crate) async fn deposit_paid(
         &self,
         tenant: &TenantContext,
@@ -126,7 +126,7 @@ impl BookingsService {
         received: Option<Money>,
     ) -> Result<DepositClaim, Error> {
         let transaction = tenant.database().begin_write().await?;
-        // Khoá lịch (D-181): lịch đang bị `expire` (held → expired, trả chỗ) thì chờ nó xong rồi đi
+        // Khoá lịch: lịch đang bị `expire` (held → expired, trả chỗ) thì chờ nó xong rồi đi
         // nhánh hoàn cọc — không ghi đè `expired` thành `confirmed` trên chỗ đã nhả cho người khác.
         let Some(before) = autoxide_kernel::rows::lock_one(
             &transaction,
@@ -273,8 +273,7 @@ impl EventHandler for PaymentListener {
             DepositClaim::Counted => ledger.keep_late_payment(&event.tenant, payment).await,
             // Lịch đã hết hạn, thu thiếu: `bookings` tự hoàn qua job của lịch, mục tự đóng khi hoàn đủ.
             DepositClaim::Handled => Ok(()),
-            // Khoản không thuộc lịch nào (trả hai lần, lịch không còn…): hoàn đúng số đã nhận, mã cố định
-            // (D-20261130-unclaimed-payments).
+            // Khoản không thuộc lịch nào (trả hai lần, lịch không còn…): hoàn đúng số đã nhận, mã cố định.
             DepositClaim::Unclaimed(why) => {
                 tracing::warn!(booking_id = %id, payment_id = %payment, reason = why, "deposit payment not counted; refunding it");
                 autoxide_ledger::api::refund_unclaimed(

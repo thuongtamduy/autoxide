@@ -1,4 +1,4 @@
-//! Migrated template database (D-20261120-test-db-template).
+//! Migrated template database.
 //!
 //! End-to-end tests build every module, and previously each test reran every module's whole migration
 //! on its own empty database — most of a test's time. Now migrations run ONCE into
@@ -21,7 +21,7 @@
 //! result.
 //!
 //! `CREATE / DROP / ALTER DATABASE` and advisory locks are Postgres-only commands that the
-//! query builder cannot express: hand-written SQL, only in test helpers (like `postgres.rs`, D-031).
+//! query builder cannot express: hand-written SQL, only in test helpers (like `postgres.rs`).
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};

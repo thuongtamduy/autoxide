@@ -1,5 +1,5 @@
 //! Kích hoạt của luật: một event đã khai, lịch đơn giản (mỗi giờ / ngày / tuần theo múi giờ), gọi
-//! tay, hay số liệu ra khỏi mức thường (D-229).
+//! tay, hay số liệu ra khỏi mức thường.
 //!
 //! ```json
 //! {"type": "event", "event": "orders.order_placed"}
@@ -8,7 +8,7 @@
 //! {"type": "metric", "metric": "fact:orders.revenue", "operator": "drop_pct", "value": 30, "hour": 8}
 //! ```
 //!
-//! Lịch không dùng cú pháp cron (D-20261118-step58-automations): ba nhịp cố định đủ cho chủ cửa hàng,
+//! Lịch không dùng cú pháp cron: ba nhịp cố định đủ cho chủ cửa hàng,
 //! kiểm được và giải thích được bằng một câu.
 
 use autoxide_kernel::error::FieldError;

@@ -193,7 +193,7 @@ pub(crate) struct PendingEmail {
 impl MeResponse {
     /// Tài khoản của người gọi, kèm có mật khẩu chưa và email đang chờ xác minh. Hai câu SQL:
     /// tài khoản cùng mọi cờ ([`UserService::own_account`](crate::user::UserService)), và token
-    /// đổi email đang chờ (D-319).
+    /// đổi email đang chờ.
     pub(crate) async fn load(
         state: &HttpState,
         tenant: &TenantContext,

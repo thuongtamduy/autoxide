@@ -347,7 +347,7 @@ pub(crate) mod phone_challenge {
     }
 }
 
-/// Client đã đăng nhập đúng bằng mã SMS của một số (PT-7, D-20261126-otp-nist).
+/// Client đã đăng nhập đúng bằng mã SMS của một số (PT-7).
 pub(crate) mod phone_known_client {
     use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
@@ -367,7 +367,7 @@ pub(crate) mod phone_known_client {
     }
 }
 
-/// Số lần nhập sai liên tiếp mã đăng nhập SMS của một số, kể từ lần đúng gần nhất (PT-7, D-20261126-otp-nist).
+/// Số lần nhập sai liên tiếp mã đăng nhập SMS của một số, kể từ lần đúng gần nhất (PT-7).
 pub(crate) mod phone_failure {
     use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
@@ -485,7 +485,7 @@ pub(crate) mod website_page {
     tenant_scoped!();
 }
 
-// ---- Dữ liệu cá nhân (D-360) -------------------------------------------------------------------
+// ---- Dữ liệu cá nhân -------------------------------------------------------------------
 
 pub(crate) mod purpose {
     use autoxide_kernel::time::Timestamp;
@@ -616,7 +616,7 @@ pub(crate) mod subject_request {
     tenant_scoped!();
 }
 
-// ---- Mã theo dõi quảng cáo và đồng ý cookie (D-235, D-361) --------------------------------------
+// ---- Mã theo dõi quảng cáo và đồng ý cookie --------------------------------------
 
 pub(crate) mod tracking_tag {
     use autoxide_kernel::time::Timestamp;
@@ -700,7 +700,7 @@ pub(crate) mod cookie_consent {
     tenant_scoped!();
 }
 
-// ---- Vụ việc: báo vi phạm, khiếu nại, cung cấp thông tin cho cơ quan (D-363) --------------------
+// ---- Vụ việc: báo vi phạm, khiếu nại, cung cấp thông tin cho cơ quan --------------------
 
 pub(crate) mod case {
     use autoxide_kernel::time::Timestamp;

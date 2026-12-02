@@ -1,6 +1,6 @@
 //! Email trả lời vào lại phiếu (tắt mặc định, bật theo nút bằng `inbound_email` của chính sách).
 //! Bộ nhận thư thật (webhook của nhà cung cấp email) là module riêng, gọi `dyn InboundMail` của
-//! `support` (D-191). Địa chỉ nhận mang khoá của phiếu: `support+<id phiếu>.<chữ ký>@…`, chữ ký là
+//! `support`. Địa chỉ nhận mang khoá của phiếu: `support+<id phiếu>.<chữ ký>@…`, chữ ký là
 //! HMAC theo khách nên không đoán được. Thư không khớp phiếu nào, từ người khác người hỏi, hay vào
 //! phiếu đã đóng thì bỏ — không bao giờ tạo phiếu mới từ thư (chống spam).
 

@@ -1,7 +1,7 @@
 //! Cấu hình của module `shipping`, tiền tố `AUTOXIDE_SHIPPING_`. Mọi biến có mặc định chạy được
 //! ngay. Cấu hình của từng hãng thuộc từng khách nằm trong `shipping_carrier_accounts` (thông tin
 //! đăng nhập mã hoá), lịch giao / ngày nghỉ / giờ chốt nằm trong bảng — không trong biến môi
-//! trường (D-190, D-201).
+//! trường.
 
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
 

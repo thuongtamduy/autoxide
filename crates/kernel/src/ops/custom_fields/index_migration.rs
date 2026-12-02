@@ -1,5 +1,5 @@
 //! Migration that creates the custom field filter index table of a module (split out of `custom_fields.rs`
-//! so the file does not grow longer - D-20261118-file-length).
+//! so the file does not grow longer).
 
 use crate::migration::prelude::*;
 

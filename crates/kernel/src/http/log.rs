@@ -71,7 +71,7 @@ pub(super) async fn log_requests(
         "otel.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
-        // Khách của request (bước 39 B7, D-190): biết khi extractor tìm ra khách / người gọi, ghi
+        // Khách của request (bước 39 B7): biết khi extractor tìm ra khách / người gọi, ghi
         // qua `RequestSpan`. Để tra một khách bằng log và trace — KHÔNG làm nhãn số đo.
         tenant_id = tracing::field::Empty,
     );

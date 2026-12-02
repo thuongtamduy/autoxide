@@ -1,5 +1,5 @@
 //! Tài khoản hãng vận chuyển của khách (bước 44 mục 3). Thông tin đăng nhập mã hoá AEAD bằng
-//! `Sealer` của kernel (khoá theo khách, gắn với ID tài khoản — D-190), không bao giờ trả ra API,
+//! `Sealer` của kernel (khoá theo khách, gắn với ID tài khoản), không bao giờ trả ra API,
 //! log hay event. Gọi hãng (kiểm kết nối, báo giá) luôn ngoài transaction ghi, có giới hạn thời
 //! gian `AUTOXIDE_SHIPPING_CARRIER_TIMEOUT_SECONDS`.
 

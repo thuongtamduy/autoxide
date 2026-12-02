@@ -1,4 +1,4 @@
-//! Vòng đời thuê bao (bước 35 phần E, D-327): dùng thử → đang dùng → quá hạn (ân hạn) → tạm khoá (chỉ
+//! Vòng đời thuê bao (bước 35 phần E): dùng thử → đang dùng → quá hạn (ân hạn) → tạm khoá (chỉ
 //! đọc) → huỷ (chỉ đọc, giữ dữ liệu) → xoá. Job gọi với `now` của nó (test truyền đồng hồ giả qua
 //! dữ liệu). Mọi chuyển trạng thái: khoá dòng thuê bao, xét lại trạng thái, rồi mới đổi — job và lần
 //! thu tiền đến cùng lúc không đè nhau.
@@ -56,7 +56,7 @@ pub(crate) struct ChangeInput {
     pub billing_email: Option<String>,
 }
 
-/// Mã tham chiếu của kỳ thanh toán (D-184): `plans:<subscription_id>:<period_start>:<kind>`.
+/// Mã tham chiếu của kỳ thanh toán: `plans:<subscription_id>:<period_start>:<kind>`.
 fn period_reference(subscription: Uuid, start: Timestamp, kind: &str) -> String {
     format!("plans:{subscription}:{}:{kind}", start.as_unix_seconds())
 }
@@ -209,7 +209,7 @@ impl PlansService {
         };
         transaction.commit().await?;
         if deleted {
-            // Khoá hẳn khách (mọi máy chủ ngừng phục vụ) rồi xoá dữ liệu qua kernel (D-337) — bảng
+            // Khoá hẳn khách (mọi máy chủ ngừng phục vụ) rồi xoá dữ liệu qua kernel — bảng
             // kế toán module khai giữ lại thì còn.
             self.erase_tenant(tenant).await?;
             let transaction = self.databases.control().begin_write().await?;
@@ -661,7 +661,7 @@ impl PlansService {
     }
 
     /// Khoản `payment` (`ledger` báo đã thu `received`, mã của đối tác `reference`) đến cho kỳ `id` mà kỳ không còn mở
-    /// (`mark_paid` trả `not_payable`): quyết tính, mở mục đối soát hay hoàn (D-20261130-unclaimed-payments).
+    /// (`mark_paid` trả `not_payable`): quyết tính, mở mục đối soát hay hoàn.
     ///
     /// - Kỳ đã trả bằng chính khoản này → tính (event đến lại; bên gọi báo `ledger` giữ). So theo id lượt thu `ledger`,
     ///   không theo mã đối tác; kỳ trả trước khi có cột `payment_id` (null) thì so mã `reference` với
@@ -722,7 +722,7 @@ impl PlansService {
             return Err(billing_period_not_payable());
         }
         // Kỳ đã có hoá đơn mà `invoices` tắt: từ chối TRƯỚC khi ghi — huỷ kỳ mà để hoá đơn còn hiệu lực là sai chứng
-        // từ, và bật lại module cũng không ai xử lý (D-20261130-module-tiers-1-0).
+        // từ, và bật lại module cũng không ai xử lý.
         if period.invoice_id.is_some() && self.invoices.is_none() {
             return Err(crate::billing::invoicing_unavailable());
         }
@@ -741,7 +741,7 @@ impl PlansService {
         }
         transaction.commit().await?;
         // Lượt thu còn chờ của kỳ (link còn hạn) thôi là "đang chờ": tiền vẫn về sau đó là tiền về muộn — `ledger` mở
-        // mục `late_payment` và `plans` hoàn khoản không được tính (D-20261130-unclaimed-payments). Sau commit, không
+        // mục `late_payment` và `plans` hoàn khoản không được tính. Sau commit, không
         // trong transaction; lỗi chỉ ghi log: đường hoàn ở trên vẫn bắt được tiền về.
         if let Some(ledger) = &self.ledger
             && let Err(error) = ledger
@@ -1077,7 +1077,7 @@ pub(crate) fn billing_period_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// Một khoản `ledger` báo đã thu cho một kỳ được xử lý thế nào (D-20261130-unclaimed-payments).
+/// Một khoản `ledger` báo đã thu cho một kỳ được xử lý thế nào.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PeriodClaim {
     /// Tính vào kỳ: báo `ledger` giữ khoản.

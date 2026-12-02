@@ -1,4 +1,4 @@
-//! Thông báo (bước 37 phần B, D-348) trên chương trình thật: thông báo của nền tảng tới quản trị viên
+//! Thông báo (bước 37 phần B) trên chương trình thật: thông báo của nền tảng tới quản trị viên
 //! mọi khách (quản trị viên thật của `auth`), thuê bao bị tạm khoá thì `plans` báo quản trị viên khách,
 //! rút đồng ý trong sổ của `compliance` huỷ tin quảng cáo đang chờ, quy tắc khung giờ đi kèm. Chạy
 //! trên cả SQLite và Postgres.
@@ -262,7 +262,7 @@ async fn xoa_tai_khoan_thi_xoa_hop_thu_va_tuy_chon() {
     .unwrap();
 }
 
-/// Bản tin trên sổ đồng ý chung (bước 37 C3, D-367), với `compliance` thật: đăng ký có sẵn được lịch
+/// Bản tin trên sổ đồng ý chung (bước 37 C3), với `compliance` thật: đăng ký có sẵn được lịch
 /// đồng bộ ghi sổ; rút đồng ý quảng cáo qua email ở `compliance` huỷ đăng ký bản tin.
 #[tokio::test]
 async fn ban_tin_dung_so_dong_y_chung() {

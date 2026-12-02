@@ -6,7 +6,7 @@ Autoxide is an API only: a phone app, a desktop app or a point-of-sale terminal 
 
 ## 1. Pick an SDK
 
-The TypeScript SDK ([`sdk/typescript`](../../sdk/typescript/)) is generated from the API contract (`docs/openapi.json`), so it always matches the server of the same version. Use it for web, React Native and Node. There are no official Swift, Kotlin or Dart SDKs (decision D-20261121-drop-mobile-sdk): for a native or Flutter app, generate a client from `docs/openapi.json` (also served at `/api/v1/openapi.json`) with the OpenAPI generator of your platform, or call the REST endpoints directly. Whatever the client, three rules hold for every call:
+The TypeScript SDK ([`sdk/typescript`](../../sdk/typescript/)) is generated from the API contract (`docs/openapi.json`), so it always matches the server of the same version. Use it for web, React Native and Node. There are no official Swift, Kotlin or Dart SDKs: for a native or Flutter app, generate a client from `docs/openapi.json` (also served at `/api/v1/openapi.json`) with the OpenAPI generator of your platform, or call the REST endpoints directly. Whatever the client, three rules hold for every call:
 
 - Send the access token in `Authorization: Bearer …`.
 - Send an `Idempotency-Key` header (a new random UUID per action, kept across retries) on writes: phones retry on bad networks — see [Retrying safely](retries.md).

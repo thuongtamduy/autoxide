@@ -1,6 +1,6 @@
 //! Lệnh `autoxide copy`: chép dữ liệu của mọi module từ database của máy chủ này
 //! (`DATABASE_URL`) sang một database khác, trống — SQLite sang PostgreSQL hay ngược
-//! lại (D-070).
+//! lại.
 
 use std::io::BufRead;
 use std::process::ExitCode;

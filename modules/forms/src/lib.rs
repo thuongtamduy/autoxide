@@ -1,5 +1,5 @@
 //! Module `forms`: định nghĩa form với danh sách kiểu trường đóng, nhận bài gửi công khai qua bộ
-//! chống spam chung của kernel (hai pha, D-119), hộp thư quản trị, xuất CSV, mail báo quản trị
+//! chống spam chung của kernel (hai pha), hộp thư quản trị, xuất CSV, mail báo quản trị
 //! viên, xuất / xoá theo email, tự xoá theo thời hạn.
 //!
 //! Chỉ API: website hiển thị form và gửi bài (repo giao diện riêng). Mail báo đi qua `dyn
@@ -55,7 +55,7 @@ struct FormsModule {
     config: Option<FormsConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên
 // thời hạn lưu và giới hạn thân request lấy được từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for FormsModule {
     fn manifest(&self) -> Manifest {
@@ -80,7 +80,7 @@ impl Module for FormsModule {
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["mail", "files"])
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 .by_org(&["forms_forms"])
@@ -178,7 +178,7 @@ impl Module for FormsModule {
 }
 
 impl FormsModule {
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {

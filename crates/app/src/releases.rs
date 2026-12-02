@@ -1,6 +1,5 @@
-//! Bảng "migration nào có từ bản phát hành nào" nhúng trong binary (`crates/app/migration-releases.json`,
-//! D-20261126-upgrade-rollback): `autoxide rollback --to X.Y.Z` giữ đúng các migration có trong bản X.Y.Z và gỡ phần
-//! còn lại. Dựa vào TÊN migration (không đổi khi viết lại migration, D-20261126-migration-rewrite-proof).
+//! Bảng "migration nào có từ bản phát hành nào" nhúng trong binary (`crates/app/migration-releases.json`): `autoxide rollback --to X.Y.Z` giữ đúng các migration có trong bản X.Y.Z và gỡ phần
+//! còn lại. Dựa vào TÊN migration (không đổi khi viết lại migration).
 //!
 //! File ghi mỗi migration một lần, kèm bản phát hành đầu tiên có nó: migration đã phát hành không bao giờ bị bỏ, nên
 //! tập migration của bản X = mọi migration có bản đầu tiên ≤ X. Migration chưa có trong file là của bản đang phát

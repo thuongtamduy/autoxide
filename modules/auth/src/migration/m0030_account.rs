@@ -1,4 +1,4 @@
-//! Tài khoản (bước 34 mục 9, D-308): ngôn ngữ và múi giờ ưa thích của người dùng (mail gửi chậm
+//! Tài khoản (bước 34 mục 9): ngôn ngữ và múi giờ ưa thích của người dùng (mail gửi chậm
 //! dùng chúng thay ngôn ngữ của request gốc), role bắt buộc MFA (quyền của role chỉ có hiệu lực
 //! khi tài khoản đã bật MFA).
 

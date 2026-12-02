@@ -1,14 +1,14 @@
-# Đề bài: API còn thiếu cho thiết kế giao diện 2 (D-202)
+# Đề bài: API còn thiếu cho thiết kế giao diện 2
 
 Đề bài này giao cho một agent làm việc trong repo Autoxide. Đọc `CLAUDE.md` trước; mọi luật ở đó áp
 dụng (cả SQLite và Postgres, pháp luật Việt Nam, module sở hữu bảng, gate). Bối cảnh: thiết kế giao diện 2
-(D-200, D-201) đã chốt khung quản trị đa phân hệ và mặt tiền bán hàng; các hợp đồng API cho thiết kế đó
-nằm ở bước 51, 52 và mục "Bổ sung theo D-200 / D-201" trong đặc tả bước 41–45 (`docs/steps/`).
+ đã chốt khung quản trị đa phân hệ và mặt tiền bán hàng; các hợp đồng API cho thiết kế đó
+nằm ở bước 51, 52 và mục "Bổ sung theo đối chiếu thiết kế" trong đặc tả bước 41–45 (`docs/steps/`).
 Rà thiết kế lần cuối còn ra năm chỗ thiết kế dùng mà lộ trình chưa có API. Đề bài này liệt kê năm chỗ đó.
 
 ## Việc phải làm
 
-1. Ghi quyết định **D-202** bằng skill `record-decision`: năm khoảng trống dưới đây, chọn cách nào, vì sao.
+1. Ghi quyết định bằng skill `record-decision`: năm khoảng trống dưới đây, chọn cách nào, vì sao.
 2. Thêm mục vào `docs/ROADMAP.md` và đặc tả `docs/steps/` đúng bước của từng phần (cột "Bước" bên dưới).
    Đặc tả viết đủ để agent làm bước đó không phải hỏi lại: bảng, endpoint, permission, mã lỗi, event,
    tool MCP, tên test.
@@ -16,7 +16,7 @@ Rà thiết kế lần cuối còn ra năm chỗ thiết kế dùng mà lộ tr�
    chỉ ghi vào đặc tả; làm khi lộ trình tới bước đó, không nhảy cóc.
 4. Phần làm code phải qua `./gate.sh` đầy đủ (cả hai database), sinh lại `docs/openapi.json`, thêm bản
    dịch `locales/vi.json` cho mọi `code` lỗi mới. Thay đổi API chỉ được **thêm**: không đổi hành vi hay
-   hình dạng response của endpoint đang có (D-059).
+   hình dạng response của endpoint đang có.
 
 | Phần | Nội dung | Bước | Làm code bây giờ? |
 | ---- | -------- | ---- | ----------------- |
@@ -37,10 +37,10 @@ trả lời trong luồng. `comments` đã có đích chung (`target_type`, `tar
 luồng.
 
 - **Đích `catalog.product`.** Bước 41 đăng ký `catalog.product` vào sổ đối tượng `ResourceDirectory`
-  (D-123), như `content` đã làm với `content.entry`, để `comments` kiểm sản phẩm có tồn tại và đang công
+, như `content` đã làm với `content.entry`, để `comments` kiểm sản phẩm có tồn tại và đang công
   khai không. Event "lưu trữ / xoá sản phẩm" phải đóng và ẩn hỏi đáp. Hiện `targets::OWNER_EVENTS` là
   hằng số viết cứng cho `content`. Đổi thành dữ liệu do module sở hữu đích khai báo (một hàm mới của
-  `Module`, có cài đặt mặc định, D-038), để thêm loại đích mới không phải sửa `comments`.
+  `Module`, có cài đặt mặc định), để thêm loại đích mới không phải sửa `comments`.
 - **Nhãn tác giả.** `comments` không được phụ thuộc `orders` hay `catalog`. Thêm vào kernel một cơ chế
   trung lập, theo mẫu `ResourceDirectory`: module đăng ký bộ tính nhãn cho một loại đích. Nhãn gồm:
   - "người bán": tác giả có permission quản lý sản phẩm ở nút tổ chức sở hữu sản phẩm;
@@ -50,7 +50,7 @@ luồng.
   công khai dưới dạng mã ổn định (`seller`, `verified_buyer`), không phải câu chữ.
 - **Chỉ tài khoản đã xác thực mới được hỏi và trả lời.** Đây là yêu cầu của NĐ 147/2024 về xác thực tài
   khoản đăng nội dung, ở mục bước 37 của `docs/ROADMAP.md`. Nếu bước 37 chưa có, khai điểm nối dạng trait,
-  mặc định giữ hành vi hiện tại, và ghi rõ trong D-202.
+  mặc định giữ hành vi hiện tại, và ghi rõ trong quyết định.
 - **Tìm trong hỏi đáp của một đích.** Thêm tham số `q` cho danh sách công khai theo đích: không phân biệt
   dấu, khớp đúng dấu xếp trước, như quy ước tìm kiếm của bước 51. Phân trang bằng `fetch_page`.
 - **Số đếm cho tab.** Dùng số đếm theo lô sẵn có. Tách số câu hỏi đã công khai khỏi số chờ duyệt.
@@ -79,7 +79,7 @@ Thiết kế: mặt tiền có hai ngôn ngữ (Tiếng Việt / English). Hiệ
   - Ghi: endpoint đặt hoặc xoá alt của một ngôn ngữ.
   - Phục vụ công khai: chọn theo ngôn ngữ của request, không có thì lùi về `alt` mặc định.
   - Mã ngôn ngữ kiểm theo danh sách ngôn ngữ cấu hình; sai thì báo lỗi có `code` riêng.
-- **Gợi ý bằng AI.** Gợi ý alt theo từng ngôn ngữ chỉ là bản nháp người duyệt (D-109). Gọi qua `TextModel`
+- **Gợi ý bằng AI.** Gợi ý alt theo từng ngôn ngữ chỉ là bản nháp người duyệt. Gọi qua `TextModel`
   và không gọi trong transaction ghi.
 - **Bước 41.** Ghi vào đặc tả: `catalog_product_media` cho ghi đè alt theo ngôn ngữ theo cùng cách.
 - **Test.** Lùi về mặc định khi thiếu bản dịch; mã ngôn ngữ sai bị từ chối; xoá ảnh thì xoá bản dịch.
@@ -98,7 +98,7 @@ Thiết kế: luồng ba bước.
 - **Ảnh kèm yêu cầu.** Thêm cột `media_ids` vào `orders_returns`. Ảnh phải do chính người mua tải lên;
   kiểm qua trait của `media`, không đọc bảng của `media`.
 - **Lý do nào bắt buộc ảnh.** Là chính sách theo nút tổ chức (`orders_policies`, kế thừa theo cây), không
-  viết cứng trong code. Thiếu ảnh thì báo lỗi có `code` riêng, gom chung với các lỗi khác (D-083).
+  viết cứng trong code. Thiếu ảnh thì báo lỗi có `code` riêng, gom chung với các lỗi khác.
 - **Xem trước.** Thêm `POST /me/orders/{id}/returns/preview`. Endpoint trả về:
   - số tiền hoàn của các dòng đã chọn;
   - cách gửi trả được phép và phí của từng cách;

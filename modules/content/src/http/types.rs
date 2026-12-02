@@ -1,4 +1,4 @@
-//! Loại nội dung tự định nghĩa (bước 67, D-235): quản lý loại và đọc công khai mục của loại. Mục của
+//! Loại nội dung tự định nghĩa (bước 67): quản lý loại và đọc công khai mục của loại. Mục của
 //! loại tạo / sửa / đăng như mọi mục (`POST /entries` với `kind = custom` và `type_id`). Logic ở `types/`.
 
 use std::sync::Arc;

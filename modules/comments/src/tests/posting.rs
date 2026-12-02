@@ -354,7 +354,7 @@ async fn pipeline_kiem_duyet() {
             "reserved"
         );
         // Tên viết trọn chữ Kirin trông như tên Latin: vẫn là tên dành riêng, vẫn trùng tên
-        // người khác (D-151).
+        // người khác.
         assert_eq!(
             h.service
                 .set_profile(&h.tenant, &fresh, "\u{0430}\u{0501}\u{043C}\u{0456}\u{043F}")
@@ -902,7 +902,7 @@ async fn tra_loi_dong_thoi_voi_xoa_han_luong() {
     .unwrap();
 }
 
-/// Markdown giới hạn (D-252): `format` lưu cùng bài; tắt `AUTOXIDE_COMMENTS_MARKDOWN` thì gửi
+/// Markdown giới hạn: `format` lưu cùng bài; tắt `AUTOXIDE_COMMENTS_MARKDOWN` thì gửi
 /// `markdown` là lỗi ở trường `format`; link Markdown được đếm cho giới hạn link; sửa không gửi
 /// `format` thì giữ định dạng cũ; bài mặc định là chữ thường.
 #[tokio::test]

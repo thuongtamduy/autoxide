@@ -1,4 +1,4 @@
-//! Chế độ "nghỉ" (bước 70 P9, D-20261125-dormant-modules): module có trong chương trình nhưng đang tắt
+//! Chế độ "nghỉ" (bước 70 P9): module có trong chương trình nhưng đang tắt
 //! vẫn góp phần vào bản xuất dữ liệu cá nhân, vẫn xoá dữ liệu khi tài khoản bị xoá, và bảng của nó đi
 //! theo khách khi xoá hẳn / dời khách. Database chưa từng có bảng của nó thì không có gì để làm (và không
 //! lỗi). Chạy trên cả SQLite và Postgres.

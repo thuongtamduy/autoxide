@@ -1,4 +1,4 @@
-//! Ước tính phí giao công khai cho trang sản phẩm (bước 44 mục 7 và 9, D-200): một giỏ ảo một dòng
+//! Ước tính phí giao công khai cho trang sản phẩm (bước 44 mục 7 và 9): một giỏ ảo một dòng
 //! giao tới một tỉnh (chưa cần xã), chạy đúng hàm báo giá mà `orders` dùng; kết quả ghi rõ
 //! `estimate: true` — phí thật luôn tính lại khi đặt hàng. Số liệu của biến thể (cân, kích thước,
 //! nút bán) và giá (để xét miễn phí) lấy qua `autoxide_catalog::api::Catalog`.

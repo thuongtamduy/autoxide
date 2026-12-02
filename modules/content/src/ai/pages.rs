@@ -1,4 +1,4 @@
-//! AI tạo và sửa trang dựng từ khối (bước 67, D-109, D-229, D-20261122-ai-pages): người dùng mô tả
+//! AI tạo và sửa trang dựng từ khối (bước 67): người dùng mô tả
 //! trang (`compose`) hay nói tiếp để sửa (`edit`); mô hình chỉ GHÉP khối có trong sổ khối — không viết
 //! HTML hay code. Mỗi yêu cầu là một lượt của lịch sử trò chuyện của trang, chạy bằng job (gọi mô hình
 //! ngoài transaction); kết quả luôn qua bộ kiểm bố cục, sai thì gọi lại kèm lỗi tối đa
@@ -152,7 +152,7 @@ impl ContentService {
         }
         let turn_id = Uuid::now_v7();
         if charge {
-            // Hạn mức theo gói, ngoài transaction ghi (D-20261123-campaign-drafts).
+            // Hạn mức theo gói, ngoài transaction ghi.
             self.entitlements
                 .record_usage(
                     tenant.id(),
@@ -267,7 +267,7 @@ impl ContentService {
                 })
             })
             .collect();
-        // Khối danh sách của loại nội dung: mô hình cần biết loại nào có và trường nào dùng được (D-235).
+        // Khối danh sách của loại nội dung: mô hình cần biết loại nào có và trường nào dùng được.
         if let Some(entry) =
             catalog.iter_mut().find(|entry| entry["name"] == crate::blocks::TYPE_LIST.name)
         {

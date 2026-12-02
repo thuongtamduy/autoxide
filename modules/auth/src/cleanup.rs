@@ -1,6 +1,6 @@
 //! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: số đếm đăng nhập sai cũ,
 //! refresh token hết hạn hay đã thu hồi, lượt MFA hết hạn. Không có job này các bảng
-//! đó lớn mãi (D-047).
+//! đó lớn mãi.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 
@@ -54,13 +54,13 @@ impl JobHandler for Cleanup {
         removed +=
             autoxide_kernel::tokens::OneTimeTokens::new("auth").purge(&transaction, now).await?;
         transaction.commit().await?;
-        // Lời mời hết hạn quá lâu (D-312); event audit của nó giữ.
+        // Lời mời hết hạn quá lâu; event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);
         removed += delete(&sweep, InvitationRow::ID, InvitationRow::EXPIRES_AT.lt(stale)).await?;
         // Nghi thức passkey bỏ dở.
         removed += delete(&sweep, CeremonyRow::ID, CeremonyRow::EXPIRES_AT.lt(now)).await?;
         // Token OAuth (mã, access, refresh) hết hạn; client đăng ký động chưa từng dùng sau 30 ngày hay bỏ rơi 90 ngày
-        // (client dùng lại thì tự đăng ký lại; grant đã cấp không phụ thuộc dòng client) — D-20261126-mcp-oauth.
+        // (client dùng lại thì tự đăng ký lại; grant đã cấp không phụ thuộc dòng client).
         removed += delete(&sweep, TokenRow::ID, TokenRow::EXPIRES_AT.lt(now)).await?;
         let unused = Cond::all()
             .with(ClientRow::LAST_USED_AT.is_null())
@@ -69,7 +69,7 @@ impl JobHandler for Cleanup {
         let abandoned = ClientRow::LAST_USED_AT.lt(Some(now - Duration::from_days(90)));
         removed += delete(&sweep, ClientRow::ID, abandoned).await?;
         // Grant con của đổi token (sống vài phút) hết hạn quá 30 ngày: danh sách của người dùng không phình mãi; event
-        // audit của nó giữ (D-20261128-agent-token-exchange).
+        // audit của nó giữ.
         let exchanged = Cond::all()
             .with(GrantRow::PARENT_GRANT_ID.is_not_null())
             .with(GrantRow::EXPIRES_AT.lt(now - Duration::from_days(30)));
@@ -182,7 +182,7 @@ mod tests {
             Cleanup.run(&context).await.unwrap();
 
             // Còn token mới nhất (chưa hết hạn) và hai số đếm vừa ghi của bob (cặp email + địa
-            // chỉ, và cả email — D-20261121-login-throttle-pair).
+            // chỉ, và cả email).
             assert_eq!(count(&database, "auth_refresh_token").await, 1);
             assert_eq!(count(&database, "auth_throttle").await, 2);
             assert!(services.sessions.refresh(Some(&tenant), &old.refresh_token).await.is_err());

@@ -40,15 +40,15 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         autoxide_kernel::event::outbox_migration("m0002_create_events", "content"),
         // Bảng `content_jobs` (job queue): hẹn giờ, dọn revision.
         autoxide_kernel::job::jobs_migration("m0003_create_jobs", "content"),
-        // Cột cho AI agent: ai tạo bằng API key nào, xin duyệt, nội dung do AI tạo (D-109).
+        // Cột cho AI agent: ai tạo bằng API key nào, xin duyệt, nội dung do AI tạo.
         Box::new(m0004_agent_fields::Migration),
-        // Dịch bằng AI: bảng yêu cầu dịch, cột `translated_from_revision_id` (D-109).
+        // Dịch bằng AI: bảng yêu cầu dịch, cột `translated_from_revision_id`.
         Box::new(m0005_translation_requests::Migration),
-        // Tìm theo ý nghĩa: vector của đoạn, số phiên bản để nạp lại (D-109).
+        // Tìm theo ý nghĩa: vector của đoạn, số phiên bản để nạp lại.
         Box::new(m0006_embeddings::Migration),
-        // Cột `actor_kind` của bảng `content_events` (người lạ khác hệ thống, D-122).
+        // Cột `actor_kind` của bảng `content_events` (người lạ khác hệ thống).
         autoxide_kernel::event::outbox_actor_migration("m0007_add_event_actor", "content"),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_helpers",
             vec![
@@ -56,7 +56,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::job::tenant_table("content"),
             ],
         ),
-        // Lịch đăng mang xác nhận đã duyệt nội dung AI (D-266).
+        // Lịch đăng mang xác nhận đã duyệt nội dung AI.
         Box::new(m0009_schedule_ai_review::Migration),
         // Mọi bảng riêng của `content` thuộc một khách (bước 33): slug, đường dẫn công khai, tác
         // giả, menu, chuyển hướng, term, khoá cây, yêu cầu dịch, embedding chỉ không trùng trong
@@ -147,30 +147,30 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                     .unique("content_embedding_state_unique", ["tenant_id", "scope", "locale"]),
             ],
         ),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0011_tenant_list_index",
             vec!["content_entries", "content_redirects", "content_terms", "content_authors"],
         ),
-        // Bài, trang thuộc một nút của cây tổ chức (bước 34, D-208).
+        // Bài, trang thuộc một nút của cây tổ chức (bước 34).
         Box::new(m0012_org::Migration),
-        // Đường dẫn công khai riêng theo website (bước 34, D-307).
+        // Đường dẫn công khai riêng theo website (bước 34).
         Box::new(m0013_site_paths::Migration),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "content"),
         // Khoá tìm của chuyển hướng: `q` của `GET /redirects` (W-059 của giao diện).
         Box::new(m0014_redirect_search::Migration),
         // Index của nguồn việc "chờ duyệt" (bước 51 P2).
         Box::new(m0015_review_index::Migration),
-        // Nhãn "viết từ gợi ý của AI" (Luật 134/2025/QH15, bước 37, D-362).
+        // Nhãn "viết từ gợi ý của AI" (Luật 134/2025/QH15, bước 37).
         Box::new(m0016_ai_assisted::Migration),
-        // Mục bị ẩn tạm vì vụ việc của `compliance` (bước 37, D-363).
+        // Mục bị ẩn tạm vì vụ việc của `compliance` (bước 37).
         Box::new(m0017_restriction::Migration),
         // Trường tự định nghĩa của khách (bước 51 P19): giá trị trên bài, index để lọc `cf.<key>`.
         Box::new(m0018_custom_fields::Migration),
         autoxide_kernel::unstable::custom_fields::index_migration("m0019_custom_index", "content"),
         Box::new(m0020_published_custom_fields::Migration),
-        // Vị trí hiển thị và banner (bước 55, D-236).
+        // Vị trí hiển thị và banner (bước 55).
         Box::new(m0021_banners::Migration),
         // Khoá sửa trang: ai đang sửa, tới khi nào (bước 67).
         Box::new(m0022_edit_locks::Migration),
@@ -180,20 +180,20 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0024_shared_sections::Migration),
         // Trang mẫu theo ngành và trang khách lưu thành mẫu (bước 67).
         Box::new(m0025_page_templates::Migration),
-        // Bản chủ đề theo lịch: mùa, ngày lễ, khung giờ (bước 67, D-234).
+        // Bản chủ đề theo lịch: mùa, ngày lễ, khung giờ (bước 67).
         Box::new(m0026_theme_variants::Migration),
-        // Đầu trang, chân trang của website (bước 67, D-234).
+        // Đầu trang, chân trang của website (bước 67).
         Box::new(m0027_site_regions::Migration),
-        // Loại nội dung tự định nghĩa và cột `type_id` của mục (bước 67, D-235).
+        // Loại nội dung tự định nghĩa và cột `type_id` của mục (bước 67).
         Box::new(m0028_content_types::Migration),
         // AI tạo và sửa trang: lịch sử trò chuyện của trang (bước 67).
         Box::new(m0029_ai_turns::Migration),
         // Kiểm tra sức khoẻ website: lần kiểm gần nhất (bước 67).
         Box::new(m0030_site_health::Migration),
-        // Trang chi tiết dựng sẵn của loại nội dung (bước 67, D-235).
+        // Trang chi tiết dựng sẵn của loại nội dung (bước 67).
         Box::new(m0031_type_detail_layout::Migration),
         // Index lọc `cf.<key>` theo giá trị của BẢN ĐĂNG (bảng index của kernel, tên riêng): danh sách
-        // công khai không được lọc theo giá trị nháp (D-20261123-content-types-later).
+        // công khai không được lọc theo giá trị nháp.
         autoxide_kernel::unstable::custom_fields::index_migration(
             "m0032_published_custom_index",
             "content_published",
@@ -204,8 +204,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0034_not_found_paths::Migration),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0035_list_indexes::Migration),
-        // Chỉ mục từ của bản công khai: bảng `content_published_words`, giống nhau trên hai database (PT-15,
-        // D-20261126-content-word-index).
+        // Chỉ mục từ của bản công khai: bảng `content_published_words`, giống nhau trên hai database (PT-15).
         Box::new(m0036_word_index::Migration),
     ]
 }

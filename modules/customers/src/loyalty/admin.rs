@@ -1,6 +1,6 @@
 //! Quản trị chương trình điểm (bước 47 mục 3, 6): quy tắc và hạng là dữ liệu có ngày hiệu lực, chỉ
 //! thêm (không sửa dòng đã hiệu lực, không thêm dòng hiệu lực trong quá khứ); chương trình voucher
-//! tặng; điều chỉnh điểm tay có `reference` + lý do (D-184); xem điểm và sổ điểm.
+//! tặng; điều chỉnh điểm tay có `reference` + lý do; xem điểm và sổ điểm.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey};

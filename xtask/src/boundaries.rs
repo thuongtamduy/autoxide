@@ -2,7 +2,7 @@
 //!
 //! Trình biên dịch đã lo phần chính: thứ không `pub` thì crate khác không dùng
 //! được, và cargo cấm phụ thuộc vòng. File này kiểm những thứ trình biên dịch
-//! KHÔNG biết (xem docs/DECISIONS.md, D-031):
+//! KHÔNG biết (xem docs/DECISIONS.md):
 //!
 //! 1. `layout` — crate nằm đúng chỗ đã quy ước.
 //! 2. `license`, `lints` — mọi crate khai license chung và dùng lint chung.
@@ -38,7 +38,7 @@ use crate::workspace::{DepKind, Package, Role, Workspace};
 mod raw_statement;
 mod test_layout;
 
-/// License mọi crate phải khai (D-021).
+/// License mọi crate phải khai.
 pub const LICENSE: &str = "MIT OR Apache-2.0";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,7 +236,7 @@ fn contains_lint(line: &str, lint: &str) -> bool {
 const ENV_ACCESS_FILE: &str = "src/config/source.rs";
 
 /// Luật `env-access`: kernel, binary và module đọc cấu hình qua `ConfigSource` /
-/// `ConfigReader` của kernel (D-034) — để mọi biến đều được khai bằng `Setting`,
+/// `ConfigReader` của kernel — để mọi biến đều được khai bằng `Setting`,
 /// được kiểm lúc khởi động và có mặt trong `.env.example`. Testkit và xtask là
 /// công cụ, không thuộc luật này.
 pub fn check_env_access(package: &Package, file: &str, text: &str) -> Vec<Violation> {
@@ -273,7 +273,7 @@ pub fn check_dependencies(workspace: &Workspace) -> Vec<Violation> {
             // Chỉ xét dependency là crate của workspace; thư viện ngoài do cargo-deny lo.
             let Some(target) = workspace.package(&dep.name) else { continue };
             // Module được khai testkit ở `[dependencies]` nếu `optional` và chỉ feature `bench-seed` bật nó: phần dùng
-            // chung của lệnh sinh dữ liệu đo nằm ở testkit (D-20261130-bench-seed-testkit).
+            // chung của lệnh sinh dữ liệu đo nằm ở testkit.
             let optional_testkit = package.role == Role::Module
                 && target.role == Role::Testkit
                 && dep.kind == DepKind::Normal
@@ -651,7 +651,7 @@ mod tests {
             ("autoxide", "autoxide-testkit", DepKind::Normal),
             ("autoxide", "xtask", DepKind::Dev),
             ("xtask", "autoxide-kernel", DepKind::Normal),
-            // Chỉ binary dùng `autoxide-host` (D-20261128-host-crate).
+            // Chỉ binary dùng `autoxide-host`.
             ("autoxide-auth", "autoxide-host", DepKind::Normal),
             ("autoxide-auth", "autoxide-host", DepKind::Dev),
             ("autoxide-kernel", "autoxide-host", DepKind::Dev),

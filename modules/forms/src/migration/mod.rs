@@ -12,18 +12,18 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
         Box::new(m0001_create_forms::Migration),
         // Bảng `forms_events` (transactional outbox) và cột người gây ra event (người lạ khác
-        // hệ thống, D-122), định nghĩa ở kernel.
+        // hệ thống), định nghĩa ở kernel.
         autoxide_kernel::event::outbox_migration("m0002_create_events", "forms"),
         autoxide_kernel::event::outbox_actor_migration("m0003_add_event_actor", "forms"),
         // Bảng `forms_jobs` (job queue): job dọn dẹp hằng ngày.
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "forms"),
-        // Bảng `forms_throttle`: giới hạn bài gửi theo IP băm, email, người dùng (D-116).
+        // Bảng `forms_throttle`: giới hạn bài gửi theo IP băm, email, người dùng.
         autoxide_kernel::throttle::throttle_migration("m0005_create_throttle", "forms"),
-        // Bảng `forms_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ (D-119).
+        // Bảng `forms_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ.
         autoxide_kernel::antispam::antispam_migration("m0006_create_antispam_nonces", "forms"),
         // Bảng `forms_exports`: bản xuất CSV lớn chạy bằng job (đặc tả 32 B3).
         Box::new(m0007_create_exports::Migration),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_helpers",
             vec![
@@ -33,7 +33,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::antispam::tenant_table("forms"),
             ],
         ),
-        // Form, phiên bản, bài gửi và bản xuất thuộc một khách (bước 33, D-279). Chỉ việc xoá
+        // Form, phiên bản, bài gửi và bản xuất thuộc một khách (bước 33). Chỉ việc xoá
         // dấu vết IP quét cả database (index `_sweep_idx`); việc dọn khác chạy theo từng khách.
         autoxide_kernel::tenancy::migration::adopt(
             "m0009_tenancy",
@@ -60,14 +60,14 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                     .index("forms_exports_expires_idx", ["tenant_id", "expires_at"]),
             ],
         ),
-        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C, D-302).
+        // Danh sách theo khách sắp theo `id` cần index `(tenant_id, id)` (đo ở bước 33 C).
         autoxide_kernel::tenancy::migration::list_index(
             "m0010_tenant_list_index",
             vec!["forms_forms"],
         ),
-        // Form có thể thuộc một nút của cây tổ chức (bước 34, D-208).
+        // Form có thể thuộc một nút của cây tổ chức (bước 34).
         Box::new(m0011_org::Migration),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "forms"),
     ]
 }

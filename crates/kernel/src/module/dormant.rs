@@ -1,4 +1,4 @@
-//! Dormant mode (step 70 P9, D-20261125-dormant-modules): a module that is in the program but turned off
+//! Dormant mode (step 70 P9): a module that is in the program but turned off
 //! (`AUTOXIDE_MODULES`) still takes part in personal data and the tenant lifecycle, so its data is never
 //! left out when a person asks for their data or for its deletion, or when a tenant is moved or deleted
 //! (Vietnam, Personal Data Protection Law 91/2025/QH15 and Decree 356/2025/ND-CP; check the original texts).
@@ -98,7 +98,7 @@ impl DormantContext<'_> {
     /// lifecycle and other dormant parts reach it through `tenancy().shared_storage()`, so stored content is
     /// deleted too. Only the first offer is kept.
     // Lối riêng cho `files` (module duy nhất mở kho): ẩn khỏi tài liệu công khai, không thuộc hợp đồng ổn định
-    // (D-20261123-compatibility-policy không cam kết phần `#[doc(hidden)]`).
+    // (chính sách tương thích không cam kết phần `#[doc(hidden)]`).
     #[doc(hidden)]
     pub fn share_storage(
         &mut self,

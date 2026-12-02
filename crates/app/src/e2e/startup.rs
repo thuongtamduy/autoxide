@@ -1,4 +1,4 @@
-//! `autoxide serve` tự chuẩn bị lúc khởi động (D-20261121-migrate-on-start): migrate, tạo quản trị
+//! `autoxide serve` tự chuẩn bị lúc khởi động: migrate, tạo quản trị
 //! viên đầu tiên, chạy task nạp dữ liệu — trên database trống, hai bản khởi động cùng lúc, cả hai
 //! database.
 
@@ -93,7 +93,7 @@ async fn hai_ban_khoi_dong_cung_luc_tren_database_trong() {
 async fn da_co_quan_tri_vien_thi_khong_tao_them() {
     TestDatabase::run(async |test| {
         // Lần đầu: không có mật khẩu, máy chủ tự sinh và ghi vào file đã cấu hình (không vào log,
-        // không vào cây mã nguồn — D-20261121-admin-password-file).
+        // không vào cây mã nguồn).
         let first = scratch();
         start_and_stop(settings_in(&first, test.url(), &[])).await.unwrap();
         let written = std::fs::read_to_string(first.join("initial-admin-password")).unwrap();

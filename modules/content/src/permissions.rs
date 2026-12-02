@@ -1,4 +1,4 @@
-//! Permission của module `content` (D-102, D-109).
+//! Permission của module `content`.
 //!
 //! `content.write_own` / `content.publish_own` cho AI agent: chỉ làm trên mục do chính bên gọi
 //! tạo — cùng người dùng **và** cùng API key (hai agent dùng hai key của một người không đụng
@@ -62,7 +62,7 @@ pub(crate) const CONTENT_TYPES: Permission = Permission::new(
 )
 .scoped();
 
-// Theo nút (bước 34, D-208): đọc, viết, đăng, xoá áp theo độ sâu — người của một cửa hàng chỉ làm
+// Theo nút (bước 34): đọc, viết, đăng, xoá áp theo độ sâu — người của một cửa hàng chỉ làm
 // trên bài của cửa hàng mình. `content.manage` (danh mục, thẻ, tác giả, chuyển hướng) giữ cấp khách.
 
 pub(crate) fn all() -> Vec<Permission> {
@@ -81,7 +81,7 @@ pub(crate) fn all() -> Vec<Permission> {
 }
 
 /// Mục `entry` do chính `principal` tạo: cùng người dùng và cùng credential uỷ quyền — API key hay grant OAuth
-/// (hay cùng không có). Cột `created_by_api_key_id` giữ ID credential đó (D-20261126-mcp-oauth).
+/// (hay cùng không có). Cột `created_by_api_key_id` giữ ID credential đó.
 pub(crate) fn owns(principal: &Principal, entry: &Entry) -> bool {
     entry.created_by == Some(principal.user_id())
         && entry.created_by_api_key_id == principal.credential_id()

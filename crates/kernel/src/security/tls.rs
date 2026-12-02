@@ -1,4 +1,4 @@
-//! The program's TLS: rustls with the `ring` crypto provider (D-043, D-066).
+//! The program's TLS: rustls with the `ring` crypto provider.
 //!
 //! The HTTP client (`reqwest`, used by the OTLP exporter and the S3 file store) is built with rustls WITHOUT a
 //! provider, so that a second crypto library (aws-lc-rs) is not pulled in. Therefore the provider must be

@@ -1,12 +1,11 @@
-//! A tenant's own domains (spec 33 "REST API", D-190): a tenant attaches its own domain (e.g.
+//! A tenant's own domains (spec 33 "REST API"): a tenant attaches its own domain (e.g.
 //! `shop.example`), proves ownership with a TXT record, and then requests to that domain go straight to the
 //! tenant (`request.rs`, step 4).
 //!
 //! - The `kernel_tenant_domains` table belongs to the control plane (only the control database holds data); a
 //!   domain is `verified` for at most one tenant across the whole platform (partial unique index), and each
 //!   tenant has at most one row per domain. Several tenants may wait (`pending`) on the same domain: the first
-//!   to prove ownership gets it, the others' claims fail at verification (P-4 of the 2026-11 security review,
-//!   D-20261125-domain-claims) - an unproven claim no longer blocks anyone.
+//!   to prove ownership gets it, the others' claims fail at verification (P-4 of the 2026-11 security review) - an unproven claim no longer blocks anyone.
 //! - Status: `pending` (waiting for the TXT record) → `verified`; `pending` for more than 7 days →
 //!   `failed`; deleted → `revoked`. A `verified` domain is rechecked daily: 3 consecutive checks that do
 //!   not find the right record (`check_failures`) → `failed`, and requests to it no longer reach the

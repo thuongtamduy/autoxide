@@ -1,4 +1,4 @@
-//! Chặn webhook gọi vào mạng nội bộ (SSRF, D-149). Bộ lọc dùng chung ở
+//! Chặn webhook gọi vào mạng nội bộ (SSRF). Bộ lọc dùng chung ở
 //! [`autoxide_kernel::net`]; ở đây chỉ có câu giải thích riêng của webhook.
 
 pub(crate) use autoxide_kernel::net::{PrivateAddress, PublicOnly, is_public_host};

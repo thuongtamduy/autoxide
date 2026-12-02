@@ -1,4 +1,4 @@
-//! Uploading large files straight to the store (step 40 P4, D-379), shared by every module that accepts files
+//! Uploading large files straight to the store (step 40 P4), shared by every module that accepts files
 //! (`files`, `media`).
 //!
 //! 1. The module records an **upload attempt** in the `<module>_uploads` table ([`uploads_migration`]):

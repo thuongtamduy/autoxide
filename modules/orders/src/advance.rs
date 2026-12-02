@@ -1,4 +1,4 @@
-//! Trả trước một phần cho hàng đặt trước (D-232, đặc tả 45 mục "Trả trước một phần cho hàng đặt
+//! Trả trước một phần cho hàng đặt trước (đặc tả 45 mục "Trả trước một phần cho hàng đặt
 //! trước"). Gọi là **trả trước** (`advance`), không phải "đặt cọc" theo BLDS 2015 Điều 328 — không có
 //! chế tài phạt cọc; khách muốn điều khoản cọc thật thì ghi trong điều kiện giao dịch của họ.
 //!
@@ -7,7 +7,7 @@
 //!   `orders_advance_plans.terms` lúc đặt (kèm SHA-256) — đổi cài đặt sau không áp ngược.
 //! - **Tính tiền** bằng [`split`] (hàm thuần, có test thuộc tính): `upfront + balance = total` từng
 //!   đồng; `balance` tính bằng phép trừ.
-//! - **Dòng tiền** (D-187): khoản `upfront` và khoản phần còn lại đều đi qua đối tác của `ledger`
+//! - **Dòng tiền**: khoản `upfront` và khoản phần còn lại đều đi qua đối tác của `ledger`
 //!   như mọi khoản thu. `ledger` ghi Có `receivable.customer` khi thu — số dư Có đó chính là nghĩa vụ
 //!   với người mua tới khi giao (không cần tài khoản `orders.customer_advance` riêng).
 

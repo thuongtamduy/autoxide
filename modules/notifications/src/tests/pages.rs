@@ -1,4 +1,4 @@
-//! `GET /templates` theo trang (bước 70 P9, D-20261125-list-pages): theo loại, rồi thứ tự ghi lần đầu (ID);
+//! `GET /templates` theo trang (bước 70 P9): theo loại, rồi thứ tự ghi lần đầu (ID);
 //! theo `next_cursor` tới hết không trùng không sót, hai chiều; ghi lại giữ chỗ (giữ ID). Cả SQLite và Postgres.
 
 use super::*;

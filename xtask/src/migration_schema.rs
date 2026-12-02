@@ -1,4 +1,4 @@
-//! `cargo xtask migration-schema [--postgres <url>]` (D-20261126-migration-rewrite-proof, D-20261130-migration-schema-files):
+//! `cargo xtask migration-schema [--postgres <url>]`:
 //! sinh lại file chụp catalog schema sau từng migration `xtask/migration-schema/<module>.<database>.txt`. Chạy test
 //! `e2e::migration_schema` của crate `autoxide` trên SQLite (và Postgres khi có URL — tham số `--postgres` hay
 //! `TEST_DATABASE_URL` trỏ Postgres); test ghi bản mới `….txt.new` khi lệch, lệnh này đặt chúng vào chỗ file cũ.

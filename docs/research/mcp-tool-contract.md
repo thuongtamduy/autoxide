@@ -3,8 +3,8 @@
 Thiết kế trước khi code; rà độc lập rồi mới làm PR (1). Ngày 27/11/2026, bản 3 (sau hai lượt rà). Căn cứ: đặc tả MCP
 2026-07-28 (tools, pagination, progress, cancellation, elicitation theo nhiều lượt request — "MRTR"), extension
 `io.modelcontextprotocol/tasks` (repo ext-tasks), bản 2025-11-25 cho client cũ; hợp đồng kernel
-`docs/research/kernel-contract-1-0.md` (§5 đăng ký trong `start`, §13 đánh phiên bản, §14.1 bước egress); D-157
-(idempotency), D-213 (job theo dõi được, bước 51 P15); báo cáo dùng thử `docs/trials/rc-trial-r1/` (UT-5, #564).
+`docs/research/kernel-contract-1-0.md` (§5 đăng ký trong `start`, §13 đánh phiên bản, §14.1 bước egress)
+và các quyết định về idempotency, job theo dõi được (bước 51 P15); báo cáo dùng thử `docs/trials/rc-trial-r1/` (UT-5, #564).
 
 ## 0. Hiện trạng (đo trên `main`, `docs/mcp-tools.json`)
 
@@ -15,7 +15,7 @@ Thiết kế trước khi code; rà độc lập rồi mới làm PR (1). Ngày 
 - 1.248 tham số đầu vào, **143 tham số ở 63 tool không có mô tả** (UT-5 điểm 9).
 - `tools/list` trả một lần cả danh sách (không `nextCursor`); không progress, không huỷ, không task, không elicitation.
 - Lỗi tool: `isError: true`, `structuredContent` = `{code, message, reason?, errors?}`.
-- Job theo dõi được (`kernel_job_runs`, D-213): trạng thái `queued|running|succeeded|failed`, progress, kết quả;
+- Job theo dõi được (`kernel_job_runs`): trạng thái `queued|running|succeeded|failed`, progress, kết quả;
   `GET /api/v1/kernel/jobs/{id}`; principal của job là `PrincipalSnapshot`. Không job nào dọn dòng `kernel_job_runs` (chỉ
   có hạn giữ file của job).
 
@@ -101,8 +101,8 @@ async fn list_price_lists(call: ToolCall, input: ListPriceLists) -> Result<Page<
 - Bản 2026-07-28: huỷ = client đóng stream. `notifications/cancelled` (bản cũ) **không** ánh xạ: vẫn trả 202 và bỏ qua (server
   stateless không biết request nào đang chạy ở đâu).
 - Future của request bị bỏ: transaction ghi đang mở bị **rollback** khi drop (có test cho cả hai database). Transaction đã
-  commit vẫn còn (như REST khi client ngắt). Job đã enqueue cùng transaction đã commit **vẫn chạy** (D-054).
-- **Idempotency khi bị bỏ (theo D-157, không nhả bản ghi):** drop guard của lớp idempotency ghi `idempotency_result_unknown`
+  commit vẫn còn (như REST khi client ngắt). Job đã enqueue cùng transaction đã commit **vẫn chạy**.
+- **Idempotency khi bị bỏ (không nhả bản ghi):** drop guard của lớp idempotency ghi `idempotency_result_unknown`
   như khi hết giờ — lần gửi lại cùng key nhận 409 và lời khuyên tra kết quả trước. Chỉ được xoá bản ghi "đang chạy" khi cờ
   "đã có tác động" của request **chưa bật**. Cờ theo hướng thận trọng:
   - Bật khi có **bất kỳ** câu lệnh nào đi qua pool ghi (kể cả lệnh sau đó rollback), qua `Database::observe_statements` —
@@ -125,7 +125,7 @@ async fn list_price_lists(call: ToolCall, input: ListPriceLists) -> Result<Page<
 
 ### 3.3 Task (extension `io.modelcontextprotocol/tasks`)
 
-Task chỉ là **cách nhìn theo giao thức lên một dòng `kernel_job_runs`** (D-213) — không có bảng mới.
+Task chỉ là **cách nhìn theo giao thức lên một dòng `kernel_job_runs`** — không có bảng mới.
 
 - `.long_running()` chỉ đánh dấu tool mà service **vốn đã** enqueue job có theo dõi (xuất file, dời, nhập — đã có sẵn).
   `O` của tool đó là **view của job run** (cùng `JobRunView` của `GET /api/v1/kernel/jobs/{id}`), đi qua cùng egress. Không có
@@ -166,7 +166,7 @@ Task chỉ là **cách nhìn theo giao thức lên một dòng `kernel_job_runs`
   - `POST /api/v1/kernel/jobs/{id}/retry` với dòng thuộc một task (`tool` không null): từ chối bằng mã ổn định
     `kernel.job_task_not_retryable` (409) — client gọi lại tool thì tạo run mới. Dòng không phải task giữ hành vi retry hiện có.
   - `cancelled` thêm vào bộ lọc `status` của `GET /api/v1/kernel/jobs` và vào các giá trị ghi trong `JobRunView`.
-- **Principal của job:** `PrincipalSnapshot` như hiện có (D-213: quyền tại lúc yêu cầu). Kiểm credential còn sống (OAuth grant
+- **Principal của job:** `PrincipalSnapshot` như hiện có (quyền tại lúc yêu cầu). Kiểm credential còn sống (OAuth grant
   bị thu hồi, key bị khoá) trước khi job chạy đi qua một trait của kernel có cài mặc định "không kiểm"; module `auth` cài nó.
   Ghi thành decision khi làm PR (3).
 - **Hạn giữ và vòng đời dữ liệu:** `kernel_job_runs` hôm nay không có job dọn dòng (chỉ dọn file) — PR (3) thêm việc dọn của
@@ -239,7 +239,7 @@ Tên và schema tool là hợp đồng như REST (quy tắc chung §13 hợp đ�
   thêm `openWorldHint`; `idempotentHint` từ `true` sang `false`; thêm `destructiveHint`; thêm `ask_for` vào tool đã có (lời
   gọi cũ thiếu trường đó trước chạy theo mặc định, nay nhận `kernel.choice_required`). Làm tool mới hậu tố `_v2` (tên tool
   chỉ cho `[a-z0-9_]`, nên không dùng `.v2` như event), chạy song song; tool cũ khai `Deprecation::tool(since, sunset,
-  "<module>.<tên>_v2")` (D-240), gỡ ở bản lớn.
+  "<module>.<tên>_v2")`, gỡ ở bản lớn.
 - "Không trả `input_required` hay task cho client không khai" không kiểm bằng diff mà bằng **test lúc chạy** (PR 3, PR 4):
   gọi mọi tool `long_running` và mọi tool có `ask_for` bằng client bản cũ và client bản mới không khai, khẳng định kết quả
   là `complete`.

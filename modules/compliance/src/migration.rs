@@ -30,7 +30,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             vec![autoxide_kernel::job::tenant_table("compliance")],
         ),
         Box::new(AccountVerification),
-        // Bảng `compliance_throttle`: giới hạn số mã một lần theo số, người dùng, IP băm (D-116).
+        // Bảng `compliance_throttle`: giới hạn số mã một lần theo số, người dùng, IP băm.
         autoxide_kernel::throttle::throttle_migration("m0010_create_throttle", "compliance"),
         autoxide_kernel::tenancy::migration::adopt(
             "m0011_tenancy_throttle",
@@ -40,7 +40,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(Privacy),
         Box::new(Tracking),
         Box::new(Cases),
-        // Bảng `compliance_antispam_nonces`: nonce của token form của hai kênh báo công khai (D-363).
+        // Bảng `compliance_antispam_nonces`: nonce của token form của hai kênh báo công khai.
         autoxide_kernel::antispam::antispam_migration("m0016_create_antispam_nonces", "compliance"),
         autoxide_kernel::tenancy::migration::adopt(
             "m0017_tenancy_antispam_nonces",
@@ -469,7 +469,7 @@ impl MigrationTrait for Consents {
     }
 }
 
-/// Xác thực tài khoản đăng nội dung (NĐ 147/2024, D-356): số điện thoại đã xác thực của từng người
+/// Xác thực tài khoản đăng nội dung (NĐ 147/2024): số điện thoại đã xác thực của từng người
 /// dùng và mã một lần đang chờ nhập. Mức "định danh" đọc thẳng từ hồ sơ KYC, không chép sang đây.
 struct AccountVerification;
 
@@ -555,7 +555,7 @@ impl MigrationTrait for AccountVerification {
     }
 }
 
-/// Hồ sơ pháp lý, website và trang gắn website cho thông báo / đăng ký với Bộ Công Thương (D-357).
+/// Hồ sơ pháp lý, website và trang gắn website cho thông báo / đăng ký với Bộ Công Thương.
 /// `org_id` luôn có giá trị: nút gốc (`root_of(tenant)`) là cả khách — không dùng NULL, nên unique
 /// và lọc theo phạm vi giống mọi bảng theo nút.
 struct MoitWebsites;
@@ -648,7 +648,7 @@ impl MigrationTrait for MoitWebsites {
                     .col(schema::uuid("tenant_id"))
                     .col(schema::uuid("website_id"))
                     .col(schema::string_len("page_kind", 32))
-                    // Đối tượng của sổ đối tượng (D-123), vd `content.entry:<id>`.
+                    // Đối tượng của sổ đối tượng, vd `content.entry:<id>`.
                     .col(schema::string_len("resource", 200))
                     .col(schema::timestamp_with_time_zone("linked_at"))
                     .primary_key(
@@ -668,8 +668,7 @@ impl MigrationTrait for MoitWebsites {
     }
 }
 
-/// Sổ mục đích xử lý, sự cố dữ liệu cá nhân (mốc 72 giờ) và sổ yêu cầu của chủ thể qua kênh khác
-/// (D-217, D-360).
+/// Sổ mục đích xử lý, sự cố dữ liệu cá nhân (mốc 72 giờ) và sổ yêu cầu của chủ thể qua kênh khác.
 struct Privacy;
 
 impl MigrationName for Privacy {
@@ -817,8 +816,7 @@ impl MigrationTrait for Privacy {
     }
 }
 
-/// Mã theo dõi quảng cáo của website, banner đồng ý cookie và bằng chứng đồng ý ẩn danh (D-235,
-/// D-361).
+/// Mã theo dõi quảng cáo của website, banner đồng ý cookie và bằng chứng đồng ý ẩn danh.
 struct Tracking;
 
 impl MigrationName for Tracking {
@@ -926,7 +924,7 @@ impl MigrationTrait for Tracking {
     }
 }
 
-/// Vụ việc (bước 37, D-363): báo vi phạm sở hữu trí tuệ / hàng giả / hàng cấm, khiếu nại của người
+/// Vụ việc (bước 37): báo vi phạm sở hữu trí tuệ / hàng giả / hàng cấm, khiếu nại của người
 /// tiêu dùng, người bị phản ánh, lưu vết (chỉ thêm) và sổ cung cấp thông tin cho cơ quan có thẩm quyền.
 struct Cases;
 
@@ -1078,7 +1076,7 @@ impl MigrationTrait for Cases {
     }
 }
 
-/// Index đếm người đồng ý / đã rút theo mục đích (`GET /purposes`, D-382): đọc thẳng từ index, không
+/// Index đếm người đồng ý / đã rút theo mục đích (`GET /purposes`): đọc thẳng từ index, không
 /// quét bảng đồng ý.
 struct ConsentStatsIndex;
 
@@ -1113,7 +1111,7 @@ impl MigrationTrait for ConsentStatsIndex {
     }
 }
 
-/// Ghi chú của người duyệt khi từ chối / thu hồi hồ sơ định danh (D-20261118-ui-debt-batch-3).
+/// Ghi chú của người duyệt khi từ chối / thu hồi hồ sơ định danh.
 struct KycReviewNote;
 
 impl MigrationName for KycReviewNote {

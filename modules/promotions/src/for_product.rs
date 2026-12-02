@@ -1,4 +1,4 @@
-//! Mã công khai áp được cho một sản phẩm (D-200): trang sản phẩm hiện "còn X với mã …" — giá niêm
+//! Mã công khai áp được cho một sản phẩm: trang sản phẩm hiện "còn X với mã …" — giá niêm
 //! yết giữ nguyên (Luật 19/2023: không trình bày giá có mã như giá đã giảm sẵn).
 
 use autoxide_catalog::api::PriceQuery;

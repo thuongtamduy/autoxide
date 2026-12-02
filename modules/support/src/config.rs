@@ -38,7 +38,7 @@ pub(crate) const GUEST_URL: Setting = Setting::new(
 )
 .with_example("https://www.example.com/support/tickets/{id}?token={token}");
 
-/// Trang phiếu của khách vãng lai, theo từng khách (D-20261125-tenant-link-templates).
+/// Trang phiếu của khách vãng lai, theo từng khách.
 pub(crate) const GUEST_LINK: autoxide_kernel::tenancy::TenantSetting =
     autoxide_kernel::tenancy::TenantSetting::link(
         "support.link.guest_ticket",

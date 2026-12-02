@@ -1,7 +1,7 @@
-//! Tình trạng hàng công khai theo cửa hàng (bước 42 mục 8, D-200).
+//! Tình trạng hàng công khai theo cửa hàng (bước 42 mục 8).
 //!
 //! Mỗi biến thể × cửa hàng một mức: `in_stock`, `low` (kèm `quantity` khi tồn bán được dưới
-//! `AUTOXIDE_INVENTORY_PUBLIC_LOW_THRESHOLD`), `out`, `preorder` (D-204). Không bao giờ trả số tồn từ ngưỡng
+//! `AUTOXIDE_INVENTORY_PUBLIC_LOW_THRESHOLD`), `out`, `preorder`. Không bao giờ trả số tồn từ ngưỡng
 //! trở lên: người lạ không đọc được quy mô kho của người bán.
 //!
 //! "Tồn bán được ở cửa hàng" tính như khi giữ chỗ: các kho phục vụ cửa hàng (`inventory_sources`, hay

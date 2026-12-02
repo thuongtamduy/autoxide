@@ -3,7 +3,7 @@
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_entries` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_entries` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_entries", scope = tenant)]
 pub(crate) struct EntryRow {
@@ -15,7 +15,7 @@ pub(crate) struct EntryRow {
     pub org_id: Option<Uuid>,
     /// `post` hoặc `page`.
     pub kind: String,
-    /// Loại nội dung tự định nghĩa của mục `kind = custom` (bước 67, D-235).
+    /// Loại nội dung tự định nghĩa của mục `kind = custom` (bước 67).
     pub type_id: Option<Uuid>,
     pub locale: String,
     pub translation_group_id: Uuid,
@@ -48,16 +48,16 @@ pub(crate) struct EntryRow {
     pub created_by_api_key_id: Option<Uuid>,
     /// Nội dung do AI tạo (máy chủ dịch, hay bên gọi tự khai).
     pub ai_generated: bool,
-    /// Một người viết hay sửa từ gợi ý của AI (Luật 134/2025/QH15, D-362); bỏ cần `content.publish`.
+    /// Một người viết hay sửa từ gợi ý của AI (Luật 134/2025/QH15); bỏ cần `content.publish`.
     pub ai_assisted: bool,
-    /// Bị ẩn tạm vì vụ việc (D-363); `None`: không. Chỉ bộ nghe event của `compliance` đổi.
+    /// Bị ẩn tạm vì vụ việc; `None`: không. Chỉ bộ nghe event của `compliance` đổi.
     pub restricted_at: Option<Timestamp>,
     /// Giá trị trường tự định nghĩa của khách (bước 51 P19), JSON; `None`: không có.
     pub custom_fields: Option<String>,
     /// Lúc bên viết xin duyệt (`NULL`: không xin, hay đã đăng / rút lại).
     pub review_requested_at: Option<Timestamp>,
     pub review_requested_by: Option<Uuid>,
-    /// Bản dịch do máy chủ dịch từ revision này của bản gốc (D-109); `NULL`: không phải.
+    /// Bản dịch do máy chủ dịch từ revision này của bản gốc; `NULL`: không phải.
     pub translated_from_revision_id: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

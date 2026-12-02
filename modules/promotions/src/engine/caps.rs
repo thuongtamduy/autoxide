@@ -1,4 +1,4 @@
-//! Trần pháp luật và sàn giá (D-222): mỗi dòng, cộng MỌI khoản giảm (mọi lớp, mọi bên trả tiền)
+//! Trần pháp luật và sàn giá: mỗi dòng, cộng MỌI khoản giảm (mọi lớp, mọi bên trả tiền)
 //! rồi so với trần; vượt thì cắt, khoản áp sau bị cắt trước. Hàm thuần — service tính trần của
 //! từng dòng từ giá tham chiếu (`Catalog::reference_prices`), dữ liệu luật và sàn giá
 //! (`Catalog::price_floors`).

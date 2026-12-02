@@ -3,7 +3,7 @@
 //! - Theo tài khoản: bình luận có `user_id`, tên hiển thị (`comments_profiles`), báo cáo đã gửi.
 //!   Xuất qua `PersonalData`. Tài khoản bị xoá (`privacy::USER_DELETED`): mọi bình luận của người
 //!   đó bị xoá mềm (giữ chỗ trong luồng), `user_id` bỏ trống, hồ sơ bị xoá, báo cáo bỏ
-//!   `reporter_user_id`. Nhận lại cùng event thì không còn gì để làm (D-054).
+//!   `reporter_user_id`. Nhận lại cùng event thì không còn gì để làm.
 //! - Theo email (khách, hay email nhận mail báo): `GET` / `DELETE /api/v1/comments/data?email=`
 //!   (`moderation.rs`), permission `comments.export`.
 //!

@@ -454,7 +454,7 @@ pub(crate) async fn get_email_data(
     principal: Principal,
     Query(query): Query<EmailQuery>,
 ) -> Result<Data<EmailDataResponse>, Error> {
-    // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422 (D-245).
+    // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
     principal.require(&crate::permissions::NEWSLETTER_EXPORT)?;
     let email = required(query.email.as_deref(), "email")?;
     let found = service.email_data(&tenant, &principal, email).await?;
@@ -497,7 +497,7 @@ pub(crate) async fn delete_email_data(
     principal: Principal,
     Query(query): Query<EmailQuery>,
 ) -> Result<Data<ErasedResponse>, Error> {
-    // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422 (D-245).
+    // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
     principal.require(&crate::permissions::NEWSLETTER_EXPORT)?;
     let email = required(query.email.as_deref(), "email")?;
     let deleted = service.erase_email(&tenant, &principal, email).await?;

@@ -1,4 +1,4 @@
-//! Export a list by filter (step 51 P16, D-213).
+//! Export a list by filter (step 51 P16).
 //!
 //! A module declares an exportable list with [`StartContext::export_source`](crate::module::StartContext) —
 //! `resource` equals the P7 list id (`x-autoxide-list`), the columns, the permission, and a paged read

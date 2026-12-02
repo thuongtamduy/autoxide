@@ -1,4 +1,4 @@
-//! Phía người mua của đổi trả (mục 7 của bước 45, D-201, D-202, D-20261119-step45-returns): kiểm
+//! Phía người mua của đổi trả (mục 7 của bước 45): kiểm
 //! yêu cầu trả (hạn, lý do, cách gửi trả, ảnh kèm), xem trước tiền hoàn — không ghi gì, gọi được
 //! bao nhiêu lần cũng được — và yêu cầu hãng tới lấy hàng trả.
 
@@ -33,11 +33,11 @@ pub(crate) struct Checked {
     pub deadline_at: Timestamp,
     pub window_days: i64,
     pub photos_required: bool,
-    /// Lỗi của đầu vào (gom cùng lỗi của dòng rồi báo một lần, D-083).
+    /// Lỗi của đầu vào (gom cùng lỗi của dòng rồi báo một lần).
     pub problems: Vec<FieldError>,
 }
 
-/// Thời gian hoàn tiền dự kiến theo cách người mua đã trả (D-201): dữ liệu có ngày hiệu lực, dòng
+/// Thời gian hoàn tiền dự kiến theo cách người mua đã trả: dữ liệu có ngày hiệu lực, dòng
 /// có `effective_from` mới nhất không sau hôm nay thắng. Đây là ước lượng cho người mua, không phải
 /// cam kết của đối tác thanh toán.
 struct EtaRow {
@@ -283,7 +283,7 @@ impl OrdersService {
         })
     }
 
-    /// Ảnh kèm (D-202): tối đa [`MAX_PHOTOS`], bắt buộc khi lý do nằm trong
+    /// Ảnh kèm: tối đa [`MAX_PHOTOS`], bắt buộc khi lý do nằm trong
     /// `orders.return_photo_reasons`, mỗi ảnh phải do chính người mua tải lên và không trong thùng
     /// rác (hỏi `media` qua trait, không đọc bảng của nó).
     pub(crate) async fn check_photos(
@@ -327,7 +327,7 @@ impl OrdersService {
         Ok(())
     }
 
-    /// Xem trước một yêu cầu trả của người mua `buyer` (D-202): tiền hoàn, cách gửi trả và phí,
+    /// Xem trước một yêu cầu trả của người mua `buyer`: tiền hoàn, cách gửi trả và phí,
     /// thời gian hoàn, hạn, có cần ảnh không. Không ghi, không event, không giữ chỗ; đầu vào sai thì
     /// cùng lỗi với `POST …/returns`.
     pub(crate) async fn preview_return(

@@ -58,7 +58,7 @@ impl OrdersService {
             transition = transition.reason(reason);
         }
         // Huỷ đơn đã trả tiền là hoàn tiền: AI agent không làm được qua đường này (lệnh hoàn tiền riêng chờ người
-        // duyệt), kiểm trên dòng đã khoá (D-20261128-agent-approval-audit).
+        // duyệt), kiểm trên dòng đã khoá.
         let agent = principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent;
         let check = move |current: &order::Model| -> Result<bool, Error> {
             match expected {
@@ -105,7 +105,7 @@ impl OrdersService {
         reason: Option<String>,
     ) -> Result<order::Model, Error> {
         let policy = self.policy(tenant, OrgId::from_uuid(row.org_id)).await?;
-        // Hàng đặt trước dời muộn hơn ngày đã hứa (D-204): huỷ miễn phí, không theo chính sách —
+        // Hàng đặt trước dời muộn hơn ngày đã hứa: huỷ miễn phí, không theo chính sách —
         // cả đơn khi chưa giao gì, không thì phần đặt trước chưa có hàng.
         let delayed: Vec<Uuid> = crate::entity::line::Entity::find()
             .filter(crate::entity::line::Column::OrderId.eq(row.id))
@@ -150,7 +150,7 @@ impl OrdersService {
         };
         let applied = self.transition_if(tenant, row.id, &transition, &check).await?;
         if matches!(applied, Applied::Changed) {
-            // Trả trước một phần (D-232): huỷ sau mốc chốt thì giữ lại theo điều kiện đã chụp —
+            // Trả trước một phần: huỷ sau mốc chốt thì giữ lại theo điều kiện đã chụp —
             // trừ khi được huỷ miễn phí vì người bán dời ngày.
             let keep = if free { 0 } else { self.retention_now(tenant, row.id).await? };
             self.refund_cancelled_keeping(tenant, row.id, keep).await?;
@@ -205,7 +205,7 @@ impl OrdersService {
     }
 
     /// Một lô đơn `confirmed` quá `orders.acceptance_hours` của nút mà cửa hàng chưa nhận →
-    /// huỷ (`seller_not_accepted`), hoàn tiền tự động (D-209).
+    /// huỷ (`seller_not_accepted`), hoàn tiền tự động.
     pub(crate) async fn expire_unaccepted(&self, database: &Database) -> Result<u64, Error> {
         let due: Vec<(Uuid, Uuid, Uuid, Option<Timestamp>)> = order::Entity::find()
             .select_only()
@@ -264,7 +264,7 @@ impl OrdersService {
     }
 
     /// Mở lại việc thanh toán của đơn `row` (nhân viên gửi lại link, người mua vãng lai tự mở lại):
-    /// phần còn lại đã được yêu cầu (D-232) thì mở lại link phần đó; đơn chờ thanh toán còn hạn thì
+    /// phần còn lại đã được yêu cầu thì mở lại link phần đó; đơn chờ thanh toán còn hạn thì
     /// tạo lại lượt thu chưa tạo được (với `return_url` mới nếu có). Trả các khoản đang chờ.
     pub(crate) async fn reopen_payments(
         &self,

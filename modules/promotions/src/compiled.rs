@@ -1,4 +1,4 @@
-//! `CompiledPromotions` (D-222, "Nhẹ và nhanh"): chương trình đang chạy (và sắp chạy trong 24 giờ)
+//! `CompiledPromotions` ("Nhẹ và nhanh"): chương trình đang chạy (và sắp chạy trong 24 giờ)
 //! của một khách, đã biên dịch thành [`Program`] cùng chỉ mục biến thể / sản phẩm / danh mục →
 //! chương trình. `evaluate` tra chỉ mục cho các dòng của giỏ, không query database ngoài lần nạp.
 //!

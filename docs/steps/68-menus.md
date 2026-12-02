@@ -1,6 +1,6 @@
 # Bước 68 — Menu của website (`menus`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 68 · Quyết định: D-238 (chủ dự án quyết) · Đề bài: `docs/prompts/menus-module.md`
+> Lộ trình: `docs/ROADMAP.md` bước 68 · Đề bài: `docs/prompts/menus-module.md`
 > · Đặc tả liên quan: `docs/steps/51-ui-contracts.md` (P6 sổ đối tượng; P1 sổ điều hướng của trang quản trị — **khác**
 > module này), `docs/steps/41-catalog.md` (`catalog.category`), `docs/steps/55-storefront.md` (mặt tiền)
 
@@ -12,7 +12,7 @@ khuyến mại, gian hàng, cửa hàng), hoặc là nhóm tiêu đề không c�
 có thể tự lấy danh mục con. Website đọc một endpoint công khai trả cây đã giải sẵn: nhãn, đường dẫn, biểu tượng,
 nhãn nổi bật còn hạn, ô gợi ý có ảnh.
 
-Module **không** biết sản phẩm, danh mục hay bài viết là gì: mọi thứ đi qua sổ đối tượng của kernel (D-123).
+Module **không** biết sản phẩm, danh mục hay bài viết là gì: mọi thứ đi qua sổ đối tượng của kernel.
 
 ## Ranh giới — không làm trùng
 
@@ -20,12 +20,12 @@ Module **không** biết sản phẩm, danh mục hay bài viết là gì: mọi
 |---|---|---|
 | Menu của trang quản trị (phân hệ, quyền, gói) | `Module::navigation`, bước 51 P1 | Không đụng tới. Hai thứ không gộp |
 | Khối "Bán chạy" trong bảng xổ | Danh sách sản phẩm công khai của `catalog` (lọc theo danh mục, sắp `best_selling`, bước 41) | Không làm. Mục trả `ref` (loại, ID) để giao diện gọi `catalog` khi người dùng mở bảng xổ |
-| Đầu trang, chân trang của website | `content_site_regions` (bước 67, D-234) | Khai khối `menus.menu {key}` (thay `content.menu` của D-234) để đặt menu vào đầu trang, chân trang |
+| Đầu trang, chân trang của website | `content_site_regions` (bước 67) | Khai khối `menus.menu {key}` (thay `content.menu`) để đặt menu vào đầu trang, chân trang |
 | Menu cũ của `content` (bước 17) | `content_menus`, deprecated | Nhập sang bằng lệnh; không đọc bảng của `content` |
 
 ## Bắt đầu khi
 
-- Kernel: phần sổ đối tượng của D-238 (`Resource.image`, `resolve_many`, `children`, `has_children`) — **đã làm**.
+- Kernel: phần sổ đối tượng (`Resource.image`, `resolve_many`, `children`, `has_children`) — **đã làm**.
 - Làm trước bước 33 theo lệnh của chủ dự án (14/11/2026). Phần theo khách và theo website làm cùng bước 33, 34
   (mục "Việc của bước sau").
 - Thứ tự đăng ký: sau `media` (ảnh của ô gợi ý) và `content` (menu cũ). Loại đối tượng của module đăng ký sau
@@ -53,7 +53,7 @@ thành (`tenant_id`, `org_id`, `key`, `locale`).
 |---|---|
 | `id`, `menu_id`, `parent_id?`, `position` | cây, thứ tự toàn menu (cha trước con) |
 | `label` | ≤ 200 ký tự; rỗng khi có `ref` thì lấy tiêu đề của đối tượng theo ngôn ngữ của menu |
-| `url?` | `https://`, `http://`, `mailto:`, đường dẫn bắt đầu bằng đúng một `/`; từ chối `//host` và `\` (D-149) |
+| `url?` | `https://`, `http://`, `mailto:`, đường dẫn bắt đầu bằng đúng một `/`; từ chối `//host` và `\` |
 | `ref_kind?`, `ref_id?` | loại và ID trong sổ đối tượng; không foreign key |
 | `auto_children`, `auto_children_limit?` | chỉ với `ref` có cây; 1–50, mặc định 12; không vượt tầng 4 |
 | `icon?` | bộ cố định: `bag`, `bolt`, `book`, `calendar`, `cart`, `category`, `chat`, `fire`, `gift`, `grid`, `heart`, `help`, `home`, `info`, `mail`, `map_pin`, `news`, `percent`, `phone`, `search`, `shop`, `sparkles`, `star`, `store`, `tag`, `truck`, `user` |
@@ -64,13 +64,13 @@ thành (`tenant_id`, `org_id`, `key`, `locale`).
 Mỗi mục có **tối đa một** trong `url` và `ref`; không có cả hai là nhóm tiêu đề. Giới hạn: 4 tầng (kể cả nhóm con
 tự lấy), 200 mục mỗi menu.
 
-### Sổ đối tượng (kernel, D-038)
+### Sổ đối tượng (kernel)
 
 ```rust
 pub struct Resource { …, pub image: Option<Uuid> }        // ID media
 pub struct ResourceRef { pub kind: String, pub id: String }
 trait ResourceResolver {
-    async fn resolve(&self, id) -> Result<Option<Resource>>;                      // có từ D-123
+    async fn resolve(&self, id) -> Result<Option<Resource>>;                      // có từ trước
     async fn resolve_many(&self, ids, locale) -> Result<HashMap<String, Resource>>; // mặc định: gọi resolve từng cái
     fn has_children(&self) -> bool;                                               // mặc định false
     async fn children(&self, id, locale, limit) -> Result<Vec<ResourceRef>>;      // mặc định rỗng
@@ -92,7 +92,7 @@ Loại đã đăng ký: `content.entry` (thêm `image`, tra theo lô), `content.
 | PUT | `/{id}` | `menus.manage` | thay cả cây; `If-Match` bắt buộc (428 nếu thiếu, 412 nếu cũ) |
 | DELETE | `/{id}` | `menus.manage` | 204 |
 
-Lỗi khi lưu, gom một lần (D-083); mã chung theo loại lỗi khi mọi lỗi cùng loại, không thì `validation_failed`:
+Lỗi khi lưu, gom một lần; mã chung theo loại lỗi khi mọi lỗi cùng loại, không thì `validation_failed`:
 
 | Mã | Khi |
 |---|---|
@@ -112,7 +112,7 @@ Lỗi khi lưu, gom một lần (D-083); mã chung theo loại lỗi khi mọi l
 - `auto_children`: `children()` của sổ đối tượng, giới hạn tính trước khi bỏ con không công khai; nằm sau mục con
   tự thêm.
 - Tra theo lô: mỗi loại một lần `resolve_many`, ảnh một lần `Media::find_many_in`.
-- **Cache (D-238):** bản đã giải trong bộ nhớ của tiến trình tới `AUTOXIDE_MENUS_PUBLIC_CACHE_SECONDS` (mặc định 60;
+- **Cache:** bản đã giải trong bộ nhớ của tiến trình tới `AUTOXIDE_MENUS_PUBLIC_CACHE_SECONDS` (mặc định 60;
   0 tắt), rút ngắn tới mốc bật / tắt gần nhất của nhãn; mọi lệnh ghi của module xoá cache (có số thế hệ để bản
   giải dở không cất lại). `Cache-Control: public, max-age=<giây còn lại>`; `ETag` là dấu vân tay SHA-256 của cả
   thân, kernel tự trả 304. Đối tượng đổi tên / đổi đường dẫn thì hiện sau tối đa một thời hạn cache — không nghe
@@ -134,7 +134,7 @@ số mục. Ghi cùng transaction.
 `AUTOXIDE_MENUS_LOCALES` (mặc định `en,vi`), `AUTOXIDE_MENUS_DEFAULT_LOCALE` (`en`),
 `AUTOXIDE_MENUS_PUBLIC_CACHE_SECONDS` (60, 0–3600). Bước 34 chuyển ngôn ngữ sang cài đặt của website.
 
-### Chuyển từ menu của `content` (D-059)
+### Chuyển từ menu của `content`
 
 - Bốn endpoint `/api/v1/content/menus…` và `/api/v1/content/public/menus/{key}` khai deprecated từ 2026-11-14,
   sunset 2027-05-14, kèm endpoint thay thế. Hành vi không đổi.
@@ -158,7 +158,7 @@ số mục. Ghi cùng transaction.
 
 ## Thứ tự làm
 
-1. D-238; `menus` vào danh sách module của `CLAUDE.md`.
+1. Ghi quyết định; thêm `menus` vào danh sách module của `CLAUDE.md`.
 2. Kernel: `Resource.image`, `ResourceRef`, `resolve_many`, `has_children`, `children`; test.
 3. `content`: `content.term`, `content.entry` tra theo lô và có ảnh, trait `LegacyMenus`, khai deprecated; test.
 4. `menus`: migration, entity, cấu hình, kiểm mục, service, phần công khai và cache, REST, tool MCP, lệnh nhập, bản
@@ -199,5 +199,5 @@ database.
 
 ## Agent làm bước này tự quyết
 
-Đã quyết trong D-238: bộ biểu tượng, `highlight`, cache theo thời hạn, `resolve_many` / `has_children`, đường dẫn của
+Đã quyết: bộ biểu tượng, `highlight`, cache theo thời hạn, `resolve_many` / `has_children`, đường dẫn của
 `content.term`, sunset sáu tháng, lệnh nhập bỏ qua menu đã có.

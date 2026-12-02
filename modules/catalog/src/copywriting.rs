@@ -1,4 +1,4 @@
-//! Gợi ý mô tả và SEO bằng AI (D-109, tính năng `catalog.ai`): chỉ thành **bản nháp**
+//! Gợi ý mô tả và SEO bằng AI (tính năng `catalog.ai`): chỉ thành **bản nháp**
 //! (`catalog_suggestions`), không bao giờ tự ghi vào sản phẩm. Người duyệt áp bản nháp → nội dung
 //! đi qua đúng đường ghi bản dịch như sửa tay, và sản phẩm mang dấu `ai_assisted` (Luật Trí tuệ
 //! nhân tạo 134/2025/QH15, bước 37 — cần đối chiếu văn bản gốc).

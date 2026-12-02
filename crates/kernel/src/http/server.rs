@@ -136,7 +136,7 @@ where
                 };
                 // `TCP_NODELAY`: gửi ngay từng mảnh của câu trả lời. Không bật thì header và thân
                 // (vd file tải xuống) gửi thành hai mảnh vướng thuật toán Nagle + delayed ACK của
-                // TCP, mỗi request chờ thêm ~40 ms dù máy chủ rảnh (đo được khi chạy tải, D-076).
+                // TCP, mỗi request chờ thêm ~40 ms dù máy chủ rảnh (đo được khi chạy tải).
                 if let Err(error) = stream.set_nodelay(true) {
                     tracing::warn!(error = %error, "cannot set TCP_NODELAY on a connection");
                 }

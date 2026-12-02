@@ -223,7 +223,7 @@ impl<A: Access> Tx<A> {
 /// The connection behind a handle. Opaque: nothing in it is reachable outside the kernel.
 #[doc(hidden)]
 // Trường thứ hai: khách của handle (`None` cho control-plane, mọi khách và kết nối cũ) — mọi câu chạy qua đây được
-// chốt chặn lúc chạy kiểm trước (`super::guard`, D-20261128-tenant-runtime-guard).
+// chốt chặn lúc chạy kiểm trước (`super::guard`).
 pub struct Connection<'a>(Inner<'a>, Option<Uuid>);
 
 #[derive(Clone, Copy)]
@@ -475,13 +475,13 @@ pub trait Executor: sealed_executor::Sealed + Sync {
 mod sealed_executor {
     // Niêm phong một nửa: module ngoài không cài thẳng `Executor` được, nhưng impl chung dưới đây cho mọi kiểu có
     // `ConnectionTrait` — crate ngoài tự cài `ConnectionTrait` cho kiểu của mình vẫn thành `Executor`. Thành niêm
-    // phong thật khi gỡ impl chung (cùng lúc gỡ đường cũ, D-20261128-library-layer-plan mục 5).
+    // phong thật khi gỡ impl chung (cùng lúc gỡ đường cũ).
     pub trait Sealed {}
     impl<C: sea_orm::ConnectionTrait> Sealed for C {}
 }
 
 // Mọi kết nối là `Executor`: kết nối SeaORM của module chưa chuyển, và — qua cầu `ConnectionTrait` ở dưới — handle
-// của `db`. Thứ tự khi gỡ cầu (D-20261128-library-layer-plan mục 5): xoá hai `impl ConnectionTrait` của `Read`/`Tx`
+// của `db`. Thứ tự khi gỡ cầu: xoá hai `impl ConnectionTrait` của `Read`/`Tx`
 // ở cuối file TRƯỚC, rồi mới thêm `impl Executor` + `impl Sealed` riêng cho chúng (trả `Inner::Read` /
 // `Inner::Write`) — còn cầu thì hai impl đó xung đột với impl chung. Impl chung ở lại tới khi module cuối đã chuyển.
 impl<C: ConnectionTrait> Executor for C {
@@ -570,10 +570,10 @@ impl ConnectionTrait for Via<'_> {
     }
 }
 
-// Cầu chuyển tiếp (D-20261126-kernel-data-layer). KHÔNG thuộc hợp đồng (impl trait của thư viện trên kiểu của
+// Cầu chuyển tiếp. KHÔNG thuộc hợp đồng (impl trait của thư viện trên kiểu của
 // kernel). Hàm kernel đã nhận `Executor`, nên cầu chỉ còn giữ cho các chỗ module chạy câu SeaORM tự dựng trên handle
 // (OAuth của `auth`, `ledger`, `compliance`, `conversations`, `orders` — câu đó KHÔNG qua bộ lọc khách của handle).
-// Gỡ khi các chỗ đó chuyển sang `Record` (D-20261128-library-layer-plan mục 5); không thêm chỗ dùng mới.
+// Gỡ khi các chỗ đó chuyển sang `Record`; không thêm chỗ dùng mới.
 #[async_trait::async_trait]
 impl<A: Access> ConnectionTrait for Read<'_, A> {
     fn get_database_backend(&self) -> DbBackend {
@@ -621,7 +621,7 @@ impl<A: Access> ConnectionTrait for Tx<A> {
 }
 
 // Chốt chặn lúc chạy trên cầu `ConnectionTrait` (câu SeaORM module tự dựng chạy trên handle của khách): câu chạm bảng
-// cấp khách mà không lọc theo khách bị từ chối như trên đường của `db` (D-20261128-tenant-runtime-guard). Lỗi trả về
+// cấp khách mà không lọc theo khách bị từ chối như trên đường của `db`. Lỗi trả về
 // dạng `DbErr` vì cầu phải theo chữ ký của SeaORM; nguyên nhân đã ghi log ở `guard::check`.
 fn guarded(tenant: Option<Uuid>, statement: &Statement) -> Result<(), DbErr> {
     super::guard::check(tenant, statement)

@@ -1,5 +1,4 @@
-//! Sàn chặn mở bán hàng của người bán chưa định danh trên chương trình thật (LG-3,
-//! D-20261127-seller-kyc-listing): `catalog` hỏi `KycGate` của `compliance` (quy tắc `kyc.required_activities`
+//! Sàn chặn mở bán hàng của người bán chưa định danh trên chương trình thật (LG-3): `catalog` hỏi `KycGate` của `compliance` (quy tắc `kyc.required_activities`
 //! có ngày hiệu lực, nhà cung cấp định danh giả) khi khách là sàn (`kernel.business_model = marketplace`), qua cả
 //! REST và tool MCP. Chạy trên cả SQLite và Postgres.
 
@@ -25,7 +24,7 @@ const GRANTS: [&str; 6] = [
 ];
 
 /// Hai người bán (`a`, `b`) dưới gốc của khách mặc định; `a` có một cửa hàng con `store` (sàn → người bán →
-/// cửa hàng, D-185).
+/// cửa hàng).
 struct Sellers {
     a: OrgId,
     b: OrgId,

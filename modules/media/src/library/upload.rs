@@ -3,7 +3,7 @@
 //! Nội dung đi theo luồng thẳng tới nơi lưu, không nằm trọn trong bộ nhớ. Trên đường đi
 //! nó được đếm (vượt giới hạn thì dừng, 413), băm SHA-256, và giữ lại phần đầu
 //! (`sniff::HEAD_BYTES`) để nhận loại thật và đọc kích thước ảnh. Loại khai sai thì dừng
-//! ngay khi đủ byte để nhận ra, không chờ hết file (D-089).
+//! ngay khi đủ byte để nhận ra, không chờ hết file.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};

@@ -377,7 +377,7 @@ async fn gan_the_tac_gia_dong_thoi() {
 }
 
 /// Gắn term / tác giả và tạo link xem trước chỉ cần quyền sửa mục, không cần `content.read`
-/// (như khôi phục revision, D-111).
+/// (như khôi phục revision).
 #[tokio::test]
 async fn sua_lien_ket_khong_can_quyen_doc() {
     TestDatabase::run(async |test| {

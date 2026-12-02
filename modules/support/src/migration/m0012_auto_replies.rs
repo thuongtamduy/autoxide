@@ -1,4 +1,4 @@
-//! Nhật ký trả lời tự động (bước 53 mục 6, D-230): mỗi tin của người mua được trả lời tự động
+//! Nhật ký trả lời tự động (bước 53 mục 6): mỗi tin của người mua được trả lời tự động
 //! nhiều nhất một lần (`message_ref` duy nhất), phản hồi "hữu ích / không đúng".
 
 use autoxide_kernel::migration::prelude::*;

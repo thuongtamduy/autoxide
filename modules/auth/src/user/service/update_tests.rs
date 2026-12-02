@@ -114,7 +114,7 @@ async fn khong_khoa_duoc_admin_cuoi_cung() {
 }
 
 /// Hai admin cuối cùng xoá (hay khoá) nhau cùng lúc: đúng một bên thành công, luôn còn
-/// một admin hoạt động — trên cả hai database (D-149).
+/// một admin hoạt động — trên cả hai database.
 #[tokio::test]
 async fn hai_admin_cuoi_xoa_nhau_cung_luc_van_con_mot() {
     TestDatabase::run(async |test| {
@@ -145,7 +145,7 @@ async fn hai_admin_cuoi_xoa_nhau_cung_luc_van_con_mot() {
     .unwrap();
 }
 
-/// D-20261126-automation-owner-revoked: mọi đường cắt cửa vào tài khoản ghi `auth.access_revoked` (hợp đồng
+/// mọi đường cắt cửa vào tài khoản ghi `auth.access_revoked` (hợp đồng
 /// `autoxide_kernel::accounts`) kèm lý do — khoá hết cửa vào, khoá tài khoản, xoá.
 #[tokio::test]
 async fn cat_cua_vao_tai_khoan_ghi_event_access_revoked() {

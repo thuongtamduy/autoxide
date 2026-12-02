@@ -1,4 +1,4 @@
-//! Endpoint quản lý banner: `/api/v1/content/banners` (bước 55, D-236). Cần `content.banners` ở nút
+//! Endpoint quản lý banner: `/api/v1/content/banners` (bước 55). Cần `content.banners` ở nút
 //! của banner.
 
 use autoxide_kernel::time::Timestamp;

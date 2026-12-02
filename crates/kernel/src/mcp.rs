@@ -134,7 +134,7 @@ pub trait ToolHandler: Send + Sync {
     ) -> Result<Value, Error>;
 }
 
-/// A deprecated tool (declared with `Deprecation::tool` in `Module::deprecations`, D-240): the date,
+/// A deprecated tool (declared with `Deprecation::tool` in `Module::deprecations`): the date,
 /// the removal date and the replacement tool, full names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -248,7 +248,7 @@ impl Tool {
 
     /// Anyone signed in may call it, no permission needed - e.g. an action on their own account (the service
     /// limits itself). Like an endpoint's `x-permissions: []`: the permission-coverage test requires every
-    /// tool to either have a permission or declare this (D-245).
+    /// tool to either have a permission or declare this.
     pub fn for_any_signed_in(mut self) -> Self {
         self.any_signed_in = true;
         self
@@ -273,7 +273,7 @@ impl Tool {
     }
 
     /// The result contains a secret returned only once (e.g. a new API key): the response carries
-    /// `Cache-Control: no-store`, so it is not stored - including by the idempotency layer (D-149).
+    /// `Cache-Control: no-store`, so it is not stored - including by the idempotency layer.
     pub fn returns_secret(mut self) -> Self {
         self.secret = true;
         self

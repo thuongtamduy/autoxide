@@ -1,4 +1,4 @@
-//! `Principal::bounded_by` giữ cả phạm vi (P16, D-20261128-bound-keeps-scope): quyền hiện tại bị cắt theo nút và độ
+//! `Principal::bounded_by` giữ cả phạm vi (P16): quyền hiện tại bị cắt theo nút và độ
 //! sâu của bản chụp, không chỉ theo tên permission. Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

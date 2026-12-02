@@ -78,7 +78,7 @@ async fn paid(shop: &Shop, payment: &autoxide_ledger::api::Payment) {
 }
 
 /// Số lần giao event `ledger.*` chưa xong: event chưa chia, cộng lần giao của bên nhận đã trả lỗi và đang chờ thử
-/// lại riêng (D-20261128-event-per-subscriber).
+/// lại riêng.
 async fn undelivered(shop: &Shop) -> i64 {
     let database = shop.database();
     let backend = database.read().get_database_backend();
@@ -426,7 +426,7 @@ async fn khoan_nhan_khac_tien_te_cua_don_khong_cong_vao_don() {
         assert_eq!(undelivered(shop).await, 1);
         let database = shop.database();
         let backend = database.read().get_database_backend();
-        // Lỗi của từng bên nhận nằm ở bảng giao của kernel, không ở `ledger_events` (D-20261128-event-per-subscriber).
+        // Lỗi của từng bên nhận nằm ở bảng giao của kernel, không ở `ledger_events`.
         let sql = "SELECT last_error FROM kernel_event_deliveries WHERE module = 'ledger' \
                    AND subscriber = 'orders' AND delivered_at IS NULL";
         let row =

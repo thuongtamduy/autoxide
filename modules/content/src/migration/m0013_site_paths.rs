@@ -1,4 +1,4 @@
-//! Đường dẫn công khai riêng theo website (bước 34, D-307): hai cửa hàng cùng có `/about`. Khoá
+//! Đường dẫn công khai riêng theo website (bước 34): hai cửa hàng cùng có `/about`. Khoá
 //! unique của bản công khai (đường dẫn) và của bản nháp (slug cùng chỗ) thêm `org_id`; website giải
 //! đường dẫn theo nút gần nhất trên chuỗi website → gốc (`ContentService::resolve`).
 

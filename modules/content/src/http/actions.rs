@@ -1,5 +1,5 @@
 //! Thao tác đổi trạng thái của mục: đăng, gỡ, lưu trữ, chuyển trang, xoá. Mọi thao tác bắt
-//! buộc `If-Match` (D-102).
+//! buộc `If-Match`.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

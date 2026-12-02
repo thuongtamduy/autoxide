@@ -276,7 +276,7 @@ async fn sap_theo_cot_khac_lat_trang_khong_trung_khong_sot() {
         assert_eq!(mixed.fields()[0].field, "cursor");
 
         // Con trỏ bị sửa cho sai kiểu (số cho cột chữ): cả hai database trả lỗi con trỏ,
-        // không phải lỗi máy chủ trên Postgres (D-149).
+        // không phải lỗi máy chủ trên Postgres.
         use base64::Engine as _;
         let forged = serde_json::json!({"c": "kind", "v": {"i": 5}, "id": ids[0]});
         let forged = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -480,7 +480,7 @@ async fn like_thoat_ky_tu_dai_dien() {
 }
 
 /// Cột sắp được phép trống (`Option<T>` trong entity) là lỗi lập trình: từ chối trước khi truy vấn, kể cả
-/// trang đầu, thay vì làm mất trong im lặng các dòng NULL ở trang sau (D-20261125-list-pages).
+/// trang đầu, thay vì làm mất trong im lặng các dòng NULL ở trang sau.
 #[tokio::test]
 async fn cot_sap_duoc_phep_trong_bi_tu_choi() {
     use autoxide_kernel::error::ErrorKind;

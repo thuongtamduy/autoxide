@@ -1,5 +1,5 @@
 //! Đầu vào của một chương trình (thân `POST /promotions`, tool `create_promotion`) và bộ kiểm.
-//! Service gom mọi lỗi để báo MỘT lần (D-083); chỉ service kiểm, không `#[validate]` trên trường.
+//! Service gom mọi lỗi để báo MỘT lần; chỉ service kiểm, không `#[validate]` trên trường.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;

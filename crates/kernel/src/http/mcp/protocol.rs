@@ -1,5 +1,4 @@
-//! The part of the MCP protocol the kernel writes itself from the public specification (replacing `rmcp`,
-//! D-20261121-mcp-server): JSON-RPC 2.0 messages, the protocol version, and errors.
+//! The part of the MCP protocol the kernel writes itself from the public specification (replacing `rmcp`): JSON-RPC 2.0 messages, the protocol version, and errors.
 //!
 //! Two "generations" of the protocol are served on one endpoint (spec 2026-07-28, section "Versioning"):
 //!

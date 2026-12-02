@@ -1,7 +1,6 @@
 # Bước 54 — Phân quyền chuẩn hàng đầu (kernel, `auth`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 54 (và hai mục ở bước 31) · Quyết định: D-205, D-232 (khách duyệt từng lần
-> vào hỗ trợ, xem như người dùng) · Nền: D-046 (RBAC), D-190, D-211 (quyền vào hỗ trợ), đặc tả 33 (khách),
+> Lộ trình: `docs/ROADMAP.md` bước 54 (và hai mục ở bước 31) · Nền: đặc tả 33 (khách),
 > 34 (quyền theo độ sâu, quyền vào hỗ trợ), 35 (gói), 37 (dữ liệu cá nhân, KYC), 51 (P11 `/me/can`, P12 lệnh
 > chờ duyệt), 52 (nhật ký request)
 
@@ -14,13 +13,13 @@ agent** (quyền tối thiểu, hành động thay người dùng có vết, l�
 SQLite và Postgres, mã nguồn mở.
 
 Khách kiểm soát ai vào dữ liệu của mình: nhân sự nền tảng chỉ vào khi khách **duyệt từng lần** (mặc định cho khách
-mới), và để gỡ lỗi quyền, hiển thị thì có **xem như người dùng** — chỉ đọc, không bao giờ làm thay (D-232).
+mới), và để gỡ lỗi quyền, hiển thị thì có **xem như người dùng** — chỉ đọc, không bao giờ làm thay.
 
 ## Nền tảng lớn đang làm gì, ta lấy gì, ta hơn ở đâu
 
 | Nền tảng | Họ làm | Ta lấy | Ta làm hơn |
 |---|---|---|---|
-| NIST RBAC (chuẩn) | Role ↔ permission ↔ người | Đã có (D-046) | Permission do module khai, kernel kiểm lúc khởi động |
+| NIST RBAC (chuẩn) | Role ↔ permission ↔ người | Đã có | Permission do module khai, kernel kiểm lúc khởi động |
 | Microsoft Dynamics 365 | Quyền có độ sâu: người dùng / đơn vị / nhánh / tổ chức | Đặc tả 34 (`own/unit/subtree/tenant`) | Lọc danh sách là điều kiện SQL, có test so khớp với kiểm từng bản ghi (P2) |
 | Google Zanzibar, Google Drive | Quan hệ người–bản ghi (chia sẻ), kiểm tra nhất quán, "ai có quyền" | Chia sẻ bản ghi có hạn (P3), `who-can` (P9) | Không đồ thị sâu tuỳ ý: quan hệ một bước + cây tổ chức → mọi câu hỏi là một câu SQL có index, không bài toán "list objects" chậm |
 | Salesforce | Profile + permission set, chia sẻ theo luật, quyền theo trường (FLS) | Quyền theo trường dữ liệu (P8) | Phân loại trường in ngay trong OpenAPI; đọc dữ liệu nhạy cảm có audit (Luật 91/2025) |
@@ -31,7 +30,7 @@ mới), và để gỡ lỗi quyền, hiển thị thì có **xem như người 
 | Shopify, Stripe | Quyền nhân viên theo cửa hàng; key hạn chế; ứng dụng bên thứ ba có phạm vi | Đã có ở 34 (theo nút) và P4 | — |
 | OpenID AuthZEN Authorization API 1.0 (chuẩn cuối 01/2026) | API chuẩn để hỏi "chủ thể X được làm Y trên Z không" | Endpoint AuthZEN (P10) | Cổng API, dịch vụ khác, agent hỏi Autoxide bằng chuẩn mở thay vì API riêng |
 | OAuth 2.0 Step-up (RFC 9470), Token Exchange (RFC 8693) | Đòi xác thực mạnh hơn; hành động thay người khác có chuỗi `act` | P5, P10 | Audit ghi "agent A thay người dùng B" |
-| Shopify (tài khoản cộng tác), Salesforce (Grant Login Access, Login As) | Đối tác / hỗ trợ xin quyền vào, chủ cửa hàng duyệt; quản trị đăng nhập thay người dùng | Khách duyệt từng lần (P12), xem như người dùng (P13) | Xem như **chỉ đọc**, không bao giờ làm thay; người mua phải tự cấp phép; mọi request ghi cả hai danh tính (D-232) |
+| Shopify (tài khoản cộng tác), Salesforce (Grant Login Access, Login As) | Đối tác / hỗ trợ xin quyền vào, chủ cửa hàng duyệt; quản trị đăng nhập thay người dùng | Khách duyệt từng lần (P12), xem như người dùng (P13) | Xem như **chỉ đọc**, không bao giờ làm thay; người mua phải tự cấp phép; mọi request ghi cả hai danh tính |
 
 ## Bắt đầu khi
 
@@ -40,7 +39,7 @@ mới), và để gỡ lỗi quyền, hiển thị thì có **xem như người 
   P8 làm cùng mục dữ liệu cá nhân của bước 37 nếu bước đó chưa xong.
 - Song song được với 41–49; module thương mại khai phần của mình (P3, P7, P8) ngay trong bước của nó khi
   bước 54 đã có, không thì bước 54 khai thay cho module đang có.
-- P12, P13 (D-232) làm cuối bước, sau P5 (step-up): cần quyền vào hỗ trợ của bước 34 (mục 13), yêu cầu duyệt
+- P12, P13 làm cuối bước, sau P5 (step-up): cần quyền vào hỗ trợ của bước 34 (mục 13), yêu cầu duyệt
   (P12 bước 51) và nhật ký request (`kernel_request_log`, mục 1 bước 52).
 
 ## Thiết kế
@@ -71,11 +70,11 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
 ### P3 — Chia sẻ bản ghi (quan hệ một bước, kiểu Google Drive)
 
 - Bảng kernel `kernel_shares` (cấp khách hàng): `tenant_id`, `object` (`<kind>:<id>`, loại có trong sổ đối
-  tượng D-123), `subject_kind` (`user` / `team` / `org` / `role`), `subject_id`, `relation`, `expires_at`
+  tượng), `subject_kind` (`user` / `team` / `org` / `role`), `subject_id`, `relation`, `expires_at`
   NULL, `granted_by`, `created_at`; khoá (`tenant_id`, `object`, `subject_kind`, `subject_id`, `relation`);
   index (`tenant_id`, `subject_kind`, `subject_id`, `object`).
 - Module khai quan hệ của loại đối tượng: `Module::share_relations` → `ShareRelation { kind, relation:
-  "viewer"|"editor"|…, permissions: &[Permission] }` (mặc định rỗng, D-038). Chia sẻ chỉ trao được quyền mà
+  "viewer"|"editor"|…, permissions: &[Permission] }` (mặc định rỗng). Chia sẻ chỉ trao được quyền mà
   người chia sẻ đang có trên bản ghi đó (không leo thang).
 - Điều kiện SQL: `scope_condition OR id IN (SELECT … FROM kernel_shares WHERE …)` — một subquery có index,
   chạy như nhau trên hai database. Không quan hệ lồng nhau (nhóm trong nhóm): nhóm là danh sách phẳng.
@@ -123,8 +122,7 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
 
 - Trường của schema trả về được phân loại: `#[schema(extensions(("x-data-class", "personal")))]` —
   `personal` (email, số điện thoại, địa chỉ), `sensitive` (giấy tờ, sức khoẻ), `financial` (giá vốn, công nợ),
-  `secret` (bí mật MFA, API key, token thanh toán, băm mật khẩu — không bao giờ trả trong phiên xem như, P13,
-  D-232).
+  `secret` (bí mật MFA, API key, token thanh toán, băm mật khẩu — không bao giờ trả trong phiên xem như, P13).
 - Không có permission `<module>.read_personal` (hay `read_financial`) thì service trả trường đó đã che
   (`a•••@example.com`, `090•••567`) — che ở service, không phải ở handler, nên REST và MCP như nhau.
 - Đọc dữ liệu `sensitive` ghi audit (ai, lúc nào, bản ghi nào) — căn cứ Luật 91/2025/QH15, NĐ 356/2025
@@ -154,7 +152,7 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
   của mình.
 - **Hành động thay người dùng:** key loại `agent` (P12 bước 51) có thể gắn "thay mặt người dùng U"; quyền =
   giao của key và U; audit ghi chuỗi `actor = agent, on_behalf_of = U` (theo ý nghĩa `act` của RFC 8693).
-- Ứng dụng bên thứ ba qua OAuth 2.0 với phạm vi là tên permission — bước 65 (`apps`, D-221).
+- Ứng dụng bên thứ ba qua OAuth 2.0 với phạm vi là tên permission — bước 65 (`apps`).
 
 ### P11 — Thu hồi tức thì, nhanh, đo được
 
@@ -165,10 +163,9 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
   transaction → cache cũ tự hết. Đo p99 thời gian quyết định; mục tiêu < 1 ms khi trúng cache.
 - Số đo `access_denied_total{module, reason}` (nhãn tập nhỏ cố định); cảnh báo khi một key bị từ chối dồn dập.
 
-### P12 — Khách duyệt từng lần khi nhân sự nền tảng xin vào (D-232)
+### P12 — Khách duyệt từng lần khi nhân sự nền tảng xin vào
 
-Nền là quyền vào hỗ trợ của bước 34 (`auth_support_grant`, `POST /support-grants`, khách tự thu hồi — D-190,
-D-211). Bước này thêm chính sách theo khách và đường "xin → khách duyệt → cấp". Không có module mới.
+Nền là quyền vào hỗ trợ của bước 34 (`auth_support_grant`, `POST /support-grants`, khách tự thu hồi). Bước này thêm chính sách theo khách và đường "xin → khách duyệt → cấp". Không có module mới.
 
 - **Chế độ** `auth.support_access_mode` — chính sách của cả khách, không theo nút, lưu ở `kernel_tenant_settings`
   (bước 33); thay khoá cài đặt theo cây `auth.support_access` (bool) của bước 34:
@@ -177,7 +174,7 @@ D-211). Bước này thêm chính sách theo khách và đường "xin → khác
   |---|---|
   | `disabled` | Không vào được (`auth.support_access_disabled`, như khoá cũ = `false`) |
   | `per_request` (**mặc định cho khách mới**) | Chỉ qua yêu cầu vào được quản trị của khách duyệt; cấp thẳng → 409 `auth.support_request_required` |
-  | `standing` | Như cách cũ của D-190 / D-211: `auth.support.grant` cấp thẳng có thời hạn; yêu cầu vào vẫn dùng được |
+  | `standing` | Như cách cũ: `auth.support.grant` cấp thẳng có thời hạn; yêu cầu vào vẫn dùng được |
 
   `legal_request` đi được ở **mọi** chế độ (dưới). Khách mới: `Module::seed_tenant` của `auth` ghi
   `per_request`; thiếu dòng cũng đọc là `per_request`. Khách đang có (`Module::upgrades`): đọc
@@ -191,7 +188,7 @@ D-211). Bước này thêm chính sách theo khách và đường "xin → khác
   database mặt điều khiển).
 - **Yêu cầu vào** (`per_request`, dùng được cả ở `standing`): nhân sự nền tảng có `auth.support.request` ở khách
   vận hành gửi `POST /api/v1/auth/support-requests {tenant_id, role_id, scope, hours, reason, ticket_reference?}`:
-  `reason` 10–500 ký tự (bắt buộc), `scope` `read` / `write`, `hours` 1–4 (trần cố định 4 giờ theo D-232, không
+  `reason` 10–500 ký tự (bắt buộc), `scope` `read` / `write`, `hours` 1–4 (trần cố định 4 giờ, không
   phải cấu hình; vượt → `auth.support_duration_exceeded` với `{max} = 4`), `ticket_reference` (mã phiếu hỗ trợ,
   ≤ 64 ký tự, tuỳ chọn). `role_id` là role của khách vận hành, như lần cấp của bước 34.
   1. Transaction ở mặt điều khiển: dòng `auth_support_requests` (`pending`, `expires_at` = +24 giờ) + job
@@ -216,12 +213,12 @@ D-211). Bước này thêm chính sách theo khách và đường "xin → khác
   (5 phút một lần, unique_key có khe thời gian) đổi yêu cầu chưa duyệt quá 24 giờ sang `expired` và ghi event
   `auth.support_access_expired` cho lần cấp vừa hết hạn (vào outbox của khách qua `auth.mirror_event`), để nhật ký
   của khách có mốc kết thúc. Khách thu hồi sớm
-  bằng `DELETE /support-access/{id}` của bước 34 (D-211); người xin huỷ yêu cầu chưa duyệt bằng
+  bằng `DELETE /support-access/{id}` của bước 34; người xin huỷ yêu cầu chưa duyệt bằng
   `POST /support-requests/{id}/cancel`.
 - **Phạm vi:** `read` → permission hiệu lực của lần cấp chỉ còn permission `risk = read` của role (P1), lệnh ghi
   trả 403 `auth.support_access_read_only`; `write` → đủ permission của role. Lần cấp cũ (trước bước này) là `write`.
 - **`legal_request`** (yêu cầu của cơ quan có thẩm quyền) vẫn qua `POST /support-grants` của bước 34, không cần
-  khách duyệt, ở mọi chế độ kể cả `disabled` (D-211): bắt buộc `legal_reference` (số, ngày văn bản), audit, khách
+  khách duyệt, ở mọi chế độ kể cả `disabled`: bắt buộc `legal_reference` (số, ngày văn bản), audit, khách
   thấy trong `GET /support-access` và nhật ký phiên. Văn bản cấm thông báo cho khách thì người cấp đặt
   `withhold_notice = true`: lần cấp, nhật ký phiên và event không hiện cho khách (kể cả ở bàn kỹ thuật của bước 52)
   cho tới khi người có `auth.support.grant` gỡ cờ — **cần đối chiếu văn bản gốc / người có chuyên môn pháp lý**
@@ -247,7 +244,7 @@ vào): `auth.support_access_mode_changed`, `auth.support_access_requested`, `aut
 `auth.support_access_granted`, `support_access_started`, `support_access_revoked` của bước 34. Job mới:
 `auth.open_support_approval`, `auth.support_access_sweep`, `auth.revoke_support_access` (đều chịu chạy lại).
 
-### P13 — Xem như người dùng, chỉ đọc (D-232)
+### P13 — Xem như người dùng, chỉ đọc
 
 Thay cho "đăng nhập thay người dùng": **chỉ đọc, không bao giờ làm thay; không có chế độ act-as.** Dùng để gỡ lỗi
 quyền và hiển thị: người có `auth.view_as` thấy giao diện / dữ liệu đúng như một người dùng khác thấy.
@@ -263,9 +260,9 @@ quyền và hiển thị: người có `auth.view_as` thấy giao diện / dữ 
   Không xem như chính mình (`auth.view_as_self`). `auth.view_as` có `risk = sensitive_data` nên mở phiên đòi step-up
   (P5); khi lọc lần cấp hỗ trợ phạm vi `read` (P12), `auth.view_as` vẫn giữ vì phiên luôn chỉ đọc.
 - **Cấp phép của người mua:** `POST /api/v1/auth/me/view-as-consent` (đăng nhập, `realm = customer`) trả `{code,
-  expires_at}`; mã lưu băm trong kho token dùng một lần `OneTimeTokens` của `auth` (D-117, mục đích
+  expires_at}`; mã lưu băm trong kho token dùng một lần `OneTimeTokens` của `auth` (mục đích
   `view_as_consent`, băm của `user_id` + mã); tạo mã mới thu hồi mã cũ. Mở phiên tiêu thụ mã (`consume` — đúng một
-  bên thắng khi đua). Sai mã đếm bằng `Throttle` (D-116) theo người mua: sai 5 lần thì thu hồi mã.
+  bên thắng khi đua). Sai mã đếm bằng `Throttle` theo người mua: sai 5 lần thì thu hồi mã.
   `DELETE /me/view-as-consent` rút phép: thu hồi mã chưa dùng và kết thúc phiên đang mở trên tài khoản đó.
 - **Phiên `view_as`** là token riêng, không có refresh token: JWT ký như access token, `sub` = người bị xem, `act =
   {sub: người xem}` (nghĩa `act` của RFC 8693), `vas` = ID phiên, `exp` tối đa 30 phút kể từ lúc mở; không gia hạn
@@ -308,7 +305,7 @@ bị chặn như trên. Job: `auth.cleanup` sẵn có xoá dòng `auth_view_as_s
 | `kernel_tenant_guardrails` (mặt điều khiển) | `tenant_id`, `max_permissions` text, `set_by_tenant_id`, `updated_at` |
 | `kernel_permission_usage` | `tenant_id`, `day`, `subject_kind`, `subject_id`, `permission`, `count` |
 | `auth_access_reviews` · `auth_access_review_items` | lịch, người duyệt, kết quả từng mục |
-| `kernel_tenant_settings` (dòng mới, bước 33) | `auth.support_access_mode` = `disabled` / `per_request` / `standing` (P12, D-232) |
+| `kernel_tenant_settings` (dòng mới, bước 33) | `auth.support_access_mode` = `disabled` / `per_request` / `standing` (P12) |
 | `auth_support_requests` (mặt điều khiển, P12) | `id`, `tenant_id` (khách được xin vào), `staff_user_id`, `role_id`, `scope` (`read`/`write`), `hours` (1–4), `reason`, `ticket_reference` NULL, `status` (`pending`/`approved`/`rejected`/`expired`/`cancelled`), `approval_id` NULL, `decided_by` NULL, `decided_at` NULL, `decision_reason` NULL, `expires_at`, `created_at`; index (`tenant_id`, `status`, `expires_at`), (`tenant_id`, `staff_user_id`, `id`) |
 | `auth_support_grant` (thêm cột, bước 34) | `scope` (`read`/`write`, mặc định `write`), `request_id` NULL unique, `withhold_notice` BOOL mặc định `false` (P12) |
 | `auth_view_as_sessions` (P13) | `id`, `tenant_id`, `actor_user_id`, `actor_kind` (`staff`/`support`), `support_grant_id` NULL, `target_user_id`, `target_realm`, `started_at`, `expires_at`, `ended_at` NULL, `ended_by` NULL (`actor`/`target`/`revoked`); index (`tenant_id`, `target_user_id`, `id`), (`tenant_id`, `actor_user_id`, `id`) |
@@ -318,7 +315,7 @@ bị chặn như trên. Job: `auth.cleanup` sẵn có xoá dòng `auth_view_as_s
 
 `kernel.access.simulate`, `kernel.access.evaluate`, `kernel.access.review`, `auth.roles.activate` (tự kích
 hoạt role đủ điều kiện), `auth.api_keys.approve`; `<module>.read_personal` cho module giữ dữ liệu cá nhân.
-P12, P13 (D-232): `auth.support_access.manage` (đổi chế độ; `sensitive_data`, chỉ độ sâu `tenant`),
+P12, P13: `auth.support_access.manage` (đổi chế độ; `sensitive_data`, chỉ độ sâu `tenant`),
 `auth.support_access.approve` (duyệt yêu cầu vào; `sensitive_data`), `auth.support.request` (ở khách vận hành),
 `auth.view_as` (`sensitive_data`).
 
@@ -330,7 +327,7 @@ P12, P13 (D-232): `auth.support_access.manage` (đổi chế độ; `sensitive_d
 `auth.api_key_expiry_required` (422), `auth.api_key_pending` (401), `kernel.share_escalation` (403 — chia
 quyền mình không có), `kernel.share_kind_unknown` (422).
 
-P12, P13 (D-232; dùng lại `auth.support_access_disabled`, `auth.support_duration_exceeded` của bước 34):
+P12, P13 (dùng lại `auth.support_access_disabled`, `auth.support_duration_exceeded` của bước 34):
 
 | Mã | HTTP | Câu tiếng Việt |
 |---|---|---|
@@ -355,7 +352,7 @@ P12, P13 (D-232; dùng lại `auth.support_access_disabled`, `auth.support_durat
 4. P8 (trường dữ liệu) cho `auth`, `comments`, `forms`, `newsletter`.
 5. P6, P7 (cần P12 bước 51) → P9 → P10.
 6. Tài liệu `docs/ACCESS.md` (EN + VI): mô hình, cách khai quyền cho module, ví dụ cho từng mô hình kinh doanh.
-7. (D-232, cần P5, P12 bước 51, nhật ký request bước 52) P12: chế độ vào hỗ trợ + nâng cấp khách cũ → yêu cầu vào,
+7. (cần P5, P12 bước 51, nhật ký request bước 52) P12: chế độ vào hỗ trợ + nâng cấp khách cũ → yêu cầu vào,
    duyệt, phạm vi, hết hạn → `legal_request` giữ kín. Rồi P13: trường `secret` (P8) → token và phiên `view_as`,
    chặn ghi ở kernel và MCP → cấp phép của người mua → audit, header. Thêm cả hai vào `docs/ACCESS.md`.
 
@@ -368,7 +365,7 @@ nhiên), `deny_thang_allow`, `rao_khach_con_chan_ca_admin`, `chia_se_khong_trao_
 `nguoi_tao_lenh_khong_tu_duyet`, `truong_ca_nhan_bi_che_khi_thieu_quyen_ca_rest_va_mcp`,
 `mo_phong_role_nhap_khong_luu_gi`, `authzen_evaluation_dung_chuan`, `quyet_dinh_dong_thoi_khi_dang_doi_role`.
 
-P12 (D-232): `khach_moi_mac_dinh_duyet_tung_lan`, `nang_cap_giu_che_do_cu_cua_khach_dang_co`,
+P12: `khach_moi_mac_dinh_duyet_tung_lan`, `nang_cap_giu_che_do_cu_cua_khach_dang_co`,
 `doi_che_do_can_chu_khach_va_xac_nhan_lai`, `duyet_tung_lan_chan_cap_thang`,
 `yeu_cau_duoc_duyet_cap_dung_pham_vi_va_thoi_luong`, `pham_vi_read_chan_lenh_ghi`, `yeu_cau_qua_4_gio_bi_tu_choi`,
 `yeu_cau_chua_duyet_het_han_sau_24_gio`, `tu_choi_thi_khong_co_quyen_vao`, `duyet_khong_lam_duoc_bang_api_key`,
@@ -377,7 +374,7 @@ P12 (D-232): `khach_moi_mac_dinh_duyet_tung_lan`, `nang_cap_giu_che_do_cu_cua_kh
 đồng thời: `duyet_dong_thoi_va_nhan_lai_event_chi_mot_lan_cap` (hai người duyệt cùng lúc + event giao lại: đúng một
 `auth_support_grant`), `duyet_va_huy_dong_thoi` (huỷ thắng thì không có lần cấp; duyệt thắng thì huỷ trả 409).
 
-P13 (D-232): `view_as_chan_lenh_ghi_ca_rest_va_mcp` (đọc `docs/openapi.json` và danh sách tool: mọi operation ghi,
+P13: `view_as_chan_lenh_ghi_ca_rest_va_mcp` (đọc `docs/openapi.json` và danh sách tool: mọi operation ghi,
 mọi tool không `read_only` trả 403 `auth.view_as_read_only`), `view_as_khong_xem_duoc_nguoi_quyen_cao_hon`,
 `view_as_khong_xem_duoc_chu_khach`, `view_as_kiem_lai_khi_nguoi_bi_xem_duoc_nang_quyen`,
 `view_as_nguoi_mua_chua_cap_phep_bi_tu_choi`, `ma_cap_phep_het_han_hay_da_dung_bi_tu_choi`,
@@ -421,7 +418,7 @@ nhóm của `organizations`; danh sách `risk` mặc định của permission đ
 - RFC 9470 OAuth 2.0 Step Up Authentication Challenge; RFC 8693 OAuth 2.0 Token Exchange.
 - NIST RBAC (ANSI INCITS 359), NIST SP 800-162 (ABAC).
 - Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, NĐ 356/2025 (P8) — cần đối chiếu văn bản gốc.
-- Khách duyệt từng lần, xem như người dùng (P12, P13, D-232): Luật 91/2025/QH15 (hiệu lực 01/01/2026), NĐ
+- Khách duyệt từng lần, xem như người dùng (P12, P13): Luật 91/2025/QH15 (hiệu lực 01/01/2026), NĐ
   356/2025/NĐ-CP — xử lý dữ liệu cá nhân phải có căn cứ, mục đích, để lại vết; người mua tự cấp phép trước khi bị
   xem như. Trường hợp cơ quan có thẩm quyền yêu cầu và được giữ kín không báo cho khách (`withhold_notice`) — **cần
   đối chiếu văn bản gốc / người có chuyên môn pháp lý** (điều khoản cụ thể, thời hạn giữ kín).

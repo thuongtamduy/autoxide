@@ -1,4 +1,4 @@
-//! Bảng `promotions_…` (lớp `db` của kernel, D-20261126-kernel-data-layer). Chỉ dùng trong module này. Bảng có
+//! Bảng `promotions_…` (lớp `db` của kernel). Chỉ dùng trong module này. Bảng có
 //! `tenant_id` là record `scope = tenant`: handle `tenant.db()` tự lọc theo khách; ba bảng dữ liệu luật là mặt điều
 //! khiển (`scope = global`, đọc qua `ControlPlane`).
 

@@ -1,4 +1,4 @@
-//! Route REST của mã theo dõi quảng cáo và banner đồng ý cookie (D-235, D-361) dưới
+//! Route REST của mã theo dõi quảng cáo và banner đồng ý cookie dưới
 //! `/api/v1/compliance`, kèm hai endpoint công khai cho giao diện: cấu hình đồng ý (chỉ trả mã của nhóm
 //! người xem đã đồng ý) và ghi bằng chứng đồng ý ẩn danh.
 

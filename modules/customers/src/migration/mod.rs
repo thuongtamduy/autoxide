@@ -39,7 +39,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             "m0010_tenancy_throttle",
             vec![autoxide_kernel::throttle::tenant_table("customers")],
         ),
-        // Báo yêu thích có hàng lại / giảm giá (bước 47, D-233).
+        // Báo yêu thích có hàng lại / giảm giá (bước 47).
         Box::new(m0011_wishlist_alerts::Migration),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0012_list_indexes::Migration),

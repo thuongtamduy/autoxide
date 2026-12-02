@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `bookings` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `bookings` (bước 38):
 //! dịch vụ, tài nguyên và lượt đặt theo nút; bảng con đi theo dòng cha; mã xác minh của khách vãng
 //! lai là dữ liệu tạm, không đi đâu cả.
 

@@ -1,4 +1,4 @@
-//! Tính thuế các dòng của một chứng từ bán theo nhóm (D-20261130-invoice-line-price-mode): dòng chia theo (chế độ giá
+//! Tính thuế các dòng của một chứng từ bán theo nhóm: dòng chia theo (chế độ giá
 //! của dòng, có thuế cố định hay không), mỗi nhóm một lần hỏi engine thuế — engine nhận một chế độ giá mỗi yêu cầu và
 //! làm tròn một lần mỗi thuế suất trong yêu cầu. Chứng từ không dùng chế độ theo dòng hay thuế cố định chỉ có một nhóm:
 //! một lần hỏi, số và ảnh chụp thuế y như trước.

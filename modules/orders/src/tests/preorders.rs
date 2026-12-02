@@ -1,4 +1,4 @@
-//! Hàng đặt trước (D-204): đồng ý điều kiện trước khi đặt, đơn trộn hàng sẵn và đặt trước giao
+//! Hàng đặt trước: đồng ý điều kiện trước khi đặt, đơn trộn hàng sẵn và đặt trước giao
 //! hai lần (COD thu theo từng lần), dời ngày thì báo và cho huỷ miễn phí, ngừng bán đặt trước thì
 //! huỷ phần chưa có hàng và hoàn tiền tự động.
 

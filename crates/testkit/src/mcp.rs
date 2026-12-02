@@ -1,4 +1,4 @@
-//! MCP client for tests (replaces the `rmcp` client, D-20261121-mcp-server): sends JSON-RPC requests straight
+//! MCP client for tests (replaces the `rmcp` client): sends JSON-RPC requests straight
 //! to the app's router (no TCP port is opened), using either the new MCP spec (`2026-07-28`, the default) or
 //! the old one (`initialize`, [`McpClient::legacy`]).
 //!

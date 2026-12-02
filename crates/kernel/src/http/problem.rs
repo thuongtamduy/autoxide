@@ -24,7 +24,7 @@ const MAX_DETAIL_BYTES: usize = 4096;
 /// unchanged instead of being turned into Problem Details.
 //
 // Endpoint theo chuẩn ngành khác (SCIM) tự định dạng lỗi; lớp này chỉ chuẩn hoá lỗi do thư viện
-// trả. Cộng thêm, không phá vỡ: response không mang marker vẫn như cũ (D-20261121-scim).
+// trả. Cộng thêm, không phá vỡ: response không mang marker vẫn như cũ.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StandardErrorBody;
 
@@ -169,7 +169,7 @@ impl ResponseForPanic for PanicToProblem {
             .or_else(|| panic.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic".to_owned());
         let mut response = Error::internal(format!("handler panicked: {message}")).into_response();
-        // Handler chết giữa chừng: việc có thể đã xong (D-157).
+        // Handler chết giữa chừng: việc có thể đã xong.
         response.extensions_mut().insert(super::idempotency::OutcomeUnknown);
         response
     }

@@ -1,9 +1,9 @@
-//! Module `conversations`: chat chăm sóc khách (bước 61, D-221).
+//! Module `conversations`: chat chăm sóc khách (bước 61).
 //!
 //! Người mua nhắn tin với cửa hàng hay gian hàng trên sàn, về một sản phẩm hay một đơn; nhân viên trả
 //! lời từ hộp thư chung, nhận / giao cuộc trò chuyện, chuyển thành phiếu hỗ trợ (`support`). Tin mới
 //! tới gần như tức thì qua stream SSE của kernel; người không online nhận thông báo gom lô. Câu đơn
-//! giản được trả lời tự động bằng `AutoResponder` của `support` (D-230). Hướng dẫn:
+//! giản được trả lời tự động bằng `AutoResponder` của `support`. Hướng dẫn:
 //! `docs/CONVERSATIONS.md`.
 
 mod abuse;
@@ -101,7 +101,7 @@ impl Module for ConversationsModule {
         Ok(())
     }
 
-    // Thời hạn lưu dữ liệu (bước 37, D-360), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu (bước 37), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {
@@ -160,7 +160,7 @@ impl Module for ConversationsModule {
             ai: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
             authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
             resources: Some(context.resources()),
-            // Bộ nối nhà cung cấp thoại đăng ký TRƯỚC module này (D-232); không có thì không gọi điện.
+            // Bộ nối nhà cung cấp thoại đăng ký TRƯỚC module này; không có thì không gọi điện.
             voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
             accounts: context.require::<dyn autoxide_compliance::api::AccountVerification>().ok(),
             storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
@@ -172,7 +172,7 @@ impl Module for ConversationsModule {
         };
         let service = Arc::new(ConversationsService::new(parts, config));
         context.personal_data(service.clone())?;
-        // Cuộc trò chuyện là một loại đối tượng (D-123): phiếu hỗ trợ chuyển từ chat trỏ về nó.
+        // Cuộc trò chuyện là một loại đối tượng: phiếu hỗ trợ chuyển từ chat trỏ về nó.
         context.resource_type("conversations.thread", Arc::new(resource::ThreadResolver))?;
         // Hộp việc (bước 51): yêu cầu gọi lại đang mở.
         context.work_source(Arc::new(voice::work::Callbacks))?;

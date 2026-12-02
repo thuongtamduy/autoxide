@@ -1,6 +1,6 @@
 # Bước 63 — Đa tiền tệ và bán xuyên biên giới
 
-> Lộ trình: `docs/ROADMAP.md` bước 63 · Quyết định: D-221, D-233 · Đặc tả liên quan: 36 (tiền, sổ cái, thuế,
+> Lộ trình: `docs/ROADMAP.md` bước 63 · Đặc tả liên quan: 36 (tiền, sổ cái, thuế,
 > `PayoutGateway`), 37 (KYC, gói luật), 41 (giá), 44 (vận chuyển quốc tế), 45 (đơn), 46 (sàn, người bán)
 
 ## Mục tiêu
@@ -9,7 +9,7 @@ Cửa hàng bán cho người mua ở nước khác: hiện giá và thu tiền 
 ghi sổ đúng tỉ giá có ngày hiệu lực, thuế xuất khẩu, phí giao quốc tế. **Không** làm mua bán bằng ngoại tệ trong
 lãnh thổ Việt Nam khi luật không cho phép.
 
-Thêm (D-233): **người bán nước ngoài trên sàn** — tắt mặc định; điều kiện (giấy tờ, hiện diện tại Việt Nam, cách
+Thêm: **người bán nước ngoài trên sàn** — tắt mặc định; điều kiện (giấy tờ, hiện diện tại Việt Nam, cách
 xử lý thuế) là gói luật có ngày hiệu lực, chưa có gói thì không bật được; người mua thấy quốc gia người bán, nơi
 gửi, thời gian giao, cách đổi trả; người bán nhận chi trả bằng ngoại tệ. Hàng gửi từ nước ngoài kèm thủ tục hải
 quan, thuế nhập khẩu cho người mua **không** làm.
@@ -18,13 +18,13 @@ quan, thuế nhập khẩu cho người mua **không** làm.
 
 Bước 36, 41, 44, 45 xong. Không cần module mới: mở rộng `ledger`, `tax`, `catalog`, `orders`, `shipping` và kernel.
 Phần người bán nước ngoài cần thêm 37 (`compliance`) và 46 (`marketplace`); mở rộng `marketplace`, gói luật của
-`compliance` và `tax` (D-233).
+`compliance` và `tax`.
 
 ## Thiết kế
 
 - **Tiền đã đúng từ đầu:** mọi số tiền là số nguyên đơn vị nhỏ nhất + mã ISO 4217 (`autoxide_kernel::money`); số
   chữ số thập phân theo bảng ISO (VND 0, USD 2, JPY 0, KWD 3) — kiểm lại khi làm.
-- **Tỉ giá** dùng bảng `ledger_fx_rates` và `Ledger::exchange_rate` của bước 36 (D-237 đã chốt tỉ giá thuộc `ledger`):
+- **Tỉ giá** dùng bảng `ledger_fx_rates` và `Ledger::exchange_rate` của bước 36 (tỉ giá thuộc `ledger`):
   tỉ giá là số thập phân `rust_decimal` lưu dạng chữ chuẩn hoá, có ngày hiệu lực, nhập tay hay qua trait
   `ExchangeRateSource` của kernel (bộ nối Vietcombank / ngân hàng / dịch vụ tỉ giá là module riêng; bản giả cho test).
   Không dùng số thực; làm tròn theo quy tắc của bước 36 (nửa lên, ở bước cuối, theo số chữ số của tiền tệ).
@@ -38,11 +38,11 @@ Phần người bán nước ngoài cần thêm 37 (`compliance`) và 46 (`marke
 - **Chặn trái luật:** khách có `jurisdiction = VN` và người mua ở Việt Nam → chỉ VND; thị trường ngoại tệ chỉ cho
   địa chỉ giao / thanh toán ngoài Việt Nam (kiểm ở checkout). Lỗi `orders.currency_not_allowed`.
 - **Thanh toán:** qua `PaymentGateway` hỗ trợ đa tiền tệ (36); tiền về tài khoản của đối tác / người bán, không
-  qua nền tảng (D-187).
+  qua nền tảng.
 - **Vận chuyển quốc tế:** `shipping` thêm vùng quốc tế, hồ sơ hải quan tối thiểu (mã HS trên sản phẩm, xuất xứ,
   giá trị khai báo) — `catalog` thêm `hs_code`, `origin_country`.
 
-### Người bán nước ngoài trên sàn (D-233)
+### Người bán nước ngoài trên sàn
 
 **Tắt mặc định, chỉ bật khi có gói luật.** Cài đặt của sàn `marketplace.foreign_sellers` = cột
 `marketplace_settings.foreign_sellers` (mặc định `false`). `PUT /api/v1/marketplace/settings/foreign-sellers
@@ -82,7 +82,7 @@ gia được phép; `seller_type` có trong bản; mọi giấy tờ `documents`
 `approved`, chưa hết hạn (`marketplace_seller_documents`, `category_id` NULL); `local_presence` thuộc danh sách
 cho phép, có thông tin đại diện / pháp nhân tại Việt Nam khi cần; `tax_mode` đủ dữ liệu (xem "Thuế"); `ships_from`
 thuộc danh sách; đã khai chính sách đổi trả. `POST /sellers/me/submit` thiếu →
-`marketplace.foreign_seller_requirements` (422, liệt kê **mọi** thứ thiếu một lần, D-083); checkout vẫn là
+`marketplace.foreign_seller_requirements` (422, liệt kê **mọi** thứ thiếu một lần); checkout vẫn là
 `marketplace.seller_not_active` như người bán trong nước. Bản quy tắc mới đòi thêm → job
 `marketplace.foreign_sellers_review` chuyển `suspended` kèm danh sách thiếu. `marketplace_sellers.rules_version` ghi
 bản đã kiểm, để biết người bán được duyệt theo bản nào.
@@ -117,12 +117,12 @@ trình trả hàng quốc tế: ai trả phí gửi, thời hạn — người b
 thủ tục, phương thức giao là `self` (người bán nhập mã vận đơn), trang sản phẩm ghi rõ "gửi từ {quốc gia}", thời
 gian giao, và người mua có thể phải nộp thuế, phí nhập khẩu theo luật. **Ngoài phạm vi:** tính thuế nhập khẩu,
 khai hải quan, làm thủ tục thay người mua — kéo theo Luật Hải quan, luật thuế xuất nhập khẩu và quy định về hàng giá
-trị nhỏ gửi qua chuyển phát nhanh, cần đối chiếu riêng; core không có dữ liệu để làm đúng (D-233).
+trị nhỏ gửi qua chuyển phát nhanh, cần đối chiếu riêng; core không có dữ liệu để làm đúng.
 
 **Tiền.** Người mua trong nước trả **VND** (luật "Chặn trái luật" ở trên áp nguyên); quyết toán của 46 ghi VND.
 Chi trả: `marketplace_sellers.payout_currency` (mặc định `VND`), chọn trong tiền tệ cổng chi trả hỗ trợ (không thì
 `marketplace.payout_currency_unsupported`). Kernel (36) thêm cho `PayoutGateway`, đều có cài đặt / giá trị mặc
-định để bộ nối cũ không phải sửa (D-038):
+định để bộ nối cũ không phải sửa:
 
 ```rust
 // autoxide_kernel::payment (phác thảo — tra API thật bằng skill `check-library-api`)
@@ -139,7 +139,7 @@ giá trên `marketplace_payouts`; gửi lại cùng `reference` dùng đúng s�
 → bỏ qua người bán lần này, quyết toán vẫn `releasable`, cảnh báo (`ledger.fx_rate_missing` trong log, số đo
 `marketplace_payouts_skipped_total{reason}`). Khi `paid`: Nợ `seller_payable` (VND gốc) / Có `partner_collection`
 (VND); đối tác báo số VND thực trừ khác số đã ghi → chênh lệch vào `fx.gain_loss` (36). Tiền vẫn chỉ đi qua đối
-tác có giấy phép chuyển tiền ra nước ngoài (D-187); `cross_border = false` mà người bán ở nước ngoài → không chi.
+tác có giấy phép chuyển tiền ra nước ngoài; `cross_border = false` mà người bán ở nước ngoài → không chi.
 
 | Bảng (migration **mới** của `marketplace`, có `down`) | Cột thêm | Khoá / index |
 |---|---|---|
@@ -155,7 +155,7 @@ tác có giấy phép chuyển tiền ra nước ngoài (D-187); `cross_border =
 - Permission: `ledger.fx.manage`, `catalog.markets.manage`.
 - Lỗi: `ledger.fx_rate_missing` (409 — chưa có tỉ giá hiệu lực), `orders.currency_not_allowed` (422).
 
-**Người bán nước ngoài** (`/api/v1/marketplace`, D-233):
+**Người bán nước ngoài** (`/api/v1/marketplace`):
 
 | Method + path | Permission | Ghi chú |
 |---|---|---|
@@ -186,7 +186,7 @@ tác có giấy phép chuyển tiền ra nước ngoài (D-187); `cross_border =
 1. Quy đổi bằng tỉ giá của `ledger` (bước 36), làm tròn theo bảng ISO; thêm nguồn tỉ giá nếu cần.
 2. Thị trường, giá theo thị trường, chốt tỉ giá vào đơn, chặn ngoại tệ với người mua trong nước.
 3. Sổ cái ngoại tệ và chênh lệch tỉ giá; thuế xuất khẩu; vận chuyển quốc tế (`hs_code`, `origin_country`).
-4. Người bán nước ngoài (D-233): cài đặt sàn + kiểm gói luật; cột người bán (migration mới của `marketplace`);
+4. Người bán nước ngoài: cài đặt sàn + kiểm gói luật; cột người bán (migration mới của `marketplace`);
    điều kiện trong `SellerGate`, job rà soát; loại hồ sơ nước ngoài ở `compliance`; `tax_mode` và tỉ lệ khấu trừ
    của `tax`; công bố trên trang sản phẩm, checkout; `PayoutCapabilities` ở kernel + bộ giả đa tiền tệ trong
    testkit, chi trả ngoại tệ.
@@ -196,7 +196,7 @@ tác có giấy phép chuyển tiền ra nước ngoài (D-187); `cross_border =
 `quy_doi_khong_dung_so_thuc`, `don_chot_ti_gia_luc_dat`, `chenh_lech_ti_gia_ghi_dung_tai_khoan`,
 `nguoi_mua_trong_nuoc_chi_vnd`, `xuat_khau_thue_0_khi_du_ho_so`, `tien_te_khong_co_so_le_lam_tron_dung`.
 
-Người bán nước ngoài (D-233): `nguoi_ban_nuoc_ngoai_tat_mac_dinh` (đăng ký `foreign` khi sàn chưa bật →
+Người bán nước ngoài: `nguoi_ban_nuoc_ngoai_tat_mac_dinh` (đăng ký `foreign` khi sàn chưa bật →
 `foreign_sellers_disabled`), `thieu_goi_luat_khong_bat_duoc` (không có bản quy tắc, hay bản đã hết hiệu lực →
 `foreign_sellers_rules_missing`), `nguoi_ban_nuoc_ngoai_chua_du_ho_so_khong_dang_ban` (KYC chưa `verified`, thiếu
 giấy tờ / đại diện / `tax_mode`: sản phẩm không lên `active`, checkout `seller_not_active`, `submit` liệt kê mọi
@@ -209,14 +209,14 @@ thứ thiếu), `trang_san_pham_co_quoc_gia_nguoi_ban` (quốc gia, nơi gửi, 
 ## Chỗ dễ sai
 
 - Viết cứng điều kiện với người bán nước ngoài (giấy tờ, đại diện, tỉ lệ thuế) trong code — phải đọc bản quy tắc
-  hiệu lực lúc kiểm (D-233).
-- Đóng sẵn bản quy tắc chưa đối chiếu vào gói `vn` — sàn bật được khi luật chưa rõ (D-233).
-- Hiện giá hay thu tiền bằng ngoại tệ của người mua trong nước chỉ vì người bán ở nước ngoài (D-233).
+  hiệu lực lúc kiểm.
+- Đóng sẵn bản quy tắc chưa đối chiếu vào gói `vn` — sàn bật được khi luật chưa rõ.
+- Hiện giá hay thu tiền bằng ngoại tệ của người mua trong nước chỉ vì người bán ở nước ngoài.
 - Quy đổi chi trả bằng số thực, làm tròn từng bước, hay quy đổi lại khi gửi lại lệnh chi (đối tác chi số khác lần
-  trước) (D-233).
-- Gọi nguồn tỉ giá hay `PayoutGateway` trong transaction ghi (D-233).
+  trước).
+- Gọi nguồn tỉ giá hay `PayoutGateway` trong transaction ghi.
 - Người bán gửi từ nước ngoài mà trang sản phẩm không nói rõ nơi gửi, thời gian giao, khả năng phát sinh thuế phí
-  nhập khẩu (D-233).
+  nhập khẩu.
 
 ## Căn cứ pháp lý
 
@@ -225,15 +225,15 @@ thứ thiếu), `trang_san_pham_co_quoc_gia_nguoi_ban` (quốc gia, nơi gửi, 
 | Hạn chế niêm yết, thanh toán bằng ngoại tệ trên lãnh thổ Việt Nam | Pháp lệnh Ngoại hối 2005 sửa 2013; Thông tư 32/2013/TT-NHNN (đã sửa đổi) | **Cần đối chiếu văn bản gốc** trước khi bật |
 | Thuế GTGT 0% cho hàng xuất khẩu | Luật Thuế GTGT 48/2024/QH15 và văn bản hướng dẫn | Cần đối chiếu điều kiện hồ sơ |
 | Kế toán ngoại tệ, chênh lệch tỉ giá | Luật Kế toán 2015; thông tư chế độ kế toán doanh nghiệp | Cần người có chuyên môn kế toán xác nhận |
-| Người bán nước ngoài: xác thực, hiện diện tại Việt Nam, nghĩa vụ của sàn | Luật Thương mại điện tử 122/2025/QH15 (từ 01/7/2026); NĐ 85/2021/NĐ-CP (thương nhân nước ngoài có website tiếng Việt / tên miền .vn / giao dịch tại Việt Nam) | **Cần đối chiếu văn bản gốc**; điều kiện là gói luật `marketplace.foreign_sellers` (D-233) |
-| Thuế của người bán nước ngoài: sàn khấu trừ thay hay người bán tự đăng ký | NĐ 117/2025/NĐ-CP; Thông tư 80/2021/TT-BTC (nhà cung cấp nước ngoài đăng ký, khai, nộp qua cổng điện tử) | Cần đối chiếu; tỉ lệ là dữ liệu của `tax` (D-233) |
-| Công bố thông tin người bán, đổi trả cho người tiêu dùng | Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15; NĐ 55/2024/NĐ-CP | Cần đối chiếu (D-233) |
-| Chuyển tiền chi trả cho người bán ở nước ngoài | Pháp lệnh Ngoại hối 2005 (sửa 2013) — giao dịch vãng lai; NĐ 52/2024/NĐ-CP | Chỉ qua đối tác có giấy phép (D-187); cần đối chiếu (D-233) |
-| Hàng gửi từ nước ngoài: hải quan, thuế nhập khẩu, hàng giá trị nhỏ | Luật Hải quan 2014; Luật Thuế xuất khẩu, thuế nhập khẩu 2016 và văn bản hướng dẫn | Ngoài phạm vi — cần đối chiếu riêng trước khi làm (D-233) |
+| Người bán nước ngoài: xác thực, hiện diện tại Việt Nam, nghĩa vụ của sàn | Luật Thương mại điện tử 122/2025/QH15 (từ 01/7/2026); NĐ 85/2021/NĐ-CP (thương nhân nước ngoài có website tiếng Việt / tên miền .vn / giao dịch tại Việt Nam) | **Cần đối chiếu văn bản gốc**; điều kiện là gói luật `marketplace.foreign_sellers` |
+| Thuế của người bán nước ngoài: sàn khấu trừ thay hay người bán tự đăng ký | NĐ 117/2025/NĐ-CP; Thông tư 80/2021/TT-BTC (nhà cung cấp nước ngoài đăng ký, khai, nộp qua cổng điện tử) | Cần đối chiếu; tỉ lệ là dữ liệu của `tax` |
+| Công bố thông tin người bán, đổi trả cho người tiêu dùng | Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15; NĐ 55/2024/NĐ-CP | Cần đối chiếu |
+| Chuyển tiền chi trả cho người bán ở nước ngoài | Pháp lệnh Ngoại hối 2005 (sửa 2013) — giao dịch vãng lai; NĐ 52/2024/NĐ-CP | Chỉ qua đối tác có giấy phép; cần đối chiếu |
+| Hàng gửi từ nước ngoài: hải quan, thuế nhập khẩu, hàng giá trị nhỏ | Luật Hải quan 2014; Luật Thuế xuất khẩu, thuế nhập khẩu 2016 và văn bản hướng dẫn | Ngoài phạm vi — cần đối chiếu riêng trước khi làm |
 
 ## Agent làm bước này tự quyết
 
-Quy tắc làm tròn; nguồn tỉ giá mặc định; danh sách tiền tệ bật sẵn. Với người bán nước ngoài (D-233): tỉ giá nào
+Quy tắc làm tròn; nguồn tỉ giá mặc định; danh sách tiền tệ bật sẵn. Với người bán nước ngoài: tỉ giá nào
 cho chi trả (mua / bán / trung bình của nguồn); phí chuyển tiền quốc tế do ai chịu (khuyến nghị: phí của sàn theo
 `marketplace_fee_rules`, hiện trên bảng đối soát); danh sách quốc gia mặc định khi sàn bật (khuyến nghị: theo bản
 quy tắc). Ghi vào DECISIONS.

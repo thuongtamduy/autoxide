@@ -1,4 +1,4 @@
-//! Internal tags attached to records (step 51 P20, D-235): "VIP", "needs a call back"… for every record type
+//! Internal tags attached to records (step 51 P20): "VIP", "needs a call back"… for every record type
 //! a module allows (`StartContext::taggable`). Tags are the tenant's internal data and are not in public
 //! reads — unlike the public tags of `content` and the labels of `media` (kept as they are).
 //!

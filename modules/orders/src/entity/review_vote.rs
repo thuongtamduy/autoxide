@@ -1,4 +1,4 @@
-//! Bảng `orders_review_votes`: phiếu "hữu ích", mỗi người một phiếu mỗi đánh giá (D-203).
+//! Bảng `orders_review_votes`: phiếu "hữu ích", mỗi người một phiếu mỗi đánh giá.
 
 use autoxide_kernel::time::Timestamp;
 use sea_orm::entity::prelude::*;

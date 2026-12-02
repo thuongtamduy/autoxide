@@ -70,7 +70,7 @@ pub(crate) struct Tokens {
 pub(crate) struct Session {
     pub id: Uuid,
     pub user_agent: Option<String>,
-    /// Cách mở phiên; `None` với phiên cũ (D-272).
+    /// Cách mở phiên; `None` với phiên cũ.
     pub sign_in_method: Option<String>,
     /// Quốc gia gần đúng, khi biết.
     pub country: Option<String>,
@@ -185,9 +185,9 @@ impl SessionService {
         self.login_in(tenant, Realm::Staff, email, password, None, user_agent).await
     }
 
-    /// Như [`login`](Self::login), cho tài khoản `realm` (D-309). Bộ đếm lần sai của người mua
+    /// Như [`login`](Self::login), cho tài khoản `realm`. Bộ đếm lần sai của người mua
     /// tách khỏi của nhân sự cùng email.
-    /// `ip`: địa chỉ client — lần sai đếm theo cặp email + địa chỉ (D-20261121-login-throttle-pair).
+    /// `ip`: địa chỉ client — lần sai đếm theo cặp email + địa chỉ.
     pub(crate) async fn login_in(
         &self,
         tenant: &TenantContext,
@@ -268,7 +268,7 @@ impl SessionService {
     }
 
     /// Mở phiên cho người dùng `user_id` vừa chứng minh qua kênh khác (vd chấp nhận lời mời bằng
-    /// link trong mail tới chính email đó, D-312). Tài khoản bị khoá thì từ chối.
+    /// link trong mail tới chính email đó). Tài khoản bị khoá thì từ chối.
     pub(crate) async fn open_session(
         &self,
         tenant: &TenantContext,
@@ -279,7 +279,7 @@ impl SessionService {
         self.start_session(tenant, user_id, method, user_agent, Proof::Active).await
     }
 
-    /// Người dùng `user_id` vừa chứng minh bằng link qua email (D-311): bật MFA thì vẫn cần mã
+    /// Người dùng `user_id` vừa chứng minh bằng link qua email: bật MFA thì vẫn cần mã
     /// (như `/login`), không thì mở phiên. Tài khoản bị khoá thì từ chối.
     pub(crate) async fn login_with_link(
         &self,
@@ -378,7 +378,7 @@ impl SessionService {
 
     /// Bắt đầu bật TOTP cho người dùng `user_id`, kèm mật khẩu hiện tại (sai thì tính vào login
     /// throttling như [`check_password`](Self::check_password)): access token bị lộ không đủ để
-    /// gắn ứng dụng authenticator của kẻ gian vào tài khoản rồi khoá chủ thật ở ngoài (D-156).
+    /// gắn ứng dụng authenticator của kẻ gian vào tài khoản rồi khoá chủ thật ở ngoài.
     pub(crate) async fn start_totp<'a>(
         &self,
         tenant: &TenantContext,
@@ -450,7 +450,7 @@ impl SessionService {
     /// Mở một họ refresh token mới và cấp cặp token đầu tiên.
     /// `method`: cách đã xác thực (`password`, `password_and_mfa`), ghi vào audit.
     ///
-    /// `proof`: điều đã chứng minh người dùng, kiểm lại TRONG transaction cấp phiên (D-156).
+    /// `proof`: điều đã chứng minh người dùng, kiểm lại TRONG transaction cấp phiên.
     /// Đổi / đặt lại mật khẩu ghi dòng người dùng, xoá lượt chờ MFA và passkey trong
     /// transaction của nó, nên một trong hai bên chờ bên kia: mật khẩu đổi giữa lúc kiểm và
     /// lúc cấp thì không cấp; cấp trước thì phiên bị thu hồi cùng các phiên khác.
@@ -525,7 +525,7 @@ impl SessionService {
 
     /// Người dùng `user_id` của một access token đã kiểm, tra ở khách `tenant` của token: không
     /// còn thì token sai; bị khoá thì `auth.user_disabled`. Cho test: request đi qua
-    /// `RequestAuthenticator`, đọc người dùng cùng quyền trong một câu (D-319).
+    /// `RequestAuthenticator`, đọc người dùng cùng quyền trong một câu.
     #[cfg(test)]
     pub(crate) async fn token_user(
         &self,
@@ -579,8 +579,8 @@ impl SessionService {
     }
 }
 
-/// Khoá dòng người dùng `user_id` tới hết transaction (`for_update`, D-181): refresh, thu hồi phiên, khoá tài khoản
-/// hay đổi mật khẩu của cùng người dùng nối đuôi nhau thay vì chen nhau (D-079) — Postgres bằng `FOR UPDATE`, SQLite
+/// Khoá dòng người dùng `user_id` tới hết transaction (`for_update`): refresh, thu hồi phiên, khoá tài khoản
+/// hay đổi mật khẩu của cùng người dùng nối đuôi nhau thay vì chen nhau — Postgres bằng `FOR UPDATE`, SQLite
 /// vốn chỉ có một bên ghi. `true` nếu có dòng (và, với `only_active`, tài khoản chưa bị khoá).
 async fn lock_user_row(
     transaction: &TenantTx,
@@ -610,7 +610,7 @@ enum Proof {
 /// Khoá dòng người dùng `user_id` trong `connection` trước khi cấp quyền mới (phiên, API key):
 /// `true` nếu tài khoản còn hoạt động và — khi có `password_hash` — mật khẩu vẫn là mật khẩu
 /// vừa kiểm. Khoá dòng có điều kiện (`rows::lock_one`): chạy như nhau trên SQLite và Postgres,
-/// và chờ transaction đang đổi mật khẩu / khoá tài khoản xong rồi mới xét (D-156, D-181).
+/// và chờ transaction đang đổi mật khẩu / khoá tài khoản xong rồi mới xét.
 pub(crate) async fn lock_grant(
     transaction: &TenantTx,
     user_id: Uuid,
@@ -736,7 +736,7 @@ mod mfa_login_tests;
 #[cfg(test)]
 mod change_password_tests;
 
-/// Thử phá header `Authorization` (D-20261123-property-fuzzing).
+/// Thử phá header `Authorization`.
 #[cfg(test)]
 mod properties {
     use super::*;

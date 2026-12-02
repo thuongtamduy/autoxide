@@ -1,7 +1,7 @@
-//! Lệnh `autoxide task media.refresh_variants` (D-169): sau khi đổi
+//! Lệnh `autoxide task media.refresh_variants`: sau khi đổi
 //! `AUTOXIDE_MEDIA_IMAGE_WIDTHS`, ảnh đã tải lên trước đó vẫn giữ bộ ảnh thu nhỏ cũ. Lệnh này tìm
-//! các ảnh có bộ ảnh thu nhỏ không còn khớp cấu hình — hay thiếu bản WebP (ảnh làm trước D-196)
-//! — và xếp job làm lại (job sẵn có, D-093).
+//! các ảnh có bộ ảnh thu nhỏ không còn khớp cấu hình — hay thiếu bản WebP (ảnh làm trước khi có WebP)
+//! — và xếp job làm lại (job sẵn có).
 //!
 //! Theo khách (bước 33): lệnh duyệt mọi database máy chủ này chạy job cho, và trên mỗi database
 //! từng khách có ảnh; job xếp vào hàng đợi của đúng khách.
@@ -119,7 +119,7 @@ impl MediaService {
                 let avif: BTreeSet<i32> =
                     rows.iter().filter(|row| row.is_avif()).map(|row| row.width).collect();
                 let wanted = wanted_widths(&self.config.image_widths, item);
-                // Ảnh làm trước khi có bản WebP (D-196): cỡ nào thiếu WebP thì làm lại cả bộ.
+                // Ảnh làm trước khi có bản WebP: cỡ nào thiếu WebP thì làm lại cả bộ.
                 if needs_refresh(&wanted, &saved, item) || saved != webp {
                     outdated.push(item);
                 } else if self.config.avif && !saved.is_empty() && saved != avif {

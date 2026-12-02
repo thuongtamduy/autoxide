@@ -1,6 +1,6 @@
 //! Thanh toán của đơn (mục 3): lượt thu đi qua `ledger` (cổng thanh toán có giấy phép hay VietQR
-//! về tài khoản của người bán — D-187, D-216); `orders` không giữ tiền. Hạn thanh toán là
-//! `expires_at` của `ledger` (D-218). `ledger.payment_succeeded` → đơn `confirmed`; thanh toán tới
+//! về tài khoản của người bán); `orders` không giữ tiền. Hạn thanh toán là
+//! `expires_at` của `ledger`. `ledger.payment_succeeded` → đơn `confirmed`; thanh toán tới
 //! sau khi đơn đã huỷ → hoàn tự động (`late_payment`). Job `orders.expire_unpaid` huỷ đơn quá hạn.
 
 use autoxide_kernel::error::Error;
@@ -89,7 +89,7 @@ pub(crate) fn reference(order: Uuid, purpose: &str, attempt: u32) -> String {
     format!("orders:{order}:{purpose}:{attempt}")
 }
 
-/// Việc người mua phải làm để trả một khoản (`payment_actions[]`, D-216).
+/// Việc người mua phải làm để trả một khoản (`payment_actions[]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Action {
     /// `redirect`, `qr`, `cod`, `none`.
@@ -394,7 +394,7 @@ impl OrdersService {
                 .checked_add(amount)?
                 .minor();
                 let order_id = current.id;
-                // Trả trước một phần (D-232): khoản lúc đặt → `partially_paid`; phần còn lại →
+                // Trả trước một phần: khoản lúc đặt → `partially_paid`; phần còn lại →
                 // `paid`, đơn đã xác nhận từ trước nên không chuyển trạng thái.
                 let balance = purpose == crate::advance::PURPOSE_BALANCE;
                 let status_after =
@@ -598,7 +598,7 @@ impl OrdersService {
             .await
     }
 
-    /// Token xem trạng thái công khai của khoản `payment_id` (màn QR, D-201): `<id>.<HMAC>` bằng khoá
+    /// Token xem trạng thái công khai của khoản `payment_id` (màn QR): `<id>.<HMAC>` bằng khoá
     /// riêng của khách — không lưu, tính lại được khi gửi lại kết quả đặt hàng.
     pub(crate) async fn status_token(
         &self,
@@ -610,7 +610,7 @@ impl OrdersService {
         Ok(format!("{payment_id}.{}", sha256(&format!("{pepper}:{payment_id}"))))
     }
 
-    /// Trạng thái thanh toán công khai theo token của màn QR (D-201); token sống bằng hạn thanh toán.
+    /// Trạng thái thanh toán công khai theo token của màn QR; token sống bằng hạn thanh toán.
     pub(crate) async fn public_payment(
         &self,
         tenant: &TenantContext,

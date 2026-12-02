@@ -1,4 +1,4 @@
-//! Thẻ sản phẩm và dữ liệu cho JSON-LD (D-201): tóm tắt biến thể, thương hiệu, đơn giá theo đơn
+//! Thẻ sản phẩm và dữ liệu cho JSON-LD: tóm tắt biến thể, thương hiệu, đơn giá theo đơn
 //! vị cơ sở, URL từng biến thể, giá ngay trước giá giảm tạm thời.
 
 use autoxide_kernel::time::Duration;

@@ -1,4 +1,4 @@
-//! Trả lời tự động về hành trình vận đơn cho `support` (bước 44 mục 8, D-230): ý định
+//! Trả lời tự động về hành trình vận đơn cho `support` (bước 44 mục 8): ý định
 //! `shipping.tracking` (mã vận đơn hay số đơn). Chỉ trả lời chủ đơn — tài khoản người mua của vận
 //! đơn, hay số điện thoại đã xác thực trùng số người nhận; không chắc (không thấy, nhiều vận đơn
 //! khác trạng thái, không chứng minh được là chủ) thì `None` để nhân viên trả lời. Câu trả lời là

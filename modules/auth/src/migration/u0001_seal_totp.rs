@@ -1,4 +1,4 @@
-//! Mã hoá secret TOTP có sẵn (bước 33 B12, D-257): bản cũ lưu secret base32 chữ thường. Chạy ngay
+//! Mã hoá secret TOTP có sẵn (bước 33 B12): bản cũ lưu secret base32 chữ thường. Chạy ngay
 //! sau `m0027_widen_totp_secret` (đã có `tenant_id` — một phần dữ liệu đi kèm khi mã hoá — và cột
 //! đủ dài). Chạy lại được: giá trị đã mã hoá thì bỏ qua. `down` đưa về chữ thường để bản cũ đọc
 //! được.

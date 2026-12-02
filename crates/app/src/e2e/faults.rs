@@ -1,4 +1,4 @@
-//! Thử hỏng có chủ đích ở lệnh sao lưu (bước 71 G14, D-20261128-fault-tests), trên database gate đang chọn: tiến trình
+//! Thử hỏng có chủ đích ở lệnh sao lưu (bước 71 G14), trên database gate đang chọn: tiến trình
 //! bị giết giữa `autoxide backup` thì thư mục dở không bao giờ được nhận là bản sao lưu, và lần sao lưu sau vẫn làm được.
 //! Kiểm theo mốc tất định, không theo đồng hồ: `backup.json` là file ghi SAU CÙNG (mọi file khác đã xong khi nó có mặt),
 //! nên mọi điểm cắt trước nó để lại đúng trạng thái "có dữ liệu, không có `backup.json`" — bài dựng lại trạng thái đó

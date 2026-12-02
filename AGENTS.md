@@ -28,7 +28,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 
 1. **Both databases.** Anything that touches the database (migration, query, test) must work on SQLite and
    PostgreSQL. Never skip a test for one of them. Until 1.0, run the tests you touch on SQLite locally and let
-   CI of the `develop` → `main` pull request run them on PostgreSQL (D-20261201-sqlite-local-until-1-0); nothing
+   CI of the `develop` → `main` pull request run them on PostgreSQL; nothing
    reaches `main` before CI is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service
    layer. REST and MCP tools call the same service.
@@ -37,9 +37,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 4. **Permissions, not role names.** `principal.require(&NOTES_WRITE)?`. Tables of a tenant carry `tenant_id` and
    every query goes through `.scoped(&tenant)`.
 5. **Data.** UUIDv7 ids made in the application; money as integer minor units plus a currency code; times in UTC;
-   a migration that is committed is never edited (add a new one, with `down`); a migration not released yet does not
-   drop or rename a table or column or add a NOT NULL column without a default (rule `migration-safety`: expand now,
-   contract in a later release, mark the contract step `// migration-safety: <why>`).
+   a released migration is never edited (add a new one, with `down`). Before 1.0 nothing is kept compatible (API,
+   Rust contracts, unreleased migrations, setting names): `api-diff`, `semver` and `migration-safety` only warn. From
+   1.0 they block (a migration then expands now and contracts in a later release).
 6. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests: return an error. One error type
    (`autoxide_kernel::error::Error`); the error `code` is stable and is also the i18n key.
 7. **Responses** have three shapes only: `Data<T>`, `Page<T>` (every list, keyset pagination) and `Problem`
@@ -52,7 +52,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
     `docs/ROADMAP.md` only. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in
     force; rules that change (rates, deadlines, document lists) are data with an effective date, never hard-coded; write the
-    legal basis in the decision. Unsure: say "needs checking against the source text or a lawyer".
+    legal basis in `docs/DECISIONS.md`. Unsure: say "needs checking against the source text or a lawyer".
 12. **A red gate is fixed in the code**, never by loosening a lint or skipping a test. When `cargo xtask check`
     reports a violation it prints a `how to fix:` line.
 
@@ -62,8 +62,8 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
   (`cargo xtask regen` rewrites the generated files: `docs/openapi.json`, `.env.example`, the SDK).
 - A change users can see gets a fragment `changelog.d/<name>.<section>.md`; do not edit `CHANGELOG.md`.
 - Docs for outsiders come in English and Vietnamese (`X.md` + `X.vi.md`), with the same content.
-- A long-lived choice (a library, a convention, an exception to a rule) is recorded as a file
-  `docs/decisions/D-<YYYYMMDD>-<name>.md`, then `cargo xtask decisions`.
+- A long-lived choice (a library, a convention, an exception to a rule) is recorded in `docs/DECISIONS.md`, under its
+  topic, editing the entry in place (the file keeps only what is in force; git keeps the history).
 
 ## Writing your own module
 

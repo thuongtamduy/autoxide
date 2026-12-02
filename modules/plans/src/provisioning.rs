@@ -1,4 +1,4 @@
-//! Cấp phát khách mới theo gói (bước 35 mục 5, D-338) — phần nhân sự nền tảng làm, chưa cần KYC:
+//! Cấp phát khách mới theo gói (bước 35 mục 5) — phần nhân sự nền tảng làm, chưa cần KYC:
 //! tạo khách → gán gói → dữ liệu mẫu của module gói bật → mời quản trị viên (role `admin` của
 //! khách mới) → xong.
 //!
@@ -12,7 +12,7 @@
 //!   một placement `dedicated` đã thêm bằng `autoxide placement add` (URL có mật khẩu, không qua
 //!   API — đặc tả 33).
 //! - Gói `requires_kyc`: nhân sự không cấp phát thẳng được (`plans.kyc_required`) — khách tự đăng ký
-//!   và qua định danh ở `signup.rs` (D-349), rồi đến đây bằng chính đường này.
+//!   và qua định danh ở `signup.rs`, rồi đến đây bằng chính đường này.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -168,7 +168,7 @@ impl PlansService {
     }
 
     /// Như [`start_provisioning`](Self::start_provisioning); `signup`: lượt này cho một đăng ký của
-    /// khách tự đăng ký (D-349) — định danh (nếu gói cần) đã xong ở đó, và đăng ký chuyển sang
+    /// khách tự đăng ký — định danh (nếu gói cần) đã xong ở đó, và đăng ký chuyển sang
     /// `provisioning` trong cùng transaction (đăng ký không còn chờ → `plans.signup_not_waiting`).
     pub(crate) async fn start_provisioning_for(
         &self,

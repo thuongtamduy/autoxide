@@ -1,5 +1,5 @@
 //! Trường của form: danh sách kiểu ĐÓNG, kiểm định nghĩa (khi quản trị viên tạo / sửa form) và
-//! kiểm câu trả lời (khi người lạ gửi). Cả hai gom MỌI lỗi để báo một lần (D-083), đường dẫn
+//! kiểm câu trả lời (khi người lạ gửi). Cả hai gom MỌI lỗi để báo một lần, đường dẫn
 //! lỗi theo `key` của trường (`data.email`, `fields[2].options`).
 //!
 //! Kiểu này vừa là dạng lưu trong cột JSON `fields` (và ảnh chụp ở `forms_form_versions`), vừa

@@ -1,4 +1,4 @@
-//! Gợi ý alt text bằng AI (D-109). Không ghi gì: giao diện cho người xem rồi lưu bằng `PATCH`
+//! Gợi ý alt text bằng AI. Không ghi gì: giao diện cho người xem rồi lưu bằng `PATCH`
 //! như mọi thay đổi khác.
 //!
 //! Gửi **ảnh thu nhỏ** (lớn nhất không quá [`AI_MAX_SIDE`] px), không gửi ảnh gốc: rẻ hơn, nhanh
@@ -156,7 +156,7 @@ impl MediaService {
     /// Ảnh gửi cho mô hình: ảnh thu nhỏ lớn nhất vừa [`AI_MAX_SIDE`]; không có thì thu nhỏ
     /// tạm ảnh gốc trong bộ nhớ (không lưu), trên thread riêng. Không bao giờ gửi chính file
     /// gốc, kể cả khi nó đã nhỏ: làm lại ảnh bỏ hết metadata (EXIF: vị trí GPS, số máy) và
-    /// phần dữ liệu nhét thêm (D-149).
+    /// phần dữ liệu nhét thêm.
     async fn image_for_ai(
         &self,
         tenant: &TenantContext,

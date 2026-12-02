@@ -25,7 +25,7 @@ pub(crate) struct OrderView {
     pub pickup: Option<crate::entity::pickup::Model>,
     /// Hạn người mua tự huỷ / đổi trả theo chính sách của nút bán (website hiện sẵn).
     pub deadlines: Deadlines,
-    /// Kế hoạch trả trước một phần (D-232).
+    /// Kế hoạch trả trước một phần.
     pub advance: Option<crate::entity::advance_plan::Model>,
 }
 

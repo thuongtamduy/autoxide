@@ -245,8 +245,8 @@ impl TenantSandboxes {
             return Err(sandbox_nested());
         }
         // Sandbox sao dữ liệu của khách (cấu hình, sản phẩm): chỉ tạo được từ BÊN TRONG khách đó —
-        // nhân sự nền tảng phải vào khách bằng lần cấp quyền vào hỗ trợ trước, như xuất dữ liệu
-        // (D-313, D-20261121-export-entry); xem danh sách, gia hạn, xoá vẫn làm từ khách nền tảng.
+        // nhân sự nền tảng phải vào khách bằng lần cấp quyền vào hỗ trợ trước, như xuất dữ liệu;
+        // xem danh sách, gia hạn, xoá vẫn làm từ khách nền tảng.
         if tenant.id().as_uuid() != source_id {
             if require_platform(principal).is_ok() && principal.has(&TENANTS_MANAGE) {
                 return Err(super::sandbox_needs_tenant_access(source_id));

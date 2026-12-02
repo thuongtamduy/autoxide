@@ -211,7 +211,7 @@ fn so_luong_qua_lon_la_loi_kiem_dau_vao_khong_panic() {
     assert_eq!(error.code(), "validation_failed");
 }
 
-// ---- Bất biến làm tròn (D-20261126-tax-rounding-allocation) ----
+// ---- Bất biến làm tròn ----
 //
 // Bộ sinh ở trên ít khi chạm ca biên của làm tròn (số tiền lớn, tối đa hai tầng). Bộ này cố ý nhắm vào
 // chỗ phần dư làm tròn hay rơi sai: số tiền nhỏ, chuỗi 3–4 tầng, thuế suất rất nhỏ hay 0%, thuế theo
@@ -600,7 +600,7 @@ fn thue_theo_don_vi_so_luong_le_cuoi_chuoi_khong_am() {
     let chain = [pct(0, "0.01"), pct(1, "16.07"), stage(2, Basis::PerUnit, Decimal::ZERO, 1)];
     let (nets, _, totals) = inclusive(&chain, &[5804], &[Decimal::new(5, 1)]);
     assert_eq!(nets, [5000]);
-    // Thuế theo đơn vị giữ đúng HalfUp(1 × 0,5) = 1 (D-20261126-tax-per-unit-by-quantity): phần thừa 2 trừ ở
+    // Thuế theo đơn vị giữ đúng HalfUp(1 × 0,5) = 1: phần thừa 2 trừ ở
     // tầng phần trăm cuối (804 → 802), không ở tầng theo đơn vị.
     assert_eq!(totals, [1, 802, 1]);
 }

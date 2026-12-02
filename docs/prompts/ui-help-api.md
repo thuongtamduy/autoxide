@@ -11,11 +11,11 @@ dưới đây.
 ## Việc phải làm
 
 1. Ghi quyết định bằng skill `record-decision`. Lấy số kế tiếp chưa dùng trong `docs/DECISIONS.md`; số
-   D-202 đã dành cho đề bài `docs/prompts/ui-api-gaps.md`.
+ đầu tiên đã dành cho đề bài `docs/prompts/ui-api-gaps.md`, lấy số sau nó.
 2. Thêm hai mục vào bước 51 trong `docs/ROADMAP.md` và đặc tả `docs/steps/51-ui-contracts.md`, rồi làm
    code. Cả hai đều thuộc kernel và không cần module mới.
 3. Gate đầy đủ (`./gate.sh`) xanh trên cả hai database. Sinh lại `docs/openapi.json`. Thêm bản dịch
-   `locales/vi.json` cho mọi i18n key mới. Chỉ thêm API mới, không đổi hành vi endpoint đang có (D-059).
+   `locales/vi.json` cho mọi i18n key mới. Chỉ thêm API mới, không đổi hành vi endpoint đang có.
 
 ## A. Trạng thái gợi ý theo người dùng
 
@@ -57,7 +57,7 @@ Hộp ⓘ "Doanh thu hôm nay tính thế nào?" phải nói đúng cách máy c
 chỗ với code tính số, không viết riêng trong repo giao diện.
 
 - **Trait.** Thêm vào trait `SummaryMetric` (P4 bước 51) hàm `fn definition(&self) -> Option<&'static str>`
-  trả về i18n key, có cài đặt mặc định `None` (D-038, không bắt module cũ sửa).
+  trả về i18n key, có cài đặt mặc định `None` (không bắt module cũ sửa).
 - **Endpoint.** `GET /api/v1/kernel/summary` trả thêm trường `definition` (câu đã dịch theo ngôn ngữ của
   request), hoặc `null` khi số liệu không khai định nghĩa. Mô tả trường này trong OpenAPI.
 - **Câu định nghĩa** nói rõ bốn điều, đúng với code tính:

@@ -26,7 +26,7 @@ use uuid::fmt::Simple;
 /// Mọi API key bắt đầu bằng chuỗi này: nhìn là biết đây là API key (không phải access
 /// token), và công cụ quét secret nhận ra được khi key lỡ bị commit.
 ///
-/// Dạng key (bước 33, D-285): `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
+/// Dạng key (bước 33): `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
 /// được theo độ dài cố định để chọn database TRƯỚC khi tra bản băm (phần ngẫu nhiên là base64url,
 /// có thể chứa `_`, nên không tách theo `_`). Key cấp trước bước 33 có dạng `axk_<phần ngẫu nhiên>`
 /// ([`LEGACY_API_KEY_PREFIX`]) và thuộc khách mặc định.
@@ -95,9 +95,9 @@ pub(crate) struct NewApiKey {
     /// Dải IP được gọi (`203.0.113.0/24`, một địa chỉ); rỗng: mọi địa chỉ.
     pub allowed_ips: Vec<String>,
     /// Mật khẩu hiện tại của người tạo: access token bị lộ không đủ để tạo key sống lâu
-    /// hơn nó (D-079). Rỗng khi xác nhận bằng `second_factor`.
+    /// hơn nó. Rỗng khi xác nhận bằng `second_factor`.
     pub current_password: String,
-    /// Xác nhận lại bằng mã TOTP hay passkey thay cho mật khẩu (D-272).
+    /// Xác nhận lại bằng mã TOTP hay passkey thay cho mật khẩu.
     pub second_factor: Option<Reauth>,
 }
 
@@ -108,7 +108,7 @@ pub(crate) enum Reauth {
     Totp(String),
     /// Câu trả lời của passkey cho nghi thức `ceremony_id` (từ `POST /login/passkey/options`).
     Passkey { ceremony_id: Uuid, credential: serde_json::Value },
-    /// Token xác nhận lại từ `POST /me/reauth` (D-308).
+    /// Token xác nhận lại từ `POST /me/reauth`.
     Token(String),
 }
 
@@ -192,7 +192,7 @@ impl ApiKeyService {
         }
         let now = now();
         // Kiểm đầu vào (gom mọi lỗi, kể cả thiếu mật khẩu) TRƯỚC khi kiểm mật khẩu. Xác nhận bằng
-        // mã hay passkey thì không cần mật khẩu, nhưng không được gửi cả hai (D-272).
+        // mã hay passkey thì không cần mật khẩu, nhưng không được gửi cả hai.
         let blank = match (&input.second_factor, input.current_password.trim().is_empty()) {
             (None, _) => FieldError::blank("current_password", &input.current_password),
             (Some(_), true) => None,
@@ -279,7 +279,7 @@ impl ApiKeyService {
         let id = Uuid::now_v7();
         let transaction = tenant.db().begin_write().await?;
         // Mật khẩu vừa kiểm phải còn là mật khẩu hiện tại: đặt lại mật khẩu xen giữa thì không
-        // tạo key (D-156).
+        // tạo key.
         let verified = verified_hash.as_deref();
         if !crate::session::lock_grant(&transaction, user_id, verified).await? {
             transaction.rollback().await?;
@@ -367,7 +367,7 @@ impl ApiKeyService {
         id: Uuid,
     ) -> Result<(), Error> {
         caller.require(&crate::permissions::API_KEYS_MANAGE)?;
-        // Key của người khác: bên gọi phải có mọi permission chủ key có (như khoá, xoá tài khoản — D-079), không thì
+        // Key của người khác: bên gọi phải có mọi permission chủ key có (như khoá, xoá tài khoản), không thì
         // người quản lý key quyền thấp tắt được key của người quyền cao hơn (UT-2). Không thấy key: 404 như cũ.
         let owner = tenant
             .db()
@@ -380,7 +380,7 @@ impl ApiKeyService {
             .user_id;
         // Chỉ bỏ qua kiểm khi chính chủ gọi bằng phiên đăng nhập. API key hay token OAuth mang
         // `auth.api_keys.manage` cũng phải bao trùm quyền của chủ key đích — kể cả key khác của cùng chủ, như
-        // `DELETE /api-keys/{id}` (D-20261126-api-key-self-scope).
+        // `DELETE /api-keys/{id}`.
         if !(caller.is_session() && owner == caller.user_id()) {
             self.require_covers_owner(tenant, caller, owner).await?;
         }
@@ -766,7 +766,7 @@ async fn fence_problem(
 #[path = "service_tests.rs"]
 mod tests;
 
-/// Thử phá cách đọc khách từ API key (D-20261123-property-fuzzing): chuỗi do bất kỳ ai gửi tới.
+/// Thử phá cách đọc khách từ API key: chuỗi do bất kỳ ai gửi tới.
 #[cfg(test)]
 mod properties {
     use super::*;

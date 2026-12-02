@@ -231,7 +231,7 @@ async fn xem_truoc() {
     .unwrap();
 }
 
-/// Nội dung theo website và nút (bước 34, D-208): website của cửa hàng A hiện bài của A và bài
+/// Nội dung theo website và nút (bước 34): website của cửa hàng A hiện bài của A và bài
 /// của cả khách (nút cấp trên), không bao giờ hiện bài của cửa hàng B; người viết của B không
 /// thấy, không sửa được bài của A.
 #[tokio::test]
@@ -317,7 +317,7 @@ async fn bai_cua_cua_hang_a_khong_hien_tren_website_cua_cua_hang_b() {
     .unwrap();
 }
 
-/// `OrgDirectory` giả: chỉ trả ngôn ngữ của website đã khai cho từng nút (D-307).
+/// `OrgDirectory` giả: chỉ trả ngôn ngữ của website đã khai cho từng nút.
 struct SiteLanguages(std::collections::HashMap<autoxide_kernel::tenancy::OrgId, Vec<&'static str>>);
 
 #[autoxide_kernel::async_trait]
@@ -363,7 +363,7 @@ impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
     }
 }
 
-/// Đường dẫn và ngôn ngữ theo website (D-307): cửa hàng A và cả chuỗi cùng có `/about` — website
+/// Đường dẫn và ngôn ngữ theo website: cửa hàng A và cả chuỗi cùng có `/about` — website
 /// A thấy trang của A, website B thấy trang của chuỗi, sitemap không lặp đường dẫn; website A chỉ
 /// đưa tiếng Việt thì tiếng Anh bị từ chối trên A nhưng vẫn chạy trên B.
 #[tokio::test]

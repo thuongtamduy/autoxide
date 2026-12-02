@@ -1,4 +1,4 @@
-//! Tra và kiểm đơn vị hành chính. Đọc ở database điều khiển (bảng mặt điều khiển, D-253).
+//! Tra và kiểm đơn vị hành chính. Đọc ở database điều khiển (bảng mặt điều khiển).
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::HashMap;

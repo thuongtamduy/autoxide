@@ -49,7 +49,7 @@ pub(crate) struct Role {
     pub description: String,
     /// Có mọi permission (role `admin`); khi đó `permissions` rỗng.
     pub all_permissions: bool,
-    /// Quyền của role chỉ có hiệu lực khi tài khoản đã bật MFA (D-308).
+    /// Quyền của role chỉ có hiệu lực khi tài khoản đã bật MFA.
     pub requires_mfa: bool,
     /// Theo thứ tự tên, mọi độ sâu.
     pub permissions: Vec<String>,
@@ -117,7 +117,7 @@ pub(crate) struct Membership {
 pub(crate) struct RoleService {
     catalog: PermissionCatalog,
     outbox: Outbox,
-    /// Bản dịch mô tả permission (D-264); mặc định rỗng (tiếng Anh).
+    /// Bản dịch mô tả permission; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
     /// Hạn mức số nhân sự theo gói (bước 35).
     entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
@@ -216,10 +216,10 @@ impl RoleService {
     /// sắp có (`will_hold`) → giữ chỗ TRƯỚC (ngoài transaction của module). `change` trả kết quả kèm
     /// "có đổi gì không". Có đổi: đối chiếu với trạng thái THẬT sau khi đổi (người đó còn giữ role
     /// nào không, đọc qua kết nối ghi — xem `has_membership`), không với ý định: lần đồng bộ SCIM chỉ
-    /// áp phần mình được phép (D-20261125-scim-grant-cover), nên "muốn giữ" và "đang giữ" có thể khác
+    /// áp phần mình được phép, nên "muốn giữ" và "đang giữ" có thể khác
     /// — giữ role thì xác nhận chỗ, không giữ thì trả chỗ ([`settle_member`](Self::settle_member)). Không đổi gì: không đụng tới chỗ — mã giữ
     /// chỗ (`auth.member:<id>`) dùng chung cho mọi lần đổi role của người đó, một lần chạy đồng thời
-    /// khác có thể đang dựa vào nó; chỗ giữ mà không ai xác nhận tự hết hạn (D-20261125-scim-sync-report).
+    /// khác có thể đang dựa vào nó; chỗ giữ mà không ai xác nhận tự hết hạn.
     async fn with_member_limit<T, F>(
         &self,
         tenant: &TenantContext,
@@ -256,7 +256,7 @@ impl RoleService {
     /// nhận, không giữ thì trả chỗ; rồi đọc lại — trạng thái đổi giữa chừng (lần đổi role đồng thời khác của cùng
     /// người đã commit) thì làm lại theo trạng thái mới. Hành động cuối cùng của mọi lượt luôn đi sau mọi commit và
     /// được một lần đọc sau nó xác nhận, nên hai lần đổi đồng thời (một gỡ hết, một gán) không còn để chỗ lệch với
-    /// role thật (P16, D-20261128-member-slot-settle). Còn lệch sau [`SETTLE_ROUNDS`] lượt (đổi liên tục) thì job
+    /// role thật (P16). Còn lệch sau [`SETTLE_ROUNDS`] lượt (đổi liên tục) thì job
     /// đối soát của `plans` (`MemberCounter`) sửa số đếm.
     async fn settle_member(&self, tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
         let reference = member_reference(user_id);
@@ -443,7 +443,7 @@ impl RoleService {
             .await?
             .ok_or_else(|| role_not_found(id))?;
         // Role `admin` dựng sẵn: chỉ đổi được `requires_mfa` (tên, mô tả giữ nguyên, không
-        // permission nào) — bảo vệ tài khoản quyền cao nhất là chỗ cần MFA nhất (D-308).
+        // permission nào) — bảo vệ tài khoản quyền cao nhất là chỗ cần MFA nhất.
         let only_mfa = current.all_permissions
             && name == current.name
             && description == current.description
@@ -453,7 +453,7 @@ impl RoleService {
             return Err(builtin_role());
         }
         // Nới yêu cầu MFA của role (kể cả role `admin`) là mở quyền cho người giữ role chưa bật MFA: người sửa phải
-        // trao được role đó (D-20261126-no-self-grant). Siết thì không cần.
+        // trao được role đó. Siết thì không cần.
         if let Some(authority) = authority
             && current.requires_mfa
             && !requires_mfa
@@ -496,7 +496,7 @@ impl RoleService {
             .set(RoleRow::UPDATED_AT, now())
             .filter(RoleRow::ID.eq(id));
         if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE` (D-084).
+            // Kiểm phiên bản ngay trong câu `UPDATE`.
             update = update.filter(RoleRow::UPDATED_AT.eq(expected));
         }
         let updated = update.exec().await.map_err(|error| name_taken_or(error, &name))?;
@@ -536,7 +536,7 @@ impl RoleService {
     }
 
     /// Như `delete` (đường chỉ có trong test), do `principal` làm (REST, MCP): xoá role là gỡ nó khỏi mọi người giữ —
-    /// cùng luật với gỡ role khỏi một người (`grantable`, kể cả permission cấm; D-20261126-no-self-grant).
+    /// cùng luật với gỡ role khỏi một người (`grantable`, kể cả permission cấm).
     pub(crate) async fn delete_as(
         &self,
         tenant: &TenantContext,
@@ -669,7 +669,7 @@ impl RoleService {
                     "unknown",
                     "is not a permission of this system (list the valid ones with GET /api/v1/auth/permissions)",
                 )),
-                // Permission không theo nút chỉ cấp được cho cả khách (D-303 mục 3).
+                // Permission không theo nút chỉ cấp được cho cả khách.
                 Some(known) if !known.is_scoped() && *scope != Scope::Tenant => {
                     problems.push(
                         FieldError::new(

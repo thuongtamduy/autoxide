@@ -1,4 +1,4 @@
-//! Cờ theo người dùng qua HTTP (D-207): `GET` / `PUT` / `DELETE /api/v1/me/flags`, chỉ cờ của
+//! Cờ theo người dùng qua HTTP: `GET` / `PUT` / `DELETE /api/v1/me/flags`, chỉ cờ của
 //! chính người gọi, cần đăng nhập. Logic và test đồng thời ở `src/user_flags.rs`. Gate chạy file
 //! này trên cả hai database.
 

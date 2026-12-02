@@ -1,4 +1,4 @@
-//! Trả trước một phần cho hàng đặt trước (D-232): công bố trên giỏ, thu `upfront` lúc đặt, đơn
+//! Trả trước một phần cho hàng đặt trước: công bố trên giỏ, thu `upfront` lúc đặt, đơn
 //! `partially_paid`, hàng về đủ → mời trả phần còn lại, chưa trả thì chưa giao, quá hạn → huỷ và giữ
 //! lại theo điều kiện đã chụp, người mua huỷ trước mốc chốt → hoàn đủ.
 

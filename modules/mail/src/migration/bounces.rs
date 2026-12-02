@@ -1,4 +1,4 @@
-//! Bảng `mail_bounces` (D-20261125-mail-bounces): mỗi (khách, địa chỉ) một dòng. Có `tenant_id` từ đầu.
+//! Bảng `mail_bounces`: mỗi (khách, địa chỉ) một dòng. Có `tenant_id` từ đầu.
 
 use autoxide_kernel::migration::prelude::*;
 

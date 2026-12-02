@@ -3,7 +3,7 @@
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_published` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_published` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_published", scope = tenant)]
 pub(crate) struct PublishedRow {
@@ -13,7 +13,7 @@ pub(crate) struct PublishedRow {
     pub org_id: Option<Uuid>,
     pub entry_id: Uuid,
     pub kind: String,
-    /// Loại nội dung tự định nghĩa của mục `kind = custom` (bước 67, D-235).
+    /// Loại nội dung tự định nghĩa của mục `kind = custom` (bước 67).
     pub type_id: Option<Uuid>,
     pub locale: String,
     pub translation_group_id: Uuid,
@@ -39,9 +39,9 @@ pub(crate) struct PublishedRow {
     pub canonical_url: String,
     pub noindex: bool,
     pub ai_generated: bool,
-    /// Chép từ mục khi đăng (D-362).
+    /// Chép từ mục khi đăng.
     pub ai_assisted: bool,
-    /// Bị ẩn tạm vì vụ việc (D-363): trang công khai trả 451, danh sách bỏ qua.
+    /// Bị ẩn tạm vì vụ việc: trang công khai trả 451, danh sách bỏ qua.
     pub restricted_at: Option<Timestamp>,
     /// Người (phiên đăng nhập, không phải API key) đã xác nhận duyệt nội dung do AI tạo khi đăng.
     pub ai_reviewed_by: Option<Uuid>,

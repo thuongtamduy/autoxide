@@ -16,7 +16,7 @@ use crate::error::Error;
 /// from `:tenant` in a comment. The tenant guarantee comes from the query builder; each use of `sql` needs a
 /// measured reason and its own tenant-isolation test, and `cargo xtask check` counts the uses.
 ///
-/// When the statement runs, the runtime tenant guard (D-20261128-tenant-runtime-guard) also requires, for **each**
+/// When the statement runs, the runtime tenant guard also requires, for **each**
 /// use of a tenant table (every `FROM` / `JOIN`, subquery, `UNION` branch), its own `<alias or table>.tenant_id =
 /// :tenant` (or an unqualified `tenant_id = :tenant`). Write the filter in exactly that shape: the guard refuses
 /// equivalent forms it does not read, such as `tenant_id IN (:tenant)`, `tenant_id IS NOT DISTINCT FROM :tenant`,

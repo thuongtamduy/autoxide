@@ -1,4 +1,4 @@
-//! Indexes for the paged "mine" lists (step 70 P9 item 3, D-20261125-list-pages): every list paged with a
+//! Indexes for the paged "mine" lists (step 70 P9 item 3): every list paged with a
 //! keyset has an index on its filter columns + sort column + ID, so the database jumps straight to where a
 //! page starts. `GET /me/flags` needs none: it pages by key on the unique index `(tenant_id, user_id, key)`.
 //! No older index is a prefix of a new one, so none is dropped.
@@ -50,7 +50,7 @@ impl MigrationTrait for AddListIndexes {
     }
 }
 
-/// Indexes for the kernel lists paged in cluster 3 (D-20261125-list-pages): `GET /jobs` without a filter or by
+/// Indexes for the kernel lists paged in cluster 3: `GET /jobs` without a filter or by
 /// `kind` (by `requested_by` and by `status` already have theirs), and `GET /custom-fields` by `position` with
 /// or without `target`, and `GET /approvals?status=…`. No older index is a prefix of a new one, so none is
 /// dropped.

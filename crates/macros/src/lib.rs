@@ -1,9 +1,8 @@
 //! Procedural macros of Autoxide. Modules use them through `autoxide-kernel` (`autoxide_kernel::db::Record`),
 //! never by depending on this crate: the generated code names only `::autoxide_kernel` paths.
 //!
-//! - `#[derive(Record)]`: a database row of one module table (D-20261126-kernel-data-layer).
-//! - `#[endpoint]`, `#[derive(Schema)]`, `#[derive(Params)]`, `#[derive(Validate)]`: the HTTP layer
-//!   (D-20261126-kernel-web-layer).
+//! - `#[derive(Record)]`: a database row of one module table.
+//! - `#[endpoint]`, `#[derive(Schema)]`, `#[derive(Params)]`, `#[derive(Validate)]`: the HTTP layer.
 
 // Macro thủ tục chạy LÚC BIÊN DỊCH, trong tiến trình của trình biên dịch: nó nhận cú pháp của struct (token),
 // trả về token mới. Lỗi không `panic!` mà thành `compile_error!` gắn đúng chỗ, nên người viết module thấy câu

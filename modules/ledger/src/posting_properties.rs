@@ -1,4 +1,4 @@
-//! Bất biến của sổ cái (D-20261126-independent-review, mục 71-G9): bút toán chỉ qua cửa kiểm khi cân nợ / có,
+//! Bất biến của sổ cái (mục 71-G9): bút toán chỉ qua cửa kiểm khi cân nợ / có,
 //! cùng một loại tiền, mọi dòng dương — và không bao giờ panic dù số tiền cực lớn. Phần thuần (không database).
 
 use super::*;

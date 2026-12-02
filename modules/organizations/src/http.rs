@@ -393,7 +393,7 @@ async fn list_ancestors(
     let page = PageRequest::try_from(page)?;
     let rows = service.ancestors(&tenant, &principal, id).await?;
     // Chuỗi tổ tiên có trần theo độ sâu của cây (không lớn dần theo dữ liệu) và thứ tự là khoảng cách
-    // tới nút, không phải cột nào: phân trang trong bộ nhớ, khoá là khoảng cách (D-20261125-list-pages mục 4).
+    // tới nút, không phải cột nào: phân trang trong bộ nhớ, khoá là khoảng cách.
     let rows: Vec<(String, UnitRow)> =
         rows.into_iter().enumerate().map(|(step, row)| (format!("{step:05}"), row)).collect();
     Ok(page_of(rows, |(step, _)| step.clone(), &page)?.map(|(_, row)| UnitResponse::from(row)))
@@ -656,7 +656,7 @@ async fn list_settings(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<SettingResponse>, Error> {
     let page = PageRequest::try_from(page)?;
-    // Sổ cài đặt do module khai trong code: phân trang trong bộ nhớ theo khoá (D-20261125-list-pages mục 4).
+    // Sổ cài đặt do module khai trong code: phân trang trong bộ nhớ theo khoá.
     let data: Vec<SettingResponse> = service
         .catalog
         .iter()
@@ -703,7 +703,7 @@ async fn get_unit_settings(
 
 /// Một trang cài đặt hiệu lực ở nút `id` (REST và tool `organizations.get_settings`). Không nằm trong
 /// database: mỗi cài đặt module khai (trong code) một dòng, giá trị gộp theo chuỗi tổ tiên — phân trang
-/// trong bộ nhớ theo khoá (D-20261125-list-pages mục 4).
+/// trong bộ nhớ theo khoá.
 pub(crate) async fn unit_settings_page(
     service: &OrgService,
     tenant: &TenantContext,

@@ -1,4 +1,4 @@
-//! Dựng nội dung tin: mẫu khách tự soạn đang dùng (D-206, [`crate::custom`]), rồi câu chữ thay thế cũ
+//! Dựng nội dung tin: mẫu khách tự soạn đang dùng ([`crate::custom`]), rồi câu chữ thay thế cũ
 //! của khách (`notifications_templates`, chỉ chỗ điền `{tên}`), rồi mẫu mặc định theo i18n.
 
 use autoxide_kernel::access::Principal;

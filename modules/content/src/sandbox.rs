@@ -1,4 +1,4 @@
-//! Trang trong sandbox (bước 38, D-232, D-20261119-step38-sandbox-copy).
+//! Trang trong sandbox (bước 38).
 //!
 //! - Sao: mọi trang (không phải bài viết, không phải trang đã lưu trữ) của khách thật sang sandbox,
 //!   trang cha trước trang con, cùng slug; trang đang đăng thì đăng ở sandbox. Không sao ảnh (file

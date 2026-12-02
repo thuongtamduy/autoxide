@@ -39,7 +39,7 @@ mod types;
 mod types_later;
 mod versions;
 
-// Tìm nâng cao qua `/kernel/find`: tách riêng để file này không dài thêm (D-20261118-file-length).
+// Tìm nâng cao qua `/kernel/find`: tách riêng để file này không dài thêm.
 mod find;
 
 const SECRET: &str = "a-test-secret-that-is-long-enough-0123456789";
@@ -396,7 +396,7 @@ async fn da_duyet_ai_van_hien_sau_xoa_tai_khoan() {
     .unwrap();
 }
 
-/// Menu cũ vẫn chạy như trước nhưng báo deprecated, sunset và endpoint thay thế (D-238, D-059).
+/// Menu cũ vẫn chạy như trước nhưng báo deprecated, sunset và endpoint thay thế.
 #[tokio::test]
 async fn menu_cu_bao_deprecated() {
     TestDatabase::run(async |test| {

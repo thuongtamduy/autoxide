@@ -1,4 +1,4 @@
-//! Danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): cây danh mục quản trị và công khai (keyset
+//! Danh sách có phân trang (bước 70 P9 mục 3): cây danh mục quản trị và công khai (keyset
 //! trên độ sâu, vị trí, id — có hoà vị trí giữa các nhánh), thuộc tính theo mã, quy tắc làm tròn, số sản phẩm theo
 //! khoá cố định; tool `catalog.list_categories` trả đúng trang REST trả.
 

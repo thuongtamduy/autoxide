@@ -82,7 +82,7 @@ pub(crate) struct CartView {
     pub quote: Quote,
     /// Cách trả dùng được cho giỏ này (website hiện trước khi đặt).
     pub payment_methods: Vec<String>,
-    /// Trả trước một phần cho hàng đặt trước (khi trả online, D-232): công bố trước khi đặt.
+    /// Trả trước một phần cho hàng đặt trước (khi trả online): công bố trước khi đặt.
     pub advance: Option<crate::advance_flow::Planned>,
     /// Tối đa trả được bằng từng tender đã cắm (vd số điểm), theo thứ tự cắm.
     pub tender_limits: Vec<(&'static str, crate::api::TenderLimit)>,
@@ -532,7 +532,7 @@ impl OrdersService {
         self.edit_cart(tenant, id, owner, |row| row.codes = Set(raw)).await
     }
 
-    /// Thay danh sách voucher trong ví dùng cho giỏ (chỉ người đăng nhập — D-222). Voucher không
+    /// Thay danh sách voucher trong ví dùng cho giỏ (chỉ người đăng nhập). Voucher không
     /// thuộc ví của người mua bị `promotions` từ chối kèm lý do trong báo giá.
     pub(crate) async fn set_vouchers(
         &self,
@@ -620,7 +620,7 @@ impl OrdersService {
         .await
     }
 
-    /// Chọn phương thức thanh toán (khuyến mại theo phương thức thanh toán tính lại — D-222).
+    /// Chọn phương thức thanh toán (khuyến mại theo phương thức thanh toán tính lại).
     pub(crate) async fn set_payment_method(
         &self,
         tenant: &TenantContext,
@@ -643,7 +643,7 @@ impl OrdersService {
         self.edit_cart(tenant, id, owner, |row| row.attribution = Set(Some(raw))).await
     }
 
-    /// Mã / voucher dùng được và chưa đủ điều kiện cho giỏ (D-201, D-222, D-228).
+    /// Mã / voucher dùng được và chưa đủ điều kiện cho giỏ.
     pub(crate) async fn cart_promotions(
         &self,
         tenant: &TenantContext,

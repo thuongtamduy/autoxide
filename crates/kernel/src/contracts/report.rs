@@ -1,4 +1,4 @@
-//! Facts for consolidated reports (step 38, D-20261118-step38-report-facts): a module declares "which of its
+//! Facts for consolidated reports (step 38): a module declares "which of its
 //! events produce which facts" with [`FactSource`] (`Module::facts`); the `reporting` module listens to those
 //! events, extracts [`Fact`]s and pours them into the report store of the tenant tree. The kernel does not
 //! know the business meaning of the facts: it only holds the contract and validates declarations at startup.

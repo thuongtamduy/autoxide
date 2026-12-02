@@ -3,8 +3,7 @@
 //! Mặc định lệnh này KHÔNG tự áp dụng migration: còn migration chưa áp dụng thì nó từ chối
 //! chạy và nói phải chạy `autoxide migrate up` — production chạy lệnh đó một lần mỗi lần deploy.
 //! `AUTOXIDE_MIGRATE_ON_START=true` (cho một máy chủ, chạy thử) thì tự migrate trước, dưới khoá
-//! migration để nhiều bản khởi động cùng lúc không chạy chồng (`startup.rs`,
-//! D-20261121-migrate-on-start).
+//! migration để nhiều bản khởi động cùng lúc không chạy chồng (`startup.rs`).
 
 use autoxide_kernel::time::Timestamp;
 use std::future::Future;

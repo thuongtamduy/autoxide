@@ -24,7 +24,7 @@ chạy được khi không có `orders` (không có lịch sử, giỏ hàng kh�
 
 - **Tổng chi** = tiền người mua trả cho hàng hoá của đơn **đã hoàn tất**, trừ tiền hoàn: sau mọi
   khoản giảm (kể cả coupon, voucher), gồm thuế, không gồm phí giao, không gồm phần trả bằng điểm hay
-  thẻ quà tặng. Định nghĩa cố định (quyết định D-226).
+  thẻ quà tặng. Định nghĩa cố định.
 - **Số đơn** = đơn đã đặt và không bị huỷ.
 - Event giao hai lần không bao giờ bị tính hai lần.
 

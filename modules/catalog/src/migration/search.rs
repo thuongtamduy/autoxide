@@ -1,4 +1,4 @@
-//! m0010: từ đồng nghĩa theo khách cho tìm và gợi ý tìm (D-201); index cho sắp theo điểm đánh giá
+//! m0010: từ đồng nghĩa theo khách cho tìm và gợi ý tìm; index cho sắp theo điểm đánh giá
 //! và đếm theo người bán trên storefront.
 
 use autoxide_kernel::migration::prelude::*;

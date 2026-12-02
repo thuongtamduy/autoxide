@@ -1,4 +1,4 @@
-//! Bảng giá suy ra, quy tắc làm tròn, đổi giá hàng loạt có xem trước và duyệt (D-222).
+//! Bảng giá suy ra, quy tắc làm tròn, đổi giá hàng loạt có xem trước và duyệt.
 
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::tenancy::OrgId;
@@ -163,7 +163,7 @@ async fn doi_gia_hang_loat_xem_truoc_khong_ghi_va_gia_tam_thoi() {
     .unwrap();
 }
 
-/// Thứ tự chọn bảng giá (D-222) với đủ năm chiều: nút gần nhất → công ty → nhóm khách → kênh →
+/// Thứ tự chọn bảng giá với đủ năm chiều: nút gần nhất → công ty → nhóm khách → kênh →
 /// thị trường → `priority`. Cột công ty / kênh / thị trường chưa có API (bước 59, 48, 63): chèn
 /// thẳng bảng giá như các bước đó sẽ ghi.
 #[tokio::test]

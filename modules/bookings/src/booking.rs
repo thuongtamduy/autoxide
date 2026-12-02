@@ -1,4 +1,4 @@
-//! Đặt chỗ: không bao giờ chồng giờ (D-20261118-step60-bookings mục 1, 6, 7).
+//! Đặt chỗ: không bao giờ chồng giờ.
 //!
 //! - Sức chứa 1: chèn mọi ô 5 phút của khoảng chiếm (gồm đệm) cho nhân viên và mọi phòng / thiết
 //!   bị cần, trong MỘT transaction; trùng khoá duy nhất `(tenant_id, resource_id, slot_start)` →
@@ -153,7 +153,7 @@ pub(crate) fn snapshot(row: &Booking) -> Value {
     })
 }
 
-/// Kiểm đầu vào của khách, gom mọi lỗi (D-083); chuẩn hoá số điện thoại về E.164.
+/// Kiểm đầu vào của khách, gom mọi lỗi; chuẩn hoá số điện thoại về E.164.
 pub(crate) fn check_customer(problems: &mut Vec<FieldError>, customer: &mut Customer, note: &str) {
     check_text(problems, "customer.name", &customer.name, 1, 200);
     if let Some(raw) = customer.phone.take() {

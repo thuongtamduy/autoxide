@@ -1,4 +1,4 @@
-//! `alt` của ảnh sản phẩm theo ngôn ngữ (D-202).
+//! `alt` của ảnh sản phẩm theo ngôn ngữ.
 
 use std::sync::Arc;
 

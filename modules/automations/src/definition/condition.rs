@@ -79,7 +79,7 @@ pub(crate) fn lookup<'a>(context: &'a Value, path: &str) -> Option<&'a Value> {
 }
 
 impl Condition {
-    /// Đọc cây điều kiện ở `field`; lỗi ghi vào `errors` (gom một lần, D-083). `null` / `{}` là
+    /// Đọc cây điều kiện ở `field`; lỗi ghi vào `errors` (gom một lần). `null` / `{}` là
     /// "luôn đúng".
     pub(crate) fn parse(
         value: &Value,

@@ -46,7 +46,7 @@ pub(crate) async fn start(database_url: &str, storage: &[(&'static str, String)]
         ConfigSource::from_pairs(pairs.iter().map(|(name, value)| (*name, value.as_str())));
     let settings = crate::settings::read(&source).unwrap();
     let migrator = settings.modules.migrator().unwrap();
-    // Chép database mẫu đã migrate khi được (D-20261120-test-db-template); `up` làm phần còn lại.
+    // Chép database mẫu đã migrate khi được; `up` làm phần còn lại.
     autoxide_testkit::prepare_from_template(&settings.config.database, &migrator).await;
     let database = Database::connect(&settings.config.database).await.unwrap();
     migrator.up(&database).await.unwrap();
@@ -132,7 +132,7 @@ async fn media_tren_o_dia_va_s3() {
             assert_eq!(replay["idempotent-replayed"], "true");
             assert_eq!(first["data"]["id"], second["data"]["id"]);
             // Thân lớn hơn giới hạn mặc định (1 MiB): lớp idempotency không đọc trước vào bộ
-            // nhớ mà vẫn nhận ra lần gửi lại (D-149).
+            // nhớ mà vẫn nhận ra lần gửi lại.
             let mut large = png(30, 20);
             large.resize(1536 * 1024, 0);
             let large_key = format!("upload-large-{backend}");

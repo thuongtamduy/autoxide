@@ -1,4 +1,4 @@
-//! Block registry for pages built from blocks (step 67, D-229, D-20261122-block-registry).
+//! Block registry for pages built from blocks (step 67).
 //!
 //! A module declares the blocks it provides with [`Module::blocks`](crate::module::Module::blocks): the name
 //! `<module>.<block>`, group, label and hint for AI (English sentences, translated through the module's

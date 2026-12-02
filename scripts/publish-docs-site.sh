@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Đăng website tài liệu của một bản phát hành lên nhánh `gh-pages` (D-20261126-docs-site-mdbook): thêm thư mục
+# Đăng website tài liệu của một bản phát hành lên nhánh `gh-pages`: thêm thư mục
 # /<tag>/ (en, vi), cập nhật /latest/ khi đây là bản chính thức cao nhất, ghi versions.json và trang chuyển hướng gốc.
 # Bản cũ giữ nguyên. Chạy bởi .github/workflows/docs-site.yml.
 #

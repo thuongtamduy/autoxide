@@ -1,4 +1,4 @@
-//! Độ phủ phân quyền (D-205, đặc tả 54 P1, D-245), chạy trên chương trình có mọi module:
+//! Độ phủ phân quyền (đặc tả 54 P1), chạy trên chương trình có mọi module:
 //!
 //! - mọi operation không `x-public`: gọi không token → 401;
 //! - operation có `x-permissions` khác rỗng: gọi bằng tài khoản không có permission nào → 403
@@ -20,8 +20,7 @@ use axum::http::Method;
 use serde_json::{Map, Value, json};
 
 // Danh sách còn đọc tham số trang TRƯỚC khi kiểm quyền (người không quyền gửi `limit=0` nhận 422 thay vì 403). Rỗng từ
-// khi lớp kiểm permission chung của kernel chạy trước mọi extractor (D-20261126-permission-gate); không được thêm dòng
-// (D-20261126-list-pages-cluster-2).
+// khi lớp kiểm permission chung của kernel chạy trước mọi extractor; không được thêm dòng.
 const PAGE_BEFORE_PERMISSION: &[&str] = &[];
 
 const SAMPLE_ID: &str = "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11";
@@ -170,7 +169,7 @@ pub(super) fn probe(document: &Value, method: &str, path: &str, operation: &Valu
         }
     }
     // Danh sách (có tham số `cursor`): thêm `limit=0` (sai) — người không có quyền phải nhận 403 trước, không
-    // phải 422 của tham số trang (kiểm quyền trước khi đọc tham số, D-20261126-list-pages-cluster-2).
+    // phải 422 của tham số trang (kiểm quyền trước khi đọc tham số).
     let is_list = operation.get("parameters").and_then(Value::as_array).into_iter().flatten().any(
         |parameter| {
             let parameter = resolve(document, parameter);
@@ -233,7 +232,7 @@ async fn nobody(app: &TestApp) -> String {
 }
 
 /// Đăng nhập lại tài khoản của [`nobody`]: endpoint đăng xuất mọi phiên kết thúc phiên đang dùng
-/// ngay (D-20261121-access-token-revocation), các endpoint sau cần phiên mới.
+/// ngay, các endpoint sau cần phiên mới.
 async fn sign_in(app: &TestApp) -> String {
     let login = app
         .post("/api/v1/auth/login")
@@ -338,15 +337,14 @@ async fn moi_endpoint_khong_cong_khai_tra_401_va_403() {
         }
 
         // Tool MCP: mỗi tool đòi permission hay khai `for_any_signed_in`; tool chỉ đọc gọi được bằng
-        // ít nhất một permission mức xem (`read` / `sensitive_data`). Ngoại lệ có lý do (D-245):
+        // ít nhất một permission mức xem (`read` / `sensitive_data`). Ngoại lệ có lý do:
         // `files.list_files` — `files.upload` gồm cả xem file của chính mình, `files` không có
         // permission chỉ đọc; `kernel.list_domains` — tên miền riêng chỉ có một permission
         // `kernel.domains.manage` (đặc tả 33), xem là một phần của quản lý; `auth.list_invitations` —
-        // lời mời chỉ có một permission `auth.invitations.manage` (đặc tả 34, D-312);
+        // lời mời chỉ có một permission `auth.invitations.manage` (đặc tả 34);
         // `webhooks.list_deliveries` — lần giao chứa dữ liệu event gửi ra ngoài, chỉ người quản lý
-        // webhook xem (`webhooks.manage`, như REST), D-371; `content.list_theme_variants` — bản chủ đề chỉ
-        // người quản lý giao diện xem (`content.themes.manage`, như `GET /theme-variants`),
-        // D-20261123-site-health-daily.
+        // webhook xem (`webhooks.manage`, như REST); `content.list_theme_variants` — bản chủ đề chỉ
+        // người quản lý giao diện xem (`content.themes.manage`, như `GET /theme-variants`).
         const READ_ONLY_EXCEPTIONS: [&str; 5] = [
             "content.list_theme_variants",
             "files.list_files",

@@ -1,5 +1,5 @@
-//! Bảng `media_alt_translations`: `alt` của một item bằng một ngôn ngữ khác ngôn ngữ mặc định
-//! (D-202). `media_item.alt` vẫn là bản mặc định, dùng khi ngôn ngữ được hỏi chưa có bản dịch.
+//! Bảng `media_alt_translations`: `alt` của một item bằng một ngôn ngữ khác ngôn ngữ mặc định.
+//! `media_item.alt` vẫn là bản mặc định, dùng khi ngôn ngữ được hỏi chưa có bản dịch.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;

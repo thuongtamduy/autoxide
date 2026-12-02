@@ -22,7 +22,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     ]
 }
 
-/// Luật tạo / sửa / bật bằng API key mang quyền của key (D-20261121-automation-credential):
+/// Luật tạo / sửa / bật bằng API key mang quyền của key:
 /// `run_as_api_key` (ID key, để tắt luật khi key bị thu hồi) và `run_as_limit` (bản chụp quyền của
 /// key — permission, hàng rào nút — JSON `PrincipalSnapshot`). Cả hai `NULL`: người dùng đăng nhập.
 struct RuleCredential;

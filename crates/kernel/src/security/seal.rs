@@ -1,4 +1,4 @@
-//! Encrypts secrets at rest (step 33, D-257): secrets a module must be able to read back (TOTP secrets, webhook
+//! Encrypts secrets at rest (step 33): secrets a module must be able to read back (TOTP secrets, webhook
 //! signing secrets, each tenant's partner connection keys) are stored as
 //! `sealed:v1:<key_id>:<base64url(nonce || ciphertext || tag)>`.
 //!

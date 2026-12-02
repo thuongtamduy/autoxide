@@ -7,7 +7,7 @@ use super::*;
 use crate::scim::entity::{ScimGrantRow, ScimMappingRow, ScimMemberRow, ScimUserRow};
 
 /// Trạng thái liên kết SCIM của một tài khoản mà lần đồng bộ đã xét khi quyết có thu hồi cửa vào cũ hay không
-/// (`ScimService::guard_link_raise`, D-20261128-scim-owners): người tạo liên kết và email. Lần cấp kiểm lại nó DƯỚI
+/// (`ScimService::guard_link_raise`): người tạo liên kết và email. Lần cấp kiểm lại nó DƯỚI
 /// khoá dòng người dùng — đổi email qua SCIM cũng khoá dòng đó, nên hai việc nối đuôi nhau: email / người tạo đổi
 /// giữa lúc xét và lúc cấp thì không cấp (`auth.scim_link_changed`), lần đồng bộ xét lại từ đầu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,9 +42,9 @@ impl RoleService {
     ///
     /// `authority`: người chịu trách nhiệm cho lần đổi này — người tạo token SCIM (tính lúc dùng
     /// token) hay người đổi luật ánh xạ. Chỉ thêm / gỡ (nút, role) mà `authority` cấp được
-    /// (`grantable`, D-20261125-scim-grant-cover); phần còn lại giữ nguyên, ghi log.
+    /// (`grantable`); phần còn lại giữ nguyên, ghi log.
     ///
-    /// `waiting`: (nút, role) do nhóm cấp nhưng thành viên còn chờ duyệt (D-20261128-scim-owners) — không cấp, và
+    /// `waiting`: (nút, role) do nhóm cấp nhưng thành viên còn chờ duyệt — không cấp, và
     /// dòng SCIM đã cấp trước đó cho cặp này không bị gỡ. `link`: trạng thái liên kết lúc xét thu hồi ([`ScimLink`]);
     /// khác dưới khoá dòng người dùng thì không ghi gì, trả `auth.scim_link_changed`.
     pub(crate) async fn sync_scim_grants(
@@ -63,8 +63,8 @@ impl RoleService {
         let rows =
             read.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
         // Còn giữ role nào sau lần này không (cho hạn mức số nhân sự), tính theo phần lần đồng bộ
-        // SẼ áp được — không theo `wanted`: phần `authority` không cấp / gỡ được thì để nguyên
-        // (D-20261125-scim-sync-report). Giữ khi: có membership không do SCIM tạo; hay một role muốn
+        // SẼ áp được — không theo `wanted`: phần `authority` không cấp / gỡ được thì để nguyên.
+        // Giữ khi: có membership không do SCIM tạo; hay một role muốn
         // mà đã có, hay cấp được; hay một role SCIM đã cấp mà không gỡ được. Đọc ngoài transaction như
         // `set_memberships`; chỉ để quyết có giữ chỗ trước hay không — sau khi đổi, hạn mức đối chiếu
         // với trạng thái thật.
@@ -195,7 +195,7 @@ impl RoleService {
         // `wanted` tính NGOÀI khoá dòng người dùng: người đó có thể vừa bị gỡ khỏi nhóm (lần đồng bộ của lần gỡ đã chạy
         // xong, không còn gì để gỡ), hay bị gỡ rồi được token khác thêm lại (dòng mới, chưa được duyệt). Dưới khoá, chỉ
         // thêm cặp còn ít nhất một dòng thành viên làm căn cứ, nguyên như lúc xét, VÀ nhóm của dòng đó còn luật cấp cặp
-        // này — người quản trị có thể vừa bỏ luật (D-20261128-scim-owners, D-20261129-scim-link-vouch).
+        // này — người quản trị có thể vừa bỏ luật.
         let add = if kept_add.is_empty() {
             kept_add
         } else {

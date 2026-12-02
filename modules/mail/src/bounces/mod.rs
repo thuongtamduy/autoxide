@@ -1,4 +1,4 @@
-//! Thư bị dội và danh sách chặn của mọi thư (D-20261125-mail-bounces).
+//! Thư bị dội và danh sách chặn của mọi thư.
 //!
 //! - **Nguồn chắc chắn:** máy chủ nhận từ chối hẳn ĐỊA CHỈ người nhận lúc gửi (SMTP 5xx mã mở rộng 5.1.x / 5.2.x — xem
 //!   `transport.rs`). Job gửi ghi một lần "dội cứng" cho (khách, địa chỉ) trong CÙNG transaction với event
@@ -106,8 +106,8 @@ impl Event for Released {
     const NAME: &'static str = "mail.suppression_released";
 }
 
-/// Mã mở rộng (RFC 3463) chắc chắn là lỗi của ĐỊA CHỈ NGƯỜI NHẬN — chỉ chúng được tính là dội cứng
-/// (D-20261125-mail-bounces): `5.1.1` không có hộp thư, `5.1.2` tên miền đích không tồn tại / không nhận thư,
+/// Mã mở rộng (RFC 3463) chắc chắn là lỗi của ĐỊA CHỈ NGƯỜI NHẬN — chỉ chúng được tính là dội cứng:
+/// `5.1.1` không có hộp thư, `5.1.2` tên miền đích không tồn tại / không nhận thư,
 /// `5.1.3` địa chỉ sai cú pháp, `5.1.6` hộp thư đã chuyển đi không chuyển tiếp, `5.1.10` tên miền đích khai
 /// "null MX" (không nhận thư). Không tính: `5.1.0` (chung chung), `5.1.7` / `5.1.8` (lỗi địa chỉ / hệ thống của
 /// BÊN GỬI), `5.2.1` (hộp thư bị khoá — thường tạm thời hay do chính sách), `5.2.2` (hộp thư đầy, dội mềm),

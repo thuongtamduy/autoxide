@@ -1,9 +1,9 @@
-//! Bảng `content_placements`: vị trí hiển thị banner theo khoá (bước 55, D-236).
+//! Bảng `content_placements`: vị trí hiển thị banner theo khoá (bước 55).
 
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_placements` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_placements` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_placements", scope = tenant)]
 pub(crate) struct PlacementRow {
@@ -15,7 +15,7 @@ pub(crate) struct PlacementRow {
     pub name: String,
     pub description: String,
     pub max_items: i32,
-    /// `site` (hay `seller_store`, D-233).
+    /// `site` (hay `seller_store`).
     pub audience: String,
     /// `single`, `carousel`, `grid`, `stack`, `strip`, `popup`.
     pub display: String,

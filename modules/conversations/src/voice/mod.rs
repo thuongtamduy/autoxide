@@ -1,4 +1,4 @@
-//! Gọi điện trong chat (bước 61 mục 4, D-232): đường dây của nút, người mua gọi từ trình duyệt hay
+//! Gọi điện trong chat (bước 61 mục 4): đường dây của nút, người mua gọi từ trình duyệt hay
 //! xin gọi lại, nhân viên gọi lại, nhật ký cuộc gọi trong dòng thời gian, ghi âm tắt mặc định. Mọi
 //! lời gọi nhà cung cấp (`VoiceProvider` của kernel) đi NGOÀI transaction ghi.
 

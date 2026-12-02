@@ -192,7 +192,7 @@ async fn doc_cong_khai_tra_du_lieu_khoi_theo_lo() {
         assert_eq!(cheaper.status_code(), StatusCode::OK);
         assert_eq!(cheaper.json()["data"]["entry"]["blocks_data"]["g0-0"]["price"], 90_000);
 
-        // Đo p99 của trang 50 khối (ghi vào D-20261122-layout-public; không chặn theo máy).
+        // Đo p99 của trang 50 khối (không chặn theo máy).
         let mut times = Vec::new();
         for _ in 0..200 {
             let started = Instant::now();

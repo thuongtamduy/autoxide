@@ -1,7 +1,7 @@
 //! Contract of the `content` module for other modules.
 //!
 //! Currently only [`LegacyMenus`]: reads the old `content` menus (step 17) so the `menus` module can import
-//! them (D-238). The `content` menus are deprecated, sunset 2027-05-14; after that date this trait is removed
+//! them. The `content` menus are deprecated, sunset 2027-05-14; after that date this trait is removed
 //! along with the old menu endpoints. Obtain it with `context.require::<dyn LegacyMenus>()` in
 //! `Module::start` (register AFTER `content`). This file does not reference the module's internals.
 
@@ -99,7 +99,7 @@ pub trait PublishedEntries: Send + Sync {
     ) -> Result<Option<PublishedSnapshot>, Error>;
 }
 
-/// Part of another module in the website shell (`GET /api/v1/content/public/site`, step 67, D-234): e.g. the
+/// Part of another module in the website shell (`GET /api/v1/content/public/site`, step 67): e.g. the
 /// cookie consent settings and tracking codes of `compliance`. `content` registers before those modules so
 /// it cannot `require` them; the later module plugs itself in through [`SiteExtensions`] (obtained with
 /// `context.require::<dyn SiteExtensions>()` in `Module::start`). The result is in

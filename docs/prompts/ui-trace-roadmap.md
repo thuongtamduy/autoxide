@@ -2,13 +2,13 @@
 
 Đề bài này giao cho một agent làm việc trong repo Autoxide. Đọc `CLAUDE.md` trước; mọi luật ở đó áp dụng:
 - cả SQLite và Postgres;
-- pháp luật Việt Nam (D-186), core không giữ tiền người mua (D-187);
+- pháp luật Việt Nam, core không giữ tiền người mua;
 - module sở hữu bảng;
 - OpenAPI đầy đủ, i18n, gate.
 
 ## Bối cảnh
 
-Thiết kế giao diện 2 (D-200, D-201) đã được đối chiếu hai chiều với lộ trình và đặc tả:
+Thiết kế giao diện 2 đã được đối chiếu hai chiều với lộ trình và đặc tả:
 - thứ trên màn hình mà lộ trình không có;
 - mục trong lộ trình mà chưa có màn hình.
 
@@ -25,7 +25,7 @@ Phần thiết kế do agent chính tự sửa. Đề bài này chỉ gồm ph�
 2. **Phần dính module đã chạy** (`content`, `media`, `forms`, `auth`, `newsletter`) cũng chỉ ghi vào bước
    tương ứng của lộ trình. Không chen ngang thứ tự lộ trình, trừ khi `CLAUDE.md` cho phép.
 3. **Mỗi lựa chọn có ảnh hưởng lâu dài** ghi một mục bằng skill `record-decision`. Lấy số kế tiếp chưa
-   dùng; D-202 đã dành cho `docs/prompts/ui-api-gaps.md`, và `docs/prompts/ui-help-api.md` lấy số kế tiếp.
+   dùng; hai số đầu đã dành cho `docs/prompts/ui-api-gaps.md` và `docs/prompts/ui-help-api.md`.
    Mục "Hướng đã chọn" dưới đây là hướng agent chính đề xuất. Làm theo, trừ khi thấy trái luật hay trái
    một quyết định "chủ dự án quyết"; khi đó dừng lại và báo.
 4. **Quy định pháp luật** ghi căn cứ (văn bản, điều, ngày hiệu lực). Chỗ ghi "cần đối chiếu" thì giữ
@@ -37,14 +37,14 @@ Phần thiết kế do agent chính tự sửa. Đề bài này chỉ gồm ph�
 
 | # | Câu hỏi | Hướng | Lý do |
 |---|---|---|---|
-| H1 | Nội dung (bài, trang, media, form) theo website và theo nút tổ chức? | **Có.** Thêm `org_id` (nút sở hữu) cho `content` và `media`, `forms` tuỳ chọn. Quyền theo độ sâu. Đọc công khai lọc theo website: tên miền → nút, dựa trên `kernel_tenant_domains.org_id`. Menu và ngôn ngữ theo website. Thay câu ở `docs/steps/34-organizations-identity.md` dòng 60 bằng mục mới. | Mô hình chuỗi và sàn của D-185 cần cửa hàng và người bán có nội dung, media riêng. Câu cũ là agent quyết, không phải chủ dự án. A-b1, A-c3 |
+| H1 | Nội dung (bài, trang, media, form) theo website và theo nút tổ chức? | **Có.** Thêm `org_id` (nút sở hữu) cho `content` và `media`, `forms` tuỳ chọn. Quyền theo độ sâu. Đọc công khai lọc theo website: tên miền → nút, dựa trên `kernel_tenant_domains.org_id`. Menu và ngôn ngữ theo website. Thay câu ở `docs/steps/34-organizations-identity.md` dòng 60 bằng mục mới. | Mô hình chuỗi và sàn cần cửa hàng và người bán có nội dung, media riêng. Câu cũ là agent quyết, không phải chủ dự án. A-b1, A-c3 |
 | H2 | Thiết kế có "Chờ xác nhận" (cửa hàng hay người bán nhận đơn) | **Giữ, thành chính sách.** `orders_policies.acceptance_hours`: mặc định 0, tức tự xác nhận như đặc tả hiện tại. Sàn đặt mức cho người bán. Quá hạn thì tạo việc, rồi huỷ theo chính sách. | Sàn ở Việt Nam thường buộc người bán nhận đơn; chỉ số `cancelled_by_seller` của 46 cần nó. B-b6 |
 | H3 | Tách nhánh thành khách riêng, migrate cả đội, chuyển database | **Chỉ nhân sự nền tảng.** Khách chỉ "gửi yêu cầu". Thêm API job cho mặt điều khiển, dry-run mặc định. CLI vẫn là cách chính. | 38:286; A-c6 |
 | H4 | Cấp quyền vào hỗ trợ | Giữ trần 8 giờ, mặc định 1–72 như đặc tả. **Khách tự thu hồi được** một lần cấp đang còn hạn. | A-b5 |
 | H5 | Hộp việc có nút "Đã xử lý" | **Bỏ** (thiết kế sửa). Việc tự hết khi bản ghi gốc xong; chỉ có Hoãn và Giao. | 51:99 |
 | H6 | "Chat với người bán", huy hiệu dùng "tỉ lệ trả lời tin nhắn" | **Không làm trong core.** Chat vẫn ở "Sau core". Huy hiệu tin cậy chỉ dùng dữ liệu có thật. | B-b11 |
 | H7 | Thời điểm lập hoá đơn | **Mặc định `on_delivered`.** `on_complete` chỉ khi có căn cứ. Cần đối chiếu NĐ 123/2020 Điều 9, sửa bởi NĐ 70/2025. | B-b5 |
-| H8 | COD trên sàn | Tiền COD **không bao giờ** về tài khoản của nhà vận hành sàn. Tiền về tài khoản thu hộ của đối tác có giấy phép, hoặc về thẳng người bán. Với người bán tự thu, phí sàn và khấu trừ thay thu bằng hoá đơn phí định kỳ hoặc công nợ. Cần đối chiếu NĐ 52/2024 và NĐ 117/2025. | D-187; B-b1 |
+| H8 | COD trên sàn | Tiền COD **không bao giờ** về tài khoản của nhà vận hành sàn. Tiền về tài khoản thu hộ của đối tác có giấy phép, hoặc về thẳng người bán. Với người bán tự thu, phí sàn và khấu trừ thay thu bằng hoá đơn phí định kỳ hoặc công nợ. Cần đối chiếu NĐ 52/2024 và NĐ 117/2025. | B-b1 |
 | H9 | Một giỏ có nhiều nút khác chế độ dòng tiền | Chỉ một mã QR khi mọi nút cùng đối tác thu hộ. Khác chế độ thì checkout trả `payment_actions[]`, mỗi chế độ một mục; giao diện hiện từng bước. | B-b2 |
 | H10 | Yêu cầu dữ liệu cá nhân người dùng tự làm (xuất, xoá) | **Không cần duyệt** (thiết kế sửa). Sổ yêu cầu có hạn trả lời chỉ dành cho yêu cầu qua kênh khác. | A-b3 |
 
@@ -61,7 +61,7 @@ tả mâu thuẫn nhau.
 | Xuất danh sách theo bộ lọc | 51 | thiếu | Xuất dùng chung cho mọi module: lấy bộ lọc theo schema của P7, chạy bằng job, ra file CSV qua `autoxide_kernel::csv`, báo xong qua `notifications`. Module khai cột được xuất. Thay cho việc mỗi module tự làm (forms, catalog 41:237, orders). | A-b8, B-c6 |
 | Yêu cầu duyệt đầy đủ | 51 P12 | hở | Thêm: `GET /kernel/approvals?status=`, `GET /kernel/approvals/{id}`, `POST …/reject {reason}`. Thêm event `kernel.approval_decided` để agent biết kết quả, và tool MCP tương ứng. | A-c2 |
 | Xác nhận lại danh tính | 34 hoặc 40 | thiếu | `POST /auth/me/reauth` bằng passkey, TOTP hoặc link, trả token ngắn hạn. Các lệnh nhạy cảm nhận token này thay cho `current_password`. Hiện tài khoản không có mật khẩu không tạo được API key. | A-b6, A-c4 |
-| Ngôn ngữ và múi giờ ưa thích | 34 | thiếu | Lưu trong `auth`. Mail và `notifications` gửi chậm dùng hai giá trị này. Thay mục đã hoãn ở D-062. | A-b4 |
+| Ngôn ngữ và múi giờ ưa thích | 34 | thiếu | Lưu trong `auth`. Mail và `notifications` gửi chậm dùng hai giá trị này. Thay mục đã hoãn. | A-b4 |
 | Khách tự thu hồi quyền vào hỗ trợ | 34 | thiếu | Theo H4. | A-b5 |
 | Cấu hình hành vi module theo khách | 33 | thiếu | Áp `Module::tenant_settings` cho cấu hình của từng module: từ cấm và số link của `comments`, hạn lưu của `forms`, ngôn ngữ bật của `content`… | A-b7 |
 | Danh sách khách cho mặt điều khiển | 33, 35 | hở | `GET /kernel/tenants` thêm bộ lọc `placement_kind`, `schema_state`, `subscription_status`, `near_limit`, hoặc `expand=`, để không phải gọi riêng cho từng dòng. | A-c7 |
@@ -69,7 +69,7 @@ tả mâu thuẫn nhau.
 | Xuất toàn bộ dữ liệu một khách | 35 | thiếu | Gói tải về chạy qua job khi khách huỷ thuê bao. Nhà vận hành và chính khách đều gọi được. | A-b9 |
 | Tạm khoá và chỉ đọc | 33, 35 | lệch | Tách rõ "tạm khoá hẳn" (kernel, chặn mọi route) khỏi "chỉ đọc" (thuê bao quá hạn). Thêm `POST /tenants/{id}/subscription/suspend` nếu cần. | A-3.11 |
 | Hạn mức nút | 35 | hở | Ghi rõ hạn mức đếm theo loại nút hay đếm mọi nút. | A-3.12 |
-| Nhỏ | 51, 52, 34 | hở | Tên endpoint cho nhật ký request, gửi lại webhook, event theo bản ghi. Permission `kernel.devtools.manage`. Lưu `request_id`, `trace_id`. Event theo bản ghi đọc từ audit, vì outbox bị dọn. Thêm `DELETE /me/work/{key}/snooze`, `GET /memberships?org_id&inherited=true`. `GET /kernel/settings` thêm `last_used_at`, `last_error`; thêm `POST /kernel/settings/{name}/test` (gọi qua trait, không gọi trong transaction ghi). Thêm `requires_approval_for_agent` vào `ModuleTool`. Trợ lý AI trong quản trị: `POST /api/v1/ai/assistant/messages {page, text}`, chạy tool MCP với quyền người gọi, chỉ đọc mặc định (D-109). | A-c10, A-c11, A-c12 |
+| Nhỏ | 51, 52, 34 | hở | Tên endpoint cho nhật ký request, gửi lại webhook, event theo bản ghi. Permission `kernel.devtools.manage`. Lưu `request_id`, `trace_id`. Event theo bản ghi đọc từ audit, vì outbox bị dọn. Thêm `DELETE /me/work/{key}/snooze`, `GET /memberships?org_id&inherited=true`. `GET /kernel/settings` thêm `last_used_at`, `last_error`; thêm `POST /kernel/settings/{name}/test` (gọi qua trait, không gọi trong transaction ghi). Thêm `requires_approval_for_agent` vào `ModuleTool`. Trợ lý AI trong quản trị: `POST /api/v1/ai/assistant/messages {page, text}`, chạy tool MCP với quyền người gọi, chỉ đọc mặc định. | A-c10, A-c11, A-c12 |
 | Thấp | 34, 35, 37, 38 | thiếu | Chính sách bắt buộc MFA theo role. `last_login_at`. Báo cáo đã lưu và lịch gửi qua email. Thông báo của nền tảng tới quản trị mọi khách. Liên hệ hỗ trợ của nền tảng. | A-b10, B-b14 |
 
 ### Nội dung theo website và nút (H1)

@@ -1,4 +1,4 @@
-//! Query parameters of a list in a natural order (step 70 P9, D-20261125-list-pages): a position, a name, a
+//! Query parameters of a list in a natural order (step 70 P9): a position, a name, a
 //! code — not creation time. The same `limit` / `cursor` / `order` / `count` as [`PageQuery`], but `order`
 //! defaults to `asc` (the natural order); `desc` reverses it. Rule: a list whose only order is creation time
 //! takes [`PageQuery`] (newest first); a list with a natural order takes this.

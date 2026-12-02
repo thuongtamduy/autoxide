@@ -12,7 +12,7 @@
   "catalog.collection_not_found": "Không có bộ sưu tập sản phẩm `{id}`.",
   "catalog.consumer_price_rules": "Bảng giá bán cho người tiêu dùng ở Việt Nam phải bằng VND và đã gồm thuế.",
   "catalog.currency_mismatch": "Giá phải cùng tiền tệ với bảng giá.",
-  "catalog.derived_chain": "Bảng giá gốc không được là bảng giá suy ra (D-222).",
+  "catalog.derived_chain": "Bảng giá gốc không được là bảng giá suy ra.",
   "catalog.document_not_found": "Sản phẩm này không có giấy tờ `{id}`.",
   "catalog.documents_required": "Hàng kinh doanh có điều kiện cần giấy tờ còn hạn: {documents}.",
   "catalog.invalid_status_transition": "Không chuyển được sản phẩm từ `{from}` sang `{to}`.",

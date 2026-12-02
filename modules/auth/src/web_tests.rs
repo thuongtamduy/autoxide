@@ -107,7 +107,7 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
     .unwrap();
 }
 
-/// Agent không tự đổi quyền của người khác (D-20261128-agent-approval-audit): thay membership hay sửa permission của
+/// Agent không tự đổi quyền của người khác: thay membership hay sửa permission của
 /// role chờ người duyệt (202) qua REST; tool MCP tương ứng trả `approval_required`.
 #[tokio::test]
 async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {

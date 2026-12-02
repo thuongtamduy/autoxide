@@ -1,4 +1,4 @@
-//! Chạy thử, xung đột, lịch, số liệu của chương trình (D-222). Chỉ đọc, không ghi gì.
+//! Chạy thử, xung đột, lịch, số liệu của chương trình. Chỉ đọc, không ghi gì.
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
@@ -85,7 +85,7 @@ pub(crate) fn check_range(from: Date, to: Date) -> Result<(), Error> {
     Ok(())
 }
 
-/// Kiểm khoảng ngày và tham số trang cùng lúc: sai cả hai thì một lỗi 422 gom mọi ô (D-083).
+/// Kiểm khoảng ngày và tham số trang cùng lúc: sai cả hai thì một lỗi 422 gom mọi ô.
 pub(crate) fn range_and_page<Q>(from: Date, to: Date, page: Q) -> Result<PageRequest, Error>
 where
     Q: TryInto<PageRequest, Error = Error>,
@@ -141,7 +141,7 @@ impl PromotionsService {
         // Một trang (`page_of`): xung đột do luật `clashes` tính trong code trên các chương trình cùng nút trùng
         // thời gian — không viết được thành điều kiện SQL. Khoá là id (UUIDv7, chữ thường đệm đủ: so theo byte
         // đúng thứ tự tạo), như `PageQuery` của danh sách theo thời điểm tạo.
-        // Tập đọc có trần theo cấu trúc, không thêm trần riêng (D-20261126-list-pages-done): chỉ chương trình
+        // Tập đọc có trần theo cấu trúc, không thêm trần riêng: chỉ chương trình
         // cùng nút, chưa huỷ / không nháp, trùng khoảng thời gian của chương trình này và có chung đối tượng áp
         // dụng — đúng tập mà bước kiểm xung đột lúc kích hoạt (`conflict_check`) đã đọc trọn mỗi lần; chương trình
         // đang chạy của khách còn được bộ máy giá nạp hết vào bộ nhớ (`compiled.rs`) cho mỗi giỏ hàng.

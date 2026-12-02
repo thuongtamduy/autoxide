@@ -12,7 +12,7 @@
 //!
 //! Phễu (`analytics_funnel_daily`): mỗi bước đếm số phiên có sự kiện của bước đó trong ngày. Phiên
 //! không cookie không nối được với sự kiện phía máy chủ (đơn đặt), nên các bước đếm độc lập, không
-//! đòi cùng một phiên đi qua mọi bước (D-20261118-step57-analytics).
+//! đòi cùng một phiên đi qua mọi bước.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! Bảng `webhooks_endpoint` và `webhooks_delivery` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+//! Bảng `webhooks_endpoint` và `webhooks_delivery` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -14,7 +14,7 @@ pub(crate) struct EndpointRow {
     pub tenant_id: TenantKey,
     pub url: String,
     pub description: String,
-    /// Secret ký, đã mã hoá (`sealed:v1:…`, D-278); chỉ mở lúc ký.
+    /// Secret ký, đã mã hoá (`sealed:v1:…`); chỉ mở lúc ký.
     pub secret: String,
     /// JSON: danh sách tên event.
     pub events: String,

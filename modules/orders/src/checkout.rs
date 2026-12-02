@@ -45,7 +45,7 @@ pub(crate) struct Contact {
     pub name: String,
     pub phone: String,
     pub email: Option<String>,
-    /// Người nhận hộ khi nhận tại cửa hàng (D-201): tên và số điện thoại, đối chiếu lúc giao.
+    /// Người nhận hộ khi nhận tại cửa hàng: tên và số điện thoại, đối chiếu lúc giao.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,11 +67,11 @@ pub(crate) struct CheckoutInput {
     pub contact: Contact,
     pub note: Option<String>,
     pub accept_terms_version: Option<String>,
-    /// Người mua đồng ý điều kiện đặt trước (bắt buộc khi giỏ có hàng đặt trước, D-204).
+    /// Người mua đồng ý điều kiện đặt trước (bắt buộc khi giỏ có hàng đặt trước).
     pub accept_preorder_terms: bool,
     pub invoice_request: Option<serde_json::Value>,
     pub return_url: Option<String>,
-    /// Ô người mua nhập (trường tự định nghĩa mức `buyer_input` của `orders.order`, D-235).
+    /// Ô người mua nhập (trường tự định nghĩa mức `buyer_input` của `orders.order`).
     pub custom_fields: Option<serde_json::Map<String, serde_json::Value>>,
     /// Trả góp qua đối tác: đối tác và số kỳ (chỉ với `payment_method = installment`).
     pub installment: Option<Installment>,
@@ -79,7 +79,7 @@ pub(crate) struct CheckoutInput {
     pub tenders: Vec<crate::tenders::TenderRequest>,
 }
 
-/// Trả góp qua đối tác có giấy phép (bước 36): `orders` không cho vay, không giữ tiền (D-187) —
+/// Trả góp qua đối tác có giấy phép (bước 36): `orders` không cho vay, không giữ tiền —
 /// đối tác trả đủ cho người bán, người mua trả góp cho đối tác.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Installment {
@@ -89,7 +89,7 @@ pub(crate) struct Installment {
     pub months: i32,
 }
 
-/// Loại bản ghi của sổ đối tượng cho trường tự định nghĩa của đơn (bước 51 P19, D-235).
+/// Loại bản ghi của sổ đối tượng cho trường tự định nghĩa của đơn (bước 51 P19).
 pub(crate) const ORDER_TARGET: &str = "orders.order";
 
 /// Số kỳ trả góp nhận được.
@@ -193,7 +193,7 @@ impl OrdersService {
             return self.replay(existing, &fingerprint, reference);
         }
 
-        // 2. Báo giá lại ở máy chủ, kiểm đầu vào (gom lỗi một lần — D-083).
+        // 2. Báo giá lại ở máy chủ, kiểm đầu vào (gom lỗi một lần).
         let row = self.owned_cart(tenant, input.cart_id, owner).await?;
         if row.status == carts::MERGED || row.status == CONVERTED {
             // Cùng khoá gửi song song: bên kia vừa đặt xong giỏ này — trả kết quả của nó.
@@ -276,7 +276,7 @@ impl OrdersService {
             )),
             _ => {}
         }
-        // Ô người mua nhập: kiểm cùng bộ gom lỗi của lượt đặt (D-235).
+        // Ô người mua nhập: kiểm cùng bộ gom lỗi của lượt đặt.
         let custom_fields = match self
             .custom_fields
             .validate_buyer_input(tenant, ORDER_TARGET, input.custom_fields.as_ref())
@@ -327,7 +327,7 @@ impl OrdersService {
         {
             return Err(errors::cod_not_allowed());
         }
-        // Chống bom hàng (D-194): người mua bị chặn hay rủi ro cao theo quy tắc → phải trả trước.
+        // Chống bom hàng: người mua bị chặn hay rủi ro cao theo quy tắc → phải trả trước.
         if method == Method::Cod {
             self.check_cod_risk(
                 tenant,
@@ -415,7 +415,7 @@ impl OrdersService {
             return Err(error);
         }
 
-        // Trả trước một phần cho hàng đặt trước (D-232): chỉ khi trả online (COD thu khi giao).
+        // Trả trước một phần cho hàng đặt trước: chỉ khi trả online (COD thu khi giao).
         let advance =
             if method == Method::Cod { None } else { self.plan_for(tenant, org, &quote).await? };
 
@@ -589,7 +589,7 @@ impl OrdersService {
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
                 let now = placed;
-                // Đóng giỏ TRƯỚC, có điều kiện giỏ còn mở (D-181): hai lần đặt khác
+                // Đóng giỏ TRƯỚC, có điều kiện giỏ còn mở: hai lần đặt khác
                 // `Idempotency-Key` trên cùng giỏ từng cùng qua bước kiểm (ngoài transaction) và ra
                 // hai đơn (cả hai DB). Bên sau không đổi được dòng giỏ → huỷ cả transaction.
                 let closed = cart::Entity::update_many()
@@ -680,13 +680,13 @@ struct Draft<'a> {
     method: Method,
     funds_flow: FundsFlow,
     holds: &'a Holds,
-    /// Hạn thanh toán tạm, tới khi `ledger` trả hạn thật (D-218).
+    /// Hạn thanh toán tạm, tới khi `ledger` trả hạn thật.
     due: Timestamp,
     /// Khoá liên hệ của số điện thoại người mua (tra đơn, gắn đơn, chống bom hàng).
     buyer_key: Option<String>,
     /// Ô người mua nhập đã kiểm (JSON).
     custom_fields: Option<String>,
-    /// Kế hoạch trả trước một phần (D-232).
+    /// Kế hoạch trả trước một phần.
     advance: Option<crate::advance_flow::Planned>,
 }
 
@@ -832,7 +832,7 @@ impl Draft<'_> {
 const INSERT_BATCH: usize = 200;
 
 /// Ghi dòng đơn rồi dòng thuế của chúng, mỗi bảng một câu `INSERT` cho mỗi lô
-/// (D-20261120-step39-hot-paths; trước: một câu mỗi dòng và mỗi dòng thuế — đơn 6 dòng tốn thêm
+/// (trước: một câu mỗi dòng và mỗi dòng thuế — đơn 6 dòng tốn thêm
 /// 5–10 câu trong transaction ghi). Mọi trường của hai kiểu dòng đều `Set` nên gộp không đổi giá
 /// trị nào.
 pub(crate) async fn insert_lines(

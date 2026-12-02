@@ -1,5 +1,4 @@
-//! Permission decision on a record: ONE description of the rule for both uses (step 54 item 1,
-//! D-20261118-step54-one-decision).
+//! Permission decision on a record: ONE description of the rule for both uses (step 54 item 1).
 //!
 //! A list is filtered with an SQL condition ([`Principal::scope_condition`]); one record is checked with
 //! [`Principal::check`] / [`Principal::require_at`]. These two paths used to write the rule twice, so they
@@ -35,7 +34,7 @@ pub enum Decision {
 /// once. Shared by the clones of one `Principal`, so it lives for one request or one job run; only "exists" is
 /// remembered. Ordinary work never deletes a unit — only moving a tenant's branch out (split / merge of tenants)
 /// removes the source tenant's tree, and a request or job running at that moment may still see the moved unit
-/// until it ends (D-20261126-known-units-memo records the trade-off). Not part of the caller's
+/// until it ends (an accepted trade-off). Not part of the caller's
 /// identity: never compared.
 #[derive(Clone, Default)]
 pub(super) struct KnownUnits(Arc<Mutex<HashSet<(TenantId, OrgId)>>>);
@@ -273,8 +272,8 @@ impl Principal {
         // tảng (`operating`); uỷ quyền và hỗ trợ dựng grant ở nút của khách đích — không trùng gốc nhà.
         let home_root = self.operator_from().map(root_of);
         // Grant ở gốc khách mặc định của `Principal::new` đã được `in_tenant` dời sang gốc của khách đang vào, nên chỉ
-        // so với gốc của chính khách (D-20261128-in-tenant-moves-root).
-        // Grant của permission không `scoped` ở nút nhánh vẫn có độ sâu `tenant` (D-303 mục 3), nên
+        // so với gốc của chính khách.
+        // Grant của permission không `scoped` ở nút nhánh vẫn có độ sâu `tenant`, nên
         // phải xem nút của grant gốc (`grant_map`), không xem `grants()` (đã mở rộng ra cả khách).
         let at_root = match &self.grants {
             Grants::All => true,
@@ -293,7 +292,7 @@ impl Principal {
 impl Principal {
     // Phần của `in_tenant`: grant (và rào) ở nút gốc của khách cũ dời sang nút gốc của `tenant` — grant ở gốc khách
     // nghĩa là "cả khách", không bao giờ là một nhánh của khách khác. Nhân sự nền tảng vào khách (`operating`) giữ
-    // grant ở gốc khách nhà (D-20261128-in-tenant-moves-root).
+    // grant ở gốc khách nhà.
     pub(super) fn move_root_grants(&mut self, tenant: TenantId) {
         let (old, new) = (root_of(self.tenant), root_of(tenant));
         if self.operator_from.is_some() || old == new {

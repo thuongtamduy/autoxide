@@ -1,4 +1,4 @@
-//! Tìm cho website (D-201): gợi ý khi gõ (gom mọi module), số đếm theo giá trị lọc (facet) và từ
+//! Tìm cho website: gợi ý khi gõ (gom mọi module), số đếm theo giá trị lọc (facet) và từ
 //! đồng nghĩa theo khách.
 
 use std::sync::Arc;
@@ -93,7 +93,7 @@ async fn suggest(
                 .with_param("max", QUERY_MAX),
         );
     }
-    // Lỗi tham số trang gom chung với lỗi của `q`: một lần 422 (D-083).
+    // Lỗi tham số trang gom chung với lỗi của `q`: một lần 422.
     let page = match PageRequest::try_from(page) {
         Ok(page) => Some(page),
         Err(error) => {

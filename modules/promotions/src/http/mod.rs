@@ -8,7 +8,7 @@ use autoxide_kernel::http::Routes;
 use crate::service::PromotionsService;
 
 /// Endpoint của người mua (ví voucher, nhập mã, lưu voucher, nhắc flash sale). Tài khoản người mua
-/// không có permission nào (D-309) nên chỉ cần là người mua; tài khoản nhân sự (vd thử trên giao diện
+/// không có permission nào nên chỉ cần là người mua; tài khoản nhân sự (vd thử trên giao diện
 /// quản trị) cần `promotions.use` như trước.
 pub(crate) fn require_use(
     principal: &autoxide_kernel::access::Principal,

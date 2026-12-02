@@ -1,4 +1,4 @@
-//! Link trong thư theo từng khách (D-20261125-tenant-link-templates): khách đặt trang riêng có đường dẫn tuỳ
+//! Link trong thư theo từng khách: khách đặt trang riêng có đường dẫn tuỳ
 //! ý, chỉ trên host khách sở hữu; khách A đặt không ảnh hưởng khách B; khách B không mượn được tên miền của A.
 
 use autoxide_kernel::module::Module;
@@ -92,7 +92,7 @@ async fn link_rieng_chi_tren_host_cua_khach() {
         assert_eq!(links.link(&a, &PAGE, None).await.unwrap().as_deref(), Some(own));
         assert_eq!(links.link(&b, &PAGE, None).await.unwrap(), None);
 
-        // Nhiều khách: `kernel.public_url` chỉ nhận tên miền đã xác minh của chính khách (D-20261125-tenant-site-verified).
+        // Nhiều khách: `kernel.public_url` chỉ nhận tên miền đã xác minh của chính khách.
         for (value, why) in
             [("https://b.example", "host chưa ai khai"), ("http://shop-a.test", "http")]
         {

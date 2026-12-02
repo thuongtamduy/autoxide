@@ -1,12 +1,12 @@
 //! Trợ giúp nhân viên và người mua:
 //!
-//! - **Trả lời tự động** (D-230): job `conversations.auto_reply` chạy SAU khi tin của người mua đã
+//! - **Trả lời tự động**: job `conversations.auto_reply` chạy SAU khi tin của người mua đã
 //!   lưu (không chặn việc gửi), hỏi `AutoResponder` của `support` — cùng luật, cùng câu trả lời đã
 //!   duyệt, cùng cài đặt bật / tắt theo nút; module này không có bộ quyết riêng. Gửi: tin
 //!   `author_kind = system`, `auto_reply = true`. Bản nháp: lưu cho nhân viên. Chuyển người: đánh dấu
 //!   `needs_agent`.
 //! - **Gặp nhân viên**: người mua dừng trả lời tự động trong cuộc trò chuyện.
-//! - **Bản nháp AI** cho nhân viên (D-109): chỉ là bản nháp, không bao giờ tự gửi.
+//! - **Bản nháp AI** cho nhân viên: chỉ là bản nháp, không bao giờ tự gửi.
 //! - **Chuyển thành phiếu hỗ trợ** qua `SupportIntake` của `support`.
 //!
 //! Gọi module khác và mô hình NGOÀI transaction ghi.
@@ -129,7 +129,7 @@ impl ConversationsService {
             .await?;
         let at = now();
         let transaction = tenant.database().begin_write().await?;
-        // Đọc lại và khoá hội thoại trong transaction (D-181): người mua vừa bấm "gặp nhân viên"
+        // Đọc lại và khoá hội thoại trong transaction: người mua vừa bấm "gặp nhân viên"
         // hay nhân viên vừa đóng thì thôi — đọc không khoá thì Postgres vẫn thấy trạng thái cũ
         // trong lúc lệnh kia chưa commit, tin tự động chèn vào hội thoại đã đóng.
         let Some(current) = autoxide_kernel::rows::lock_one(

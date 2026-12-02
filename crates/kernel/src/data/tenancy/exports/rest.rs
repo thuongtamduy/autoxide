@@ -1,11 +1,11 @@
 //! REST handlers and MCP tools of tenant data exports: they call exactly the service functions.
-//! Moved out of `exports.rs` unchanged (D-20261118-file-length).
+//! Moved out of `exports.rs` unchanged.
 
 use super::*;
 
 // ---- REST ----------------------------------------------------------------------------------------
 
-/// The tenant of the `{id}` path (ID or slug) that the caller may export (D-313, D-20261121-export-entry):
+/// The tenant of the `{id}` path (ID or slug) that the caller may export:
 ///
 /// - the tenant's own administrator, who has `kernel.data.export`;
 /// - platform staff who have ENTERED that tenant (header `Autoxide-Tenant`, through a support access grant

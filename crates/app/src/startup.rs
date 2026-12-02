@@ -1,9 +1,9 @@
 //! Việc `autoxide serve` làm lúc khởi động, trước khi nhận request — đều TẮT mặc định
-//! (D-20261121-migrate-on-start):
+//!:
 //!
 //! 1. `AUTOXIDE_MIGRATE_ON_START=true`: áp dụng migration còn chờ của database chính, rồi xếp một lượt
 //!    migrate mọi placement (database riêng của khách) chạy nền — job `kernel.migrate_placements`, giữ
-//!    cùng khoá như `autoxide migrate up --all` (D-20261126-placement-migration-exclusive). Khách trên
+//!    cùng khoá như `autoxide migrate up --all`. Khách trên
 //!    placement chưa xong nhận 503 `tenant_maintenance`, các khách khác vẫn chạy.
 //! 2. `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL`: khách mặc định chưa có quản trị viên nào thì tạo một tài
 //!    khoản quản trị (qua trait `Accounts` của module `auth`, như `autoxide user create`).
@@ -348,7 +348,7 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
     if generated {
         // Mật khẩu tự sinh không vào log (log hay được gom về hệ thống khác): ghi vào một file chỉ
         // chủ tiến trình đọc được, trong thư mục dữ liệu; log chỉ nói đường dẫn
-        // (D-20261121-admin-password-file, thay phần "ghi vào log" của D-20261121-migrate-on-start).
+        // (thay phần "ghi vào log").
         let path = admin.password_out.as_path();
         write_private(path, &format!("{}\n{password}\n", user.email)).map_err(|error| {
             format!(

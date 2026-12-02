@@ -1,4 +1,4 @@
-//! Cấu hình cho giao diện (D-271): `GET /api/v1/kernel/client-config` gom phần của từng module,
+//! Cấu hình cho giao diện: `GET /api/v1/kernel/client-config` gom phần của từng module,
 //! không cần đăng nhập, và lược đồ OpenAPI ghép từ lược đồ của từng phần (testkit kiểm câu trả lời
 //! thật theo lược đồ đó). Gate chạy file này trên cả hai database.
 

@@ -1,4 +1,4 @@
-//! Chuỗi băm của audit log (D-183): cột `sequence`, `payload_hash`, `chain_hash` cho
+//! Chuỗi băm của audit log: cột `sequence`, `payload_hash`, `chain_hash` cho
 //! `audit_entry`, bảng `audit_chain` giữ đầu chuỗi, và điền chuỗi cho các dòng có sẵn theo thứ tự
 //! ID (UUIDv7 = thứ tự xảy ra).
 //!

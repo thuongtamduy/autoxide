@@ -1,4 +1,4 @@
-//! Late binding (D-20261122-late-apis): fetches a trait published by a module registered LATER.
+//! Late binding: fetches a trait published by a module registered LATER.
 //!
 //! [`StartContext::require`](super::StartContext::require) only sees modules registered earlier. When two
 //! modules need each other against the registration order (e.g. `auth` is registered first but needs a

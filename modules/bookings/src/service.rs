@@ -22,7 +22,7 @@ pub(crate) struct BookingsService {
     pub ledger: Option<std::sync::Arc<dyn autoxide_ledger::api::Ledger>>,
     pub notifier: Option<std::sync::Arc<dyn autoxide_notifications::api::Notifier>>,
     pub sms: Option<std::sync::Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
-    /// Cấu hình theo khách (mẫu câu SMS mang mã, D-20261125-sms-templates).
+    /// Cấu hình theo khách (mẫu câu SMS mang mã).
     pub tenant_settings: std::sync::Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     pub secret: Option<autoxide_kernel::secret::SecretKey>,
 }
@@ -106,7 +106,7 @@ pub(crate) fn check_text(
     }
 }
 
-/// Báo mọi vấn đề của đầu vào một lần (D-083).
+/// Báo mọi vấn đề của đầu vào một lần.
 pub(crate) fn finish(problems: Vec<FieldError>) -> Result<(), Error> {
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }

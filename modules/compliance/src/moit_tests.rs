@@ -1,4 +1,4 @@
-//! Test hồ sơ Bộ Công Thương (bước 37, D-357, D-358) qua REST, MCP và trait công bố, trên cả SQLite và
+//! Test hồ sơ Bộ Công Thương (bước 37) qua REST, MCP và trait công bố, trên cả SQLite và
 //! Postgres: danh sách kiểm báo thiếu và đổi theo phiên bản quy tắc, "fact" chưa ai trả lời là
 //! `unknown`, đoạn mã logo lạ bị từ chối, logo công khai theo tên miền, `doctor` cảnh báo, bộ hồ sơ
 //! điền từ dữ liệu thật, phạm vi theo nút.

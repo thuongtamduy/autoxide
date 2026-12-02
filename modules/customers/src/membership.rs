@@ -2,7 +2,7 @@
 //! nhóm `rule` — theo hồ sơ ngay trong transaction làm đổi hồ sơ, theo nhóm bằng job khi quy tắc
 //! đổi, và toàn bộ hằng đêm (quy tắc theo thời gian đổi kết quả dù không có event).
 //!
-//! Cắm vào `orders` qua `BuyerGroups`: nhóm, hạng thành viên và mã nhóm giá của người mua (D-222).
+//! Cắm vào `orders` qua `BuyerGroups`: nhóm, hạng thành viên và mã nhóm giá của người mua.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

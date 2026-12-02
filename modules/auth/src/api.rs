@@ -29,9 +29,9 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Staff (has roles) or a tenant's buyer (no permissions) — step 34, D-309.
+    /// Staff (has roles) or a tenant's buyer (no permissions) — step 34.
     pub realm: autoxide_kernel::access::Realm,
-    /// Preferred language (`en`, `vi`) for mail and deferred notifications; `None`: follow the request (D-308).
+    /// Preferred language (`en`, `vi`) for mail and deferred notifications; `None`: follow the request.
     pub locale: Option<String>,
     /// Preferred IANA time zone; `None`: not set.
     pub time_zone: Option<String>,
@@ -98,7 +98,7 @@ impl User {
 }
 
 /// Looks up users. Other modules use this trait to check that a user ID exists
-/// (no cross-module foreign key — D-025) and to display names.
+/// (no cross-module foreign key) and to display names.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro
 // này đổi hàm `async` thành hàm trả về `Box<dyn Future>` để gọi được.
@@ -110,7 +110,7 @@ pub trait Users: Send + Sync {
 
 /// A tenant's administrator: an active user with a role carrying every permission (role `admin`).
 /// The `notifications` module uses it to send platform notifications (overdue subscription, nearing a limit…)
-/// to the administrators of every tenant (step 35, D-348).
+/// to the administrators of every tenant (step 35).
 #[autoxide_kernel::async_trait]
 pub trait TenantAdmins: Send + Sync {
     /// Active administrators of tenant `tenant`, ordered by ID.
@@ -204,7 +204,7 @@ impl InvitationSummary {
     }
 }
 
-/// Invites a user by email (D-312). Does not check permissions — the caller is responsible (the CLI command
+/// Invites a user by email. Does not check permissions — the caller is responsible (the CLI command
 /// runs with the operator's authority, platform provisioning).
 #[autoxide_kernel::async_trait]
 pub trait Invitations: Send + Sync {
@@ -219,7 +219,7 @@ pub trait Invitations: Send + Sync {
 
 /// Tasks for the server operator when no one can sign in to do them through the API. The binary uses it for the
 /// `autoxide user reset-mfa` command; does not check permissions — the CLI command runs with the operator's
-/// authority (D-159).
+/// authority.
 #[autoxide_kernel::async_trait]
 pub trait AccountRecovery: Send + Sync {
     /// Turns off two-step verification (TOTP and recovery codes) of the account with email `email`, as an
@@ -254,7 +254,7 @@ impl PhoneCodeSent {
     }
 }
 
-/// Sends and verifies one-time codes over SMS for phone-number sign-in (step 47, D-20261120-phone-accounts).
+/// Sends and verifies one-time codes over SMS for phone-number sign-in (step 47).
 /// `compliance` implements it (holding the rules for accepted numbers, send limits, the SMS sender) and plugs
 /// it in with [`AuthExtensions::set_phone_codes`] because it registers after `auth`.
 #[autoxide_kernel::async_trait]

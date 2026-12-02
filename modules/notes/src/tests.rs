@@ -185,7 +185,7 @@ async fn kiem_dau_vao_nhu_nhau_o_rest_va_mcp() {
         let (status, problem) = rest(&app, "POST", "", "ada", Some(json!({"title": long}))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(problem["errors"][0]["field"], "title");
-        // Câu của từng ô cũng theo `Accept-Language` (D-262).
+        // Câu của từng ô cũng theo `Accept-Language`.
         assert_eq!(
             problem["errors"][0]["detail"],
             "phải dài 1 đến 200 ký tự, không chỉ có khoảng trắng"
@@ -343,7 +343,7 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
 }
 
 /// Nhiều người cùng sửa một ghi chú với cùng một phiên bản (`If-Match`): đúng một người
-/// thành công, những người khác nhận 412 — trên cả hai database (D-084).
+/// thành công, những người khác nhận 412 — trên cả hai database.
 #[tokio::test]
 async fn sua_dong_thoi_cung_phien_ban_chi_mot_nguoi_thang() {
     use autoxide_kernel::event::Outbox;
@@ -454,7 +454,7 @@ struct NoteStrictOrg {
     org_id: Uuid,
 }
 
-/// Bước đối chiếu lúc khởi động (D-20261126-kernel-data-layer): record khớp bảng thì qua; lệch thì báo đủ chỗ lệch.
+/// Bước đối chiếu lúc khởi động: record khớp bảng thì qua; lệch thì báo đủ chỗ lệch.
 #[tokio::test]
 async fn record_lech_schema_thi_khong_khoi_dong() {
     use autoxide_kernel::db::RecordInfo;
@@ -483,7 +483,7 @@ async fn record_lech_schema_thi_khong_khoi_dong() {
 
 /// Module không lách được chốt record `global` bằng bảng control-plane: khai bảng của module khác thì không
 /// dựng được `Modules`; khai bảng của khách (có `tenant_id`) là control-plane thì record `global` trên nó vẫn
-/// bị chặn lúc khởi động (bảng control-plane có `tenant_id` là hợp lệ theo D-253, record `global` thì không).
+/// bị chặn lúc khởi động (bảng control-plane có `tenant_id` là hợp lệ, record `global` thì không).
 #[tokio::test]
 async fn khai_bang_control_plane_khong_lach_duoc_chot_global() {
     use autoxide_kernel::db::RecordInfo;
@@ -514,7 +514,7 @@ async fn khai_bang_control_plane_khong_lach_duoc_chot_global() {
 
 /// Hợp đồng OpenAPI của `notes` (path của module và mọi schema chúng trỏ tới) khớp `openapi.json` của module: đổi
 /// mô tả một endpoint là đổi hợp đồng, phải sửa file có chủ ý. Bản đầu chụp từ mã viết bằng `#[utoipa::path]` trước khi
-/// chuyển sang `#[endpoint]` (PR 4 của D-20261126-kernel-web-layer).
+/// chuyển sang `#[endpoint]`.
 #[tokio::test]
 async fn hop_dong_openapi_cua_notes_khop_ban_chup() {
     TestDatabase::run(async |test| {

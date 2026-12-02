@@ -1,5 +1,5 @@
 //! Thu hộ khi giao (COD, bước 44 mục 5). Hãng thu tiền và chuyển trả theo hợp đồng với hãng; core
-//! chỉ ghi nghĩa vụ và đối soát, không nhận hay giữ tiền (D-187, D-216).
+//! chỉ ghi nghĩa vụ và đối soát, không nhận hay giữ tiền.
 //!
 //! - Giao xong có COD → job `shipping.post_cod`: Nợ `clearing.carrier_cod` (đối tượng: tài khoản
 //!   hãng) / Có `receivable.customer` (đối tượng: đơn), mã `shipping.cod:<vận đơn>`.
@@ -37,7 +37,7 @@ use crate::ledger::Account;
 use crate::service::{ShippingService, now};
 use crate::shipments::status_of;
 
-/// Danh sách lý do giải quyết chênh lệch (D-223).
+/// Danh sách lý do giải quyết chênh lệch.
 pub(crate) const RESOLUTION_LIST: &str = "shipping.cod_resolution";
 /// Số dòng tối đa của một bảng kê.
 const MAX_LINES: usize = 20_000;
@@ -290,7 +290,7 @@ impl ShippingService {
         shipment_id: Uuid,
         line_id: Uuid,
     ) -> Result<(), Error> {
-        // Khoá vận đơn rồi mới xét `settled` (D-181): hai bảng kê cùng có tracking này (khác mã, hay
+        // Khoá vận đơn rồi mới xét `settled`: hai bảng kê cùng có tracking này (khác mã, hay
         // một bảng kê lặp dòng) nối đuôi nhau — bên sau thấy vận đơn đã chốt và không ghi sổ lần
         // hai. Bản đọc lúc đối chiếu dòng không khoá nên có thể đã cũ; ghi từ bản vừa khoá để không
         // đè cột webhook vừa đổi.
@@ -304,7 +304,7 @@ impl ShippingService {
         crate::shipments::save_shipment(transaction, &after, None).await?;
         let mut payload =
             serde_json::to_value(crate::shipments::event_of(&after)).map_err(Error::internal)?;
-        // D-216: tiền COD về người bán (hay đối tác thu hộ của người bán), không về nhà vận hành sàn.
+        // tiền COD về người bán (hay đối tác thu hộ của người bán), không về nhà vận hành sàn.
         payload["seller_org_id"] = serde_json::json!(after.org_id);
         payload["paid_to"] = serde_json::json!({"kind": "carrier_account_payee", "carrier_account_id": after.carrier_account_id});
         payload["statement_line_id"] = serde_json::json!(line_id);
@@ -550,7 +550,7 @@ impl ShippingService {
             return Err(Error::validation(problems));
         }
         let transaction = tenant.db().begin_write().await?;
-        // Khoá chênh lệch rồi mới xét `resolved` (D-181): hai người xử lý cùng lúc thì bên sau thấy
+        // Khoá chênh lệch rồi mới xét `resolved`: hai người xử lý cùng lúc thì bên sau thấy
         // đã xử lý — không ghi đè cách xử lý của bên trước trong khi job xoá nợ của bên đó đã xếp.
         let mut row = transaction
             .find::<CodDiscrepancyRow>()

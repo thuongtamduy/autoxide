@@ -1,4 +1,4 @@
-//! Anti-spam for data submitted by strangers (forms, newsletter sign-ups, comments) — D-119.
+//! Anti-spam for data submitted by strangers (forms, newsletter sign-ups, comments).
 //!
 //! A module gets the [`SpamGuard`] at startup (`context.require::<SpamGuard>()`) and runs **two phases**:
 //!
@@ -524,7 +524,7 @@ impl SpamGuard {
                 }
                 // Token đã dùng cho một bài đã nhận (gửi lại): pha hai sẽ trả lại kết quả cũ. Dừng
                 // ở đây, không đếm giới hạn theo IP / email, không gọi bộ phân loại — nếu không,
-                // một token gửi lại nhiều lần khoá được email của người khác (D-150).
+                // một token gửi lại nhiều lần khoá được email của người khác.
                 let owner = [&limits.email, &limits.ip, &limits.user]
                     .into_iter()
                     .flatten()

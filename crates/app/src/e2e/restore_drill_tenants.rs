@@ -1,5 +1,4 @@
-//! Diễn tập khôi phục sau sự cố ở chế độ nhiều khách (bước 71 G13 "Mục tiêu khôi phục sau sự cố",
-//! D-20261128-recovery-objectives), trên database gate đang chọn: khách `a` ở database riêng (placement `a`) có kho
+//! Diễn tập khôi phục sau sự cố ở chế độ nhiều khách (bước 71 G13 "Mục tiêu khôi phục sau sự cố"), trên database gate đang chọn: khách `a` ở database riêng (placement `a`) có kho
 //! file riêng, khách `b` ở database chung. `autoxide backup --all`; rồi sự cố — database của `a` trống lại ở đúng địa
 //! chỉ và thư mục file riêng của nó mất hẳn; `autoxide restore --placement a`; rồi đọc lại qua REST: file của `a` khớp
 //! từng byte, `b` không bị chạm suốt thời gian đó. Diễn tập cho database chính có ở `restore_drill.rs`.

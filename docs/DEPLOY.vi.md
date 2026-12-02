@@ -640,7 +640,7 @@ Mail gửi cho một khách có link tới trang của website hay app của kh�
    được một link mà máy chủ chưa có địa chỉ.
 
 Cả `kernel.public_url` lẫn cấu hình link đều đưa mail tới một host, nên host được kiểm
-(D-20261125-tenant-site-verified):
+:
 
 - **Nhiều khách** (`AUTOXIDE_TENANCY_MODE=multi`): địa chỉ phải là `https://`, port mặc định, trên một tên
   miền khách **đang xác minh** (xem "Tên miền riêng của khách hàng") hay trên host của chính nền tảng

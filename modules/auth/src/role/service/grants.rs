@@ -1,5 +1,5 @@
 //! Kiểm "chỉ cấp được quyền mình có" khi gán role (membership, lời mời, SCIM, OIDC): so cả tên
-//! permission LẪN phạm vi mà role sẽ phủ ở nút được gán (D-20261121-grant-scope-check).
+//! permission LẪN phạm vi mà role sẽ phủ ở nút được gán.
 
 use autoxide_kernel::access::Grant;
 
@@ -94,7 +94,7 @@ pub(crate) const MORE_THAN_YOU_HAVE: &str = "more_than_you_have";
 /// Kết quả của [`grant_problems`] cho đường tạo (membership, lời mời, luật nhóm SCIM, role mặc định OIDC): còn lỗi
 /// đầu vào (nút / role không có, ngoài phạm vi…) thì 422 với các lỗi đó; chỉ còn role vượt quyền người gán thì 403
 /// `auth.role_beyond_you` — cùng mã với gỡ vượt quyền và `PUT /users/{id}/roles`, ô lỗi giữ trong `errors`
-/// (P16 (iii), D-20261128-grant-refusal-forbidden). Không vượt quyền khi đầu vào sai: lỗi đầu vào báo trước.
+/// (P16 (iii)). Không vượt quyền khi đầu vào sai: lỗi đầu vào báo trước.
 pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
     let (beyond, input): (Vec<_>, Vec<_>) =
         problems.into_iter().partition(|problem| problem.code == MORE_THAN_YOU_HAVE);
@@ -114,7 +114,7 @@ pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
 }
 
 /// Chỗ kiểm chung cho mọi đường đổi membership mà người làm không trực tiếp chọn từng role (nhóm
-/// SCIM, luật ánh xạ, đồng bộ SCIM — D-20261125-scim-grant-cover): `authority` phải cấp được từng
+/// SCIM, luật ánh xạ, đồng bộ SCIM): `authority` phải cấp được từng
 /// cặp (nút, role) trong `give` và trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403
 /// `auth.role_beyond_you`. Token SCIM: `authority` là người tạo token, tính lúc dùng token.
 pub(crate) async fn require_grantable<
@@ -141,8 +141,7 @@ pub(crate) async fn require_grantable<
 /// không còn trong khách được coi là gỡ được (không còn quyền gì để gỡ).
 ///
 /// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên
-/// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role,
-/// D-20261126-no-self-grant). Một luật dùng chung cho `PUT /users/{id}/roles`, membership, xoá role và SCIM.
+/// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role). Một luật dùng chung cho `PUT /users/{id}/roles`, membership, xoá role và SCIM.
 pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,
@@ -200,9 +199,9 @@ pub(crate) async fn covers_all<H: Handle<Access = InTenant> + autoxide_kernel::d
 
 /// `actor` bỏ được lệnh cấm `permission` không. Cấm có hiệu lực ở cả khách (thắng mọi role, mọi nút), nên
 /// bỏ cấm mở lại `permission` ở mọi nút người giữ có grant: người bỏ phải có nó ở độ sâu `tenant`, không bị
-/// rào — không chỉ có TÊN permission ở một nhánh (P16, D-20261128-ban-lift-scope). Permission nằm ngoài rào của
+/// rào — không chỉ có TÊN permission ở một nhánh (P16). Permission nằm ngoài rào của
 /// khách (guardrail, bước 54) thì không ai trong khách có được, bỏ cấm không mở thêm gì: ai gỡ được role cũng bỏ được
-/// cấm đó — không thì không ai trong khách gỡ được role ấy (D-20261128-ban-lift-guardrail).
+/// cấm đó — không thì không ai trong khách gỡ được role ấy.
 fn lifts_ban(actor: &Principal, root: OrgId, permission: &str) -> bool {
     actor.outside_guardrail(permission)
         || actor_covers(actor, root, &[root], permission, Scope::Tenant)
@@ -220,10 +219,10 @@ pub(crate) fn role_beyond_you(org_id: impl ToString, role_id: impl ToString) -> 
     .with_param("org_id", org_id)
 }
 
-/// PT-9 (D-20261126-no-self-grant): sửa luật của role có hiệu lực ngay với mọi người đang giữ role — kể cả người
+/// PT-9: sửa luật của role có hiệu lực ngay với mọi người đang giữ role — kể cả người
 /// sửa. Permission được THÊM hay NỚI rộng (`before` → `after`) phải là thứ `actor` đang có, đủ rộng, ở nút gốc
 /// (role có thể được giữ ở bất kỳ nút nào); bỏ một permission cấm cũng là mở thêm quyền, cần `actor` có
-/// permission đó. Ngược lại cũng vậy (P16 (iv), D-20261128-role-narrow-rule): BỎ hay THU HẸP một permission là gỡ
+/// permission đó. Ngược lại cũng vậy (P16 (iv)): BỎ hay THU HẸP một permission là gỡ
 /// nó khỏi mọi người giữ role, như gỡ role — người sửa phải bao được grant cũ ở gốc; THÊM cấm là gỡ permission đó ở
 /// cả khách — người sửa phải có nó ở độ sâu `tenant`, không rào. Trả permission đầu tiên vượt quyền (`None`: được).
 pub(crate) fn rules_beyond(

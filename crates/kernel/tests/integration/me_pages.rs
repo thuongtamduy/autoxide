@@ -1,4 +1,4 @@
-//! Danh sách "của tôi" trả theo trang (bước 70 P9, D-20261125-list-pages): `/me/flags` theo khoá, `/me/pins`
+//! Danh sách "của tôi" trả theo trang (bước 70 P9): `/me/flags` theo khoá, `/me/pins`
 //! theo thứ tự hiển thị, `/me/views` mới nhất trước, `/me/permissions` theo tên — theo `next_cursor` tới hết
 //! không trùng không sót, hai chiều; lỗi `prefix` và lỗi tham số trang báo một lần. Cả SQLite và Postgres.
 

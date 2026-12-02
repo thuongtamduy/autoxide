@@ -5,7 +5,7 @@
 //! xin duyệt) và `ai_reviewed_by` (ai xác nhận đã duyệt nội dung AI — thời điểm
 //! `ai_reviewed_at` vẫn giữ, nên người đọc vẫn thấy `ai_reviewed`), huỷ lịch người đó đặt. Bài và
 //! trang vẫn giữ: nội dung là của site, không của người viết. Nhận lại cùng event thì kết quả
-//! không đổi (D-054).
+//! không đổi.
 //!
 //! Module đang tắt (chế độ nghỉ, bước 70 P9) vẫn xuất và gỡ như trên qua [`DormantPrivacy`]: cùng
 //! hàm, chỉ không ghi event (không ai phát event của module tắt — audit / webhook của lần huỷ lịch,

@@ -1,4 +1,4 @@
-//! Kiểm tra sức khoẻ website (bước 67, D-229, D-20261122-site-health): quét bản đã đăng của một website,
+//! Kiểm tra sức khoẻ website (bước 67): quét bản đã đăng của một website,
 //! tìm việc cần sửa và đưa vào hộp việc (bước 51 P2) — mỗi phát hiện kèm cách sửa bằng endpoint sẵn có:
 //!
 //! - thiếu mô tả SEO, tiêu đề trùng trong cùng ngôn ngữ;

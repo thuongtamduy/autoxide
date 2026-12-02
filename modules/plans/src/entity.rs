@@ -1,4 +1,4 @@
-//! Entity của các bảng `plans_*` (mặt điều khiển, D-253).
+//! Entity của các bảng `plans_*` (mặt điều khiển).
 
 pub(crate) mod plan {
     use autoxide_kernel::time::Timestamp;
@@ -27,7 +27,7 @@ pub(crate) mod plan {
         pub placement: String,
         pub requires_kyc: bool,
         pub sample_data: bool,
-        /// Khách tự đăng ký được gói này (`POST /plans/signups`, D-349).
+        /// Khách tự đăng ký được gói này (`POST /plans/signups`).
         pub self_signup: bool,
         pub created_at: Timestamp,
         pub updated_at: Timestamp,

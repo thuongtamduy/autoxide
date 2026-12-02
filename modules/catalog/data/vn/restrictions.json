@@ -2,7 +2,7 @@
   "jurisdiction": "VN",
   "pack_version": "2026-11-18",
   "checked_on": "2026-11-18",
-  "note": "Compiled from secondary sources on 2026-11-18. Check the original legal texts with a legal professional before relying on this list (D-186).",
+  "note": "Compiled from secondary sources on 2026-11-18. Check the original legal texts with a legal professional before relying on this list.",
   "rules": [
     {"code": "narcotics", "level": "prohibited", "names": {"en": "Narcotic substances", "vi": "Chất ma tuý"}, "required_documents": [], "legal_basis": "Luật Đầu tư 61/2020/QH14, Điều 6 khoản 1 điểm a, Phụ lục I", "source_url": "https://vbpl.vn", "effective_from": "2021-01-01"},
     {"code": "banned_chemicals", "level": "prohibited", "names": {"en": "Banned chemicals and minerals", "vi": "Hoá chất, khoáng vật cấm"}, "required_documents": [], "legal_basis": "Luật Đầu tư 61/2020/QH14, Điều 6 khoản 1 điểm b, Phụ lục II", "source_url": "https://vbpl.vn", "effective_from": "2021-01-01"},

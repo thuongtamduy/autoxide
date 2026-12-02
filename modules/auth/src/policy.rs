@@ -1,4 +1,4 @@
-//! Chính sách đăng nhập theo khách (D-20261126-tenant-login-policy): độ dài mật khẩu tối thiểu, thời hạn phiên, tên
+//! Chính sách đăng nhập theo khách: độ dài mật khẩu tối thiểu, thời hạn phiên, tên
 //! trong app xác thực. Đọc ở nút gốc của khách (cài đặt của `organizations`: một lần đọc nhỏ, chỉ lúc đăng nhập, làm
 //! mới phiên, đặt mật khẩu, bật TOTP); chỉ siết hơn cấu hình của máy chủ — giá trị khách đặt lỏng hơn bị bỏ qua,
 //! không lỗi.

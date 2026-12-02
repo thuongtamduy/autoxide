@@ -56,7 +56,7 @@ pub async fn next<C: crate::db::Executor>(
                 )
                 .value(Alias::new("updated_at"), now)
                 // Chỉ dòng của đúng khách (luôn vậy: khoá xung đột có `tenant_id`) — viết ra để chốt chặn khách của
-                // handle `db` (D-20261128-tenant-runtime-guard) đọc được câu `DO UPDATE` có lọc theo khách.
+                // handle `db` đọc được câu `DO UPDATE` có lọc theo khách.
                 .action_and_where(
                     Expr::col((table.clone(), Alias::new("tenant_id"))).eq(tenant.as_uuid()),
                 )

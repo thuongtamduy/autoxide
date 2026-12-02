@@ -1,4 +1,4 @@
-//! Response compression (gzip, brotli) inside the app (step 39 B4, D-20261119-step39-compression).
+//! Response compression (gzip, brotli) inside the app (step 39 B4).
 //!
 //! Measured on real JSON (`docs/BENCHMARKS.md`, section "Response compression"): a 136 KB public page of
 //! 20 posts shrinks to ~26–32 KB, the 3 MB `openapi.json` to ~370 KB, and at the fastest level each page

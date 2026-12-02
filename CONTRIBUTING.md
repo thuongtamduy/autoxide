@@ -126,9 +126,8 @@ in that list runs everything.
   content: change both in the same commit. Internal documents (`CLAUDE.md`, `STACK.md`,
   `docs/ROADMAP.md`, `docs/DECISIONS.md`) and code comments may be in Vietnamese.
 
-The full list, with the reasons behind each rule, is in [`CLAUDE.md`](CLAUDE.md); past
-decisions are indexed by topic in `docs/decisions/INDEX.md`, which is generated and not committed:
-run `cargo xtask decisions` to create it.
+The full list of rules is in [`CLAUDE.md`](CLAUDE.md); the decisions currently in force, by topic, are in
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Commits and pull requests
 

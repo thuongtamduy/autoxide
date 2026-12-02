@@ -1,4 +1,4 @@
-//! Bảng `files_file` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+//! Bảng `files_file` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;

@@ -1,4 +1,4 @@
-//! Route REST của xác thực tài khoản đăng nội dung (NĐ 147/2024, D-356), dưới `/api/v1/compliance`.
+//! Route REST của xác thực tài khoản đăng nội dung (NĐ 147/2024), dưới `/api/v1/compliance`.
 
 use autoxide_kernel::http::{NoContent, Path, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;

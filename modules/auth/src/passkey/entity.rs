@@ -1,4 +1,4 @@
-//! Hai bảng passkey, bản ghi của lớp `db` (D-20261126-kernel-data-layer).
+//! Hai bảng passkey, bản ghi của lớp `db`.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -19,7 +19,7 @@ pub(crate) struct PasskeyRow {
     pub name: String,
     pub created_at: Timestamp,
     pub last_used_at: Option<Timestamp>,
-    /// Loại authenticator nó tự khai lúc đăng ký (D-272); `None` khi không biết.
+    /// Loại authenticator nó tự khai lúc đăng ký; `None` khi không biết.
     pub aaguid: Option<Uuid>,
 }
 

@@ -1,4 +1,4 @@
-//! Per-tenant display text overrides (step 51 P21, D-235): a tenant replaces terminology and sentences aimed at
+//! Per-tenant display text overrides (step 51 P21): a tenant replaces terminology and sentences aimed at
 //! end users ("Order" -> "Request form") without changing code.
 //!
 //! - A module marks **replaceable** texts with [`Module::overridable_texts`](crate::module::Module): key
@@ -322,7 +322,7 @@ async fn list_texts(
     let views = state.views(&tenant, &locale, query.prefix.as_deref(), query.overridden).await?;
     // Câu chữ module cho thay khai trong code, gộp với bản thay của khách (câu `ui.*` có trần
     // `AUTOXIDE_TEXT_OVERRIDES_UI_MAX` mỗi khách): phân trang trong bộ nhớ theo khoá, duy nhất trong một ngôn
-    // ngữ (D-20261125-list-pages mục 4).
+    // ngữ.
     crate::pagination::page_of(views, |view| view.key.clone(), &page)
 }
 

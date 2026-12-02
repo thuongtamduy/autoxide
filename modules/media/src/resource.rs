@@ -1,5 +1,5 @@
 //! Tệp media trong sổ đối tượng (loại `media.item`): để kernel kiểm "bản ghi có không" khi hỏi
-//! "đang dùng ở đâu" (bước 51, D-267) và để module khác nhắc tới tệp. Tệp công khai: tiêu đề là tên
+//! "đang dùng ở đâu" (bước 51) và để module khác nhắc tới tệp. Tệp công khai: tiêu đề là tên
 //! tệp, ảnh đại diện là chính nó; tệp riêng tư không đưa tên ra ngoài. Tệp trong thùng rác coi như
 //! không có.
 

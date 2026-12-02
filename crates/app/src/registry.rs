@@ -1,5 +1,5 @@
 //! Danh sách module của chương trình đang chạy: module chính thức (`modules.rs`) cộng module mà
-//! binary thêm qua `Autoxide::module` (module ở repo riêng, D-20261121-external-modules).
+//! binary thêm qua `Autoxide::module` (module ở repo riêng).
 //!
 //! Module thêm vào giữ ở một biến toàn tiến trình, đặt đúng một lần trước khi lệnh chạy: mọi lệnh
 //! đọc cấu hình qua `settings::load`, nên không lệnh nào phải nhận thêm tham số. Test trong crate

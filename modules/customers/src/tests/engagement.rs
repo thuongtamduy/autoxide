@@ -283,7 +283,7 @@ async fn walk(shop: &Shop, first: &str, who: &str, field: &str) -> Vec<String> {
     }
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): vừa xem (mới xem trước), quy tắc nhắc giỏ và quy tắc giới thiệu (mới
+/// Bước 70 P9: vừa xem (mới xem trước), quy tắc nhắc giỏ và quy tắc giới thiệu (mới
 /// nhất trước) là một trang; theo `next_cursor` tới hết không trùng không sót, `order=asc` ngược lại.
 #[tokio::test]
 async fn vua_xem_va_quy_tac_phan_trang() {

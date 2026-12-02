@@ -1,8 +1,8 @@
-//! Tải file lớn thẳng lên S3 (bước 40 P4, D-379): cấp link ký sẵn, xác nhận, dọn lượt bỏ dở.
+//! Tải file lớn thẳng lên S3 (bước 40 P4): cấp link ký sẵn, xác nhận, dọn lượt bỏ dở.
 //! Khung chung (bảng `files_uploads`, đọc lại object) ở `autoxide_kernel::upload`; nơi lưu là ổ đĩa
 //! thì không có link — client tải qua `POST /api/v1/files` như cũ.
 //!
-//! - Bắt đầu: kiểm tên, loại, cỡ, SHA-256 (mọi lỗi báo một lần, D-083), giữ chỗ hạn mức dung lượng
+//! - Bắt đầu: kiểm tên, loại, cỡ, SHA-256 (mọi lỗi báo một lần), giữ chỗ hạn mức dung lượng
 //!   của khách theo cỡ khai, ghi lượt, trả link. Khoá lưu là `files/<id>` — chỗ cuối cùng của file.
 //! - Xác nhận: đọc lại object (ngoài transaction) — cỡ và SHA-256 phải đúng như khai, không thì xoá
 //!   object và báo `files.upload_mismatch` (lượt vẫn còn: PUT lại rồi xác nhận lại được trước hạn);

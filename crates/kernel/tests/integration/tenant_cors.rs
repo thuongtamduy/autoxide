@@ -1,4 +1,4 @@
-//! CORS theo tên miền của khách (D-20261125-tenant-cors): origin `https://<tên miền verified>` được preflight
+//! CORS theo tên miền của khách: origin `https://<tên miền verified>` được preflight
 //! và request thật; tên miền pending / bị thu hồi / hết verified thì không; origin của khách A không gọi được
 //! API cho khách B (token, header `Autoxide-Tenant`, `Host`); các biến thể origin gần đúng bị từ chối; danh
 //! sách chung và `*` giữ hành vi cũ; MCP dùng cùng một nguồn sự thật. Chạy trên cả SQLite và Postgres.
@@ -549,7 +549,7 @@ async fn database_loi_thi_tu_choi_origin_cua_khach() {
     .unwrap();
 }
 
-/// Thu hẹp (D-20261125-tenant-cors): khách của request đến từ credential, header hay `Host` (không phải từ trang trên
+/// Thu hẹp: khách của request đến từ credential, header hay `Host` (không phải từ trang trên
 /// tên miền của khách) thì token có khách vẫn thắng — người đang đăng nhập ở khách `a` mở link huỷ nhận thư của
 /// khách `b` vẫn được.
 #[tokio::test]

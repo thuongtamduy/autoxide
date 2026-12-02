@@ -1,11 +1,11 @@
-//! Mẫu trang bắt buộc theo pháp luật Việt Nam (bước 37, D-359): thông tin chủ sở hữu, chính sách dữ
+//! Mẫu trang bắt buộc theo pháp luật Việt Nam (bước 37): thông tin chủ sở hữu, chính sách dữ
 //! liệu cá nhân, đổi trả, vận chuyển, thanh toán, kiểm hàng, giải quyết khiếu nại, điều khoản, điều
 //! kiện giao dịch chung; sàn thêm quy chế, mẫu hợp đồng với người bán, thông tin người bán.
 //!
 //! Mẫu là file JSON trong `templates/legal/<khoá>.<en|vi>.json`: thân ProseMirror theo allowlist của
-//! `content` (D-102), chữ có chỗ điền `{{ owner.legal_name }}`… Từ mẫu tạo một trang NHÁP: biến lấy
+//! `content`, chữ có chỗ điền `{{ owner.legal_name }}`… Từ mẫu tạo một trang NHÁP: biến lấy
 //! từ hồ sơ pháp lý của nút (qua `autoxide_compliance::api::LegalProfiles` — không đọc bảng của
-//! `compliance`), rồi biến người gọi gửi (thắng). Thay biến bằng bộ dựng mẫu của kernel (D-351), chỉ
+//! `compliance`), rồi biến người gọi gửi (thắng). Thay biến bằng bộ dựng mẫu của kernel, chỉ
 //! trong từng text node, ở chế độ chữ thuần: giá trị không bao giờ thành thẻ hay node mới.
 //!
 //! Module `content` vẫn trung lập với nghiệp vụ: mẫu chỉ là chữ, khái niệm "chủ sở hữu" thuộc

@@ -333,7 +333,7 @@ async fn tool_mcp_nhu_rest() {
     .unwrap();
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): giá trị tồn là một trang theo kho rồi tiền tệ; theo `next_cursor` tới
+/// Bước 70 P9: giá trị tồn là một trang theo kho rồi tiền tệ; theo `next_cursor` tới
 /// hết không trùng không sót, `order=desc` ngược lại.
 #[tokio::test]
 async fn gia_tri_ton_phan_trang_theo_kho() {

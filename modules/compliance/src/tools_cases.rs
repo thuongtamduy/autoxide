@@ -1,4 +1,4 @@
-//! Tool MCP của vụ việc (D-363): cùng service, cùng permission với REST. Không có tool quyết định vụ
+//! Tool MCP của vụ việc: cùng service, cùng permission với REST. Không có tool quyết định vụ
 //! việc hay cung cấp thông tin cho cơ quan — hai việc đó cần phiên đăng nhập của người (REST với API
 //! key cũng không làm được, nên không vượt luật kiến trúc 8).
 

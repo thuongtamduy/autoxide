@@ -17,7 +17,7 @@ nghiệp vụ cắm vào sau. Core xong khi mọi bước trong lộ trình xanh
 trên cả hai database.
 
 Autoxide là nền cho một **sản phẩm mới**, **mã nguồn mở**, ai cũng dùng được, không
-gắn với một công ty hay một ngành. Module nghiệp vụ chủ dự án đã chọn: `media` (thư viện media, D-091) và `content` (nội dung, D-096, D-098); core vẫn trung lập với nghiệp vụ.
+gắn với một công ty hay một ngành. Module nghiệp vụ chủ dự án đã chọn: `media` (thư viện media) và `content` (nội dung); core vẫn trung lập với nghiệp vụ.
 
 ## Tóm tắt
 
@@ -25,10 +25,10 @@ gắn với một công ty hay một ngành. Module nghiệp vụ chủ dự án
 | ------------ | -------------------------------------------------------------------- |
 | Ngôn ngữ     | Rust (edition 2024), toolchain ghim trong `rust-toolchain.toml`      |
 | Kiến trúc    | Một binary, mỗi module một crate, ranh giới chặt, tách service sau   |
-| API          | REST dưới `/api/v1` + OpenAPI; MCP endpoint cho AI agent. GraphQL trước 1.0 (D-20261129-graphql-before-1-0) |
+| API          | REST dưới `/api/v1` + OpenAPI; MCP endpoint cho AI agent. GraphQL trước 1.0 |
 | Database     | SQLite và Postgres, đổi bằng `DATABASE_URL`. Không cam kết MySQL     |
 | ID           | UUIDv7 cho mọi bảng, sinh ở phía ứng dụng                            |
-| Multi-tenant | Có (D-185): mặt điều khiển + `tenant_id`; dữ liệu chung hay riêng theo khách |
+| Multi-tenant | Có: mặt điều khiển + `tenant_id`; dữ liệu chung hay riêng theo khách |
 | Deploy       | Docker trên VPS                                                      |
 | License      | MIT hoặc Apache-2.0, người dùng chọn (`LICENSE-MIT`, `LICENSE-APACHE`) |
 
@@ -44,51 +44,51 @@ mới nhất ngày 11/11/2026; **`Cargo.lock` là nguồn sự thật** sau khi 
 | ------------------ | ------------------------------- | --------- | --------------------------------------------------- |
 | Async runtime      | `tokio`                         | 1.54      | Chuẩn thực tế của Rust async                        |
 | HTTP / REST        | `axum`                          | 0.8       | Do nhóm tokio làm                                   |
-| Khớp route        | `matchit`                       | 0.8       | Bộ khớp route của axum, cùng bản lớn với axum (cargo gộp về một bản, luật `single-copy` của `xtask check` đỏ khi có hai bản; test chống lệch `matchit_khop_voi_axum` đỏ khi luật khớp lệch): kernel hỏi nó trước khi ghép router để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình (D-20261127-http-layer-choices) |
+| Khớp route        | `matchit`                       | 0.8       | Bộ khớp route của axum, cùng bản lớn với axum (cargo gộp về một bản, luật `single-copy` của `xtask check` đỏ khi có hai bản; test chống lệch `matchit_khop_voi_axum` đỏ khi luật khớp lệch): kernel hỏi nó trước khi ghép router để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình |
 | WebSocket          | `axum` feature `ws` (`tokio-tungstenite` 0.29) | 0.8 | `GET /api/v1/kernel/events/ws` (bước 69); test dùng client `tokio-tungstenite` cùng bản |
-| Middleware HTTP    | `tower-http`                    | 0.7       | Trace, CORS, timeout, giới hạn body, request id, nén response (gzip, brotli — D-20261119-step39-compression) |
-| ORM                | `sea-orm`                       | 2.0       | Một bộ code cho SQLite và Postgres. Module mới truy vấn qua lớp `autoxide_kernel::db` của kernel (dựng trên sea-query + kết nối của SeaORM), không khai SeaORM (D-20261126-kernel-data-layer, luật `wrapped-libraries`) |
-| Macro của kernel   | `syn` 2 + `quote` + `proc-macro2` (crate `autoxide-macros`) | 2.0 / 1.0 / 1.0 | `#[derive(Record)]`, `#[endpoint]`, `#[derive(Schema/Params/Validate)]`; module dùng qua `autoxide_kernel::db` / `::http`, không khai crate này. Đã có trong cây phụ thuộc qua serde, utoipa (D-20261126-kernel-data-layer) |
-| Migration          | Kernel tự chạy (`autoxide_kernel::migration`: `MigrationTrait`, `SchemaManager`, `schema::*` — cùng tên `sea-orm-migration` cũ) | — | Viết bằng Rust, chạy được trên cả hai database; mỗi migration một transaction; thay `sea-orm-migration` (bật bộ feature mặc định của SeaORM, kéo `chrono`; D-20261121-own-migrations) |
-| OpenAPI            | `utoipa` + `utoipa-axum`        | 6.0 / 0.3 | Route và tài liệu đăng ký cùng một lệnh, không lệch. Module đã chuyển không khai: dùng `#[endpoint]` + `routes!` của kernel (D-20261126-kernel-web-layer) |
+| Middleware HTTP    | `tower-http`                    | 0.7       | Trace, CORS, timeout, giới hạn body, request id, nén response (gzip, brotli) |
+| ORM                | `sea-orm`                       | 2.0       | Một bộ code cho SQLite và Postgres. Module mới truy vấn qua lớp `autoxide_kernel::db` của kernel (dựng trên sea-query + kết nối của SeaORM), không khai SeaORM (luật `wrapped-libraries`) |
+| Macro của kernel   | `syn` 2 + `quote` + `proc-macro2` (crate `autoxide-macros`) | 2.0 / 1.0 / 1.0 | `#[derive(Record)]`, `#[endpoint]`, `#[derive(Schema/Params/Validate)]`; module dùng qua `autoxide_kernel::db` / `::http`, không khai crate này. Đã có trong cây phụ thuộc qua serde, utoipa |
+| Migration          | Kernel tự chạy (`autoxide_kernel::migration`: `MigrationTrait`, `SchemaManager`, `schema::*` — cùng tên `sea-orm-migration` cũ) | — | Viết bằng Rust, chạy được trên cả hai database; mỗi migration một transaction; thay `sea-orm-migration` (bật bộ feature mặc định của SeaORM, kéo `chrono`) |
+| OpenAPI            | `utoipa` + `utoipa-axum`        | 6.0 / 0.3 | Route và tài liệu đăng ký cùng một lệnh, không lệch. Module đã chuyển không khai: dùng `#[endpoint]` + `routes!` của kernel |
 | Trang xem API      | `utoipa-scalar`                 | 0.4       | Tắt mặc định; bật bằng `AUTOXIDE_HTTP_API_DOCS=true` |
 | JSON               | `serde` + `serde_json`          | 1.0       |                                                     |
 | Validate đầu vào   | `validator`                     | 0.21      | Module đã chuyển dùng `#[derive(Validate)]` của kernel (sinh đúng mã của `validator`) |
 | Tên miền quốc tế (IDNA) | `idna`                     | 1.1       | `auth` kiểm email như `validator` (tên miền Unicode qua UTS 46); đã có trong cây phụ thuộc qua `url` |
 | ID                 | `uuid` (v7)                     | 1.29      |                                                     |
-| Thời gian          | `jiff` qua `autoxide_kernel::time` (`Timestamp`, `Date`, `Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`) | 1.0 | Lưu UTC; dạng lưu, JSON, OpenAPI như `chrono` trước đây (giá trị đối chiếu ở `crates/kernel/src/values/time/golden.json`). `chrono` / `chrono-tz` đã gỡ khỏi cây phụ thuộc (D-20261121-time-library) |
-| Số thập phân       | `rust_decimal` (chỉ `std`)      | 1.43      | Chỉ để TÍNH tiền, thuế, tỉ giá; lưu tiền vẫn là số nguyên `Money`, lưu số thập phân dạng chữ (D-322). Đã có trong cây phụ thuộc qua SeaORM |
-| Múi giờ IANA       | `jiff::tz` (cơ sở dữ liệu múi giờ nhúng trong binary) | 1.0 | Kiểm tên múi giờ của nút (`organizations.timezone`, D-306) qua `autoxide_kernel::time::TimeZone::get` (D-20261128-time-duration-ops). Đã thay `chrono-tz` (D-20261121-time-library) |
+| Thời gian          | `jiff` qua `autoxide_kernel::time` (`Timestamp`, `Date`, `Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`) | 1.0 | Lưu UTC; dạng lưu, JSON, OpenAPI như `chrono` trước đây (giá trị đối chiếu ở `crates/kernel/src/values/time/golden.json`). `chrono` / `chrono-tz` đã gỡ khỏi cây phụ thuộc |
+| Số thập phân       | `rust_decimal` (chỉ `std`)      | 1.43      | Chỉ để TÍNH tiền, thuế, tỉ giá; lưu tiền vẫn là số nguyên `Money`, lưu số thập phân dạng chữ. Đã có trong cây phụ thuộc qua SeaORM |
+| Múi giờ IANA       | `jiff::tz` (cơ sở dữ liệu múi giờ nhúng trong binary) | 1.0 | Kiểm tên múi giờ của nút (`organizations.timezone`) qua `autoxide_kernel::time::TimeZone::get`. Đã thay `chrono-tz` |
 | CLI                | `clap`                          | 4.6       | `serve`, `migrate`, `user`, `db copy`…              |
 | Đọc file `.env`    | `dotenvy`                       | 0.15      | Chỉ đọc thành cặp tên / giá trị; biến môi trường thật thắng |
 | Trait `async` qua `dyn` | `async-trait`                | 0.1       | Hợp đồng giữa các module (`api`); đã có sẵn trong cây phụ thuộc qua SeaORM |
 | Gọi router            | `tower` (feature `util`)     | 0.5       | Gửi request thẳng vào router: test, và lô ghi đồng bộ của kernel chạy từng lệnh qua router con (bước 69) |
-| Phục vụ kết nối HTTP | `hyper` + `hyper-util` (feature `server-auto`, `tokio`) | 1.12 / 0.1 | Thay `axum::serve` để gắn timer: timeout đọc header 30 giây, ping HTTP/2 (D-20261123-http-header-timeout). Đã có trong cây phụ thuộc qua axum |
-| Property test      | `proptest` (chỉ `std`)          | 1.12      | Chỉ dùng trong test: sinh đầu vào ngẫu nhiên cho bộ kiểm đầu vào (email, con trỏ, thân bài, slug, CSV, bình luận), thu gọn ca hỏng (đặc tả 31 B3); cũng là công cụ thử phá có chủ đích (webhook, token, tiền, trạng thái) thay cho `cargo-fuzz`, chạy dài hằng đêm bằng `property.yml` (D-20261123-property-fuzzing) |
-| Mutation testing   | `cargo-mutants` (công cụ dòng lệnh, không vào `Cargo.toml`) | 27.1.0 | Chỉ chạy hằng tuần ở `mutants.yml` (và tay khi cần đo): sửa từng chỗ trong code tiền, thuế, quyền rồi chạy lại unit test; mutant sống = chỗ test chưa kiểm thật. Phạm vi, số shard, ngưỡng không được tệ đi ở `docs/quality/mutation.json` (71-G9, D-20261126-independent-review). Chọn vì là công cụ chuẩn cho Rust, không cần sửa code, có `--shard` cho CI |
-| Đo tải             | `oha` (công cụ dòng lệnh, không vào `Cargo.toml`) | 1.17.0 | Có từ D-076: `scripts/loadtest.sh` đo API thật; hằng tuần `load.yml` đo p95 các đường nóng trên SQLite và PostgreSQL, chặn khi tệ hơn số gốc `docs/quality/load-baseline.json` (71-G9) |
+| Phục vụ kết nối HTTP | `hyper` + `hyper-util` (feature `server-auto`, `tokio`) | 1.12 / 0.1 | Thay `axum::serve` để gắn timer: timeout đọc header 30 giây, ping HTTP/2. Đã có trong cây phụ thuộc qua axum |
+| Property test      | `proptest` (chỉ `std`)          | 1.12      | Chỉ dùng trong test: sinh đầu vào ngẫu nhiên cho bộ kiểm đầu vào (email, con trỏ, thân bài, slug, CSV, bình luận), thu gọn ca hỏng (đặc tả 31 B3); cũng là công cụ thử phá có chủ đích (webhook, token, tiền, trạng thái) thay cho `cargo-fuzz`, chạy dài hằng đêm bằng `property.yml` |
+| Mutation testing   | `cargo-mutants` (công cụ dòng lệnh, không vào `Cargo.toml`) | 27.1.0 | Chỉ chạy hằng tuần ở `mutants.yml` (và tay khi cần đo): sửa từng chỗ trong code tiền, thuế, quyền rồi chạy lại unit test; mutant sống = chỗ test chưa kiểm thật. Phạm vi, số shard, ngưỡng không được tệ đi ở `docs/quality/mutation.json` (71-G9). Chọn vì là công cụ chuẩn cho Rust, không cần sửa code, có `--shard` cho CI |
+| Đo tải             | `oha` (công cụ dòng lệnh, không vào `Cargo.toml`) | 1.17.0 | `scripts/loadtest.sh` đo API thật; hằng tuần `load.yml` đo p95 các đường nóng trên SQLite và PostgreSQL, chặn khi tệ hơn số gốc `docs/quality/load-baseline.json` (71-G9) |
 | Benchmark vi mô    | `divan` (chỉ `[dev-dependencies]` của kernel, `benches/hot_paths.rs`) | 0.1.21 | Số đo ns của đường nóng kernel (tiền, làm tròn, kiểm permission, cursor, slug, email), chạy hằng tuần ở `load.yml`, chưa chặn. Trước đó repo chưa có công cụ benchmark nào; chọn divan thay criterion vì nhẹ hơn, API chỉ là một thuộc tính `#[divan::bench]` và hỗ trợ tham số hoá (`args`) sẵn (71-G9) |
 
 Kết nối database dùng TLS của `rustls` (feature `runtime-tokio-rustls` của SeaORM):
 binary không phụ thuộc OpenSSL của hệ điều hành.
 `sqlx` (nền của SeaORM, phụ thuộc gián tiếp) ≥ 0.9.1: SQLite đóng gói kèm từ `libsqlite3-sys` 0.40,
-đã vá RUSTSEC-2026-0459 (D-20261121-sqlx-091).
+đã vá RUSTSEC-2026-0459.
 SQLite đóng gói kèm build với `SQLITE_ENABLE_QPSG` (`LIBSQLITE3_FLAGS` ở `[env]` của `.cargo/config.toml`, cả
 `examples/external-module`): câu đã biên dịch được dùng lại thay vì biên dịch lại ở mỗi lần chạy; `autoxide doctor`
-cảnh báo binary thiếu cờ (D-20261130-sqlite-qpsg).
+cảnh báo binary thiếu cờ.
 
 ### Bảo mật
 
 | Việc               | Thư viện          | Phiên bản | Ghi chú                                         |
 | ------------------ | ----------------- | --------- | ----------------------------------------------- |
 | Hash mật khẩu       | `argon2`          | 0.6       | Argon2id                                        |
-| Access token       | JWT HS256 tự viết trên `hmac` + `sha2` + `base64` | 0.13 / 0.11 / 0.23 | Sống ngắn; refresh token rotation lưu database. Không dùng `jsonwebtoken` (D-045) |
+| Access token       | JWT HS256 tự viết trên `hmac` + `sha2` + `base64` | 0.13 / 0.11 / 0.23 | Sống ngắn; refresh token rotation lưu database. Không dùng `jsonwebtoken` |
 | Số ngẫu nhiên      | `getrandom`       | 0.4       | Refresh token, khoá ký tạm thời                 |
-| Mã hoá khi lưu     | `ring` (AEAD AES-256-GCM), `zeroize` | 0.17, 1 | `Sealer` của kernel: secret cần đọc lại lưu mã hoá, khoá ngoài database (D-257). Cả hai đã có trong cây phụ thuộc |
+| Mã hoá khi lưu     | `ring` (AEAD AES-256-GCM), `zeroize` | 0.17, 1 | `Sealer` của kernel: secret cần đọc lại lưu mã hoá, khoá ngoài database. Cả hai đã có trong cây phụ thuộc |
 | MFA                | `totp-rs`         | 6.0       | TOTP + recovery code                             |
-| Passkey            | `webauthn_rp`     | 0.3       | WebAuthn phía máy chủ, thuần Rust (RustCrypto: p256, p384, ed25519, rsa — chỉ kiểm chữ ký bằng khoá công khai), không OpenSSL. Test dùng `p256` làm authenticator phần mềm (D-077) |
-| Đăng nhập OIDC / OAuth 2.0 | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` sẵn có | 0.17 / 0.13 / 0.13 | Module `auth` là bên dùng của Google, Microsoft, GitHub, issuer OIDC bất kỳ: PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng. `ring` và `p256` thành phụ thuộc trực tiếp của `auth` (đã có trong cây); không dùng `openidconnect` / `jsonwebtoken` / `rsa` (D-077, D-380). Gọi ra ngoài qua bộ lọc SSRF `autoxide_kernel::net` (dời từ `webhooks`) |
-| Rate limiting  | Tự viết (GCRA, ~100 dòng) | —   | Theo địa chỉ client, trong bộ nhớ; login throttling đếm trong database. Không dùng `tower_governor` (D-047) |
+| Passkey            | `webauthn_rp`     | 0.3       | WebAuthn phía máy chủ, thuần Rust (RustCrypto: p256, p384, ed25519, rsa — chỉ kiểm chữ ký bằng khoá công khai), không OpenSSL. Test dùng `p256` làm authenticator phần mềm |
+| Đăng nhập OIDC / OAuth 2.0 | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` sẵn có | 0.17 / 0.13 / 0.13 | Module `auth` là bên dùng của Google, Microsoft, GitHub, issuer OIDC bất kỳ: PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng. `ring` và `p256` thành phụ thuộc trực tiếp của `auth` (đã có trong cây); không dùng `openidconnect` / `jsonwebtoken` / `rsa`. Gọi ra ngoài qua bộ lọc SSRF `autoxide_kernel::net` (dời từ `webhooks`) |
+| Rate limiting  | Tự viết (GCRA, ~100 dòng) | —   | Theo địa chỉ client, trong bộ nhớ; login throttling đếm trong database. Không dùng `tower_governor` |
 
 ### Dịch vụ của core
 
@@ -97,27 +97,27 @@ cảnh báo binary thiếu cờ (D-20261130-sqlite-qpsg).
 | Job queue   | Tự viết, lưu trong database (không Redis): retry, lịch định kỳ, dead-letter queue   |
 | Event        | Tự viết: ghi vào database cùng transaction với thay đổi rồi mới phát        |
 | Audit log      | Tự viết: bảng chỉ thêm — ai, làm gì, bản ghi nào, lúc nào, trước / sau      |
-| Lưu file       | Ổ đĩa tự viết trên `tokio::fs` (ghi file tạm, `fsync`, đổi tên); S3 / R2 / dịch vụ tương thích S3 qua `rusty-s3` 0.12 (chỉ dựng và ký request SigV4, gửi bằng `reqwest` 0.13 `rustls-no-provider` + `stream`; credential tạm của IAM role qua IMDSv2 tự viết) — sau trait `Storage` của kernel; thay `object_store` (kéo `humantime` bị bỏ hoang, D-20261121-s3-client). `rustls` 0.23 (`ring`); `bytes`, `futures-util`, `http-body-util` cho luồng byte (đều đã có sẵn qua axum). Test S3 chạy trên máy chủ giả lập `moto` (D-066) |
-| Kích thước ảnh | `imagesize` 0.15 (MIT, không phụ thuộc gì; chỉ bật `jpeg`, `png`, `gif`, `webp`, `heif`) — đọc chiều rộng / cao từ header ảnh, không giải mã ảnh; module `media` dùng. Nhận loại thật theo chữ ký đầu file thì tự viết (D-089) |
-| Ảnh thu nhỏ | `image` 0.25 (MIT / Apache-2.0, thuần Rust; chỉ bật `jpeg`, `png`, `gif`, `webp`, không `rayon`) — giải mã, xoay theo EXIF, đổi cỡ, mã hoá JPEG / PNG cho ảnh thu nhỏ của module `media`, chạy trong job nền (D-093) |
-| Ảnh thu nhỏ WebP | `webp` 0.3 (MIT / Apache-2.0; không bật feature `img`) bọc `libwebp` qua `libwebp-sys` (crate MIT, mã C của libwebp BSD-3-Clause, biên dịch kèm bằng trình biên dịch C như SQLite) — mã hoá WebP nén mất dữ liệu, có kênh trong suốt, cho bản WebP bên cạnh bản JPEG / PNG (D-176, D-196). `image` chỉ mã hoá WebP không mất dữ liệu |
-| Ảnh thu nhỏ AVIF | `ravif` 0.13 (BSD-3-Clause) trên `rav1e` 0.8 (BSD-2-Clause), Rust thuần — không bật `asm` (cần `nasm` lúc build) hay `threading` — mã hoá bản AVIF của ảnh thu nhỏ bằng job nền, tắt mặc định (`AUTOXIDE_MEDIA_AVIF`, D-20261119-step39-avif). Chỉ có trong bản build bật feature cargo `avif` (`rav1e` kéo proc-macro `paste` ngừng bảo trì; D-20261121-avif-feature). Vì sao: cùng chất lượng, nhẹ hơn bản WebP sẵn có ~34% (đo D-232); WebP vẫn là mặc định. Chi phí: build sạch +5–8%, binary +1% |
-| Tìm không dấu | `unicode-normalization` 0.1 (MIT / Apache-2.0; đã có sẵn trong cây phụ thuộc qua `webauthn_rp`) — tách chữ khỏi dấu (NFD) để `search::fold` của kernel bỏ dấu: "da lat" tìm ra "Đà Lạt" (D-104) |
-| Slug | `slug` 0.1 (MIT / Apache-2.0; kéo theo `deunicode`) — tạo slug từ tiêu đề: bỏ dấu, `đ` → `d`, chữ thường nối bằng `-` ("Đường đến Đà Lạt" → `duong-den-da-lat`); module `content` dùng (D-102, D-105) |
-| Markdown của bình luận | `pulldown-cmark` 0.13 (MIT; tắt feature mặc định `html`, `getopts`; kéo `bitflags`, `memchr`, `unicase`) — chỉ bộ phân tích; HTML do module `comments` tự dựng theo danh sách thẻ cho phép, không thêm bộ lọc HTML như `ammonia` (D-252) |
-| Mẫu do khách soạn | `minijinja` 3.1 (Apache-2.0; tắt feature mặc định, bật `builtins`, `debug`, `serde`, `fuel`; không phụ thuộc thêm crate nào ngoài `serde`) — MỘT ngôn ngữ mẫu (cú pháp Jinja) cho cả dự án: bộ dựng hộp cát `autoxide_kernel::template` (không include / extends / loader, không bộ lọc `safe`, giới hạn độ dài / bước chạy / độ sâu / kết quả, thoát HTML mặc định, kiểm biến theo schema). Mẫu in chứng từ dùng; mẫu mail, thông báo (bước 37) sẽ dùng (D-351) |
-| Khung mail HTML | `mrml` 6.0 (MIT; tắt feature mặc định, chỉ `parse` + `render`: không loader — `mj-include` không đọc file hay mạng —, không `json` / `print`) — MJML viết bằng Rust: khung mail có thương hiệu của `notifications` chạy đúng trên Outlook, Gmail, điện thoại; nội dung của khách không qua bộ phân tích MJML (D-366) |
-| PDF mẫu in | `krilla` 0.8 (MIT / Apache-2.0; không bật feature nào — không ảnh raster, không `simple-text` vì kéo `rustybuzz` / `ttf-parser` đã ngừng bảo trì; nhúng tập con font qua `subsetter`; kéo `arrayref` BSD-2-Clause qua `tiny-skia-path`) + `skrifa` 0.42 (MIT / Apache-2.0, đã có qua `krilla`) để tra glyph và đo bề rộng chữ (mỗi ký tự một glyph, không kerning). Thuần Rust, không cần trình duyệt; bố cục PDF cố định dựng từ view model, font Liberation Sans 2.1.5 (OFL 1.1, đủ dấu tiếng Việt, nhúng nguyên bản trong `modules/invoices/fonts/`). Không dựng HTML → PDF (D-353) |
-| Excel | `rust_xlsxwriter` 0.102 (MIT / Apache-2.0; không bật feature nào; kéo `zip` có `deflate`) — file `.xlsx` của bản xuất kế toán; CSV tự viết (D-354) |
-| i18n    | Tự viết: `locales/<ngôn ngữ>.json` mỗi crate, dịch theo `code` lỗi ở lớp HTTP, chọn theo `Accept-Language`; không dùng `rust-i18n` (D-057) |
+| Lưu file       | Ổ đĩa tự viết trên `tokio::fs` (ghi file tạm, `fsync`, đổi tên); S3 / R2 / dịch vụ tương thích S3 qua `rusty-s3` 0.12 (chỉ dựng và ký request SigV4, gửi bằng `reqwest` 0.13 `rustls-no-provider` + `stream`; credential tạm của IAM role qua IMDSv2 tự viết) — sau trait `Storage` của kernel; thay `object_store` (kéo `humantime` bị bỏ hoang). `rustls` 0.23 (`ring`); `bytes`, `futures-util`, `http-body-util` cho luồng byte (đều đã có sẵn qua axum). Test S3 chạy trên máy chủ giả lập `moto` |
+| Kích thước ảnh | `imagesize` 0.15 (MIT, không phụ thuộc gì; chỉ bật `jpeg`, `png`, `gif`, `webp`, `heif`) — đọc chiều rộng / cao từ header ảnh, không giải mã ảnh; module `media` dùng. Nhận loại thật theo chữ ký đầu file thì tự viết |
+| Ảnh thu nhỏ | `image` 0.25 (MIT / Apache-2.0, thuần Rust; chỉ bật `jpeg`, `png`, `gif`, `webp`, không `rayon`) — giải mã, xoay theo EXIF, đổi cỡ, mã hoá JPEG / PNG cho ảnh thu nhỏ của module `media`, chạy trong job nền |
+| Ảnh thu nhỏ WebP | `webp` 0.3 (MIT / Apache-2.0; không bật feature `img`) bọc `libwebp` qua `libwebp-sys` (crate MIT, mã C của libwebp BSD-3-Clause, biên dịch kèm bằng trình biên dịch C như SQLite) — mã hoá WebP nén mất dữ liệu, có kênh trong suốt, cho bản WebP bên cạnh bản JPEG / PNG. `image` chỉ mã hoá WebP không mất dữ liệu |
+| Ảnh thu nhỏ AVIF | `ravif` 0.13 (BSD-3-Clause) trên `rav1e` 0.8 (BSD-2-Clause), Rust thuần — không bật `asm` (cần `nasm` lúc build) hay `threading` — mã hoá bản AVIF của ảnh thu nhỏ bằng job nền, tắt mặc định (`AUTOXIDE_MEDIA_AVIF`). Chỉ có trong bản build bật feature cargo `avif` (`rav1e` kéo proc-macro `paste` ngừng bảo trì). Vì sao: cùng chất lượng, nhẹ hơn bản WebP sẵn có ~34%; WebP vẫn là mặc định. Chi phí: build sạch +5–8%, binary +1% |
+| Tìm không dấu | `unicode-normalization` 0.1 (MIT / Apache-2.0; đã có sẵn trong cây phụ thuộc qua `webauthn_rp`) — tách chữ khỏi dấu (NFD) để `search::fold` của kernel bỏ dấu: "da lat" tìm ra "Đà Lạt" |
+| Slug | `slug` 0.1 (MIT / Apache-2.0; kéo theo `deunicode`) — tạo slug từ tiêu đề: bỏ dấu, `đ` → `d`, chữ thường nối bằng `-` ("Đường đến Đà Lạt" → `duong-den-da-lat`); module `content` dùng |
+| Markdown của bình luận | `pulldown-cmark` 0.13 (MIT; tắt feature mặc định `html`, `getopts`; kéo `bitflags`, `memchr`, `unicase`) — chỉ bộ phân tích; HTML do module `comments` tự dựng theo danh sách thẻ cho phép, không thêm bộ lọc HTML như `ammonia` |
+| Mẫu do khách soạn | `minijinja` 3.1 (Apache-2.0; tắt feature mặc định, bật `builtins`, `debug`, `serde`, `fuel`; không phụ thuộc thêm crate nào ngoài `serde`) — MỘT ngôn ngữ mẫu (cú pháp Jinja) cho cả dự án: bộ dựng hộp cát `autoxide_kernel::template` (không include / extends / loader, không bộ lọc `safe`, giới hạn độ dài / bước chạy / độ sâu / kết quả, thoát HTML mặc định, kiểm biến theo schema). Mẫu in chứng từ dùng; mẫu mail, thông báo (bước 37) sẽ dùng |
+| Khung mail HTML | `mrml` 6.0 (MIT; tắt feature mặc định, chỉ `parse` + `render`: không loader — `mj-include` không đọc file hay mạng —, không `json` / `print`) — MJML viết bằng Rust: khung mail có thương hiệu của `notifications` chạy đúng trên Outlook, Gmail, điện thoại; nội dung của khách không qua bộ phân tích MJML |
+| PDF mẫu in | `krilla` 0.8 (MIT / Apache-2.0; không bật feature nào — không ảnh raster, không `simple-text` vì kéo `rustybuzz` / `ttf-parser` đã ngừng bảo trì; nhúng tập con font qua `subsetter`; kéo `arrayref` BSD-2-Clause qua `tiny-skia-path`) + `skrifa` 0.42 (MIT / Apache-2.0, đã có qua `krilla`) để tra glyph và đo bề rộng chữ (mỗi ký tự một glyph, không kerning). Thuần Rust, không cần trình duyệt; bố cục PDF cố định dựng từ view model, font Liberation Sans 2.1.5 (OFL 1.1, đủ dấu tiếng Việt, nhúng nguyên bản trong `modules/invoices/fonts/`). Không dựng HTML → PDF |
+| Excel | `rust_xlsxwriter` 0.102 (MIT / Apache-2.0; không bật feature nào; kéo `zip` có `deflate`) — file `.xlsx` của bản xuất kế toán; CSV tự viết |
+| i18n    | Tự viết: `locales/<ngôn ngữ>.json` mỗi crate, dịch theo `code` lỗi ở lớp HTTP, chọn theo `Accept-Language`; không dùng `rust-i18n` |
 | Idempotency    | Tự viết: key do client gửi, lưu kết quả lệnh ghi để gửi lại không tạo trùng |
-| MCP endpoint   | Tự viết trong kernel theo đặc tả công khai (`http/mcp/`: JSON-RPC 2.0 + Streamable HTTP, bản `2026-07-28` và các bản cũ còn `initialize`); thay `rmcp`, vốn bắt buộc `chrono` (D-20261121-mcp-server) — module khai báo tool, gắn permission. Client cho test: `autoxide_testkit::mcp` |
-| Client MCP thật trong CI | `@modelcontextprotocol/sdk` 1.32.2 (npm, MIT; SDK TypeScript chính thức của MCP), ghim chính xác + `package-lock.json` ở `scripts/mcp-oauth/` — chỉ cho bài kiểm đầu-cuối `scripts/mcp-oauth-e2e.sh` (job `mcp-oauth` của CI): đăng nhập OAuth, gọi tool, refresh, thu hồi trên `autoxide serve` thật. Không vào binary hay gói SDK của Autoxide; Dependabot nâng (D-20261127-mcp-sdk-ci-check) |
-| Email          | `lettre` 0.11 (rustls + ring, không native-tls) — SMTP sau trait `Mailer` của kernel, gửi qua job queue; chưa cấu hình SMTP thì ghi file `.eml` (D-061) |
-| Tra DNS (TXT) | `hickory-resolver` 0.26 (MIT / Apache-2.0; tắt feature mặc định, chỉ bật `tokio` và `system-config`; không DNS-over-TLS / HTTPS / QUIC, không DNSSEC) — tra bản ghi TXT `_autoxide-challenge.<domain>` khi xác minh tên miền riêng của khách, sau trait `DnsTxtLookup` của kernel; đọc cấu hình DNS của hệ điều hành (`/etc/resolv.conf`); test dùng `FakeDns` của testkit. Thư viện chuẩn của Rust không tra được TXT (D-190) |
-| Webhook        | Module `webhooks`: chữ ký theo chuẩn Standard Webhooks (`hmac` + `sha2` + `base64` sẵn có), gửi bằng `reqwest` 0.13 sẵn có qua job queue; không thêm thư viện (D-081) |
-| AI | Module `ai` (D-109): trait `TextModel` / `Embedder` ở kernel; hai adapter sinh chữ tự viết trên `reqwest` sẵn có — `anthropic` (Messages API) và `openai` (Chat Completions: OpenAI, Gemini, Ollama, vLLM…) — và client embedding dạng `/embeddings`; kết quả luôn theo JSON Schema và được kiểm lại; hạn mức token mỗi ngày trong database; mặc định tắt. Không thêm thư viện |
-| Dữ liệu cá nhân | Tự viết: trait `PersonalData` của kernel để xuất, event `auth.user_deleted` để mọi module xoá (D-080) |
+| MCP endpoint   | Tự viết trong kernel theo đặc tả công khai (`http/mcp/`: JSON-RPC 2.0 + Streamable HTTP, bản `2026-07-28` và các bản cũ còn `initialize`); thay `rmcp`, vốn bắt buộc `chrono` — module khai báo tool, gắn permission. Client cho test: `autoxide_testkit::mcp` |
+| Client MCP thật trong CI | `@modelcontextprotocol/sdk` 1.32.2 (npm, MIT; SDK TypeScript chính thức của MCP), ghim chính xác + `package-lock.json` ở `scripts/mcp-oauth/` — chỉ cho bài kiểm đầu-cuối `scripts/mcp-oauth-e2e.sh` (job `mcp-oauth` của CI): đăng nhập OAuth, gọi tool, refresh, thu hồi trên `autoxide serve` thật. Không vào binary hay gói SDK của Autoxide; Dependabot nâng |
+| Email          | `lettre` 0.11 (rustls + ring, không native-tls) — SMTP sau trait `Mailer` của kernel, gửi qua job queue; chưa cấu hình SMTP thì ghi file `.eml` |
+| Tra DNS (TXT) | `hickory-resolver` 0.26 (MIT / Apache-2.0; tắt feature mặc định, chỉ bật `tokio` và `system-config`; không DNS-over-TLS / HTTPS / QUIC, không DNSSEC) — tra bản ghi TXT `_autoxide-challenge.<domain>` khi xác minh tên miền riêng của khách, sau trait `DnsTxtLookup` của kernel; đọc cấu hình DNS của hệ điều hành (`/etc/resolv.conf`); test dùng `FakeDns` của testkit. Thư viện chuẩn của Rust không tra được TXT |
+| Webhook        | Module `webhooks`: chữ ký theo chuẩn Standard Webhooks (`hmac` + `sha2` + `base64` sẵn có), gửi bằng `reqwest` 0.13 sẵn có qua job queue; không thêm thư viện |
+| AI | Module `ai`: trait `TextModel` / `Embedder` ở kernel; hai adapter sinh chữ tự viết trên `reqwest` sẵn có — `anthropic` (Messages API) và `openai` (Chat Completions: OpenAI, Gemini, Ollama, vLLM…) — và client embedding dạng `/embeddings`; kết quả luôn theo JSON Schema và được kiểm lại; hạn mức token mỗi ngày trong database; mặc định tắt. Không thêm thư viện |
+| Dữ liệu cá nhân | Tự viết: trait `PersonalData` của kernel để xuất, event `auth.user_deleted` để mọi module xoá |
 
 ### Observability
 
@@ -193,19 +193,19 @@ repo này; giao diện là dự án riêng dùng API.
 | Định dạng           | `cargo fmt` (cấu hình `rustfmt.toml`)                           |
 | Lint                | `cargo clippy`, cảnh báo tính là lỗi                            |
 | Test                | `cargo test` trên SQLite và Postgres                            |
-| Chạy test trên CI   | `cargo-nextest` (`cargo install cargo-nextest --locked`; CI cài bằng `taiki-e/install-action`) — build test một lần thành archive, chạy ở nhiều máy (`./gate.sh --only build`, `--archive`); gate trên máy không cần nó (D-20261120-ci-nextest-archive) |
-| Cache biên dịch trên CI | `sccache` qua `mozilla-actions/sccache-action` (cache GitHub Actions) — chỉ job build tests của `gate.yml`; nhanh hơn 37% khi đổi một crate lá, lint không dùng vì chậm hơn (D-20261121-ci-sccache-build) |
-| Cache lớp Docker      | `cargo-chef` 0.1.78 (cài trong Dockerfile bằng `cargo install --locked`, không cần cài ở máy dev) — tách build thư viện ngoài khỏi build code của mình để cache gha giữ được lớp thư viện (D-20261120-docker-chef) |
-| Database cho test   | `autoxide-testkit` — mỗi test một database trống (D-033)        |
-| Kiểm ranh giới      | `cargo xtask check` — bố cục, license, lint, chiều phụ thuộc, bề mặt module (D-031) |
-| Module ở repo riêng | `cargo xtask check-module <thư mục>` — các luật đọc mã nguồn module của `check`, trên crate ngoài repo; ví dụ chạy thật ở `examples/external-module` (workspace Cargo riêng, `./gate.sh --only example`); `cargo xtask publish-check` — đóng gói và build thử mọi crate như trên crates.io, lúc phát hành (D-20261121-external-modules) |
+| Chạy test trên CI   | `cargo-nextest` (`cargo install cargo-nextest --locked`; CI cài bằng `taiki-e/install-action`) — build test một lần thành archive, chạy ở nhiều máy (`./gate.sh --only build`, `--archive`); gate trên máy không cần nó |
+| Cache biên dịch trên CI | `sccache` qua `mozilla-actions/sccache-action` (cache GitHub Actions) — chỉ job build tests của `gate.yml`; nhanh hơn 37% khi đổi một crate lá, lint không dùng vì chậm hơn |
+| Cache lớp Docker      | `cargo-chef` 0.1.78 (cài trong Dockerfile bằng `cargo install --locked`, không cần cài ở máy dev) — tách build thư viện ngoài khỏi build code của mình để cache gha giữ được lớp thư viện |
+| Database cho test   | `autoxide-testkit` — mỗi test một database trống        |
+| Kiểm ranh giới      | `cargo xtask check` — bố cục, license, lint, chiều phụ thuộc, bề mặt module |
+| Module ở repo riêng | `cargo xtask check-module <thư mục>` — các luật đọc mã nguồn module của `check`, trên crate ngoài repo; ví dụ chạy thật ở `examples/external-module` (workspace Cargo riêng, `./gate.sh --only example`); `cargo xtask publish-check` — đóng gói và build thử mọi crate như trên crates.io, lúc phát hành |
 | Kiểm phụ thuộc      | `cargo-deny` (license, lỗ hổng đã công bố, nguồn) — cấu hình `deny.toml`, chạy trong gate |
 | Postgres cho test   | Docker — `gate.sh` tự dựng một container dùng xong bỏ           |
-| Hợp đồng Rust       | `cargo-semver-checks` 0.51.0 (`cargo install cargo-semver-checks --version 0.51.0 --locked`) — `cargo xtask semver` báo thay đổi phá vỡ của kernel, testkit, `autoxide` và module core / official ở job CI `semver` (PR chạm phần công khai và PR phát hành), không trong gate; từ 1.0 thì chặn (D-242, D-20261123-compatibility-policy) |
-| Quét secret         | `gitleaks` (cài sẵn hoặc image Docker ghim) — cấu hình `.gitleaks.toml`, chạy trong gate (D-108) |
-| Kiểm workflow CI    | `zizmor` 1.32.0 (bảo mật GitHub Actions; cấu hình `.github/zizmor.yml`) và `actionlint` 1.7.12 (cú pháp, shellcheck) — job CI `workflows`, không trong gate; trên máy: `pip install zizmor actionlint-py` (D-20261123-supply-chain) |
-| Ký bản phát hành    | Sigstore keyless qua OIDC của GitHub Actions: `actions/attest` (chứng thực SLSA, SBOM) và cosign 3.1.4 (`sigstore/cosign-installer` 4.1.3) — image và `SHA256SUMS` của file đính kèm; cách kiểm ở `docs/VERIFYING.md` (D-20261123-supply-chain) |
-| Gate                | `./gate.sh` — chạy tất cả các mục trên theo thứ tự; `--quick` chỉ test crate bị sửa trên SQLite (D-173) |
+| Hợp đồng Rust       | `cargo-semver-checks` 0.51.0 (`cargo install cargo-semver-checks --version 0.51.0 --locked`) — `cargo xtask semver` báo thay đổi phá vỡ của kernel, testkit, `autoxide` và module core / official ở job CI `semver` (PR chạm phần công khai và PR phát hành), không trong gate; từ 1.0 thì chặn |
+| Quét secret         | `gitleaks` (cài sẵn hoặc image Docker ghim) — cấu hình `.gitleaks.toml`, chạy trong gate |
+| Kiểm workflow CI    | `zizmor` 1.32.0 (bảo mật GitHub Actions; cấu hình `.github/zizmor.yml`) và `actionlint` 1.7.12 (cú pháp, shellcheck) — job CI `workflows`, không trong gate; trên máy: `pip install zizmor actionlint-py` |
+| Ký bản phát hành    | Sigstore keyless qua OIDC của GitHub Actions: `actions/attest` (chứng thực SLSA, SBOM) và cosign 3.1.4 (`sigstore/cosign-installer` 4.1.3) — image và `SHA256SUMS` của file đính kèm; cách kiểm ở `docs/VERIFYING.md` |
+| Gate                | `./gate.sh` — chạy tất cả các mục trên theo thứ tự; `--quick` chỉ test crate bị sửa trên SQLite |
 
 ## Deploy
 

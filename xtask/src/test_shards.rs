@@ -1,12 +1,11 @@
 //! `cargo xtask test-shards [--tests <file> --filter <file>] [--postgres-18]`: in matrix (JSON) các máy chạy test của
-//! CI — mỗi phần tử một shard `{"name", "part", "shard", "postgres"}` cho job `tests` của `.github/workflows/gate.yml`
-//! (D-20261127-ci-runner-budget).
+//! CI — mỗi phần tử một shard `{"name", "part", "shard", "postgres"}` cho job `tests` của `.github/workflows/gate.yml`.
 //!
 //! - Không có `--tests`: gate đầy đủ (push lên main, tag, chạy tay) — cách chia cố định như trước: SQLite 4 phần,
-//!   Postgres 6 phần (D-20261121-ci-mold-shards).
+//!   Postgres 6 phần.
 //! - `--tests <file> --filter <file>`: pull request — `cargo nextest list --message-format json` với filterset của PR và
 //!   chính filterset đó (`./gate.sh --pr --only build` ghi `tests.json` và `filter` cạnh archive). Số phần của mỗi
-//!   database tính theo chi phí ước lượng của các test được chọn, tối đa SQLite 4, Postgres 8 (D-20261202-ci-fast-pr):
+//!   database tính theo chi phí ước lượng của các test được chọn, tối đa SQLite 4, Postgres 8:
 //!   PR chỉ chạm vài crate không chiếm nhiều máy cho vài trăm test. Matrix rỗng (`[]`, workflow bỏ qua job `tests`) chỉ khi filterset là `none()`;
 //!   JSON lạ hay không test nào khớp một filterset khác là lỗi (fail-closed).
 //!
@@ -36,7 +35,7 @@ const SQLITE: Cost =
     Cost { app_seconds: 11.5, other_seconds: 0.6, shard_budget: 1300.0, max_shards: 4 };
 const POSTGRES: Cost =
     Cost { app_seconds: 37.0, other_seconds: 3.4, shard_budget: 3450.0, max_shards: 6 };
-// Pull request chia Postgres nhỏ hơn, tối đa 8 máy (D-20261202-ci-fast-pr): PR thường đã bỏ các job chỉ cần trước phát
+// Pull request chia Postgres nhỏ hơn, tối đa 8 máy: PR thường đã bỏ các job chỉ cần trước phát
 // hành nên còn máy trống trong hạn mức 20 máy chạy cùng lúc, và Postgres là shard dài nhất trên đường của gate
 // (đo ngày 2026-12-01: 8–9 phút khi không phải chờ máy). Ngân sách ~20700 giây / 8. Gate đầy đủ giữ 6 (cố định ở trên).
 const POSTGRES_PR: Cost =

@@ -1,4 +1,4 @@
-//! Chủ đề theo lịch (bước 67, D-234): bản chủ đề, thư viện chủ đề mẫu, xem trước giao diện của website
+//! Chủ đề theo lịch (bước 67): bản chủ đề, thư viện chủ đề mẫu, xem trước giao diện của website
 //! ở một thời điểm. Logic ở `theme/`.
 
 use std::collections::BTreeMap;

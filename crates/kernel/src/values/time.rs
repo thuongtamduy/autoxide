@@ -1,4 +1,4 @@
-//! Time in Autoxide (D-20261121-time-library): [`Timestamp`] (a point in time, UTC) and [`Date`] (a calendar
+//! Time in Autoxide: [`Timestamp`] (a point in time, UTC) and [`Date`] (a calendar
 //! day, no time of day), built on `jiff`.
 //!
 //! Why the kernel wraps the library's types instead of letting modules use them directly:
@@ -22,11 +22,11 @@
 //! `Statement::from_sql_and_values`). Do not write `CAST(? AS timestamptz)` yourself: SQLite reads an unknown
 //! type as a number.
 //!
-//! Spans and the civil calendar have kernel types too (D-20261128-library-layer-plan point 3): [`Duration`]
+//! Spans and the civil calendar have kernel types too: [`Duration`]
 //! (signed, microseconds), [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`]. Module code uses these, not
 //! `jiff`: the library stays inside the kernel. The re-export [`SignedDuration`] and the functions [`zone`],
 //! [`from_local`], [`parse_clock`] (which take or return `jiff` types) are the old path, kept until the last
-//! module has moved (D-20261127-transition-paths).
+//! module has moved.
 //!
 //! `chrono` / `chrono-tz` have been removed entirely; tests compare against `chrono` values recorded in `time/golden.json`.
 
@@ -45,8 +45,7 @@ use std::fmt;
 pub use civil::{DateTime, TimeOfDay, TimeZone, Weekday, Zone};
 pub use date::Date;
 pub use duration::Duration;
-/// Old path: `jiff`'s signed duration. Use [`Duration`]; kept until the last module has moved
-/// (D-20261127-transition-paths).
+/// Old path: `jiff`'s signed duration. Use [`Duration`]; kept until the last module has moved.
 pub use jiff::SignedDuration;
 pub use timestamp::Timestamp;
 

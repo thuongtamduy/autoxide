@@ -1,4 +1,4 @@
-//! AI tạo và sửa trang (bước 67, D-109): `FakeTextModel` trả lời theo kịch bản. Kết quả chỉ là bản
+//! AI tạo và sửa trang (bước 67): `FakeTextModel` trả lời theo kịch bản. Kết quả chỉ là bản
 //! nháp `ai_assisted`; khối lạ thì gọi lại kèm lỗi rồi báo `content.ai_result_invalid`; sửa bằng JSON
 //! Patch; có người sửa xen giữa thì không ghi đè; lịch sử trò chuyện giữ revision để hoàn tác; mô hình
 //! chỉ thấy lời yêu cầu và bố cục (không dữ liệu người mua). Gate chạy trên cả SQLite và Postgres.

@@ -1,4 +1,4 @@
-//! Endpoint quản lý vị trí hiển thị banner: `/api/v1/content/placements` (bước 55, D-236). Đọc cần
+//! Endpoint quản lý vị trí hiển thị banner: `/api/v1/content/placements` (bước 55). Đọc cần
 //! `content.manage` hay `content.banners`; ghi cần `content.manage`.
 
 use autoxide_kernel::time::Timestamp;
@@ -192,7 +192,7 @@ pub(crate) async fn list_placements(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<PlacementResponse>, Error> {
-    // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422 (D-20261126-list-pages-cluster-2).
+    // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422.
     crate::banners::placements::require_read(&principal)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_placements(&tenant, &principal, &page).await?;

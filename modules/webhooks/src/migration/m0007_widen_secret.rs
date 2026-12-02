@@ -1,4 +1,4 @@
-//! Cột `secret` của `webhooks_endpoint` thành `text` (bước 33 B7, D-278): giá trị đã mã hoá
+//! Cột `secret` của `webhooks_endpoint` thành `text` (bước 33 B7): giá trị đã mã hoá
 //! (`sealed:v1:…`) dài hơn 100 ký tự. SQLite không giới hạn độ dài `varchar` nên không phải làm
 //! gì; Postgres đổi kiểu cột (`ALTER TABLE … ALTER COLUMN … TYPE`), giữ dữ liệu.
 

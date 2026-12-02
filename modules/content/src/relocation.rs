@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `content` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `content` (bước 38):
 //! bài theo nút của bài, mọi thứ của bài đi theo bài; phân loại, tác giả, menu cũ là cấu hình chép
 //! sang khách mới.
 

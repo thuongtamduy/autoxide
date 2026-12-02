@@ -1,4 +1,4 @@
-//! Tính giờ trống — hàm THUẦN, không chạm database (D-20261118-step60-bookings): giờ làm việc lặp
+//! Tính giờ trống — hàm THUẦN, không chạm database: giờ làm việc lặp
 //! theo thứ (giờ địa phương của nút) + ca thêm − ngày nghỉ, rồi trừ ô giờ đã bị chiếm, tính cả thời
 //! gian đệm trước / sau. Kết quả là thời điểm UTC; giao diện hiện theo múi giờ của nút.
 //!

@@ -1,4 +1,4 @@
-//! [`Manifest`]: everything a module declares that is known before it starts (D-20261126-module-manifest).
+//! [`Manifest`]: everything a module declares that is known before it starts.
 //!
 //! The rule in one sentence: what the core needs to know without starting the module (migrations, permissions,
 //! events, settings, translations, quotas, dependencies, tier…) goes into the manifest; what needs the module's
@@ -164,7 +164,7 @@ impl Manifest {
         self
     }
 
-    /// The function that builds the module's data upgrades (D-257): upgrades that need the program's
+    /// The function that builds the module's data upgrades: upgrades that need the program's
     /// configuration, such as re-encrypting old secrets.
     pub fn upgrades(mut self, upgrades: UpgradesFn) -> Self {
         self.upgrades = Some(upgrades);
@@ -178,7 +178,7 @@ impl Manifest {
         self
     }
 
-    /// Configuration the module accepts per tenant (D-258), named `<module>.<key>`; a tenant that has not set one
+    /// Configuration the module accepts per tenant, named `<module>.<key>`; a tenant that has not set one
     /// falls back to the shared configuration.
     pub fn tenant_settings(
         mut self,
@@ -197,14 +197,14 @@ impl Manifest {
         self
     }
 
-    /// Tenant-level tables that must be KEPT when a tenant is permanently deleted (D-337), such as accounting
+    /// Tenant-level tables that must be KEPT when a tenant is permanently deleted, such as accounting
     /// records kept for the period the law requires.
     pub fn retained_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.retained_tables.extend(tables);
         self
     }
 
-    /// The kinds of personal data the module holds and how long each is kept (step 37, D-360). The manifest is
+    /// The kinds of personal data the module holds and how long each is kept (step 37). The manifest is
     /// read again after `configure`, so periods may come from the module's configuration.
     pub fn retention(
         mut self,
@@ -214,7 +214,7 @@ impl Manifest {
         self
     }
 
-    /// Control-plane tables (step 33, D-253): shared across the platform, living only in the control database.
+    /// Control-plane tables (step 33): shared across the platform, living only in the control database.
     /// Every other table of the module is tenant-level and must have `tenant_id`.
     pub fn control_plane_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.control_plane_tables.extend(tables);
@@ -251,7 +251,7 @@ impl Manifest {
         self
     }
 
-    /// Lifecycle events of the object kinds the module owns (D-202); each event must be one of the module's own
+    /// Lifecycle events of the object kinds the module owns; each event must be one of the module's own
     /// [`events`](Self::events).
     pub fn resource_events(
         mut self,
@@ -268,7 +268,7 @@ impl Manifest {
         self
     }
 
-    /// Deprecated endpoints and tools (D-059): marked in OpenAPI, answered with `Deprecation` / `Sunset` /
+    /// Deprecated endpoints and tools: marked in OpenAPI, answered with `Deprecation` / `Sunset` /
     /// `Link` headers.
     pub fn deprecations(
         mut self,
@@ -299,7 +299,7 @@ impl Manifest {
         self
     }
 
-    /// Reason lists (step 51 P18, D-223), named `<module>.<action>`. Experimental: needs the feature `unstable`.
+    /// Reason lists (step 51 P18), named `<module>.<action>`. Experimental: needs the feature `unstable`.
     #[cfg(feature = "unstable")]
     pub fn reason_lists(
         mut self,
@@ -309,7 +309,7 @@ impl Manifest {
         self
     }
 
-    /// Tenant-customizable texts (step 51 P21, D-235), keyed `<module>.<…>`. Experimental: needs the feature
+    /// Tenant-customizable texts (step 51 P21), keyed `<module>.<…>`. Experimental: needs the feature
     /// `unstable`.
     #[cfg(feature = "unstable")]
     pub fn overridable_texts(
@@ -327,7 +327,7 @@ impl Manifest {
         self
     }
 
-    /// Declarations of the experimental tier (D-20261126-contract-tiers): their shape may change in a minor
+    /// Declarations of the experimental tier: their shape may change in a minor
     /// release. Needs the feature `unstable`.
     #[cfg(feature = "unstable")]
     pub fn unstable(mut self, build: impl FnOnce(UnstableManifest) -> UnstableManifest) -> Self {
@@ -346,8 +346,7 @@ impl std::fmt::Debug for Manifest {
     }
 }
 
-/// The experimental part of a [`Manifest`]: concepts whose shape may still change in a minor release
-/// (D-20261126-contract-tiers).
+/// The experimental part of a [`Manifest`]: concepts whose shape may still change in a minor release.
 #[derive(Clone, Default)]
 pub struct UnstableManifest {
     pub(crate) custom_field_targets: Vec<crate::ops::custom_fields::CustomFieldTarget>,
@@ -363,7 +362,7 @@ pub struct UnstableManifest {
 // Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
 #[cfg(feature = "unstable")]
 impl UnstableManifest {
-    /// Record kinds that accept custom fields (step 51 P19, D-235).
+    /// Record kinds that accept custom fields (step 51 P19).
     pub fn custom_field_targets(
         mut self,
         targets: impl IntoIterator<Item = crate::ops::custom_fields::CustomFieldTarget>,
@@ -402,7 +401,7 @@ impl UnstableManifest {
         self
     }
 
-    /// Record kinds that can be pushed from a sandbox to the real tenant as drafts (step 38, D-232).
+    /// Record kinds that can be pushed from a sandbox to the real tenant as drafts (step 38).
     pub fn promotable(
         mut self,
         kinds: impl IntoIterator<Item = crate::tenancy::sandbox::Promotable>,

@@ -1,8 +1,8 @@
 # Thiết kế giao diện 2: khung quản trị đa phân hệ và mặt tiền bán hàng
 
-Thiết kế ngày 13/11/2026 (D-200). Giao diện là repo riêng (D-096, D-097); core chỉ có API (luật kiến
+Thiết kế ngày 13/11/2026. Giao diện là repo riêng; core chỉ có API (luật kiến
 trúc 9). File này ghi lại **giao diện cần gì từ core**, để agent làm các bước sau không phải đoán. Bản vẽ
-chi tiết: bản chụp ở [`docs/design/`](../design/README.md) (D-301), bản gốc ở canvas thiết kế của chủ dự án.
+chi tiết: bản chụp ở [`docs/design/`](../design/README.md), bản gốc ở canvas thiết kế của chủ dự án.
 
 Đây là tài liệu nội bộ (tiếng Việt) cho chủ dự án và agent.
 
@@ -132,7 +132,7 @@ giảm giá công khai kèm điều kiện (43), sổ địa chỉ và báo giá
 thanh toán một lần, trang công khai của người bán (46), đồng ý theo mục đích, chấp nhận văn bản có
 phiên bản, xác thực số điện thoại, logo Bộ Công Thương (37), xuất và xoá dữ liệu cá nhân (đã có).
 
-## 4. Phần core còn thiếu (D-200)
+## 4. Phần core còn thiếu
 
 | Giao diện cần | Đi vào |
 |---|---|
@@ -150,7 +150,7 @@ phiên bản, xác thực số điện thoại, logo Bộ Công Thương (37), x
 Hộp việc (việc nhân sự phải xử lý, tính từ dữ liệu của module) khác **hộp thư thông báo** của module
 `notifications` (bước 37, `/me/inbox`, tin đã gửi cho một người). Hai thứ không gộp.
 
-## 5. Tham khảo các sản phẩm hàng đầu (D-201)
+## 5. Tham khảo các sản phẩm hàng đầu
 
 Nghiên cứu ngày 13/11/2026: tài liệu chính thức của Shopify (Polaris, setup guide, index table), Stripe
 (Dashboard, Workbench, MCP, Organizations), Linear (views, inbox, triage, agents), GitHub (command
@@ -192,7 +192,7 @@ cửa hàng, tài khoản, đổi trả, accessibility), web.dev (Core Web Vital
 
 ### Không làm
 
-- **Đối chiếu địa chỉ cũ (ba cấp) sang mới:** trái D-193, do chủ dự án quyết; giữ chỉ danh mục sau sáp
+- **Đối chiếu địa chỉ cũ (ba cấp) sang mới:** trái quyết định của chủ dự án; giữ chỉ danh mục sau sáp
   nhập. Người gõ tên cũ vẫn tìm được phường, xã theo tên mới nhờ tìm không dấu.
 - **Đổi hàng tab ngang của menu con sang thanh bên** như Vercel 2026: giữ hàng tab (mục 2.3); xem lại khi
   có số đo trên giao diện thật.

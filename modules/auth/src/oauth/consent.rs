@@ -1,4 +1,4 @@
-//! `/authorize` và API cho trang consent của giao diện (D-20261126-mcp-oauth mục 5, 6, 8).
+//! `/authorize` và API cho trang consent của giao diện.
 //!
 //! `/authorize` không xác thực: kiểm client và `redirect_uri` trước (sai → 400, KHÔNG chuyển hướng tới địa chỉ chưa
 //! tin), rồi các tham số còn lại (sai → chuyển hướng về client kèm `error`, `state`, `iss`). Hợp lệ thì lưu yêu cầu
@@ -162,7 +162,7 @@ fn redirect_invalid(detail: String) -> Error {
     .with_param("detail", detail)
 }
 
-/// Rủi ro cần xác nhận lại khi cấp (D-20261126-mcp-oauth mục 8).
+/// Rủi ro cần xác nhận lại khi cấp.
 fn sensitive(risk: Risk) -> bool {
     matches!(risk, Risk::Destructive | Risk::Money | Risk::SensitiveData)
 }

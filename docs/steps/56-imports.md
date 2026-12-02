@@ -1,7 +1,6 @@
 # Bước 56 — Chuyển dữ liệu từ nền tảng khác (`imports`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 56 · Luật chung: `docs/steps/README.md` · Quyết định: D-219, D-191,
-> D-186 (pháp luật), D-193 (địa chỉ)
+> Lộ trình: `docs/ROADMAP.md` bước 56 · Luật chung: `docs/steps/README.md`
 
 ## Mục tiêu
 
@@ -32,7 +31,7 @@ cho đơn từ ngoài (bước 45, 48). Cần thêm `autoxide_kernel::net` (ch�
   - `inventory::api` — đặt tồn ban đầu kèm lý do `import`;
   - `customers::api` — tạo hồ sơ khách.
 - **Ngoài phạm vi:**
-  - nhập trực tiếp qua API của nền tảng cũ. Cần tài khoản đối tác, nên làm sau như bộ nối (D-191);
+  - nhập trực tiếp qua API của nền tảng cũ. Cần tài khoản đối tác, nên làm sau như bộ nối;
   - nhập mật khẩu cũ;
   - nhập thẻ quà tặng và số dư (tắt mặc định, bước 47);
   - nhập điểm thưởng. Để làm tay, có báo cáo số dư cũ.
@@ -86,7 +85,7 @@ Gợi ý cột phải đối chiếu lại:
 - **Haravan:** định dạng gần với Shopify.
 - **Sapo, KiotViet:** file Excel có tên cột tiếng Việt.
 
-Lượt nhập dùng job API chung của bước 51 (danh sách job, tiến độ, file kết quả, chạy lại — D-212):
+Lượt nhập dùng job API chung của bước 51 (danh sách job, tiến độ, file kết quả, chạy lại):
 không tự dựng màn theo dõi job riêng.
 
 ### Bảng dữ liệu
@@ -127,7 +126,7 @@ Phạm vi cửa hàng theo bước 34.
 ### Tool MCP · Event · Job · Cấu hình · Mã lỗi
 
 - **Tool MCP:** `imports.list_profiles`, `imports.preview`, `imports.status`. Không có tool `start`: chạy
-  thật ghi dữ liệu hàng loạt nên con người bấm, như luật AI của D-109.
+  thật ghi dữ liệu hàng loạt nên con người bấm, theo luật AI.
 - **Event:** `imports.run_finished` (tổng số), `imports.run_failed`.
 - **Job:**
   - `imports.preview`, `imports.batch` (một lô), `imports.fetch_images`, `imports.redirects`,
@@ -240,7 +239,7 @@ Cả SQLite và Postgres.
 - **Có nhập đánh giá sản phẩm cũ không:** chỉ khi giữ được tên người viết và ngày, và ghi rõ "nhập từ
   <nền tảng>". Không được làm như đánh giá mới (Luật 19/2023: đánh giá phải trung thực).
 
-## Bổ sung theo D-220
+## Bổ sung cho bước 58 (`automations`)
 
 - Nguồn thêm **`autoxide`**: CSV cùng cột với xuất chung của bước 51 (P16), để chuyển dữ liệu giữa hai khách
   hay sửa hàng loạt trên bảng tính rồi nhập lại.

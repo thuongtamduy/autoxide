@@ -1,4 +1,4 @@
-//! Route cung cấp thông tin cho cơ quan (D-364).
+//! Route cung cấp thông tin cho cơ quan.
 
 use super::*;
 use autoxide_kernel::http::{Params, Schema, endpoint};

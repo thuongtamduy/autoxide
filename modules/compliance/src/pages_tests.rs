@@ -1,4 +1,4 @@
-//! Danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): văn bản (keyset theo loại), số chấp nhận
+//! Danh sách có phân trang (bước 70 P9 mục 3): văn bản (keyset theo loại), số chấp nhận
 //! theo phiên bản (keyset trên `GROUP BY`), đồng ý của tôi; sổ mục đích, thời hạn lưu, nhà cung cấp mã theo dõi
 //! (`page_of`); tool MCP trả đúng trang REST trả.
 
@@ -177,7 +177,7 @@ async fn dong_y_cua_toi_va_so_muc_dich_theo_trang() {
 }
 
 /// Thiếu `compliance.documents.read` thì 403 trước khi tham số trang sai thành 422 (luật `permission-first` của
-/// xtask, D-20261126-permission-before-page). Dựng không kèm lớp `x-permissions` của kernel để thấy chính handler
+/// xtask). Dựng không kèm lớp `x-permissions` của kernel để thấy chính handler
 /// kiểm; văn bản không cần có vì quyền được kiểm trước khi tìm.
 #[tokio::test]
 async fn thieu_quyen_xem_chap_nhan_la_403_truoc_tham_so_trang() {

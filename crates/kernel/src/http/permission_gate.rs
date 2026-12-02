@@ -1,4 +1,4 @@
-//! The shared permission check of the HTTP layer (D-20261126-permission-gate): before any extractor of the
+//! The shared permission check of the HTTP layer: before any extractor of the
 //! handler (JSON body, `If-Match`, parameters) and before the service looks a record up, the caller must have at
 //! least one permission listed in the operation's `x-permissions` — otherwise 403 `permission_denied`. A caller
 //! without access does not learn which endpoints need an `ETag`, which fields are wrong or which records exist.

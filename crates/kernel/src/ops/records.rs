@@ -1,4 +1,4 @@
-//! Notes and the activity feed on every record (step 51 P13, D-201): one shared place instead of each
+//! Notes and the activity feed on every record (step 51 P13): one shared place instead of each
 //! module building its own notes.
 //!
 //! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the record's internal notes and event history
@@ -7,7 +7,7 @@
 //!   table `kernel_record_notes` (tenant level). `mentions` mention other people: each must be able to read
 //!   the record; the event `kernel.record_note_added` carries the list for the notifications module to send.
 //!
-//! "Able to read the record": the object registry's lookup (D-123) sees the record, and the caller has the
+//! "Able to read the record": the object registry's lookup sees the record, and the caller has the
 //! permission `<module>.read` of the module that owns that kind. Otherwise 404 as if it did not exist
 //! (existence is not disclosed).
 
@@ -601,7 +601,7 @@ async fn get_record_usages(
     state.require_read(&tenant, &principal, &kind, &id).await?;
     let page = PageRequest::try_from(page)?;
     // Mỗi nguồn đọc một trang với cùng con trỏ (khoá UUID của dòng trỏ tới) rồi gộp theo khoá, như hoạt động
-    // của bản ghi: `limit` dòng đầu của bản gộp là trang đúng, tổng là tổng các nguồn (D-20261126-list-pages-done).
+    // của bản ghi: `limit` dòng đầu của bản gộp là trang đúng, tổng là tổng các nguồn.
     let mut merged: Option<Page<crate::ops::usages::KeyedReferrer>> = None;
     for (module, source) in state.references.all() {
         // Chỉ module người gọi đọc được: tiêu đề bản ghi của module khác không lộ.
@@ -687,7 +687,7 @@ async fn list_record_types(
         })
         .collect();
     // Loại bản ghi do module khai trong code (sổ tài nguyên cố định theo bản build): phân trang trong bộ nhớ
-    // theo tên loại (D-20261125-list-pages mục 4).
+    // theo tên loại.
     page_of(types, |kind| kind.kind.clone(), &page)
 }
 

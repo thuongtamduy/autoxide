@@ -1,4 +1,4 @@
-//! `m0023_phone_otp_state`: trạng thái chống đoán mã đăng nhập SMS theo số (PT-7, D-20261126-otp-nist). Cả hai bảng chỉ
+//! `m0023_phone_otp_state`: trạng thái chống đoán mã đăng nhập SMS theo số (PT-7). Cả hai bảng chỉ
 //! giữ khoá của số (`SecretKey::phone_key`: HMAC-SHA256 theo khách), không giữ số.
 //!
 //! - `compliance_phone_known_clients`: client (`ip_hash::client_fingerprint`, như

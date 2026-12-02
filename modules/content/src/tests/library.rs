@@ -355,7 +355,7 @@ async fn menu() {
     .unwrap();
 }
 
-/// Sổ đối tượng `content.term` (D-238): tên theo ngôn ngữ (thiếu thì mặc định), đường dẫn công
+/// Sổ đối tượng `content.term`: tên theo ngôn ngữ (thiếu thì mặc định), đường dẫn công
 /// khai, tra theo lô, danh mục con có giới hạn; `content.entry` trả ảnh đại diện.
 #[tokio::test]
 async fn so_doi_tuong_content_term() {
@@ -443,7 +443,7 @@ async fn so_doi_tuong_content_term() {
     .unwrap();
 }
 
-/// Menu cũ đọc được qua `LegacyMenus` cho module `menus` nhập sang (D-238): cây và đích giữ
+/// Menu cũ đọc được qua `LegacyMenus` cho module `menus` nhập sang: cây và đích giữ
 /// nguyên.
 #[tokio::test]
 async fn doc_menu_cu() {
@@ -542,7 +542,7 @@ async fn phan_loai_cong_khai_chi_theo_bai_dang_hien() {
         );
         assert_eq!(by_slug().await.unwrap().1.id, secret.term.id);
 
-        // Bài bị ẩn vì vụ việc (D-363): như chưa đăng.
+        // Bài bị ẩn vì vụ việc: như chưa đăng.
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<Published>()

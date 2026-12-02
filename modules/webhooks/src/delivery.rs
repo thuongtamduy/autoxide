@@ -139,7 +139,7 @@ pub(crate) const STATUS_FAILED: &str = "failed";
 /// Header đánh dấu lần gửi từ một sandbox (giá trị `true`); lần gửi từ khách thật không có header này.
 pub(crate) const SANDBOX_HEADER: &str = "Autoxide-Sandbox";
 
-/// Sandbox (D-232): URL không có trong `kernel.sandbox.webhook_urls` — giữ ở hộp thư giả, không gửi.
+/// Sandbox: URL không có trong `kernel.sandbox.webhook_urls` — giữ ở hộp thư giả, không gửi.
 pub(crate) const STATUS_SANDBOXED: &str = "sandboxed";
 
 /// Chạy job gửi (job theo khách: database và secret của khách mang job).
@@ -155,7 +155,7 @@ pub(crate) struct Sender {
 impl Sender {
     /// HTTP client dùng chung: không theo chuyển hướng (địa chỉ đã kiểm là địa chỉ được
     /// gọi), giới hạn thời gian chờ, và — trừ khi cấu hình cho phép — chỉ kết nối tới IP
-    /// public (D-149).
+    /// public.
     pub(crate) fn client(
         timeout: Duration,
         allow_private_networks: bool,
@@ -206,7 +206,7 @@ impl JobHandler for Sender {
             return Ok(());
         };
         // Lần gửi đã hỏng hẳn mà job chạy lại từ lần đầu: người vận hành vừa đưa job từ
-        // dead-letter queue về (`autoxide jobs retry`) — mở lại lần gửi rồi gửi thật (D-161).
+        // dead-letter queue về (`autoxide jobs retry`) — mở lại lần gửi rồi gửi thật.
         // Lần đầu bình thường thì lần gửi luôn đang `pending`.
         if row.status == STATUS_FAILED && job.attempt == 1 && self.reopen(tenant, &row).await? {
             row.status = STATUS_PENDING.to_owned();
@@ -230,7 +230,7 @@ impl JobHandler for Sender {
             return Ok(());
         }
 
-        // Sandbox (D-232): chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
+        // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
         if !webhook_allowed(self.settings.as_ref(), tenant, &target.url).await? {
             let body = serde_json::from_str(&row.body).unwrap_or(serde_json::Value::Null);
             let held =
@@ -292,7 +292,7 @@ impl JobHandler for Sender {
             }
             Err(error) => {
                 // Lý do chi tiết (chuỗi lỗi của reqwest) chỉ vào log của máy chủ, không vào
-                // lịch sử gửi mà API trả ra: nó giúp dò cổng và máy trong mạng (D-149). Không
+                // lịch sử gửi mà API trả ra: nó giúp dò cổng và máy trong mạng. Không
                 // ghi URL (có thể chứa token trong query).
                 let detail = std::error::Error::source(&error).map(ToString::to_string);
                 tracing::warn!(delivery_id = %row.id, detail, "webhook request failed");

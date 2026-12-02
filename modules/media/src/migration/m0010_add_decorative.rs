@@ -1,5 +1,5 @@
 //! Cột `decorative` của `media_item`: ảnh chỉ để trang trí — `alt` để trống có chủ ý, khác "chưa
-//! có alt" (đề bài giao diện B5, D-266). Tệp có sẵn: `false`.
+//! có alt" (đề bài giao diện B5). Tệp có sẵn: `false`.
 
 use autoxide_kernel::migration::prelude::*;
 

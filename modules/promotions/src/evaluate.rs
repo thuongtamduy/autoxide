@@ -35,12 +35,12 @@ pub(crate) struct Options {
     pub include: Option<Arc<Program>>,
     /// Chạy thử "không có chương trình": bỏ chương trình này.
     pub exclude: Option<Uuid>,
-    /// Chỉ giảm tự động lớp `product` không điều kiện giỏ (giá công khai, D-200).
+    /// Chỉ giảm tự động lớp `product` không điều kiện giỏ (giá công khai).
     pub unconditional_only: bool,
 }
 
 /// Chương trình giảm tự động lớp `product` không phụ thuộc giỏ: giá sau giảm của một đơn vị là
-/// giá công khai được (D-200, D-208…D-218).
+/// giá công khai được.
 pub(crate) fn unconditional(program: &Program) -> bool {
     use crate::model::{Kind, Scope};
     program.trigger == Trigger::Automatic
@@ -632,7 +632,7 @@ fn funding(
 }
 
 /// Dấu vân tay: giỏ chuẩn hoá (dòng theo `line_key`, mã chữ hoa, voucher sắp xếp) và kết quả
-/// (chương trình đã áp, số tiền) — không có `at` (D-222).
+/// (chương trình đã áp, số tiền) — không có `at`.
 pub(crate) fn fingerprint(cart: &Cart, evaluation: &Evaluation) -> String {
     autoxide_kernel::secret::sha256(&canonical_cart(cart, Some(evaluation)))
 }

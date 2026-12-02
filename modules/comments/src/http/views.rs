@@ -1,6 +1,6 @@
 //! Hình dạng trả về của module, dùng chung cho REST và tool MCP. Kiểu công khai (`PublicComment`…)
 //! KHÔNG BAO GIỜ có email, dấu vết IP, lý do giữ lại hay trạng thái thật của bình luận chưa hiện.
-//! Tên schema mang tiền tố `Comment…` để không trùng module khác (D-140).
+//! Tên schema mang tiền tố `Comment…` để không trùng module khác.
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;

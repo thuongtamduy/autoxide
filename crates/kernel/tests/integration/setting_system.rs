@@ -1,4 +1,4 @@
-//! Một hệ cài đặt (D-20261128-settings-one-system): luật chéo lúc lưu cho cài đặt cấp khách (REST) và theo cây
+//! Một hệ cài đặt: luật chéo lúc lưu cho cài đặt cấp khách (REST) và theo cây
 //! (đường của module giữ kho), cache giá trị theo cây (trúng cache không đọc kho, ghi thì bỏ cache), và hai lần
 //! lưu đồng thời không cùng lọt luật. Chạy trên cả SQLite và Postgres.
 

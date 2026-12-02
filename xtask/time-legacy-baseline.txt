@@ -1,6 +1,6 @@
 # Chỗ còn dùng đường cũ của `autoxide_kernel::time` — tên nhận hay trả kiểu của `jiff` (`SignedDuration`,
 # `time::zone`, `from_local`, `parse_clock`, `duration_since`, `in_zone`, `Date::weekday`) — luật `time-legacy` của
-# `cargo xtask check` (D-20261128-time-duration-ops, D-20261127-transition-paths). Mỗi dòng: `<luật> <số chỗ tối đa>
+# `cargo xtask check`. Mỗi dòng: `<luật> <số chỗ tối đa>
 # <đường dẫn>` như `security-baseline.txt`. Chỉ được giảm: chuyển một file sang `time::Duration`, `TimeZone`,
 # `TimeOfDay`, `Weekday`, `DateTime` thì hạ số / xoá dòng. Không thêm dòng mới. Danh sách rỗng thì gắn
 # `#[deprecated]` cho đường cũ ở bản phát hành đó, bản sau gỡ.

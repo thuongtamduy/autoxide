@@ -1,6 +1,6 @@
-//! i18n: error messages in the client's language (D-057).
+//! i18n: error messages in the client's language.
 //!
-//! - The error `code` is the i18n key (D-039). The English sentence lives where the error is created; other
+//! - The error `code` is the i18n key. The English sentence lives where the error is created; other
 //!   languages live in each crate's `locales/<language>.json` (`{"code": "sentence"}`), with the same
 //!   `{name}` placeholders as the English sentence.
 //! - The client picks a language with the `Accept-Language` header; if none is given, or the language is
@@ -83,11 +83,11 @@ fn parse_quality(raw: &str) -> u16 {
     std::cmp::min(whole + padded.parse::<u16>().unwrap_or(0), 1000)
 }
 
-/// The translation-key prefix for the template sentence of a per-field error (D-262):
+/// The translation-key prefix for the template sentence of a per-field error:
 /// `field:must not be empty`.
 pub const FIELD_PREFIX: &str = "field:";
 
-/// The translation-key prefix for a user-facing description (permission and event descriptions - D-264):
+/// The translation-key prefix for a user-facing description (permission and event descriptions):
 /// `text:<English sentence>`.
 pub const TEXT_PREFIX: &str = "text:";
 
@@ -128,7 +128,7 @@ impl Translations {
                     }
                 };
                 for (code, text) in entries {
-                    // Câu mẫu của lỗi từng ô (`field:<câu tiếng Anh>`, D-262) là của chung: hai module
+                    // Câu mẫu của lỗi từng ô (`field:<câu tiếng Anh>`) là của chung: hai module
                     // cùng câu thì phải cùng bản dịch.
                     if code.starts_with(FIELD_PREFIX) || code.starts_with(TEXT_PREFIX) {
                         if let Some(known) = vi.get(&code)
@@ -234,7 +234,7 @@ impl Translations {
 /// Fills every `{name}` of `template` with `params`; `None` if any placeholder has no value.
 ///
 /// One pass, left to right: an already-filled value is not read again, so text typed by a user (e.g. a
-/// form's reply containing `{x}` or `{id}`) cannot break the template or be substituted again (D-150).
+/// form's reply containing `{x}` or `{id}`) cannot break the template or be substituted again.
 pub(crate) fn fill_all(template: &str, params: &[(&str, &str)]) -> Option<String> {
     let mut text = String::with_capacity(template.len());
     let mut rest = template;
@@ -397,7 +397,7 @@ mod tests {
     }
 }
 
-// Thử phá header `Accept-Language` và mã ngôn ngữ (D-20261123-property-fuzzing).
+// Thử phá header `Accept-Language` và mã ngôn ngữ.
 #[cfg(test)]
 mod properties {
     use super::*;

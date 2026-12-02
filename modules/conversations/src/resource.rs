@@ -1,4 +1,4 @@
-//! Bộ tra loại đối tượng `conversations.thread` cho sổ đối tượng (D-123): phiếu hỗ trợ chuyển từ
+//! Bộ tra loại đối tượng `conversations.thread` cho sổ đối tượng: phiếu hỗ trợ chuyển từ
 //! chat liên kết về cuộc trò chuyện. Không công khai, không lộ nội dung.
 
 use autoxide_kernel::error::Error;

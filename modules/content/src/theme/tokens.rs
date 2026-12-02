@@ -1,4 +1,4 @@
-//! Token của bộ giao diện website (bước 67, D-229, D-20261122-theme-tokens): tên → giá trị phẳng,
+//! Token của bộ giao diện website (bước 67): tên → giá trị phẳng,
 //! để giao diện gán thẳng thành biến CSS. Không CSS, không mã màu tự do trong khối — khối chỉ nêu tên
 //! token (`primary`…), đổi token là mọi trang đổi theo.
 //!

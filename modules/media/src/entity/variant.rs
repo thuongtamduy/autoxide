@@ -1,4 +1,4 @@
-//! Bảng `media_variant`: ảnh thu nhỏ của một phiên bản nội dung (D-093).
+//! Bảng `media_variant`: ảnh thu nhỏ của một phiên bản nội dung.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -25,12 +25,12 @@ impl Model {
         storage_key(self.item_id, self.version_id, self.width, &self.content_type)
     }
 
-    /// Bản WebP (D-196), làm thêm bên cạnh bản JPEG / PNG cùng cỡ.
+    /// Bản WebP, làm thêm bên cạnh bản JPEG / PNG cùng cỡ.
     pub(crate) fn is_webp(&self) -> bool {
         self.content_type == WEBP
     }
 
-    /// Bản AVIF (bước 39 B8, D-20261119-step39-avif), làm bằng job nền khi bật `AUTOXIDE_MEDIA_AVIF`.
+    /// Bản AVIF (bước 39 B8), làm bằng job nền khi bật `AUTOXIDE_MEDIA_AVIF`.
     pub(crate) fn is_avif(&self) -> bool {
         self.content_type == AVIF
     }

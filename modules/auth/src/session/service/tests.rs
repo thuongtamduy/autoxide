@@ -263,7 +263,7 @@ async fn refresh_token_het_han_khong_dung_duoc() {
 }
 
 /// Kiểm mật khẩu rồi mới cấp: mật khẩu đổi xen giữa (đặt lại, khoá tài khoản) thì không cấp
-/// được — `lock_grant` so hash vừa kiểm trong transaction cấp (D-156).
+/// được — `lock_grant` so hash vừa kiểm trong transaction cấp.
 #[tokio::test]
 async fn mat_khau_doi_giua_luc_kiem_va_luc_cap_thi_khong_cap() {
     TestDatabase::run(async |test| {

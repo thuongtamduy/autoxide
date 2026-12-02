@@ -1,4 +1,4 @@
-//! Bảng của module `reporting` (lớp `db` của kernel, D-20261126-kernel-data-layer) — mọi bảng là cấp khách hàng
+//! Bảng của module `reporting` (lớp `db` của kernel) — mọi bảng là cấp khách hàng
 //! (`tenant_id`).
 //!
 //! - `reporting_local_facts`: số liệu rút từ event, ở database của khách NGUỒN (`tenant_id` là

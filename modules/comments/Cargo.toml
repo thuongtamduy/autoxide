@@ -13,8 +13,8 @@ publish.workspace = true
 
 [features]
 # Lệnh `comments.bench_seed` sinh dữ liệu đo (bước 39 B1); bật qua feature `bench-seed` của `autoxide`.
-# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit` (D-20261126-contract-tiers): phụ thuộc thường, tuỳ chọn, chỉ
-# bật cùng feature này (D-20261130-bench-seed-testkit).
+# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ
+# bật cùng feature này.
 bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]

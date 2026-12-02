@@ -660,7 +660,7 @@ Mail sent for a tenant links to pages of that tenant's website or app. Two layer
    tenant can also turn on a mail link the server has no address for.
 
 Both `kernel.public_url` and a link setting point mail at a host, so the host is checked
-(D-20261125-tenant-site-verified):
+:
 
 - **Several tenants** (`AUTOXIDE_TENANCY_MODE=multi`): the address must be `https://`, on the default
   port, on a domain the tenant has **verified** right now (see "Custom domains of tenants") or on the

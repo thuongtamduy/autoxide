@@ -119,7 +119,7 @@ pub trait SupportIntake: Send + Sync {
     async fn open(&self, tenant: &TenantContext, ticket: NewTicket) -> Result<TicketRef, Error>;
 }
 
-/// A question intent that a [`FactSource`] can answer with exact data (D-230).
+/// A question intent that a [`FactSource`] can answer with exact data.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct FactIntent {
@@ -265,7 +265,7 @@ pub enum ReplyDecision {
     Handoff,
 }
 
-/// The automatic responder (D-230) — `conversations` (step 61) calls it for chat messages.
+/// The automatic responder — `conversations` (step 61) calls it for chat messages.
 #[autoxide_kernel::async_trait]
 pub trait AutoResponder: Send + Sync {
     async fn decide(

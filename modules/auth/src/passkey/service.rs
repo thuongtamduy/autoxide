@@ -103,7 +103,7 @@ impl PasskeyService {
 
     /// Bắt đầu đăng ký một passkey cho người dùng `user_id` (đã đăng nhập).
     /// Đòi mật khẩu hiện tại: access token bị lộ không đủ để gắn passkey của kẻ gian vào
-    /// tài khoản (D-079).
+    /// tài khoản.
     pub(crate) async fn start_registration<'a>(
         &self,
         tenant: &TenantContext,
@@ -326,7 +326,7 @@ impl PasskeyService {
         self.sessions.login_with_passkey(tenant, stored.user_id, stored.id, user_agent).await
     }
 
-    /// Xác nhận lại người đang đăng nhập `user_id` bằng passkey (D-272), thay cho mật khẩu ở thao
+    /// Xác nhận lại người đang đăng nhập `user_id` bằng passkey, thay cho mật khẩu ở thao
     /// tác nhạy cảm (tạo API key). Nghi thức lấy từ `POST /login/passkey/options` như khi đăng
     /// nhập; passkey phải là của chính `user_id`. Trả ID của passkey đã dùng.
     pub(crate) async fn reauthenticate(
@@ -511,7 +511,7 @@ pub(super) fn now() -> Timestamp {
 }
 
 /// Event `auth.passkey_removed`; quản trị viên gỡ thì `after.by_administrator` (như
-/// `auth.mfa_disabled`, D-159).
+/// `auth.mfa_disabled`).
 pub(super) fn removed_event(name: &str, by_admin: bool) -> events::PasskeyRemoved {
     events::PasskeyRemoved {
         before: Some(json!({"name": name})),

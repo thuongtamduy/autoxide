@@ -7,7 +7,7 @@
 //! [`MAX_CHAIN_DEPTH`](crate::config::MAX_CHAIN_DEPTH) thì ghi lần chạy `skipped`
 //! (`automations.loop_detected`) thay vì chạy.
 //!
-//! Phạm vi tổ chức (L-8 của rà soát bảo mật 2026-11, D-20261125-event-org): luật của nút gốc nhận event của cả
+//! Phạm vi tổ chức (L-8 của rà soát bảo mật 2026-11): luật của nút gốc nhận event của cả
 //! khách; luật của một nút con chỉ nhận event mà [`Delivered::org_id`] nằm trong nhánh của nút đó. Event không
 //! nêu nút (của cả khách, hay module chưa ghi nút) chỉ tới luật của nút gốc — như luồng event (SSE) chỉ cho
 //! người có quyền cả khách thấy event không rõ nhánh.
@@ -40,7 +40,7 @@ pub(crate) struct EventTrigger(pub Arc<Automations>);
 impl EventHandler for EventTrigger {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let tenant = &event.tenant;
-        // API key bị thu hồi: luật nó đã tạo / bật tạm dừng (D-20261121-automation-credential).
+        // API key bị thu hồi: luật nó đã tạo / bật tạm dừng.
         if event.name == API_KEY_REVOKED
             && let Some(key) = event
                 .subject
@@ -50,7 +50,7 @@ impl EventHandler for EventTrigger {
         {
             self.0.credential_revoked(tenant, key).await?;
         }
-        // Grant OAuth bị thu hồi: luật client đó đã tạo / bật tạm dừng như với API key (D-20261126-mcp-oauth).
+        // Grant OAuth bị thu hồi: luật client đó đã tạo / bật tạm dừng như với API key.
         if event.name == OAUTH_GRANT_REVOKED
             && let Some(grant) = event
                 .subject
@@ -61,8 +61,7 @@ impl EventHandler for EventTrigger {
             self.0.credential_revoked(tenant, grant).await?;
         }
         // Mọi cửa vào tài khoản `run_as` vừa bị cắt (khoá, lấy lại bằng mail, khoá hẳn, xoá — có thể vì kẻ lạ
-        // đã chiếm nó): luật của nó tạm dừng tới khi một người có quyền xem lại và bật lại
-        // (D-20261126-automation-owner-revoked).
+        // đã chiếm nó): luật của nó tạm dừng tới khi một người có quyền xem lại và bật lại.
         if let Some(user) = autoxide_kernel::accounts::revoked_user(event) {
             self.0.owner_revoked(tenant, user).await?;
         }

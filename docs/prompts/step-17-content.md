@@ -5,7 +5,7 @@ mở phiên mới ở gốc repo và gửi:
 
 > Làm bước 17 theo `docs/prompts/step-17-content.md`.
 
-Phần dưới là đề bài. Quyết định nền: D-096, D-098, D-100, D-101, D-102. Khảo sát và nguồn:
+Phần dưới là đề bài. Khảo sát và nguồn:
 `docs/research/content.md`. Đề bài này mô tả **cái cần có và các ràng buộc**; tên hàm, cách chia
 file, chi tiết migration do agent làm quyết. Chỗ nào đề bài mâu thuẫn với code thật hoặc với
 `CLAUDE.md` thì `CLAUDE.md` thắng — dừng lại, ghi quyết định mới, không lặng lẽ làm khác.
@@ -16,7 +16,7 @@ file, chi tiết migration do agent làm quyết. Chỗ nào đề bài mâu thu
 
 1. Bước 15 (nền chung) và 16 (`media`) phải đã `[x]` trong `docs/ROADMAP.md`. Chưa thì làm
    chúng trước theo thứ tự (skill `next-step`), rồi mới vào bước 17.
-2. Đọc trước: `CLAUDE.md`; `docs/ROADMAP.md` bước 15–17; `docs/DECISIONS.md` từ D-080 trở đi;
+2. Đọc trước: `CLAUDE.md`; `docs/ROADMAP.md` bước 15–17;
    mục "Khuyến nghị cho Autoxide `content`" của `docs/research/content.md`;
    `docs/MODULE_GUIDE.vi.md`; module `notes` (khuôn mẫu đầy đủ) và `files` (dọn và xuất dữ liệu
    cá nhân, nhận event).
@@ -28,7 +28,7 @@ file, chi tiết migration do agent làm quyết. Chỗ nào đề bài mâu thu
 
 ## 1. Phạm vi
 
-**Có:** bài viết, trang (có cấp cha con — D-101), danh mục, thẻ, tác giả, menu, phiên bản, đa
+**Có:** bài viết, trang (có cấp cha con), danh mục, thẻ, tác giả, menu, phiên bản, đa
 ngôn ngữ, SEO, hẹn giờ, xem trước, chuyển hướng, dữ liệu cho sitemap và feed, endpoint công khai,
 event, tool MCP.
 
@@ -98,7 +98,7 @@ rõ trong tài liệu API.
   tiền tố ngôn ngữ — website tự ghép. Bài và trang dùng chung không gian đường dẫn (unique
   (`locale`, `path`)), nên trang tên `blog` có trang con trùng đường dẫn với bài sẽ bị chặn bằng
   `content.path_taken`.
-- **Cây trang** (D-101): cha phải là trang cùng ngôn ngữ; sâu tối đa 5 cấp; chặn vòng lặp. Đổi
+- **Cây trang**: cha phải là trang cùng ngôn ngữ; sâu tối đa 5 cấp; chặn vòng lặp. Đổi
   cha là thao tác riêng `move` (cần `content.publish` nếu mục đang công khai), có hiệu lực ngay
   cho cả nháp lẫn bản công khai. Mọi thay đổi cây của một ngôn ngữ (`move`, đăng trang có slug
   đổi) bắt đầu transaction bằng việc cập nhật dòng của ngôn ngữ đó trong `content_tree_locks` —
@@ -129,7 +129,7 @@ rõ trong tài liệu API.
   đầu bằng `/`). Danh sách cuối cùng chốt cùng repo giao diện; công bố JSON Schema của thân bài
   trong OpenAPI. `body_schema_version` = 1; đổi danh sách về sau phải migrate cả revision.
 - Giới hạn: kích thước (`AUTOXIDE_CONTENT_MAX_BODY_BYTES`), độ sâu, số node. Mọi lỗi báo **một
-  lần**, mỗi lỗi kèm vị trí trong JSON (D-083).
+  lần**, mỗi lỗi kèm vị trí trong JSON.
 - Lúc lưu: trích `plain_text` (cho tìm kiếm và tóm tắt), `word_count` (đếm theo khoảng trắng —
   với tiếng Việt là đếm âm tiết), `reading_time_minutes` (theo
   `AUTOXIDE_CONTENT_WORDS_PER_MINUTE`, mặc định 238 — con số cho tiếng Anh, tài liệu phải nói rõ
@@ -154,9 +154,9 @@ bước 15. Danh sách dùng `fetch_page` (cursor), lọc và sắp xếp theo b
   `GET/PATCH/DELETE /authors/{id}`; `GET /menus`, `GET/PUT /menus/{key}?locale=` (`PUT` thay cả
   cây item); `GET/POST /redirects`, `GET/PATCH/DELETE /redirects/{id}`.
 
-**`If-Match` bắt buộc** (D-102) cho `PATCH`, `DELETE` và mọi thao tác đổi trạng thái của mục
+**`If-Match` bắt buộc** cho `PATCH`, `DELETE` và mọi thao tác đổi trạng thái của mục
 (`publish`, `unpublish`, `archive`, `move`, `restore`, tạo lịch): thiếu thì 428
-`precondition_required`, sai thì 412 (D-084). Thêm `ErrorKind` cho 428 vào kernel nếu chưa có.
+`precondition_required`, sai thì 412. Thêm `ErrorKind` cho 428 vào kernel nếu chưa có.
 Menu `PUT` cũng bắt buộc.
 
 **Công khai** (không cần đăng nhập, chỉ đọc `content_published`, có cache của bước 15):

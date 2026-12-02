@@ -1,5 +1,5 @@
 //! Tính lại `auth_user.search_text` dạng bỏ dấu (`search::fold`), để "dat" tìm ra "Đạt"
-//! như nhau trên SQLite và Postgres (D-104).
+//! như nhau trên SQLite và Postgres.
 
 use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
 use autoxide_kernel::migration::prelude::*;

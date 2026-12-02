@@ -1,6 +1,6 @@
 //! Event module `content` phát. Cùng hình dạng `{"before": …, "after": …}` với mọi module
 //! (audit ghi "trước / sau"); event đổi bản công khai thêm `published` với đủ dữ liệu để
-//! website làm mới cache (D-102). Event ghi CÙNG transaction với thay đổi.
+//! website làm mới cache. Event ghi CÙNG transaction với thay đổi.
 
 use autoxide_kernel::event::{Event, EventInfo};
 use serde::Serialize;

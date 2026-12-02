@@ -1,4 +1,4 @@
-//! Quản lý trả lời tự động (D-230): duyệt câu trả lời mẫu, xem thử, nhật ký, phản hồi "hữu ích /
+//! Quản lý trả lời tự động: duyệt câu trả lời mẫu, xem thử, nhật ký, phản hồi "hữu ích /
 //! không đúng" của người mua, nút "gặp nhân viên".
 
 use autoxide_kernel::time::{Date, Duration, Timestamp};

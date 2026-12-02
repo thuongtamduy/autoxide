@@ -1,4 +1,4 @@
-//! Ma trận nâng cấp của CI (bước 71 G3, D-20261130-upgrade-matrix): các kịch bản chỉ hứa cho MỘT bước nâng, nên chỉ
+//! Ma trận nâng cấp của CI (bước 71 G3): các kịch bản chỉ hứa cho MỘT bước nâng, nên chỉ
 //! chạy khi image là bản phát hành ngay trước (`TEST_UPGRADE_PREVIOUS=true`, `cargo xtask upgrade-test` đặt):
 //!
 //! - bản cũ đang chạy trong lúc `autoxide upgrade` nâng database (migration mở rộng), rồi bản cũ và bản mới cùng phục
@@ -11,7 +11,7 @@
 use super::*;
 
 /// Module chạy ở cả hai bản: bản cũ bật `official` (gồm thuế, sổ, chứng từ, thương mại) và `newsletter`; bản mới
-/// phải nêu tên chúng (D-20261130-module-tiers-1-0).
+/// phải nêu tên chúng.
 const MODULES: &str = "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,newsletter";
 
 /// Khoá gốc chỉ cho test (chế độ `multi` bắt buộc có).

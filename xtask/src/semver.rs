@@ -1,5 +1,5 @@
 //! `cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown]`: báo thay đổi phá vỡ của
-//! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks` (D-233, đặc tả 31 A7, bước 70 P4).
+//! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks` (đặc tả 31 A7, bước 70 P4).
 //!
 //! - Hợp đồng (`docs/COMPATIBILITY.md`): `autoxide-kernel`, `autoxide-testkit`, crate `autoxide` (thư viện,
 //!   `autoxide::Autoxide`) và crate của mọi module hạng core / official — đọc từ bảng sinh tự động của
@@ -7,8 +7,8 @@
 //! - `--changed <rev>`: chỉ kiểm crate có file thuộc phần công khai đổi so với `<rev>` (job CI của pull
 //!   request: kiểm hết ~30 crate mất gần một giờ, nên PR chỉ kiểm thứ nó chạm).
 //!
-//! - Còn `0.x`: chỉ báo cáo (thoát 0 dù có phá vỡ) — mọi bản minor của `0.x` được phép phá vỡ
-//!   (D-167). Từ `1.0.0`, hay với `--deny`: có phá vỡ thì thoát 1.
+//! - Còn `0.x`: chỉ báo cáo (thoát 0 dù có phá vỡ) — mọi bản minor của `0.x` được phép phá vỡ.
+//!   Từ `1.0.0`, hay với `--deny`: có phá vỡ thì thoát 1.
 //! - `--markdown`: in mục `### Breaking (Rust)` để chép vào `CHANGELOG.md` lúc phát hành.
 //! - Còn `0.x`, công cụ ép so như bản **patch** (`--release-type patch`): với `0.x`, bản minor được coi
 //!   như major nên công cụ sẽ không báo gì; so như patch thì mọi thay đổi phá vỡ đều hiện. Từ `1.0` so
@@ -19,8 +19,8 @@
 //!   `CARGO_TARGET_DIR`): tự công cụ dựng mỗi crate trong một target dir riêng nên mỗi crate biên dịch lại toàn
 //!   bộ phụ thuộc, hai lần (baseline và bản hiện tại). Rustdoc JSON vẫn do công cụ dựng như cũ (cùng project
 //!   giả, cùng feature), chỉ phần biên dịch được dùng lại — kết quả không đổi. Thư mục bị xoá ở đầu mỗi lần
-//!   chạy (D-20261125-semver-job-time).
-//! - Chạy với feature mặc định (`--default-features`): phần `unstable::` của kernel không tính (D-20261126-contract-tiers).
+//!   chạy.
+//! - Chạy với feature mặc định (`--default-features`): phần `unstable::` của kernel không tính.
 //! - `--shard k/n`: chỉ crate thứ k, k+n, … của danh sách (sau `--changed`) — CI chia crate ra n máy.
 
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ use std::process::Command;
 
 use crate::affected::Shard;
 
-/// Crate nền luôn là hợp đồng (D-164, D-167, D-20261121-external-modules), kèm đường dẫn của phần
+/// Crate nền luôn là hợp đồng, kèm đường dẫn của phần
 /// công khai: sửa file ở đó thì job CI của pull request kiểm crate này.
 const BASE_CRATES: [(&str, &[&str]); 3] = [
     ("autoxide-kernel", &["crates/kernel/"]),
@@ -105,7 +105,7 @@ pub fn contract(root: &Path) -> Result<Vec<Contract>, String> {
         crates.push(Contract {
             // Quy ước tên crate: `autoxide-<module>`, `_` thành `-` (vd `einvoice_sepay`).
             krate: format!("autoxide-{}", module.replace('_', "-")),
-            // Module chỉ mở `pub mod api;` và `pub fn module(…)` ở `lib.rs` (D-031).
+            // Module chỉ mở `pub mod api;` và `pub fn module(…)` ở `lib.rs`.
             paths: vec![
                 format!("{dir}/src/lib.rs"),
                 format!("{dir}/src/api.rs"),
@@ -129,6 +129,11 @@ pub enum Mode {
 }
 
 /// Số major của một phiên bản (`1.2.3`) hay tag (`v1.2.3`).
+/// `version` của workspace từ `1.0.0` trở lên: các luật tương thích (migration-safety…) chặn thay vì chỉ cảnh báo.
+pub fn is_stable(version: &str) -> bool {
+    major(version).is_some_and(|major| major >= 1)
+}
+
 fn major(version: &str) -> Option<u64> {
     version.trim_start_matches('v').split('.').next().and_then(|major| major.parse::<u64>().ok())
 }
@@ -315,7 +320,7 @@ pub fn run(
                 &base,
                 "--release-type",
                 release_type(&version),
-                // Chỉ feature mặc định (D-20261126-contract-tiers): phần sau feature `unstable` (và các feature chỉ cho
+                // Chỉ feature mặc định: phần sau feature `unstable` (và các feature chỉ cho
                 // test như `testing`) không phải hợp đồng SemVer. Không có cờ này công cụ bật mọi feature trừ vài tên
                 // quen (`unstable`, `nightly`…), nên `testing` của kernel sẽ bị tính.
                 "--default-features",

@@ -1,7 +1,6 @@
 //! Migration lock: only ONE process runs a database's migrations at a time.
 //!
-//! Needed when the server migrates itself on startup (`AUTOXIDE_MIGRATE_ON_START`,
-//! D-20261121-migrate-on-start): when several server instances start at once, the first one migrates and the
+//! Needed when the server migrates itself on startup (`AUTOXIDE_MIGRATE_ON_START`): when several server instances start at once, the first one migrates and the
 //! others wait for it to finish, then find nothing left to do. `autoxide migrate up` takes this lock too.
 //!
 //! The two databases have no common mechanism, so the code branches here (behind a single type,
@@ -16,7 +15,7 @@
 //!   (`File::try_lock`) on the file `<database>.migrate-lock` next to it. If the process dies the operating
 //!   system releases it. An in-memory SQLite database is visible to one process only: no lock is needed.
 //!
-//! Two locks (D-20261126-placement-migration-exclusive): the main one ([`MigrationLock::acquire`]) for the
+//! Two locks: the main one ([`MigrationLock::acquire`]) for the
 //! control database, and [`MigrationLock::acquire_placements`] for the tenant databases (placements), so a long
 //! background run over the placements never holds up a server that starts and only migrates the main
 //! database. Whoever needs both takes the main one first.

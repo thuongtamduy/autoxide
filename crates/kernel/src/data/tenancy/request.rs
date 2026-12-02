@@ -94,8 +94,7 @@ impl TenantHint {
 /// The tenant whose budget a request uses — the rate limit per tenant and the plan's `kernel.api_requests` quota.
 /// Built only from an authenticated caller ([`SignedInTenant::of`]), never from [`TenantHint`]: a request
 /// without a credential that names a tenant (`Autoxide-Tenant`, `Host`) can neither drain that tenant's budget
-/// nor be refused because that tenant is at its limit (D-20261126-tenant-rate-limit,
-/// D-20261128-tenant-runtime-guard). The quota functions take this type, so a tenant read from a hint cannot be
+/// nor be refused because that tenant is at its limit. The quota functions take this type, so a tenant read from a hint cannot be
 /// passed to them by mistake. It guards against mistakes only, not against hostile code: anyone can build a
 /// `Principal` (tests do), so build this from the request's authenticated caller, never from a hand-made one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -175,7 +174,7 @@ async fn authenticate_once(
     // API key giới hạn dải IP (bước 54): kiểm ở một chỗ cho mọi endpoint REST và MCP.
     let client = parts.extensions.get::<crate::http::ClientIp>().and_then(|ip| ip.0);
     principal.admits(client)?;
-    // Token OAuth chỉ dùng được ở đúng resource nó được cấp (RFC 8707, D-20261126-mcp-oauth).
+    // Token OAuth chỉ dùng được ở đúng resource nó được cấp (RFC 8707).
     crate::http::admit_audience(parts, &principal)?;
     let principal = match parts.extensions.get::<DatabaseRegistry>() {
         Some(registry) if registry.mode() == TenancyMode::Multi => {
@@ -252,7 +251,7 @@ pub(crate) async fn tenant(parts: &mut Parts) -> Result<TenantContext, Error> {
         slot.note_tenant(&tenant);
     }
     crate::http::RequestSpan::note_tenant(&parts.extensions, tenant.id());
-    // Sandbox (D-232): lớp HTTP thêm `Autoxide-Sandbox` và `X-Robots-Tag` vào response.
+    // Sandbox: lớp HTTP thêm `Autoxide-Sandbox` và `X-Robots-Tag` vào response.
     if let Some(slot) = parts.extensions.get::<super::sandbox::headers::SandboxSlot>() {
         slot.note(&tenant);
     }
@@ -330,7 +329,7 @@ async fn unverified_tenant(
             }
             // Không header, `Host` không thuộc khách nào (thường là `api.<nền tảng>`) nhưng đến từ trang trên tên
             // miền của khách A: khách là A. Nhờ vậy endpoint lấy khách từ token trong thân (`OptionalTenant` +
-            // `resolve_link_token`, vd `/auth/refresh`) cũng gắn với A (D-20261125-tenant-cors).
+            // `resolve_link_token`, vd `/auth/refresh`) cũng gắn với A.
             match parts.extensions.get::<crate::http::OriginGrant>() {
                 Some(crate::http::OriginGrant::Tenant(owner)) => registry.tenant(*owner).await,
                 _ => Err(errors::tenant_required()),

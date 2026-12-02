@@ -1,4 +1,4 @@
-//! Sàn chặn mở bán hàng của người bán chưa định danh (LG-3, D-20261127-seller-kyc-listing): `catalog` hỏi
+//! Sàn chặn mở bán hàng của người bán chưa định danh (LG-3): `catalog` hỏi
 //! `KycGate` khi khách là sàn (`kernel.business_model = marketplace`). Ở đây `KycGate` giả ghi lại ai bị hỏi;
 //! đường chặn thật với `compliance` (REST và MCP) ở test đầu-cuối `crates/app/src/e2e/seller_kyc.rs`.
 

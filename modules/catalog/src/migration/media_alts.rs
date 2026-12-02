@@ -1,4 +1,4 @@
-//! m0017: `alt` của ảnh sản phẩm theo ngôn ngữ (D-202). `catalog_product_media.alt` giữ nghĩa bản
+//! m0017: `alt` của ảnh sản phẩm theo ngôn ngữ. `catalog_product_media.alt` giữ nghĩa bản
 //! ngôn ngữ mặc định; bản ghi đè theo ngôn ngữ nằm ở đây.
 
 use autoxide_kernel::migration::prelude::*;

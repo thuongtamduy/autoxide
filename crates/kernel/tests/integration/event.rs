@@ -50,7 +50,7 @@ impl Module for Notes {
                 "m0003_tenancy",
                 vec![autoxide_kernel::event::tenant_table("notes")],
             ),
-            // Đường người làm vào khách (bước 34, D-310).
+            // Đường người làm vào khách (bước 34).
             autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
         ]
     }
@@ -228,7 +228,7 @@ async fn retries_due(setup: &Setup) {
 }
 
 /// Bên nhận lỗi: event vẫn được chia xong, chỉ bên đó thử lại với backoff; quá `MAX_ATTEMPTS` lần thì riêng
-/// dòng của bên đó vào dead-letter (D-20261128-event-per-subscriber).
+/// dòng của bên đó vào dead-letter.
 #[tokio::test]
 async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
     TestDatabase::run(async |test| {
@@ -286,7 +286,7 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
     .unwrap();
 }
 
-/// Event xoá tài khoản (D-149) và cắt cửa vào tài khoản (D-20261128-access-revoked-retry) không bao giờ bị bỏ: quá
+/// Event xoá tài khoản và cắt cửa vào tài khoản không bao giờ bị bỏ: quá
 /// số lần thử vẫn được giao lại, theo từng bên nhận.
 #[tokio::test]
 async fn event_xoa_tai_khoan_thu_lai_mai() {
@@ -384,7 +384,7 @@ async fn khai_sai_thi_bao_ro() {
 }
 
 /// Bên nhận panic, hay dòng event không đọc được: tính là giao lỗi / hỏng hẳn, các event sau
-/// vẫn được giao — dispatcher không chết, không bị chặn (D-158).
+/// vẫn được giao — dispatcher không chết, không bị chặn.
 #[tokio::test]
 async fn ben_nhan_panic_hay_dong_hong_khong_chan_event_sau() {
     TestDatabase::run(async |test| {

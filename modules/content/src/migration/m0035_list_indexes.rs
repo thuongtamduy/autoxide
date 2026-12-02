@@ -1,4 +1,4 @@
-//! Index cho danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): mỗi danh sách duyệt bằng keyset
+//! Index cho danh sách có phân trang (bước 70 P9 mục 3): mỗi danh sách duyệt bằng keyset
 //! có index cột lọc + cột sắp + id, để database nhảy thẳng tới điểm bắt đầu trang.
 //!
 //! - Lịch của một mục (`GET /entries/{id}/schedules`): `(tenant_id, entry_id, id)`. Index cũ

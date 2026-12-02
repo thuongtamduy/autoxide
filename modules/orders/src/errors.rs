@@ -111,7 +111,7 @@ pub(crate) fn payment_method_unavailable(method: &str) -> Error {
     .with_param("method", method)
 }
 
-/// `return_url` không thuộc địa chỉ nào của cửa hàng (P-5, D-20261125-return-url-allowlist): ledger từ chối ô
+/// `return_url` không thuộc địa chỉ nào của cửa hàng (P-5): ledger từ chối ô
 /// `return_url`; giữ riêng lý do này để người tích hợp biết phải khai origin, không gộp vào "phương thức không dùng được".
 pub(crate) fn return_url_not_allowed() -> Error {
     Error::new(
@@ -177,7 +177,7 @@ pub(crate) fn invalid_transition(
         .with_param("to", to)
 }
 
-/// AI agent không chuyển tiền trả lại qua bước chuyển trạng thái (D-20261128-agent-approval-audit).
+/// AI agent không chuyển tiền trả lại qua bước chuyển trạng thái.
 pub(crate) fn agent_cannot_refund() -> Error {
     Error::forbidden(
         "orders.agent_cannot_refund",
@@ -186,7 +186,7 @@ pub(crate) fn agent_cannot_refund() -> Error {
     )
 }
 
-/// AI agent không chạy bước `refund` của đổi trả khi còn tiền phải trả (D-20261128-agent-approval-audit). Không trỏ
+/// AI agent không chạy bước `refund` của đổi trả khi còn tiền phải trả. Không trỏ
 /// sang lệnh hoàn tiền của đơn: hoàn ở đó rồi người chạy bước `refund` sẽ là hoàn hai lần.
 pub(crate) fn agent_cannot_refund_return() -> Error {
     Error::forbidden(

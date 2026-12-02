@@ -1,4 +1,4 @@
-//! Bảng của module `organizations` (lớp `db` của kernel, D-20261126-kernel-data-layer). Chỉ dùng trong module
+//! Bảng của module `organizations` (lớp `db` của kernel). Chỉ dùng trong module
 //! này. Cấu trúc cây (cha, độ sâu, tổ tiên) nằm ở kernel (`OrgTree`); bảng ở đây giữ phần nghĩa của nút.
 
 use autoxide_kernel::db::{Record, TenantKey};
@@ -79,7 +79,7 @@ pub(crate) struct ProfileRow {
     pub updated_at: Timestamp,
 }
 
-/// Nhóm nút ngoài cây (bước 38, D-232); khoá chính (`tenant_id`, `id`).
+/// Nhóm nút ngoài cây (bước 38); khoá chính (`tenant_id`, `id`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "organizations_group", scope = tenant)]
 pub(crate) struct Group {

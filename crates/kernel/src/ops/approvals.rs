@@ -1,4 +1,4 @@
-//! Commands that need approval when an agent calls them (step 51 P12, D-201, D-213, D-224).
+//! Commands that need approval when an agent calls them (step 51 P12).
 //!
 //! A module marks a risky command with the OpenAPI extension `x-approval: "agent"` on `#[utoipa::path]`. When
 //! the caller is an agent (an API key of kind `agent`), the [`gate`] layer does not let the command run: it
@@ -361,7 +361,7 @@ fn visible_to(principal: &Principal) -> sea_orm::sea_query::Condition {
     use sea_orm::sea_query::{Condition, LikeExpr};
     let mine = Expr::col(Alias::new("requested_by")).eq(principal.user_id());
     let mut visible = Condition::any().add(mine);
-    // Yêu cầu của người khác chỉ hiện cho người quyết được: phiên đăng nhập (D-20261126-mcp-oauth).
+    // Yêu cầu của người khác chỉ hiện cho người quyết được: phiên đăng nhập.
     if principal.is_session()
         && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
     {
@@ -383,14 +383,14 @@ fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
 }
 
 fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
-    // Duyệt là việc của người trong phiên đăng nhập: không API key, không client OAuth (D-20261126-mcp-oauth).
+    // Duyệt là việc của người trong phiên đăng nhập: không API key, không client OAuth.
     if !principal.is_session()
         || !matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
     {
         return false;
     }
     // Lệnh không đòi permission nào (việc của chính người gọi: huỷ đơn của mình, trả tiền đơn của mình…): người
-    // duyệt là chính chủ của agent, trong phiên đăng nhập của họ (D-20261128-agent-approval-audit).
+    // duyệt là chính chủ của agent, trong phiên đăng nhập của họ.
     if approval.permissions.is_empty() {
         return approval.requested_by == principal.user_id();
     }

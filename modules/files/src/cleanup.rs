@@ -1,9 +1,9 @@
 //! Job dọn hằng ngày: nội dung dưới `files/` mà không còn dòng nào trong `files_file` trỏ tới
-//! (D-160) — request bị huỷ giữa lúc ghi nội dung và lúc lưu dòng, xoá nội dung hỏng sau khi
+//! — request bị huỷ giữa lúc ghi nội dung và lúc lưu dòng, xoá nội dung hỏng sau khi
 //! dòng đã xoá, upload kết thúc sau khi tài khoản đã bị xoá.
 //!
 //! Theo khách (bước 33): nội dung của khách mặc định ở `files/<id>`, của khách khác ở
-//! `tenants/<khách>/files/<id>` (D-259). Mỗi khoá được đối chiếu với **database của chính khách đó**
+//! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
 //! (tra qua sổ database): một khoá không bao giờ bị coi là mồ côi chỉ vì job đang chạy trên database
 //! khác. Khoá của khách không còn trong sổ thì để nguyên.
 //!
@@ -156,7 +156,7 @@ mod tests {
         futures_util::stream::iter([Ok(Bytes::from_static(text.as_bytes()))]).boxed()
     }
 
-    /// Chỉ nội dung cũ hơn 24 giờ mà không có dòng nào trỏ tới mới bị xoá (D-160).
+    /// Chỉ nội dung cũ hơn 24 giờ mà không có dòng nào trỏ tới mới bị xoá.
     #[tokio::test]
     async fn chi_xoa_noi_dung_mo_coi_da_cu() {
         TestDatabase::run(async |test| {

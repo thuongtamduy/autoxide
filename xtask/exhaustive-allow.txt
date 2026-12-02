@@ -39,7 +39,7 @@ crates/kernel/src/contracts/einvoice.rs EInvoiceStatus # exhaustive on purpose: 
 crates/kernel/src/contracts/push.rs PushDelivery # closed by nature: a push is sent or the target is gone; no third result
 crates/kernel/src/security/entitlement.rs TenantAccess # closed by nature: full access or read only; each is enforced by its own check
 crates/kernel/src/contracts/store.rs PurchaseState # exhaustive on purpose: a new variant must break the code that decides which entitlements an app store purchase grants
-modules/ledger/src/api.rs FlowMode # closed by nature: the three ways money flows between buyer, shop and partner (D-187); each is a legal decision with its own code, never a default
+modules/ledger/src/api.rs FlowMode # closed by nature: the three ways money flows between buyer, shop and partner; each is a legal decision with its own code, never a default
 crates/kernel/src/http/server.rs Shutdown # closed by nature: the server stopped gracefully or timed out waiting for requests
 crates/kernel/src/config/reader.rs Origin # closed by nature: where a setting's value came from (configured, default, unset)
 crates/kernel/src/ops/doctor.rs Status # closed by nature: the three severities of a doctor finding (ok, warning, failed); each sets the exit code

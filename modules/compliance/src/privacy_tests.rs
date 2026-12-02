@@ -1,4 +1,4 @@
-//! Test dữ liệu cá nhân (D-360) trên cả SQLite và Postgres: sổ mục đích (mặc định + khách ghi đè),
+//! Test dữ liệu cá nhân trên cả SQLite và Postgres: sổ mục đích (mặc định + khách ghi đè),
 //! thời hạn lưu theo sổ của kernel, nơi lưu theo khách (chỉ nhân sự nền tảng đặt, từ chối khi
 //! placement không đáp ứng), sự cố có hạn 72 giờ từ lúc phát hiện và nhắc đúng mốc không trùng, bản
 //! nháp thông báo, sổ yêu cầu của chủ thể qua kênh khác (hạn là dữ liệu, xoá giá trị trong sổ đồng ý).
@@ -106,7 +106,7 @@ async fn muc_dich_mac_dinh_khach_ghi_de_va_cong_khai() {
 }
 
 /// Sổ mục đích đọc gộp trong bộ nhớ ở mỗi lần đọc (kể cả trang công khai) nên có trần ở chỗ ghi
-/// (`AUTOXIDE_COMPLIANCE_PURPOSES_TENANT_MAX`, D-20261126-list-pages-done): vượt trần thì 409
+/// (`AUTOXIDE_COMPLIANCE_PURPOSES_TENANT_MAX`): vượt trần thì 409
 /// `compliance.purpose_limit_reached`; sửa (kể cả ghi đè mục mặc định) vẫn được.
 #[tokio::test]
 async fn muc_dich_rieng_co_tran() {
@@ -141,7 +141,7 @@ async fn muc_dich_rieng_co_tran() {
     .unwrap();
 }
 
-/// Trần mục đích là chính xác cả khi gọi đồng thời (D-20261126-purpose-cap-strict): đếm và chèn trong một
+/// Trần mục đích là chính xác cả khi gọi đồng thời: đếm và chèn trong một
 /// transaction ghi sau khoá theo khách, nên 8 request tạo cùng lúc với trần 3 thì đúng 3 thành công.
 #[tokio::test]
 async fn tran_muc_dich_dung_khi_tao_dong_thoi() {

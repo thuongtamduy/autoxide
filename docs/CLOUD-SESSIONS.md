@@ -1,7 +1,6 @@
 # Phiên agent trên cloud (Claude Code)
 
 Mỗi phiên trên cloud là một máy mới, repo được clone lại. Mục tiêu: mở phiên là chạy được `./gate.sh --quick` ngay.
-Quyết định: D-20261125-cloud-session-setup.
 
 ## Thứ gì cần cho gate
 
@@ -13,11 +12,10 @@ Quyết định: D-20261125-cloud-session-setup.
 | `cargo-nextest`| `--only build`, `--archive` (CI); bước test của gate nhanh (tự dùng khi có, từ 0.9.85; nhanh hơn ~7 phút khi sửa kernel) | không | 0.9.152 |
 | `cargo-semver-checks` | `cargo xtask semver` (hợp đồng Rust của kernel) | không | 0.51.0 |
 | Docker         | Postgres/S3 của gate đầy đủ              | có CLI, nhưng daemon không chạy sẵn (`docker info` lỗi) | —  |
-| PostgreSQL 16  | test trên Postgres lúc làm việc (D-263)  | có sẵn (`pg_ctlcluster`), nhưng tắt; script bật | 16 (của máy) |
+| PostgreSQL 16  | test trên Postgres lúc làm việc  | có sẵn (`pg_ctlcluster`), nhưng tắt; script bật | 16 (của máy) |
 
 `scripts/cloud-setup.sh` cài bốn công cụ thiếu bằng binary dựng sẵn, kiểm SHA-256 ghim trong script, và cài đúng toolchain.
 Máy cloud còn clone nông (shallow) nên `cargo xtask api-diff` không thấy tag phát hành; script chạy `git fetch --unshallow --tags` khi cần.
-Script còn sinh mục lục quyết định `docs/decisions/INDEX.md` (`cargo xtask decisions`): file này không nằm trong git, nên máy mới không có sẵn (D-20261125-decision-index-untracked).
 Chạy lại nhiều lần được; thứ đã có thì bỏ qua. Không cần secret.
 
 ```bash
@@ -46,7 +44,7 @@ Chưa bật (vd script chưa chạy): `pg_ctlcluster 16 main start`, rồi
 ## Build lạnh và `--warm`
 
 Lần biên dịch đầu của một máy lạnh là phần tốn nhất của gate nhanh. Đo trên máy 4 CPU, `CARGO_INCREMENTAL=0` như gate
-(D-20261125-cloud-dev-friction): `cargo test --workspace --no-run` mất **13 phút 28 giây** và chiếm **~12 GB** `target/`;
+: `cargo test --workspace --no-run` mất **13 phút 28 giây** và chiếm **~12 GB** `target/`;
 `cargo clippy --workspace --all-targets` thêm 5 phút 41 giây (gate nhanh bỏ clippy). Có `target/` nóng thì dựng lại không đổi gì
 mất **4,6 giây**. `--prebuild` build sẵn phần test (bỏ qua khi đĩa trống dưới 25 GB). Đừng build với `CARGO_INCREMENTAL` bật rồi
 chạy gate: cache incremental thêm ~11 GB (đo: `target/` 12 GB → 23 GB sau một lần `cargo test` mặc định) và không dùng chung được
@@ -71,7 +69,7 @@ chạy xong trước.
    #!/bin/bash
    # Setup script môi trường cloud của Autoxide: chỉ thứ đáng lưu vào snapshot (toolchain, công cụ gate, cargo fetch,
    # build xtask, và `target/` dựng trước trong hạn 240 giây — phần dựng xong vào snapshot, hook SessionStart làm nốt nền).
-   # Không chạy nền ở đây: phiên mở từ snapshot không chạy lại script này (D-20261202-cloud-prebuild-hook).
+   # Không chạy nền ở đây: phiên mở từ snapshot không chạy lại script này.
    # Mỗi dòng log kèm số giây từ lúc bắt đầu, lưu ở /tmp/autoxide-setup.log để biết bước nào chậm.
    # Tìm repo có scripts/cloud-setup.sh (Autoxide); repo khác dùng chung môi trường thì không đụng tới.
    t0=$(date +%s)
@@ -97,7 +95,7 @@ chạy xong trước.
    (`static.rust-lang.org`, `crates.io`, `github.com` và `release-assets.githubusercontent.com` nằm trong danh sách mặc định).
 2. **SessionStart hook** (đã có trong `.claude/settings.json`, chỉ chạy khi `CLAUDE_CODE_REMOTE=true`): gọi cùng script
    mỗi phiên, với `--prebuild-bg`. Khi mọi thứ đã có thì dưới một giây; khi snapshot cũ hay chưa dán setup script thì nó
-   cài bù. Rồi nó khởi động **biên dịch nền** (D-20261202-cloud-prebuild-hook): clippy cả workspace và binary `autoxide`,
+   cài bù. Rồi nó khởi động **biên dịch nền**: clippy cả workspace và binary `autoxide`,
    đúng hai thứ gate nhẹ dựng, log ở `/tmp/autoxide-prebuild.log` (dòng cuối "biên dịch nền xong" hay "… lỗi"). Máy lạnh
    mất vài phút; lệnh cargo gõ trong lúc đó chờ khoá rồi dùng lại kết quả. Biên dịch nền đặt ở hook chứ không ở setup
    script vì setup script không chạy ở các phiên mở từ snapshot.

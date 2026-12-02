@@ -1,5 +1,4 @@
-//! Đăng nhập / tạo tài khoản người mua bằng số điện thoại + mã một lần qua SMS (bước 47,
-//! D-20261120-phone-accounts).
+//! Đăng nhập / tạo tài khoản người mua bằng số điện thoại + mã một lần qua SMS (bước 47).
 //!
 //! - `auth` không gửi SMS: bộ mã ([`PhoneCodes`]) do `compliance` cài và cắm vào lúc khởi động (đăng ký
 //!   sau `auth`). Chưa cắm → 503 `auth.phone_sign_in_unavailable`.
@@ -176,7 +175,7 @@ impl PhoneSignIn {
     }
 
     /// Tạo tài khoản người mua từ số đã qua mã một lần ở module khác (token xem đơn vãng lai của
-    /// `orders`, D-202), rồi đăng nhập. Không mật khẩu, không email: lần sau đăng nhập bằng mã SMS hay
+    /// `orders`), rồi đăng nhập. Không mật khẩu, không email: lần sau đăng nhập bằng mã SMS hay
     /// passkey thêm sau. Số đã có tài khoản → 409 `auth.phone_taken` (không đăng nhập hộ: token xem đơn
     /// không phải bằng chứng đủ để vào tài khoản sẵn có).
     pub(crate) async fn sign_up(
@@ -224,7 +223,7 @@ impl PhoneSignIn {
         self.sessions.login_verified(tenant, user, SIGNUP_METHOD, user_agent).await
     }
 
-    /// Xác nhận lại (D-308) bằng mã gửi tới số đăng nhập của chính tài khoản `user_id`. Số khác: lỗi
+    /// Xác nhận lại bằng mã gửi tới số đăng nhập của chính tài khoản `user_id`. Số khác: lỗi
     /// của ô `phone_code`.
     pub(crate) async fn reauthenticate(
         &self,

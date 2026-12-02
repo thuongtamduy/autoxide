@@ -1,12 +1,12 @@
 //! Chiến dịch cho bài mới: nghe event `content.entry_published` **bằng tên** (không phụ thuộc
 //! crate `content`), lấy tiêu đề, tóm tắt, đường dẫn qua sổ đối tượng của kernel
-//! (`resolve("content.entry", id)`, D-123), rồi với mỗi danh sách bật chế độ "bài mới":
+//! (`resolve("content.entry", id)`), rồi với mỗi danh sách bật chế độ "bài mới":
 //!
 //! - `draft`: tạo chiến dịch nháp chờ người duyệt;
 //! - `send`: tạo và gửi ngay (thiếu cấu hình cần cho gửi thì chỉ tạo nháp, ghi cảnh báo).
 //!
-//! Event này cũng phát khi bài đã đăng được đăng lại (bản công khai đổi), và có thể bị giao lại
-//! (D-054): `(source, source_ref)` là unique, chèn bằng `ON CONFLICT DO NOTHING`, nên một bài
+//! Event này cũng phát khi bài đã đăng được đăng lại (bản công khai đổi), và có thể bị giao lại:
+//! `(source, source_ref)` là unique, chèn bằng `ON CONFLICT DO NOTHING`, nên một bài
 //! sinh nhiều nhất một chiến dịch cho mỗi danh sách — mãi mãi. Chỉ bài viết (`kind = post`) đang
 //! công khai; trang (`page`) không sinh bản tin.
 

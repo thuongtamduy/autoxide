@@ -1,4 +1,4 @@
-//! Nhắc khi flash sale bắt đầu (D-225). Người mua bấm "Nhắc tôi": một dòng
+//! Nhắc khi flash sale bắt đầu. Người mua bấm "Nhắc tôi": một dòng
 //! `promotions_reminders` kèm bằng chứng đồng ý riêng cho đúng lần nhắc đó trong sổ đồng ý của
 //! `compliance` (bước 37) — không thành đồng ý nhận quảng cáo. Job `promotions.send_reminders`
 //! gửi qua `notifications` trước giờ mở `REMINDER_LEAD_MINUTES` phút; mỗi lời nhắc gửi một lần.

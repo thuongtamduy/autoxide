@@ -1,4 +1,4 @@
-//! The shared template engine `autoxide_kernel::template` (step 37 item 2, D-206, D-351): ONE template
+//! The shared template engine `autoxide_kernel::template` (step 37 item 2): ONE template
 //! language for the whole project (Jinja syntax via `minijinja`), for templates written by tenants themselves
 //! — document print templates (step 36), mail and notification templates (step 37, later).
 //!
@@ -15,7 +15,7 @@
 //!   never becomes HTML. The HTML parts are the template's own text.
 //! - Saving a template validates it against the template kind's **variable schema** ([`TemplateSchema`]):
 //!   syntax, only variables in the schema, all required variables present — every error is collected and
-//!   reported at once (D-083) with line and column.
+//!   reported at once with line and column.
 //!
 //! The kernel only builds text and knows no document or order concepts: the data comes from modules.
 

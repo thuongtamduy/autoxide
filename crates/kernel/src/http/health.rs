@@ -31,7 +31,7 @@ use crate::response::{Data, Problem};
 const READY_TIMEOUT: Duration = Duration::from_secs(2);
 /// The result of the database query is reused for this long: a public endpoint, not rate limited, and
 /// each query takes SQLite's single write connection - a caller hammering it must not slow down
-/// real writes (D-157).
+/// real writes.
 const READY_CACHE: Duration = Duration::from_secs(1);
 
 /// The "process is shutting down" flag: set once, never cleared. Copies share one flag (`Arc`), so

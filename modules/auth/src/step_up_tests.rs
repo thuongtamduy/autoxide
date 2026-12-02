@@ -1,4 +1,4 @@
-//! Xác nhận lại cho việc nhạy cảm (bước 54 P5, D-20261119-step54-step-up), qua REST với module `auth`
+//! Xác nhận lại cho việc nhạy cảm (bước 54 P5), qua REST với module `auth`
 //! thật, trên cả SQLite và Postgres: phiên cũ bị đòi xác nhận lại cho permission nhạy cảm, xác nhận
 //! xong thì làm được (kể cả sau refresh), khách tắt thì không đòi, API key không bị đòi.
 

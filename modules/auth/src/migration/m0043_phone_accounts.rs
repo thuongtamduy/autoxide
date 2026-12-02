@@ -1,4 +1,4 @@
-//! Tài khoản người mua chỉ có số điện thoại (bước 47, D-20261120-phone-accounts): `email` vẫn NOT NULL,
+//! Tài khoản người mua chỉ có số điện thoại (bước 47): `email` vẫn NOT NULL,
 //! tài khoản không có email giữ `''`. Unique email thành index một phần (`WHERE email <> ''`) để nhiều
 //! tài khoản không email cùng tồn tại; thêm `phone_key` (HMAC của số theo khách, `SecretKey::phone_key`)
 //! unique theo (khách, realm) — NULL không đụng nhau trên cả SQLite và Postgres.

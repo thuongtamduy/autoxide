@@ -1,4 +1,4 @@
-//! Lệnh `autoxide upgrade` (bước 71 G3, D-20261126-upgrade-rollback mục 4, D-20261128-upgrade-command): nâng database
+//! Lệnh `autoxide upgrade` (bước 71 G3): nâng database
 //! chính và mọi placement lên bản của binary này trong một lệnh.
 //!
 //! 1. Giữ khoá migration chính (như `migrate up`), đọc trạng thái database chính. Database mới hơn binary: từ chối

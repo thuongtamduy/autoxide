@@ -1,5 +1,5 @@
-// Một lượt migrate placement một lúc, trên MỌI đường: lệnh `migrate up --all`, job của API, máy chủ lúc khởi động
-// (D-20261126-placement-migration-exclusive). Hai lớp:
+// Một lượt migrate placement một lúc, trên MỌI đường: lệnh `migrate up --all`, job của API, máy chủ lúc khởi động.
+// Hai lớp:
 //
 // 1. `MigrationLock` (khoá của tiến trình: advisory lock của Postgres, khoá file của SQLite) — loại trừ thật sự,
 //    tự nhả khi tiến trình chết.

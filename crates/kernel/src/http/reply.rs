@@ -70,7 +70,7 @@ impl Reply {
     }
 }
 
-// Cài trait của axum cho kiểu kernel: chi tiết bên trong, ngoài hợp đồng (D-20261128-library-layer-plan mục 1).
+// Cài trait của axum cho kiểu kernel: chi tiết bên trong, ngoài hợp đồng.
 impl IntoResponse for Reply {
     fn into_response(self) -> Response {
         let Ok(status) = StatusCode::from_u16(self.status) else {

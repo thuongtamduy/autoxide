@@ -1,7 +1,7 @@
-//! Ô người mua nhập lúc đặt hàng (`orders_orders.custom_fields`, D-235), thông tin trả góp của khoản
+//! Ô người mua nhập lúc đặt hàng (`orders_orders.custom_fields`), thông tin trả góp của khoản
 //! thu (`orders_payments.installment`), số serial ghi khi chuẩn bị hàng (`orders_line_serials`), bảo
 //! hành (`orders_warranties`) và phiếu bảo hành (`orders_warranty_claims`). Mọi index có `tenant_id`
-//! đứng đầu (D-185).
+//! đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
 

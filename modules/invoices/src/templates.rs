@@ -1,4 +1,4 @@
-//! Mẫu in theo khách (bước 36 mục 11, D-353): lưu, kiểm theo hợp đồng biến, chọn mẫu khi in, dựng
+//! Mẫu in theo khách (bước 36 mục 11): lưu, kiểm theo hợp đồng biến, chọn mẫu khi in, dựng
 //! HTML / PDF. Mẫu là dữ liệu không tin cậy — dựng trong hộp cát của `autoxide_kernel::template`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};

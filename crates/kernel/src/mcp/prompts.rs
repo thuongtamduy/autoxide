@@ -6,7 +6,7 @@
 //! calls no tool - the result is only messages for the model; every action still goes through tools with the
 //! caller's permissions.
 //!
-//! User arguments are DATA, not instructions (in the spirit of D-109): insert them with
+//! User arguments are DATA, not instructions: insert them with
 //! [`PromptArguments::fenced`], inside a block with a clear boundary (`<topic>...</topic>`).
 
 use std::collections::BTreeMap;
@@ -167,7 +167,7 @@ impl Prompt {
     }
 
     /// Validates the arguments and then builds the messages. Unknown names and missing required arguments
-    /// are reported at once (D-083).
+    /// are reported at once.
     pub fn render(&self, values: BTreeMap<String, String>) -> Result<Vec<PromptMessage>, Error> {
         let mut problems = Vec::new();
         for name in values.keys() {

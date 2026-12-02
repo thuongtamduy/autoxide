@@ -1,6 +1,6 @@
 //! Job claiming: several workers take jobs at once without anyone taking the same one.
 //!
-//! The two databases do this differently (D-009), so it is hidden behind the [`Claim`] trait:
+//! The two databases do this differently, so it is hidden behind the [`Claim`] trait:
 //!
 //! - **Postgres** allows many write connections at once: it picks jobs with
 //!   `SELECT … FOR UPDATE SKIP LOCKED` (skipping rows locked by other workers) inside an
@@ -122,7 +122,7 @@ pub(crate) fn pending(now: Timestamp) -> Condition {
         .add(Expr::col(Alias::new("failed_at")).is_null())
         .add(Expr::col(Alias::new("run_at")).lte(now))
         // Đã chạy đủ số lần mà chưa ghi được kết quả (tiến trình chết giữa chừng — hết bộ nhớ,
-        // bị kill): không lấy lại nữa; lượt dọn đưa nó vào dead-letter queue (D-158).
+        // bị kill): không lấy lại nữa; lượt dọn đưa nó vào dead-letter queue.
         .add(Expr::col(Alias::new("attempts")).lt(Expr::col(Alias::new("max_attempts"))))
         .add(
             Condition::any()

@@ -1,4 +1,4 @@
-//! Mã VietQR (bước 36 mục 9, D-194): chuỗi theo chuẩn EMVCo MPM mà NAPAS dùng cho chuyển khoản
+//! Mã VietQR (bước 36 mục 9): chuỗi theo chuẩn EMVCo MPM mà NAPAS dùng cho chuyển khoản
 //! liên ngân hàng tới tài khoản (dịch vụ `QRIBFTTA`), nội dung chuyển khoản mang mã tham chiếu của
 //! thanh toán. Riêng Việt Nam nên ở module, không ở kernel. Tự viết (vài chục dòng TLV + CRC), không
 //! thêm thư viện.

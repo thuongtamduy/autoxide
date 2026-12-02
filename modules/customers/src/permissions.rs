@@ -1,10 +1,9 @@
 //! Permission của module `customers`: `<module>.<việc>`. Handler REST gọi `principal.require(&…)` rồi
 //! kiểm phạm vi theo nút của hồ sơ (`require_at`, bước 34); tool MCP khai `.requires(…)`.
 //!
-//! Người mua KHÔNG cần permission (như `orders`, D-20261118-step45-orders-api): tài khoản người mua
+//! Người mua KHÔNG cần permission (như `orders`): tài khoản người mua
 //! (`Realm::Customer`) đăng nhập được nhưng không có permission nào, nên đường `/me` chỉ cần đăng
-//! nhập và chỉ chạm hồ sơ của chính người đó. Bỏ `customers.self` của đặc tả
-//! (D-20261120-step47-customers).
+//! nhập và chỉ chạm hồ sơ của chính người đó. Bỏ `customers.self` của đặc tả.
 
 use autoxide_kernel::access::Permission;
 

@@ -1,4 +1,4 @@
-//! Bulk operations (step 51 P8, D-201).
+//! Bulk operations (step 51 P8).
 //!
 //! A module declares actions with [`StartContext::bulk_action`](crate::module::StartContext): a list
 //! (`resource`, the id from P7), the action name, the permission, and a function that works on ONE record.
@@ -295,8 +295,7 @@ async fn run_bulk_action(
         return Err(Error::validation(problems));
     }
     principal.require(&handler.permission())?;
-    // Lệnh xoá / chạm tiền hàng loạt: agent không chạy được (từng lệnh lẻ qua REST cần người duyệt), xem thử thì được
-    // (D-20261128-agent-approval-audit).
+    // Lệnh xoá / chạm tiền hàng loạt: agent không chạy được (từng lệnh lẻ qua REST cần người duyệt), xem thử thì được.
     if !input.dry_run
         && handler.requires_person()
         && principal.actor_kind() == crate::access::ActorKind::Agent

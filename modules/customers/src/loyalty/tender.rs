@@ -1,4 +1,4 @@
-//! Điểm là một cách trả tiền của đơn (`Tender` loại `points`, D-222), cắm vào `orders`.
+//! Điểm là một cách trả tiền của đơn (`Tender` loại `points`), cắm vào `orders`.
 //!
 //! - `hold(reference "orders:<id>")`: trừ số dư dùng được, cộng phần giữ, đánh dấu phần giữ trên
 //!   các lô (khoá lô theo `id`), ghi dòng `customers_point_holds` có hạn. Gọi lại cùng `reference`

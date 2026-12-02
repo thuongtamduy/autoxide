@@ -198,7 +198,7 @@ async fn walk(
     }
 }
 
-/// Bước 70 P9 (D-20261125-list-pages): ngày nghỉ theo giờ bắt đầu (hai ngày nghỉ cùng giờ: thứ tự theo id), dịch
+/// Bước 70 P9: ngày nghỉ theo giờ bắt đầu (hai ngày nghỉ cùng giờ: thứ tự theo id), dịch
 /// vụ công khai theo tên (hai dịch vụ trùng tên); trang 2 dòng, theo `next_cursor` tới hết không trùng không sót,
 /// `order=desc` ngược lại.
 #[tokio::test]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Kiểm đăng nhập OAuth cho MCP đầu-cuối bằng client MCP CHÍNH THỨC (SDK TypeScript `@modelcontextprotocol/sdk`)
-# tới `autoxide serve` thật (D-20261126-mcp-oauth, bước 71 G4): khám phá qua `/.well-known`, đăng ký client (đăng ký
+# tới `autoxide serve` thật (bước 71 G4): khám phá qua `/.well-known`, đăng ký client (đăng ký
 # động và tài liệu metadata), PKCE, consent, đổi mã, gọi tool, refresh, thu hồi. Chạy trên SQLite, và thêm Postgres
 # khi đặt MCP_OAUTH_POSTGRES_URL (database PHẢI trống). CI chạy ở job `mcp-oauth` của .github/workflows/ci.yml.
 #

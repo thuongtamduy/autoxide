@@ -180,7 +180,7 @@ impl NewDocumentLine {
     }
 }
 
-/// A draft document to create. `reference` is required (D-184): unique per (tenant, `source_module`).
+/// A draft document to create. `reference` is required: unique per (tenant, `source_module`).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct NewDocument {
@@ -429,7 +429,7 @@ pub trait Invoices: Send + Sync {
         reason: String,
     ) -> Result<Document, Error>;
 
-    /// Print of a document (D-353): other modules (orders, inventory) create delivery notes, goods-receipt
+    /// Print of a document: other modules (orders, inventory) create delivery notes, goods-receipt
     /// notes, receipts… through [`Invoices::create_document`] and then print through here — one place holding
     /// per-tenant print templates. `locale`: `vi` or `en`. No such document: `invoices.document_not_found`.
     async fn render(

@@ -1,11 +1,11 @@
-//! Ảnh thu nhỏ (D-093): sau khi tải lên hay thay nội dung, một job nền làm các bản nhỏ hơn
+//! Ảnh thu nhỏ: sau khi tải lên hay thay nội dung, một job nền làm các bản nhỏ hơn
 //! của ảnh JPEG, PNG, GIF, WebP theo các chiều rộng `AUTOXIDE_MEDIA_IMAGE_WIDTHS` (chỉ những
 //! cỡ nhỏ hơn ảnh gốc). Website dùng chúng cho `srcset`.
 //!
 //! - Ảnh được xoay đúng chiều theo EXIF trước khi thu nhỏ; giữ tỉ lệ.
 //! - Ảnh không trong suốt → JPEG (chất lượng 82); ảnh có kênh trong suốt → PNG. Mỗi cỡ có thêm
 //!   một bản WebP nén mất dữ liệu (chất lượng [`WEBP_QUALITY`], giữ kênh trong suốt) — nhẹ hơn
-//!   nhiều, website lấy qua `?w=…&format=webp` (D-176, D-196). Bản JPEG / PNG vẫn làm cho client
+//!   nhiều, website lấy qua `?w=…&format=webp`. Bản JPEG / PNG vẫn làm cho client
 //!   không đọc được WebP.
 //! - Ảnh quá [`MAX_PIXELS`] pixel không được giải mã (chặn "bom giải nén"); ảnh hỏng thì
 //!   bỏ qua, ghi log, không thử lại mãi.
@@ -42,7 +42,7 @@ pub(crate) const MAX_PIXELS: u64 = 40_000_000;
 /// Loại ảnh làm được ảnh thu nhỏ.
 pub(crate) const SOURCES: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const JPEG_QUALITY: u8 = 82;
-/// Chất lượng WebP (0–100 của libwebp); đo ở D-196.
+/// Chất lượng WebP (0–100 của libwebp); chọn theo số đo.
 const WEBP_QUALITY: f32 = 80.0;
 
 /// Một ảnh thu nhỏ.
@@ -69,7 +69,7 @@ pub(crate) struct Rendered {
 
 /// File có cỡ hợp lý so với số pixel của nó không: ảnh nén không bao giờ lớn hơn pixel
 /// thô (tối đa 8 byte mỗi pixel, ảnh 16-bit RGBA) cộng phần đầu. File lớn hơn thế là ảnh
-/// nhét thêm dữ liệu — không đọc cả file vào bộ nhớ để giải mã (D-149).
+/// nhét thêm dữ liệu — không đọc cả file vào bộ nhớ để giải mã.
 pub(crate) fn plausible_size(item: &Item) -> bool {
     let (Some(width), Some(height)) = (item.width, item.height) else {
         return false;
@@ -282,7 +282,7 @@ impl MediaService {
     }
 }
 
-/// Định dạng của một bản thu nhỏ: JPEG / PNG (luôn có), WebP (D-196), AVIF (bước 39 B8).
+/// Định dạng của một bản thu nhỏ: JPEG / PNG (luôn có), WebP, AVIF (bước 39 B8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CopyFormat {
     Main,

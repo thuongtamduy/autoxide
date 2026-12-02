@@ -1,5 +1,5 @@
 //! Bảng phiếu, tin nhắn và liên kết của module `support` (bước 53). Mọi bảng mang `tenant_id`
-//! đứng đầu mọi index (D-185); không foreign key sang bảng của module khác — chỉ giữ ID.
+//! đứng đầu mọi index; không foreign key sang bảng của module khác — chỉ giữ ID.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -74,7 +74,7 @@ impl MigrationTrait for Migration {
                     .col(schema::boolean("escalated_to_platform"))
                     .col(schema::small_integer_null("satisfaction"))
                     .col(schema::string_len_null("satisfaction_note", 1000))
-                    // Trả lời tự động (D-230): người mua bấm "gặp nhân viên", số lần tự động liên tiếp.
+                    // Trả lời tự động: người mua bấm "gặp nhân viên", số lần tự động liên tiếp.
                     .col(schema::boolean("auto_reply_paused"))
                     .col(schema::integer("auto_replies_in_row"))
                     .col(schema::timestamp_with_time_zone("last_message_at"))

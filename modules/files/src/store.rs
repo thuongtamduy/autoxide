@@ -1,5 +1,5 @@
 //! Cài đặt `Storage` (kernel): hai nơi lưu — thư mục trên ổ đĩa (`local.rs`) và S3 hay dịch vụ tương thích
-//! S3 (`s3.rs`, qua `rusty-s3`; thay `object_store` — D-20261121-s3-client).
+//! S3 (`s3.rs`, qua `rusty-s3`; thay `object_store`).
 
 mod local;
 mod s3;

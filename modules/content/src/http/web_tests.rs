@@ -1,4 +1,4 @@
-//! Đề bài giao diện B4 (D-266): bộ lọc mới của danh sách bài, `published_at` / `path` /
+//! Đề bài giao diện B4: bộ lọc mới của danh sách bài, `published_at` / `path` /
 //! `version`, số bài của danh mục và tác giả, tìm theo chữ, lịch đăng của mọi bài, câu kiểm SEO
 //! theo ngôn ngữ, ảnh trong bản xem trước, lịch đăng mang `ai_reviewed`.
 

@@ -1,5 +1,4 @@
-//! Copying configuration into a sandbox and pushing what was tried to the real tenant (step 38, D-232,
-//! D-20261119-step38-sandbox-copy).
+//! Copying configuration into a sandbox and pushing what was tried to the real tenant (step 38).
 //!
 //! - A module declares [`SandboxCopy`] through `Module::sandbox_copy`: the `kernel.sandbox_copy` job calls them
 //!   in registration order, after seeding the new tenant's data for the sandbox and before staff can enter. It

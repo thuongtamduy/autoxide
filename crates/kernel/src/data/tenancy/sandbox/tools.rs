@@ -1,4 +1,4 @@
-//! MCP tools of the sandbox (D-232): an agent tries a configuration in a sandbox, then pushes it across.
+//! MCP tools of the sandbox: an agent tries a configuration in a sandbox, then pushes it across.
 //! There is no tool to delete a sandbox (REST only, with a human).
 
 use std::sync::Arc;

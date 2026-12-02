@@ -1,4 +1,4 @@
-//! Test của `feed.rs`, tách ra file riêng để CodeQL bỏ qua code chỉ dùng cho test (D-20261127-codeql-skip-tests).
+//! Test của `feed.rs`, tách ra file riêng để CodeQL bỏ qua code chỉ dùng cho test.
 
 use super::*;
 
@@ -25,7 +25,7 @@ fn moc_dau_tinh_theo_gio_viet_nam() {
     );
 }
 
-/// Thử phá chữ ký webhook (D-20261123-property-fuzzing). Secret sinh ngẫu nhiên lúc chạy.
+/// Thử phá chữ ký webhook. Secret sinh ngẫu nhiên lúc chạy.
 mod properties {
     use super::*;
     use proptest::prelude::*;

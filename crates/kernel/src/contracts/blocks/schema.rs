@@ -1,4 +1,4 @@
-//! Validates block props against a JSON Schema (step 67, D-20261122-block-registry).
+//! Validates block props against a JSON Schema (step 67).
 //!
 //! Accepts only a small subset of JSON Schema (draft 2020-12) — enough to describe a block's props, to let
 //! the UI build a property panel and to let AI models understand: `type`, `properties`, `required`,
@@ -8,7 +8,7 @@
 //!
 //! - `x-responsive: true` — the value is a single value, or `{base, md?, lg?}` per screen size;
 //! - `x-media: true` — the string is an image / video ID of the `media` module (a UUID), not a URL;
-//! - `x-link: true` — a link following the post-body link rule (D-102): `http(s)`, `mailto:`, `tel:`, or
+//! - `x-link: true` — a link following the post-body link rule: `http(s)`, `mailto:`, `tel:`, or
 //!   a path inside the site (`/…`, not `//`); never `javascript:`.
 //!
 //! A keyword outside the list is a declaration error (reported at startup): "reject by default" validation is
@@ -353,7 +353,7 @@ fn looks_like_html(text: &str) -> bool {
     })
 }
 
-/// A safe link (post-body link rule, D-102): `http`, `https`, `mailto`, `tel`, or a path
+/// A safe link (post-body link rule): `http`, `https`, `mailto`, `tel`, or a path
 /// inside the site (`/…`, not `//`).
 pub(crate) fn safe_link(href: &str) -> bool {
     let lower = href.trim().to_ascii_lowercase();
@@ -480,7 +480,7 @@ mod tests {
     }
 }
 
-// Thử phá luật link an toàn (D-20261123-property-fuzzing): so với bộ phân tích URL chuẩn WHATWG (cách trình
+// Thử phá luật link an toàn: so với bộ phân tích URL chuẩn WHATWG (cách trình
 // duyệt hiểu link) — link được nhận thì trình duyệt mở đúng giao thức cho phép, và link "trong site" thì
 // không bao giờ ra host khác.
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Đếm đường dẫn 404 của website (bước 67, D-20261123-site-health-daily): `GET /public/resolve` không
+//! Đếm đường dẫn 404 của website (bước 67): `GET /public/resolve` không
 //! thấy gì thì cộng một lượt vào dòng (website, đường dẫn, ngày). Không lưu IP hay gì về người xem; giữ
 //! 30 ngày. Kiểm tra sức khoẻ website đọc bảng này để gợi ý chuyển hướng.
 

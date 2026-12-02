@@ -1,4 +1,4 @@
-//! Tài khoản sổ cái `shipping` dùng khi ghi tiền thu hộ (COD, D-216). Core không giữ tiền: các bút
+//! Tài khoản sổ cái `shipping` dùng khi ghi tiền thu hộ (COD). Core không giữ tiền: các bút
 //! toán chỉ ghi nghĩa vụ giữa người bán, hãng vận chuyển và người mua. Sổ là nút bán của vận đơn.
 //!
 //! | Tài khoản | Mục đích | Đối tượng |

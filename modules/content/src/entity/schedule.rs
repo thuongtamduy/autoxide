@@ -3,7 +3,7 @@
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_schedules` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_schedules` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_schedules", scope = tenant)]
 pub(crate) struct ScheduleRow {

@@ -1,6 +1,6 @@
 //! Column builders for migrations (`schema::uuid("owner_id")`…). Copies the exact definitions of
 //! `sea-orm-migration` 2.0 (MIT OR Apache-2.0) that modules already used, so the generated `CREATE TABLE`
-//! statements stay identical to before (D-20261121-own-migrations).
+//! statements stay identical to before.
 
 use sea_orm::sea_query::{ColumnDef, IntoIden};
 

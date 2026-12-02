@@ -1,4 +1,4 @@
-//! Index `audit_entry(tenant_id, actor_kind, id)` (bước 51 P12, D-224): lọc nhật ký theo loại bên
+//! Index `audit_entry(tenant_id, actor_kind, id)` (bước 51 P12): lọc nhật ký theo loại bên
 //! làm (`?actor_kind=agent,service`) đi theo index.
 
 use autoxide_kernel::migration::prelude::*;

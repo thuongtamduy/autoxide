@@ -1,6 +1,6 @@
 # Bất biến tiền, thuế, quyền — cái nào đã có property test
 
-Rà ngày 26/11/2026 (71-G9, D-20261126-independent-review). Mọi property test (`proptest!`) nằm cạnh hàm được thử và chạy
+Rà ngày 26/11/2026 (71-G9). Mọi property test (`proptest!`) nằm cạnh hàm được thử và chạy
 hai nơi: trong gate (256 ca mỗi test) và hằng đêm ở `.github/workflows/property.yml` (`cargo test --workspace --lib`,
 20 000 ca). Test mới thuộc `--lib` nên tự vào lượt chạy đêm, không cần khai thêm.
 

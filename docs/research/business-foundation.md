@@ -1,6 +1,6 @@
 # Nền cho kinh doanh đa mô hình: khách hàng, tổ chức, tiền, thuế, tuân thủ
 
-Thiết kế ngày 13/11/2026 (D-185…D-189). Mục tiêu do chủ dự án đặt: một core phục vụ được **mọi
+Thiết kế ngày 13/11/2026. Mục tiêu do chủ dự án đặt: một core phục vụ được **mọi
 mô hình kinh doanh** dưới đây chỉ bằng **cấu hình cho từng khách hàng**, không phải viết lại khi
 thêm khách hay đổi mô hình, và **tuân thủ pháp luật Việt Nam hiện hành**.
 
@@ -59,7 +59,7 @@ thêm khách hay đổi mô hình, và **tuân thủ pháp luật Việt Nam hi�
   cha.
 - **Cài đặt kế thừa theo cây** (múi giờ, tiền tệ, hồ sơ thuế, chính sách): nút con dùng giá trị
   của tổ tiên gần nhất trừ khi tự đặt.
-- **Địa chỉ chuẩn** (module nền `address`, D-193): đơn vị hành chính Việt Nam sau sáp nhập (hai cấp,
+- **Địa chỉ chuẩn** (module nền `address`): đơn vị hành chính Việt Nam sau sáp nhập (hai cấp,
   34 tỉnh, 3.321 xã) dùng chung mọi khách; nút tổ chức, KYC, hồ sơ pháp lý, người mua dùng chung một
   kiểu `Address`.
 - **Tên miền gắn với nút**: mỗi cửa hàng một tên miền; trang công khai biết mình thuộc nút nào.
@@ -195,7 +195,7 @@ cũ); đường nóng mỗi request đọc thêm ngữ cảnh khách và quyền
 viết module phải phân loại bảng (mặt điều khiển / cấp khách hàng) và chọn bảng nào có `org_id` —
 hướng dẫn viết module ghi quy tắc, `cargo xtask check` và testkit kiểm.
 
-## 7. Bổ sung sau rà soát (D-190)
+## 7. Bổ sung sau rà soát
 
 Rà lại thiết kế trên thấy những chỗ sau sẽ phải sửa về sau nếu không đặt từ đầu:
 
@@ -218,7 +218,7 @@ Rà lại thiết kế trên thấy những chỗ sau sẽ phải sửa về sau
 trong backup — phức tạp và chưa có yêu cầu luật buộc; khuyến mại phải đăng ký, phí sàn theo ngành
 hàng, người bán nước ngoài — thuộc module thương mại.
 
-## 8. Module thương mại (D-191)
+## 8. Module thương mại
 
 Sáu module, mỗi module một crate, dựng trên nền 33–37:
 
@@ -244,7 +244,7 @@ nên làm khi chủ dự án cấp.
 Điểm luật riêng của thương mại (đối chiếu ngày 13/11/2026, cần xác nhận văn bản gốc):
 
 - Địa chỉ: chính quyền địa phương hai cấp từ 01/7/2025, danh mục 34 tỉnh và 3.321 xã theo QĐ
-  19/2025/QĐ-TTg. Đây là phần nền (module `address`, bước 34, D-193), chỉ dùng danh mục sau sáp
+  19/2025/QĐ-TTg. Đây là phần nền (module `address`, bước 34), chỉ dùng danh mục sau sáp
   nhập.
 - Khuyến mại: Thông tư 39/2025/TT-BCT đặt trần 50% giá ngay trước khuyến mại (ngoại lệ cho chương
   trình tập trung quốc gia); NĐ 239/2026 bỏ các điều về hạn mức trong NĐ 81/2018 và giao Bộ Công
@@ -252,7 +252,7 @@ nên làm khi chủ dự án cấp.
 - Giá niêm yết bằng Đồng Việt Nam (Luật Giá 16/2023); nhãn hàng hoá (NĐ 43/2017, NĐ 111/2021); hàng
   cấm và hàng kinh doanh có điều kiện là danh mục dữ liệu.
 
-## 9. So với các nền tảng thương mại điện tử đang chạy (D-194)
+## 9. So với các nền tảng thương mại điện tử đang chạy
 
 Đối chiếu với những gì người bán ở Việt Nam đang dùng (website bán hàng, phần mềm bán lẻ cho chuỗi,
 sàn), các bước 41–46 còn thiếu:
@@ -270,7 +270,7 @@ sàn), các bước 41–46 còn thiếu:
 | Bán đa kênh (Shopee, Lazada, TikTok Shop, Facebook / Zalo) | Người bán Việt Nam bán cùng lúc nhiều nơi; một kho, một danh sách sản phẩm | Bước 48 `channels` |
 | Tiếp thị liên kết, livestream | Kênh bán lớn; luật buộc xác thực danh tính, thuế khấu trừ người nhận hoa hồng | Bước 49 `affiliate` |
 
-Bổ sung sau (D-219): **banner, bộ sưu tập, thông tin cửa hàng** cho giao diện tự dựng (bước 55) và
+Bổ sung sau: **banner, bộ sưu tập, thông tin cửa hàng** cho giao diện tự dựng (bước 55) và
 **chuyển dữ liệu từ nền tảng khác** — Shopify, WooCommerce, Haravan, Sapo, KiotViet — giữ đường dẫn
 cũ bằng chuyển hướng 301 (bước 56).
 

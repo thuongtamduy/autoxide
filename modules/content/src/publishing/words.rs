@@ -1,4 +1,4 @@
-//! Chỉ mục từ của bản công khai (PT-15, D-20261126-content-word-index): tìm chữ công khai không quét mọi bài bằng
+//! Chỉ mục từ của bản công khai (PT-15): tìm chữ công khai không quét mọi bài bằng
 //! `LIKE '%q%'` mà đi qua chỉ mục đảo `content_published_words` — bảng thường, mỗi từ của một bài đã đăng một dòng,
 //! index `(tenant_id, locale, word, entry_id)`. Giống nhau trên hai database, không SQL viết tay.
 //!

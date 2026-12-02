@@ -1,4 +1,4 @@
-//! Choosing which modules run (`AUTOXIDE_MODULES`, step 70 P1 and P3, D-20261121-module-selection).
+//! Choosing which modules run (`AUTOXIDE_MODULES`, step 70 P1 and P3).
 //!
 //! The binary has every module, but an installation runs only the modules it needs. [`Modules::select`]
 //! takes a LIST of modules (from this repo or written outside it) together with the selection read from
@@ -7,7 +7,7 @@
 //! Tables it already has in the database are untouched - the data stays intact and re-enabling it picks up
 //! where it left off.
 //!
-//! Three things a module declares itself (all have defaults, D-038):
+//! Three things a module declares itself (all have defaults):
 //!
 //! - [`Module::stability`]: tier `Official` (default) or `Experimental` (may change, must be enabled
 //!   explicitly);

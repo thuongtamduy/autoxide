@@ -124,7 +124,7 @@ Each item carries its `legal_basis`. When the rules change, platform staff impor
 
 **Selling before the procedure is done** is shown as "required by law" (`selling_before_done: "label"`),
 not blocked: the sources found treat it as an administrative offence with fines, not as a ban on
-transactions. Check this with a legal professional (decision D-358).
+transactions. Check this with a legal professional.
 
 ### 5. Dossier
 

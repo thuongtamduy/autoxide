@@ -1,5 +1,5 @@
 //! Đồng bộ membership sau khi ghi nhóm hay luật ánh xạ (tách từ [`super::groups`], chỉ di chuyển
-//! code): người có thành viên đổi, người còn "chờ", kết quả từng người (D-20261125-scim-sync-report).
+//! code): người có thành viên đổi, người còn "chờ", kết quả từng người.
 
 use std::collections::BTreeSet;
 
@@ -46,7 +46,7 @@ impl ScimService {
     /// ưu tiên người request nêu tên (`named`). Hệ thống danh tính gửi lại đúng request cũ thì không
     /// còn ai đổi, nhưng người chờ được nêu tên vẫn được đồng bộ lại. Trả lỗi chỉ khi người đổi hay
     /// người được nêu tên lỗi; người chờ cũ khác lỗi (vd vẫn hết chỗ) chỉ ghi log — không làm hỏng
-    /// request không liên quan tới họ (D-20261125-scim-sync-report).
+    /// request không liên quan tới họ.
     pub(super) async fn sync_group_members(
         &self,
         caller: &ScimCaller,
@@ -95,7 +95,7 @@ impl ScimService {
     /// Như [`sync_users`](Self::sync_users), cho bên gọi ngoài SCIM (đổi luật ánh xạ).
     /// `authority`: người chịu trách nhiệm — chỉ role người đó cấp / gỡ được mới được thêm / gỡ.
     /// Đồng bộ MỌI người dù có người lỗi (vd vượt hạn mức số nhân sự): một người lỗi không để những
-    /// người sau thành "chờ"; trả ai đã đồng bộ xong và ai lỗi (D-20261125-scim-sync-report).
+    /// người sau thành "chờ"; trả ai đã đồng bộ xong và ai lỗi.
     pub(crate) async fn sync_in(
         &self,
         tenant: &TenantContext,
@@ -157,14 +157,13 @@ impl ScimService {
 #[derive(Debug, Default)]
 pub(crate) struct SyncReport {
     pub synced: Vec<Uuid>,
-    /// Người còn chờ duyệt (đồng bộ xong) và các (nút, role) họ chờ: người đưa họ vào nhóm không cấp được
-    /// (D-20261128-scim-owners).
+    /// Người còn chờ duyệt (đồng bộ xong) và các (nút, role) họ chờ: người đưa họ vào nhóm không cấp được.
     pub waiting: Vec<(Uuid, BTreeSet<(Uuid, Uuid)>)>,
     pub failed: Vec<(Uuid, autoxide_kernel::error::Error)>,
 }
 
 /// Thành viên của nhóm `group_id` còn thiếu một (nút, role) mà luật của nhóm cấp VÀ `authority`
-/// cấp được VÀ người đưa họ vào cấp được (không thì họ chờ duyệt, D-20261128-scim-owners) — lần đồng bộ trước
+/// cấp được VÀ người đưa họ vào cấp được (không thì họ chờ duyệt) — lần đồng bộ trước
 /// của họ lỗi (vượt hạn mức…). Role `authority` không cấp được không
 /// làm ai "chờ" đối với nó: không thì người chỉ thiếu role đó bị chọn lại mãi, chiếm hết
 /// [`PENDING_MAX`] chỗ, người sau không bao giờ được đồng bộ. Mỗi luật một câu; đọc qua kết nối ghi

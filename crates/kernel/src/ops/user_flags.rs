@@ -1,4 +1,4 @@
-//! Per-user flags (D-207): the UI remembers "seen this hint", "read up to the What's new
+//! Per-user flags: the UI remembers "seen this hint", "read up to the What's new
 //! v0.13 marker" per **account**, not per browser — switching devices does not show old hints again.
 //!
 //! - The table `kernel_user_flags` of the internal `kernel` module: a tenant-level table, (`tenant_id`,

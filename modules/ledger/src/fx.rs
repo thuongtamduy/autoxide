@@ -1,4 +1,4 @@
-//! Tỉ giá có ngày hiệu lực theo cặp tiền (bước 36 mục 10, D-237, D-352).
+//! Tỉ giá có ngày hiệu lực theo cặp tiền (bước 36 mục 10).
 //!
 //! - Một dòng `ledger_fx_rates` = "từ ngày `effective_date`, 1 `base` = `rate` `quote`", tới khi có
 //!   dòng mới hơn của cùng cặp. Nguồn: `manual` (người nhập) hay `provider:<tên>` (lấy qua

@@ -1,4 +1,4 @@
-//! Trang mẫu (bước 67, D-20261122-page-templates): bố cục khối dựng sẵn theo ngành (khách cài từ bộ
+//! Trang mẫu (bước 67): bố cục khối dựng sẵn theo ngành (khách cài từ bộ
 //! mẫu đi kèm bản phát hành) hay trang của khách lưu lại thành mẫu. Tạo trang từ mẫu = chép bố cục.
 
 use autoxide_kernel::migration::prelude::*;

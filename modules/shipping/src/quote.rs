@@ -82,7 +82,7 @@ pub(crate) fn parcel_sides(items: &[QuoteItem]) -> (Option<i64>, Option<i64>, Op
 }
 
 /// Kiểm số liệu các món của giỏ (trần cân nặng, kích thước, số lượng): mọi đường báo giá (REST, MCP,
-/// `ShippingRates` cho `orders`, ước tính công khai) đi qua đây. Báo mọi lỗi một lần (D-083).
+/// `ShippingRates` cho `orders`, ước tính công khai) đi qua đây. Báo mọi lỗi một lần.
 pub(crate) fn check_items(items: &[QuoteItem]) -> Result<(), Error> {
     let mut problems = Vec::new();
     for (index, item) in items.iter().enumerate() {

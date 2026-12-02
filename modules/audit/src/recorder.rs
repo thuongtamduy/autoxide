@@ -2,7 +2,7 @@
 //!
 //! Event mang `{"before": …, "after": …}` thì hai phần đó vào cột `before` / `after`;
 //! phần còn lại (nếu có) vào `details`. Event bị giao lại (giao ít nhất một lần) thì
-//! dòng đã có — bỏ qua, không lỗi. Mỗi dòng nối vào chuỗi băm (`crate::chain`, D-183).
+//! dòng đã có — bỏ qua, không lỗi. Mỗi dòng nối vào chuỗi băm (`crate::chain`).
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
@@ -78,8 +78,8 @@ impl EventHandler for Recorder {
 impl Recorder {
     /// Tài khoản bị xoá: bỏ phần dữ liệu (`before`, `after`, `details` — có email, tên) của
     /// mọi dòng cùng `subject` với event xoá (các event về chính tài khoản đó), chỉ giữ ai
-    /// làm gì lúc nào (D-080, D-149). Chạy lại vô hại. `payload_hash` giữ nguyên nên chuỗi băm
-    /// vẫn kiểm được (D-183).
+    /// làm gì lúc nào. Chạy lại vô hại. `payload_hash` giữ nguyên nên chuỗi băm
+    /// vẫn kiểm được.
     async fn forget(&self, event: &Delivered) -> Result<(), Error> {
         let Some(subject) = &event.subject else {
             return Ok(());
@@ -101,7 +101,7 @@ impl Recorder {
 }
 
 /// Event mang địa chỉ email của người nhận mà không gắn với tài khoản nào (nên không xoá được
-/// theo `subject` khi tài khoản bị xoá): audit chỉ giữ bản băm của địa chỉ (D-150). Bên nhận
+/// theo `subject` khi tài khoản bị xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận
 /// khác (bản tin, webhook) vẫn nhận địa chỉ đầy đủ.
 const EMAIL_FIELDS: [(&str, &str); 1] = [("mail.delivery_failed", "to")];
 
@@ -122,7 +122,7 @@ fn redacted(event: &Delivered) -> Value {
 }
 
 /// Tách payload thành (trước, sau, phần còn lại), mỗi phần dạng JSON chữ.
-/// Người làm vào khách qua uỷ quyền hay quyền hỗ trợ (bước 34, D-310): ghi `access` vào
+/// Người làm vào khách qua uỷ quyền hay quyền hỗ trợ (bước 34): ghi `access` vào
 /// `details` — phần đã nằm trong chuỗi băm, không đổi cách băm của dòng cũ.
 fn with_access(
     details: Option<String>,

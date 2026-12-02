@@ -1,4 +1,4 @@
-//! Hoàn tất thanh toán giả trong sandbox (UT-4, D-20261127-sandbox-payment-simulation):
+//! Hoàn tất thanh toán giả trong sandbox (UT-4):
 //! `POST /api/v1/ledger/payments/{id}/simulate` đi đúng đường của webhook (thu / hỏng / lệch số), chỉ
 //! khi người vận hành bật, chỉ trong sandbox, chỉ cho lượt thu do bộ giả của sandbox tạo, chỉ khi còn
 //! `pending`; gọi lại cùng `Idempotency-Key` không ghi trùng. Chạy trên cả SQLite và Postgres.
@@ -300,7 +300,7 @@ async fn gia_lap_chi_trong_sandbox_va_di_duong_cua_webhook() {
         let stored = ledger.payment(&sandbox, by_agent.id).await.unwrap().unwrap();
         assert_eq!(stored.status, "succeeded");
 
-        // Đầu vào sai: mọi lỗi báo một lần (D-083), lượt thu vẫn `pending`.
+        // Đầu vào sai: mọi lỗi báo một lần, lượt thu vẫn `pending`.
         let invalid = pay(&app, &sandbox, "S-invalid").await;
         let body =
             Some(json!({"outcome": "paid", "amount": {"amount": "150000", "currency": "USD"}}));

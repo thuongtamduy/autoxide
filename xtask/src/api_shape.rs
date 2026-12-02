@@ -1,4 +1,4 @@
-//! Hình dạng thống nhất của `/api/v1`, kiểm trên `docs/openapi.json` (D-20261121-api-shape).
+//! Hình dạng thống nhất của `/api/v1`, kiểm trên `docs/openapi.json`.
 //!
 //! Học một endpoint là biết các endpoint còn lại (CLAUDE.md, "Thân thiện với AI"). Bảy luật:
 //!
@@ -10,16 +10,16 @@
 //! - `api-unpaged-list`: `GET` trả mảng phải là `Page<T>` (`data` + `pagination`, lấy bằng
 //!   `fetch_page`); `Data<Vec<T>>` chỉ cho tập nhỏ có giới hạn, ghi trong [`ALLOW_FILE`].
 //! - `api-page-params`: endpoint trả `Page<T>` nhận `limit` và `cursor`.
-//! - `mcp-page-count`: tool MCP nhận `cursor` (tool danh sách) cũng nhận `count`, như tham số `count` của REST
-//!   (D-20261125-list-pages mục 3b); kiểm trên `docs/mcp-tools.json`, dòng cho phép ghi `mcp-page-count TOOL <tên>`.
+//! - `mcp-page-count`: tool MCP nhận `cursor` (tool danh sách) cũng nhận `count`, như tham số `count` của REST;
+//!   kiểm trên `docs/mcp-tools.json`, dòng cho phép ghi `mcp-page-count TOOL <tên>`.
 //! - `api-param-description`: mọi tham số (đường dẫn, query, header) có `description` ở chính tham số — chỗ
-//!   Swagger UI / Scalar hiển thị và agent đọc để gọi đúng (D-20261125-list-pages-kernel). Dòng cho phép của luật
+//!   Swagger UI / Scalar hiển thị và agent đọc để gọi đúng. Dòng cho phép của luật
 //!   này ghi `<đường dẫn>?<tên tham số>`.
 //!
 //! - `api-inline-field-doc`: không `allOf` nào có phần chỉ gồm `{description?, type: "object"}` không `properties` —
 //!   dấu của doc `///` trên trường `#[schema(inline)]` có kiểu là thẳng một struct / enum: utoipa gộp schema của
 //!   kiểu với mô tả của trường thành `allOf` mà phần sau là object rỗng (chuỗi giao object không có giá trị hợp lệ,
-//!   SDK sinh `& Record<string, unknown>`; D-20261127-inline-field-docs). Kiểm trên cả `docs/openapi.json` và
+//!   SDK sinh `& Record<string, unknown>`). Kiểm trên cả `docs/openapi.json` và
 //!   `docs/mcp-tools.json`. Hình của `#[serde(flatten)]` một map (phần object rỗng ĐỨNG ĐẦU, mọi phần sau là thân
 //!   struct có `properties`, như `PersonalDataResponse`) được nhận ra theo cấu trúc; luật này không có dòng cho phép.
 //!
@@ -239,7 +239,7 @@ fn inline_field_docs(document: &Value, file: &str) -> Vec<(Key, String)> {
                         "`allOf` has a member that is only `{description, type: object}`: a `///` doc on a \
                          `#[schema(inline)]` field whose type is directly a struct or enum. Move the text to the \
                          doc of the containing type (or of the field's type) and write `//` on the field \
-                         (D-20261127-inline-field-docs)"
+"
                             .to_owned(),
                     ));
                 }

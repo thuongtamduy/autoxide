@@ -605,7 +605,7 @@ impl TenantRelocations {
         Ok(own.or_else(|| self.registry.shared_storage()))
     }
 
-    /// Files of what travels: keys `tenants/<source>/<module>/<id>/…` (D-259) where `<id>` is a row that goes
+    /// Files of what travels: keys `tenants/<source>/<module>/<id>/…` where `<id>` is a row that goes
     /// (split), or every file of the tenant (merge), together with the new key under `tenants/<target>/`.
     async fn blobs(
         &self,

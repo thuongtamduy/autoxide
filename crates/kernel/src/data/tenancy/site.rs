@@ -1,4 +1,4 @@
-//! The website of a public request (step 34, D-208): each node of the organization tree can have its own
+//! The website of a public request (step 34): each node of the organization tree can have its own
 //! website (a store, a seller on a marketplace). A request to a verified domain attached to node N → N's
 //! website; not attached to a node → the whole tenant's website (the root node). A client that does not
 //! come through its own domain (e.g. a prebuilt UI, another server) names the website with the parameter

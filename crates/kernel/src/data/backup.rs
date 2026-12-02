@@ -1,4 +1,4 @@
-//! Core of the backup (D-073, step 39): the `autoxide backup` command and the scheduled backup job share THIS
+//! Core of the backup (step 39): the `autoxide backup` command and the scheduled backup job share THIS
 //! path — one task, one way to do it.
 //!
 //! A backup is a file tree, readable on any machine and for every installation:
@@ -318,7 +318,7 @@ pub async fn open_sqlite_where(
 
 /// Creates the directory `path` (and its parents) and, on Unix, lets only its owner read / write / open it
 /// (`0700`). A backup contains password hashes, webhook secrets, MFA and, when stored in the database, signing
-/// keys: other users on the same machine must not read it (D-158). Locking the directory is enough: files
+/// keys: other users on the same machine must not read it. Locking the directory is enough: files
 /// inside cannot be opened through a locked directory.
 pub fn private_dir(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)?;

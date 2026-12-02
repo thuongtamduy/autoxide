@@ -1,4 +1,4 @@
-//! Cột `restricted_status` của bình luận (bước 37, D-363): bình luận bị ẩn tạm vì vụ việc của
+//! Cột `restricted_status` của bình luận (bước 37): bình luận bị ẩn tạm vì vụ việc của
 //! `compliance` (báo vi phạm…) giữ trạng thái trước khi ẩn để hiện lại đúng như cũ. `NULL`: không ẩn.
 
 use autoxide_kernel::migration::prelude::*;

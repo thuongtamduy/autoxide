@@ -388,7 +388,7 @@ impl InvoicesService {
                 // Chứng từ sửa sai: đánh dấu chứng từ gốc.
                 if let (Some(original), Some(relation)) = (saved.related_document_id, saved.relation.as_deref()) {
                     let status = if relation == "replacement" { "replaced" } else { "adjusted" };
-                    // Chỉ đánh dấu khi gốc còn sửa được (D-181): hai nháp thay thế cùng một chứng
+                    // Chỉ đánh dấu khi gốc còn sửa được: hai nháp thay thế cùng một chứng
                     // từ, hay thay thế đua với huỷ, thì bên sau thấy gốc đã `replaced` /
                     // `cancelled` và không phát hành — không thì doanh thu bị ghi hai lần. Câu
                     // `UPDATE` có điều kiện khoá dòng gốc trên Postgres: bên sau chờ bên trước

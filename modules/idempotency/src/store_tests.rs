@@ -170,7 +170,7 @@ async fn gui_lai_cung_key_nhan_lai_ket_qua_dau() {
     .unwrap();
 }
 
-/// Theo danh tính, không theo chuỗi token; người lạ không được lưu gì (D-079).
+/// Theo danh tính, không theo chuỗi token; người lạ không được lưu gì.
 #[tokio::test]
 async fn pham_vi_theo_nguoi_goi_va_nguoi_la_khong_duoc_luu() {
     TestDatabase::run(async |test| {
@@ -262,7 +262,7 @@ async fn loi_may_chu_thi_khong_luu_de_gui_lai_duoc() {
 
 /// Lỗi tạm (429) không được lưu: gửi lại cùng key khi hết giới hạn thì việc chạy thật.
 /// Handler chết giữa chừng (có thể đã commit): gửi lại không chạy lại việc mà nhận 409
-/// giải thích. Response quá lớn không được lưu (D-157).
+/// giải thích. Response quá lớn không được lưu.
 #[tokio::test]
 async fn loi_tam_khong_luu_ket_qua_khong_ro_khong_chay_lai() {
     TestDatabase::run(async |test| {
@@ -296,7 +296,7 @@ async fn loi_tam_khong_luu_ket_qua_khong_ro_khong_chay_lai() {
 }
 
 /// Response có `Cache-Control: no-store` (chứa secret) không vào database; gửi lại nhận
-/// 409 giải thích, không chạy lại việc (D-149).
+/// 409 giải thích, không chạy lại việc.
 #[tokio::test]
 async fn response_chua_secret_khong_duoc_luu() {
     TestDatabase::run(async |test| {

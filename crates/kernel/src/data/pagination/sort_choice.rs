@@ -1,4 +1,4 @@
-//! Query parameters of a list with a `sort` choice (step 70 P9, D-20261125-list-pages), e.g. by creation time
+//! Query parameters of a list with a `sort` choice (step 70 P9), e.g. by creation time
 //! or by name. The same `limit` / `cursor` / `order` / `count` as [`PageQuery`], but the default of `order`
 //! follows the chosen sort: newest first for a time, A→Z (smallest first) for a name, position, code or size.
 //! The handler, which knows the chosen sort, gets the request with [`SortChoicePageQuery::into_request`].

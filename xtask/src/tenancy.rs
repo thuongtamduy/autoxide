@@ -1,4 +1,4 @@
-//! Luật `entity-tenant` (bước 33, D-253): entity SeaORM trong `src/` của kernel và của module là
+//! Luật `entity-tenant` (bước 33): entity SeaORM trong `src/` của kernel và của module là
 //! bảng cấp khách hàng — có trường `tenant_id` — trừ bảng mặt điều khiển (module khai trong
 //! `fn control_plane_tables`).
 //!
@@ -66,7 +66,7 @@ fn table_name(line: &str) -> Option<&str> {
 }
 
 /// Chuỗi trong thân `fn control_plane_tables` (hàm cũ của `Module`) hay trong `.control_plane_tables([…])` của
-/// `Manifest` (D-20261126-module-manifest).
+/// `Manifest`.
 fn control_plane_tables(text: &str) -> Vec<String> {
     let mut tables = Vec::new();
     if let Some(start) = text.find("fn control_plane_tables") {

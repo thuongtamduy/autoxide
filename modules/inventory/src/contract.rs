@@ -141,7 +141,7 @@ impl InventoryService {
     /// Trả chỗ giữ `held` quá hạn trên database của `all` (mọi khách), tối đa `EXPIRE_BATCH` một lượt;
     /// mỗi chỗ một transaction (của đúng khách, qua `tenant.db()`).
     pub(crate) async fn expire_due(&self, all: AllTenants<'_>) -> Result<u64, Error> {
-        // Quét mọi khách của database: job lịch chạy một lần cho cả database (D-20261128-job-all-tenants).
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database.
         let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = all
             .read()
             .find::<reservation::Model>()

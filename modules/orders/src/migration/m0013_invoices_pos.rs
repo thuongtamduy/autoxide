@@ -1,5 +1,5 @@
-//! Hoá đơn điện tử của đơn (`orders_invoice_links`, D-215) và bán tại quầy (`orders_pos_shifts`,
-//! `orders_pos_sales`, D-227, D-340). Mọi index có `tenant_id` đứng đầu (D-185).
+//! Hoá đơn điện tử của đơn (`orders_invoice_links`) và bán tại quầy (`orders_pos_shifts`,
+//! `orders_pos_sales`). Mọi index có `tenant_id` đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
 

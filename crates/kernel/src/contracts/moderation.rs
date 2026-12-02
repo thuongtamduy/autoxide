@@ -1,9 +1,9 @@
-//! Temporarily hiding a target because of a legal case (step 37, D-363): intellectual property infringement
+//! Temporarily hiding a target because of a legal case (step 37): intellectual property infringement
 //! reports, counterfeit goods, complaints, requests from competent authorities.
 //!
 //! The case-handling module (`compliance`) does **not** touch another module's tables (architecture rule 1):
 //! it emits the events [`TARGET_RESTRICTED`] / [`TARGET_RESTORED`] with a [`Restriction`] payload (a target
-//! of the form `<module>.<kind>:<id>` from the target registry, D-123). The module that owns the target
+//! of the form `<module>.<kind>:<id>` from the target registry). The module that owns the target
 //! listens to these two events through `Module::subscriptions` and hides / restores it itself (e.g. `content`
 //! returns 451, `comments` hides the comment); it reads the data with [`restriction`]. Events are redelivered
 //! until the receiver finishes, so the receiver must be idempotent (hiding twice behaves like hiding once).
@@ -73,7 +73,7 @@ pub fn restriction(event: &Delivered) -> Option<(RestrictionChange, Restriction)
     serde_json::from_value(event.payload.clone()).ok().map(|payload| (change, payload))
 }
 
-/// Consumer content moderation rule (step 37, D-364; Law on Protection of Consumers' Rights 19/2023/QH15,
+/// Consumer content moderation rule (step 37; Law on Protection of Consumers' Rights 19/2023/QH15,
 /// Decree 55/2024/ND-CP — check against the original text): a platform must not hide reviews contrary to the
 /// rules. Modules that hide buyer reviews / content (e.g. reviews of `orders`) ask before hiding and record the reason in
 /// their own event. The list of reasons is the rule `moderation.hide_reasons` (data with effective dates).

@@ -1,9 +1,9 @@
-//! Nguồn gợi ý tìm của `content` (D-201) cho `GET /api/v1/catalog/public/search/suggest`: bài viết
+//! Nguồn gợi ý tìm của `content` cho `GET /api/v1/catalog/public/search/suggest`: bài viết
 //! và trang đang công khai ở website, đúng ngôn ngữ. Đọc như trang công khai: bản đã đăng, không bị
-//! hạn chế (D-363), không `noindex`, hiện trên website (`on_site`, D-307).
+//! hạn chế, không `noindex`, hiện trên website (`on_site`).
 //!
 //! Lọc bằng chỉ mục từ của bản công khai (`publishing::words`: tiêu đề, tóm tắt và thân, không dấu), rồi xếp hai tầng
-//! trong ứng dụng: tiêu đề khớp đúng dấu trước, còn lại sau (D-202).
+//! trong ứng dụng: tiêu đề khớp đúng dấu trước, còn lại sau.
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
@@ -40,7 +40,7 @@ impl SuggestSource for Entries {
         let fetch = u64::from(limit).saturating_mul(2);
         let db = tenant.db();
         let read = db.read();
-        // Chỉ mục từ (PT-15, D-20261126-content-word-index) thay `LIKE '%q%'` trên mọi bài.
+        // Chỉ mục từ (PT-15) thay `LIKE '%q%'` trên mọi bài.
         let lineage = site.lineage_ids();
         let matching = words::Matching {
             locale,

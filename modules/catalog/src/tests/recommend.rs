@@ -1,5 +1,4 @@
-//! Bán chạy, điểm đánh giá, thường mua cùng (từ event của `orders`) và sản phẩm tương tự (D-201,
-//! B-c14). Module `orders` thật đăng ký sau `catalog` và phụ thuộc nó, nên ở đây một module giả
+//! Bán chạy, điểm đánh giá, thường mua cùng (từ event của `orders`) và sản phẩm tương tự (//! B-c14). Module `orders` thật đăng ký sau `catalog` và phụ thuộc nó, nên ở đây một module giả
 //! tên `orders` phát đúng event và payload mà `orders` phát.
 
 use std::sync::{Arc, Mutex};

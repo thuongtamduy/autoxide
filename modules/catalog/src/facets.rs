@@ -1,4 +1,4 @@
-//! Số đếm theo từng giá trị lọc (facet, D-201) cho website: "Màu: Đỏ (12), Xanh (5)", "Nơi bán:
+//! Số đếm theo từng giá trị lọc (facet) cho website: "Màu: Đỏ (12), Xanh (5)", "Nơi bán:
 //! Cửa hàng A (8)". Số đếm của một bộ lọc tính trên tập đã lọc bởi mọi bộ lọc khác (không lọc theo
 //! chính nó), để chọn thêm một giá trị không làm các giá trị còn lại về 0. Mỗi câu đếm là một
 //! `GROUP BY` trên index bắt đầu bằng `tenant_id`, chạy như nhau trên SQLite và Postgres.

@@ -1,4 +1,4 @@
-// End-to-end check of MCP OAuth sign-in (D-20261126-mcp-oauth) with the OFFICIAL MCP TypeScript SDK client against a
+// End-to-end check of MCP OAuth sign-in with the OFFICIAL MCP TypeScript SDK client against a
 // real `autoxide serve`. Run by `scripts/mcp-oauth-e2e.sh` (which starts the server); not on its own.
 //
 // Steps, as a real MCP client and person would do them:

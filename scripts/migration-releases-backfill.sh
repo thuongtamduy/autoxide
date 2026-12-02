@@ -2,7 +2,7 @@
 # Lấy danh sách migration của các bản đã phát hành từ image Docker của từng bản (chạy thật `migrate up` rồi
 # `migrate status` trên một SQLite tạm, `AUTOXIDE_MODULES=all` để có cả module thử nghiệm), in ra mỗi bản một file `<thư mục>/<X.Y.Z>.txt` gồm các dòng
 # `<module>/<tên>` theo thứ tự `migrate status`. Dùng một lần để điền `crates/app/migration-releases.json` cho các
-# bản phát hành trước khi có file này (D-20261126-upgrade-rollback); bản mới do `cargo xtask migration-releases
+# bản phát hành trước khi có file này; bản mới do `cargo xtask migration-releases
 # record` ghi lúc phát hành. Cần Docker và mạng tới ghcr.io.
 #
 #   scripts/migration-releases-backfill.sh <thư mục ra> 0.17.0 0.18.0 0.19.0

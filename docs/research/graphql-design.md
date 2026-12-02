@@ -1,11 +1,11 @@
 # Thiết kế GraphQL (mục G7 của bước 71)
 
 Tài liệu nội bộ, viết ngày 29/11/2026, cho bước thiết kế mà quyết định "GraphQL làm trước 1.0" của chủ dự án (PR #669)
-để lại. Quyết định kèm theo: D-20261129-graphql-design. Chưa có dòng code nào; PR code đầu tiên làm theo §12.
+để lại. Chưa có dòng code nào; PR code đầu tiên làm theo §12.
 
 Ràng buộc đã có, không bàn lại ở đây: REST + OpenAPI là hợp đồng chính; GraphQL là lớp thứ hai gọi cùng service layer như
 MCP; luật kiến trúc 8 áp nguyên cho GraphQL (không logic riêng, không làm được điều REST cùng permission không làm được);
-chạy trên cả SQLite và Postgres; module không khai thư viện đã có lớp của kernel (D-20261126-library-isolation).
+chạy trên cả SQLite và Postgres; module không khai thư viện đã có lớp của kernel.
 
 ## 1. Tóm tắt đề xuất
 
@@ -14,7 +14,7 @@ chạy trên cả SQLite và Postgres; module không khai thư viện đã có l
 | Thư viện | `async-graphql` **7.2.x** (bản ổn định mới nhất; 8.0 vẫn là `rc`), chỉ dùng **bên trong kernel**, API `dynamic` (schema dựng lúc chạy). Không dùng `async-graphql-axum`. |
 | Schema lấy từ đâu | **Chiếu từ hợp đồng REST đã có**: mỗi operation JSON trong OpenAPI thành một field GraphQL; kiểu GraphQL sinh từ component schema của OpenAPI (cùng `#[derive(Schema)]`). |
 | Field chạy thế nào | Gọi **chính endpoint REST đó trong tiến trình** (dispatch nội bộ vào router `/api/v1`, không qua mạng), mang `Principal` đã xác thực. Permission, phạm vi khách, tenant guard, approval, rate limit, lỗi — tất cả là của REST. |
-| Module phải làm gì | **Không gì cả** cho phần cơ bản. Tuỳ chọn: khai **quan hệ** (field lồng, nạp theo lô) và ẩn operation qua một hàm builder mới của `Manifest` (D-038, D-20261126-module-manifest). |
+| Module phải làm gì | **Không gì cả** cho phần cơ bản. Tuỳ chọn: khai **quan hệ** (field lồng, nạp theo lô) và ẩn operation qua một hàm builder mới của `Manifest`. |
 | Pagination | Relay connection (`first`/`after`, `edges{cursor node}`, `nodes`, `page_info`, `total_count`) ánh xạ thẳng vào keyset `limit`/`cursor`/`count`; chỉ đi tới (không `last`/`before`). |
 | Lỗi | Mảng `errors` chuẩn GraphQL, mỗi lỗi có `extensions.code` = đúng `code` của `Problem` REST (i18n key), `extensions.status`, `extensions.errors` (lỗi theo trường). |
 | Giới hạn | Độ sâu 10, độ phức tạp 1000 (connection nhân theo `first`), 20 field gốc mỗi request, thân request 64 KiB, không batch mảng request; mỗi field gốc là một lượt REST nên đi qua rate limit như REST. |
@@ -29,18 +29,18 @@ Thứ GraphQL phải tôn trọng, và nó tôn trọng bằng cách nào khi ch
 
 | Thành phần hiện có | Ở đâu | GraphQL dùng thế nào |
 | --- | --- | --- |
-| Web layer `#[endpoint]` + `routes![…]`, `Module::endpoints` / `StartContext::routes` (D-20261126-kernel-web-layer) | `crates/kernel/src/http` | Nguồn của field: mỗi endpoint đã có permission, mô tả, schema vào/ra trong OpenAPI. GraphQL không cần khai lại. |
+| Web layer `#[endpoint]` + `routes![…]`, `Module::endpoints` / `StartContext::routes` | `crates/kernel/src/http` | Nguồn của field: mỗi endpoint đã có permission, mô tả, schema vào/ra trong OpenAPI. GraphQL không cần khai lại. |
 | OpenAPI sinh + test khớp code | `docs/openapi.json` (1.346 operation, `operationId` duy nhất, dạng `snake_case` có tiền tố module) | SDL sinh từ cùng tài liệu đó ⇒ không thể lệch REST. `operationId` thành tên field. |
-| MCP tool dùng chung service (D-068, D-20261121-mcp-server) | `crates/kernel/src/mcp.rs`, `http/mcp.rs` | Bài học: MCP phải khai tool tay cho từng việc (gate `mcp-principal` bắt chỗ quên truyền `principal`). GraphQL tránh lớp khai tay thứ hai bằng cách chiếu tự động. |
+| MCP tool dùng chung service | `crates/kernel/src/mcp.rs`, `http/mcp.rs` | Bài học: MCP phải khai tool tay cho từng việc (gate `mcp-principal` bắt chỗ quên truyền `principal`). GraphQL tránh lớp khai tay thứ hai bằng cách chiếu tự động. |
 | `Principal` + permission (luật 7) | `autoxide_kernel::access` | Lớp xác thực của REST chạy một lần cho request `/graphql`; `Principal` đặt vào extension của request con. Handler REST tự gọi `principal.require(…)` như mọi khi. |
-| `.scoped(&tenant)` + runtime tenant guard (D-20261128-tenant-runtime-guard) | `data/db/guard.rs` | Không đổi gì: service chạy y như REST, guard chặn câu thiếu lọc khách. GraphQL không có đường đọc database riêng. |
-| `Page<T>` keyset (D-20261125-list-pages) | `data/pagination.rs` | Connection Relay là vỏ bọc của `Page<T>`; xem §5. |
+| `.scoped(&tenant)` + runtime tenant guard | `data/db/guard.rs` | Không đổi gì: service chạy y như REST, guard chặn câu thiếu lọc khách. GraphQL không có đường đọc database riêng. |
+| `Page<T>` keyset | `data/pagination.rs` | Connection Relay là vỏ bọc của `Page<T>`; xem §5. |
 | `Problem` (RFC 9457) + `code` là i18n key | `response.rs`, `error.rs` | Chuyển thành lỗi GraphQL, giữ nguyên `code` và câu đã dịch theo `Accept-Language`; xem §6. |
 | Idempotency key | module `idempotency` + lớp HTTP | Header của request `/graphql`, chỉ cho một mutation; xem §8. |
 | Rate limit | `config/http.rs`, `http/rate_limit_headers.rs` | Mỗi field gốc là một lượt REST nội bộ ⇒ bị đếm như một lời gọi REST; xem §7. |
 | Approval cho agent `x-approval: agent` (122 operation) | `ops/approvals.rs` | Như MCP: agent gọi field đó bị từ chối, lỗi chỉ đường REST để xin duyệt; xem §8. |
 | Bật/tắt module theo khách | `module/selection.rs` | Endpoint REST của module tắt đã trả lỗi; field GraphQL nhận đúng lỗi đó. Schema là một cho cả tiến trình. |
-| Endpoint deprecated (D-059) | `Module::deprecations` | Field chiếu endpoint deprecated mang `@deprecated(reason: "… thay bằng …, sunset …")`. |
+| Endpoint deprecated | `Module::deprecations` | Field chiếu endpoint deprecated mang `@deprecated(reason: "… thay bằng …, sunset …")`. |
 
 ## 3. Thư viện
 
@@ -64,11 +64,11 @@ Chọn **`async-graphql` 7.2.x**, vì:
   không thể ghép `MergedObject` lúc biên dịch. `juniper` mạnh ở kiểu macro, yếu ở kiểu động.
 - Giới hạn độ sâu và độ phức tạp có sẵn trên đúng API động sẽ dùng.
 - Không chọn 8.0 rc: luật "Hiện đại" là bản **ổn định** mới nhất; rc đứng yên từ tháng 4. Khi 8.0 ra bản chính thì nâng
-  trong một PR riêng — kiểu của thư viện nằm trong kernel nên module không phải sửa (D-20261126-library-isolation).
+  trong một PR riêng — kiểu của thư viện nằm trong kernel nên module không phải sửa.
 - Không dùng `async-graphql-axum`: kernel chỉ nhận `POST application/json` (và `application/graphql-response+json`
   cho kết quả), vài chục dòng tự viết trên extractor đã có; bớt một phụ thuộc và giữ đường vào trong lớp HTTP của kernel.
 - Tắt feature mặc định, chỉ bật thứ cần (`dynamic-schema` nằm sẵn; không `playground`, `graphiql`, `apollo_tracing`,
-  `uuid`/`chrono` của thư viện vì kernel tự khai scalar). PR code đầu tiên đo lại kích thước build (D-20261118-build-size)
+  `uuid`/`chrono` của thư viện vì kernel tự khai scalar). PR code đầu tiên đo lại kích thước build
   và chạy `cargo deny` (license, advisory, phụ thuộc trùng) trước khi chốt feature.
 
 Thêm vào `Cargo.toml` và `STACK.md` ở PR code đầu tiên, không ở PR này.
@@ -149,7 +149,7 @@ Request con được ghi log như một span con của request `/graphql` (cùng
 
 ### 4.6 Phần module khai thêm (tuỳ chọn)
 
-Theo D-038 và D-20261126-module-manifest: một hàm builder mới trên `Manifest`, module cũ không phải sửa.
+Theo luật khai báo module: một hàm builder mới trên `Manifest`, module cũ không phải sửa.
 
 ```rust
 // Phác thảo — tên chốt ở PR code. Mọi kiểu là của kernel (`autoxide_kernel::graphql`), không lộ async-graphql.
@@ -220,7 +220,7 @@ Trả theo GraphQL-over-HTTP: lỗi trước khi thực thi (không xác thực 
 ```
 
 - `extensions.code` là **đúng** `code` của `Problem` REST (hợp đồng ổn định, i18n key); `message` dịch theo
-  `Accept-Language`, mặc định tiếng Anh. `extensions.errors` mang lỗi theo trường (D-083, báo một lần).
+  `Accept-Language`, mặc định tiếng Anh. `extensions.errors` mang lỗi theo trường (báo một lần).
 - Lỗi riêng của lớp GraphQL, tiền tố `graphql.` và có bản dịch trong `locales/vi.json` của kernel: `graphql.parse_error`,
   `graphql.validation_failed` (field/đối số không có, sai kiểu), `graphql.too_deep`, `graphql.too_complex`,
   `graphql.too_many_fields`, `graphql.batch_not_supported`, `graphql.backward_pagination_unsupported`,
@@ -252,7 +252,7 @@ GraphQL không thành đường né rate limit. Header `RateLimit-*` của respo
   field mutation (không thì `graphql.idempotency_single_mutation`); kernel chuyển key vào request REST nội bộ của field đó,
   nên lưu và phát lại đúng như REST (cùng thời hạn, cùng xung đột khi thân khác). Mutation không có key chạy như REST không
   key. Endpoint REST bắt buộc key thì field cũng bắt buộc (cùng lỗi).
-- **Duyệt cho agent** (`x-approval: agent`, D-201): làm **như MCP**, không làm luồng thứ ba. Người gọi là agent (khoá API
+- **Duyệt cho agent** (`x-approval: agent`): làm **như MCP**, không làm luồng thứ ba. Người gọi là agent (khoá API
   loại `agent`) gọi field đó thì bị từ chối với `extensions.code = "kernel.approval_required"` kèm
   `extensions.rest = { method, path }` chỉ đường REST để tạo yêu cầu duyệt và gửi lại với `Autoxide-Approval`. Người
   (không phải agent) gọi thì chạy bình thường. Lý do: luồng 202 → duyệt → gửi lại **đúng** request gắn với method/path/thân
@@ -266,7 +266,7 @@ GraphQL không thành đường né rate limit. Header `RateLimit-*` của respo
 - Test trong crate `autoxide` (cạnh test giữ `openapi.json`): SDL sinh từ code phải trùng file; mọi field/kiểu có
   `description`; mọi operation JSON hoặc được chiếu hoặc nằm trong danh sách bỏ qua có lý do.
 - **api-diff mở rộng sang SDL**: field, đối số, kiểu, giá trị enum bị xoá; nullable → non-null ở đầu vào; non-null →
-  nullable ở đầu ra — là thay đổi phá vỡ, cùng luật như REST (D-059, D-20261125-api-break-before-1-0). Vì SDL chiếu từ
+  nullable ở đầu ra — là thay đổi phá vỡ, cùng luật như REST. Vì SDL chiếu từ
   OpenAPI, phần lớn đã bị api-diff REST bắt; phần thêm là bắt lỗi của chính bộ chuyển đổi.
 - **Introspection bật** cho mọi người gọi đã xác thực: agent cần nó để tự viết truy vấn. Schema là một, đầy đủ, không lọc
   theo permission (repo công khai, `openapi.json` cũng công khai); quyền được kiểm khi thực thi. Không phục vụ GraphiQL
@@ -280,7 +280,7 @@ GraphQL không thành đường né rate limit. Header `RateLimit-*` của respo
 
 - Cần kết nối giữ lâu (WebSocket `graphql-transport-ws` hay SSE), xác thực lại khi token hết hạn, rate limit theo kết nối,
   và phát event tới đúng khách trên **nhiều máy chủ** — trong khi event của Autoxide nằm ở outbox trong database. Đó là một
-  thiết kế riêng, chạm bảo mật (phải qua kiểm độc lập, D-20261126-independent-review) — không nên dồn vào 1.0.
+  thiết kế riêng, chạm bảo mật (phải qua kiểm độc lập) — không nên dồn vào 1.0.
 - Nhu cầu thời gian thực đã có đường: luồng event SSE `GET /api/v1/kernel/events/stream` và webhook. Agent hiếm khi cần
   subscription.
 - Thêm `Subscription` sau 1.0 là thay đổi **không phá vỡ** (thêm kiểu gốc mới). Schema 1.0 không khai `Subscription`.
@@ -300,13 +300,13 @@ GraphQL không thành đường né rate limit. Header `RateLimit-*` của respo
 
 ## 12. Kế hoạch PR và ước lượng
 
-Theo kiểu chia của D-20261128-library-layer-plan, nhưng nhẹ hơn nhiều vì module không phải viết resolver.
+Theo kiểu chia của kế hoạch lớp thư viện, nhưng nhẹ hơn nhiều vì module không phải viết resolver.
 
 | PR | Nội dung | Ước lượng |
 | --- | --- | --- |
-| 1. Kernel + `notes` | Feature trong kernel (`autoxide_kernel::graphql`, chỉ kernel khai `async-graphql`): bộ chuyển OpenAPI → schema động, endpoint `/api/v1/graphql`, dispatch nội bộ mang `Principal`, lỗi §6, giới hạn §7, connection §5 (kể cả con trỏ từng dòng), idempotency/approval §8, `Setting`, bản dịch, `autoxide graphql-schema`, `docs/schema.graphql` + test khớp + `regen`, đo hiệu năng. Test với `notes` (đủ list/get/create/update/delete, lỗi, permission, khách khác, agent + approval) trên SQLite và Postgres. `STACK.md`, `README` + `README.vi`, hướng dẫn `docs/guides/graphql.md` (+ `.vi`), changelog. **Chạm kernel và bảo mật ⇒ kiểm độc lập** (D-20261126-independent-review). | Lớn: ~2.000–3.000 dòng gồm test; 2–3 phiên |
+| 1. Kernel + `notes` | Feature trong kernel (`autoxide_kernel::graphql`, chỉ kernel khai `async-graphql`): bộ chuyển OpenAPI → schema động, endpoint `/api/v1/graphql`, dispatch nội bộ mang `Principal`, lỗi §6, giới hạn §7, connection §5 (kể cả con trỏ từng dòng), idempotency/approval §8, `Setting`, bản dịch, `autoxide graphql-schema`, `docs/schema.graphql` + test khớp + `regen`, đo hiệu năng. Test với `notes` (đủ list/get/create/update/delete, lỗi, permission, khách khác, agent + approval) trên SQLite và Postgres. `STACK.md`, `README` + `README.vi`, hướng dẫn `docs/guides/graphql.md` (+ `.vi`), changelog. **Chạm kernel và bảo mật ⇒ kiểm độc lập**. | Lớn: ~2.000–3.000 dòng gồm test; 2–3 phiên |
 | 2. api-diff SDL + quan hệ | `Manifest::graphql`, `Relation`, DataLoader theo lô, kiểm lúc khởi động, test N+1 hai database; api-diff cho SDL; quan hệ mẫu trong `notes` (hoặc `kernel` record notes). | Vừa: ~1.000–1.500 dòng; 1–2 phiên |
-| 3…n. Quan hệ theo cụm module | Theo thứ tự cụm của D-20261128-library-layer-plan §7: với mỗi cụm, thêm endpoint lọc nhiều ID còn thiếu và khai quan hệ có giá trị (vd `Order.customer`, `Order.items.product`, `Comment.author`), rà danh sách operation bị bỏ qua. Mỗi cụm một PR nhỏ. | Nhỏ: 200–500 dòng mỗi cụm; 7 cụm, làm song song được từ cụm 1–2 |
+| 3…n. Quan hệ theo cụm module | Theo thứ tự cụm module của kế hoạch lớp thư viện: với mỗi cụm, thêm endpoint lọc nhiều ID còn thiếu và khai quan hệ có giá trị (vd `Order.customer`, `Order.items.product`, `Comment.author`), rà danh sách operation bị bỏ qua. Mỗi cụm một PR nhỏ. | Nhỏ: 200–500 dòng mỗi cụm; 7 cụm, làm song song được từ cụm 1–2 |
 
 Sau PR 1, **mọi module đã có GraphQL** (đọc và ghi) — đủ điều kiện "endpoint GraphQL đọc được và ghi được" của mục G7.
 PR 2–n làm GraphQL đáng dùng hơn REST ở chỗ nó mạnh (lấy dữ liệu lồng trong một lượt), không phải điều kiện để G7 xanh.

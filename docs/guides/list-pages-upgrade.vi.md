@@ -121,4 +121,4 @@ Ba endpoint tra cứu trả danh sách trong `data` không có `pagination`, vì
 
 Changelog liệt kê mọi endpoint và tool đã đổi, thứ tự mặc định của nó và các thay đổi hành vi (danh sách đổi thứ tự,
 tham số `limit` riêng của một endpoint thay bằng tham số chung): xem mục "Changed" của `CHANGELOG.md` cho bản phát
-hành này, các dòng ghi **Breaking (pre-1.0, D-20261125-list-pages)**.
+hành này, các dòng ghi **Breaking (pre-1.0)**.

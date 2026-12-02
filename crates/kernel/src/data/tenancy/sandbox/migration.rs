@@ -1,4 +1,4 @@
-//! Sandbox columns of `kernel_tenants` (control plane; every database has the same schema, D-253 item 2).
+//! Sandbox columns of `kernel_tenants` (control plane; every database has the same schema).
 
 use crate::migration::prelude::*;
 

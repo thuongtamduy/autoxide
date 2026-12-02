@@ -1,4 +1,4 @@
-//! Passkey theo khách (D-20261126-tenant-passkey-rp): RP ID là tên miền ĐANG xác minh của chính khách
+//! Passkey theo khách: RP ID là tên miền ĐANG xác minh của chính khách
 //! (`auth.passkey_rp_id`), kiểm lúc đặt và lúc dùng. Tên miền chuyển sang khách khác thì passkey đăng ký trên đó
 //! không đăng nhập vào khách cũ được nữa (trang của khách mới không mượn được passkey của người dùng khách cũ).
 //! Chạy trên cả SQLite và Postgres.

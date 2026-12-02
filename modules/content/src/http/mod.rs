@@ -243,7 +243,7 @@ pub(crate) fn page_request(
     gather(PageRequest::try_from(query), problems)
 }
 
-// Danh sách có `sort`: `default` là thứ tự khi client không gửi `order`, theo cột sắp (D-20261125-list-pages).
+// Danh sách có `sort`: `default` là thứ tự khi client không gửi `order`, theo cột sắp.
 pub(crate) fn sorted_page_request(
     query: SortChoicePageQuery,
     default: Order,
@@ -252,7 +252,7 @@ pub(crate) fn sorted_page_request(
     gather(query.into_request(default), problems)
 }
 
-// Gộp lỗi tham số trang với lỗi bộ lọc để báo một lần (D-083).
+// Gộp lỗi tham số trang với lỗi bộ lọc để báo một lần.
 fn gather(
     page: Result<PageRequest, Error>,
     mut problems: Vec<FieldError>,

@@ -1,4 +1,4 @@
-//! Bản AVIF của ảnh thu nhỏ ở mức service (bước 39 B8, D-20261119-step39-avif): chạy lại job, ảnh
+//! Bản AVIF của ảnh thu nhỏ ở mức service (bước 39 B8): chạy lại job, ảnh
 //! hỏng, hai worker cùng lúc. Đường thật qua HTTP và worker: `avif_http.rs`.
 
 use image::ImageFormat;

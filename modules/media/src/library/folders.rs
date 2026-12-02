@@ -1,6 +1,6 @@
 //! Thư mục lồng nhau của thư viện media.
 //!
-//! Đúng trên cả hai database, kể cả khi nhiều request chạy cùng lúc (D-086):
+//! Đúng trên cả hai database, kể cả khi nhiều request chạy cùng lúc:
 //!
 //! - tên không trùng trong cùng thư mục cha: unique index `(parent_id, name_key)`; thư mục
 //!   gốc là UUID toàn số 0 nên luật này áp cả ở gốc;

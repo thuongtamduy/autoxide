@@ -1,4 +1,4 @@
-//! Đổi trả (mục 6 của bước 45, D-20261119-step45-returns): người mua yêu cầu trả trong hạn chính
+//! Đổi trả (mục 6 của bước 45): người mua yêu cầu trả trong hạn chính
 //! sách với lý do thuộc `orders.allowed_return_reasons`; nhân viên duyệt / từ chối (lý do thuộc
 //! `orders.return_rejected`), nhận hàng về (từng dòng: nhập lại kho hay hỏng → event
 //! `orders.return_received` cho `inventory`), hoàn tiền (qua `refunds.rs`), đóng.
@@ -51,7 +51,7 @@ pub(crate) const REFUNDED: &str = "refunded";
 pub(crate) const CLOSED: &str = "closed";
 /// Trạng thái còn mở: số đơn vị trong đó đã "đặt chỗ" trên dòng đơn.
 const OPEN: [&str; 2] = [REQUESTED, APPROVED];
-/// Ảnh kèm tối đa (D-202).
+/// Ảnh kèm tối đa.
 pub(crate) const MAX_PHOTOS: usize = 6;
 pub(crate) const METHODS: [&str; 3] = ["pickup", "drop_off", "in_store"];
 pub(crate) const RESOLUTIONS: [&str; 2] = ["refund", "exchange"];
@@ -480,8 +480,7 @@ impl OrdersService {
             }
             let amount = row.refund_minor.unwrap_or(0);
             if row.resolution == "refund" && amount > 0 {
-                // Bước này trả tiền qua đối tác: AI agent không làm được, phải là người
-                // (D-20261128-agent-approval-audit).
+                // Bước này trả tiền qua đối tác: AI agent không làm được, phải là người.
                 if principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent {
                     return Err(errors::agent_cannot_refund_return());
                 }

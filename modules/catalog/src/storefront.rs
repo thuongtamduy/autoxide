@@ -1,6 +1,6 @@
 //! Bảng dẫn xuất `catalog_storefront_entries` cho đọc công khai: một dòng mỗi (nút bán, sản
 //! phẩm), ghi sẵn hiện / ẩn, giá thấp nhất / cao nhất, giá gạch, cột sắp xếp — để danh sách công khai
-//! lọc và sắp theo giá có index, không giải giá cho từng sản phẩm lúc đọc (D-222).
+//! lọc và sắp theo giá có index, không giải giá cho từng sản phẩm lúc đọc.
 //!
 //! **Nút bán** (pricing site): gốc của khách, và mọi nút có bảng giá đang bật hay tuỳ biến ẩn /
 //! hiện riêng. Website của một nút đọc dòng của nút bán gần nhất trong chuỗi tổ tiên của nó, rồi lọc
@@ -253,7 +253,7 @@ impl CatalogService {
                 entry.max_price_minor = max;
                 entry.compare_at_minor = compare_at;
                 entry.variant_count = i32::try_from(own.len()).unwrap_or(i32::MAX);
-                // Đơn giá theo đơn vị cơ sở (D-201): của biến thể rẻ nhất có lượng tịnh.
+                // Đơn giá theo đơn vị cơ sở: của biến thể rẻ nhất có lượng tịnh.
                 let unit = own
                     .iter()
                     .filter_map(|row| {
@@ -287,7 +287,7 @@ impl CatalogService {
         // Postgres cả hai cùng đọc "chưa có dòng" trước khi bên kia commit nên cùng ghi event
         // `display_price_changed`. Khoá dòng sản phẩm trước (thứ tự ID, chống deadlock): bên sau chờ
         // bên trước commit rồi mới đọc dòng storefront, thấy giá như cũ thì không ghi lại. SQLite đã
-        // một bên ghi mỗi lúc (D-181).
+        // một bên ghi mỗi lúc.
         transaction
             .find::<ProductRow>()
             .filter(ProductRow::ID.is_in(ids.iter().copied()))
@@ -383,7 +383,7 @@ impl CatalogService {
         Ok(Some(found))
     }
 
-    /// Giá công khai lúc này (D-233), ở nút sở hữu sản phẩm (bảng giá chung gần nhất trong chuỗi của
+    /// Giá công khai lúc này, ở nút sở hữu sản phẩm (bảng giá chung gần nhất trong chuỗi của
     /// nó): theo biến thể = giá niêm yết, hay giá sau giảm tự động nếu thấp hơn; theo sản phẩm = giá
     /// thấp nhất của các biến thể đang bán. Không dùng giá gạch. Không bán / không có giá thì vắng.
     pub(crate) async fn display_prices_now(
@@ -521,7 +521,7 @@ impl CatalogService {
 }
 
 /// Giá người mua thấy công khai: giá sau giảm tự động nếu có, không thì giá thấp nhất; `None` khi
-/// sản phẩm không hiện. Không dùng giá gạch (D-233).
+/// sản phẩm không hiện. Không dùng giá gạch.
 fn display_price(visible: bool, min: i64, sale: Option<i64>) -> Option<i64> {
     visible.then(|| sale.map_or(min, |sale| sale.min(min)))
 }

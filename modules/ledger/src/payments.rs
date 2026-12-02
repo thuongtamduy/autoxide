@@ -527,7 +527,7 @@ impl LedgerService {
         body: &[u8],
     ) -> Result<(), Error> {
         let gateway = self.gateway(Some(provider))?;
-        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được (D-20261129-webhook-headers).
+        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được.
         let verified = autoxide_kernel::unstable::payment::verify_payment_webhook(
             gateway.as_ref(),
             tenant.id(),
@@ -911,7 +911,7 @@ impl LedgerService {
 
     /// `dyn Ledger::cancel_payments`: mọi lượt thu `pending` của nguồn (`source_module`, `source_id`) → `failed` (lý do
     /// `reason`), qua đúng đường của thông báo "hỏng" (khoá dòng, chỉ đi tới, event `ledger.payment_failed`). Tiền
-    /// vẫn về sau đó thì là tiền về muộn: mục `late_payment` mở, module nguồn hoàn (D-20261130-unclaimed-payments).
+    /// vẫn về sau đó thì là tiền về muộn: mục `late_payment` mở, module nguồn hoàn.
     pub(crate) async fn cancel_payments(
         &self,
         tenant: &TenantContext,

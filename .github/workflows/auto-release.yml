@@ -1,4 +1,4 @@
-# Tự phát hành khi PR phát hành đã vào `main` và CI của đúng commit đó xanh (D-20261121-auto-release).
+# Tự phát hành khi PR phát hành đã vào `main` và CI của đúng commit đó xanh.
 #
 # Chạy sau mỗi lần workflow CI (ci.yml) do push vào `main` kết thúc `success`. Đọc `version` trong Cargo.toml của
 # đúng commit vừa chạy CI; tag `vX.Y.Z` chưa có (và CHANGELOG.md có mục `## [X.Y.Z]`) thì tạo tag trên commit đó rồi
@@ -69,6 +69,6 @@ jobs:
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
           echo "Started the Release workflow on $tag."
           # Cùng lý do với Release: tag tạo bằng GITHUB_TOKEN không kích hoạt workflow nào theo `push: tags`, nên trang tài liệu
-          # (docs-site.yml, D-20261126-docs-site-mdbook) cũng phải được gọi tường minh.
+          # (docs-site.yml) cũng phải được gọi tường minh.
           gh workflow run docs-site.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f tag="$tag"
           echo "Started the Docs site workflow on $tag."

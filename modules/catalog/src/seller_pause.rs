@@ -1,4 +1,4 @@
-//! Sàn dừng hàng đang bán của người bán không còn định danh (LG-3b, D-20261128-seller-kyc-pause).
+//! Sàn dừng hàng đang bán của người bán không còn định danh (LG-3b).
 //!
 //! Cổng mở bán (`products.rs`, `check_seller_identity`) chỉ chặn lúc chuyển sang `active`; hàng đã bán trước đó
 //! phải được kiểm lại khi:
@@ -11,7 +11,7 @@
 //!
 //! Người bán không qua được cổng (`compliance.kyc_required`, sàn thiếu `compliance`, nút không còn trong cây) thì
 //! mọi sản phẩm `active` của nút đó chuyển `inactive` qua đường đổi trạng thái của `products.rs`, phát
-//! `catalog.product_status_changed` với tác nhân hệ thống. Gọi lại vô hại (D-054): chỉ dòng còn `active` bị đổi. Định danh lại xong
+//! `catalog.product_status_changed` với tác nhân hệ thống. Gọi lại vô hại: chỉ dòng còn `active` bị đổi. Định danh lại xong
 //! thì người bán tự mở bán lại — không tự bật lại hàng (người bán có thể đã muốn tắt).
 
 use std::collections::{BTreeMap, BTreeSet};

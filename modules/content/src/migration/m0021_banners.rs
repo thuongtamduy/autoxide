@@ -1,4 +1,4 @@
-//! Vị trí hiển thị và banner (bước 55, D-236, D-20261119-step55-banners).
+//! Vị trí hiển thị và banner (bước 55).
 //!
 //! - `content_placements`: vị trí theo khoá (vd `home_hero`) của cả khách, mang kiểu hiển thị, cỡ
 //!   ảnh, thiết bị, loại trang dùng được. Một khoá mỗi khách.
@@ -45,7 +45,7 @@ impl MigrationTrait for Migration {
                     .col(schema::string_len("name", 120))
                     .col(schema::string_len("description", 500))
                     .col(schema::integer("max_items"))
-                    // `site` (website của khách); `seller_store` để dành cho gian hàng (D-233).
+                    // `site` (website của khách); `seller_store` để dành cho gian hàng.
                     .col(schema::string_len("audience", 16))
                     .col(schema::string_len("display", 16))
                     .col(schema::text("display_settings"))
@@ -123,7 +123,7 @@ impl MigrationTrait for Migration {
                 &["tenant_id", "link_kind", "link_id"],
             ))
             .await?;
-        // Danh sách theo khách sắp theo `id` (D-302) và tách khách theo nút.
+        // Danh sách theo khách sắp theo `id` và tách khách theo nút.
         manager
             .create_index(index(
                 "content_banners",

@@ -1,4 +1,4 @@
-//! OAuth 2.1 protected resource (step 71 G4, D-20261126-mcp-oauth): the discovery documents of RFC 9728 and
+//! OAuth 2.1 protected resource (step 71 G4): the discovery documents of RFC 9728 and
 //! RFC 8414, the `resource_metadata` parameter of `WWW-Authenticate` (MCP authorization 2026-07-28), and the
 //! audience check of OAuth access tokens (RFC 8707).
 //!
@@ -50,7 +50,7 @@ impl ProtectedResources {
         server: Option<Arc<dyn AuthorizationServer>>,
         mcp_modules: Vec<String>,
     ) -> Self {
-        // Một issuer cho cả nền tảng (D-20261126-mcp-oauth): public URL. Public URL có path (API sau một tiền tố của
+        // Một issuer cho cả nền tảng: public URL. Public URL có path (API sau một tiền tố của
         // proxy) thì tài liệu khám phá phải chèn path theo RFC 8414 / 9728 mà proxy chưa chắc chuyển tới đây: tắt
         // OAuth và báo, thay vì phát địa chỉ sai.
         let origin = public_url.and_then(|url| {
@@ -298,7 +298,7 @@ fn resource_document(resources: &ProtectedResources, path: &str) -> Result<Respo
         API_PREFIX => "Autoxide REST API".to_owned(),
         other => format!("Autoxide MCP ({})", other.trim_start_matches("/mcp/")),
     };
-    // `scopes_supported` cố ý không khai (D-20261126-mcp-oauth mục 7): người duyệt chọn quyền ở trang consent.
+    // `scopes_supported` cố ý không khai: người duyệt chọn quyền ở trang consent.
     let document = json!({
         "resource": format!("{origin}{path}"),
         "authorization_servers": [origin],

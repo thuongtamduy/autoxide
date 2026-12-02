@@ -1,13 +1,13 @@
-# Phát hành khi đẩy tag `vX.Y.Z` hay khi auto-release.yml gọi trên tag (D-078, D-175, D-20261121-auto-release): kiểm tag khớp phiên bản trong Cargo.toml, chạy
+# Phát hành khi đẩy tag `vX.Y.Z` hay khi auto-release.yml gọi trên tag: kiểm tag khớp phiên bản trong Cargo.toml, chạy
 # lại gate (chia nhiều máy, dùng chung gate.yml với ci.yml), build image Docker cho `linux/amd64` và `linux/arm64` trên máy build gốc của GitHub
 # (không giả lập), đăng lên GitHub Container Registry bằng `GITHUB_TOKEN`, đính kèm chứng thực
 # nguồn gốc build và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú lấy từ CHANGELOG.md.
-# Ký không cần khoá giữ tay (D-20261123-supply-chain): image và mọi file đính kèm (binary Linux, gói SDK, SBOM) có
+# Ký không cần khoá giữ tay: image và mọi file đính kèm (binary Linux, gói SDK, SBOM) có
 # chứng thực nguồn gốc build (SLSA) ký bằng Sigstore qua OIDC của GitHub Actions; image còn có chữ ký cosign, file
 # có `SHA256SUMS` ký bằng cosign. Cách kiểm: docs/VERIFYING.md. Bản thử `X.Y.Z-rc.N` là pre-release:
 # không gắn image `latest` / `X.Y`, không thành "Latest release" trên GitHub (docs/RELEASING.md, "Bản thử").
-# Quy trình: docs/RELEASING.md. Chỉ chạy khi repo công khai (D-197). Tag đã có mà thiếu image: workflow
-# release-image.yml (D-20261120-upgrade-image); tên và thẻ image ở hai file phải giống nhau (test của xtask kiểm).
+# Quy trình: docs/RELEASING.md. Chỉ chạy khi repo công khai. Tag đã có mà thiếu image: workflow
+# release-image.yml; tên và thẻ image ở hai file phải giống nhau (test của xtask kiểm).
 name: Release
 
 on:
@@ -75,9 +75,9 @@ jobs:
             echo "$version is older than $highest (a patch for an older line): not latest."
           fi
 
-  # Dùng lại kết quả CI của đúng commit (D-20261121-ci-batch-release-faster): nếu workflow CI trên `main` của
-  # ĐÚNG SHA của tag đã `success` (gate SQLite + PostgreSQL 16 và 18, upgrade-test, quét secret — đúng thứ D-300
-  # đòi trước khi phát hành) thì không chạy lại gate. Chưa có lần chạy, đang chạy hay đỏ thì `reuse=false`
+  # Dùng lại kết quả CI của đúng commit: nếu workflow CI trên `main` của
+  # ĐÚNG SHA của tag đã `success` (gate SQLite + PostgreSQL 16 và 18, upgrade-test, quét secret — đúng thứ
+  # bắt buộc trước khi phát hành) thì không chạy lại gate. Chưa có lần chạy, đang chạy hay đỏ thì `reuse=false`
   # và job `gate` bên dưới chạy như cũ. Chạy lại bằng tay (workflow_dispatch) cũng kiểm theo SHA của tag đã chọn.
   ci-result:
     needs: verify
@@ -109,7 +109,7 @@ jobs:
               echo "No green CI run on main for this commit: running the gate." ;;
           esac
 
-  # Gate đầy đủ chia nhiều máy, dùng chung với ci.yml (build archive một lần rồi 8 shard; D-20261120-release-gate-sharded).
+  # Gate đầy đủ chia nhiều máy, dùng chung với ci.yml (build archive một lần rồi 8 shard).
   # Chỉ chạy khi CI trên `main` chưa xanh cho đúng commit này. PostgreSQL 16 như trước: bản 18 đã chạy ở lần
   # push lên main của cùng commit.
   gate:
@@ -132,7 +132,7 @@ jobs:
           - platform: linux/amd64
             runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-          # Máy build ARM của GitHub: miễn phí cho repo công khai (D-078 để sau vì giả lập quá lâu).
+          # Máy build ARM của GitHub: miễn phí cho repo công khai (để sau vì giả lập quá lâu).
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
@@ -248,7 +248,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Binary macOS và Windows (G6, D-20261126-demo-and-native-binaries): người không dùng Docker hay Rust tải về chạy. Dựng ở
+  # Binary macOS và Windows (G6): người không dùng Docker hay Rust tải về chạy. Dựng ở
   # native-binaries.yml (dùng lại được; native-dry-run.yml gọi chính nó không cần tag), trên máy runner của từng hệ điều hành,
   # không giả lập, không có quyền ghi hay ký. Không chặn phát hành: một nền tảng hỏng thì bản phát hành vẫn ra với các file còn
   # lại (job `publish` chỉ cần `image` xanh, và đính kèm những gì đã có). Chưa ký bằng khoá của Apple hay Microsoft (cần
@@ -266,7 +266,7 @@ jobs:
   publish:
     needs: [verify, image, sbom, native]
     # Điều kiện mặc định (`success()`) bỏ qua job khi BẤT KỲ job nào phía trên trong chuỗi `needs` bị bỏ qua — kể cả
-    # `gate` bị bỏ qua có chủ đích khi dùng lại CI xanh (D-20261121-ci-batch-release-faster). v0.17.0 dính lỗi này:
+    # `gate` bị bỏ qua có chủ đích khi dùng lại CI xanh. v0.17.0 dính lỗi này:
     # image build xong nhưng không gắn thẻ, không cập nhật trang Release. Chỉ cần `image` xanh.
     if: ${{ !cancelled() && needs.image.result == 'success' && needs.sbom.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -362,7 +362,7 @@ jobs:
           subject-digest: ${{ steps.index.outputs.digest }}
           sbom-path: dist/sbom.spdx.json
           push-to-registry: true
-      # Văn bản giấy phép bên thứ ba (D-20261126-third-party-licenses): lấy từ tarball đã build, đính riêng vào trang Release.
+      # Văn bản giấy phép bên thứ ba: lấy từ tarball đã build, đính riêng vào trang Release.
       - name: Third-party licenses
         run: |
           tar -xzf dist/autoxide-*-x86_64-unknown-linux-gnu.tar.gz -O --wildcards '*/THIRD-PARTY-LICENSES.html' \
@@ -408,7 +408,7 @@ jobs:
               echo "[CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md#${anchor}---${released})."
             } > notes.md
           fi
-      # Gói SDK TypeScript đính kèm bản phát hành: client cài bằng URL của file, không cần npm registry (D-177).
+      # Gói SDK TypeScript đính kèm bản phát hành: client cài bằng URL của file, không cần npm registry.
       - name: Pack the TypeScript SDK
         working-directory: sdk/typescript
         run: |

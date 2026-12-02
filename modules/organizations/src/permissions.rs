@@ -43,7 +43,7 @@ pub(crate) const PROFILE_MANAGE: Permission = Permission::new(
 )
 .scoped();
 
-/// Nhóm nút cho báo cáo (bước 38, D-232). Không `scoped`: chỉ cấp ở độ sâu `tenant`, vì nhóm vắt
+/// Nhóm nút cho báo cáo (bước 38). Không `scoped`: chỉ cấp ở độ sâu `tenant`, vì nhóm vắt
 /// qua nhiều nhánh. Nhóm không cấp quyền gì.
 pub(crate) const GROUPS_MANAGE: Permission = Permission::new(
     "organizations.groups.manage",

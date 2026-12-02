@@ -1,5 +1,5 @@
 //! Tool MCP cho bộ sưu tập (bước 55): cùng service, cùng permission với REST (luật kiến trúc 8).
-//! Tool không bật bộ sưu tập (`active`): chỉ tạo / sửa bản nháp, người dùng bật lên (D-109). Chữ do
+//! Tool không bật bộ sưu tập (`active`): chỉ tạo / sửa bản nháp, người dùng bật lên. Chữ do
 //! agent viết mặc định mang dấu `ai_assisted`, như tool banner của `content`.
 
 use autoxide_kernel::http::{Schema, Validate};

@@ -1,7 +1,7 @@
 //! Cấu hình của module `orders`, tiền tố `AUTOXIDE_ORDERS_`. Mọi biến có mặc định chạy được ngay.
 //! Chính sách kinh doanh (hạn đổi trả, huỷ, COD, hoá đơn, đặt trước…) là dữ liệu theo nút trong
 //! bảng, không phải biến môi trường (đặc tả 45 mục "Cấu hình"). Hạn thanh toán không có biến riêng:
-//! đọc từ `ledger` (D-218).
+//! đọc từ `ledger`.
 
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
 

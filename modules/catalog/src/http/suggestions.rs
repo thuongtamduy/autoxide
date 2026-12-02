@@ -1,4 +1,4 @@
-//! Bản nháp AI cho mô tả và SEO của sản phẩm (D-109): tạo, áp, bỏ.
+//! Bản nháp AI cho mô tả và SEO của sản phẩm: tạo, áp, bỏ.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

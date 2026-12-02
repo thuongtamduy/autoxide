@@ -325,7 +325,7 @@ async fn create_endpoint(
     let path = format!("/webhooks/{}", created.endpoint.id);
     let data =
         CreatedEndpointResponse { secret: created.secret, endpoint: created.endpoint.into() };
-    // Secret chỉ trả một lần: `Cache-Control: no-store` — proxy không giữ, lớp idempotency không lưu (D-149, D-157).
+    // Secret chỉ trả một lần: `Cache-Control: no-store` — proxy không giữ, lớp idempotency không lưu.
     Ok(NoStore(Created::new(path, data)))
 }
 

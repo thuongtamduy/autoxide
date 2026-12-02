@@ -412,7 +412,7 @@ async fn user_create_tao_admin_va_bao_loi_ro() {
         );
         assert!(!message.contains("Password123456789"), "{message}");
 
-        // Gỡ xác thực hai bước (D-159): tài khoản có thật thì xong (kể cả khi chưa bật), không
+        // Gỡ xác thực hai bước: tài khoản có thật thì xong (kể cả khi chưa bật), không
         // có thì báo rõ.
         let reset = |email: &str| {
             autoxide(directory.path(), &["user", "reset-mfa", "--email", email], &environment)

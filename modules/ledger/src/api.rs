@@ -2,7 +2,7 @@
 //! open accounts by purpose, read balances. Other modules obtain it at startup:
 //! `context.require::<dyn Ledger>()` (registered AFTER `ledger`).
 //!
-//! The ledger records only **obligations** (D-187): there are no wallet accounts and it never holds buyers'
+//! The ledger records only **obligations**: there are no wallet accounts and it never holds buyers'
 //! money. Balances are derived from entries; entries are append-only, mistakes are corrected with reversing
 //! entries.
 
@@ -63,7 +63,7 @@ pub const PURPOSES: [(&str, Side); 22] = [
     ("clearing.gateway", Side::Debit),
     ("clearing.carrier_cod", Side::Debit),
     ("receivable.customer", Side::Debit),
-    // Người bán nợ sàn (phí, khấu trừ thay khi tiền COD về thẳng người bán — D-216).
+    // Người bán nợ sàn (phí, khấu trừ thay khi tiền COD về thẳng người bán).
     ("receivable.seller", Side::Debit),
     ("payable.seller_held", Side::Credit),
     ("payable.seller_available", Side::Credit),
@@ -190,7 +190,7 @@ impl NewLine {
     }
 }
 
-/// A new entry. `reference` is required (D-184): unique per (tenant, `source_module`).
+/// A new entry. `reference` is required: unique per (tenant, `source_module`).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct NewEntry {
@@ -391,7 +391,7 @@ pub struct Refund {
     pub updated_at: Timestamp,
 }
 
-/// A new collection. `reference` is required (D-184): unique per (tenant, `source_module`); sending again
+/// A new collection. `reference` is required: unique per (tenant, `source_module`); sending again
 /// after a network error calls the partner again with the same payment.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -581,9 +581,9 @@ impl NewRefund {
     }
 }
 
-// ---- Dòng tiền (bước 36 mục 4, D-187, D-216, D-218) ------------------------------------------
+// ---- Dòng tiền (bước 36 mục 4) ------------------------------------------
 
-/// How money flows for a unit (D-187: the platform never holds buyers' money).
+/// How money flows for a unit (the platform never holds buyers' money).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerFlowMode)]
@@ -617,7 +617,7 @@ impl FlowMode {
     }
 }
 
-/// Where cash on delivery goes (D-216): never to the marketplace operator's own account.
+/// Where cash on delivery goes: never to the marketplace operator's own account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerCodRemittance)]
@@ -1173,7 +1173,7 @@ pub trait Ledger: Send + Sync {
         payment: NewTransferPayment,
     ) -> Result<Submitted<Payment>, Error>;
 
-    /// Exchange rate 1 `base` = ? `quote` in effect on day `on` (D-237): the rate whose effective date is
+    /// Exchange rate 1 `base` = ? `quote` in effect on day `on`: the rate whose effective date is
     /// nearest ≤ `on`; on the same day a manually entered rate takes precedence over a source's rate. Not yet
     /// existing: `None`. Reads; do not call inside a write transaction. `invoices`, consolidated reports (38)
     /// and multi-currency (63) read through here.

@@ -1,4 +1,4 @@
-//! Danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): số liệu theo ngày và lịch sử phiên bản
+//! Danh sách có phân trang (bước 70 P9 mục 3): số liệu theo ngày và lịch sử phiên bản
 //! (keyset trong database), hạn mức luật (`page_of`); theo `next_cursor` tới hết không trùng, không sót, cả hai
 //! chiều; lỗi khoảng ngày và lỗi tham số trang báo một lần.
 

@@ -1,5 +1,5 @@
 //! Module `automations`: luật "khi … thì …" do chủ cửa hàng (và AI agent) tự đặt mà không viết code
-//! (bước 58, D-220, D-229).
+//! (bước 58).
 //!
 //! - Luật = kích hoạt (event / lịch / gọi tay / số liệu bất thường) + điều kiện (cây toán tử cố
 //!   định) + hành động (tool MCP đã có, cộng `wait`, `stop_if`, `notify`).

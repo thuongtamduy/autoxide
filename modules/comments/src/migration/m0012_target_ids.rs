@@ -1,6 +1,6 @@
 //! Cột `uid` (UUIDv7) của `comments_targets`, để liệt kê đích theo trang bằng cursor như mọi danh
 //! sách (khoá chính (`target_type`, `target_id`) là hai chuỗi; `fetch_page` cần một UUID duy nhất) —
-//! đề bài giao diện B8, D-270. Dòng có sẵn được cấp ID ở đây, sinh trong ứng dụng; dòng mới nhận ID
+//! đề bài giao diện B8. Dòng có sẵn được cấp ID ở đây, sinh trong ứng dụng; dòng mới nhận ID
 //! khi tạo. Cột để nullable vì SQLite không thêm được cột `NOT NULL` không có mặc định; index duy
 //! nhất giữ không trùng.
 

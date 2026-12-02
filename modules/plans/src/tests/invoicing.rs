@@ -452,7 +452,7 @@ async fn app_without_invoices(test: &TestDatabase) -> TestApp {
         .unwrap()
 }
 
-/// Bước 71 G1 (D-20261130-module-tiers-1-0): kỳ đã có hoá đơn (lập lúc `invoices` còn bật) mà nay `invoices` tắt
+/// Bước 71 G1: kỳ đã có hoá đơn (lập lúc `invoices` còn bật) mà nay `invoices` tắt
 /// thì không huỷ được — `409 plans.invoicing_unavailable`, kỳ vẫn mở; huỷ kỳ mà để hoá đơn còn hiệu lực là sai chứng
 /// từ. Cả SQLite và Postgres.
 #[tokio::test]

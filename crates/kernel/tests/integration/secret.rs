@@ -138,7 +138,7 @@ async fn bam_ip_theo_ngay_va_co_dinh() {
     .unwrap();
 }
 
-/// Dấu IP (D-153): mỗi phạm vi một khoá — cùng người, hai module, hai dấu không nối được.
+/// Dấu IP: mỗi phạm vi một khoá — cùng người, hai module, hai dấu không nối được.
 #[tokio::test]
 async fn dau_ip_rieng_theo_pham_vi() {
     use autoxide_kernel::ip_hash::{bucket, fingerprint};

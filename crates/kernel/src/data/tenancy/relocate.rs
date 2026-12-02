@@ -1,4 +1,4 @@
-//! Splitting / merging tenants (step 38 item 3, D-20261118-step38-relocation): split an organization branch of
+//! Splitting / merging tenants (step 38 item 3): split an organization branch of
 //! tenant T into a separate tenant T' in another database, or merge tenant T' into tenant T under a node,
 //! **keeping primary keys and history unchanged**.
 //!
@@ -15,9 +15,9 @@
 //!   database, and cleaning deletes at the source only rows that already exist at the target.
 //! - Source and target must be two different databases (to move within the same database, use
 //!   `autoxide tenant move` first). On a split, the new tenant has an ID equal to the ID of the branch root
-//!   node (a tenant's root node has an ID equal to the tenant ID, D-198), so merging back returns every row
+//!   node (a tenant's root node has an ID equal to the tenant ID), so merging back returns every row
 //!   to its old place.
-//! - Only platform staff can run it (CLI, or REST with `dry_run` by default, D-210); a tenant only sends a
+//! - Only platform staff can run it (CLI, or REST with `dry_run` by default); a tenant only sends a
 //!   request (`POST /api/v1/kernel/tenant/relocation-requests`), which goes into the platform staff's inbox.
 //!
 //! [`Module::relocation`]: crate::module::Module::relocation
@@ -233,7 +233,7 @@ pub struct RelocationSwitch {
     pub target: TenantId,
 }
 
-/// Work a module must do SYNCHRONOUSLY when a split / merge run switches (D-20261119-relocation-switch-hook):
+/// Work a module must do SYNCHRONOUSLY when a split / merge run switches:
 /// it runs inside the transaction of the `switch` step at the control database, BEFORE the new tenant becomes
 /// active. On error the whole transaction is dropped: the new tenant does not open, and the run stops at the
 /// previous step and can be re-run. Used for security policy keyed by tenant ID at the control database (e.g.
@@ -378,7 +378,7 @@ impl Relocation {
 ///
 /// Implement `plan`, `copy_into` and `clean_from`. `copy` and `clean` are the old path (they take the database
 /// library's transaction): an implementation that still has them keeps working, because the default `copy_into`
-/// / `clean_from` call them (D-20261129-relocate-table-handles).
+/// / `clean_from` call them.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -392,7 +392,7 @@ pub trait RelocateTable: Send + Sync {
         context: &RelocationContext,
         target: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
-        // Cầu sang hàm cũ cho bảng viết ngoài repo chưa chuyển (D-20261129-relocate-table-handles).
+        // Cầu sang hàm cũ cho bảng viết ngoài repo chưa chuyển.
         #[allow(deprecated)]
         self.copy(context, &target.transaction).await
     }
@@ -409,9 +409,7 @@ pub trait RelocateTable: Send + Sync {
     }
 
     /// Old path: implement [`copy_into`](Self::copy_into). Not called when `copy_into` is implemented.
-    #[deprecated(
-        note = "use `copy_into` (a `db::AllTenantsTx`) instead; see D-20261129-relocate-table-handles"
-    )]
+    #[deprecated(note = "use `copy_into` (a `db::AllTenantsTx`) instead")]
     async fn copy(
         &self,
         _context: &RelocationContext,
@@ -421,9 +419,7 @@ pub trait RelocateTable: Send + Sync {
     }
 
     /// Old path: implement [`clean_from`](Self::clean_from). Not called when `clean_from` is implemented.
-    #[deprecated(
-        note = "use `clean_from` (a `db::AllTenantsTx`) instead; see D-20261129-relocate-table-handles"
-    )]
+    #[deprecated(note = "use `clean_from` (a `db::AllTenantsTx`) instead")]
     async fn clean(
         &self,
         _context: &RelocationContext,

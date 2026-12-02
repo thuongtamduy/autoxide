@@ -26,7 +26,7 @@ impl MigrationTrait for Migration {
                     .col(schema::string_len("name", 100))
                     .col(schema::string_len_null("issuer", 255))
                     .col(schema::string_len("client_id", 255))
-                    // `sealed:v1:<key_id>:…` (AEAD, D-257); rỗng khi client công khai.
+                    // `sealed:v1:<key_id>:…` (AEAD); rỗng khi client công khai.
                     .col(schema::text("client_secret"))
                     .col(schema::string_len("scopes", 255))
                     // JSON: mảng chuỗi.

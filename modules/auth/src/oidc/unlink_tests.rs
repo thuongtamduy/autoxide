@@ -1,5 +1,4 @@
-//! Gỡ liên kết đăng nhập ngoài khi hai request chạy cùng lúc (mục 24 của bản rà lỗi đua 11/2026,
-//! D-181): tài khoản không mật khẩu, không passkey, có đúng hai liên kết; gỡ cả hai cùng lúc thì
+//! Gỡ liên kết đăng nhập ngoài khi hai request chạy cùng lúc (mục 24 của bản rà lỗi đua 11/2026): tài khoản không mật khẩu, không passkey, có đúng hai liên kết; gỡ cả hai cùng lúc thì
 //! đúng một lần được, lần kia `auth.identity_last_method` — không bao giờ mất cả hai.
 
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! Tìm theo ý nghĩa (D-109): index theo đoạn, không tính lại đoạn không đổi, gộp với tìm theo
+//! Tìm theo ý nghĩa: index theo đoạn, không tính lại đoạn không đổi, gộp với tìm theo
 //! chữ, nhiều máy chủ cùng database, đổi mô hình, embedding tắt.
 
 use std::sync::Arc;

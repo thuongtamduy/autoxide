@@ -30,7 +30,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(CreateLots),
         Box::new(CreatePurchasing),
         Box::new(CreatePreorders),
-        // Báo khi có hàng lại (mục 9, D-201): bảng đăng ký, bảng throttle và nonce chống spam của kernel.
+        // Báo khi có hàng lại (mục 9): bảng đăng ký, bảng throttle và nonce chống spam của kernel.
         Box::new(restock_alerts::CreateRestockAlerts),
         autoxide_kernel::throttle::throttle_migration("m0013_create_throttle", "inventory"),
         autoxide_kernel::antispam::antispam_migration("m0014_create_antispam_nonces", "inventory"),
@@ -154,7 +154,7 @@ impl MigrationTrait for CreateStock {
         )
         .await?;
 
-        // Lệnh điều chỉnh tồn: giữ `reference` của người gọi vĩnh viễn (chống trùng, D-184).
+        // Lệnh điều chỉnh tồn: giữ `reference` của người gọi vĩnh viễn (chống trùng).
         let mut adjustments = table("inventory_adjustments");
         adjustments
             .col(schema::uuid("org_id"))
@@ -316,7 +316,7 @@ impl MigrationTrait for CreateReservations {
         )
         .await?;
 
-        // Lần nhập lại hàng trả về: `reference` vĩnh viễn (D-184); dòng không bán lại được chỉ ghi
+        // Lần nhập lại hàng trả về: `reference` vĩnh viễn; dòng không bán lại được chỉ ghi
         // nhận trong `lines` (JSON).
         let mut restocks = table("inventory_restocks");
         restocks
@@ -568,7 +568,7 @@ const PURCHASING_TABLES: [&str; 7] = [
     "inventory_supplier_return_lines",
 ];
 
-/// Cột ghi sổ cái của phiếu (D-223…D-227).
+/// Cột ghi sổ cái của phiếu.
 fn ledger_columns(table: &mut TableCreateStatement) {
     table
         .col(schema::string_len("ledger_status", 16))
@@ -654,7 +654,7 @@ impl MigrationTrait for CreatePurchasing {
         )
         .await?;
 
-        // Phiếu nhập (`PN-…`): `reference` vĩnh viễn (D-184).
+        // Phiếu nhập (`PN-…`): `reference` vĩnh viễn.
         let mut receipts = table("inventory_receipts");
         receipts
             .col(schema::string_len("number", 32))
@@ -760,7 +760,7 @@ impl MigrationName for CreatePreorders {
 #[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePreorders {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Suất đặt trước theo biến thể (D-204). `preorder_limit` chép từ `catalog` mỗi lần giữ.
+        // Suất đặt trước theo biến thể. `preorder_limit` chép từ `catalog` mỗi lần giữ.
         let mut counters = table("inventory_preorder_counters");
         counters
             .col(schema::uuid("variant_id"))

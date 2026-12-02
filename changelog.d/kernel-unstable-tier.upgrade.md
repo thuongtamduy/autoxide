@@ -1,5 +1,5 @@
 - Rust API (modules built outside this repository): the experimental part of the kernel moved behind the Cargo
-  feature `unstable` (off by default) and the path `autoxide_kernel::unstable::…` (D-20261126-contract-tiers). A
+  feature `unstable` (off by default) and the path `autoxide_kernel::unstable::…`. A
   module that uses it adds `features = ["unstable"]` to its `autoxide-kernel` dependency and changes the paths:
   `autoxide_kernel::<name>` → `autoxide_kernel::unstable::<name>` for `einvoice`, `zns`, `voice`, `sms`, `push`,
   `payment`, `blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, `moderation`, `store`, `find`,

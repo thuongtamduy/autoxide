@@ -1,4 +1,4 @@
-//! Test sổ thư bị dội (D-20261125-mail-bounces) trên database gate đang chọn: dội cứng lúc gửi được ghi và chặn,
+//! Test sổ thư bị dội trên database gate đang chọn: dội cứng lúc gửi được ghi và chặn,
 //! thư tới địa chỉ đang chặn không xếp hàng mà để dấu vết, chặn theo từng khách, gỡ chặn và xoá qua REST.
 
 use autoxide_kernel::event::Outbox;

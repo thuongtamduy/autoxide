@@ -1,4 +1,4 @@
-//! Phần thêm của thẻ sản phẩm công khai (D-201): tóm tắt biến thể ("3 cỡ, 2 màu"), thương hiệu,
+//! Phần thêm của thẻ sản phẩm công khai: tóm tắt biến thể ("3 cỡ, 2 màu"), thương hiệu,
 //! giá ngay trước giá giảm tạm thời (giá gạch của JSON-LD). Đọc theo lô cho cả trang, số câu query
 //! cố định.
 

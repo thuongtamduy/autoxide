@@ -339,7 +339,7 @@ fn check_ref(target: &RefInput, here: &str, problems: &mut Vec<FieldError>) {
 }
 
 /// Đích link dùng được trong menu: `https://`, `http://`, `mailto:` hay đường dẫn trong site bắt
-/// đầu bằng đúng một `/` (`//evil.com` là site khác với trình duyệt; `\` thành `/`, D-149).
+/// đầu bằng đúng một `/` (`//evil.com` là site khác với trình duyệt; `\` thành `/`).
 pub(crate) fn is_link(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let scheme_ok = lower.starts_with("https://")

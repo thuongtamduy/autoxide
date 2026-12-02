@@ -1,7 +1,7 @@
-# Đăng image Docker cho một tag phát hành ĐÃ CÓ, không phát hành lại (D-20261120-upgrade-image).
+# Đăng image Docker cho một tag phát hành ĐÃ CÓ, không phát hành lại.
 #
 # Dùng khi workflow Release của tag không đăng được image: tag đẩy lúc repo còn riêng tư (Release bị
-# bỏ qua, D-197), hay chạy lại Release trên tag cũ thì gate đỏ vì thứ mới xuất hiện sau ngày phát hành
+# bỏ qua), hay chạy lại Release trên tag cũ thì gate đỏ vì thứ mới xuất hiện sau ngày phát hành
 # (vd `cargo deny` gặp advisory mới). Job `upgrade` của CI kéo `ghcr.io/<owner>/<repo>:X.Y.Z` của bản
 # trước (`cargo xtask upgrade-test`); thiếu image thì nó build lại bản cũ từ tag (~10 phút mỗi lần).
 #
@@ -78,7 +78,7 @@ jobs:
           persist-credentials: false
           ref: refs/tags/${{ inputs.tag }}
       # Dockerfile lấy từ commit của workflow này (main), không từ tag: tag cũ có Dockerfile cũ không tách lớp
-      # thư viện (cargo-chef), nên build lại từ đầu mỗi lần (D-20261120-docker-chef). Mã nguồn vẫn là của tag.
+      # thư viện (cargo-chef), nên build lại từ đầu mỗi lần. Mã nguồn vẫn là của tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -171,7 +171,7 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
-      # Chữ ký cosign không khoá như release.yml (D-20261123-supply-chain).
+      # Chữ ký cosign không khoá như release.yml.
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: v3.1.4

@@ -275,7 +275,7 @@ async fn nonce_la_idempotency_cho_nguoi_la() {
 }
 
 /// Gửi lại một token đã dùng: không đếm vào giới hạn theo email, nên kẻ xấu không khoá được
-/// email của người khác bằng cách gửi lại một token nhiều lần (D-150).
+/// email của người khác bằng cách gửi lại một token nhiều lần.
 #[tokio::test]
 async fn gui_lai_token_da_dung_khong_dem_gioi_han() {
     TestDatabase::run(async |test| {

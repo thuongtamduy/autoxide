@@ -1,6 +1,6 @@
 //! Ba endpoint khám phá của RFC 7644 §4: `ServiceProviderConfig`, `ResourceTypes`, `Schemas`.
 //! Nội dung cố định (giống nhau cho mọi khách), nói đúng mức Autoxide hỗ trợ — client SCIM đọc
-//! để biết có PATCH, bộ lọc, Bulk hay không (D-20261121-scim).
+//! để biết có PATCH, bộ lọc, Bulk hay không.
 
 use serde_json::{Value, json};
 

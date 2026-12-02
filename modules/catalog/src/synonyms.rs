@@ -1,4 +1,4 @@
-//! Từ đồng nghĩa theo khách cho tìm sản phẩm (D-201): "áo phông" tìm ra "áo thun", "tee". Lưu theo
+//! Từ đồng nghĩa theo khách cho tìm sản phẩm: "áo phông" tìm ra "áo thun", "tee". Lưu theo
 //! nhóm; mỗi từ trong nhóm tìm ra mọi từ khác của nhóm. Từ lưu dạng đã bỏ dấu, chữ thường
 //! (`search::fold`) vì tìm so trên `search_key` cùng dạng.
 

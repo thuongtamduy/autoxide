@@ -1,7 +1,7 @@
 //! One page of a list that is not in the database (step 70 P9, one list shape for every endpoint): built from
 //! code (the module registry, a catalog compiled into the program) or fixed reference data. A list from the
 //! database never uses this: it pages with a keyset in the database (`fetch_page`, `fetch_page_by`) and has
-//! no read cap (D-20261125-list-pages). Items are ordered by a unique text key compared byte by byte, so the
+//! no read cap. Items are ordered by a unique text key compared byte by byte, so the
 //! order (and the cursor) is the same everywhere.
 
 use uuid::Uuid;

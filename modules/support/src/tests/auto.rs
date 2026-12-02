@@ -1,4 +1,4 @@
-//! Trả lời tự động (D-230), với `FakeTextModel` trả phân loại định sẵn: chỉ gửi chữ đã duyệt hay mẫu
+//! Trả lời tự động, với `FakeTextModel` trả phân loại định sẵn: chỉ gửi chữ đã duyệt hay mẫu
 //! câu của nguồn dữ liệu, luật quyết trong Rust, không bao giờ tự động cho việc rủi ro.
 
 use autoxide_kernel::time::{Duration, Timestamp};

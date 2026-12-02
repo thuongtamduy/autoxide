@@ -1,4 +1,4 @@
-//! Danh sách lý do của `orders` (bước 51 P18, D-223): service kiểm mã bằng `ReasonCodes::ensure`,
+//! Danh sách lý do của `orders` (bước 51 P18): service kiểm mã bằng `ReasonCodes::ensure`,
 //! dòng dữ liệu lưu mã, không lưu nhãn. Khách đổi nhãn, thêm mã, tắt mã không phải `legal`.
 
 use autoxide_kernel::unstable::reasons::{ReasonDefault, ReasonList};
@@ -7,11 +7,11 @@ use autoxide_kernel::unstable::reasons::{ReasonDefault, ReasonList};
 pub(crate) const REVIEW_HIDDEN: &str = "orders.review_hidden";
 /// Lý do từ chối yêu cầu trả hàng.
 pub(crate) const RETURN_REJECTED: &str = "orders.return_rejected";
-/// Lý do trả hàng; `allowed_return_reasons` của chính sách lấy mã từ đây (D-202, D-209).
+/// Lý do trả hàng; `allowed_return_reasons` của chính sách lấy mã từ đây.
 pub(crate) const RETURN_REASON: &str = "orders.return_reason";
-/// Lý do chênh lệch tiền két khi đóng ca (D-227).
+/// Lý do chênh lệch tiền két khi đóng ca.
 pub(crate) const CASH_VARIANCE: &str = "orders.cash_variance";
-/// Lý do chặn thanh toán khi nhận hàng của một người mua (D-194).
+/// Lý do chặn thanh toán khi nhận hàng của một người mua.
 pub(crate) const COD_BLOCK: &str = "orders.cod_block";
 
 pub(crate) fn lists() -> Vec<ReasonList> {

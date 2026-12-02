@@ -1,4 +1,4 @@
-//! Test cố định cho phần chia về dòng (D-20261126-tax-rounding-allocation): bên cạnh các bất biến mà property
+//! Test cố định cho phần chia về dòng: bên cạnh các bất biến mà property
 //! test kiểm (tổng dòng, tổng cột, mọi ô ≥ 0), ở đây kiểm đúng LỰA CHỌN đã ghi trong quyết định — cột nào
 //! cho, dòng nào nhận — để kết quả chia ổn định giữa các phiên bản (issue #658: các lựa chọn này trước đây
 //! đổi được mà không test nào thấy).

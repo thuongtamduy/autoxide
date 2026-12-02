@@ -1,4 +1,4 @@
-//! Mẫu in chứng từ (bước 36 mục 11, D-353): view model cố định, bản HTML dựng bằng bộ dựng mẫu của
+//! Mẫu in chứng từ (bước 36 mục 11): view model cố định, bản HTML dựng bằng bộ dựng mẫu của
 //! kernel (`autoxide_kernel::template`) từ mẫu của khách hay mẫu mặc định, bản PDF dựng thẳng từ
 //! view model (bố cục cố định) bằng `krilla`.
 //!
@@ -8,7 +8,7 @@
 //! - **Mẫu**: mẫu của nút lập chứng từ → mẫu của cả khách → mẫu mặc định trong repo
 //!   (`templates/document.html`, một mẫu cho mọi loại, chữ theo `labels`). Mẫu theo loại chứng từ và
 //!   ngôn ngữ.
-//! - **PDF**: không có thư viện thuần Rust dựng HTML/CSS đủ tốt (D-353), nên PDF dựng từ CÙNG view
+//! - **PDF**: không có thư viện thuần Rust dựng HTML/CSS đủ tốt, nên PDF dựng từ CÙNG view
 //!   model theo một bố cục cố định (tiêu đề, hai bên, bảng dòng có xuống dòng và sang trang, tổng, chữ
 //!   ký) với font Liberation Sans (OFL, đủ dấu tiếng Việt) nhúng tập con. Mẫu HTML của khách không
 //!   đổi bản PDF; cần PDF theo mẫu riêng thì in bản HTML từ trình duyệt.

@@ -1,6 +1,6 @@
 //! What `#[derive(Validate)]` calls: the five rules (`length`, `range`, `email`, `url`, `nested`) and the error
 //! collector. Hidden (`__private::check`): only generated code uses it, so the rules and their errors live in the
-//! kernel and not in a library a module would have to declare (D-20261128-library-layer-plan, item 2).
+//! kernel and not in a library a module would have to declare (item 2).
 //!
 //! A `length` bound is an unsigned integer; a negative one does not compile:
 //!

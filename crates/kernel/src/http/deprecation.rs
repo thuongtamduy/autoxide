@@ -2,7 +2,7 @@
 //! to every response - `Deprecation` (RFC 9745), `Sunset` (RFC 8594), `Link` to the replacement
 //! endpoint (`rel="successor-version"`). Clients (and AI agents) learn early so they can migrate.
 //!
-//! Deprecated MCP tools are declared in the same place, with [`Deprecation::tool`] (D-240): the HTTP layer
+//! Deprecated MCP tools are declared in the same place, with [`Deprecation::tool`]: the HTTP layer
 //! ignores them; `Modules::tools` attaches them to the tool, and `tools/list` and the tool's result tell the
 //! agent.
 
@@ -48,7 +48,7 @@ pub struct Deprecation {
 impl Deprecation {
     /// `method path` deprecated since date `since`. Old path: use [`get`](Self::get), [`post`](Self::post),
     /// [`put`](Self::put), [`patch`](Self::patch) or [`delete`](Self::delete), which do not name the `http`
-    /// crate's `Method` (D-20261127-transition-paths).
+    /// crate's `Method`.
     pub fn new(method: Method, path: &'static str, since: &'static str) -> Self {
         Deprecation { method, path, since, sunset: None, successor: None, tool: None }
     }

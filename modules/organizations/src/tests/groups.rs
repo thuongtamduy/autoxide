@@ -1,4 +1,4 @@
-//! Nhóm nút ngoài cây (bước 38, D-232) qua REST và MCP, trên cả SQLite và Postgres: nhóm không cấp
+//! Nhóm nút ngoài cây (bước 38) qua REST và MCP, trên cả SQLite và Postgres: nhóm không cấp
 //! quyền, thêm lại không trùng, thêm đồng thời một dòng, nhóm của khách khác không thấy.
 
 use autoxide_kernel::access::Scope;

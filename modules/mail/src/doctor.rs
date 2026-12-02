@@ -1,4 +1,4 @@
-//! Bước kiểm của `mail` cho `autoxide doctor` (D-166): máy chủ SMTP có nhận kết nối (và đăng nhập)
+//! Bước kiểm của `mail` cho `autoxide doctor`: máy chủ SMTP có nhận kết nối (và đăng nhập)
 //! không; chưa cấu hình SMTP thì cảnh báo rằng mail chỉ được ghi ra file, không gửi đi.
 
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! Database mẫu đã migrate (D-20261120-test-db-template): `TestApp` chép mẫu khi database của bài
+//! Database mẫu đã migrate: `TestApp` chép mẫu khi database của bài
 //! test còn nguyên, kết quả như migrate từ đầu, dữ liệu không lọt giữa các bài test; database đã có
 //! người dùng hay bài test chọn `empty_database()` thì migrate như cũ — trên cả hai database.
 

@@ -1,4 +1,4 @@
-//! Real-time event stream (step 40 P5, D-378): pushes to clients over Server-Sent Events the events that
+//! Real-time event stream (step 40 P5): pushes to clients over Server-Sent Events the events that
 //! modules **explicitly declare** streamable ([`EventInfo::streamable`](super::EventInfo::streamable)), with
 //! the same content and permissions as reading the record through REST. NOT "per-table realtime" (pushing
 //! every row change): tables are never exposed, only declared events.

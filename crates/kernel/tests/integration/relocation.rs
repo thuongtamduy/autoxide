@@ -125,9 +125,9 @@ impl MigrationTrait for CreateShop {
 
 #[derive(Default)]
 struct Shop {
-    /// Hook của bước chuyển (D-20261119-relocation-switch-hook), nếu test cần.
+    /// Hook của bước chuyển, nếu test cần.
     hook: Option<std::sync::Arc<Gate>>,
-    /// Hook đóng góp trong `start` (`contribute::<dyn SwitchHook>`, D-20261128-contribute) thay cho `on_switch`.
+    /// Hook đóng góp trong `start` (`contribute::<dyn SwitchHook>`) thay cho `on_switch`.
     contributed: Option<std::sync::Arc<Gate>>,
 }
 
@@ -485,7 +485,7 @@ async fn split_then_merge_roundtrip_restores_original_data() {
             ];
             insert(app.database(), "kernel_tenant_domains", &columns, values).await;
         }
-        // CORS theo tên miền theo chủ của tên miền (D-20261125-tenant-cors): trước khi gộp `shared.test` của
+        // CORS theo tên miền theo chủ của tên miền: trước khi gộp `shared.test` của
         // `a-north`, trang trên đó không gọi được cho `a`; gộp xong (dời tên miền) thì được ngay.
         app.registry().invalidate_domain("shared.test");
         let from_shared = || async {

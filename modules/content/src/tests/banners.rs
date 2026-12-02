@@ -1,4 +1,4 @@
-//! Vị trí hiển thị và banner (bước 55, D-236): kiểm khi lưu, đọc công khai theo khung giờ, theo
+//! Vị trí hiển thị và banner (bước 55): kiểm khi lưu, đọc công khai theo khung giờ, theo
 //! nhánh, theo trang, cache, thứ tự, chương trình khuyến mại kết thúc. Chạy trên cả hai database.
 
 use autoxide_kernel::time::Duration;

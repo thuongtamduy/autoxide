@@ -1,4 +1,4 @@
-//! Identity verification (KYC) through a provider (step 37, D-186): neutral traits that let the `compliance`
+//! Identity verification (KYC) through a provider (step 37): neutral traits that let the `compliance`
 //! module use VNeID (through an authorized provider), eKYC or business registration lookup without depending on
 //! any specific provider. A provider's adapter is its own module that publishes
 //! `context.provide::<dyn IdentityVerifier>(...)`. Tests use `FakeIdentityVerifier` from the testkit.
@@ -261,7 +261,7 @@ pub trait IdentityVerifier: Send + Sync {
 
     /// Verifies the callback signature over the raw body; a wrong signature yields [`callback_invalid`]. A connector
     /// implements this one (the kernel's [`Headers`](crate::http::Headers)), not
-    /// [`verify_callback`](Self::verify_callback) (D-20261129-webhook-headers).
+    /// [`verify_callback`](Self::verify_callback).
     async fn verify_signed_callback(
         &self,
         headers: &crate::http::Headers,
@@ -285,8 +285,7 @@ pub trait IdentityVerifier: Send + Sync {
 }
 
 /// Verifies a provider callback received as the kernel's [`Headers`](crate::http::Headers): through
-/// [`IdentityVerifier::verify_callback`], so a connector that still implements only the old function keeps working
-/// (D-20261129-webhook-headers).
+/// [`IdentityVerifier::verify_callback`], so a connector that still implements only the old function keeps working.
 pub async fn verify_identity_callback(
     verifier: &dyn IdentityVerifier,
     headers: &crate::http::Headers,

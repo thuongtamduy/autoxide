@@ -1,4 +1,4 @@
-//! Configuration for the UI (UI brief C, D-271): `GET /api/v1/kernel/client-config` gathers the
+//! Configuration for the UI (UI brief C): `GET /api/v1/kernel/client-config` gathers the
 //! section each module declares through [`Module::client_config`](crate::module::Module::client_config) — only
 //! non-secret values the UI needs so it does not have to guess the core's defaults (language, upload
 //! limits, public address…).

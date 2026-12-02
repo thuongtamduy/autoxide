@@ -1,6 +1,5 @@
 //! `cargo xtask check-module <thư mục>`: chạy các luật của `cargo xtask check` áp cho MỘT module trên
-//! một crate nằm NGOÀI workspace này — module ở repo riêng của người khác (bước 70 P2,
-//! D-20261121-external-modules; điều kiện "luật chạy được trong repo của người viết module" của D-164).
+//! một crate nằm NGOÀI workspace này — module ở repo riêng của người khác (bước 70 P2; điều kiện "luật chạy được trong repo của người viết module").
 //!
 //! Chỉ chạy luật đọc mã nguồn của chính module: bề mặt crate, route, handler không chạm database,
 //! lint không bị nới, cấu hình qua `ConfigReader`, câu SQL viết tay, bản dịch, `tenant_id` của
@@ -60,7 +59,7 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
 /// Tên module: chuỗi trả về của `fn name(&self)` trong `src/lib.rs` (cùng dòng hay dòng kế, như
 /// `cargo fmt` viết).
 fn module_name(lib: &str) -> Option<String> {
-    // Hợp đồng mới (D-20261126-module-manifest): tên là chuỗi đầu tiên của `Manifest::new(…)`.
+    // Hợp đồng mới: tên là chuỗi đầu tiên của `Manifest::new(…)`.
     let marker = if lib.contains("fn name(&self)") { "fn name(&self)" } else { "Manifest::new(" };
     let mut lines = lib.lines().skip_while(|line| !line.contains(marker));
     let found: String = lines.by_ref().take(3).collect::<Vec<_>>().join(" ");

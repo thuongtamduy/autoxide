@@ -1,5 +1,5 @@
-//! Push notifications (step 37, D-348): neutral traits for web push (browsers, RFC 8030) and push to mobile
-//! apps (D-220). The real implementations — web push (VAPID RFC 8292, payload encryption RFC 8291),
+//! Push notifications (step 37): neutral traits for web push (browsers, RFC 8030) and push to mobile
+//! apps. The real implementations — web push (VAPID RFC 8292, payload encryption RFC 8291),
 //! Firebase Cloud Messaging, Apple Push Notification service — are separate modules that need the provider's
 //! keys, publish `context.provide::<dyn WebPushSender>(…)` / `dyn MobilePushSender`, and register BEFORE the
 //! `notifications` module. Tests use `FakeWebPushSender` / `FakeMobilePushSender` from the testkit.

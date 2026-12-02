@@ -1,4 +1,4 @@
-//! Xuất CSV lớn bằng job (đặc tả 32 B3, D-249). Form có nhiều bài thì bản xuất đồng bộ
+//! Xuất CSV lớn bằng job (đặc tả 32 B3). Form có nhiều bài thì bản xuất đồng bộ
 //! (`GET /{id}/submissions/export`) giữ cả file trong bộ nhớ và giữ request lâu; ở đây:
 //!
 //! 1. `POST /{id}/submissions/exports` ghi một dòng `forms_exports` (`pending`) và xếp job

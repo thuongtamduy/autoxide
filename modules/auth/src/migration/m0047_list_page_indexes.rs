@@ -1,4 +1,4 @@
-//! Index cho các danh sách của `auth` có phân trang keyset (bước 70 P9 mục 3, D-20261125-list-pages): cột lọc +
+//! Index cho các danh sách của `auth` có phân trang keyset (bước 70 P9 mục 3): cột lọc +
 //! cột sắp + id. Uỷ quyền nhận từ khách cấp trên (lọc theo khách con), liên kết đăng nhập của một người, nhà
 //! cung cấp đăng nhập đang bật. `auth_identity_user_idx` (tenant_id, user_id) là tiền tố của index mới nên bỏ
 //! (`down` tạo lại). Các danh sách khác đã có index khớp: khoá chính (tenant_id, id); role theo tên — unique

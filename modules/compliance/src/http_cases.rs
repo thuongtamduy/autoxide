@@ -1,4 +1,4 @@
-//! Route REST của vụ việc (D-363) và bảo vệ người tiêu dùng (D-364) dưới `/api/v1/compliance`: báo vi
+//! Route REST của vụ việc và bảo vệ người tiêu dùng dưới `/api/v1/compliance`: báo vi
 //! phạm sở hữu trí tuệ / hàng giả, khiếu nại, phản hồi của bên bị phản ánh, quyết định, cung cấp thông
 //! tin cho cơ quan, lý do được ẩn đánh giá.
 

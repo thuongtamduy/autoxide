@@ -1,6 +1,6 @@
 //! Event của `orders` (bước 45) mà `inventory` nghe bằng `Subscription::optional` — chưa cài
 //! `orders` thì không lỗi khởi động. Mỗi event gọi đúng hàm service mà `api::Inventory` gọi, nên
-//! event đến trước hay sau lời gọi trực tiếp, hay đến lại nhiều lần, kết quả như nhau (D-054).
+//! event đến trước hay sau lời gọi trực tiếp, hay đến lại nhiều lần, kết quả như nhau.
 //!
 //! | Event | Việc | Dữ liệu đọc trong `after` |
 //! |---|---|---|

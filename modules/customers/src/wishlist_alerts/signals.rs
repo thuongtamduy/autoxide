@@ -128,7 +128,7 @@ impl CustomersService {
 
     /// Biến thể `variant` vừa có hàng lại: dòng theo biến thể đó và dòng theo sản phẩm của nó, của
     /// người bật `back_in_stock`, trừ người đã tự đăng ký báo có hàng ở `inventory` (một lần có hàng
-    /// một tin, D-237).
+    /// một tin).
     pub(crate) async fn stock_signal(
         &self,
         tenant: &TenantContext,

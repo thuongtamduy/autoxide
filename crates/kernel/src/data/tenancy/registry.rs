@@ -329,8 +329,7 @@ impl DatabaseRegistry {
         }
         let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
         // Ảnh chụp mọi tên miền đã xác minh (chung với CORS): `Host` không phải tên miền của ai thì tra bản đồ, không
-        // truy vấn và không để lại gì — dội `Host` ngẫu nhiên không đẩy được tên miền thật ra khỏi cache
-        // (D-20261128-domain-site-snapshot).
+        // truy vấn và không để lại gì — dội `Host` ngẫu nhiên không đẩy được tên miền thật ra khỏi cache.
         let known = self.0.verified.known(&self.0.control, self.ttl()).await?;
         if let Some(site) = known.site(&host) {
             return Ok(Some(site));

@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-/// Dòng của `content_entry_authors` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_entry_authors` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_entry_authors", scope = tenant)]
 pub(crate) struct EntryAuthorRow {

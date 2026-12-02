@@ -1,4 +1,4 @@
-//! Security headers for every response (step 40 P1, D-320).
+//! Security headers for every response (step 40 P1).
 //!
 //! This layer sits outside the log layer, inside the request id layer: every response passes through -
 //! including the router's 404, rate limiting's 429, CORS preflight, `/health/*`, `/metrics`, `/mcp`. A header
@@ -21,8 +21,7 @@ pub const API_CSP: &str =
 
 /// CSP of the API documentation page (`/api/docs`): only the one pinned Scalar script file may run (not
 /// every file on the CDN - L-9 of the 2026-11 security review), styles are the page's own, fonts come from
-/// `fonts.scalar.com`, and the page calls `openapi.json` on the same origin. Checked in Chromium (D-320,
-/// D-20261125-docs-csp-pinned): the page renders with no CSP error; the only blocked requests are optional
+/// `fonts.scalar.com`, and the page calls `openapi.json` on the same origin. Checked in Chromium: the page renders with no CSP error; the only blocked requests are optional
 /// features that would call Scalar's own servers (`api.scalar.com`) and an `eval` probe, both blocked on
 /// purpose. The `<script type="application/json">` block is only data, and CSP does not block it.
 pub const DOCS_CSP: &str = concat!(

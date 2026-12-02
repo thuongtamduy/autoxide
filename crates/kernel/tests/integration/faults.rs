@@ -1,4 +1,4 @@
-//! Thử hỏng có chủ đích (bước 71 G14, D-20261128-fault-tests), trên database gate đang chọn: mất kết nối database giữa
+//! Thử hỏng có chủ đích (bước 71 G14), trên database gate đang chọn: mất kết nối database giữa
 //! transaction, database khởi động lại / chuyển máy dự phòng (mọi kết nối bị cắt), đầy ổ đĩa, tiến trình bị giết giữa
 //! job và giữa lúc giao event. Sau mỗi sự cố hệ thống tự hồi phục — không cần khởi động lại máy chủ, không ai sửa tay —
 //! và không mất, không nhân đôi event hay job đã xong, không để lại dữ liệu dở.
@@ -459,7 +459,7 @@ async fn day_o_dia_thi_tu_choi_ghi_roi_hoi_phuc() {
 }
 
 /// Tiến trình bị giết giữa lúc chạy job và giữa lúc giao event: hết hạn giữ thì máy chủ khác làm lại. Việc dở được
-/// làm lại từ đầu (có thể bắt đầu hai lần — bên nhận phải chịu được, D-054) nhưng XONG đúng một lần; không gì mất,
+/// làm lại từ đầu (có thể bắt đầu hai lần — bên nhận phải chịu được) nhưng XONG đúng một lần; không gì mất,
 /// không gì vào dead-letter.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tien_trinh_chet_giua_viec_nen_thi_may_khac_lam_lai() {

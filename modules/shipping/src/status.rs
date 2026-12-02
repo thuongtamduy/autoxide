@@ -1,4 +1,4 @@
-//! Bảng chuyển trạng thái của vận đơn (D-20261118-step44-shipping-carriers). Trạng thái chỉ đi tới theo
+//! Bảng chuyển trạng thái của vận đơn. Trạng thái chỉ đi tới theo
 //! bảng; cập nhật của hãng đến sai thứ tự (vd `in_transit` sau `delivered`) được ghi vào hành trình
 //! nhưng không đổi trạng thái. Nhân viên đổi trái bảng → `shipping.invalid_transition`.
 

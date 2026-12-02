@@ -1,4 +1,4 @@
-//! Tenant management (spec 33 "Provisioning and moving tenants", "REST API", D-260): create, seed initial
+//! Tenant management (spec 33 "Provisioning and moving tenants", "REST API"): create, seed initial
 //! data, view, suspend / resume; the caller's current tenant.
 //!
 //! - Creating a tenant: writes `kernel_tenants` with status `provisioning` → calls the `TenantSeed` of
@@ -123,7 +123,7 @@ pub(super) mod tenant {
         pub updated_at: Timestamp,
         /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
         pub read_only: bool,
-        /// Country where the tenant must keep its data (ISO 3166-1 alpha-2), `None` when not required (D-360).
+        /// Country where the tenant must keep its data (ISO 3166-1 alpha-2), `None` when not required.
         pub data_residency: Option<String>,
     }
 
@@ -152,7 +152,7 @@ pub(super) mod placement {
         pub schema_checked_at: Option<Timestamp>,
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
-        /// Country where the server is located (ISO 3166-1 alpha-2), `None` when not recorded (D-360).
+        /// Country where the server is located (ISO 3166-1 alpha-2), `None` when not recorded.
         pub country_code: Option<String>,
     }
 
@@ -485,7 +485,7 @@ pub struct TenantAdmin {
     outbox: Outbox,
     /// Subscription and limits (module `plans`, step 35): filters `subscription_status`, `near_limit`.
     entitlements: crate::entitlement::EntitlementsHandle,
-    /// Tables of the modules (for deleting a tenant for good, D-337); `None` when not attached.
+    /// Tables of the modules (for deleting a tenant for good); `None` when not attached.
     setup: Option<super::moves::MoveSetup>,
 }
 
@@ -511,7 +511,7 @@ impl TenantAdmin {
         TenantAdmin { registry, seeds, outbox, entitlements: Default::default(), setup: None }
     }
 
-    /// Tables of the modules, for deleting a tenant for good (D-337).
+    /// Tables of the modules, for deleting a tenant for good.
     pub(crate) fn with_setup(mut self, setup: super::moves::MoveSetup) -> Self {
         self.setup = Some(setup);
         self

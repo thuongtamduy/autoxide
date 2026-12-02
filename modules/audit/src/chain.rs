@@ -1,4 +1,4 @@
-//! Chuỗi băm của audit log (D-183): sửa, xoá hay chèn một dòng cũ đều bị phát hiện.
+//! Chuỗi băm của audit log: sửa, xoá hay chèn một dòng cũ đều bị phát hiện.
 //!
 //! Mỗi dòng mang:
 //!
@@ -9,7 +9,7 @@
 //!   bản ghi nào, lúc nào) và `payload_hash`.
 //!
 //! Bảng `audit_chain` giữ đầu chuỗi (số thứ tự và mã băm của dòng cuối): xoá dòng ở cuối cũng bị
-//! phát hiện. **Mỗi khách một chuỗi** (bước 33, D-276): số thứ tự, đầu chuỗi và việc kiểm đều theo
+//! phát hiện. **Mỗi khách một chuỗi** (bước 33): số thứ tự, đầu chuỗi và việc kiểm đều theo
 //! khách; dữ liệu của khách này không chen vào chuỗi của khách khác. Ghi một dòng mới khoá đầu chuỗi tới hết transaction, nên các dòng nối đuôi nhau
 //! trên cả SQLite và Postgres.
 //!

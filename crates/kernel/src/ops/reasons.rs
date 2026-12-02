@@ -1,4 +1,4 @@
-//! Per-tenant reason lists (step 51 P18, D-223): reasons for cancelling an order, refunding, hiding a review…
+//! Per-tenant reason lists (step 51 P18): reasons for cancelling an order, refunding, hiding a review…
 //!
 //! A module declares a list and its default codes with [`Module::reason_lists`](crate::module::Module) — name
 //! `<module>.<action>`, `snake_case` code, English label (translated through the module's `text:`; `xtask`
@@ -128,7 +128,7 @@ const DEFAULT_TENANT_REASONS_MAX: u64 = 200;
 pub struct ReasonCodes {
     lists: Arc<OnceLock<BTreeMap<&'static str, ReasonList>>>,
     // Trần lý do riêng của khách mỗi danh sách: danh sách đọc gộp trong bộ nhớ (`page_of`), nên phải có trần
-    // ở chỗ ghi (D-20261125-list-pages mục 3).
+    // ở chỗ ghi.
     tenant_max: Arc<OnceLock<u64>>,
 }
 
@@ -371,7 +371,7 @@ async fn list_reasons(
     let page = crate::pagination::PageRequest::try_from(page)?;
     let reasons = state.reasons(&tenant, &list, query.include_inactive, language).await?;
     // Lý do mặc định của module (trong code) gộp với dòng của khách theo mã — thứ tự `position` có thể do
-    // khách đổi, nên chỉ biết sau khi gộp: phân trang trong bộ nhớ (D-20261125-list-pages mục 4). Khoá giữ
+    // khách đổi, nên chỉ biết sau khi gộp: phân trang trong bộ nhớ. Khoá giữ
     // đúng thứ tự (vị trí, mã) khi so theo byte: vị trí dời về số không âm, đủ 10 chữ số.
     crate::pagination::page_of(
         reasons,

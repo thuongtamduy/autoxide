@@ -1,4 +1,4 @@
-//! Mẫu trang bắt buộc (bước 37, D-359): điền từ hồ sơ pháp lý (hợp đồng `LegalProfiles` của
+//! Mẫu trang bắt buộc (bước 37): điền từ hồ sơ pháp lý (hợp đồng `LegalProfiles` của
 //! `compliance`, ở đây là bản giả) và biến người gọi; thiếu biến bắt buộc báo một lần; giá trị chỉ
 //! vào phần chữ; ảnh chụp bản đã đăng qua `PublishedEntries`.
 

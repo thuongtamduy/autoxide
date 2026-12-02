@@ -1,7 +1,7 @@
 //! Migration của module `address`, theo thứ tự áp dụng. Đã commit thì không sửa — thêm migration
 //! mới vào cuối [`all`].
 //!
-//! `address_dataset`, `address_unit` là bảng **mặt điều khiển** (D-253): danh mục hành chính dùng
+//! `address_dataset`, `address_unit` là bảng **mặt điều khiển**: danh mục hành chính dùng
 //! chung mọi khách, không có `tenant_id`, chỉ có dữ liệu ở database điều khiển.
 
 use autoxide_kernel::migration::prelude::*;
@@ -92,7 +92,7 @@ impl MigrationTrait for CreateAddress {
     }
 }
 
-/// Index cho danh sách tỉnh / xã có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): cột lọc + cột sắp
+/// Index cho danh sách tỉnh / xã có phân trang (bước 70 P9 mục 3): cột lọc + cột sắp
 /// (`code`) + id, để database nhảy thẳng tới điểm bắt đầu trang. Không index cũ nào là tiền tố của hai index
 /// này (`address_unit_parent_idx` kết thúc bằng `valid_to`), nên không xoá index nào.
 struct ListIndexes;

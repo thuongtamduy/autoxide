@@ -53,7 +53,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         let _ = database.close().await;
         return Err(error);
     }
-    // Record của module khớp schema thật (D-20261126-kernel-data-layer); chỉ khi migration đã đủ.
+    // Record của module khớp schema thật; chỉ khi migration đã đủ.
     if migrations == Migrations::RequireApplied
         && let Err(error) = modules.check_records(&database).await
     {
@@ -71,8 +71,8 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         let _ = database.close().await;
         return Err(error.to_string());
     }
-    // Khoá ký nằm trong database: ai có bản sao database cũng tính ngược được dấu IP của khách
-    // (D-153). Chỉ cảnh báo ở tiến trình phục vụ API — lệnh CLI không cần nghe điều này.
+    // Khoá ký nằm trong database: ai có bản sao database cũng tính ngược được dấu IP của khách.
+    // Chỉ cảnh báo ở tiến trình phục vụ API — lệnh CLI không cần nghe điều này.
     if config.process.role.serves_api()
         && modules.api::<SecretKey>().is_some_and(|key| !key.is_configured())
     {

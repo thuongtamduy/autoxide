@@ -1,4 +1,4 @@
-//! Counts the SQL statements a piece of work runs (D-20261120-step39-hot-paths): keeps the statement count of
+//! Counts the SQL statements a piece of work runs: keeps the statement count of
 //! a hot path from rising again after N+1 has been merged away. Used through
 //! [`TestApp::statements`](crate::TestApp::statements).
 //!

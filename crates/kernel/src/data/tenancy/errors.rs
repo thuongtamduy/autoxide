@@ -1,5 +1,5 @@
 //! Shared errors of the multi-tenancy part (stable codes, translations in `crates/kernel/locales/vi.json`).
-//! Moved out of `tenancy.rs` unchanged (D-20261118-file-length).
+//! Moved out of `tenancy.rs` unchanged.
 
 use crate::error::Error;
 

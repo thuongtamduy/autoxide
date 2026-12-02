@@ -1,4 +1,4 @@
-//! Dịch bằng AI (D-109): bảng yêu cầu dịch, và cột `translated_from_revision_id` của mục — bản
+//! Dịch bằng AI: bảng yêu cầu dịch, và cột `translated_from_revision_id` của mục — bản
 //! dịch được dịch từ revision nào của bản gốc (để báo bản dịch đã cũ).
 
 use autoxide_kernel::migration::prelude::*;

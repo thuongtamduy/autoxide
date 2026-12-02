@@ -1,4 +1,4 @@
-//! Link trong thư của `auth` theo từng khách (D-20261125-tenant-link-templates): khách đặt trang riêng (đường
+//! Link trong thư của `auth` theo từng khách: khách đặt trang riêng (đường
 //! dẫn tuỳ ý, vd `/dat-lai-mat-khau`) trên host của mình; chưa đặt thì dùng biến chung của máy chủ, đổi host
 //! theo `kernel.public_url`. Kiểm host và placeholder do kernel làm (`SiteLinks::link`).
 

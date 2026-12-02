@@ -1,4 +1,4 @@
-// Loại lượt của `kernel_migration_runs` (D-20261126-upgrade-rollback): `placements` (migrate các placement — lệnh,
+// Loại lượt của `kernel_migration_runs`: `placements` (migrate các placement — lệnh,
 // API, lúc khởi động), `rollback`, `upgrade` (phần placement của `autoxide upgrade`); kèm phiên bản đi và đến của lượt nâng / lùi.
 
 use crate::migration::prelude::{DbErr, MigrationName, MigrationTrait, SchemaManager, Table};
@@ -15,7 +15,7 @@ pub(crate) struct AddMigrationRunKind;
 
 /// `kernel_migration_runs.backup` (where `autoxide upgrade` backed up before migrating, so a rerun names it)
 /// and `kernel_backups.pinned_until` (a scheduled backup an upgrade relies on is kept until then, whatever
-/// `AUTOXIDE_BACKUP_KEEP` says) — step 71 G3, D-20261130-upgrade-rest.
+/// `AUTOXIDE_BACKUP_KEEP` says) — step 71 G3.
 pub(crate) struct AddUpgradeRecords;
 
 impl MigrationName for AddUpgradeRecords {

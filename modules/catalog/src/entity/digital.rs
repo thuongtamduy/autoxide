@@ -6,7 +6,7 @@ pub(crate) mod digital_asset {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_digital_assets` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_digital_assets` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_digital_assets", scope = tenant)]
     pub(crate) struct DigitalAssetRow {
@@ -34,7 +34,7 @@ pub(crate) mod download_grant {
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;
 
-    /// Dòng của `catalog_download_grants` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    /// Dòng của `catalog_download_grants` qua lớp `db` của kernel.
     #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "catalog_download_grants", scope = tenant)]
     pub(crate) struct DownloadGrantRow {

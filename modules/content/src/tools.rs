@@ -1,4 +1,4 @@
-//! Tool MCP của module `content` (D-102). Mỗi tool: một kiểu đầu vào, permission như endpoint
+//! Tool MCP của module `content`. Mỗi tool: một kiểu đầu vào, permission như endpoint
 //! REST tương ứng (service tự kiểm), thân là lời gọi service như REST (luật kiến trúc 8).
 //!
 //! Tool sửa và đổi trạng thái nhận `version` — giá trị `ETag` mà tool đọc trả về — và kiểm y
@@ -290,7 +290,7 @@ pub(crate) struct LegalTemplatesInput {
     count: Option<bool>,
 }
 
-/// Tool của mẫu trang bắt buộc (D-359): cùng service, cùng permission với REST.
+/// Tool của mẫu trang bắt buộc: cùng service, cùng permission với REST.
 fn template_tools(service: &Arc<ContentService>) -> Vec<Tool> {
     let draft = service.clone();
     vec![

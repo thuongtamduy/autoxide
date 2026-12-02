@@ -1,5 +1,4 @@
-//! Loại `catalog.product` và `catalog.category` trong sổ đối tượng của kernel (D-123, D-202,
-//! D-238), cùng nhãn `seller`:
+//! Loại `catalog.product` và `catalog.category` trong sổ đối tượng của kernel, cùng nhãn `seller`:
 //!
 //! - `catalog.product`: hỏi đáp của `comments` kiểm đích, menu trỏ tới sản phẩm. Công khai khi
 //!   đang bán (`active`) và có nội dung ở ngôn ngữ hỏi; đường dẫn `/<tiền tố>/<slug>`, ảnh đầu tiên.
@@ -37,7 +36,7 @@ pub(crate) const CATEGORY_PATH_PREFIX: &str = "categories";
 /// Nhãn của người quản lý sản phẩm.
 pub(crate) const SELLER: &str = "seller";
 
-/// Event vòng đời của sản phẩm cho module gắn dữ liệu vào nó (D-202).
+/// Event vòng đời của sản phẩm cho module gắn dữ liệu vào nó.
 pub(crate) fn resource_events() -> Vec<ResourceEvent> {
     vec![
         ResourceEvent::new(PRODUCT_ARCHIVED, PRODUCT, ResourceChange::Removed),

@@ -26,7 +26,7 @@ pub(crate) const UNSUBSCRIBE_URL: Setting = Setting::new(
 )
 .with_example("https://www.example.com/unsubscribe?token={token}");
 
-/// Trang huỷ nhận quảng cáo theo từng khách (D-20261125-tenant-link-templates).
+/// Trang huỷ nhận quảng cáo theo từng khách.
 pub(crate) const UNSUBSCRIBE_LINK: autoxide_kernel::tenancy::TenantSetting =
     autoxide_kernel::tenancy::TenantSetting::link(
         "notifications.link.unsubscribe",

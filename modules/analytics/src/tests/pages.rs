@@ -1,4 +1,4 @@
-//! Bảng xếp hạng và sổ khai báo của `analytics` trả theo trang (bước 70 P9, D-20261125-list-pages): nhiều nhất
+//! Bảng xếp hạng và sổ khai báo của `analytics` trả theo trang (bước 70 P9): nhiều nhất
 //! trước, cùng số theo giá trị; theo `next_cursor` tới hết không trùng không sót, hai chiều; tool
 //! `analytics.top_pages` cùng trang với REST.
 

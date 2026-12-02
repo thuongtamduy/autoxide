@@ -1,4 +1,4 @@
-//! Bước kiểm của `files` cho `autoxide doctor` (D-166): ghi, đọc lại và xoá một file thử ở nơi lưu
+//! Bước kiểm của `files` cho `autoxide doctor`: ghi, đọc lại và xoá một file thử ở nơi lưu
 //! đang cấu hình (thư mục cục bộ hay bucket S3). Sai quyền thư mục, sai key S3, bucket không có —
 //! đều lộ ra ở đây thay vì ở lần tải file đầu tiên của người dùng.
 

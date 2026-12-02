@@ -77,7 +77,7 @@ pub(crate) struct Options {
     /// Split: the new tenant is a child of the source tenant.
     #[serde(default)]
     pub(crate) keep_parent: bool,
-    /// Reason (required: transferring data between two tenants; legal basis, D-20261118-step38-relocation).
+    /// Reason (required: transferring data between two tenants; legal basis).
     #[serde(default)]
     pub(crate) reason: String,
     /// Request: the placement name the tenant wants (platform staff decide).

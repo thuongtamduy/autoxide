@@ -1,4 +1,4 @@
-//! Tìm theo ý nghĩa (D-109), như nhau trên SQLite và Postgres.
+//! Tìm theo ý nghĩa, như nhau trên SQLite và Postgres.
 //!
 //! - **Lập index**: chữ của mục (tiêu đề, tóm tắt, chữ thuần) cắt thành đoạn ~300 từ chồng nhau,
 //!   mỗi đoạn một vector lưu trong `content_embeddings` (cột nhị phân). Đoạn không đổi (cùng
@@ -8,7 +8,7 @@
 //! - **Tìm**: mỗi tiến trình giữ vector của từng (`scope`, `locale`) trong bộ nhớ, đọc một dòng
 //!   `version` mỗi lần tìm để biết có phải nạp lại không (đúng khi nhiều máy chủ). Duyệt hết
 //!   (brute force) bằng tích vô hướng; điểm của mục = đoạn khớp nhất. Gộp với tìm theo chữ không
-//!   dấu sẵn có (D-104) bằng Reciprocal Rank Fusion (`k = 60`).
+//!   dấu sẵn có bằng Reciprocal Rank Fusion (`k = 60`).
 //! - Embedding tắt (hay lỗi, hay hết ngân sách tìm công khai): chỉ tìm theo chữ — vẫn có kết quả.
 //! - Theo khách (bước 33): vector trong bộ nhớ giữ theo (khách, `scope`, `locale`), câu tìm theo
 //!   (khách, mô hình, câu), ngân sách tìm công khai đếm riêng mỗi khách — khách này không bao giờ
@@ -474,7 +474,7 @@ impl ContentService {
         site: Option<&autoxide_kernel::unstable::tenancy::Site>,
         meaning_budget: Option<Duration>,
     ) -> Result<(Vec<Hit>, Option<String>), Error> {
-        // `site`: tìm công khai trên website đó (chỉ bài hiện trên website, D-307); `None`: bản nháp.
+        // `site`: tìm công khai trên website đó (chỉ bài hiện trên website); `None`: bản nháp.
         let public = site.is_some();
         if public {
             if !self.config.public_semantic_search {
@@ -609,7 +609,7 @@ impl ContentService {
         Ok((hits, unloaded))
     }
 
-    /// Mục khớp chữ (không dấu, D-104), mới nhất trước.
+    /// Mục khớp chữ (không dấu), mới nhất trước.
     async fn text_candidates(
         &self,
         tenant: &TenantContext,
@@ -838,7 +838,7 @@ impl ContentService {
             Scope::Published => read
                 .find::<Published>()
                 .filter(Published::ENTRY_ID.is_in(ids.iter().copied()))
-                // Mục bị ẩn vì vụ việc (D-363) không hiện trong tìm kiếm công khai.
+                // Mục bị ẩn vì vụ việc không hiện trong tìm kiếm công khai.
                 .filter(Published::RESTRICTED_AT.is_null())
                 .all()
                 .await?

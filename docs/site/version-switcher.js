@@ -1,4 +1,4 @@
-// Bộ chọn phiên bản cho website tài liệu (D-20261126-docs-site-mdbook): đọc versions.json ở gốc site và thêm một ô chọn
+// Bộ chọn phiên bản cho website tài liệu: đọc versions.json ở gốc site và thêm một ô chọn
 // vào thanh trên cùng của mdBook. Đổi phiên bản hay ngôn ngữ giữ nguyên trang đang xem khi trang đó có ở bản kia.
 (function () {
   "use strict";

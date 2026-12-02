@@ -1,8 +1,8 @@
-//! Luật `permission-first` (D-20261126-permission-before-page): handler danh sách kiểm quyền TRƯỚC khi đọc tham số
+//! Luật `permission-first`: handler danh sách kiểm quyền TRƯỚC khi đọc tham số
 //! trang. Người gọi thiếu quyền gửi `limit=0` phải nhận 403 `permission_denied`, không phải 422 — 422 cho biết
 //! endpoint có, tham số nào sai, trước khi biết người gọi có được hỏi không.
 //!
-//! Lớp kiểm `x-permissions` của kernel (D-20261126-permission-gate) đã chặn người không có permission nào trong
+//! Lớp kiểm `x-permissions` của kernel đã chặn người không có permission nào trong
 //! danh sách, nhưng nó chỉ hỏi "có ở một đơn vị nào đó" và không hỏi xác nhận lại (step-up): người qua được lớp
 //! đó mà service vẫn từ chối (permission cần step-up, danh sách "một trong" mà service cần một cái cụ thể, route
 //! dựng không kèm lớp đó) sẽ thấy 422 trước 403 nếu handler đọc trang trước khi service kiểm quyền.

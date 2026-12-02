@@ -1,5 +1,5 @@
-//! Danh sách API key (tách khỏi `service.rs` theo trách nhiệm, D-20261118-file-length): key của bên gọi và key của mọi
-//! người cho người quản lý. Đọc qua lớp `db` của kernel (D-20261126-kernel-data-layer): handle `tenant.db()` tự lọc theo
+//! Danh sách API key (tách khỏi `service.rs` theo trách nhiệm): key của bên gọi và key của mọi
+//! người cho người quản lý. Đọc qua lớp `db` của kernel: handle `tenant.db()` tự lọc theo
 //! khách.
 
 use std::collections::HashMap;
@@ -60,7 +60,7 @@ impl ApiKeyService {
     }
 
     /// Một trang key của mọi người dùng (chỉ của `owner` khi có), mới tạo trước (mặc định). Cần
-    /// `auth.api_keys.manage` (D-272).
+    /// `auth.api_keys.manage`.
     pub(crate) async fn list_all(
         &self,
         tenant: &TenantContext,

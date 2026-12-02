@@ -5,8 +5,8 @@
 //! và dòng audit log hoặc cùng có, hoặc cùng không.
 //!
 //! Ghi chú thuộc một khách (bước 33): mọi hàm nhận `&TenantContext` và truy vấn qua `tenant.db()` — handle
-//! của lớp `db` tự lọc MỌI truy vấn theo khách, `INSERT` dòng của khách khác bị từ chối
-//! (D-20261126-kernel-data-layer). Module không gọi thư viện database nào trực tiếp.
+//! của lớp `db` tự lọc MỌI truy vấn theo khách, `INSERT` dòng của khách khác bị từ chối.
+//! Module không gọi thư viện database nào trực tiếp.
 //!
 //! Ghi chú thuộc một nút của cây tổ chức (bước 34) — đây là ví dụ mẫu của "dữ liệu theo nút":
 //! danh sách lọc bằng `principal.scope_condition(…)` (nút + người sở hữu); một ghi chú đọc bằng
@@ -226,7 +226,7 @@ impl NoteService {
             update = update.set(Note::BODY, body);
         }
         if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
             update = update.filter(Note::UPDATED_AT.eq(expected));
         }
         let changed = update

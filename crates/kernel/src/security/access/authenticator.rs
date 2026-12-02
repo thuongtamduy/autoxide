@@ -38,7 +38,7 @@ pub trait Authenticator: Send + Sync {
     }
 
     /// `true`: only [`enter`](Self::enter) decides who enters another tenant — platform staff with
-    /// `kernel.tenants.operate` must also have a support access grant (D-190, D-313). Default
+    /// `kernel.tenants.operate` must also have a support access grant. Default
     /// `false`: the kernel's platform staff rule (step 33) still applies.
     fn decides_entry(&self) -> bool {
         false

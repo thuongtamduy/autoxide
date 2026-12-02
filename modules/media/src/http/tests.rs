@@ -567,7 +567,7 @@ async fn anh_thu_nho_qua_worker_va_tham_so_w() {
         assert_eq!((original.status_code(), original.body().len()), (StatusCode::OK, png.len()));
         assert_eq!(original.header("content-type"), "image/png");
 
-        // Bản WebP cùng cỡ (D-196): địa chỉ riêng, ETag riêng, cache lâu như bản JPEG.
+        // Bản WebP cùng cỡ: địa chỉ riêng, ETag riêng, cache lâu như bản JPEG.
         let webp_url = variants[0]["webp_url"].as_str().unwrap();
         assert_eq!(webp_url, format!("{}&format=webp", variants[0]["url"].as_str().unwrap()));
         assert!(variants[0]["webp_size"].as_u64().unwrap() > 0, "{variants}");
@@ -734,7 +734,7 @@ async fn tai_len_qua_mcp() {
     .unwrap();
 }
 
-/// `alt` theo ngôn ngữ qua REST (D-202): `PUT` / `DELETE /{id}/alts/{locale}` bắt buộc `If-Match`,
+/// `alt` theo ngôn ngữ qua REST: `PUT` / `DELETE /{id}/alts/{locale}` bắt buộc `If-Match`,
 /// trả item kèm `alts` và `ETag` mới; ngôn ngữ không khai bị từ chối với mã riêng.
 #[tokio::test]
 async fn alt_theo_ngon_ngu_qua_rest() {
@@ -857,7 +857,7 @@ async fn trang_thu_vien_cua_giao_dien() {
 
         for (item, body) in [
             (&decorative, json!({"decorative": true})),
-            // `alt` viết từ gợi ý của AI mang nhãn (Luật 134/2025/QH15, D-362).
+            // `alt` viết từ gợi ý của AI mang nhãn (Luật 134/2025/QH15).
             (&described, json!({"alt": "A red square", "alt_ai_assisted": true})),
         ] {
             let id = item["id"].as_str().unwrap();
@@ -1058,7 +1058,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
         assert_eq!(violations, Vec::<String>::new());
 
         // Con trỏ pagination của khách A (theo ID và theo cột: tên, kích thước, ngày) dùng ở khách
-        // B chỉ cho thấy dữ liệu của B (D-259 mục 5). A cần hai dòng mỗi danh sách để có con trỏ.
+        // B chỉ cho thấy dữ liệu của B. A cần hai dòng mỗi danh sách để có con trỏ.
         let second = app
             .post(&format!("/api/v1/media?name={marker}-2.png&tags={marker}-2"))
             .token("admin-a")

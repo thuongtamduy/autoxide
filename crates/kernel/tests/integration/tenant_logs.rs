@@ -1,4 +1,4 @@
-//! Quan sát theo khách (bước 39 B7, D-190): dòng log của request mang `tenant_id` của khách đã
+//! Quan sát theo khách (bước 39 B7): dòng log của request mang `tenant_id` của khách đã
 //! xác định, để tra sự cố của một khách bằng log và trace. Chạy trên cả hai database.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

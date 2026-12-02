@@ -34,7 +34,7 @@ pub(super) struct Caller {
     /// The request belongs to the new generation (`2026-07-28`): there is no `ping`, and results carry
     /// `resultType`.
     pub(super) modern: bool,
-    /// The request called a tool that returns a secret: the response carries `Cache-Control: no-store` (D-149).
+    /// The request called a tool that returns a secret: the response carries `Cache-Control: no-store`.
     // `AtomicBool` thay vì `Cell<bool>`: tham chiếu tới nó sống qua `await`, nên phải dùng chung được giữa
     // các thread (`Sync`) — future của handler axum phải `Send`.
     pub(super) secret: AtomicBool,
@@ -121,7 +121,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
     };
 
     let outcome = server.dispatch(&method, params, &caller).await;
-    // Tool bị từ chối vì grant OAuth thiếu scope (D-20261126-mcp-oauth): challenge đủ `resource_metadata`, gửi ở
+    // Tool bị từ chối vì grant OAuth thiếu scope: challenge đủ `resource_metadata`, gửi ở
     // header 403 (đặc tả MCP) và trong `_meta["mcp/www_authenticate"]` của kết quả (client chỉ đọc thân, như ChatGPT).
     let challenge = caller.scope_challenge.lock().ok().and_then(|mut slot| slot.take()).map(
         |value| match parts.extensions.get::<crate::http::oauth::Resources>() {
@@ -153,7 +153,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
         response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
     }
     if caller.secret.load(std::sync::atomic::Ordering::Relaxed) {
-        // Kết quả có secret chỉ trả một lần: không cho ai lưu lại response (D-149).
+        // Kết quả có secret chỉ trả một lần: không cho ai lưu lại response.
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     response

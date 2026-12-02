@@ -1,4 +1,4 @@
-//! Đăng, gỡ, lưu trữ, xoá, chuyển trang (D-101, D-102). Mỗi việc một transaction, mở đầu
+//! Đăng, gỡ, lưu trữ, xoá, chuyển trang. Mỗi việc một transaction, mở đầu
 //! bằng khoá cây của ngôn ngữ (`paths::lock_tree`), và kiểm phiên bản (`If-Match`) ngay trong
 //! câu `UPDATE` của mục: hai lệnh cùng phiên bản thì một bên nhận 412.
 
@@ -296,7 +296,7 @@ impl ContentService {
     }
 
     /// Xoá hẳn mục `id` (chỉ khi không còn trang con); đang công khai thì đường dẫn trả 410.
-    /// Cần `content.delete` (tách khỏi `content.publish`, D-109).
+    /// Cần `content.delete` (tách khỏi `content.publish`).
     pub(crate) async fn delete(
         &self,
         tenant: &TenantContext,

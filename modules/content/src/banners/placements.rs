@@ -1,4 +1,4 @@
-//! Vị trí hiển thị (bước 55, D-236): cấu hình chung của khách, cần `content.manage`. Phiên bản là
+//! Vị trí hiển thị (bước 55): cấu hình chung của khách, cần `content.manage`. Phiên bản là
 //! `updated_at` (ETag / `If-Match`).
 
 use autoxide_kernel::access::Principal;
@@ -279,7 +279,7 @@ fn placement_exists() -> Error {
     )
 }
 
-/// Kiểm `input` và dựng dòng (gom mọi lỗi, D-083).
+/// Kiểm `input` và dựng dòng (gom mọi lỗi).
 pub(crate) fn checked(
     tenant: &TenantContext,
     input: PlacementInput,

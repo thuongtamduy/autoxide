@@ -1,4 +1,4 @@
-//! `catalog.product` và `catalog.category` trong sổ đối tượng (D-202, D-238): công khai chỉ khi
+//! `catalog.product` và `catalog.category` trong sổ đối tượng: công khai chỉ khi
 //! đang bán / đang hiện, theo ngôn ngữ; danh mục con theo thứ tự hiển thị; nhãn `seller` chỉ cho
 //! người quản lý sản phẩm ở đúng nhánh; lưu trữ / xoá là event "đã gỡ" cho hỏi đáp.
 

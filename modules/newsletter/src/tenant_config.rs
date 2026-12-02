@@ -1,4 +1,4 @@
-//! Cấu hình theo từng khách của newsletter (D-20261125-tenant-link-templates, D-20261125-tenant-postal-address):
+//! Cấu hình theo từng khách của newsletter:
 //! trang xác nhận và trang lựa chọn trên host của khách, địa chỉ bưu điện của người gửi.
 //!
 //! Địa chỉ người gửi trong thư quảng cáo, theo thứ tự: cấu hình khách `newsletter.postal_address` → hồ sơ

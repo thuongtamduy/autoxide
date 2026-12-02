@@ -1,4 +1,4 @@
-//! Đồng bộ nhân viên qua SCIM 2.0 (bước 66, RFC 7643 / RFC 7644, D-20261121-scim).
+//! Đồng bộ nhân viên qua SCIM 2.0 (bước 66, RFC 7643 / RFC 7644).
 //!
 //! Hệ thống danh tính của khách (Microsoft Entra ID, Okta, Google Workspace) gọi endpoint SCIM
 //! dưới `/api/v1/auth/scim/v2` bằng **token SCIM** của khách (`axscim1_<ID khách>_<ngẫu nhiên>`,
@@ -81,7 +81,7 @@ pub(crate) struct ScimService {
 pub(crate) struct ScimCaller {
     pub tenant: TenantContext,
     /// Người tạo token: SCIM chỉ nhận về, khoá hay đổi email tài khoản mà người này bao trùm quyền
-    /// (như D-079 với quản trị viên).
+    /// (như với quản trị viên).
     pub created_by: Uuid,
 }
 

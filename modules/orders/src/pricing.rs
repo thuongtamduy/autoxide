@@ -130,7 +130,7 @@ pub(crate) struct Quote {
 }
 
 impl Quote {
-    /// Giỏ có dòng hàng đặt trước (D-204).
+    /// Giỏ có dòng hàng đặt trước.
     pub(crate) fn has_preorder(&self) -> bool {
         self.lines.iter().any(|line| {
             line.gift_of.is_none()
@@ -397,7 +397,7 @@ async fn mark_stock(
     Ok(())
 }
 
-/// Giỏ cho `promotions` (dữ liệu điều kiện: người mua, phương thức, hãng, tỉnh — D-222).
+/// Giỏ cho `promotions` (dữ liệu điều kiện: người mua, phương thức, hãng, tỉnh).
 fn promotion_cart(
     input: &PriceInput,
     lines: &[QuotedLine],
@@ -417,7 +417,7 @@ fn promotion_cart(
         input.destination.as_ref().map(|address| address.province_code.clone());
     cart.first_order = input.first_order;
     cart.codes = input.codes.clone();
-    // Voucher chỉ của người đăng nhập (D-222).
+    // Voucher chỉ của người đăng nhập.
     if input.buyer_id.is_some() {
         cart.voucher_ids = input.voucher_ids.clone();
     }
@@ -452,7 +452,7 @@ async fn add_gifts(
         .map(|variant| (variant.variant_id, variant))
         .collect();
     // Giá niêm yết của quà: ghi vào `compare_at` của dòng (giá trị quà, trừ vào tiền hoàn khi trả
-    // món điều kiện mà chương trình chọn `deduct_gift_value` — D-222).
+    // món điều kiện mà chương trình chọn `deduct_gift_value`).
     let query = PriceQuery::new(input.org_id, input.currency, input.at, ids.clone());
     let values: HashMap<Uuid, Money> = sources
         .catalog
@@ -578,7 +578,7 @@ async fn apply_tax(
 }
 
 /// Còn thiếu bao nhiêu (sau giảm) để được miễn phí giao: theo cách giao đã chọn, chưa chọn thì
-/// theo ngưỡng thấp nhất trong các cách giao có ngưỡng (D-201).
+/// theo ngưỡng thấp nhất trong các cách giao có ngưỡng.
 fn free_shipping_remaining(
     chosen: Option<&ShippingOption>,
     options: &[ShippingOption],

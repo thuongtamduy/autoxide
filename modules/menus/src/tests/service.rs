@@ -95,7 +95,7 @@ async fn giai_doi_tuong_va_bo_doi_tuong_khong_cong_khai() {
     .unwrap();
 }
 
-/// Lỗi đích gom một lần, có mã riêng khi mọi lỗi cùng loại (D-083).
+/// Lỗi đích gom một lần, có mã riêng khi mọi lỗi cùng loại.
 #[tokio::test]
 async fn loi_dich_gom_mot_lan() {
     TestDatabase::run(async |test| {
@@ -612,7 +612,7 @@ async fn lenh_nhap_theo_khach() {
     .unwrap();
 }
 
-/// `OrgDirectory` giả: ngôn ngữ của website đã khai cho từng nút (D-307).
+/// `OrgDirectory` giả: ngôn ngữ của website đã khai cho từng nút.
 struct SiteLanguages(autoxide_kernel::tenancy::OrgId, Vec<&'static str>);
 
 #[autoxide_kernel::async_trait]
@@ -657,7 +657,7 @@ impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
     }
 }
 
-/// Website chỉ đưa tiếng Việt (D-307): menu công khai mặc định tiếng Việt, tiếng Anh bị từ chối
+/// Website chỉ đưa tiếng Việt: menu công khai mặc định tiếng Việt, tiếng Anh bị từ chối
 /// trên website đó; website của cả khách vẫn theo cấu hình máy chủ.
 #[tokio::test]
 async fn ngon_ngu_cua_menu_theo_website() {

@@ -1,4 +1,4 @@
-//! `/token`, `/revoke` và kiểm access token OAuth ở mỗi request (D-20261126-mcp-oauth mục 5, 7).
+//! `/token`, `/revoke` và kiểm access token OAuth ở mỗi request.
 //!
 //! - Đổi mã: mã dùng một lần, sống 60 giây; kiểm PKCE (`S256`), `client_id`, `redirect_uri`, `resource`. Mã dùng lại
 //!   (bị đánh cắp và dùng trước) → thu hồi cả grant và mọi token đã sinh từ nó (OAuth 2.1 §4.1.3).
@@ -367,8 +367,8 @@ impl OAuthService {
             .await?
             .ok_or_else(invalid)?;
         let grant = self.live_grant(&read, row.grant_id).await?.ok_or_else(invalid)?;
-        // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con
-        // (D-20261128-agent-token-exchange). Chỉ tốn thêm một câu đọc cho token con.
+        // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con.
+        // Chỉ tốn thêm một câu đọc cho token con.
         if let Some(parent) = grant.parent_grant_id
             && self.live_grant(&read, parent).await?.is_none()
         {

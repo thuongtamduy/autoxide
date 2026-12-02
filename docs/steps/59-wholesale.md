@@ -1,24 +1,24 @@
 # Bước 59 — Bán sỉ B2B (`wholesale`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 59 · Quyết định: D-221, D-232, D-233 · Đặc tả liên quan: 36 (công nợ, hoá
+> Lộ trình: `docs/ROADMAP.md` bước 59 · Đặc tả liên quan: 36 (công nợ, hoá
 > đơn), 41 (bảng giá theo nhóm khách), 45 (đơn hàng), 47 (khách hàng), 37 (văn bản pháp lý, KYC — nơi làm phần
-> ký điện tử), 46 (sàn, người bán), `modules/webhooks` (gửi chứng từ EDI ra, D-233)
+> ký điện tử), 46 (sàn, người bán), `modules/webhooks` (gửi chứng từ EDI ra)
 
 ## Mục tiêu
 
 Bán cho doanh nghiệp trên cùng hệ thống bán lẻ: tài khoản công ty có nhiều người mua, giá sỉ và số lượng tối
 thiểu, báo giá có hạn, đặt hàng trả chậm (công nợ) trong hạn mức tín dụng, hoá đơn GTGT ghi đúng mã số thuế
-người mua, duyệt đơn nội bộ phía công ty mua. Thêm (D-232): hợp đồng khung có cam kết số lượng / giá trị và đơn
+người mua, duyệt đơn nội bộ phía công ty mua. Thêm: hợp đồng khung có cam kết số lượng / giá trị và đơn
 gọi hàng theo hợp đồng; mời thầu nhiều người bán khi khách là sàn, giá niêm phong tới hạn; ký hợp đồng điện tử
 trong `compliance`, dùng chung cho hợp đồng khung, hợp đồng người bán (46) và thoả thuận tiếp thị liên kết (49).
-Thêm (D-233): trao đổi chứng từ B2B tự động (EDI) theo chuẩn mở UBL 2.1 — hệ thống của công ty mua gửi đơn
+Thêm: trao đổi chứng từ B2B tự động (EDI) theo chuẩn mở UBL 2.1 — hệ thống của công ty mua gửi đơn
 vào, hệ thống nhận trả lời đơn, báo gửi hàng và tham chiếu hoá đơn ra, không ai phải gõ lại.
 
 ## Bắt đầu khi
 
 Bước 45 (đơn hàng) và 47 (khách hàng) xong; dùng sổ cái và hoá đơn của 36, bảng giá theo nhóm khách của 41.
-Phần ký điện tử cần 37 (`compliance`); phần mời thầu cần 46 (`marketplace`) (D-232). Phần EDI dùng `webhooks`
-(sẵn có) để gửi ra và `invoices` (36) cho tham chiếu hoá đơn (D-233).
+Phần ký điện tử cần 37 (`compliance`); phần mời thầu cần 46 (`marketplace`). Phần EDI dùng `webhooks`
+(sẵn có) để gửi ra và `invoices` (36) cho tham chiếu hoá đơn.
 
 ## Phạm vi
 
@@ -27,15 +27,15 @@ lượng, số lượng tối thiểu / bội số, báo giá (yêu cầu → b�
 (trả trước / trả chậm N ngày), hạn mức tín dụng, tuổi nợ và nhắc nợ, duyệt đơn phía người mua, đặt hàng nhanh
 theo SKU / CSV. Hợp đồng khung và đơn gọi hàng; mời thầu nhiều người bán trên sàn (RFQ); ký hợp đồng điện tử
 trong module `compliance`: trait `SignatureProvider` ở kernel, bộ giả trong testkit, migration mới của
-`compliance` (D-232). EDI theo UBL 2.1 (OASIS): nhận `Order`, trả và gửi `OrderResponse`, gửi `DespatchAdvice` và
-tham chiếu hoá đơn; hồ sơ đối tác, nhật ký chứng từ; gửi ra qua endpoint loại `direct` mới của `webhooks` (D-233).
+`compliance`. EDI theo UBL 2.1 (OASIS): nhận `Order`, trả và gửi `OrderResponse`, gửi `DespatchAdvice` và
+tham chiếu hoá đơn; hồ sơ đối tác, nhật ký chứng từ; gửi ra qua endpoint loại `direct` mới của `webhooks`.
 
 Không làm: đấu thầu mua sắm công (Luật Đấu thầu 22/2023/QH15 — RFQ ở đây chỉ là mua bán giữa doanh nghiệp tư),
 EDIFACT, ANSI X12 — bộ chuyển đổi là module riêng, làm khi có khách cần và có tài liệu / tài khoản thử → dừng
-lại hỏi chủ dự án (D-233); truyền qua mạng Peppol (AS4) hay AS2 — EDI ở đây vào bằng HTTPS + API key, ra bằng
-webhook có ký (D-233). Bộ nối nhà cung cấp chữ ký số thật (VNPT-CA, Viettel-CA, FPT-CA…; DocuSign cho quốc tế) là
-module riêng, cần tài khoản và secret → dừng lại hỏi chủ dự án (D-232). Core không dựng PDF: tệp cần ký do
-người dùng tải lên hay hệ thống khác tạo (D-232).
+lại hỏi chủ dự án; truyền qua mạng Peppol (AS4) hay AS2 — EDI ở đây vào bằng HTTPS + API key, ra bằng
+webhook có ký. Bộ nối nhà cung cấp chữ ký số thật (VNPT-CA, Viettel-CA, FPT-CA…; DocuSign cho quốc tế) là
+module riêng, cần tài khoản và secret → dừng lại hỏi chủ dự án. Core không dựng PDF: tệp cần ký do
+người dùng tải lên hay hệ thống khác tạo.
 
 ## Thiết kế
 
@@ -50,7 +50,7 @@ người dùng tải lên hay hệ thống khác tạo (D-232).
 - **Báo giá:** `wholesale_quotes` (`number` đánh số của kernel, dòng, giá đề nghị, `valid_until`, `status`
   `requested/sent/accepted/expired/rejected/converted`). Chấp nhận → tạo đơn qua `OrderIntake` của 45 với giá đã
   chốt (không tính lại giá công khai); hết hạn → job đánh dấu. Báo giá do trao thầu tạo ra có `source =
-  wholesale.rfq:<id>` (D-232).
+  wholesale.rfq:<id>`.
 - **Công nợ:** đơn `net_*` không thanh toán ngay; khi giao (hay khi lập hoá đơn, theo `invoice_timing`) ghi
   `receivable.customer[C]` trong sổ cái (36); hạn = ngày hoá đơn + số ngày. Kiểm hạn mức **trong transaction đặt
   đơn** bằng `UPDATE … SET used = used + x WHERE used + x <= limit` (không đọc rồi ghi). Thu tiền qua `ledger`
@@ -60,7 +60,7 @@ người dùng tải lên hay hệ thống khác tạo (D-232).
   ty duyệt (cùng cơ chế duyệt của bước 51 P12, phạm vi công ty).
 - **Đặt nhanh:** `POST /me/wholesale/quick-order {lines: [{sku, qty}]}` hay CSV qua `imports` (bước 56).
 
-### Hợp đồng khung B2B (D-232)
+### Hợp đồng khung B2B
 
 **Hợp đồng.** `wholesale_contracts` giữa một công ty mua và một nút bán (`org_id`): số `number` (đánh số của
 kernel), kỳ hiệu lực `starts_at`–`ends_at` (UTC), tiền tệ, cách định giá `pricing`: `price_list` (bảng giá của
@@ -68,9 +68,9 @@ kernel), kỳ hiệu lực `starts_at`–`ends_at` (UTC), tiền tệ, cách đ�
 tổng giá trị (`committed_value_minor`) và / hoặc theo biến thể (`committed_qty`); `overage_policy` cho phần vượt
 cam kết: `block` (chặn) hay `list_price` (phần vượt tính giá thường của công ty — bảng giá sỉ, bậc giá như đơn sỉ
 thường); `payment_terms` của hợp đồng (ghi đè điều khoản của công ty cho đơn theo hợp đồng); tham chiếu văn bản
-đã ký (`signature_request_id`, `signed_sha256`). `min_qty` / `qty_step` của `catalog` vẫn áp (D-232).
+đã ký (`signature_request_id`, `signed_sha256`). `min_qty` / `qty_step` của `catalog` vẫn áp.
 
-**Trạng thái** (D-232):
+**Trạng thái**:
 
 | Từ | Sự việc | Sang |
 |---|---|---|
@@ -104,18 +104,18 @@ giá đã chốt từng phần) → call-off `placed` + `order_id`. Gửi lại 
 hai đơn. Lỗi tạm thời → job `wholesale.place_call_off` thử lại tới `reserved_until`; lỗi vĩnh viễn hay quá hạn →
 transaction trả cam kết (`UPDATE … + x`) và hạn mức, call-off `released`. Đơn bị huỷ (`orders.order_cancelled`,
 `channel = wholesale`) → trả cam kết đúng một lần (`UPDATE wholesale_call_offs SET status = 'cancelled' WHERE
-status = 'placed'` — 0 dòng thì bỏ qua) (D-232).
+status = 'placed'` — 0 dòng thì bỏ qua).
 
 **Báo cáo thực hiện.** `GET /contracts/{id}/performance`: theo dòng — cam kết, đã gọi (`committed −
 remaining`), phần trăm; tổng giá trị đã gọi so với cam kết; số đơn gọi hàng; số ngày còn lại. Chỉ đọc bảng của
-`wholesale` (D-232).
+`wholesale`.
 
 **Nhắc hết hạn và gia hạn.** Job hằng ngày `wholesale.contract_reminders`: hợp đồng `active` có `ends_at` trong
 `reminder_days` (cột, mặc định 30) và `expiry_reminded_at` NULL → event `wholesale.contract_expiring`, thông báo
 (tin giao dịch qua `notifications`) cho `admin` của công ty và người phụ trách nút bán, ghi `expiry_reminded_at`;
 cùng job chuyển hợp đồng quá `ends_at` sang `expired`. Gia hạn: `POST /contracts/{id}/renew {starts_at, ends_at}`
 → hợp đồng `draft` **mới** có `previous_contract_id` = hợp đồng cũ, chép dòng và cam kết (còn lại = cam kết mới);
-hợp đồng cũ không đổi (D-232).
+hợp đồng cũ không đổi.
 
 | Bảng | Cột chính | Khoá / index |
 |---|---|---|
@@ -124,9 +124,9 @@ hợp đồng cũ không đổi (D-232).
 | `wholesale_call_offs` | `id`, `tenant_id`, `contract_id`, `company_id`, `placed_by`, `status` (`reserved/placed/released/cancelled`), `lines` JSON (biến thể, số lượng theo giá hợp đồng, số lượng vượt, đơn giá từng phần), `contract_value_minor`, `order_id` NULL, `reserved_until`, `released_at` NULL, `reference` (`Idempotency-Key`), `created_at`, `updated_at` | unique (`tenant_id`,`reference`); index (`tenant_id`,`contract_id`,`id`), (`tenant_id`,`status`,`reserved_until`), (`tenant_id`,`order_id`) |
 
 Tổng giá trị cam kết nằm trên `wholesale_contracts.remaining_value_minor`, trừ bằng cùng kiểu `UPDATE … WHERE
-remaining_value_minor >= :x`; giá trị tính trên giá hợp đồng của phần trong cam kết (D-232).
+remaining_value_minor >= :x`; giá trị tính trên giá hợp đồng của phần trong cam kết.
 
-### Mời thầu nhiều người bán trên sàn — RFQ (D-232)
+### Mời thầu nhiều người bán trên sàn — RFQ
 
 **Chỉ khi khách là sàn.** Khách bật module `marketplace` (`Entitlements::module_enabled`) và tính năng gói
 `wholesale.rfq`; không thì `wholesale.rfq_marketplace_only`. Đơn vị bán lẻ (không phải sàn) dùng luồng báo giá
@@ -174,7 +174,7 @@ do, trước hay sau khi mở) → báo mọi người bán đã nộp.
 | `wholesale_bids` | `id`, `tenant_id`, `rfq_id`, `seller_org_id`, `status` (`submitted/withdrawn/won/lost`), `version`, `sealed_lines` NULL (AEAD; NULL sau khi mở), `key_version`, `total_minor` NULL (điền khi mở), `valid_until`, `submitted_by`, `submitted_at`, `withdrawn_at` NULL, `opened_at` NULL, `updated_at` | unique (`tenant_id`,`rfq_id`,`seller_org_id`); index (`tenant_id`,`rfq_id`,`status`), (`tenant_id`,`seller_org_id`,`id`) |
 | `wholesale_bid_lines` | `tenant_id`, `bid_id`, `rfq_line_id`, `variant_id` NULL, `unit_price_minor`, `quantity`, `lead_time_days`, `note` | PK (`tenant_id`,`bid_id`,`rfq_line_id`); chỉ có sau khi mở |
 
-### Ký hợp đồng điện tử — làm trong module `compliance` (D-232)
+### Ký hợp đồng điện tử — làm trong module `compliance`
 
 `compliance` sở hữu văn bản pháp lý nên giữ luồng ký. Bước này thêm vào `compliance` (đã đăng ký trước
 `wholesale`, `marketplace`, `affiliate`) một migration **mới** `m0004_signatures` (có `down`; không sửa
@@ -280,7 +280,7 @@ phát hành); `POST /me/acceptances` cho văn bản đó → `compliance.signatu
 
 `compliance` khai `Module::retention` cho tệp và bằng chứng ký (thời hạn lưu là dữ liệu — cần đối chiếu).
 
-### Trao đổi chứng từ B2B tự động — EDI theo UBL 2.1 (D-233)
+### Trao đổi chứng từ B2B tự động — EDI theo UBL 2.1
 
 **Chuẩn.** Theo chuẩn mở, không tự chế: **UBL 2.1** của OASIS (cũng là ISO/IEC 19845:2015), dạng XML. Bước này
 làm bốn loại: `Order` (vào), `OrderResponse` (trả đồng bộ và gửi ra), `DespatchAdvice` (ra) và tham chiếu hoá
@@ -289,7 +289,7 @@ hành — EDI **không** phát hành UBL `Invoice` thay nó; "tham chiếu hoá 
 hiệu, số, ngày, mã của cơ quan thuế, mã tra cứu và (tuỳ hồ sơ đối tác) đính kèm XML hoá đơn đã cấp mã. Mã trả lời
 theo danh mục mà Peppol BIS Ordering 3 dùng (`OrderResponseCode` UNCL 4343: `AB` đã nhận, `AP` chấp nhận, `CA`
 chấp nhận có thay đổi, `RE` từ chối; trạng thái dòng UNCL 1229) — kiểm lại danh mục khi làm. EDIFACT / ANSI X12
-là bộ chuyển đổi riêng (UBL ⇄ định dạng kia), làm khi có khách cần (D-233).
+là bộ chuyển đổi riêng (UBL ⇄ định dạng kia), làm khi có khách cần.
 
 **Hồ sơ đối tác** (`wholesale_edi_partners`, một hồ sơ cho mỗi cặp công ty mua – nút bán). Nhân sự bên bán
 (`wholesale.edi.manage`) tạo: công ty, định dạng `ubl-2.1`, định danh — mã số thuế lấy từ
@@ -300,7 +300,7 @@ loại chứng từ muốn nhận, có đính kèm XML hoá đơn không. `outbo
 `pending_key`: `admin` của công ty mua tạo API key loại `service` (bước 51 P12) có `wholesale.buy` rồi gọi
 `PUT /me/wholesale/edi/key {partner_id}` **bằng chính key đó** → ghi `inbound_api_key_id` = `api_key_id` của
 principal, hồ sơ `active`; một key chỉ gắn một hồ sơ (đã gắn chỗ khác → `wholesale.edi_key_in_use`). Cách này chứng
-minh công ty giữ key mà `wholesale` không phải đọc bảng của `auth` (D-046). Tạm khoá (`suspended`) → chứng từ vào
+minh công ty giữ key mà `wholesale` không phải đọc bảng của `auth`. Tạm khoá (`suspended`) → chứng từ vào
 bị từ chối, không gửi chứng từ ra.
 
 **Vào: `POST /api/v1/wholesale/edi/orders`** (`Content-Type: application/xml`, thân là UBL 2.1 `Order`):
@@ -317,7 +317,7 @@ bị từ chối, không gửi chứng từ ra.
 4. **Kiểm theo schema UBL:** namespace `urn:oasis:names:specification:ubl:schema:xsd:Order-2`, `UBLVersionID` =
    `2.1`, phần tử bắt buộc, số lần xuất hiện, kiểu (ngày, số lượng, mã tiền tệ ISO 4217, `unitCode` UN/ECE Rec 20)
    theo **hồ sơ con** của Order mà bước này hỗ trợ — viết thành kiểu Rust có test so với tệp mẫu chính thức của
-   OASIS (không có trình kiểm XSD thuần Rust đủ dùng; không thêm thư viện C). Gom **mọi** lỗi, báo một lần (D-083):
+   OASIS (không có trình kiểm XSD thuần Rust đủ dùng; không thêm thư viện C). Gom **mọi** lỗi, báo một lần:
    `wholesale.edi_schema_invalid` (422), `errors[]` mỗi lỗi có `line`, `column`, `path` (XPath), `order_line_id`
    (ID dòng đơn nếu lỗi nằm trong một dòng), `code`, `message`.
 5. **Đối chiếu bên:** `BuyerCustomerParty` / `SellerSupplierParty` (mã số thuế ở `PartyTaxScheme/CompanyID` hay
@@ -354,7 +354,7 @@ bị từ chối, không gửi chứng từ ra.
 
 Lỗi xảy ra **trước khi có chứng từ hợp lệ** (bước 1–6) trả `Problem` (RFC 9457) như mọi endpoint. Thân XML ở bước
 8 là chứng từ, cùng loại ngoại lệ với tải tệp (`GET …/einvoice?format=xml` của 36, nguồn cấp của 48): OpenAPI khai
-`requestBody` và response `200` / `201` với content type `application/xml` (schema chuỗi, kèm ví dụ) (D-233).
+`requestBody` và response `200` / `201` với content type `application/xml` (schema chuỗi, kèm ví dụ).
 
 **Ra: OrderResponse, DespatchAdvice, tham chiếu hoá đơn.** `wholesale` nghe event, chỉ xử lý đơn có dòng nhật ký
 `in` của một hồ sơ `active` có bật loại chứng từ đó:
@@ -410,7 +410,7 @@ toán).
 
 **Thư viện XML.** Ít phụ thuộc nhất có thể: một crate thuần Rust đọc và ghi XML (ứng viên: `quick-xml` — không mở
 DTD, không giải entity ngoài; hay `roxmltree` chỉ đọc, `allow_dtd = false` mặc định, ghi tự viết). Tra đúng phiên
-bản bằng skill `check-library-api`, kiểm bằng test XXE (không tin mô tả thư viện), ghi `STACK.md` (D-233).
+bản bằng skill `check-library-api`, kiểm bằng test XXE (không tin mô tả thư viện), ghi `STACK.md`.
 
 | Bảng | Cột chính | Khoá / index |
 |---|---|---|
@@ -428,7 +428,7 @@ bản bằng skill `check-library-api`, kiểm bằng test XXE (không tin mô t
 - Lỗi: `wholesale.credit_limit_exceeded` (409, kèm còn lại), `wholesale.overdue_block` (409),
   `wholesale.min_qty` (422), `wholesale.quote_expired` (409), `wholesale.not_company_member` (403).
 
-**REST thêm cho hợp đồng khung và RFQ** (`/api/v1/wholesale`, D-232):
+**REST thêm cho hợp đồng khung và RFQ** (`/api/v1/wholesale`):
 
 | Method + path | Permission | Ghi chú |
 |---|---|---|
@@ -446,7 +446,7 @@ bản bằng skill `check-library-api`, kiểm bằng test XXE (không tin mô t
 | `PUT /rfqs/{id}/bids/me`, `GET /rfqs/{id}/bids/me`, `DELETE /rfqs/{id}/bids/me` | `wholesale.bids.submit` | nộp / sửa / rút trước hạn |
 | `GET /platform/rfqs`, `POST /platform/rfqs/{id}/cancel` | `wholesale.rfqs.manage` (nhân sự sàn) | số hồ sơ, không giá trước khi mở |
 
-**REST thêm ở `compliance`** (`/api/v1/compliance`, D-232):
+**REST thêm ở `compliance`** (`/api/v1/compliance`):
 
 | Method + path | Permission | Ghi chú |
 |---|---|---|
@@ -460,7 +460,7 @@ bản bằng skill `check-library-api`, kiểm bằng test XXE (không tin mô t
 **Tool MCP thêm** (cùng service, cùng permission): `wholesale.list_contracts`, `get_contract_performance`
 (`read_only`), `place_call_off` (lệnh ghi, `Idempotency-Key`), `list_rfqs` (`read_only`, không giá trước khi mở);
 `compliance.list_signature_requests`, `verify_signature_request` (`read_only`). **Không** có tool nộp hồ sơ thầu,
-trao thầu, ký (ký cần OTP của chính người ký) (D-232).
+trao thầu, ký (ký cần OTP của chính người ký).
 
 **Event thêm** (payload chỉ id, trạng thái — **không giá thầu**, không email / số): `wholesale.contract_created`,
 `wholesale.contract_status_changed` (`from`, `to`), `wholesale.contract_expiring`, `wholesale.call_off_reserved`,
@@ -469,24 +469,24 @@ trao thầu, ký (ký cần OTP của chính người ký) (D-232).
 `wholesale.rfq_awarded` (`bid_id` thắng, `award_ref`), `wholesale.rfq_cancelled`. `compliance`:
 `compliance.signature_requested`, `…signature_signed` (`request_id`, `signer_id`, `position`),
 `…signature_completed`, `…signature_declined`, `…signature_expired`, `…signature_cancelled`. `wholesale` nghe
-`compliance.signature_*` (subject `wholesale.contract:`) và `orders.order_cancelled` (D-232).
+`compliance.signature_*` (subject `wholesale.contract:`) và `orders.order_cancelled`.
 
 **Job thêm:** `wholesale.place_call_off` (`unique_key` = id call-off), `wholesale.release_call_offs` (mỗi phút:
 `reserved` quá `reserved_until` → trả cam kết), `wholesale.contract_reminders` (hằng ngày; `unique_key`
 `wholesale.contract_reminders:<ngày>`), `wholesale.open_bids` (mỗi phút), `wholesale.rfq_notify` (báo người bán
 khi công bố, trao thầu, huỷ). `compliance`: `compliance.signature_send`, `compliance.signature_notify`,
-`compliance.signature_process`, `compliance.signature_poll`, lịch giờ `compliance.signature_expiry` (D-232).
+`compliance.signature_process`, `compliance.signature_poll`, lịch giờ `compliance.signature_expiry`.
 
 **Cấu hình thêm:** `AUTOXIDE_WHOLESALE_CALL_OFF_HOLD_MINUTES` (15); `AUTOXIDE_COMPLIANCE_SIGNATURE_URL` (trang
 giao diện ký có `{token}`), `AUTOXIDE_COMPLIANCE_SIGNATURE_DEFAULT_DAYS` (14),
-`AUTOXIDE_COMPLIANCE_SIGNATURE_MAX_FILE_MB` (20). OTP dùng lại `AUTOXIDE_COMPLIANCE_OTP_*` của 37 (D-232).
+`AUTOXIDE_COMPLIANCE_SIGNATURE_MAX_FILE_MB` (20). OTP dùng lại `AUTOXIDE_COMPLIANCE_OTP_*` của 37.
 
 **Permission thêm:** `wholesale.contracts.read`, `wholesale.contracts.manage` (nhân sự bên bán, `scoped`),
 `wholesale.bids.submit` (người bán trên sàn, `scoped` theo nút người bán), `wholesale.rfqs.manage` (nhân sự sàn);
 `compliance.signatures.read`, `compliance.signatures.manage`. Tính năng gói: `wholesale.contracts`,
-`wholesale.rfq` (D-232).
+`wholesale.rfq`.
 
-**Mã lỗi thêm** (EN ở chỗ tạo lỗi; VI trong `locales/vi.json` của crate, D-232):
+**Mã lỗi thêm** (EN ở chỗ tạo lỗi; VI trong `locales/vi.json` của crate):
 
 | Mã | HTTP | Tiếng Việt |
 |---|---|---|
@@ -518,7 +518,7 @@ giao diện ký có `{token}`), `AUTOXIDE_COMPLIANCE_SIGNATURE_DEFAULT_DAYS` (14
 
 OTP sai / quá số lần dùng lại `compliance.otp_invalid`, `compliance.otp_attempts_exceeded` của 37.
 
-**REST thêm cho EDI** (`/api/v1/wholesale`, D-233):
+**REST thêm cho EDI** (`/api/v1/wholesale`):
 
 | Method + path | Permission | Ghi chú |
 |---|---|---|
@@ -533,26 +533,26 @@ OTP sai / quá số lần dùng lại `compliance.otp_invalid`, `compliance.otp_
 
 **Tool MCP thêm cho EDI** (cùng service, cùng permission): `wholesale.list_edi_messages`, `get_edi_message`
 (`read_only`, không trả nội dung XML), `resend_edi_message` (lệnh ghi). Không có tool nhận chứng từ vào — agent đặt
-hàng bằng REST / tool đặt hàng sẵn có (D-233).
+hàng bằng REST / tool đặt hàng sẵn có.
 
 **Event thêm cho EDI** (payload chỉ id, loại, trạng thái, mã trả lời — không nội dung chứng từ):
 `wholesale.edi_partner_changed`, `wholesale.edi_message_received` (`message_id`, `response_code`, `order_id`),
 `wholesale.edi_message_rejected`, `wholesale.edi_message_queued`, `wholesale.edi_message_delivered`,
 `wholesale.edi_message_failed`. `wholesale` nghe thêm `orders.order_confirmed`, `orders.order_status_changed`,
 `invoices.document_accepted`, `webhooks.direct_delivered`, `webhooks.direct_failed` (subject
-`wholesale.edi_message:`); `orders.order_cancelled` đã nghe (D-233).
+`wholesale.edi_message:`); `orders.order_cancelled` đã nghe.
 
 **Job thêm cho EDI:** `wholesale.edi_send` (`unique_key` = id dòng nhật ký), `wholesale.edi_purge` (hằng ngày;
-`unique_key` `wholesale.edi_purge:<ngày>`) (D-233).
+`unique_key` `wholesale.edi_purge:<ngày>`).
 
 **Cấu hình thêm cho EDI:** `AUTOXIDE_WHOLESALE_EDI_MAX_BODY_KB` (1024), `AUTOXIDE_WHOLESALE_EDI_RETENTION_DAYS`
-(1825), `AUTOXIDE_WHOLESALE_EDI_PROCESSING_LEASE_SECONDS` (60) (D-233).
+(1825), `AUTOXIDE_WHOLESALE_EDI_PROCESSING_LEASE_SECONDS` (60).
 
 **Permission thêm cho EDI:** `wholesale.edi.read`, `wholesale.edi.manage` (nhân sự bên bán, `scoped`). Bên mua dùng
-`wholesale.buy` như REST. Tính năng gói: `wholesale.edi` (D-233).
+`wholesale.buy` như REST. Tính năng gói: `wholesale.edi`.
 
 **Mã lỗi thêm cho EDI** (EN ở chỗ tạo lỗi; VI trong `locales/vi.json` của crate; mã có HTTP "—" chỉ xuất hiện trong
-kết quả từng dòng của `OrderResponse` và `line_results`, D-233):
+kết quả từng dòng của `OrderResponse` và `line_results`):
 
 | Mã | HTTP | Tiếng Việt |
 |---|---|---|
@@ -580,14 +580,14 @@ kết quả từng dòng của `OrderResponse` và `line_results`, D-233):
 
 1. Công ty mua, thành viên, giá sỉ, báo giá, đặt nhanh.
 2. Công nợ, hạn mức, tuổi nợ, nhắc nợ, duyệt phía người mua.
-3. Ký điện tử trong `compliance` (D-232): `SignatureProvider` ở kernel + `FakeSignatureProvider`, migration
+3. Ký điện tử trong `compliance`: `SignatureProvider` ở kernel + `FakeSignatureProvider`, migration
    `m0004_signatures`, `api` `SignatureRequests`, ký `simple`, ký `digital` (webhook, poll), hết hạn, `verify`;
    nâng cấp chấp nhận văn bản bằng chữ ký (`signature_method`).
-4. Hợp đồng khung (D-232): bảng, trạng thái, gửi ký / ký giấy, đơn gọi hàng trừ cam kết, nhả cam kết, báo cáo
+4. Hợp đồng khung: bảng, trạng thái, gửi ký / ký giấy, đơn gọi hàng trừ cam kết, nhả cam kết, báo cáo
    thực hiện, nhắc hết hạn, gia hạn.
-5. RFQ trên sàn (D-232): tạo, công bố, mời / mở theo ngành hàng, nộp niêm phong, mở cùng lúc, so sánh, trao thầu
+5. RFQ trên sàn: tạo, công bố, mời / mở theo ngành hàng, nộp niêm phong, mở cùng lúc, so sánh, trao thầu
    thành báo giá / hợp đồng, báo người không thắng; tài liệu ghi rõ không dùng cho mua sắm công.
-6. EDI (D-233): chọn thư viện XML (`check-library-api`, `STACK.md`) và test XXE trước; `webhooks` thêm endpoint
+6. EDI: chọn thư viện XML (`check-library-api`, `STACK.md`) và test XXE trước; `webhooks` thêm endpoint
    `direct`, `DirectDeliveries`, event `direct_*` (migration mới); hồ sơ đối tác + gắn key; nhận `Order`: đọc an
    toàn, kiểm hồ sơ con UBL, đối chiếu bên, chống trùng, tạo đơn / call-off qua service sẵn có, `OrderResponse` đồng
    bộ; nhật ký + `Storage` + hạn lưu; gửi `OrderResponse` / `DespatchAdvice` / tham chiếu hoá đơn qua `webhooks`;
@@ -599,23 +599,23 @@ kết quả từng dòng của `OrderResponse` và `line_results`, D-233):
 `han_muc_khong_vuot_khi_dat_dong_thoi`, `qua_han_chan_don_tra_cham`, `thu_tien_tru_cong_no`,
 `don_vuot_nguong_cho_nguoi_duyet_cua_cong_ty`, `hoa_don_ghi_ma_so_thue_cong_ty`.
 
-Hợp đồng khung (D-232): `goi_hang_dong_thoi_khong_vuot_cam_ket` (nhiều call-off cùng lúc; tổng đã trừ không
+Hợp đồng khung: `goi_hang_dong_thoi_khong_vuot_cam_ket` (nhiều call-off cùng lúc; tổng đã trừ không
 vượt cam kết, không âm), `vuot_cam_ket_chan_theo_dieu_khoan`, `vuot_cam_ket_phan_vuot_tinh_gia_thuong`,
 `goi_hang_dung_gia_hop_dong`, `goi_hang_gui_lai_khong_tao_hai_don`, `huy_don_tra_cam_ket_dung_mot_lan`,
 `goi_hang_ngoai_ky_hieu_luc_bi_chan`, `hop_dong_chi_active_sau_khi_ky_xong`, `nhac_het_han_khong_gui_trung`,
 `gia_han_tao_hop_dong_moi_tham_chieu_cu`, `bao_cao_thuc_hien_khop_cam_ket`.
 
-RFQ (D-232): `rfq_chi_co_khi_khach_la_san`, `gia_niem_phong_truoc_han_ke_ca_nguoi_mua` (REST, MCP, event, báo
+RFQ: `rfq_chi_co_khi_khach_la_san`, `gia_niem_phong_truoc_han_ke_ca_nguoi_mua` (REST, MCP, event, báo
 cáo), `nop_sau_han_bi_tu_choi`, `nop_sat_han_dong_thoi_khong_lot_ho_so` (nộp đồng thời với job mở: mỗi hồ sơ hoặc
 có mặt khi mở, hoặc bị từ chối — không có hồ sơ "đã nhận" mà vắng mặt), `mo_moi_ho_so_cung_luc`,
 `sua_rut_truoc_han`, `nguoi_ban_khong_du_dieu_kien_nganh_hang_bi_chan`, `trao_thau_tao_bao_gia_da_chot`,
 `trao_thau_tao_hop_dong_khung_nhap`, `nguoi_khong_thang_duoc_bao`.
 
-Ký điện tử trong `compliance` (D-232): `tep_doi_sau_khi_gui_ky_bi_tu_choi`, `ky_sai_thu_tu_bi_chan`,
+Ký điện tử trong `compliance`: `tep_doi_sau_khi_gui_ky_bi_tu_choi`, `ky_sai_thu_tu_bi_chan`,
 `webhook_trung_khong_ghi_hai_lan`, `het_han_ky_khong_ky_duoc`, `bo_gia_khong_goi_mang`, `otp_sai_khong_ky_duoc`,
 `hai_nguoi_ky_cuoi_dong_thoi_hoan_tat_mot_lan`, `verify_bao_tep_bi_sua`, `van_ban_can_ky_khong_nhan_danh_dau`.
 
-EDI (D-233): `edi_sai_schema_bao_loi_theo_dong` (thiếu phần tử, sai kiểu ở hai dòng đơn: một lần 422, mỗi lỗi có
+EDI: `edi_sai_schema_bao_loi_theo_dong` (thiếu phần tử, sai kiểu ở hai dòng đơn: một lần 422, mỗi lỗi có
 `line`, `column`, `path`, `order_line_id`), `edi_gui_lai_cung_id_khong_tao_don_thu_hai` (gửi lại tuần tự trả đúng
 `OrderResponse` cũ; **đồng thời** hai request cùng ID → đúng một đơn, bên kia nhận bản phát lại hay
 `edi_document_in_progress`), `edi_cung_id_noi_dung_khac_bi_tu_choi`, `edi_xxe_bi_chan` (DOCTYPE có entity ngoài
@@ -632,52 +632,52 @@ gửi lại cùng ID → được nhận), `edi_dong_sai_bi_tu_choi_dong_dung_th
 ## Chỗ dễ sai
 
 - Trừ cam kết bằng đọc rồi ghi (đọc `remaining`, tính, ghi lại) — hai đơn cùng lúc vượt cam kết. Dùng
-  `UPDATE … WHERE remaining >= x`; chỉ nhánh `list_price` mới khoá dòng rồi tách phần (D-232).
+  `UPDATE … WHERE remaining >= x`; chỉ nhánh `list_price` mới khoá dòng rồi tách phần.
 - Gọi `OrderIntake` trong transaction giữ cam kết — transaction dài, gọi xuyên module; đúng là giữ trong
-  transaction của `wholesale`, tạo đơn sau commit với `external_ref`, nhả khi lỗi (D-232).
+  transaction của `wholesale`, tạo đơn sau commit với `external_ref`, nhả khi lỗi.
 - Lấy giờ của database (`now()` / `CURRENT_TIMESTAMP` khác nhau giữa hai database) hay lấy giờ trước khi có khoá
-  để kiểm hạn nộp — một lệnh chờ khoá lâu lọt qua hạn. Lấy `Utc::now()` sau khi có khoá (D-232).
+  để kiểm hạn nộp — một lệnh chờ khoá lâu lọt qua hạn. Lấy `Utc::now()` sau khi có khoá.
 - Lộ giá thầu qua đường phụ: event, audit ghi thân request, log, bản xuất, báo cáo của bước 38, thông báo "đã có
-  hồ sơ mới" kèm số tiền, sắp xếp danh sách theo giá (D-232).
+  hồ sơ mới" kèm số tiền, sắp xếp danh sách theo giá.
 - Cập nhật cột đếm trên dòng RFQ khi nộp hồ sơ — nhiều người giữ khoá chia sẻ cùng nâng lên khoá ghi gây
-  deadlock; đếm bằng index (D-232).
-- Băm lại tệp **trong** transaction ký (đọc `Storage` là gọi mạng); phải băm trước rồi mới mở transaction (D-232).
+  deadlock; đếm bằng index.
+- Băm lại tệp **trong** transaction ký (đọc `Storage` là gọi mạng); phải băm trước rồi mới mở transaction.
 - Cột tham gia unique để `''` cho mọi yêu cầu `simple` (`provider_reference`) — đụng unique; đặt bằng `id` của yêu
-  cầu tới khi nhà cung cấp trả mã (D-232).
-- Coi RFQ là "đấu thầu" theo Luật Đấu thầu, hay để khách là cơ quan nhà nước dùng cho mua sắm công (D-232).
+  cầu tới khi nhà cung cấp trả mã.
+- Coi RFQ là "đấu thầu" theo Luật Đấu thầu, hay để khách là cơ quan nhà nước dùng cho mua sắm công.
 - Để thư viện XML mở DTD / giải entity (XXE, "billion laughs"), hay đo kích thước sau khi đã đọc hết thân. Từ chối
-  mọi `<!DOCTYPE`, đọc có giới hạn, giới hạn độ sâu; test chứng minh (D-233).
+  mọi `<!DOCTYPE`, đọc có giới hạn, giới hạn độ sâu; test chứng minh.
 - Tin bên mua ghi trong XML để chọn công ty, hay dùng giá trong XML làm giá bán — công ty lấy từ API key, giá từ
-  bảng giá / hợp đồng của bên bán; XML chỉ để đối chiếu (D-233).
+  bảng giá / hợp đồng của bên bán; XML chỉ để đối chiếu.
 - Chống trùng theo ID chứng từ trên toàn khách (hai đối tác trùng số đơn) hay giữ ID của chứng từ bị từ chối định
-  dạng (đối tác không gửi lại được bản sửa). Khoá là (hồ sơ đối tác, hướng, loại, `dedupe_key`) (D-233).
-- Đọc / ghi `Storage`, dựng XML, gọi `OrderIntake` hay `webhooks` trong transaction ghi (D-233).
+  dạng (đối tác không gửi lại được bản sửa). Khoá là (hồ sơ đối tác, hướng, loại, `dedupe_key`).
+- Đọc / ghi `Storage`, dựng XML, gọi `OrderIntake` hay `webhooks` trong transaction ghi.
 - Gửi `OrderResponse` nghiệp vụ hai lần (lúc xác nhận và lúc huỷ, hay khi event giao lại) — `AP` / `CA` / `RE` dùng
-  chung một `dedupe_key` theo đơn (D-233).
+  chung một `dedupe_key` theo đơn.
 - Trả XML cho lỗi xác thực / XML hỏng (phải là `Problem`), hay khai OpenAPI thân `application/json` cho endpoint
-  nhận XML (D-233).
-- Endpoint `direct` lọt vào `Fanout` → event nội bộ đi tới đối tác (D-233).
+  nhận XML.
+- Endpoint `direct` lọt vào `Fanout` → event nội bộ đi tới đối tác.
 
 ## Căn cứ pháp lý
 
 | Nội dung | Văn bản | Ghi chú |
 |---|---|---|
 | Hoá đơn GTGT cho người mua là tổ chức (tên, mã số thuế, địa chỉ) | NĐ 123/2020/NĐ-CP, sửa bởi NĐ 70/2025/NĐ-CP | Cần đối chiếu văn bản gốc |
-| Hợp đồng mua bán hàng hoá, thanh toán trả chậm, hợp đồng khung | Luật Thương mại 2005, Bộ luật Dân sự 2015 | Ký điện tử làm trong `compliance` (D-232) |
+| Hợp đồng mua bán hàng hoá, thanh toán trả chậm, hợp đồng khung | Luật Thương mại 2005, Bộ luật Dân sự 2015 | Ký điện tử làm trong `compliance` |
 | Thanh toán không dùng tiền mặt cho giao dịch từ 5 triệu đồng (khấu trừ GTGT đầu vào) | Luật Thuế GTGT 48/2024/QH15 | Cần đối chiếu ngưỡng hiện hành |
-| Giá trị pháp lý của thông điệp dữ liệu, chữ ký điện tử, hợp đồng điện tử | Luật Giao dịch điện tử 20/2023/QH15 (hiệu lực 01/7/2024) | D-232 |
-| Chữ ký điện tử chuyên dùng, chữ ký số, dịch vụ tin cậy | NĐ 23/2025/NĐ-CP | Cần đối chiếu số hiệu, ngày hiệu lực (D-232) |
-| Loại hợp đồng bắt buộc chữ ký số hay công chứng / chứng thực | Luật Công chứng, luật chuyên ngành | Cần người có chuyên môn pháp lý; core không tự kết luận (D-232) |
-| Mua sắm dùng vốn nhà nước phải theo đấu thầu | Luật Đấu thầu 22/2023/QH15 | RFQ không dùng cho mua sắm công — cần đối chiếu văn bản gốc (D-232) |
-| Dữ liệu cá nhân của người ký (email, số điện thoại, IP băm) | Luật 91/2025/QH15; NĐ 356/2025 | Tối thiểu hoá, thời hạn lưu là dữ liệu — cần đối chiếu (D-232) |
-| Chứng từ điện tử, thông điệp dữ liệu trao đổi giữa doanh nghiệp (EDI) | Luật Giao dịch điện tử 20/2023/QH15 | Giá trị pháp lý của đơn / trả lời đơn điện tử — cần đối chiếu văn bản gốc (D-233) |
-| Hoá đơn điện tử: định dạng do cơ quan thuế quy định | NĐ 123/2020/NĐ-CP, sửa bởi NĐ 70/2025/NĐ-CP | EDI chỉ gửi tham chiếu / bản đính kèm, không thay hoá đơn (D-233) |
-| Thời hạn lưu chứng từ EDI | Luật Kế toán 88/2015/QH13 Điều 41 | Mặc định 5 năm là cấu hình — cần người có chuyên môn kế toán xác nhận (D-233) |
+| Giá trị pháp lý của thông điệp dữ liệu, chữ ký điện tử, hợp đồng điện tử | Luật Giao dịch điện tử 20/2023/QH15 (hiệu lực 01/7/2024) | |
+| Chữ ký điện tử chuyên dùng, chữ ký số, dịch vụ tin cậy | NĐ 23/2025/NĐ-CP | Cần đối chiếu số hiệu, ngày hiệu lực |
+| Loại hợp đồng bắt buộc chữ ký số hay công chứng / chứng thực | Luật Công chứng, luật chuyên ngành | Cần người có chuyên môn pháp lý; core không tự kết luận |
+| Mua sắm dùng vốn nhà nước phải theo đấu thầu | Luật Đấu thầu 22/2023/QH15 | RFQ không dùng cho mua sắm công — cần đối chiếu văn bản gốc |
+| Dữ liệu cá nhân của người ký (email, số điện thoại, IP băm) | Luật 91/2025/QH15; NĐ 356/2025 | Tối thiểu hoá, thời hạn lưu là dữ liệu — cần đối chiếu |
+| Chứng từ điện tử, thông điệp dữ liệu trao đổi giữa doanh nghiệp (EDI) | Luật Giao dịch điện tử 20/2023/QH15 | Giá trị pháp lý của đơn / trả lời đơn điện tử — cần đối chiếu văn bản gốc |
+| Hoá đơn điện tử: định dạng do cơ quan thuế quy định | NĐ 123/2020/NĐ-CP, sửa bởi NĐ 70/2025/NĐ-CP | EDI chỉ gửi tham chiếu / bản đính kèm, không thay hoá đơn |
+| Thời hạn lưu chứng từ EDI | Luật Kế toán 88/2015/QH13 Điều 41 | Mặc định 5 năm là cấu hình — cần người có chuyên môn kế toán xác nhận |
 
 ## Agent làm bước này tự quyết
 
 Module riêng hay mở rộng `customers`; mặc định điều khoản thanh toán; cách tính tuổi nợ. Trả hàng có cộng lại
 cam kết không; phụ lục sửa đổi hợp đồng đang `active`; người mua có thấy số hồ sơ đã nộp trước hạn không; thời
-gian giữ call-off (D-232). Thư viện XML; `DespatchAdvice` theo đơn hay theo từng kiện (khi `shipping` cho đọc dòng
-của kiện); mã `schemeID` cho mã số thuế Việt Nam trong UBL; hồ sơ con của `Order` hỗ trợ (D-233). Ghi vào
+gian giữ call-off. Thư viện XML; `DespatchAdvice` theo đơn hay theo từng kiện (khi `shipping` cho đọc dòng
+của kiện); mã `schemeID` cho mã số thuế Việt Nam trong UBL; hồ sơ con của `Order` hỗ trợ. Ghi vào
 DECISIONS.

@@ -1,4 +1,4 @@
-//! CORS: which browser origins may call the API (D-20261125-tenant-cors).
+//! CORS: which browser origins may call the API.
 //!
 //! An origin is allowed when it is in `AUTOXIDE_HTTP_CORS_ORIGINS` (or that setting is `*`), or - in
 //! multi-tenant mode - when it is `https://<domain>` for a domain a tenant has **verified**. The layer

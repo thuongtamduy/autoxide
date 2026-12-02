@@ -1,4 +1,4 @@
-//! Bảng `content_embeddings`: vector của từng đoạn của mục, cho tìm theo ý nghĩa (D-109).
+//! Bảng `content_embeddings`: vector của từng đoạn của mục, cho tìm theo ý nghĩa.
 
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;

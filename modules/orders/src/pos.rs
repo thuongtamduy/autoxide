@@ -1,4 +1,4 @@
-//! Bán tại quầy (POS) cho chuỗi (đặc tả 45 mục "POS", D-227, D-340):
+//! Bán tại quầy (POS) cho chuỗi (đặc tả 45 mục "POS"):
 //!
 //! - **Ca** (`orders_pos_shifts`): mở ca với tiền đầu ca, một ca mở mỗi quầy (cột khoá `open_key`
 //!   unique — NULL khi đóng, như `active_buyer_key`). Đóng ca: `chênh lệch = tiền đếm − tiền dự
@@ -15,7 +15,7 @@
 //!   hoá đơn từ máy tính tiền theo `orders.order_delivered`, hoàn tất bằng job như mọi đơn.
 //! - **Chống trùng**: `reference` do máy quầy sinh (kể cả lúc ngoại tuyến) — unique theo ca; gửi lại
 //!   cùng nội dung → 200 kết quả cũ, khác nội dung → 422.
-//! - **Tiền**: core không giữ tiền (D-187) — tiền mặt ở két của cửa hàng, thẻ qua máy POS của ngân
+//! - **Tiền**: core không giữ tiền — tiền mặt ở két của cửa hàng, thẻ qua máy POS của ngân
 //!   hàng, VietQR về tài khoản người bán; `orders` chỉ ghi sổ: Nợ `cash.on_hand` / `clearing.gateway`
 //!   (thẻ) / `cash.bank` (VietQR), Có `receivable.customer`.
 
@@ -310,7 +310,7 @@ impl OrdersService {
             .as_ref()
             .and_then(Value::as_i64)
             .unwrap_or(200_000);
-        // Khoá độc quyền dòng ca rồi mới cộng tiền kỳ vọng (D-181): lượt bán đang ghi giữ khoá chia
+        // Khoá độc quyền dòng ca rồi mới cộng tiền kỳ vọng: lượt bán đang ghi giữ khoá chia
         // sẻ — đóng ca chờ chúng xong và cộng cả chúng; lượt bán đến sau thấy ca đã đóng. Trước
         // đây tiền kỳ vọng tính ngoài transaction: lượt bán chen giữa làm lệch số dư két.
         let transaction = tenant.database().begin_write().await?;
@@ -743,7 +743,7 @@ impl OrdersService {
         database
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
-                // Khoá chia sẻ dòng ca, chỉ khi ca còn mở (D-181): nhiều lượt bán cùng ca chạy song
+                // Khoá chia sẻ dòng ca, chỉ khi ca còn mở: nhiều lượt bán cùng ca chạy song
                 // song, còn đóng ca (khoá độc quyền) chờ các lượt đang ghi xong rồi mới cộng tiền —
                 // không bán vào ca đã đóng, tiền kỳ vọng không thiếu lượt bán chen giữa (cả hai DB).
                 let open = rows::lock_one_shared(

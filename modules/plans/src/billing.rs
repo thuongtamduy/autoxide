@@ -1,4 +1,4 @@
-//! Tính tiền thuê bao SaaS (bước 35 mục 4, D-345): mỗi kỳ thanh toán thành một hoá đơn do khách vận
+//! Tính tiền thuê bao SaaS (bước 35 mục 4): mỗi kỳ thanh toán thành một hoá đơn do khách vận
 //! hành (nền tảng) lập cho khách thuê qua `dyn Invoices`, thu qua cổng thanh toán của khách vận hành
 //! (`dyn Ledger::create_payment`), đánh dấu đã trả khi `ledger` báo đã thu.
 //!
@@ -147,7 +147,7 @@ impl PlansService {
             return Ok(());
         }
         // Job xếp lúc `invoices` còn bật mà nay tắt: báo lỗi để job thử lại rồi vào dead-letter — không bao giờ coi là
-        // xong khi hoá đơn chưa lập hay chưa huỷ (D-20261130-module-tiers-1-0).
+        // xong khi hoá đơn chưa lập hay chưa huỷ.
         let Some(invoices) = &self.invoices else { return Err(invoicing_unavailable()) };
         if to_cancel {
             // Lượt trước gắn hoá đơn vào kỳ vừa bị huỷ nhưng chưa huỷ xong hoá đơn (lỗi giữa
@@ -231,7 +231,7 @@ impl PlansService {
         };
         // Hoá đơn phát hành ngoài transaction (có thể gọi nhà cung cấp): kỳ có thể vừa bị huỷ trong
         // lúc đó, và `void_period` đã đọc `invoice_id` trống nên không huỷ hoá đơn nào. Khoá kỳ
-        // (cùng khoá với `void_period`, D-181) rồi gắn hoá đơn; kỳ đã huỷ thì huỷ luôn hoá đơn vừa
+        // (cùng khoá với `void_period`) rồi gắn hoá đơn; kỳ đã huỷ thì huỷ luôn hoá đơn vừa
         // phát hành — kỳ huỷ không bao giờ còn hoá đơn GTGT hiệu lực (cả hai DB).
         let transaction = control.begin_write().await?;
         let Some(current) =
@@ -400,8 +400,7 @@ impl PlansService {
                         if line.discount.is_positive() {
                             back.discount = Some(line.discount);
                         }
-                        // Điều chỉnh giảm toàn bộ: dòng giữ đúng chế độ giá và thuế cố định của dòng gốc
-                        // (D-20261130-invoice-line-price-mode).
+                        // Điều chỉnh giảm toàn bộ: dòng giữ đúng chế độ giá và thuế cố định của dòng gốc.
                         if let Some(include) = line.prices_include_tax {
                             back = back.prices_include_tax(include);
                         }
@@ -487,7 +486,7 @@ impl EventHandler for PaymentListener {
             Ok(_) => PeriodClaim::Counted,
             // Thu thiếu: `ledger` chỉ báo số thiếu sau khi người đối soát chấp nhận (`accept_received`), nên không tự
             // hoàn trái quyết định của người đó; kỳ vẫn mở và khoản hiện ở hàng chờ đối soát (`late_payment`) để người
-            // vận hành ghi tay hay hoàn (D-20261130-unclaimed-payments).
+            // vận hành ghi tay hay hoàn.
             Err(error) if error.code() == "plans.billing_period_underpaid" => {
                 PeriodClaim::Review("underpaid")
             }

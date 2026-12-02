@@ -103,7 +103,7 @@ async fn san_pham_co_anh_media_va_gia_doc_qua_api() {
     .unwrap();
 }
 
-/// Đổi giá hàng loạt (D-222) khi cài đặt kế thừa `catalog.price_change_requires_second_person`
+/// Đổi giá hàng loạt khi cài đặt kế thừa `catalog.price_change_requires_second_person`
 /// (của `organizations`) bật ở gốc: người tạo không tự duyệt được, người khác duyệt được.
 #[tokio::test]
 async fn nguoi_tao_khong_tu_duyet() {
@@ -174,7 +174,7 @@ async fn nguoi_tao_khong_tu_duyet() {
     .unwrap();
 }
 
-/// Gợi ý tìm của website gom nguồn của nhiều module (D-201): bài viết đã đăng (`content`) và cửa
+/// Gợi ý tìm của website gom nguồn của nhiều module: bài viết đã đăng (`content`) và cửa
 /// hàng công khai (`organizations`) cùng có mặt; khớp đúng dấu xếp trước khớp không dấu.
 #[tokio::test]
 async fn goi_y_tim_gom_bai_viet_va_cua_hang() {

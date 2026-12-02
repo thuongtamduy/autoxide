@@ -2,7 +2,7 @@
 //!
 //! Theo khách (bước 33): mail xếp hàng trên database của khách gửi nó; job gửi qua máy chủ SMTP và
 //! địa chỉ người gửi của khách đó khi khách đã đặt (`mail.connection.smtp.url`,
-//! `mail.connection.smtp.from` — D-274; tên theo quy ước kết nối đối tác, tên cũ `mail.smtp_url` /
+//! `mail.connection.smtp.from`; tên theo quy ước kết nối đối tác, tên cũ `mail.smtp_url` /
 //! `mail.from` vẫn được nhận), không thì qua cấu hình chung của máy chủ.
 
 use std::collections::HashMap;
@@ -88,7 +88,7 @@ fn private_allowed() -> bool {
     ALLOW_PRIVATE_NETWORKS.load(Ordering::Relaxed)
 }
 
-/// Kiểm lúc khách lưu (D-20261121-ssrf-targets): `smtp://` / `smtps://`, host không bị biết trước là
+/// Kiểm lúc khách lưu: `smtp://` / `smtps://`, host không bị biết trước là
 /// nội bộ. Tên miền được kiểm lại lúc kết nối ([`Transport::tenant_smtp`]).
 fn check_smtp_url(raw: &str) -> Result<(), FieldError> {
     autoxide_kernel::net::check_target_url(raw, &crate::transport::SCHEMES, private_allowed())
@@ -110,7 +110,7 @@ pub(crate) const TENANT_FROM: TenantSetting = TenantSetting::new(
 
 pub(crate) struct MailService {
     queue: JobQueue,
-    /// Sổ dội: thư tới địa chỉ đang chặn không xếp hàng (D-20261125-mail-bounces).
+    /// Sổ dội: thư tới địa chỉ đang chặn không xếp hàng.
     bounces: Arc<Bounces>,
 }
 
@@ -336,7 +336,7 @@ impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
             crate::transport::Transport::Smtp(smtp) => match smtp.test_connection().await {
                 Ok(true) => Ok(()),
                 Ok(false) => Err(smtp_unreachable("it did not answer a NOOP command".to_owned())),
-                // Câu chung: không trả lỗi mạng chi tiết (D-20261121-ssrf-targets).
+                // Câu chung: không trả lỗi mạng chi tiết.
                 Err(error) => Err(smtp_unreachable(crate::transport::describe(&error))),
             },
         }

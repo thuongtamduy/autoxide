@@ -1,9 +1,6 @@
 # Bước 67 — Trang dựng từ khối, AI tạo trang, bộ giao diện website (`content`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 67 · Luật chung: `docs/steps/README.md` · Quyết định: D-229 (thiết kế bước
-> này), D-231 (thử A/B, AI tạo ảnh, khối mã tự viết), D-234 (chủ đề theo lịch, đầu trang /
-> chân trang của website), D-235 (loại nội dung tự định nghĩa), D-236 (khối vùng banner, khai ở bước 55), D-026 (core chỉ có API), D-102 (thân bài từ chối mặc định), D-109 (AI chỉ thành nháp), D-123 (sổ đối
-> tượng), D-208 (nội dung theo website và nút)
+> Lộ trình: `docs/ROADMAP.md` bước 67 · Luật chung: `docs/steps/README.md`
 
 ## Mục tiêu
 
@@ -12,7 +9,7 @@ Người không biết code tự làm trang đích (landing page) ngay trong CMS
 
 - **Tạo trang bằng cách trò chuyện ("vibe coding").** Người dùng mô tả trang, AI ghép trang từ các khối có sẵn.
   Người dùng nói tiếp để sửa ("đổi màu đỏ", "thêm nút mua ngay"); mỗi lần sửa là một bản nháp, hoàn tác được.
-- **Kéo thả (page builder).** Giao diện kéo thả nằm ở repo giao diện (D-026, D-097); bước này cho dữ liệu và API:
+- **Kéo thả (page builder).** Giao diện kéo thả nằm ở repo giao diện; bước này cho dữ liệu và API:
   kiểm bố cục, lưu nháp và lịch sử, xem trước, hẹn giờ đăng, khoá khi hai người cùng sửa.
 
 Trang đăng xong có link công khai ngay: tên miền của website + đường dẫn của trang (`content` đã có). Trang gắn
@@ -20,15 +17,15 @@ Trang đăng xong có link công khai ngay: tên miền của website + đườn
 phải code AI tự viết.
 
 Kèm theo trong bước: bộ giao diện chung của website (màu, chữ, khoảng cách), chủ đề theo mùa / ngày lễ / khung giờ
-và đầu trang, chân trang dùng cho cả website (D-234), loại nội dung tự định nghĩa (D-235), thư viện trang mẫu, khu dùng chung
+và đầu trang, chân trang dùng cho cả website, loại nội dung tự định nghĩa, thư viện trang mẫu, khu dùng chung
 nhiều trang, kiểm tra sức khoẻ website, bộ nháp chiến dịch tạo từ một chương trình khuyến mại, thử A/B hai phiên
-bản trang, AI tạo ảnh cho banner và ảnh minh hoạ, khối mã tự viết chạy cách ly (D-231).
+bản trang, AI tạo ảnh cho banner và ảnh minh hoạ, khối mã tự viết chạy cách ly.
 
 ## Bắt đầu khi
 
 - **Bước 51 xong:** sổ đối tượng có `image` (P6), hộp việc (P2) cho kiểm tra sức khoẻ, lệnh cần duyệt (P12),
   trường tự định nghĩa (P19) cho loại nội dung tự định nghĩa.
-- **Bước 34:** website là nút có tên miền (D-208), cài đặt kế thừa cho bộ giao diện.
+- **Bước 34:** website là nút có tên miền, cài đặt kế thừa cho bộ giao diện.
 - **Bước 37:** dấu `ai_assisted`, sổ đồng ý (popup thu email), chân trang pháp lý (thông tin chủ sở hữu, logo Bộ
   Công Thương).
 - Module thương mại (41–49) đến sau và **tự khai khối của mình** ở bước của chúng; bước này không chờ chúng.
@@ -36,7 +33,7 @@ bản trang, AI tạo ảnh cho banner và ảnh minh hoạ, khối mã tự vi�
 
 ## Phạm vi
 
-- **Kernel:** sổ khối `Module::blocks()` (cài đặt mặc định trả rỗng — D-038), trait `BlockData` để module trả dữ
+- **Kernel:** sổ khối `Module::blocks()` (cài đặt mặc định trả rỗng), trait `BlockData` để module trả dữ
   liệu cho khối, kiểm props theo JSON Schema.
 - **`content`:**
   - trang có bố cục khối (thân `layout`, cạnh thân `rich` sẵn có);
@@ -55,8 +52,8 @@ bản trang, AI tạo ảnh cho banner và ảnh minh hoạ, khối mã tự vi�
 **Ngoài phạm vi:**
 - giao diện kéo thả và bộ vẽ khối (repo giao diện);
 - mã chạy hiệu ứng trang trí của chủ đề (repo giao diện; core chỉ trả tên hiệu ứng trong danh sách cho phép);
-- thử A/B **giá hay khuyến mại** (chỉ thử bố cục và nội dung — D-231);
-- AI tạo **ảnh sản phẩm** hay ảnh người thật (D-231).
+- thử A/B **giá hay khuyến mại** (chỉ thử bố cục và nội dung);
+- AI tạo **ảnh sản phẩm** hay ảnh người thật.
 
 ## Thiết kế
 
@@ -95,13 +92,13 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 | Nhóm | Khối |
 |---|---|
 | Bố cục | `section` (nền, khoảng cách, chiều rộng), `columns` (2–4 cột, xếp chồng trên điện thoại), `spacer`, `divider` |
-| Chữ | `heading`, `rich_text` (dùng lại bộ kiểm ProseMirror của D-102), `button` (link nội bộ / ngoài, kiểu), `faq` (cặp hỏi–đáp, sinh JSON-LD FAQPage) |
-| Media | `image` (ID `media`), `gallery`, `video` (ID `media` hay nhúng từ host cho phép như D-102), `hero` (ảnh nền + tiêu đề + nút) |
+| Chữ | `heading`, `rich_text` (dùng lại bộ kiểm ProseMirror), `button` (link nội bộ / ngoài, kiểu), `faq` (cặp hỏi–đáp, sinh JSON-LD FAQPage) |
+| Media | `image` (ID `media`), `gallery`, `video` (ID `media` hay nhúng từ host cho phép), `hero` (ảnh nền + tiêu đề + nút) |
 | Thu khách | `announcement_bar`, `countdown` (tới một mốc giờ UTC), `popup` (thu email: luôn kèm ô đồng ý của bước 37, tần suất hiện, không chặn đóng) |
 | Nhúng | `content.embed` (bản ghi qua sổ đối tượng, P6), `content.posts` (danh sách bài theo chuyên mục), `content.logo` (logo hiệu lực của chủ đề, link về trang chủ), `content.search_box` |
-| Banner | `content.placement {key}` (khai ở **bước 55** khi có vị trí banner — D-236): vùng banner có lịch, quản lý một chỗ, đặt vào trang hay đầu trang; khác `announcement_bar` / `popup` ở trên là chữ cố định của một trang |
+| Banner | `content.placement {key}` (khai ở **bước 55** khi có vị trí banner): vùng banner có lịch, quản lý một chỗ, đặt vào trang hay đầu trang; khác `announcement_bar` / `popup` ở trên là chữ cố định của một trang |
 | Cửa hàng | `organizations.store_info` (khai ở `organizations` tại **bước 55** khi có thông tin cửa hàng: tên, liên hệ, địa chỉ, giờ mở cửa — chọn trường hiện) |
-| Menu | `menus.menu {key}` (khai ở module `menus`, bước 68 — D-238): menu của website theo `key`, `BlockData` trả cây đã giải như `GET /api/v1/menus/public/{key}` |
+| Menu | `menus.menu {key}` (khai ở module `menus`, bước 68): menu của website theo `key`, `BlockData` trả cây đã giải như `GET /api/v1/menus/public/{key}` |
 | Module khác | `forms.embed`, `newsletter.signup`, `comments.thread`; bước 41+: `catalog.product_grid`, `catalog.product_card`, `catalog.collection`, `orders.add_to_cart`, `orders.buy_now`, `orders.cart_link`, `promotions.flash_sale`, `promotions.voucher_claim`, `orders.reviews` |
 | Pháp lý | `legal.footer` (khai ở `compliance`): thông tin chủ sở hữu, logo Bộ Công Thương — **tự gắn** cuối mọi trang của website bán hàng, không xoá được |
 
@@ -109,10 +106,10 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 
 - Trang (`content` entry `kind = page`) có `body_kind` ∈ `rich` (như cũ) / `layout`. Thân `layout` là JSON:
   `{"type": "layout", "schema": 1, "sections": [ { "id", "block", "props", "children": [...] } ]}`.
-- Kiểm **từ chối mặc định** như D-102: khối phải có trong sổ và đang bật; props đúng schema của khối (kiểm trong
+- Kiểm **từ chối mặc định**: khối phải có trong sổ và đang bật; props đúng schema của khối (kiểm trong
   Rust bằng thư viện JSON Schema — tra `check-library-api`, ghi `STACK.md`); không HTML, không `style` tự do, không
-  URL `javascript:`; ảnh chỉ ID `media`; link theo luật link của D-102; `id` của khối duy nhất trong trang; giới hạn
-  `MAX_BLOCKS` (500), độ sâu 6, kích thước JSON 256 KB. Mọi lỗi báo một lần, kèm đường dẫn JSON (D-083).
+  URL `javascript:`; ảnh chỉ ID `media`; link theo luật link của `content`; `id` của khối duy nhất trong trang; giới hạn
+  `MAX_BLOCKS` (500), độ sâu 6, kích thước JSON 256 KB. Mọi lỗi báo một lần, kèm đường dẫn JSON.
 - **Theo cỡ màn hình:** props nào schema đánh dấu `responsive` thì nhận `{base, md?, lg?}`; ẩn khối theo cỡ màn
   hình bằng `visibility`.
 - **Ngôn ngữ:** mỗi bản dịch của trang có bố cục riêng (như thân `rich`); "sao bố cục sang ngôn ngữ khác" giữ
@@ -135,13 +132,13 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 - Khối chỉ tham chiếu token (`color: "primary"`), không mã màu tự do — trang do AI tạo vẫn đúng thương hiệu; đổi
   token là mọi trang đổi theo.
 
-### 3a. Chủ đề theo lịch: mùa, ngày lễ, khung giờ (D-234)
+### 3a. Chủ đề theo lịch: mùa, ngày lễ, khung giờ
 
 - **Bản chủ đề** (`content_theme_variants`) của một website: tên, phần **ghi đè** của theme gốc (chỉ những token
   muốn đổi — màu, font trong danh sách, logo, ảnh nền), hiệu ứng trang trí tuỳ chọn, đầu trang / chân trang riêng
   tuỳ chọn (mục 3b), lịch chạy, độ ưu tiên, trạng thái `draft` / `active` / `paused`. Ghi đè đi qua **cùng bộ kiểm**
   của theme gốc (font trong danh sách, ảnh là ID `media`, kiểm tương phản trên token hiệu lực sau khi ghép).
-- **Lịch** (JSON có schema, kiểm khi lưu, gom lỗi một lần — D-083):
+- **Lịch** (JSON có schema, kiểm khi lưu, gom lỗi một lần):
   - `once`: `starts_at`, `ends_at` (UTC) — dịp lễ, chiến dịch;
   - `daily`: giờ bắt đầu / kết thúc theo giờ địa phương (`HH:MM`, qua nửa đêm được), khoảng ngày áp dụng tuỳ chọn —
     vd "giờ vàng 20:00–22:00";
@@ -167,7 +164,7 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 - **Xem trước:** `GET /site/{org_id}/preview?at=<thời điểm>&variant_id?` (người có `content.themes.manage`) trả đúng
   hình dạng của `GET /public/site` như thể đang ở thời điểm `at`, gồm cả bản nháp được chỉ định.
 
-### 3b. Đầu trang và chân trang của website (D-234)
+### 3b. Đầu trang và chân trang của website
 
 - **Khu cố định của website** (`content_site_regions`): `header` và `footer`, mỗi khu là một bố cục khối (cùng bộ
   kiểm, giới hạn và khối như trang — mục 2), theo ngôn ngữ (thiếu bản dịch thì dùng ngôn ngữ mặc định của website),
@@ -175,12 +172,12 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
 - Có nháp và đăng: sửa vào `draft_layout`, `POST /site-regions/{id}/publish` mới thành bản công khai (đầu trang
   hiện trên mọi trang nên không đăng thẳng); lịch sử phiên bản như khu dùng chung.
 - Khối hay dùng trong đầu trang / chân trang: `content.logo`, `menus.menu`, `content.search_box`,
-  `announcement_bar`, `content.placement` (vd dải `top_strip` có lịch — bước 55, D-236), `organizations.store_info`, `newsletter.signup`; bước 41+ thêm `orders.cart_link`.
+  `announcement_bar`, `content.placement` (vd dải `top_strip` có lịch — bước 55), `organizations.store_info`, `newsletter.signup`; bước 41+ thêm `orders.cart_link`.
 - Bản chủ đề (mục 3a) có thể kèm đầu trang / chân trang riêng (vd đầu trang Tết có thanh thông báo nghỉ lễ); không
   kèm thì dùng khu của theme gốc.
 - Chân trang pháp lý (`legal.footer`) luôn gắn **dưới** khu `footer`, không nằm trong bố cục nên không xoá được.
 
-### 3c. Đọc công khai phần khung website (D-234)
+### 3c. Đọc công khai phần khung website
 
 - `GET /api/v1/content/public/site?locale` — **một** lời gọi cho phần khung của mọi trang: token hiệu lực (theme
   gốc ghép bản chủ đề đang chạy), hiệu ứng, `header`, `footer` (bố cục kèm `blocks_data` như mục 5), `legal_footer`,
@@ -197,7 +194,7 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
     lại trang.
 - `GET /public/resolve` của từng trang **không** lặp lại phần khung; giao diện gọi `public/site` một lần rồi dùng cho
   mọi trang.
-- **Phần của module khác** trong khung (vd cấu hình đồng ý cookie và mã theo dõi của `compliance` — bước 37, D-235)
+- **Phần của module khác** trong khung (vd cấu hình đồng ý cookie và mã theo dõi của `compliance` — bước 37)
   đi qua điểm cắm `SiteExtensions` của `content::api`: `content` đăng ký trước `compliance` nên không `require` được
   nó; module sau tự cắm vào, `public/site` trả thêm `extensions: {"<module>": …}` cùng ETag và `max-age`.
 
@@ -209,7 +206,7 @@ Khối nền tối thiểu (khai ở `content`, trừ khi ghi khác):
   Mẫu dùng chung đi kèm bản phát hành (`modules/content/data/templates/*.json`, nạp bằng task); khách lưu trang của
   mình thành mẫu riêng. Tạo trang từ mẫu = chép bố cục, bỏ khối của module chưa bật.
 
-### 4a. Loại nội dung tự định nghĩa (D-235)
+### 4a. Loại nội dung tự định nghĩa
 
 Khách tạo loại nội dung của riêng mình ngoài bài viết và trang — vd "Đội ngũ", "Dự án đã làm", "Chi nhánh", "Cảm
 nhận khách hàng", "Câu hỏi thường gặp" — mà không sửa code.
@@ -217,7 +214,7 @@ nhận khách hàng", "Câu hỏi thường gặp" — mà không sửa code.
 - **Loại** (`content_types`): `key` (`snake_case`, không đổi khi đã có mục), nhãn số ít / số nhiều theo ngôn ngữ,
   biểu tượng (tên trong danh sách cho phép), `routable` + `path_prefix` (vd `/du-an` → mỗi mục có trang
   `/du-an/<slug>`), `body` (`none` / `rich` / `layout`), `has_seo`, `listable` (có API danh sách công khai), phạm vi
-  website (nút, như nội dung theo website — D-208).
+  website (nút, như nội dung theo website).
 - **Trường** của loại là trường tự định nghĩa (bước 51 P19) với đích `content.type.<key>` — cùng bộ kiểu, bộ kiểm,
   bộ lọc, hạn mức; không có bộ trường thứ hai.
 - **Mục** của loại là `content_entries` với `kind = custom` và `type_id` — dùng nguyên nháp, lịch sử, duyệt, hẹn giờ,
@@ -245,7 +242,7 @@ nhận khách hàng", "Câu hỏi thường gặp" — mà không sửa code.
   `catalog` báo số phiên bản giá); `Cache-Control` ngắn cho trang có khối dữ liệu.
 - Trang không còn công khai → 404; khối của module đã tắt → bỏ khỏi kết quả công khai, quản trị thấy cảnh báo.
 
-### 6. AI tạo và sửa trang (D-109, D-229)
+### 6. AI tạo và sửa trang
 
 - `POST /entries/{id}/ai/compose` `{instruction, locale}` (tạo mới từ mô tả hay từ mẫu) và
   `POST /entries/{id}/ai/edit` `{instruction, selection?: [block_id]}` (sửa tiếp). Chạy bằng job (gọi
@@ -279,7 +276,7 @@ Job `content.site_health` hằng ngày theo website, kết quả vào hộp vi�
 - trang đã hết hạn chiến dịch (khối `countdown` đã qua mốc) còn đang công khai.
 Mỗi mục có `fix` gợi ý (endpoint sẵn có để sửa); AI chỉ gợi ý nội dung SEO / alt bằng endpoint sẵn có.
 
-### 9. Thử A/B hai phiên bản trang (D-231, sau bước 57)
+### 9. Thử A/B hai phiên bản trang (sau bước 57)
 
 - **Thí nghiệm** (`content_experiments`) trên một trang đã đăng: 2–4 phiên bản, mỗi phiên bản là một revision
   của trang (A = bản đang đăng); tỉ lệ chia theo basis point (tổng 10.000); mục tiêu là một loại sự kiện của
@@ -302,10 +299,10 @@ Mỗi mục có `fix` gợi ý (endpoint sẵn có để sửa); AI chỉ gợi 
   đổi bản đăng.
 - Một trang một thí nghiệm `running`; sửa trang đang thử → phải dừng thí nghiệm trước (`content.experiment_running`).
 
-### 10. AI tạo ảnh (D-231)
+### 10. AI tạo ảnh
 
 - Kernel thêm trait `ImageModel` (`generate(prompt, size, count) -> Vec<GeneratedImage>`), module `ai` công bố
-  adapter (OpenAI Images; nhà cung cấp tương thích khác thì thêm adapter như D-109). **Mặc định tắt**; người cài chọn
+  adapter (OpenAI Images; nhà cung cấp tương thích khác thì thêm adapter). **Mặc định tắt**; người cài chọn
   nhà cung cấp và đặt key (secret, không vào git). `Capabilities` thêm `image_generation`.
 - `POST /media/ai-images` (module `media`, `media.ai_generate`, job): mô tả + mục đích (`banner` / `background` /
   `illustration`) + tỉ lệ khung → ảnh lưu vào `media` với `ai_generated = true`, `ai_prompt` (để rà), luôn là ảnh
@@ -316,7 +313,7 @@ Mỗi mục có `fix` gợi ý (endpoint sẵn có để sửa); AI chỉ gợi 
   tạo ảnh người thật có thể nhận ra, logo / thương hiệu của người khác; kết quả nhà cung cấp chặn thì báo lỗi rõ.
 - Hạn mức theo gói `media.ai_images` (mỗi tháng). Không gọi trong transaction ghi.
 
-### 11. Khối mã tự viết (D-231)
+### 11. Khối mã tự viết
 
 Ba mức, chọn theo cài đặt; **mức mặc định là tắt** cho tới khi chủ cửa hàng bật:
 
@@ -354,7 +351,7 @@ Ba mức, chọn theo cài đặt; **mức mặc định là tắt** cho tới k
 | `content_custom_code_settings` | `tenant_id`, `org_id` (website), `mode` (`off`/`sandboxed`/`unrestricted`), `allowed_hosts` (JSON), `enabled_by`, `enabled_at` | pk (`tenant_id`,`org_id`) |
 | `content_not_found_paths` | `tenant_id`, `org_id`, `path_hash`, `path`, `day`, `hits` | unique (`tenant_id`,`org_id`,`path_hash`,`day`) — cộng bằng `rows::adjust`, giữ 30 ngày |
 
-`content_page_templates` dòng `tenant_id` NULL là dữ liệu dùng chung (mặt điều khiển, như D-198) — ghi tên bảng
+`content_page_templates` dòng `tenant_id` NULL là dữ liệu dùng chung (mặt điều khiển) — ghi tên bảng
 vào danh sách ở `docs/steps/README.md`.
 
 ### API REST (dưới `/api/v1/content`, trừ khi ghi khác)
@@ -416,7 +413,7 @@ Tính năng: `content.page_builder`, `content.ai_pages`, `content.shared_section
 ### Permission
 
 `content.pages.write`, `content.pages.ai`, `content.themes.manage`, `content.types.manage`, `content.experiments.manage`,
-`content.custom_code.manage` (thêm vào bộ của `content`; quyền theo độ sâu ở nút website — D-208); `media.ai_generate`
+`content.custom_code.manage` (thêm vào bộ của `content`; quyền theo độ sâu ở nút website); `media.ai_generate`
 (module `media`).
 
 ### Mã lỗi (`locales/vi.json`)
@@ -480,7 +477,7 @@ Tính năng: `content.page_builder`, `content.ai_pages`, `content.shared_section
   (đếm query), `ghi_de_kiem_tuong_phan_tren_token_da_ghep`, `hieu_ung_la_bi_tu_choi`, `font_la_bi_tu_choi`,
   `vuot_han_muc_ban_chu_de`, `ban_nhap_khong_bao_gio_hien_cong_khai`, `xem_truoc_dung_thoi_diem`,
   `chep_sang_nam_sau_la_ban_nhap`.
-- Loại nội dung (D-235): `tao_loai_va_muc_co_truong_rieng`, `muc_cua_loai_dung_lai_nhap_lich_su_dich`,
+- Loại nội dung: `tao_loai_va_muc_co_truong_rieng`, `muc_cua_loai_dung_lai_nhap_lich_su_dich`,
   `duong_dan_theo_path_prefix`, `trung_path_prefix_409`, `xoa_loai_con_muc_409`, `tat_loai_thi_muc_het_cong_khai`,
   `truong_internal_khong_lo_cong_khai`, `loc_danh_sach_cong_khai_theo_truong`, `khoi_type_list_mot_lan_goi`,
   `ai_goi_y_loai_chi_la_ban_nhap`, `vuot_han_muc_loai_theo_goi`.
@@ -512,7 +509,7 @@ Tính năng: `content.page_builder`, `content.ai_pages`, `content.shared_section
 ## Chỗ dễ sai
 
 - **AI viết code / HTML:** không có đường nào để chữ của mô hình thành HTML hay script. Kết quả AI là bố cục khối,
-  qua cùng bộ kiểm với người. Chữ trong khối `rich_text` đi qua bộ kiểm ProseMirror của D-102.
+  qua cùng bộ kiểm với người. Chữ trong khối `rich_text` đi qua bộ kiểm ProseMirror của `content`.
 - **Số liệu trong chữ:** AI không được viết giá, phần trăm giảm, số suất vào chữ tĩnh — dữ liệu đổi mà chữ không
   đổi là thông tin sai cho người tiêu dùng (Luật 19/2023). Hướng dẫn trong `instructions` và kiểm: khối chữ chứa
   số tiền khớp giá đang có thì cảnh báo trong bản nháp.
@@ -521,7 +518,7 @@ Tính năng: `content.page_builder`, `content.ai_pages`, `content.shared_section
   sau khi có kết quả.
 - **Khoá sửa không phải chốt:** khoá hết hạn hay bị bỏ qua thì `If-Match` vẫn chặn ghi đè.
 - **Schema khối đổi:** khối thêm props thì mặc định cho props mới; bỏ hay đổi nghĩa props là khối mới
-  (`…_v2`), khối cũ vẫn đọc được (như luật API, D-059).
+  (`…_v2`), khối cũ vẫn đọc được (như luật API).
 - **Theme kế thừa:** đọc token hiệu lực theo cây (cài đặt kế thừa của bước 34), ETag theo phiên bản hiệu lực.
 - **Chủ đề theo lịch tính bằng giờ máy chủ hay độ lệch cố định:** sai khi máy chủ khác múi giờ hay khi vùng có giờ
   mùa hè. Luôn tính từ UTC qua múi giờ IANA của website; hàm chọn bản nhận `now` làm tham số để test được.

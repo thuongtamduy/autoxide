@@ -1,6 +1,6 @@
 //! Permission của module `support`. Mọi permission theo nút (bước 34): nhân viên thấy phiếu của
 //! nút mình và nhánh dưới. Người mua (tài khoản `customer`) không có permission nào: các endpoint
-//! `/me/…` chỉ cần đăng nhập và chỉ chạm phiếu của chính người gọi (D-20261118-step53-support).
+//! `/me/…` chỉ cần đăng nhập và chỉ chạm phiếu của chính người gọi.
 
 use autoxide_kernel::access::Permission;
 

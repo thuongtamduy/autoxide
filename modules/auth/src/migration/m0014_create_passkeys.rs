@@ -1,4 +1,4 @@
-//! Bảng passkey (D-077):
+//! Bảng passkey:
 //!
 //! - `auth_passkey`: mỗi dòng một passkey đã đăng ký. Lưu khoá CÔNG KHAI và trạng thái do
 //!   thư viện WebAuthn mã hoá thành byte; không có secret nào.

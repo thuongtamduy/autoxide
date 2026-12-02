@@ -3,7 +3,7 @@
 //! đường cho cùng một kết quả (luật kiến trúc 8).
 //!
 //! Mọi hàm chạm database nhận `&TenantContext` và truy vấn qua handle `tenant.db()` (lớp `db` của
-//! kernel, D-20261126-kernel-data-layer): handle tự lọc mọi bảng theo khách (bước 33). Tồn thuộc nút
+//! kernel): handle tự lọc mọi bảng theo khách (bước 33). Tồn thuộc nút
 //! kho của cây tổ chức (bước 34): đọc kiểm `require_at`, ghi kiểm `require_write_at` TRONG
 //! transaction ghi; ngoài phạm vi báo như không có (404).
 

@@ -1,4 +1,4 @@
-//! Loại nội dung tự định nghĩa (bước 67, D-235, D-20261122-content-types): khách tạo loại (đội ngũ,
+//! Loại nội dung tự định nghĩa (bước 67): khách tạo loại (đội ngũ,
 //! dự án, chi nhánh…) mà không sửa code. Trường riêng của loại là trường tự định nghĩa của kernel với
 //! đích `content.type.<key>` (không có bộ trường thứ hai). Mục của loại là `content_entries` với
 //! `kind = custom` và `type_id` — dùng nguyên nháp, lịch sử, duyệt, hẹn giờ, bản dịch, SEO, chuyển

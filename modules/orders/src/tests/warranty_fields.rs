@@ -1,4 +1,4 @@
-//! Ô người mua nhập lúc đặt hàng (D-235), trả góp qua đối tác, bảo hành theo serial / theo dòng,
+//! Ô người mua nhập lúc đặt hàng, trả góp qua đối tác, bảo hành theo serial / theo dòng,
 //! hạn huỷ / đổi trả và cách trả trên giỏ cho website.
 
 use super::CatalogExt as _;
@@ -124,7 +124,7 @@ async fn tra_gop_qua_doi_tac_va_cach_tra_cua_gio() {
         let (status, _) = checkout(&buyer, Some("i-3"), request).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
-        // Đúng: lượt thu đi qua đối tác người mua chọn — core không giữ tiền (D-187).
+        // Đúng: lượt thu đi qua đối tác người mua chọn — core không giữ tiền.
         let mut request = body(&cart, &quote, "installment");
         request["installment"] = json!({"partner": "fe_credit", "months": 6});
         let (status, placed) = checkout(&buyer, Some("i-4"), request).await;
@@ -227,8 +227,8 @@ async fn bao_hanh_theo_serial_va_theo_dong_phieu_bao_hanh() {
             let row = write.query_one_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap().unwrap();
             let pending: i64 = row.try_get("", "n").unwrap();
             assert_eq!(pending, 0, "every redelivered event is handled");
-            // Bên nhận trả lỗi thì event vẫn được đánh dấu đã chia, lỗi nằm ở bảng giao của kernel
-            // (D-20261128-event-per-subscriber): kiểm cả ở đó.
+            // Bên nhận trả lỗi thì event vẫn được đánh dấu đã chia, lỗi nằm ở bảng giao của kernel:
+            // kiểm cả ở đó.
             let sql = "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE delivered_at IS NULL";
             let row = write.query_one_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap().unwrap();
             let failed: i64 = row.try_get("", "n").unwrap();

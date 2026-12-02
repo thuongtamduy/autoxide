@@ -99,7 +99,7 @@ thương mại khác chỉ có trang tổng quan (`AM:675-760`) và mục menu t
 | Theo dõi gian hàng, báo khi có sản phẩm mới (`SS:81`, `SS:356`) | — | — | **KHÔNG** (từ khoá `theo dõi gian hàng`, `follow`, `người theo dõi`, `followers`) |
 | Tab "Chính sách của gian hàng" (đổi trả, giao, hoá đơn, tranh chấp) (`SS:347-352`) | 45 `orders_policies`; 44 phương thức | chính sách là số (hạn đổi trả…), không có văn bản chính sách riêng của người bán | MỤC (một phần) |
 | Báo vi phạm về gian hàng (`SS:82`, `SS:155-165`) | 37 (agent kia) | `POST /public/reports` (S37:400) | tham chiếu |
-| "Mua trên sàn được bảo vệ thế nào": tiền giữ ở đối tác tới hết hạn đổi trả (`SS:64`, `SS:142-144`) | 36 `R:685`; 46 `R:1040` | D-187 | API |
+| "Mua trên sàn được bảo vệ thế nào": tiền giữ ở đối tác tới hết hạn đổi trả (`SS:64`, `SS:142-144`) | 36 `R:685`; 46 `R:1040` | không giữ tiền người mua | API |
 
 ### 1.5 Tài khoản người mua (`SA`) và tra cứu đơn vãng lai (`SL`)
 
@@ -289,12 +289,12 @@ các trait (`SalesChannel`, `ShippingCarrier`, `PaymentGateway`) ngoài màn cà
 | e | Người mua huỷ được khi "Đang chuẩn bị" ("chưa giao cho vận chuyển nên huỷ được") (`SA:355`, `SL:120`, `SL:330`) | Người mua chỉ huỷ ở `confirmed` nếu chính sách cho; `buyer_cancel_until ∈ {pending_payment, confirmed}` (`S45:102`, `S45:230`) | Chọn một: thiết kế ẩn nút khi `preparing`, hoặc 45 thêm giá trị `preparing` cho `buyer_cancel_until` (huỷ khi chưa có vận đơn). Đề bài D đã nói "cùng chính sách huỷ" nhưng không xử lý chỗ lệch này |
 | f | Trang sản phẩm: đổi trả chỉ "lỗi NSX hoặc giao sai" (`SP:500`); luồng đổi trả có lý do "Đổi ý" (`SA:380`) | Lý do được trả là chính sách — `orders_policies` chưa có danh sách lý do cho phép | Thiết kế thống nhất; 45 thêm `allowed_return_reasons` vào chính sách (gần đề bài C) |
 
-### 3.2 Dòng tiền, sổ cái, D-187
+### 3.2 Dòng tiền, sổ cái
 
 | # | Chỗ lệch | Trích |
 |---|---|---|
 | a | **Một QR cho cả đơn của Bếp Mộc (tự thu) và đơn người bán (thu hộ)** — QR "của đối tác thu hộ" (`SK:183`, `SK:194`). Đặc tả: chế độ dòng tiền theo nút (`ledger_flow_settings` unique theo `org_id`, S36 bảng `ledger_flow_settings`), nhưng 45/46 chỉ nói "một khoản thanh toán" (`S46:69`), không nói khi hai nút khác chế độ. Không chốt thì hoặc tiền tự thu của chuỗi chạy qua tài khoản thu hộ (đúng luật nếu đối tác có giấy phép, nhưng đổi chế độ), hoặc không trả một lần được | thiếu hẳn |
-| b | **COD trên sàn** (`AO:413`: đơn sàn COD; bút toán "Phải thu hãng vận chuyển (COD)" rồi "Phải trả người bán", phí sàn, khấu trừ — `AO:523-530`). Đặc tả 46 không nhắc COD (grep `cod` trong S46: chỉ khớp chữ "code"); 44 không nhắc sàn. Nếu hãng chuyển tiền COD về tài khoản của **nhà vận hành sàn** thì sàn đang thu hộ – chi hộ tiền người mua → trái D-187 (NĐ 52/2024 — cần đối chiếu); nếu về người bán thì sàn không trừ phí / khấu trừ thay được | thiếu hẳn |
+| b | **COD trên sàn** (`AO:413`: đơn sàn COD; bút toán "Phải thu hãng vận chuyển (COD)" rồi "Phải trả người bán", phí sàn, khấu trừ — `AO:523-530`). Đặc tả 46 không nhắc COD (grep `cod` trong S46: chỉ khớp chữ "code"); 44 không nhắc sàn. Nếu hãng chuyển tiền COD về tài khoản của **nhà vận hành sàn** thì sàn đang thu hộ – chi hộ tiền người mua → trái luật không giữ tiền người mua (NĐ 52/2024 — cần đối chiếu); nếu về người bán thì sàn không trừ phí / khấu trừ thay được | thiếu hẳn |
 | c | Bút toán trong thiết kế ghi **doanh thu ngay khi thu tiền** (`AO:532`) và ghi **phải trả người bán, phí sàn, khấu trừ ngay khi thanh toán** (`AO:528`; `AM:734` ghi "Phải trả người bán 382.950 ₫" cho đơn BM-2611-0417 mới "Đã xác nhận"). Đặc tả 45: thu tiền → Có `buyer_prepayments`, doanh thu khi `delivered` (`S45:453-460`); 46: chia cho người bán khi `orders.order_completed` (`S46:95`) | thiết kế sai so với đặc tả |
 | d | **Ba đặc tả tự lệch nhau**: 36 ghi tiền thu hộ vào `payable.seller_held[S]` ngay lúc tiền vào và phí/khấu trừ là các sự kiện riêng, tạm giữ bằng `ledger_holds` + job `ledger.release_holds` (`S36:355-358`, `S36:292`, `S36:506`); 45 ghi `buyer_prepayments` (`S45:453`); 46 ghi phải trả người bán khi hoàn tất và có cơ chế giữ riêng `marketplace_settlements.hold_until` + `marketplace.release_settlements` (`S46:88`, `S46:95`, `S46:222`). Tên tài khoản cũng khác (`clearing.gateway` / `payment_clearing` / `partner_collection`) | mâu thuẫn trong đặc tả |
 | e | Phí sàn ghi một dòng "Doanh thu phí sàn (6%)" (`AO:528`) — đặc tả tách phí thành doanh thu + GTGT đầu ra của phí (`S36:356`) | thiết kế thiếu |
@@ -372,7 +372,7 @@ các trait (`SalesChannel`, `ShippingCarrier`, `PaymentGateway`) ngoài màn cà
 
 | # | Bước | Mục đề xuất | Loại |
 |---|---|---|---|
-| b1 | 46 (+44, 36) | **COD trên sàn**: tiền COD do hãng chuyển về đâu (tài khoản thu hộ của đối tác có giấy phép / người bán), không bao giờ về tài khoản của nhà vận hành sàn (D-187); khi người bán tự giao COD thì sàn thu phí và khấu trừ thay bằng cách nào (hoá đơn phí định kỳ, công nợ); ghi quyết định có căn cứ NĐ 52/2024, NĐ 117/2025 — cần đối chiếu | thiếu hẳn |
+| b1 | 46 (+44, 36) | **COD trên sàn**: tiền COD do hãng chuyển về đâu (tài khoản thu hộ của đối tác có giấy phép / người bán), không bao giờ về tài khoản của nhà vận hành sàn; khi người bán tự giao COD thì sàn thu phí và khấu trừ thay bằng cách nào (hoá đơn phí định kỳ, công nợ); ghi quyết định có căn cứ NĐ 52/2024, NĐ 117/2025 — cần đối chiếu | thiếu hẳn |
 | b2 | 45/46 (+36) | **Một checkout nhiều nút khác chế độ dòng tiền**: chọn một quy tắc — chế độ của nút website/sàn áp cho cả checkout, hoặc tách `payment_action[]` theo chế độ, hoặc từ chối `orders.mixed_funds_flow`; test trên cả hai database | thiếu hẳn |
 | b3 | 36/45/46 | **Thống nhất bút toán và tạm giữ**: một bộ tên tài khoản; tiền thu hộ ghi vào đâu lúc thu (`buyer_prepayments` hay `payable.seller_held`); phí/khấu trừ ghi lúc nào; chỉ một cơ chế tạm giữ (`ledger_holds` hay `marketplace_settlements.hold_until`) | lệch (`S36:355-358`, `S45:453-460`, `S46:88-98`, `S46:222`) |
 | b4 | 41 (+46) | **Sản phẩm của người bán trên website của khách**: quy tắc hiển thị sản phẩm của nút `seller` (dưới nút sàn) trên storefront của chuỗi; lọc `seller`/`sold_by` ở `/public/products`; thẻ sản phẩm mang người bán (tên, slug, đã xác thực); `warranty_months`; điểm cắm `CatalogExtensions::set_listing_gate` mà 46 giả định (`S46:70-74`) | thiếu hẳn ở 41 |
@@ -389,7 +389,7 @@ các trait (`SalesChannel`, `ShippingCarrier`, `PaymentGateway`) ngoài màn cà
 
 ### (c) API THIẾU — đề bài cho teammate (loại trừ phần đã có đề bài)
 
-Đều là **thêm** (D-059), chạy trên cả SQLite và Postgres, có test, mô tả OpenAPI, mã lỗi + `locales/vi.json`.
+Đều là **thêm**, chạy trên cả SQLite và Postgres, có test, mô tả OpenAPI, mã lỗi + `locales/vi.json`.
 Mỗi mục làm khi lộ trình tới bước đó (không nhảy cóc); trước đó chỉ ghi vào đặc tả.
 
 | # | Bước | Endpoint / trait / bảng gợi ý | Lý do |
@@ -420,7 +420,7 @@ tên tool MCP (E); trạng thái gợi ý theo người dùng, định nghĩa s�
 - Căn cứ pháp lý ở 3.2b (COD trên sàn và NĐ 52/2024), 3.2f (NĐ 117/2025 chỉ khấu trừ hộ/cá nhân), 3.3a (NĐ 123/2020
   Điều 9 — thời điểm lập HĐ), 3.3b (GTGT trên phí giao, Luật 48/2024), 3.3c (TT 86/2024 — số định danh làm MST), 3.3d
   (ký hiệu HĐ máy tính tiền theo TT 78/2021): viết theo hiểu biết chung, **cần đối chiếu văn bản gốc / người có chuyên
-  môn pháp lý** (D-186). Không chặn công việc.
+  môn pháp lý**. Không chặn công việc.
 - "Chờ xác nhận" có thể là chủ ý (sàn Việt Nam hay buộc người bán nhận đơn) — cần chủ dự án/agent chính chọn: sửa thiết
   kế hay thêm chính sách vào 45.
 - Thiết kế cũ (List/Post/Page/Search.dc.html) chỉ lướt, không đối chiếu.

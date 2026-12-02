@@ -1,4 +1,4 @@
-//! Hồ sơ Bộ Công Thương và trang bắt buộc trên chương trình thật (bước 37, D-357, D-358, D-359): hồ
+//! Hồ sơ Bộ Công Thương và trang bắt buộc trên chương trình thật (bước 37): hồ
 //! sơ pháp lý → website → danh sách kiểm báo thiếu trang → `content` tạo trang nháp từ mẫu (biến từ
 //! hồ sơ pháp lý qua `LegalProfiles`, không đọc bảng của `compliance`) → đăng → gắn trang → mục đạt →
 //! bộ hồ sơ có URL trang → ghi trạng thái "đã thông báo" kèm logo → logo công khai theo tên miền.

@@ -1,4 +1,4 @@
-//! Runtime tenant guard (D-20261128-tenant-runtime-guard): every statement a tenant handle (`tenant.db()`) sends
+//! Runtime tenant guard: every statement a tenant handle (`tenant.db()`) sends
 //! to the database is checked first. A statement that touches a tenant table must filter that table by the
 //! handle's tenant (`tenant_id = <the tenant>`), or, for an `INSERT`, write `tenant_id` with the tenant bound.
 //! A statement that does not is refused before it reaches the database: the caller gets an internal error,

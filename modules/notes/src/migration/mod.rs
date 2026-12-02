@@ -12,9 +12,9 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0001_create_note::Migration),
         // Bảng `notes_events` (transactional outbox), định nghĩa ở kernel.
         autoxide_kernel::event::outbox_migration("m0002_create_events", "notes"),
-        // Cột `actor_kind` của bảng `notes_events` (người lạ khác hệ thống, D-122).
+        // Cột `actor_kind` của bảng `notes_events` (người lạ khác hệ thống).
         autoxide_kernel::event::outbox_actor_migration("m0003_add_event_actor", "notes"),
-        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id` (D-253).
+        // Bảng phụ trợ của kernel (event, job, throttle, token, nonce) mang `tenant_id`.
         autoxide_kernel::tenancy::migration::adopt(
             "m0004_tenancy_helpers",
             vec![autoxide_kernel::event::tenant_table("notes")],
@@ -31,7 +31,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         ),
         // Ghi chú thuộc một nút của cây tổ chức (bước 34).
         Box::new(m0006_org::Migration),
-        // Đường người làm vào khách (bước 34, D-310).
+        // Đường người làm vào khách (bước 34).
         autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
         // Luồng thay đổi cho app ngoại tuyến (bước 69 P2).
         autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),

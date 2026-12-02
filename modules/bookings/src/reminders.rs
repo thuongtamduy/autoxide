@@ -1,4 +1,4 @@
-//! Nhắc lịch qua `notifications` (tin giao dịch, D-20261118-step60-bookings mục 10): 24 giờ và 2 giờ
+//! Nhắc lịch qua `notifications` (tin giao dịch): 24 giờ và 2 giờ
 //! trước giờ bắt đầu. Gửi trước với khoá chống trùng, đánh dấu sau: job chạy lại (hay hai máy cùng
 //! chạy) không gửi lần hai — `notifications` trả lại tin đã có cho cùng khoá.
 

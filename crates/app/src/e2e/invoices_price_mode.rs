@@ -1,4 +1,4 @@
-//! Chế độ giá theo từng dòng và thuế cố định của dòng (D-20261130-invoice-line-price-mode) qua REST, cả SQLite và
+//! Chế độ giá theo từng dòng và thuế cố định của dòng qua REST, cả SQLite và
 //! Postgres: một chứng từ trộn dòng giá chưa thuế và gồm thuế; thuế cố định được giữ khi lệch số engine tính không quá
 //! một đồng, lệch hơn thì dùng số engine; đổi chế độ của chứng từ chỉ đổi dòng không tự đặt; đầu vào sai báo một lần.
 
@@ -84,7 +84,7 @@ async fn tron_hai_che_do_gia_va_thue_co_dinh() {
     .unwrap();
 }
 
-/// Thuế cố định sai chỗ: trên dòng ghi chú, vượt số tiền dòng giá gồm thuế, âm — mọi lỗi báo một lần (D-083); trên
+/// Thuế cố định sai chỗ: trên dòng ghi chú, vượt số tiền dòng giá gồm thuế, âm — mọi lỗi báo một lần; trên
 /// chứng từ không phải chứng từ bán: lỗi.
 #[tokio::test]
 async fn thue_co_dinh_sai_cho_bao_loi() {

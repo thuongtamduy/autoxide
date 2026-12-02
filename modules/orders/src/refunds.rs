@@ -8,9 +8,9 @@
 //!    ngay → xong; cổng báo sau → chờ event `ledger.payment_refunded`. Khoản thu ngoài cổng (COD,
 //!    tiền mặt): `manual` — nhân viên trả tiền ngoài hệ thống, lượt hoàn ghi nhận việc đó.
 //! 3. Xong: cộng `refunded_minor` của đơn, phát `orders.refund_completed` — cùng transaction. Bút
-//!    toán đảo do `accounting.rs` ghi khi nghe event này (D-20261119-step45-returns).
+//!    toán đảo do `accounting.rs` ghi khi nghe event này.
 //!
-//! Core không giữ tiền của người mua (D-187): tiền hoàn đi qua đối tác thu (`ledger`) hay do người
+//! Core không giữ tiền của người mua: tiền hoàn đi qua đối tác thu (`ledger`) hay do người
 //! bán tự trả.
 
 use autoxide_kernel::error::{Error, FieldError};
@@ -371,7 +371,7 @@ impl OrdersService {
     }
 
     /// Như [`refund_cancelled`](Self::refund_cancelled) nhưng giữ lại `keep` của khoản trả trước
-    /// (D-232: người mua huỷ sau mốc chốt). Mã tham chiếu như nhau: gọi lại không hoàn hai lần.
+    /// (người mua huỷ sau mốc chốt). Mã tham chiếu như nhau: gọi lại không hoàn hai lần.
     pub(crate) async fn refund_cancelled_keeping(
         &self,
         tenant: &TenantContext,

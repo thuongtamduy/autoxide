@@ -185,7 +185,7 @@ async fn etag_tra_304() {
     .unwrap();
 }
 
-/// Bộ đóng gói (D-318): đủ 34 tỉnh / thành (28 tỉnh, 6 thành phố) và 3.321 đơn vị cấp xã (2.621 xã,
+/// Bộ đóng gói: đủ 34 tỉnh / thành (28 tỉnh, 6 thành phố) và 3.321 đơn vị cấp xã (2.621 xã,
 /// 687 phường, 13 đặc khu) theo QĐ 19/2025/QĐ-TTg; nhập được, xã nào cũng thuộc một tỉnh có thật.
 #[tokio::test]
 async fn du_lieu_goc_du_34_tinh_3321_xa() {
@@ -296,7 +296,7 @@ async fn tool_danh_sach_tra_dung_trang_nhu_rest() {
             assert_ne!(second["data"], first["data"], "{name}");
             assert!(second["pagination"]["next_cursor"].is_null(), "{name}");
         }
-        // `count: true` của tool cho cùng `pagination.total` với `count=true` của REST (D-20261126-list-pages-cluster-2).
+        // `count: true` của tool cho cùng `pagination.total` với `count=true` của REST.
         let rest =
             app.get("/api/v1/address/provinces?limit=1&count=true").send().await.unwrap().json();
         let counted = client

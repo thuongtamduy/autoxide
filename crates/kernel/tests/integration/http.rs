@@ -195,8 +195,8 @@ async fn route_cua_module_nam_duoi_api_v1_ten_module() {
     // Tài liệu OpenAPI ghi đúng đường dẫn mà router phục vụ.
     let api = api_with(&default_config());
     let paths: Vec<&str> = api.openapi.paths.paths.keys().map(String::as_str).collect();
-    // `/` (trang chủ), `/llms.txt` (bước 40 P2), tài liệu theo module (D-20261118-module-contracts), `/llms-full.txt`
-    // và danh mục RFC 9727 (D-20261128-machine-discovery) luôn có.
+    // `/` (trang chủ), `/llms.txt` (bước 40 P2), tài liệu theo module, `/llms-full.txt`
+    // và danh mục RFC 9727 luôn có.
     assert_eq!(
         paths,
         [
@@ -223,7 +223,7 @@ async fn loi_cua_handler_la_problem_details() {
 
 #[tokio::test]
 async fn khong_co_route_va_sai_method_cung_la_problem_details() {
-    // `/` có route (trang chủ JSON, D-20261121-migrate-on-start), không còn là 404.
+    // `/` có route (trang chủ JSON), không còn là 404.
     for path in ["/api/v1/nope", "/api/v1/notes/1/extra", "/nowhere"] {
         let found = problem(send(app(), get(path)).await, 404, "not_found").await;
         assert!(found.detail.contains("No such endpoint"), "{path}: {found:?}");
@@ -321,7 +321,7 @@ async fn valid_json_tu_choi_dau_vao_sai_voi_ma_loi_rieng() {
     assert!(missing.detail.contains("required field `title` is missing"), "{missing:?}");
 
     // Ký tự NUL trong thân hay trong URL: Postgres không lưu được, nên từ chối ở mọi database
-    // bằng cùng một lỗi (D-157). `\\u0000` (dấu `\` rồi chữ) thì vẫn là chữ thường.
+    // bằng cùng một lỗi. `\\u0000` (dấu `\` rồi chữ) thì vẫn là chữ thường.
     let response = send(app(), post_json("/api/v1/notes", r#"{"title": "a\u0000b"}"#)).await;
     problem(response, 400, "invalid_character").await;
     let response = send(app(), post_json("/api/v1/notes", r#"{"title": "a\\u0000b"}"#)).await;
@@ -696,12 +696,12 @@ async fn bo_kiem_tai_lieu_bat_endpoint_thieu_mo_ta() {
         http::lint(&api.openapi),
         [
             "GET /api/v1/notes/duplicate: operationId `notes_list_notes` is used twice",
-            // Hợp đồng quyền (D-245): permission khai phải được nói tới trong chữ; không khai gì là lỗi.
+            // Hợp đồng quyền: permission khai phải được nói tới trong chữ; không khai gì là lỗi.
             "GET /api/v1/notes/duplicate: `x-permissions` lists `notes.purge`, but neither the description nor the 403 response mentions it",
             "GET /api/v1/notes/header-twice: header parameter `x-thing` is declared twice",
             "GET /api/v1/notes/undocumented: no summary — add a `///` doc comment to the handler",
             "GET /api/v1/notes/undocumented: no success response — declare what the endpoint returns",
-            "GET /api/v1/notes/undocumented: declare who may call it — add `extensions((\"x-permissions\" = json!([\"<module>.<permission>\"])))` (`[]`: any signed-in caller) or `extensions((\"x-public\" = json!(true)))` to `#[utoipa::path]` (D-245)",
+            "GET /api/v1/notes/undocumented: declare who may call it — add `extensions((\"x-permissions\" = json!([\"<module>.<permission>\"])))` (`[]`: any signed-in caller) or `extensions((\"x-public\" = json!(true)))` to `#[utoipa::path]`",
         ]
     );
 }
@@ -927,7 +927,7 @@ async fn qua_gioi_han_thi_429_kem_retry_after() {
     assert_eq!(limited.headers()["ratelimit"], "\"address\";a=0;w=1");
     assert_eq!(limited.headers()["ratelimit-policy"], "\"address\";q=2;w=2");
     assert!(limited.headers().contains_key("x-request-id"));
-    // Header bảo mật có cả trên 429 (lớp đặt ngoài rate limiting, D-320).
+    // Header bảo mật có cả trên 429 (lớp đặt ngoài rate limiting).
     assert_eq!(limited.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert_eq!(limited.headers()[header::CONTENT_SECURITY_POLICY], http::API_CSP);
     problem(limited, 429, "rate_limited").await;
@@ -967,7 +967,7 @@ async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
     assert_eq!(again.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
-/// Dải proxy tin cậy (D-152): header chỉ được đọc khi kết nối đến từ proxy; khách gọi thẳng
+/// Dải proxy tin cậy: header chỉ được đọc khi kết nối đến từ proxy; khách gọi thẳng
 /// từ ngoài dải thì header giả bị bỏ qua.
 #[tokio::test]
 async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {

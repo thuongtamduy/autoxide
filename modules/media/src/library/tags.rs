@@ -1,4 +1,4 @@
-//! Nhãn (tag) của item, song song với thư mục (D-094): một item nằm trong đúng một thư mục
+//! Nhãn (tag) của item, song song với thư mục: một item nằm trong đúng một thư mục
 //! nhưng mang được nhiều nhãn.
 //!
 //! - Nhãn được tạo khi lần đầu gắn cho một item; tên không trùng (không phân biệt hoa

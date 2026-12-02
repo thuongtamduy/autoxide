@@ -1,4 +1,4 @@
-//! Sao cấu hình vào sandbox và đẩy sang khách thật (bước 38, D-232, D-20261119-step38-sandbox-copy),
+//! Sao cấu hình vào sandbox và đẩy sang khách thật (bước 38),
 //! mọi module thật: cài đặt không bí mật, role, trang (cây, đang đăng) sang sandbox; trang đẩy về
 //! thành bản nháp — trang đang đăng ở khách thật giữ nguyên, đẩy lại cùng nội dung → `unchanged`,
 //! trùng slug → `conflict`, loại lạ → 422. Chạy trên cả SQLite và Postgres.

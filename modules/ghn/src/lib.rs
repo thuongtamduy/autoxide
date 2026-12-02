@@ -1,5 +1,4 @@
-//! Bộ nối hãng vận chuyển Giao Hàng Nhanh (GHN) cho module `shipping` (bước 70 P7,
-//! D-20261121-vn-providers, D-20261121-ghn-carrier). Hạng thử nghiệm: viết theo tài liệu công khai
+//! Bộ nối hãng vận chuyển Giao Hàng Nhanh (GHN) cho module `shipping` (bước 70 P7). Hạng thử nghiệm: viết theo tài liệu công khai
 //! của GHN, CHƯA chạy với dịch vụ thật.
 //!
 //! Tài liệu đã dùng (https://developer.ghn.vn — `api.ghn.vn/home/docs` chuyển hướng về đây), đọc
@@ -57,7 +56,7 @@ struct GhnModule {
     config: Option<GhnConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for GhnModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(

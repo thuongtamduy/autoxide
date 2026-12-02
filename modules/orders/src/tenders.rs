@@ -1,12 +1,12 @@
 //! Trả một phần (hay cả) đơn bằng giá trị nội bộ — điểm thưởng, thẻ quà tặng, số dư — qua `Tender`
-//! do module sau cắm vào (bước 47, D-20261120-step47-loyalty).
+//! do module sau cắm vào (bước 47).
 //!
 //! - Lúc đặt hàng: sau khi giữ tồn và khuyến mại, giữ từng tender theo thứ tự người mua gửi với
 //!   `reference = orders:<id>` và trần là phần còn phải trả; lỗi thì trả mọi chỗ đã giữ.
 //! - Khi tạo đơn: mỗi tender là một khoản thanh toán `succeeded` phương thức `tender.<loại>`; khoản
 //!   thu ở đối tác chỉ còn phần còn lại. Trả đủ bằng tender thì đơn vào thẳng `confirmed`.
 //! - Xác nhận / trả chỗ giữ: bên cài nghe `orders.order_confirmed` / `orders.order_cancelled`.
-//! - Event của đơn: `goods_paid` trừ phần trả bằng tender (cơ sở điểm D-226 không tính phần trả bằng
+//! - Event của đơn: `goods_paid` trừ phần trả bằng tender (cơ sở tính điểm không tính phần trả bằng
 //!   điểm / thẻ).
 
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};

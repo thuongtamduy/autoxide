@@ -1,4 +1,4 @@
-//! Đổi token cho agent (OAuth 2.0 Token Exchange, RFC 8693; D-20261128-agent-token-exchange).
+//! Đổi token cho agent (OAuth 2.0 Token Exchange, RFC 8693).
 //!
 //! Một client đang giữ access token của một grant (người đã duyệt) xin một token **hẹp hơn** để giao cho agent khác
 //! (agent con, công cụ chạy nền): `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token` = access

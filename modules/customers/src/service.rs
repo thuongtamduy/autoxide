@@ -15,7 +15,7 @@ use autoxide_kernel::unstable::custom_fields::CustomFields;
 /// Mã nước mặc định khi chuẩn hoá số điện thoại nhập không có `+` (Việt Nam).
 pub(crate) const DEFAULT_COUNTRY: &str = "84";
 
-/// Loại bản ghi của hồ sơ khách trong sổ đối tượng (nhãn, ghi chú, trường tự định nghĩa — D-237).
+/// Loại bản ghi của hồ sơ khách trong sổ đối tượng (nhãn, ghi chú, trường tự định nghĩa).
 pub(crate) const CUSTOMER: &str = "customers.customer";
 
 pub(crate) struct CustomersService {
@@ -61,7 +61,7 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Số điện thoại đã che cho nhân viên (D-226): `+84912345412` → `09•• ••• 412`. Số ngoài Việt Nam
+/// Số điện thoại đã che cho nhân viên: `+84912345412` → `09•• ••• 412`. Số ngoài Việt Nam
 /// giữ mã nước: `+65•• ••• 412`.
 pub(crate) fn mask_phone(e164: &str) -> String {
     // Số Việt Nam viết dạng trong nước (`09…`): giữ 2 ký tự đầu; số nước khác giữ `+` và mã nước.
@@ -78,7 +78,7 @@ pub(crate) fn mask_phone(e164: &str) -> String {
     format!("{head}•• ••• {tail}")
 }
 
-/// Email đã che (D-226): `nam.nguyen@gmail.com` → `n•••@gmail.com`.
+/// Email đã che: `nam.nguyen@gmail.com` → `n•••@gmail.com`.
 pub(crate) fn mask_email(email: &str) -> String {
     match email.split_once('@') {
         Some((local, domain)) => {

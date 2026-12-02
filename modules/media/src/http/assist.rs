@@ -1,4 +1,4 @@
-//! Gợi ý alt text bằng AI (D-109). Không ghi gì; người xem rồi lưu bằng `PATCH /{id}`.
+//! Gợi ý alt text bằng AI. Không ghi gì; người xem rồi lưu bằng `PATCH /{id}`.
 
 use std::sync::Arc;
 

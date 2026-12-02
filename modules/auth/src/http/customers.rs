@@ -1,4 +1,4 @@
-//! Tài khoản người mua của khách (D-309): xem, đổi tên, khoá / mở. Không có role, không permission;
+//! Tài khoản người mua của khách: xem, đổi tên, khoá / mở. Không có role, không permission;
 //! nhân sự quản lý qua `/users`.
 
 use autoxide_kernel::time::Timestamp;

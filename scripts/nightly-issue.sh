@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Báo kết quả một workflow chạy theo lịch bằng issue (D-20261125-cloud-dev-friction): đỏ thì mở issue (đã có issue mở
+# Báo kết quả một workflow chạy theo lịch bằng issue: đỏ thì mở issue (đã có issue mở
 # cùng tiêu đề thì chỉ thêm bình luận), xanh lại thì đóng. Gọi từ job `report` của workflow theo lịch.
 #
 #   scripts/nightly-issue.sh "<tiêu đề issue>" <kết quả của job: success|failure|cancelled|skipped> <link lần chạy>
@@ -24,7 +24,7 @@ case "$result" in
     else
       gh issue create --title "$title" --body "$body
 
-Issue này tự mở khi lần chạy theo lịch đỏ và tự đóng khi lần chạy kế tiếp xanh (D-20261125-cloud-dev-friction)."
+Issue này tự mở khi lần chạy theo lịch đỏ và tự đóng khi lần chạy kế tiếp xanh."
     fi
     ;;
   success)

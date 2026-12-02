@@ -63,7 +63,7 @@ fn kyc_required(activity: Activity, status: &str) -> Error {
     .with_param("profile_status", status)
 }
 
-/// Địa chỉ quay về đã được tin (D-20261128-return-url-kernel): kiểm theo danh sách của khách khi người gọi API gửi
+/// Địa chỉ quay về đã được tin: kiểm theo danh sách của khách khi người gọi API gửi
 /// ([`ComplianceService::start_caller_session`]), hay do module gọi qua `KycGate` lấy từ cấu hình máy chủ
 /// ([`ReturnUrl::from_module`]). Kiểu riêng để đường gọi mới không truyền nhầm chuỗi chưa kiểm.
 pub(crate) struct ReturnUrl(String);
@@ -193,8 +193,7 @@ impl ComplianceService {
 
     /// Như [`start_session`](Self::start_session), với `return_url` do NGƯỜI GỌI API gửi (REST, MCP): nhà cung cấp
     /// chuyển TRÌNH DUYỆT của người xác minh về đây, nên chỉ nhận địa chỉ của chính khách — tên miền đã xác minh
-    /// (https) hay origin khai ở `compliance.kyc.return_origins` — như `return_url` của thanh toán (L-11,
-    /// D-20261128-return-url-kernel). Sai thì 422 trên ô `return_url`.
+    /// (https) hay origin khai ở `compliance.kyc.return_origins` — như `return_url` của thanh toán (L-11). Sai thì 422 trên ô `return_url`.
     pub(crate) async fn start_caller_session(
         &self,
         tenant: &TenantContext,
@@ -432,7 +431,7 @@ impl ComplianceService {
         let (outbox, outcome) = (&self.outbox, &outcome);
         // Hai hồ sơ cùng một giấy tờ xác thực cùng lúc: bên sau vướng unique của
         // `verified_document_hash` (Postgres chờ bên trước commit rồi báo trùng) → chạy lại, lần này
-        // thấy bên kia đã `verified` và chuyển hồ sơ sang chờ người duyệt (D-181).
+        // thấy bên kia đã `verified` và chuyển hồ sơ sang chờ người duyệt.
         for _ in 0..3 {
             let applied =
                 Self::apply_outcome_once(outbox, tenant, provider, outcome, valid_days).await?;
@@ -469,7 +468,7 @@ impl ComplianceService {
                 return Ok(true);
             }
             let profile = lock_profile(&transaction, attempt.profile_id).await?;
-            // Đọc lại lượt xác thực sau khi khoá hồ sơ (D-181): hai callback cùng lượt chạy cùng
+            // Đọc lại lượt xác thực sau khi khoá hồ sơ: hai callback cùng lượt chạy cùng
             // lúc thì bên sau chờ khoá, rồi thấy lượt đã xong và thôi — không thì Postgres cho
             // cả hai cùng thấy `pending` ở câu đọc trên, cùng ghi và phát event hai lần.
             let still_pending = transaction

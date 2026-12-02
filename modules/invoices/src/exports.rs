@@ -1,4 +1,4 @@
-//! Xuất dữ liệu kế toán theo kỳ (bước 36 mục 12, D-354): sổ nhật ký chung và chứng từ ra CSV / XLSX
+//! Xuất dữ liệu kế toán theo kỳ (bước 36 mục 12): sổ nhật ký chung và chứng từ ra CSV / XLSX
 //! để kế toán của khách nhập vào phần mềm kế toán, không gõ lại tay.
 //!
 //! - `POST /exports` ghi một dòng `invoices_exports` (`pending`) và xếp job `invoices.build_export`
@@ -8,7 +8,7 @@
 //! - Hồ sơ xuất là dữ liệu ([`PROFILES`]): `generic_journal` (mỗi dòng bút toán một hàng, cột Nợ / Có),
 //!   `vn_double_entry` (định khoản theo cặp TK Nợ / TK Có / Số tiền — hình dạng của chứng từ nghiệp vụ
 //!   khác mà phần mềm kế toán Việt Nam phổ biến nhập được qua bước ghép cột; **chưa đối chiếu** được
-//!   mẫu nhập của từng hãng — D-354), `generic_documents` (mỗi dòng chứng từ một hàng).
+//!   mẫu nhập của từng hãng), `generic_documents` (mỗi dòng chứng từ một hàng).
 //! - CSV: UTF-8 có BOM (Excel đọc đúng tiếng Việt), RFC 4180, CRLF, ô bắt đầu bằng `= + - @` tab CR
 //!   thêm `'` (chặn CSV injection). Số tiền là số thập phân theo đơn vị chính, dấu chấm, không nhóm.
 //! - XLSX: `rust_xlsxwriter`; số tiền là ô số (Excel lưu số thực 64 bit — đúng tuyệt đối tới

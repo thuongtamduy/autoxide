@@ -1,6 +1,6 @@
 # Bước 65 — Chợ ứng dụng qua OAuth 2.0 (`apps`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 65 · Quyết định: D-221 (thay mục "để sau" của D-205), D-232 · Đặc tả liên
+> Lộ trình: `docs/ROADMAP.md` bước 65 · Đặc tả liên
 > quan: 54 (phân quyền), 40 (MCP), 33 (khách), 35 (thuê bao, kỳ thanh toán), 36 (sổ cái, `PayoutGateway`, thuế,
 > hoá đơn), 37 (KYC, văn bản có phiên bản)
 
@@ -10,13 +10,13 @@ Nhà phát triển bên ngoài viết ứng dụng (kế toán, giao hàng, emai
 Shopify App Store: khách bấm "cài", xem ứng dụng xin những quyền gì, đồng ý; ứng dụng nhận token **chỉ trong
 các quyền đó, chỉ trong khách đó**, gọi REST / MCP như mọi người gọi khác; khách gỡ là token mất hiệu lực ngay.
 Ứng dụng miễn phí hay thuê bao tháng có dùng thử; nền tảng là bên bán, thu phí ứng dụng trên hoá đơn thuê bao
-của khách và chia doanh thu cho nhà phát triển đã xác thực (D-232).
+của khách và chia doanh thu cho nhà phát triển đã xác thực.
 
 ## Bắt đầu khi
 
 Bước 54 (phân quyền chuẩn: hợp đồng quyền máy đọc, thu hồi tức thì, key chi tiết) và 33 (khách). Phần ứng dụng
 trả phí cần thêm 35 (thuê bao, kỳ thanh toán), 36 (`Ledger`, `PayoutGateway`, `TaxEngine`, `invoices`) và 37
-(`KycGate`, `AcceptanceGate`) (D-232).
+(`KycGate`, `AcceptanceGate`).
 
 ## Thiết kế
 
@@ -26,7 +26,7 @@ trả phí cần thêm 35 (thuê bao, kỳ thanh toán), 36 (`Ledger`, `PayoutGa
   - không có luồng implicit, không password grant;
   - `redirect_uri` khớp chính xác đã đăng ký; `state` bắt buộc;
   - phạm vi (`scope`) = **tên permission** (`orders.read`, `catalog.write`…), kèm độ sâu / nút tối đa (bước 34);
-  - token truy cập ngắn hạn (mặc định 1 giờ), không mang quyền trong token (thu hồi tức thì, D-205 P11);
+  - token truy cập ngắn hạn (mặc định 1 giờ), không mang quyền trong token (thu hồi tức thì);
   - endpoint chuẩn: `/oauth/authorize`, `/oauth/token`, thu hồi (RFC 7009), kiểm tra token (RFC 7662), tài liệu
     máy chủ (RFC 8414 `/.well-known/oauth-authorization-server`); chỉ báo tài nguyên (RFC 8707) cho MCP.
 - **Ứng dụng** (`apps_apps`: chủ ứng dụng (nhà phát triển), tên, mô tả, logo, trang chính sách quyền riêng tư,
@@ -35,15 +35,15 @@ trả phí cần thêm 35 (thuê bao, kỳ thanh toán), 36 (`Ledger`, `PayoutGa
   riêng của một khách không cần duyệt.
 - **Cài đặt** (`apps_installations`: khách, ứng dụng, quyền đã đồng ý, nút giới hạn, người đồng ý, thời điểm,
   `revoked_at`). Màn hình đồng ý do giao diện dựng từ `GET /api/v1/apps/consent?client_id&scope`, liệt kê quyền
-  bằng mô tả của permission (đã có trong catalog), đánh dấu quyền rủi ro (`risk` của D-205). Ứng dụng muốn thêm
+  bằng mô tả của permission (đã có trong catalog), đánh dấu quyền rủi ro (`risk`). Ứng dụng muốn thêm
   quyền → khách đồng ý lại.
 - **Webhook theo ứng dụng:** đăng ký qua module `webhooks` sẵn có, chỉ event ứng dụng có quyền đọc.
 - **Chặn lạm dụng:** rate limit theo ứng dụng × khách; audit ghi `actor_kind = app` + `app_id`; khách xem nhật ký
   gọi của ứng dụng (bàn kỹ thuật bước 52); nền tảng tạm khoá ứng dụng vi phạm (token của mọi khách mất hiệu lực).
-- **Thanh toán cho ứng dụng trả phí:** xem mục "Ứng dụng trả phí và chia doanh thu" bên dưới (D-232). Ứng dụng
+- **Thanh toán cho ứng dụng trả phí:** xem mục "Ứng dụng trả phí và chia doanh thu" bên dưới. Ứng dụng
   vẫn được tự thu ngoài (nhà phát triển tự bán gói của mình); khi đó giá trên chợ là `free`.
 
-### Ứng dụng trả phí và chia doanh thu (D-232)
+### Ứng dụng trả phí và chia doanh thu
 
 **Giá.** Mỗi ứng dụng có giá `free` hay `monthly` (thuê bao tháng theo khách) — không có trả một lần, không tính
 theo lượt dùng ở bước này — kèm `trial_days` (dùng thử N ngày, 0 = không). Giá khai **chưa gồm GTGT**; thuế do
@@ -53,7 +53,7 @@ theo lượt dùng ở bước này — kèm `trial_days` (dùng thử N ngày, 
 
 **Nền tảng là bên bán (merchant of record).** Khách mua ứng dụng **của nền tảng** (khách vận hành của 35): phí
 ứng dụng là một dòng thêm trên hoá đơn thuê bao của khách (bước 35), hoá đơn điện tử do `invoices` xuất cho khách
-(36). Nền tảng thu qua cổng của khách vận hành (đối tác có giấy phép, D-187); tiền thu là phí dịch vụ của chính
+(36). Nền tảng thu qua cổng của khách vận hành (đối tác có giấy phép); tiền thu là phí dịch vụ của chính
 nền tảng — nền tảng không giữ tiền nào khác của khách. Phần của nhà phát triển là khoản nền tảng phải trả, chi
 hằng tháng qua `PayoutGateway`.
 
@@ -155,7 +155,7 @@ triển nước ngoài**: thuế nhà thầu / khấu trừ khi nền tảng chi
 - Lỗi theo chuẩn OAuth (`invalid_request`, `invalid_scope`, `access_denied`…) cho endpoint OAuth; còn lại
   `apps.not_found`, `apps.scope_not_allowed`, `apps.suspended`.
 
-**REST thêm cho ứng dụng trả phí** (`/api/v1/apps`, D-232):
+**REST thêm cho ứng dụng trả phí** (`/api/v1/apps`):
 
 | Method + path | Permission | Ghi chú |
 |---|---|---|
@@ -167,29 +167,29 @@ triển nước ngoài**: thuế nhà thầu / khấu trừ khi nền tảng chi
 | `GET /billing/charges`, `POST /billing/charges/{id}/refund` | `apps.billing.manage` | lý do bắt buộc; audit |
 | `GET /billing/payouts`, `POST /billing/payouts/{id}/retry` | `apps.billing.manage` | chi lại lần lỗi |
 
-`GET /public/apps/{id}` và `GET /consent` thêm giá hiện hành, `trial_days`, giá sắp đổi (D-232).
+`GET /public/apps/{id}` và `GET /consent` thêm giá hiện hành, `trial_days`, giá sắp đổi.
 
 **Tool MCP thêm** (cùng service, cùng permission): `get_app_subscription` (`read_only`, `apps.install`),
-`list_developer_earnings` (`read_only`, `apps.develop`). Không có tool cho hoàn phí, chi trả, tỉ lệ chia (D-232).
+`list_developer_earnings` (`read_only`, `apps.develop`). Không có tool cho hoàn phí, chi trả, tỉ lệ chia.
 
 **Event thêm** (chỉ id, trạng thái, số tiền của chính khoản đó; không số tài khoản): `apps.subscription_started`,
 `apps.subscription_status_changed` (`from`, `to`), `apps.trial_ending`, `apps.price_change_scheduled`,
 `apps.charge_paid`, `apps.charge_refunded`, `apps.payout_created`, `apps.payout_succeeded`, `apps.payout_failed`.
 Nghe: `plans.billing_period_paid`, `plans.billing_period_voided` (`Subscription::optional` — `plans` đăng ký sau),
-`ledger.payout_sent`, `ledger.payout_failed`, `compliance.kyc_verified` / `…kyc_expired` / `…kyc_revoked` (D-232).
+`ledger.payout_sent`, `ledger.payout_failed`, `compliance.kyc_verified` / `…kyc_expired` / `…kyc_revoked`.
 
 **Job thêm:** `apps.lifecycle` (5 phút: hết dùng thử, đầu kỳ áp giá mới, cuối kỳ dừng thuê bao đã gỡ, tạm ngưng
 cài đặt không đồng ý giá), `apps.trial_reminders` (hằng ngày, trước khi hết dùng thử
 `AUTOXIDE_APPS_TRIAL_REMINDER_DAYS` ngày; `unique_key` theo thuê bao), `apps.price_change_notices`,
-`apps.release_earnings` (hằng ngày), `apps.build_payouts` (hằng ngày, chỉ làm vào ngày chi) (D-232).
+`apps.release_earnings` (hằng ngày), `apps.build_payouts` (hằng ngày, chỉ làm vào ngày chi).
 
 **Cấu hình thêm** (cấp máy chủ — chợ ứng dụng là của nền tảng): `AUTOXIDE_APPS_PRICE_NOTICE_DAYS` (30),
 `AUTOXIDE_APPS_REFUND_WINDOW_DAYS` (14), `AUTOXIDE_APPS_PAYOUT_DAY` (5; 1–28), `AUTOXIDE_APPS_TRIAL_REMINDER_DAYS`
-(3), `AUTOXIDE_APPS_FOREIGN_DEVELOPERS` (`false`) (D-232).
+(3), `AUTOXIDE_APPS_FOREIGN_DEVELOPERS` (`false`).
 
-**Permission thêm:** `apps.billing.manage` (nhân sự nền tảng: tỉ lệ chia, hoàn phí, chi trả) (D-232).
+**Permission thêm:** `apps.billing.manage` (nhân sự nền tảng: tỉ lệ chia, hoàn phí, chi trả).
 
-**Mã lỗi thêm** (D-232):
+**Mã lỗi thêm**:
 
 | Mã | HTTP | Tiếng Việt |
 |---|---|---|
@@ -208,7 +208,7 @@ cài đặt không đồng ý giá), `apps.trial_reminders` (hằng ngày, trư�
 `token_khach_a_khong_dung_o_khach_b`, `go_ung_dung_token_mat_hieu_luc_ngay`, `refresh_token_dung_lai_bi_thu_hoi_ca_chuoi`,
 `ung_dung_bi_khoa_moi_khach_mat_quyen`, `well_known_dung_rfc_8414`.
 
-Ứng dụng trả phí (D-232; `FakePayoutGateway`, `FakeEInvoiceProvider`): `dung_thu_het_han_chuyen_tra_phi`,
+Ứng dụng trả phí (`FakePayoutGateway`, `FakeEInvoiceProvider`): `dung_thu_het_han_chuyen_tra_phi`,
 `dung_thu_chi_mot_lan_moi_ung_dung`, `go_giua_ky_dung_cuoi_ky_khong_hoan`, `cai_lai_truoc_het_ky_khong_thu_them`,
 `phi_ung_dung_la_dong_tren_hoa_don_thue_bao`, `goi_lai_charges_for_period_khong_tinh_hai_lan`,
 `chia_doanh_thu_tong_khop_tung_dong` (Σ phần nhà phát triển + Σ phần nền tảng = Σ khoản phí; Σ chi + khấu trừ =
@@ -217,7 +217,7 @@ cài đặt không đồng ý giá), `apps.trial_reminders` (hằng ngày, trư�
 `doi_gia_khong_ap_ngay_cho_khach_dang_dung`, `doi_gia_bao_truoc_thieu_ngay_bi_tu_choi`,
 `free_sang_tra_phi_can_khach_dong_y`, `nha_phat_trien_nuoc_ngoai_chi_dang_mien_phi`.
 
-### Mini app (D-20261125-miniapp-platform)
+### Mini app
 
 Bước này là tầng "mini app" của nền: nhà phát triển bên ngoài dựng mini app trên core như trên Zalo Mini App hay
 MoMo Mini App. Phần trên tả phía server (OAuth, cài, đồng ý, webhook, bán ứng dụng). Ba phần dưới đây làm nó
@@ -245,30 +245,30 @@ tâm; danh bạ dùng chung giữa các bản cài, nếu có, là dịch vụ t
 
 Pháp lý cần đối chiếu khi làm: mini app nhận dữ liệu cá nhân của người dùng thì người vận hành và nhà phát triển
 là hai bên xử lý dữ liệu (bảo vệ dữ liệu cá nhân — văn bản và điều khoản ghi trong quyết định của phần này, cần đối
-chiếu văn bản gốc / người có chuyên môn pháp lý); thanh toán trong mini app vẫn đi qua đối tác có giấy phép (D-187).
+chiếu văn bản gốc / người có chuyên môn pháp lý); thanh toán trong mini app vẫn đi qua đối tác có giấy phép.
 
 ## Thứ tự làm
 
 1. Máy chủ ủy quyền OAuth 2.0 trong `auth` (PKCE, refresh token xoay vòng, thu hồi, kiểm tra, siêu dữ liệu).
 2. Ứng dụng, duyệt, cài / đồng ý / gỡ, webhook theo ứng dụng, chặn lạm dụng, audit.
-3. Ứng dụng trả phí (D-232): giá có ngày hiệu lực, thuê bao ứng dụng và dùng thử, `AddonBilling` ở kernel + phần
+3. Ứng dụng trả phí: giá có ngày hiệu lực, thuê bao ứng dụng và dùng thử, `AddonBilling` ở kernel + phần
    `plans` gọi nó (kỳ `addons` cho gói theo năm), hồ sơ nhà phát triển + KYC + thoả thuận, tỉ lệ chia, bút toán,
    thời gian hoàn tiền, chi trả qua `Ledger::create_payout`, đổi giá báo trước.
-4. Mini app (D-20261125-miniapp-platform): bản mô tả và tự dò; hợp đồng cho giao diện chủ, token theo phiên người
+4. Mini app: bản mô tả và tự dò; hợp đồng cho giao diện chủ, token theo phiên người
    dùng, SDK cho giao diện mini app; hướng dẫn và mini app mẫu có CI.
 
 ## Chỗ dễ sai
 
 - Tính phần nền tảng bằng một phép làm tròn riêng — hai phần lệch một đồng so với khoản phí; phần nền tảng phải
-  là phần còn lại (D-232).
+  là phần còn lại.
 - Áp giá mới ngay khi nhà phát triển lưu, hay giữa kỳ đang chạy; tự tính tiền khách đang dùng khi ứng dụng chuyển
-  từ miễn phí sang có phí (D-232).
+  từ miễn phí sang có phí.
 - Chi cho nhà phát triển khi KYC đã hết hạn hay thoả thuận có phiên bản mới chưa chấp nhận — kiểm lại điều kiện
-  ngay trong job chi, không tin trạng thái lưu sẵn (D-232).
-- Gọi `PayoutGateway` trong transaction gom khoản phí; gom bằng đọc rồi ghi — hai lần chạy chi hai lần (D-232).
-- `apps` phụ thuộc crate `plans` (đăng ký sau) — đúng là `plans` đọc điểm cắm `AddonBilling` của kernel (D-232).
+  ngay trong job chi, không tin trạng thái lưu sẵn.
+- Gọi `PayoutGateway` trong transaction gom khoản phí; gom bằng đọc rồi ghi — hai lần chạy chi hai lần.
+- `apps` phụ thuộc crate `plans` (đăng ký sau) — đúng là `plans` đọc điểm cắm `AddonBilling` của kernel.
 - Nền tảng giữ tiền hộ nhà phát triển như ví — phần chia là khoản phải trả từ doanh thu của chính nền tảng, chi
-  theo kỳ, không có số dư rút tuỳ ý (D-187, D-232).
+  theo kỳ, không có số dư rút tuỳ ý.
 
 ## Căn cứ pháp lý và chuẩn
 
@@ -276,15 +276,15 @@ chiếu văn bản gốc / người có chuyên môn pháp lý); thanh toán tro
 |---|---|---|
 | Chuyển dữ liệu cá nhân cho bên thứ ba (ứng dụng) cần thông báo / đồng ý, ghi nhận | Luật 91/2025/QH15; NĐ 356/2025 | Cần đối chiếu: khách là bên kiểm soát, nhà phát triển là bên xử lý |
 | OAuth 2.0 / 2.1, PKCE, thu hồi, kiểm tra token, siêu dữ liệu máy chủ | RFC 6749, 7636, 7009, 7662, 8414, 8707; bản nháp OAuth 2.1 | Theo bản ổn định tại lúc làm |
-| Nền tảng là bên bán: hoá đơn điện tử cho khách về phí ứng dụng | NĐ 123/2020/NĐ-CP, sửa bởi NĐ 70/2025/NĐ-CP | Cần đối chiếu văn bản gốc (D-232) |
-| Tiền đi qua đối tác có giấy phép; nền tảng không giữ tiền của khách | NĐ 52/2024/NĐ-CP (thanh toán không dùng tiền mặt); D-187 | Cần đối chiếu (D-232) |
-| Khấu trừ thay khi chi cho hộ / cá nhân nhà phát triển | NĐ 117/2025/NĐ-CP; Luật Thuế TNCN | Cần đối chiếu: có áp cho chia doanh thu ứng dụng không (D-232) |
-| Thuế nhà thầu nước ngoài khi chi cho nhà phát triển ngoài Việt Nam | Luật Quản lý thuế 38/2019/QH14; TT 103/2014/TT-BTC (và văn bản thay thế) | Cần đối chiếu; tới khi đó chỉ mở cho nhà phát triển trong nước (D-232) |
-| Báo trước khi đổi giá dịch vụ thuê bao, thông tin trung thực cho người mua | Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15 | Số ngày báo trước là cấu hình — cần đối chiếu (D-232) |
-| Thoả thuận nhà phát triển có phiên bản, bằng chứng chấp nhận | Luật Giao dịch điện tử 20/2023/QH15 | Dùng văn bản có phiên bản của 37 (D-232) |
+| Nền tảng là bên bán: hoá đơn điện tử cho khách về phí ứng dụng | NĐ 123/2020/NĐ-CP, sửa bởi NĐ 70/2025/NĐ-CP | Cần đối chiếu văn bản gốc |
+| Tiền đi qua đối tác có giấy phép; nền tảng không giữ tiền của khách | NĐ 52/2024/NĐ-CP (thanh toán không dùng tiền mặt) | Cần đối chiếu |
+| Khấu trừ thay khi chi cho hộ / cá nhân nhà phát triển | NĐ 117/2025/NĐ-CP; Luật Thuế TNCN | Cần đối chiếu: có áp cho chia doanh thu ứng dụng không |
+| Thuế nhà thầu nước ngoài khi chi cho nhà phát triển ngoài Việt Nam | Luật Quản lý thuế 38/2019/QH14; TT 103/2014/TT-BTC (và văn bản thay thế) | Cần đối chiếu; tới khi đó chỉ mở cho nhà phát triển trong nước |
+| Báo trước khi đổi giá dịch vụ thuê bao, thông tin trung thực cho người mua | Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15 | Số ngày báo trước là cấu hình — cần đối chiếu |
+| Thoả thuận nhà phát triển có phiên bản, bằng chứng chấp nhận | Luật Giao dịch điện tử 20/2023/QH15 | Dùng văn bản có phiên bản của 37 |
 
 ## Agent làm bước này tự quyết
 
 Thời hạn token; thư viện OAuth (tự viết theo RFC hay crate có sẵn — tra `check-library-api`, ghi `STACK.md`); tiêu
 chí duyệt ứng dụng. Tỉ lệ chia mặc định của nền tảng; giảm giá có cần báo trước như tăng giá không; có ngưỡng chi
-tối thiểu không (D-232). Ghi vào DECISIONS.
+tối thiểu không. Ghi vào DECISIONS.

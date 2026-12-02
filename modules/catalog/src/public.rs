@@ -592,7 +592,7 @@ impl CatalogService {
         owners: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, Error> {
         let Some(directory) = &self.organizations else { return Ok(HashMap::new()) };
-        // Một lần tra cho cả trang (D-20261120-step39-hot-paths; trước: một câu mỗi người bán).
+        // Một lần tra cho cả trang (trước: một câu mỗi người bán).
         let mut wanted: Vec<OrgId> = owners.iter().map(|owner| OrgId::from_uuid(*owner)).collect();
         wanted.sort_unstable_by_key(|id| id.as_uuid());
         wanted.dedup();

@@ -34,7 +34,7 @@ pub(crate) async fn open_checked(
     // Làm trên một bản sao của file backup: migration mới hơn (nếu có) được áp dụng lên bản sao, bản backup giữ
     // nguyên. Chỉ chép đúng `database.sqlite`, KHÔNG chép file `-wal` / `-shm` nằm cạnh (backup đóng database trước
     // khi xong nên không có): lỗ hổng RUSTSEC-2026-0459 của SQLite đóng gói chỉ khai thác được qua một file `-wal` do
-    // kẻ tấn công chuẩn bị (D-032, D-075).
+    // kẻ tấn công chuẩn bị.
     let copy = scratch.join(DATABASE_FILE);
     std::fs::copy(directory.join(DATABASE_FILE), &copy)
         .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;

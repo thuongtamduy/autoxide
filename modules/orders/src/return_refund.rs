@@ -1,4 +1,4 @@
-//! Tiền hoàn của một lần trả hàng (D-222, đặc tả 43 mục "Trả hàng và huỷ"): hàm thuần trên dòng đơn
+//! Tiền hoàn của một lần trả hàng (đặc tả 43 mục "Trả hàng và huỷ"): hàm thuần trên dòng đơn
 //! và ảnh chụp `Evaluation` đã lưu vào đơn — không gọi database.
 //!
 //! - Hàng: mỗi dòng hoàn theo tỉ lệ tiền đã trả (`promotions::api::returns::line_refund` — đơn vị cuối

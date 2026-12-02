@@ -381,7 +381,7 @@ pub(crate) fn subscriptions(service: Option<Arc<GuardrailService>>) -> Vec<Subsc
     subscriptions
 }
 
-/// Hook đồng bộ của bước chuyển khi tách (D-20261119-relocation-switch-hook): chép rào sang khách
+/// Hook đồng bộ của bước chuyển khi tách: chép rào sang khách
 /// mới trong transaction mở khách mới — không có lúc nào khách mới chạy mà chưa có rào.
 pub(crate) struct GuardrailSwitch(pub(crate) Arc<GuardrailService>);
 

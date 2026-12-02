@@ -1,4 +1,4 @@
-//! Bảng `orders_review_summaries`: bản nháp tóm tắt đánh giá bằng AI chờ nhân viên duyệt (D-109).
+//! Bảng `orders_review_summaries`: bản nháp tóm tắt đánh giá bằng AI chờ nhân viên duyệt.
 
 use autoxide_kernel::time::Timestamp;
 use sea_orm::entity::prelude::*;

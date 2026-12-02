@@ -1,8 +1,8 @@
-# Mutation testing hằng tuần (71-G9, D-20261126-independent-review): `cargo-mutants` sửa từng chỗ trong code tiền, thuế,
+# Mutation testing hằng tuần (71-G9): `cargo-mutants` sửa từng chỗ trong code tiền, thuế,
 # quyền của kernel rồi chạy lại unit test; mutant mà test không bắt ("sống") nghĩa là chỗ đó chưa có test thật sự kiểm.
 # Phạm vi, số shard và ngưỡng nằm ở `docs/quality/mutation.json` (một nguồn); job `plan` dựng matrix từ đó. Không chặn PR;
 # đỏ khi (a) số mutant sống của một nhóm tệ hơn ngưỡng, hoặc (b) thiếu shard (quá giờ / bị huỷ không được tính là đạt).
-# Chỉ chạy khi repo công khai (D-197). Đo thử trên máy 4 core: kernel ≈ 3 phút mỗi mutant (build lại kernel và
+# Chỉ chạy khi repo công khai. Đo thử trên máy 4 core: kernel ≈ 3 phút mỗi mutant (build lại kernel và
 # testkit), module nhỏ như `tax` ≈ 7 giây — số shard chọn theo đó để mỗi job dự kiến dưới ~3 giờ, còn giới hạn cứng là
 # 330 phút (`timeout-minutes` của job `mutants`); shard hết giờ bị đánh dấu dở dang và báo đỏ, không bị bỏ qua.
 #

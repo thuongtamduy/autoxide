@@ -1,4 +1,4 @@
-//! Bộ đo tính khuyến mại cho một giỏ (D-222): giỏ 50 dòng, 500 chương trình đang chạy, mục tiêu
+//! Bộ đo tính khuyến mại cho một giỏ: giỏ 50 dòng, 500 chương trình đang chạy, mục tiêu
 //! p99 < 5 ms. Đo qua `dyn Promotions::evaluate` — đúng lời gọi của `orders` — nên số gồm cả phần
 //! tính trong bộ nhớ lẫn vài câu đọc nhỏ (bản sửa của chương trình, cài đặt cửa hàng); catalog là
 //! bản giả trong bộ nhớ để chỉ đo `promotions`.

@@ -1,4 +1,4 @@
-//! Lịch của bản chủ đề (bước 67, D-234, D-20261122-theme-variants): `once` (khoảng UTC), `daily` (giờ địa
+//! Lịch của bản chủ đề (bước 67): `once` (khoảng UTC), `daily` (giờ địa
 //! phương `HH:MM`, qua nửa đêm được, khoảng ngày tuỳ chọn), `weekly` (như `daily` kèm các thứ). Giờ địa
 //! phương theo múi IANA của website — không cộng độ lệch cố định (giờ mùa hè). Hàm nhận `now` làm tham số
 //! để test được; chỉ nhìn tối đa [`HORIZON_DAYS`] ngày tới khi tìm mốc đổi kế tiếp.

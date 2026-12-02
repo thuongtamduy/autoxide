@@ -422,21 +422,21 @@ pub struct HttpConfig {
     pub metrics: bool,
     /// Dedicated port for `/metrics`; `None`: served on the API port.
     pub metrics_address: Option<SocketAddr>,
-    /// Compresses text responses (gzip, brotli) - step 39, D-20261119-step39-compression.
+    /// Compresses text responses (gzip, brotli) - step 39.
     pub compression: bool,
-    /// `s-maxage` for public reads - step 39, D-20261119-step39-cdn-cache.
+    /// `s-maxage` for public reads - step 39.
     pub public_cache_seconds: u32,
     pub rate_limit: RateLimit,
     /// Number of trusted proxies in front of the API (reads the address that many positions from the end of
     /// the header). Ignored when `trusted_proxies` is set.
     pub trusted_proxy_count: usize,
-    /// Addresses / address ranges of trusted proxies (D-152); empty: count by `trusted_proxy_count`.
+    /// Addresses / address ranges of trusted proxies; empty: count by `trusted_proxy_count`.
     pub trusted_proxies: Vec<IpRange>,
-    /// Request limit per API key (D-109).
+    /// Request limit per API key.
     pub api_key_rate_limit: RateLimit,
     /// Limit per tenant (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_*`); `per_minute` 0: off unless a plan sets a level.
     pub tenant_rate_limit: RateLimit,
-    /// Where per-API-key rate limit counts are kept (step 40 P6, D-375).
+    /// Where per-API-key rate limit counts are kept (step 40 P6).
     pub rate_limit_store: RateLimitStore,
     /// Header carrying the client address set by the reverse proxy; `None`: use the connection address.
     pub client_ip_header: Option<HeaderName>,
@@ -532,7 +532,7 @@ impl HttpConfig {
             }
         });
         // Không đặt: bật một năm khi API công khai qua `https` (production), tắt khi không (máy phát triển
-        // thường là `http://localhost` hay không đặt URL) — D-20261127-hsts-production. Chỉ ĐỌC giá trị URL ở
+        // thường là `http://localhost` hay không đặt URL). Chỉ ĐỌC giá trị URL ở
         // đây; kiểm và ghi nhận nó là việc của `public_url::read_setting`.
         let hsts_seconds = reader
             .optional_with(&HSTS_SECONDS, |raw| parse_in_range(raw, 0u64, 63_072_000))

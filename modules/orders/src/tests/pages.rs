@@ -1,4 +1,4 @@
-//! Danh sách có phân trang (bước 70 P9 mục 3, D-20261125-list-pages): quy tắc và danh sách chặn COD, báo cáo bán
+//! Danh sách có phân trang (bước 70 P9 mục 3): quy tắc và danh sách chặn COD, báo cáo bán
 //! hàng (keyset trên tổng của nhóm, cùng tổng thì theo khoá), tra bảo hành qua REST và tool MCP cùng trang.
 
 use super::CatalogExt as _;
@@ -211,8 +211,7 @@ async fn tool_tra_bao_hanh_tra_dung_trang_nhu_rest() {
     .unwrap();
 }
 
-/// Thiếu quyền thì 403 trước khi tham số trang sai thành 422 (luật `permission-first` của xtask,
-/// D-20261126-permission-before-page). Dựng không kèm lớp `x-permissions` của kernel để thấy chính handler kiểm.
+/// Thiếu quyền thì 403 trước khi tham số trang sai thành 422 (luật `permission-first` của xtask). Dựng không kèm lớp `x-permissions` của kernel để thấy chính handler kiểm.
 #[tokio::test]
 async fn thieu_quyen_la_403_truoc_tham_so_trang() {
     TestDatabase::run(async |test| {

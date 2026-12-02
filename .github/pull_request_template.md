@@ -5,8 +5,7 @@
 ## Independent review result
 
 <!-- Required when the change touches authentication / authorization / security, tenant isolation, money, tax,
-documents (invoices, receipts) or a migration that deletes data (D-20261126-independent-review, narrowed by
-D-20261129-faster-pre-1-0). The reviewer is a
+documents (invoices, receipts) or a migration that deletes data (narrowed by). The reviewer is a
 different agent or person than the author, reads only the code plus the contract and invariants to keep (not the
 author's conclusions), and tries to build a counter-example. Delete this section for documentation-only or small
 changes that touch none of the above, and say so in one line. -->

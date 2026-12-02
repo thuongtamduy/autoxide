@@ -1,9 +1,7 @@
 # Bước 40 — Năng lực còn thiếu của core
 
 > Lộ trình: `docs/ROADMAP.md` bước 40 · Thiết kế: `docs/research/business-foundation.md` trụ 1–2,
-> mục 7; `docs/research/frameworks.md` (mục "Không mượn": realtime theo bảng) · Quyết định: D-038
-> (hàm mới của `Module` có mặc định), D-045 (JWT tự viết, không `jsonwebtoken`), D-068 (MCP), D-077
-> (ngoại lệ `rsa` trong `deny.toml`), D-116 (`Throttle`), D-149 (SSRF của webhooks), D-189, D-190, D-192
+> mục 7; `docs/research/frameworks.md` (mục "Không mượn": realtime theo bảng)
 
 ## Mục tiêu
 
@@ -13,7 +11,7 @@ header bảo mật cho mọi response; MCP đủ ba phần (tools, **resources**
 lớn thẳng lên S3; đẩy event theo thời gian thực bằng SSE; rate limit đúng khi nhiều máy chủ. Bốn mục
 sau làm theo khách hàng và tổ chức: mỗi khách tự khai nhà cung cấp đăng nhập của mình, upload tính
 vào hạn mức của khách, stream chỉ có event của khách và nhánh người gọi được xem, rate limit theo API
-key trong khách. Phục vụ mọi mô hình của D-185 (chuỗi dùng Microsoft Entra của công ty mẹ; sàn cho
+key trong khách. Phục vụ mọi mô hình (chuỗi dùng Microsoft Entra của công ty mẹ; sàn cho
 người mua đăng nhập Google; SaaS giới hạn request theo gói).
 
 ## Bắt đầu khi
@@ -38,7 +36,7 @@ File mới: `kernel/src/http/security_headers.rs`, `kernel/src/http/llms.rs`, `k
 (lọc địa chỉ public dời từ `webhooks/src/network.rs`), `kernel/src/upload.rs`,
 `kernel/src/event/stream.rs`, `kernel/src/http/stream.rs`, `modules/auth/src/oidc/` (thư mục).
 
-NGOÀI phạm vi: realtime theo bảng (đẩy mọi thay đổi dòng — D-189 / frameworks.md); WebSocket; upload
+NGOÀI phạm vi: realtime theo bảng (đẩy mọi thay đổi dòng — xem frameworks.md); WebSocket; upload
 multipart / resumable (S3 một lần PUT ≤ 5 GiB); SAML; làm nhà cung cấp OIDC (Autoxide là bên dùng, không
 cấp `id_token` cho ứng dụng khác); MCP sampling / elicitation / subscribe resource; Redis.
 
@@ -87,7 +85,7 @@ list_resources`, `read_resource`, `list_prompts`, `get_prompt`, `ServerCapabilit
 
 ```rust
 /// Một tài liệu chỉ đọc cho agent. Tên `McpResource` để không lẫn với `autoxide_kernel::resource`
-/// (sổ đối tượng của D-123).
+/// (sổ đối tượng).
 pub struct McpResource { /* uri, name, description, mime_type, permission, handler */ }
 impl McpResource {
     /// `path` ngắn (vd `docs`, `schema/entry`); kernel ghép URI `autoxide://<module>/<path>`.
@@ -114,7 +112,7 @@ impl Prompt {
 pub enum PromptMessage { User(String), Assistant(String) }
 ```
 
-`Module` thêm hai hàm, mặc định rỗng (D-038): `fn mcp_resources(&self) -> Vec<McpResource>` và
+`Module` thêm hai hàm, mặc định rỗng: `fn mcp_resources(&self) -> Vec<McpResource>` và
 `fn prompts(&self) -> Vec<Prompt>` (gọi sau `start`, như `tools`). Thêm `fn description(&self) ->
 &'static str { "" }` — một câu tiếng Anh cho `/llms.txt` và sổ module. `Modules` gom và kiểm lúc khởi
 động như `tools()`: tên dạng `[a-z0-9_/]`, không trùng, permission có người khai, `uses` trỏ tới tool có
@@ -133,7 +131,7 @@ Resource và prompt có sẵn:
 | Module | Loại | Tên / URI | Permission | Nội dung |
 |---|---|---|---|---|
 | `kernel` | resource | `autoxide://kernel/llms.txt` | — | đúng nội dung `/llms.txt` |
-| `kernel` | resource | `autoxide://kernel/openapi.json` | — | tài liệu OpenAPI (cùng `Bytes` đã dựng sẵn, D-158) |
+| `kernel` | resource | `autoxide://kernel/openapi.json` | — | tài liệu OpenAPI (cùng `Bytes` đã dựng sẵn) |
 | `kernel` | resource | `autoxide://kernel/modules` | `kernel.modules.read` | sổ module (JSON) |
 | `content` | resource | `autoxide://content/schema/entry` | `content.read` | `McpResource::schema::<EntryResponse>` (tên kiểu thật: tra trong `modules/content/src/http`) |
 | `content` | resource | `autoxide://content/guide` | `content.read` | hướng dẫn viết bài cho agent (trạng thái, bản nháp, xuất bản cần `content.publish`) — viết trong `modules/content/src/mcp_guide.md`, `include_str!` trong crate |
@@ -142,7 +140,7 @@ Resource và prompt có sẵn:
 | `comments` | prompt | `comments.moderate_queue` (args: `limit`) | uses `queue`, `moderate` | đọc `comments.queue`, quyết từng bình luận, gọi `comments.moderate` kèm lý do |
 
 Đối số người dùng chèn vào prompt nằm trong khối có ranh giới rõ (`<topic>…</topic>`) và được nói là
-dữ liệu, không phải chỉ dẫn (tinh thần D-109: luật ở chỉ dẫn, dữ liệu người dùng tách riêng).
+dữ liệu, không phải chỉ dẫn (luật ở chỉ dẫn, dữ liệu người dùng tách riêng).
 
 `/llms.txt` (`http/llms.rs`, route gốc như `health_routes`, có `#[utoipa::path]`, tag `health`,
 `text/plain; charset=utf-8`, công khai, `Cache-Control: public, max-age=300`): sinh lúc dựng router từ
@@ -161,7 +159,7 @@ giao diện riêng điều khiển):
 
 1. `GET /api/v1/auth/oidc/providers` (công khai, theo khách của request) → `[{id, slug, kind, name}]`.
 2. `POST /api/v1/auth/oidc/{slug}/start` `{redirect_uri}` → `{authorization_url,
-   expires_in}` (liên kết khi đã đăng nhập đi qua `/me/identities/{slug}/start`, không qua cờ `link` — D-380). Máy chủ sinh `state` (32 byte), `nonce`, PKCE `code_verifier` (S256); lưu bằng
+   expires_in}` (liên kết khi đã đăng nhập đi qua `/me/identities/{slug}/start`, không qua cờ `link`). Máy chủ sinh `state` (32 byte), `nonce`, PKCE `code_verifier` (S256); lưu bằng
    `OneTimeTokens` của kernel (bảng `auth_tokens` sẵn có, `purpose = "oidc_state"`, `subject` =
    provider id, `data` = JSON `{nonce, verifier, redirect_uri, link_user_id}` **mã hoá** bằng
    AEAD của bước 33 — khách nằm trong dữ liệu đi kèm của AEAD và trong `state` dạng `link_token`), hạn 10 phút. `redirect_uri` phải nằm trong `redirect_uris` của provider.
@@ -171,14 +169,14 @@ giao diện riêng điều khiển):
    `POST /api/v1/auth/login` (cặp token, hoặc `mfa_required` + `mfa_token` → `/login/mfa`). Tiêu thụ
    `state` một lần (`consume`), đổi `code` lấy token (gửi `code_verifier`), kiểm `id_token`.
 
-Kiểm `id_token` (tự viết như D-045, ~150 dòng, `modules/auth/src/oidc/jwt.rs`): chỉ nhận `alg` trong
+Kiểm `id_token` (tự viết, ~150 dòng, `modules/auth/src/oidc/jwt.rs`): chỉ nhận `alg` trong
 `RS256` / `ES256` theo JWKS của issuer (không bao giờ `none`, không HS*); chọn khoá theo `kid`; kiểm
 `iss` (Microsoft đa tenant: `iss` chứa tenant id thật — so với mẫu
 `https://login.microsoftonline.com/{tid}/v2.0` với `tid` lấy từ claim), `aud` chứa `client_id` (có
 `azp` thì phải bằng `client_id`), `exp` / `iat` / `nbf` với lệch giờ ±60 s, `nonce` khớp. RS256 kiểm
 bằng `ring::signature::RsaPublicKeyComponents { n, e }.verify(&RSA_PKCS1_2048_8192_SHA256, …)` (ring đã
 có trong cây qua rustls — **khuyến nghị**, không thêm `rsa` / `jsonwebtoken` / `openidconnect`, tránh
-mở rộng ngoại lệ RUSTSEC của D-077); ES256 bằng `p256` (đã có). Discovery
+mở rộng ngoại lệ RUSTSEC đã có); ES256 bằng `p256` (đã có). Discovery
 `/.well-known/openid-configuration` và JWKS cache trong bộ nhớ theo `Cache-Control` (tối thiểu 5 phút,
 tối đa 24 giờ); gặp `kid` lạ thì tải lại JWKS, tối đa một lần mỗi phút mỗi issuer.
 
@@ -201,7 +199,7 @@ Liên kết tài khoản (theo câu của ROADMAP):
   `POST /api/v1/auth/me/identities/{slug}/start`) — chặn "chiếm tài khoản dựng sẵn".
 - Không khớp ai → tạo tài khoản mới chỉ khi provider bật `allow_signup` **và** đăng ký mở
   (`AUTOXIDE_AUTH_SELF_REGISTRATION` cho nhân sự, `auth.customer_registration` cho người mua) — hoặc provider có
-  `default_role_id` (quản trị khách chủ động mở cửa, D-380); provider có `default_org_id` +
+  `default_role_id` (quản trị khách chủ động mở cửa); provider có `default_org_id` +
   `default_role_id` thì gán thành viên nút đó (đăng nhập theo tổ chức: chuỗi dùng Entra của mình cho
   nhân viên). Không thì `auth.oidc_signup_closed`.
 - MFA của Autoxide vẫn áp dụng: TOTP bật thì trả `mfa_required` qua `challenge::open` y như mật khẩu.
@@ -220,10 +218,10 @@ Tool MCP: `auth.list_oidc_providers` (read-only), `auth.create_oidc_provider`, `
 
 Bảng (migration mới của `auth`, phân loại theo bước 34 — provider của khách là bảng cấp khách):
 
-`auth_oidc_provider` (tên số ít theo quy ước bảng của `auth`, D-380): `id` uuid pk, `tenant_id` uuid, `slug` string(64), `kind` string(16), `name`
+`auth_oidc_provider` (tên số ít theo quy ước bảng của `auth`): `id` uuid pk, `tenant_id` uuid, `slug` string(64), `kind` string(16), `name`
 string(100), `issuer` string(255) null (github: null), `client_id` string(255), `client_secret` text
 (mã hoá AEAD + số phiên bản khoá của bước 33), `scopes` string(255) (mặc định `openid email profile`),
-`redirect_uris` text (JSON mảng chuỗi), `allowed_email_domains` text null, `allow_signup` bool, `realm` string(16) (`staff` | `customer`, D-309 — sàn cho
+`redirect_uris` text (JSON mảng chuỗi), `allowed_email_domains` text null, `allow_signup` bool, `realm` string(16) (`staff` | `customer`; sàn cho
 người mua đăng nhập Google),
 `default_org_id` uuid null, `default_role_id` uuid null, `enabled` bool, `created_at`, `updated_at`.
 Unique (`tenant_id`, `slug`).
@@ -241,7 +239,7 @@ Event: `auth.identity_linked`, `auth.identity_unlinked`, `auth.oidc_provider_cre
 
 ### P4 — Tải thẳng lên S3 (sau bước 34)
 
-Trait — mở rộng `Storage` bằng hàm có mặc định (D-038), cài cho `ObjectStorage` của `files`:
+Trait — mở rộng `Storage` bằng hàm có mặc định, cài cho `ObjectStorage` của `files`:
 
 ```rust
 pub struct UploadConstraints { pub size: u64, pub content_type: String, pub sha256: [u8; 32] }
@@ -276,7 +274,7 @@ Endpoint (mỗi module, dưới tiền tố của nó):
   `Created` `{id, method, url, headers, expires_at}`; nơi lưu là ổ đĩa → 409
   `files.direct_upload_unavailable` (message: dùng `POST /api/v1/files`). Kiểm cỡ ≤
   `AUTOXIDE_FILES_DIRECT_MAX_BYTES`, loại thuộc `AUTOXIDE_FILES_ALLOWED_TYPES`, tên hợp lệ — gom lỗi
-  một lần (D-083). Giữ chỗ hạn mức dung lượng của khách (`Entitlements::reserve`, mã tham chiếu = id).
+  một lần. Giữ chỗ hạn mức dung lượng của khách (`Entitlements::reserve`, mã tham chiếu = id).
 - `POST /api/v1/files/uploads/{id}/complete` → `head` (cỡ đúng), đọc `get_range(0..HEAD_BYTES)` kiểm
   loại thật (cách của `media/src/library/sniff.rs`), nếu nơi lưu không xác nhận checksum thì đọc luồng băm
   SHA-256; đạt → tạo bản ghi + event `files.file_uploaded` trong một transaction, xác nhận hạn mức;
@@ -351,7 +349,7 @@ hay request/s giảm quá 10 % — ghi quyết định với số đo.
 ### Permission · Mã lỗi (bản dịch `locales/vi.json` của crate tương ứng)
 
 Permission mới: `auth.oidc.manage` ("Add, change and remove sign-in providers of the tenant") và `auth.oidc.read`
-(xem danh sách, cho tool read-only, D-380).
+(xem danh sách, cho tool read-only).
 
 | `code` | HTTP | Tiếng Việt |
 |---|---|---|
@@ -360,7 +358,7 @@ Permission mới: `auth.oidc.manage` ("Add, change and remove sign-in providers 
 | `auth.oidc_redirect_not_allowed` | 422 | "Địa chỉ quay về `{redirect_uri}` không có trong danh sách của nhà cung cấp này." |
 | `auth.oidc_state_invalid` | 400 | "Lượt đăng nhập đã hết hạn hoặc đã dùng. Hãy bắt đầu lại." |
 | `auth.oidc_token_invalid` | 401 | "Nhà cung cấp trả về thông tin đăng nhập không hợp lệ ({reason}). Hãy thử lại." |
-| `auth.oidc_provider_unavailable` | 503 (D-380: `ErrorKind` không có 502) | "Không liên lạc được với nhà cung cấp đăng nhập. Hãy thử lại sau." |
+| `auth.oidc_provider_unavailable` | 503 (`ErrorKind` không có 502) | "Không liên lạc được với nhà cung cấp đăng nhập. Hãy thử lại sau." |
 | `auth.oidc_email_unverified` | 403 | "Nhà cung cấp chưa xác minh email của bạn, nên không dùng được để đăng nhập." |
 | `auth.oidc_email_domain_not_allowed` | 403 | "Email thuộc tên miền `{domain}` không được đăng nhập bằng nhà cung cấp này." |
 | `auth.oidc_link_required` | 409 | "Đã có tài khoản với email này. Hãy đăng nhập bằng cách cũ rồi liên kết nhà cung cấp trong phần tài khoản." |
@@ -497,7 +495,7 @@ Mọi test chạm database qua `TestDatabase::run` (SQLite và Postgres), qua RE
   liên kết tài khoản (bước 37 có sổ đồng ý).
 - NĐ 147/2024/NĐ-CP (xác thực tài khoản đăng nội dung bằng số điện thoại Việt Nam): đăng nhập qua
   Google / GitHub **không** thay xác thực đó — module cần xác thực (vd `comments` cho người dùng mạng
-  xã hội) vẫn đòi bước của bước 37. Cần đối chiếu phạm vi áp dụng (D-186).
+  xã hội) vẫn đòi bước của bước 37. Cần đối chiếu phạm vi áp dụng.
 
 ## Agent làm bước này tự quyết
 
@@ -509,7 +507,7 @@ Mọi test chạm database qua `TestDatabase::run` (SQLite và Postgres), qua RE
 - Có thêm `/llms-full.txt` (gộp hướng dẫn các module) hay không — khuyến nghị chưa, tới khi có module
   khai tài liệu riêng cho agent.
 
-## Bổ sung theo D-220
+## Bổ sung cho bước 58 (`automations`)
 
 ### P7 — Bộ máy tìm kiếm thay được (sau bước 33)
 
@@ -517,7 +515,7 @@ Mọi test chạm database qua `TestDatabase::run` (SQLite và Postgres), qua RE
 nghìn dòng. Thêm trait để sàn có hàng triệu sản phẩm cắm bộ tìm chuyên dụng mà module không phải sửa:
 
 ```rust
-#[async_trait] pub trait SearchBackend: Send + Sync {          // autoxide_kernel::search (D-381)
+#[async_trait] pub trait SearchBackend: Send + Sync {          // autoxide_kernel::search
     async fn index(&self, tenant: &TenantContext, docs: &[SearchDoc]) -> Result<(), Error>;   // upsert
     async fn remove(&self, tenant: &TenantContext, kind: &str, ids: &[Uuid]) -> Result<(), Error>;
     async fn clear(&self, tenant: &TenantContext, kind: &str) -> Result<(), Error>;            // trước khi dựng lại
@@ -532,11 +530,11 @@ pub struct SearchRequest { pub kind: String, pub text: String, pub filters: BTre
 
 Tên `SearchRequest` (không `SearchQuery`: tên đó đã là truy vấn đã phân tích của tìm xuyên phân hệ bước 51,
 `autoxide_kernel::find`). Một truy vấn một loại; `OrgScope` (`subtrees`, `units`, `fence`) do `SearchIndex::search`
-dựng từ grant của người gọi cho permission của loại (D-381).
+dựng từ grant của người gọi cho permission của loại.
 
 - **Mặc định `DatabaseSearch`** (trong kernel): bảng `kernel_search_docs` (một dòng mỗi tài liệu, khoá
   `(tenant_id, kind, id)`, cột `primary_exact` / `primary_fold` cho trường trọng số cao nhất và `exact_key` /
-  `fold_key` cho mọi trường như D-202) và `kernel_search_filters` (một dòng mỗi bộ lọc, index `(tenant_id, kind,
+  `fold_key` cho mọi trường) và `kernel_search_filters` (một dòng mỗi bộ lọc, index `(tenant_id, kind,
   name, value)` — bộ lọc là cột có index mà không đổi schema theo module); bốn tầng (`fetch_page_tiers`): tiêu đề
   đúng dấu, nội dung đúng dấu, tiêu đề không dấu, nội dung không dấu — chạy như nhau trên hai database.
 - **Bộ cắm ngoài** (Meilisearch, Typesense, OpenSearch) là module riêng làm khi có nhu cầu đo được, đăng ký
@@ -546,11 +544,11 @@ dựng từ grant của người gọi cho permission của loại (D-381).
   `SearchSource::load` — còn thì `index`, mất thì `remove` — chịu nhận lại.
 - Module khai loại tài liệu tìm được bằng `context.search_documents(SearchKind, Arc<dyn SearchSource>)` (loại,
   trường + trọng số, bộ lọc, permission đọc; nguồn `load` / `scan` từ bảng của module) — như `finder_source`, vì
-  nguồn cần trạng thái có sau `start` (D-381, thay `Module::search_documents`). Tìm xuyên phân hệ bước 51 và ô tìm
+  nguồn cần trạng thái có sau `start` (thay `Module::search_documents`). Tìm xuyên phân hệ bước 51 và ô tìm
   của module giữ nguyên trên bảng của module (không phá API); module chuyển sang chỉ mục khi bảng lớn (catalog
   bước 41). Kết quả luôn lọc theo khách và phạm vi nút **trong** backend (bộ lọc `org_id`), không lọc sau.
 - `autoxide task kernel.reindex [kind=…] [tenant=…]` dựng lại chỉ mục. Đo trên bộ dữ liệu lớn của bước 39 trước
-  khi khuyên dùng backend ngoài — khi module đầu tiên dùng chỉ mục (D-381); ghi số đo vào `docs/BENCHMARKS.md`.
+  khi khuyên dùng backend ngoài — khi module đầu tiên dùng chỉ mục; ghi số đo vào `docs/BENCHMARKS.md`.
 - Test (cả hai database): `tim_khong_dau_dung_dau_xep_truoc`, `ket_qua_khong_lo_sang_khach_khac`,
   `ket_qua_loc_theo_pham_vi_nut`, `xoa_ban_ghi_thi_bien_khoi_ket_qua`, `dong_bo_chiu_nhan_lai_event`,
   `backend_gia_thay_duoc_khong_sua_module`.

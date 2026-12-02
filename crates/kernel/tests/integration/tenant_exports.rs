@@ -1,4 +1,4 @@
-//! Xuất dữ liệu khách (D-328) — ai được xuất khách nào (D-313, D-20261121-export-entry): nhân sự nền
+//! Xuất dữ liệu khách — ai được xuất khách nào: nhân sự nền
 //! tảng có `kernel.tenants.operate` không xuất được khách khác chỉ bằng đường dẫn, phải VÀO khách đó
 //! (header `Autoxide-Tenant`, ở bản thật là lần cấp quyền vào hỗ trợ còn hạn); mỗi lượt xin ghi event
 //! vào chính khách bị xuất. Chạy trên cả SQLite và Postgres.
@@ -110,7 +110,7 @@ async fn nhan_su_nen_tang_phai_vao_khach_moi_xuat_duoc_va_khach_thay_vet() {
         let (status, link) =
             call(&app, Method::POST, &format!("{base}/{id}/link"), "owner", None).await;
         assert_eq!(status, StatusCode::OK, "{link}");
-        // Trang trên tên miền của khách khác không tải được bằng link của `acme` (D-20261125-tenant-cors).
+        // Trang trên tên miền của khách khác không tải được bằng link của `acme`.
         let foreign = app
             .get(link["data"]["url"].as_str().unwrap())
             .header("origin", "https://shop-beta.test")

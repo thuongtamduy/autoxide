@@ -1,6 +1,6 @@
-//! Decimal numbers for computing money, tax and exchange rates (step 36 item 1, D-188, D-322).
+//! Decimal numbers for computing money, tax and exchange rates (step 36 item 1).
 //!
-//! Money is still STORED as [`Money`] — an integer in the smallest unit (D-180). [`Decimal`] is used only
+//! Money is still STORED as [`Money`] — an integer in the smallest unit. [`Decimal`] is used only
 //! when COMPUTING: a tax rate `0.08`, an exchange rate `25345.5`, a quantity `1.5` kg. Three rules:
 //!
 //! - **Never goes through `f64`**: decimals are read from strings and written to strings.
@@ -322,7 +322,7 @@ mod tests {
     }
 }
 
-// Thử phá số thập phân và quy đổi tiền (D-20261123-property-fuzzing).
+// Thử phá số thập phân và quy đổi tiền.
 #[cfg(test)]
 mod properties {
     use super::*;

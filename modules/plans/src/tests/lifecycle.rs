@@ -1,4 +1,4 @@
-//! Vòng đời thuê bao (bước 35 phần E / F, D-327): mỗi dòng của bảng vòng đời, thu tay, đổi / huỷ /
+//! Vòng đời thuê bao (bước 35 phần E / F): mỗi dòng của bảng vòng đời, thu tay, đổi / huỷ /
 //! tiếp tục, mail nhắc không gửi trùng, job và lần thu tiền cùng lúc, bộ lọc danh sách khách. Thời
 //! gian "trôi" bằng cách sửa mốc trong database rồi chạy worker (job dùng giờ thật).
 
@@ -208,7 +208,7 @@ async fn tam_khoa_qua_han_thanh_huy_roi_qua_thoi_han_luu_thanh_xoa() {
             ok(&app, Method::GET, &format!("/plans/tenants/{tenant}/subscription"), "ops", None)
                 .await;
         assert_eq!(sub["data"]["status"], "deleted");
-        // Khách bị xoá hẳn (D-337): request tới khách nhận `tenant_not_found`; sổ khách giữ dòng
+        // Khách bị xoá hẳn: request tới khách nhận `tenant_not_found`; sổ khách giữ dòng
         // `deleted`; thuê bao (sổ sách của nhà vận hành) vẫn còn, như đã đọc ở trên.
         let (code, body) = call(&app, Method::GET, "/plans/entitlements", "owner", None).await;
         assert_eq!(

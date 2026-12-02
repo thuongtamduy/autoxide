@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::ParseError;
 use super::format;
 
-/// A calendar date (`2026-11-21`). Replaces `chrono::NaiveDate` (D-20261121-time-library).
+/// A calendar date (`2026-11-21`). Replaces `chrono::NaiveDate`.
 ///
 /// JSON and database column (`schema::date`): `YYYY-MM-DD`, as before. Calendar arithmetic (add days,
 /// weekday, start of month…) goes through [`Date::to_jiff`] and wraps back with `From`.

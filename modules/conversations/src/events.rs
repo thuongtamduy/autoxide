@@ -1,7 +1,7 @@
 //! Event module `conversations` phát. Cùng hình dạng `{"before": …, "after": …}` với mọi module (audit
 //! đọc "trước / sau" từ đó), cộng trường `audience`: người mua và nhân viên được giao của cuộc trò
-//! chuyện — stream SSE của kernel đưa event tới họ dù họ không có `conversations.read` ở cả khách
-//! (D-20261119-step61-stream-audience). Event KHÔNG mang nội dung tin nhắn, email hay số điện thoại.
+//! chuyện — stream SSE của kernel đưa event tới họ dù họ không có `conversations.read` ở cả khách.
+//! Event KHÔNG mang nội dung tin nhắn, email hay số điện thoại.
 
 use autoxide_kernel::event::{Event, EventInfo};
 use serde::Serialize;

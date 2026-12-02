@@ -1,4 +1,4 @@
-//! Lệnh `autoxide mcp-manifest`: in hợp đồng tool MCP của cả chương trình (D-233, đặc tả 31 A6).
+//! Lệnh `autoxide mcp-manifest`: in hợp đồng tool MCP của cả chương trình (đặc tả 31 A6).
 //!
 //! `docs/mcp-tools.json` (sinh bằng lệnh này) với tool như `docs/openapi.json` với endpoint: agent
 //! viết cho bản cũ gọi tool theo tên và tham số đã biết, nên `cargo xtask api-diff` so file này với

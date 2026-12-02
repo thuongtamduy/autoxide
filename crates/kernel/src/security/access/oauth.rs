@@ -1,4 +1,4 @@
-//! OAuth 2.1 on the protected-resource side (step 71 G4, D-20261126-mcp-oauth): what a caller that arrived with an
+//! OAuth 2.1 on the protected-resource side (step 71 G4): what a caller that arrived with an
 //! OAuth access token carries ([`OAuthAccess`]), how a grant's scopes narrow its permissions, and the trait an
 //! authorization-server module publishes so the kernel can serve the discovery documents ([`AuthorizationServer`]).
 //!

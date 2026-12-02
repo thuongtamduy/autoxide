@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Đo hiệu năng và chịu tải qua API THẬT (D-076): binary release, `autoxide serve` thật,
+# Đo hiệu năng và chịu tải qua API THẬT: binary release, `autoxide serve` thật,
 # TCP thật, đăng nhập thật (access token, API key), database thật. Xem docs/BENCHMARKS.md.
 #
 #   scripts/loadtest.sh                                   # SQLite (file tạm)
@@ -80,7 +80,7 @@ export AUTOXIDE_HTTP_ADDRESS="127.0.0.1:${PORT}"
 # Đo máy chủ, không đo bộ giới hạn request: tắt rate limiting (mặc định 600 request mỗi
 # phút mỗi địa chỉ — một máy tạo tải sẽ bị chặn ngay).
 export AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE=0
-# Cả giới hạn theo API key (D-109): không thì bài đo API key chỉ đo câu trả lời 429.
+# Cả giới hạn theo API key: không thì bài đo API key chỉ đo câu trả lời 429.
 export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=0
 if [ -n "${LOADTEST_RATE_LIMIT_STORE:-}" ]; then
   export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=1000000

@@ -1,7 +1,6 @@
-//! Re-confirming identity for sensitive actions (step 54 P5, "sudo mode" like GitHub; RFC 9470;
-//! D-20261119-step54-step-up).
+//! Re-confirming identity for sensitive actions (step 54 P5, "sudo mode" like GitHub; RFC 9470).
 //!
-//! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions, D-20261119-step-up-writes)
+//! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions)
 //! can be used only when the session's most recent authentication (sign-in, or `POST /api/v1/auth/me/reauth`)
 //! is still within the window. The authenticator (module `auth`) attaches that time and the window to the
 //! `Principal` with [`Principal::with_step_up`]; a caller without it (API key, job, test, another
@@ -51,8 +50,8 @@ impl Principal {
     }
 
     /// Requires re-confirmation for ONE specific action even though its `permission` is not high-risk, e.g.
-    /// setting a provider account (changes where money goes) under `kernel.settings.manage`
-    /// (D-20261122-provider-environments). A caller without [`StepUp`] attached (API key, job) is not asked,
+    /// setting a provider account (changes where money goes) under `kernel.settings.manage`.
+    /// A caller without [`StepUp`] attached (API key, job) is not asked,
     /// like [`require`](Self::require).
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
         let Some(step_up) = self.step_up else { return Ok(()) };

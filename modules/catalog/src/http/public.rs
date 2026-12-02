@@ -1,7 +1,7 @@
 //! Endpoint công khai cho website (không cần đăng nhập; gửi token thì token phải đúng), dưới
 //! `/api/v1/catalog/public`. Chỉ sản phẩm đang bán, thấy được ở website của request (`Site`: tên
 //! miền hay `?site=`). Có `ETag` là dấu vân tay của cả câu trả lời (→ 304) và
-//! `Cache-Control: public, no-cache` như `content` (D-102).
+//! `Cache-Control: public, no-cache` như `content`.
 
 use autoxide_kernel::http::{Params, Path, PublicCache, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::routes;
@@ -266,8 +266,7 @@ pub(crate) async fn cards(
     cards_with(service, tenant, site, locale, rows, options).await
 }
 
-/// Như [`cards`], với số giá trị tuỳ chọn đã có (trang sản phẩm đã đọc tuỳ chọn, không đọc lại —
-/// D-20261120-step39-hot-paths).
+/// Như [`cards`], với số giá trị tuỳ chọn đã có (trang sản phẩm đã đọc tuỳ chọn, không đọc lại).
 async fn cards_with(
     service: &CatalogService,
     tenant: &TenantContext,
@@ -769,7 +768,7 @@ async fn get_public_product(
     let locale = service.locale(&tenant, &query.locale).await?;
     let product = service.public_product(&tenant, &site, &locale, &slug).await?;
     let ids: Vec<Uuid> = product.media.iter().map(|row| row.media_id).collect();
-    // `alt` theo ngôn ngữ của trang (D-202): media theo ngôn ngữ, bản ghi đè của sản phẩm.
+    // `alt` theo ngôn ngữ của trang: media theo ngôn ngữ, bản ghi đè của sản phẩm.
     let media = service.public_media_in(&tenant, &ids, &locale).await?;
     // Bản ghi đè `alt` và tuỳ chọn đã đọc cùng sản phẩm: lọc lại, không đọc lần hai.
     let alts = AltData {

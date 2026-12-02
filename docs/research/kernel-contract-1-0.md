@@ -1,7 +1,7 @@
 # Hợp đồng kernel cho 1.0: hai hạng, lớp thay thư viện, một cách khai module, tách crate, cách ly khách
 
-Thiết kế cho bước 71 nhóm G1 và G2 (D-20261126-road-to-1-0, D-20261126-library-isolation). Tài liệu nội bộ: các quyết định
-ngắn gọn nằm ở `docs/decisions/D-20261126-*.md` (liệt kê ở cuối), còn đây là lý lẽ, API mẫu và kế hoạch chuyển. Viết
+Thiết kế cho bước 71 nhóm G1 và G2. Tài liệu nội bộ: quyết định
+hiện hành nằm ở `docs/DECISIONS.md`, còn đây là lý lẽ, API mẫu và kế hoạch chuyển. Viết
 ngày 26/11/2026, trước khi có dòng code nào; số liệu đo trên `main` cùng ngày (commit `af74d2fb5`). Bản này đã sửa theo
 kết quả kiểm độc lập lần 1 (duyệt kèm sửa, 13 điểm) và kết quả ba spike ở §15.
 
@@ -69,7 +69,7 @@ mặt** module chạm vào, không phải phần cài đặt bên trong. Bên tr
 cái bên trong về sau (vd bỏ tầng ORM của SeaORM, chỉ giữ sea-query + sqlx) không chạm module.
 
 Vì sao không chỉ xuất lại thư viện (`pub use sea_orm`): module vẫn viết theo API của thư viện, bản lớn mới vẫn bắt module
-sửa — D-20261126-library-isolation đã loại.
+sửa — nên đã loại.
 
 ## 2. (a) Ba hạng của phần công khai
 
@@ -86,8 +86,8 @@ vào gì. Workspace bật `unstable` cho binary vì nhiều module chính thức
 đường `unstable::` là bí danh `#[deprecated]` một bản minor.
 
 Rust không cảnh báo `#[deprecated]` trên `pub use` (bí danh), nên lúc chuyển đường dẫn trước 1.0 ta **đổi thẳng** và ghi ở
-`### Breaking (Rust)` của changelog, sửa luôn ví dụ `examples/external-module` trong cùng PR (D-20261125-api-break-before-1-0
-cho phép trước 1.0, quyết định này nêu rõ).
+`### Breaking (Rust)` của changelog, sửa luôn ví dụ `examples/external-module` trong cùng PR (phá vỡ được
+phép trước 1.0).
 
 ### 2.1 Phân loại 70 mô-đun hiện có
 
@@ -102,7 +102,7 @@ người dùng. **Nội bộ** = module không dùng (cột "module dùng" = 0) 
 | Nội bộ (sang `autoxide-host`) | `backup`, `transfer`, `logging`, `metrics`, `telemetry`, `tls`, `setup`, `builtin`, `module_catalog`, `user_flags`, phần chạy của `migration` (`Migrator`, khoá), `Database::connect`, các route của kernel |
 | Sang testkit | `bench_seed` |
 
-`payment`, `sms`, `push` vào thử nghiệm vì đó là hợp đồng của bộ nối nhà cung cấp (D-20261126-road-to-1-0 mục 4); `mail`,
+`payment`, `sms`, `push` vào thử nghiệm vì đó là hợp đồng của bộ nối nhà cung cấp; `mail`,
 `storage`, `ai` ổn định vì đã có ≥ 2 cài đặt và được 7–8 module dùng. `custom_fields`, `automation` thử nghiệm tới khi G5
 chốt hình dạng chính thức. Danh sách này là **điểm xuất phát**: lên hạng là một quyết định mới.
 
@@ -135,19 +135,19 @@ Hai hệ quả phải làm cùng PR chuyển hạng (PR 6):
   tính năng.
 - **Không lặng lẽ tắt module đang có dữ liệu**: lúc khởi động và trong `doctor`, module có migration đã chạy (bảng lịch sử
   có dòng) mà không còn được chọn (vd vì nâng lên 1.0 đổi hạng sang experimental, không bật mặc định) thì báo **lỗi** kèm đúng
-  dòng `AUTOXIDE_MODULES=…` cần thêm; muốn tắt thật thì khai rõ (`-<module>` hay chế độ "nghỉ" D-20261125-dormant-modules).
+  dòng `AUTOXIDE_MODULES=…` cần thêm; muốn tắt thật thì khai rõ (`-<module>` hay chế độ "nghỉ").
 
 ### 2.2 `#[non_exhaustive]` và `#[deprecated]`
 
 - Mọi `pub enum` và `pub struct` có trường công khai của hạng ổn định mà sẽ còn lớn thêm: `#[non_exhaustive]`, kèm hàm dựng
-  (D-170). Ngoại lệ phải liệt kê trong `xtask/exhaustive-allow.txt` với lý do một dòng (vd `Order { Asc, Desc }` — đóng
+. Ngoại lệ phải liệt kê trong `xtask/exhaustive-allow.txt` với lý do một dòng (vd `Order { Asc, Desc }` — đóng
   theo bản chất). Gate kiểm: enum/struct công khai mới thiếu cả hai thì đỏ.
 - `#[deprecated(since = "0.x.0", note = "use `…` instead; removed in …")]` viết tiếng Anh, luôn nêu cái thay thế. Gate kiểm
   `note` có chữ "use".
 - Gỡ `TenantContext::legacy_default` (0 người gọi) trong PR đầu tiên của nhóm này.
 
 
-### 2.3 Đường cũ trong lúc chuyển (D-20261127-transition-paths)
+### 2.3 Đường cũ trong lúc chuyển
 
 Đường cũ của kernel mà module còn gọi trong lúc chuyển (database thô, entity SeaORM, `fetch_page*`, `MigrationTrait`,
 `Outbox::record` nhận connection, hàm đăng ký cũ của `StartContext`, `Module::routes`…) **không** gắn `#[deprecated]` trong
@@ -278,7 +278,7 @@ Câu chạy trên `TenantDb` **phải** có tham số `:tenant` (kernel gắn gi
 **rào phụ**, không phải cam kết cách ly của lớp 1: kiểm dò chuỗi không thấy `OR 1=1` hay `:tenant` nằm trong comment. Vì vậy
 số chỗ gọi `db.sql` của mỗi module đếm theo baseline chỉ được giảm (`xtask/raw-sql-baseline.txt`), mỗi chỗ có lý do đo được
 và test cách ly khách riêng. Câu viết tay vẫn phải chạy trên cả hai database (luật dữ liệu). Thay `autoxide_kernel::database::statement`
-(D-20261121-raw-statement) — đường cũ theo §2.3.
+ — đường cũ theo §2.3.
 
 ### 3.5 Bên trong
 
@@ -326,7 +326,7 @@ impl Migration for CreateNote {
   thay vì đọc text; `autoxide rollback` biết trước bước `down` làm gì.
 - `MigrationTrait` + `SchemaManager` + `migration::prelude` (xuất lại sea-query, SeaORM, async-trait) là đường cũ theo §2.3
   tới khi mọi module đã chuyển; kernel chạy được cả hai loại trong cùng một bảng lịch sử (tên migration không đổi).
-- **Viết lại migration đã commit** (để module bỏ được `sea-query`) — D-20261126-migration-rewrite-proof, sửa theo kiểm lần 1
+- **Viết lại migration đã commit** (để module bỏ được `sea-query`), sửa theo kiểm lần 1
   (điểm 2). Rà 26/11: ~64/236 file migration có bước dữ liệu hay code riêng từng database (vd `auth` `m0019_move_tokens` đọc
   từng dòng và ghi `Timestamp::now()`), helper dùng chung (`event::outbox_migration`, `tokens_migration`…) và `down` gọi `up`
   của migration cũ hơn. Vì vậy:
@@ -438,7 +438,7 @@ mới, không ép module đổi một lần (quyết định của PR 4, thay c�
 ### 4.4 Thời gian
 
 `autoxide_kernel::time` thêm `Duration` (thay `jiff::SignedDuration`, 239 chỗ), `TimeZone`, `TimeOfDay`, `Weekday`,
-`DateTime` (lịch dân sự) — tiếp tục D-20261121-time-library. `jiff` ra khỏi `Cargo.toml` của module.
+`DateTime` (lịch dân sự). `jiff` ra khỏi `Cargo.toml` của module.
 
 ### 4.5 `async-trait`
 
@@ -454,7 +454,7 @@ pub trait Module: Send + Sync {
     fn configure(&mut self, config: &mut ConfigReader<'_>) -> Result<(), Invalid> { Ok(()) }
     /// Builds services and registers what needs them: routes, tools, subscriptions, traits for other modules.
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error>;
-    /// The module is in the binary but turned off: keep personal-data duties (D-20261125-dormant-modules).
+    /// The module is in the binary but turned off: keep personal-data duties.
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> { Ok(()) }
 }
 ```
@@ -516,7 +516,7 @@ service hay cấu hình đã đọc → `start` (kiểm lần 1, điểm 6).
    `xtask/module-contract-legacy.txt` (chỉ được giảm); chỗ cuối chuyển xong thì gắn `#[deprecated(note = "use
    `Module::manifest` …")]`.
 3. Chuyển module theo cụm. Khi danh sách rỗng: gỡ hàm cũ; `manifest()` và `start()` thành bắt buộc (không mặc định) — trước
-   1.0, thay đổi phá vỡ có ghi (D-20261125-api-break-before-1-0).
+   1.0, thay đổi phá vỡ có ghi.
 4. `examples/external-module` biên dịch và chạy test ở **mọi** PR của G1–G2 (CI chạy `./gate.sh --only example` khi PR chạm
    kernel, testkit hay `crates/app`), không chỉ ở PR cuối: nó là người dùng ngoài đầu tiên của hợp đồng.
 
@@ -552,7 +552,7 @@ autoxide-host     : chạy server, `Migrator`, backup, transfer, logging/metrics
   PR, chỉ di chuyển code; (4) đo `cargo build --timings` trước/sau: sửa một file trong `tenancy` không biên dịch lại
   `values`/`data`/`web`.
 - Ranh giới cuối cùng (vd `tenancy` thành crate riêng) quyết sau bước (1) dựa trên số đo, ghi bằng quyết định mới.
-- File trên 880 dòng tách theo trách nhiệm trong cùng đợt (chỉ di chuyển code, D-20261118-file-length).
+- File trên 880 dòng tách theo trách nhiệm trong cùng đợt (chỉ di chuyển code).
 
 ## 7. (e) Cách ly khách lúc chạy
 
@@ -588,7 +588,7 @@ kernel, giá trị ở bảng của `organizations`, kế thừa theo cây). Đ�
 - Kiểm chéo lúc lưu: checker của cài đặt + phạm vi (cài đặt `Tenant` không đặt ở nút con) + quyền (`kernel.settings.manage`
   hoặc `organizations.settings.write` tại nút).
 - Chuyển dữ liệu: `organizations` có `DataUpgrade` đọc bảng của chính nó và ghi qua API cài đặt của kernel (không module nào
-  đọc bảng của module khác); endpoint cũ của `organizations` thành lớp mỏng gọi kernel, rồi `#[deprecated]` theo D-059.
+  đọc bảng của module khác); endpoint cũ của `organizations` thành lớp mỏng gọi kernel, rồi `#[deprecated]`.
 - `Module::tenant_settings` + `Module::org_settings` thành một: `manifest.setting(Setting::…)`.
 - Sửa sau kiểm lần 1 (điểm 7):
   - `organizations` tắt (không có `OrgTree`) mà khách có giá trị kế thừa ở nút: đọc **không** lặng lẽ rơi về mức khách —
@@ -617,13 +617,13 @@ Mỗi vi phạm in một dòng "cách sửa" (mục 71-G6).
 
 ## 10. Thứ tự PR
 
-Mỗi dòng một PR, mỗi PR có test trên cả hai database cho phần chạm database và qua kiểm độc lập (D-20261126-independent-review).
+Mỗi dòng một PR, mỗi PR có test trên cả hai database cho phần chạm database và qua kiểm độc lập.
 
 Luật của đợt (kiểm lần 1, điểm 9): trong PR 2–5 **đóng băng** việc khác chạm kernel (phiên điều phối giữ); bước 54/52 đi sau
 G1–G2. Mỗi PR chuyển một cụm module bỏ **hết** phụ thuộc thư viện bọc của mọi module trong cụm — không module nào nửa cũ nửa
 mới; baseline của `wrapped-libraries` giảm đúng số module của cụm. Ba spike (§15) xong trước PR 2.
 
-1. Tài liệu: `COMPATIBILITY.md` + `MODULE_GUIDE.md` (EN + VI) theo D-20261126-library-isolation và ba hạng; gỡ
+1. Tài liệu: `COMPATIBILITY.md` + `MODULE_GUIDE.md` (EN + VI) và ba hạng; gỡ
    `legacy_default`.
 2. `autoxide-macros` + `db` (Record, find/insert/update/delete, `TenantDb`/`Db`/`AllTenants`, lỗi `conflict()`), test cách ly
    hai database; chuyển `notes` làm mẫu; luật `wrapped-libraries` với baseline 38 module. Kèm (kiểm lần 2, F3): các ca của
@@ -657,7 +657,7 @@ mới; baseline của `wrapped-libraries` giảm đúng số module của cụm.
    schema không đổi.
 13. Cách ly: gỡ lint `tenant-scope` và `raw-database`; hạn mức của request chưa xác thực. (RLS: sau 1.0, §7.)
 14. Hợp nhất cài đặt theo khách.
-15. Tách `autoxide-host` + tách file lớn. Tách phần còn lại của kernel theo lớp: sau 1.0 (D-20261126-kernel-crates).
+15. Tách `autoxide-host` + tách file lớn. Tách phần còn lại của kernel theo lớp: sau 1.0.
 16. Gỡ mọi đường cũ `#[deprecated]` (thư viện bọc ra khỏi chữ ký, baseline rỗng), cập nhật `examples/external-module`,
    `new-module` template, `MODULE_GUIDE`.
 
@@ -695,9 +695,9 @@ OpenAPI có 9 phần mở rộng (`x-permissions` 1.150 chỗ, `x-autoxide-list`
 `x-public` 175, `x-sunset`, `x-buyers`, `x-approval`, `x-idempotency`) không có danh mục; `api-diff` chỉ so path và schema
 REST. Tên và schema tool MCP do phiên AI agent làm.
 
-Quy tắc chung cho cả ba (giống REST, D-059): **thêm** trường tuỳ chọn / giá trị enum mới (enum đã khai là mở) / event mới /
+Quy tắc chung cho cả ba (giống REST): **thêm** trường tuỳ chọn / giá trị enum mới (enum đã khai là mở) / event mới /
 phần mở rộng mới là không phá vỡ; **bỏ, đổi kiểu, đổi nghĩa, thêm trường bắt buộc** là phá vỡ → làm bản mới chạy song song,
-bản cũ khai sắp bỏ kèm ngày sunset và cái thay thế, gỡ chỉ ở bản lớn (trước 1.0: theo D-20261125-api-break-before-1-0).
+bản cũ khai sắp bỏ kèm ngày sunset và cái thay thế, gỡ chỉ ở bản lớn (trước 1.0 được phá vỡ tại chỗ).
 
 ### 13.1 Event giữa module
 
@@ -734,7 +734,7 @@ bản cũ khai sắp bỏ kèm ngày sunset và cái thay thế, gỡ chỉ ở 
 - `contract-diff` so cả giá trị phần mở rộng: đổi `x-permissions` của một thao tác sang quyền khác là phá vỡ (client sinh
   giao diện theo nó); thêm quyền thay thế (danh sách "một trong") là không.
 
-## 14. Đủ cho bước 54 và 52 (làm sau G1–G2, D-20261126-steps-52-54-before-1-0)
+## 14. Đủ cho bước 54 và 52 (làm sau G1–G2)
 
 Bước 54/52 viết thẳng trên hợp đồng mới, nên hợp đồng phải có sẵn chỗ cắm. Đối chiếu từng mục còn mở:
 
@@ -825,7 +825,7 @@ tenant key, lưu trong `kernel_data_keys`).
 - `LocalKeyProvider` (mặc định): tenant key nằm trong một **kho khoá riêng**, ngoài database và ngoài file backup của
   database (thư mục cấu hình bằng `AUTOXIDE_KEY_STORE`, mỗi khách một file, bọc bằng KEK suy ra từ khoá gốc). RUNBOOK (G14)
   ghi luật backup riêng cho kho này: backup tách nơi, tách quyền với backup database; mất kho là mất dữ liệu nhạy cảm.
-- **Huỷ khoá một khách** (D-20261126-tenant-delete-key-shred) là huỷ tenant key của khách đó (KMS: lên lịch xoá khoá;
+- **Huỷ khoá một khách** là huỷ tenant key của khách đó (KMS: lên lịch xoá khoá;
   local: xoá file và mọi bản sao của nó theo luật backup của kho). Bản backup database cũ còn DEK đã bọc nhưng không còn
   tenant key để mở. Trước khi huỷ, DEK của purpose phải lưu giữ được **bọc lại bằng retention key** riêng của khách (cũng
   trong `KeyProvider`), giữ tới hết hạn lưu rồi huỷ.
@@ -968,7 +968,7 @@ impl<T: DbValue, C: DataClass> Sensitive<T, C> {
   (event có schema, `EventInfo::payload::<P>`) trên API mới. Đường hiện có `Outbox::record<C, E: Event>(&self, connection: &C,
   event: &E)` (payload serialize qua `serde`) **không** gắn `#[deprecated]` — clippy chạy `-D warnings` và khoảng 25 module đang
   gọi nó, mà luật không cho `allow(deprecated)` để qua gate. Chỗ gọi còn lại đếm bằng baseline xtask chỉ giảm (như
-  `module-contract-legacy`); chính sách chung cho đường cũ ở §2.3 (D-20261127-transition-paths). Trong lúc đó vẫn an toàn vì `Classified`
+  `module-contract-legacy`); chính sách chung cho đường cũ ở §2.3. Trong lúc đó vẫn an toàn vì `Classified`
   serialize ra dạng đã che. Các hàm đăng ký cũ của `StartContext` (§5.2 bước 2) xử lý cùng cách ở PR 5.
 - Muốn lưu giá trị đã phân loại thì bọc `Sealed<Classified<T, C>>`: mã hoá bằng cùng codec dưới purpose của kernel
   (`kernel.outbox`, `kernel.jobs`, `kernel.search`, `kernel.audit`). `enqueue_database` (job chạy ở database khác) từ chối
@@ -984,7 +984,7 @@ impl<T: DbValue, C: DataClass> Sensitive<T, C> {
 - **Tách / gộp khách** đặt lại `tenant_id` (`relocate::kernel_tables`), mà AAD có khách: trước transaction chép, nạp khoá của
   nguồn và tạo khoá còn thiếu của đích; trong transaction, giải mã bằng khoá của nguồn, mã hoá lại bằng khoá của đích (cả dòng
   còn rõ), tính lại blind index; danh sách cột từ `RecordInfo`.
-- **Xoá dữ liệu khách**: huỷ tenant key, giữ purpose phải lưu dưới retention key (mục b, D-20261126-tenant-delete-key-shred).
+- **Xoá dữ liệu khách**: huỷ tenant key, giữ purpose phải lưu dưới retention key (mục b).
   Huỷ chỉ có hiệu lực khi các bản backup kho khoá còn chứa tenant key đó hết hạn lưu `R`; RUNBOOK đặt `R` không dài hơn hạn
   phải xoá dữ liệu.
 - **Xuất dữ liệu khách** (tenant export): chỉ giải mã lớp người yêu cầu có quyền, phần còn lại che; không bao giờ kèm DEK đã bọc.
@@ -1064,7 +1064,7 @@ sinh `#[derive(Record)]` thật (spike dùng `macro_rules!` đứng thay).
   utoipa (không phải bỏ `?`/`From`), nhưng khi đó lớp "giá trị" không còn nhẹ.
 - Phụ thuộc ngược (đếm `use crate::…` giữa các nhóm đích): 157 chỗ, trong đó 117 từ `http` (phần server: tầng khách, hạn mức,
   nhật ký request) sang `access`/`tenancy`/`entitlement`… — phần đó thuộc `autoxide-host`.
-- Số đo và ước tính: bảng ở D-20261126-kernel-crates. Tóm tắt: sửa một file kernel → `cargo build -p autoxide` 455 s, `cargo
+- Số đo và ước tính: sửa một file kernel → `cargo build -p autoxide` 455 s, `cargo
   check` ~210 s; kernel chỉ chiếm 25–30%, còn lại là ~40 module biên dịch lại vì đều phụ thuộc kernel. Tách theo lớp rút 6–9%
   — dưới ngưỡng 20% → **dời sau 1.0**, trước 1.0 chỉ tách `autoxide-host` (đã quyết).
 - Cái rút thời gian thật nằm ở phía module (70–75%), không ở kernel: ghi để xét sau 1.0 (vd module chỉ phụ thuộc phần kernel
@@ -1111,7 +1111,7 @@ Hai module chuyển trọn: `notes` (6 endpoint, dùng `etag`) và `audit` (3 en
     `x-permissions: []`), hoặc `public`; thiếu là lỗi biên dịch, không có mặc định ngầm. `security(…)` viết tay thay mặc định.
   - Response 401/403 chuẩn tự sinh khi endpoint cần đăng nhập / permission mà module không tự viết; module tự viết thì giữ
     bản của module.
-  - Bí danh tạm `ModuleRouter` không cần: PR 4 thêm `Module::endpoints() -> Routes` có cài mặc định (D-038), kernel ghép với
+  - Bí danh tạm `ModuleRouter` không cần: PR 4 thêm `Module::endpoints() -> Routes` có cài mặc định, kernel ghép với
     `Module::routes`; manifest (PR 5) thay cả hai. Kernel báo lỗi rõ (lúc khởi động) khi `routes` và `endpoints` của một module trùng cặp
     path + method; `endpoints` ghi vào danh sách đếm của luật `module-contract-legacy` (PR 5) như `routes`. Lý do: bí danh `#[deprecated]` buộc module dùng nó phải tắt cảnh báo
     `deprecated`, mà luật không cho tắt lint để qua gate.
@@ -1120,7 +1120,7 @@ Hai module chuyển trọn: `notes` (6 endpoint, dùng `etag`) và `audit` (3 en
 - **Bẫy khi đo:** nhiều worktree dùng chung `CARGO_TARGET_DIR` ghi đè bản build của nhau, vì hash của crate path trong
   workspace không gồm đường dẫn. Mỗi worktree một thư mục target, như luật chia agent.
 
-## 16. Mở rộng hợp đồng: CLI và định dạng file (71-G14 mục 4, D-20261126-operations-baseline)
+## 16. Mở rộng hợp đồng: CLI và định dạng file (71-G14 mục 4)
 
 `COMPATIBILITY.md` đã hứa về lệnh `autoxide` bằng lời nhưng không có gì kiểm; file sao lưu (`backup.json` ghi bản Autoxide đã
 tạo, không có số bản định dạng) và file xuất dữ liệu (dữ liệu cá nhân, dời khách, xuất danh sách) chưa có lời hứa nào.
@@ -1194,14 +1194,14 @@ trong repo gọi qua `cargo xtask migrate-module`):
 
 ## Quyết định đi kèm
 
-- D-20261126-contract-tiers — ba hạng, cơ chế, danh sách xuất phát
-- D-20261126-kernel-data-layer — `db`, `Record`, handle theo khách, SQL viết tay, migration `Plan`
-- D-20261126-migration-rewrite-proof — ngoại lệ có điều kiện cho luật "migration đã commit thì không sửa"
-- D-20261126-kernel-web-layer — `endpoint`, `routes!`, `Schema`, `Validate`, extractor, `autoxide-macros`
-- D-20261126-module-manifest — `Module` bốn hàm, `Manifest`, `StartContext` gọn
-- D-20261126-kernel-crates — tách crate theo lớp, `autoxide-host`
-- D-20261126-tenant-isolation — ba lớp cách ly, RLS tuỳ chọn, hạn mức request chưa xác thực
-- D-20261126-one-settings-system — hợp nhất cài đặt theo khách
-- D-20261126-contract-versioning — đánh phiên bản event, webhook, phần mở rộng `x-*` (§13), CLI và định dạng file (§16)
-- D-20261126-module-migration-tool — công cụ `migrate-module` và hướng dẫn chuyển 0.x → 1.0 (§17)
+- ba hạng, cơ chế, danh sách xuất phát
+- `db`, `Record`, handle theo khách, SQL viết tay, migration `Plan`
+- ngoại lệ có điều kiện cho luật "migration đã commit thì không sửa"
+- `endpoint`, `routes!`, `Schema`, `Validate`, extractor, `autoxide-macros`
+- `Module` bốn hàm, `Manifest`, `StartContext` gọn
+- tách crate theo lớp, `autoxide-host`
+- ba lớp cách ly, RLS tuỳ chọn, hạn mức request chưa xác thực
+- hợp nhất cài đặt theo khách
+- đánh phiên bản event, webhook, phần mở rộng `x-*` (§13), CLI và định dạng file (§16)
+- công cụ `migrate-module` và hướng dẫn chuyển 0.x → 1.0 (§17)
 - (sẽ ghi ở PR 6) quyết định chuyển hạng module lúc 1.0 (§2.1)

@@ -1,4 +1,4 @@
-//! Cấu hình đang dùng của module, cho trang cài đặt của giao diện (đề bài giao diện B7, D-269).
+//! Cấu hình đang dùng của module, cho trang cài đặt của giao diện (đề bài giao diện B7).
 
 use std::sync::Arc;
 

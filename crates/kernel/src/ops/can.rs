@@ -1,4 +1,4 @@
-//! Permission explanations (step 51 P11, D-201): `POST /api/v1/me/can` takes up to 50 pairs (permission,
+//! Permission explanations (step 51 P11): `POST /api/v1/me/can` takes up to 50 pairs (permission,
 //! node) and returns, for each pair, whether it is allowed and **why not** — so the UI can show the reason a
 //! button is locked instead of hiding it. The result uses the real check functions (the plan's
 //! `module_enabled`, `Principal::require_at`), in the same order as a real request: module enabled first,

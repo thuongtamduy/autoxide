@@ -1,4 +1,4 @@
-//! Ba bảng role trên lớp `db` của kernel (D-20261126-kernel-data-layer).
+//! Ba bảng role trên lớp `db` của kernel.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -15,7 +15,7 @@ pub(crate) struct RoleRow {
     pub name: String,
     pub description: String,
     pub all_permissions: bool,
-    /// Quyền của role chỉ có hiệu lực khi tài khoản đã bật MFA (TOTP hay passkey, D-308).
+    /// Quyền của role chỉ có hiệu lực khi tài khoản đã bật MFA (TOTP hay passkey).
     pub requires_mfa: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

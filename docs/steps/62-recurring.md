@@ -1,6 +1,6 @@
 # Bước 62 — Sản phẩm bán theo kỳ (`recurring`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 62 · Quyết định: D-221 · Đặc tả liên quan: 35 (`plans` — thuê bao của khách
+> Lộ trình: `docs/ROADMAP.md` bước 62 · Đặc tả liên quan: 35 (`plans` — thuê bao của khách
 > với nền tảng, **khác** bước này), 36 (thanh toán định kỳ qua đối tác), 41 (sản phẩm), 45 (đơn hàng)
 
 ## Mục tiêu
@@ -54,7 +54,7 @@ trích nợ); 47 cho ưu đãi thành viên.
 
 | Nội dung | Văn bản | Ghi chú |
 |---|---|---|
-| Thanh toán định kỳ, ủy quyền trích nợ, token hoá thẻ — qua tổ chức có giấy phép | NĐ 52/2024/NĐ-CP; quy định của NHNN về ủy quyền trích nợ tự động | **Cần đối chiếu văn bản gốc**; core không giữ tiền (D-187) |
+| Thanh toán định kỳ, ủy quyền trích nợ, token hoá thẻ — qua tổ chức có giấy phép | NĐ 52/2024/NĐ-CP; quy định của NHNN về ủy quyền trích nợ tự động | **Cần đối chiếu văn bản gốc**; core không giữ tiền |
 | Hợp đồng giao kết từ xa, thông tin trước khi giao kết, quyền huỷ | Luật 19/2023/QH15; NĐ 55/2024 | Cần đối chiếu |
 
 ## Agent làm bước này tự quyết

@@ -1,4 +1,4 @@
-//! Checks the per-tenant schema (step 33, D-253) on a migrated database:
+//! Checks the per-tenant schema (step 33) on a migrated database:
 //!
 //! - tenant-level tables (every table except control-plane tables a module declares through
 //!   `Module::control_plane_tables` and the history table `<m>_migrations`) have `tenant_id` NOT NULL,

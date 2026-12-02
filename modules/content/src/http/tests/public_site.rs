@@ -1,4 +1,4 @@
-//! Khung website `GET /public/site` (bước 67, D-234): đầu trang nháp chưa đăng không hiện, cửa hàng đè
+//! Khung website `GET /public/site` (bước 67): đầu trang nháp chưa đăng không hiện, cửa hàng đè
 //! đầu trang của chuỗi, thiếu bản dịch dùng ngôn ngữ mặc định, bản chủ đề kèm đầu trang riêng, chân trang
 //! pháp lý luôn dưới footer (ngoài bố cục), phần của module khác qua `SiteExtensions`, cache nóng không
 //! chạm database, `max-age` bằng số giây tới mốc đổi, 304; đo p99 khi cache nóng / nguội với 50 bản chủ
@@ -213,8 +213,7 @@ async fn khung_website_dau_chan_trang_chu_de_va_cache() {
     .unwrap();
 }
 
-/// Đo p99 của `GET /public/site` khi cache nóng và nguội, website có 50 bản chủ đề (ghi vào
-/// D-20261122-public-site; chỉ chặn p99 dưới 2 giây, không chặn theo máy).
+/// Đo p99 của `GET /public/site` khi cache nóng và nguội, website có 50 bản chủ đề (ghi vào; chỉ chặn p99 dưới 2 giây, không chặn theo máy).
 #[tokio::test]
 async fn public_site_p99_nong_va_nguoi() {
     TestDatabase::run(async |test| {

@@ -1,4 +1,4 @@
-//! Sandbox cách ly (bước 38, D-232, D-20261119-step38-sandbox-isolation): đối tác luôn là bộ giả
+//! Sandbox cách ly (bước 38): đối tác luôn là bộ giả
 //! (không tới bộ nối thật, ghi hộp thư giả), mail chỉ tới nhân viên vào được sandbox, hộp thư giả
 //! đọc được qua REST (tool MCP `kernel.list_sandbox_messages` gọi cùng hàm); khách thật không bị ảnh hưởng. Chạy với khách gốc ở database chung và
 //! database riêng, trên cả SQLite và Postgres.
@@ -263,7 +263,7 @@ async fn sandbox_dung_quyen_cua_khach_goc_va_huy_hieu_ban_thu() {
     .unwrap();
 }
 
-/// Gọi điện (bước 61, D-232): sandbox không gọi nhà cung cấp thoại thật; khách thật vẫn gọi.
+/// Gọi điện (bước 61): sandbox không gọi nhà cung cấp thoại thật; khách thật vẫn gọi.
 #[tokio::test]
 async fn thoai_trong_sandbox_la_gia() {
     use autoxide_kernel::unstable::voice::{OutboundCall, VoiceProvider};

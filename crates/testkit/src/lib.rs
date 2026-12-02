@@ -29,7 +29,7 @@
 //! certain to finish and blocks nobody.
 //!
 //! [`TestApp`] does not migrate every database from scratch: it copies a migrated template database (module
-//! `template`, D-20261120-test-db-template). The database is still private to each test.
+//! `template`). The database is still private to each test.
 //!
 //! This crate may only be declared in `[dev-dependencies]` (checked by `cargo xtask check`).
 

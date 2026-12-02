@@ -1,5 +1,4 @@
-//! Đăng nhập / tạo tài khoản người mua bằng số điện thoại + mã qua SMS (bước 47,
-//! D-20261120-phone-accounts). Logic ở `crate::phone`.
+//! Đăng nhập / tạo tài khoản người mua bằng số điện thoại + mã qua SMS (bước 47). Logic ở `crate::phone`.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 # Phác thảo: module "nghỉ" — tắt chức năng nhưng vẫn giữ nghĩa vụ với dữ liệu
 
-Trạng thái: **đã làm theo cách khác** — xem D-20261125-dormant-modules (bước 70 P9). Bản phác thảo dưới đây
-giữ lại làm lịch sử; phương án đã chọn và lý do ở quyết định đó.
+Trạng thái: **đã làm theo cách khác** — xem bước 70 P9. Bản phác thảo dưới đây
+giữ lại làm lịch sử; phương án đã chọn ở bước 70 P9.
 
 ## Vấn đề
 
@@ -49,7 +49,7 @@ module tắt; binary hỏi database (đã kết nối) module nào có bảng r�
    cũng phải ít nhất là nghỉ, và module vẫn dựng service không ai gọi; (b) thêm
    `Module::start_dormant` mặc định gọi `start` — module nặng tự viết bản gọn. Đề xuất (a) trước,
    (b) khi đo được là cần.
-2. **Tập module phụ thuộc trạng thái database.** Đây chính là điều D-20261121-module-selection đã
+2. **Tập module phụ thuộc trạng thái database.** Đây chính là điều cách chọn module đã
    tránh cho việc BẬT module. Ở đây chấp nhận được vì trạng thái nghỉ không đổi thứ người gọi API
    thấy; nhưng `settings` phải tách thành hai bước (đọc cấu hình → kết nối → đặt cờ), và lệnh không
    kết nối database (`config`, `openapi`) không biết module nào nghỉ.

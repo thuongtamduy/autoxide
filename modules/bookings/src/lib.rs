@@ -1,4 +1,4 @@
-//! Module `bookings`: đặt lịch dịch vụ (bước 60, D-221, D-20261118-step60-bookings) — spa, salon,
+//! Module `bookings`: đặt lịch dịch vụ (bước 60) — spa, salon,
 //! phòng khám, studio, lớp học, sân thể thao.
 //!
 //! - Dịch vụ (thời lượng, đệm trước / sau, giá, cọc, sức chứa), nhân viên / phòng / thiết bị, lịch

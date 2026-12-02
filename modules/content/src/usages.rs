@@ -1,4 +1,4 @@
-//! "Đang dùng ở đâu" (bước 51, D-267): bài viết / trang trỏ tới một bản ghi — ảnh đại diện, ảnh
+//! "Đang dùng ở đâu" (bước 51): bài viết / trang trỏ tới một bản ghi — ảnh đại diện, ảnh
 //! chia sẻ, hay ID trong thân bài (ảnh, bản ghi nhúng).
 
 use autoxide_kernel::db::{Cond, Queries as _};

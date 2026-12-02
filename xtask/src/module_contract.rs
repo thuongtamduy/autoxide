@@ -1,4 +1,4 @@
-//! Luật của hợp đồng module (D-20261126-module-manifest, D-20261127-transition-paths):
+//! Luật của hợp đồng module:
 //!
 //! - `module-contract-legacy`: số hàm khai báo cũ của trait `Module` (mọi hàm trừ `manifest`, `configure`, `start`,
 //!   `dormant`) mà module còn cài, đếm theo file, theo [`BASELINE`] chỉ được giảm. Module mới khai bằng `Manifest`
@@ -7,7 +7,7 @@
 //!   đường; hàm cũ cài thêm sẽ lặng lẽ thắng manifest). Không có danh sách chỗ cũ.
 //! - `start-context-legacy`: chỗ gọi `context.<getter cũ>()` (thay bằng `context.kernel::<H>()`) hay
 //!   `context.<hàm đăng ký cũ>(…)` (thay bằng `context.contribute::<dyn Trait>(…)`) trong mã module, đếm theo file, cùng
-//!   [`BASELINE`] chỉ giảm (D-20261128-contribute). Bỏ qua thân `fn dormant` (`DormantContext` có hàm cùng tên).
+//!   [`BASELINE`] chỉ giảm. Bỏ qua thân `fn dormant` (`DormantContext` có hàm cùng tên).
 
 use std::fs;
 

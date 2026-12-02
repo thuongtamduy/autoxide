@@ -1,4 +1,4 @@
-//! Bản AVIF của ảnh thu nhỏ (bước 39 B8, D-20261119-step39-avif) qua đường thật: router của kernel,
+//! Bản AVIF của ảnh thu nhỏ (bước 39 B8) qua đường thật: router của kernel,
 //! worker chạy job. Gate chạy trên cả SQLite và Postgres.
 
 use std::sync::Arc;

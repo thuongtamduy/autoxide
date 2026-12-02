@@ -1,4 +1,4 @@
-//! Bảng `auth_refresh_token` trên lớp `db` của kernel (D-20261126-kernel-data-layer).
+//! Bảng `auth_refresh_token` trên lớp `db` của kernel.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -26,7 +26,7 @@ pub(crate) struct RefreshTokenRow {
     /// Cách mở phiên (`password`, `password_and_mfa`, `passkey`, `password_change`); `None` với
     /// phiên tạo trước m0024.
     pub sign_in_method: Option<String>,
-    /// Quốc gia gần đúng (ISO 3166-1 hai chữ) từ header của proxy tin cậy, khi có (D-272).
+    /// Quốc gia gần đúng (ISO 3166-1 hai chữ) từ header của proxy tin cậy, khi có.
     pub country: Option<String>,
     /// Lần đăng nhập hay xác nhận lại gần nhất của phiên (bước 54 P5); `None`: lúc phiên bắt đầu.
     pub authenticated_at: Option<Timestamp>,

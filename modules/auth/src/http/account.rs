@@ -206,7 +206,7 @@ mod tests {
     }
 }
 
-/// Đề bài giao diện B1 (D-265): danh sách người dùng kèm dữ kiện tài khoản và role trong một lần
+/// Đề bài giao diện B1: danh sách người dùng kèm dữ kiện tài khoản và role trong một lần
 /// gọi; lọc theo trạng thái; `/me` cho biết có mật khẩu chưa và email đang chờ xác minh, huỷ
 /// được yêu cầu đổi email.
 #[cfg(test)]

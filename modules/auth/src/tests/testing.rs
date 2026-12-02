@@ -223,7 +223,7 @@ pub async fn link_identity(
 }
 
 /// Token (chuỗi base64url 43 ký tự) trong mail cuối cùng đã gửi.
-/// Xin đặt lại mật khẩu cho `email` rồi chạy job gửi mail ngay, như worker (D-162).
+/// Xin đặt lại mật khẩu cho `email` rồi chạy job gửi mail ngay, như worker.
 pub async fn request_reset(
     services: &Services,
     email: &str,

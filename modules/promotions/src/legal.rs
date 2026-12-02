@@ -1,4 +1,4 @@
-//! Dữ liệu luật khuyến mại (D-222, D-225, luật số hai): trần giảm giá, giới hạn số ngày, quy tắc
+//! Dữ liệu luật khuyến mại (luật số hai): trần giảm giá, giới hạn số ngày, quy tắc
 //! thông báo — dữ liệu có ngày hiệu lực ở bảng mặt điều khiển, không viết cứng trong code. Gói "vn"
 //! đi kèm (`data/vn/legal_limits.json`, `data/vn/notice_rules.json`) ghi nguồn, ngày đối chiếu và
 //! ghi chú "cần đối chiếu".
@@ -653,7 +653,7 @@ impl PromotionsService {
     /// Hạn mức hiệu lực ngày `day` (mặc định hôm nay theo giờ Việt Nam).
     ///
     /// Một trang (`page_of`): dữ liệu luật dùng chung mọi khách, nạp bằng task của người vận hành (một gói vài
-    /// chục dòng), không lớn dần theo dữ liệu khách — như bảng thuế (D-20261126-list-pages-cluster-3). Theo loại
+    /// chục dòng), không lớn dần theo dữ liệu khách — như bảng thuế. Theo loại
     /// khuyến mại, loại chương trình, vùng; khoá kèm id nên duy nhất.
     pub(crate) async fn legal_limits_at(
         &self,

@@ -275,7 +275,7 @@ fn key_order(key: &AccountKey) -> (String, String, String, &'static str) {
 }
 
 fn actor_kind(actor: &Actor) -> &'static str {
-    // Client OAuth làm thay người dùng (D-20261126-mcp-oauth).
+    // Client OAuth làm thay người dùng.
     if matches!(actor.access, autoxide_kernel::access::AccessPath::OAuthGrant(_)) {
         return "oauth";
     }
@@ -595,7 +595,7 @@ async fn write(
     } else {
         transaction.find::<Account>().filter(Account::ID.is_in(ids)).all().await?
     };
-    // Khoá các tài khoản (ID tăng dần, chống deadlock) rồi mới xét trạng thái và sàn (D-181):
+    // Khoá các tài khoản (ID tăng dần, chống deadlock) rồi mới xét trạng thái và sàn:
     // đóng tài khoản hay nâng sàn cùng lúc (`update_account` khoá dòng tài khoản trước) thì bút toán
     // này chờ và thấy giá trị mới — không ghi lọt vào tài khoản vừa đóng, không trừ dưới sàn mới.
     let mut account_ids: Vec<Uuid> =

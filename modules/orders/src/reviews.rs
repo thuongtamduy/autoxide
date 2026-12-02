@@ -1,5 +1,5 @@
-//! Đánh giá sau mua (đặc tả 45 mục "Đánh giá…", D-201, D-202, D-203, D-223), đặt ở `orders`
-//! (D-20261120-step45-reviews-risk-reports): cần dữ liệu "đã nhận hàng" của chính `orders`, có số sao
+//! Đánh giá sau mua (đặc tả 45 mục "Đánh giá…"), đặt ở `orders`:
+//! cần dữ liệu "đã nhận hàng" của chính `orders`, có số sao
 //! và thống kê, và không được qua bộ tự kiểm duyệt / chặn spam tự ẩn của `comments`.
 //!
 //! - **Ai viết:** chỉ người mua có dòng đơn đã giao (đơn `delivered` / `completed`), mỗi dòng một
@@ -10,9 +10,9 @@
 //!   lý do, giờ và báo người viết; mở lại được.
 //! - **Thống kê** (`orders_review_stats`): đổi bằng `UPDATE … ± n` trong cùng transaction với đánh
 //!   giá (không đọc rồi ghi), chỉ tính đánh giá `published`.
-//! - **"Hữu ích"** (D-203): mỗi người một phiếu, rút được; `helpful_count` đổi cùng transaction với
+//! - **"Hữu ích"**: mỗi người một phiếu, rút được; `helpful_count` đổi cùng transaction với
 //!   phiếu; không tự bỏ phiếu, người kiểm duyệt ở nút bán không bỏ phiếu; không có "không hữu ích".
-//! - **Tóm tắt AI** (D-109): job gọi `TextModel` ngoài transaction, kết quả theo JSON Schema thành bản
+//! - **Tóm tắt AI**: job gọi `TextModel` ngoài transaction, kết quả theo JSON Schema thành bản
 //!   nháp; chỉ bản nhân viên duyệt mới công khai, kèm nhãn AI.
 
 use autoxide_kernel::time::Duration;
@@ -151,8 +151,8 @@ async fn adjust_stats(
 }
 
 /// Tổng hiện tại của sản phẩm `product` (`{"count", "sum"}`) cho event đánh giá: `catalog` ghi đè
-/// điểm trên storefront bằng nó, nên nhận lại hay lệch thứ tự vẫn đúng
-/// (D-20261120-catalog-recommendations). Đọc trong transaction vừa đổi thống kê.
+/// điểm trên storefront bằng nó, nên nhận lại hay lệch thứ tự vẫn đúng.
+/// Đọc trong transaction vừa đổi thống kê.
 async fn product_rating(
     connection: &impl ConnectionTrait,
     tenant: &TenantContext,
@@ -1022,7 +1022,7 @@ impl EventHandler for UserDeleted {
     }
 }
 
-/// Nhãn `verified_buyer` cho hỏi đáp / bình luận trên sản phẩm (D-202): tác giả đã nhận ít nhất một
+/// Nhãn `verified_buyer` cho hỏi đáp / bình luận trên sản phẩm: tác giả đã nhận ít nhất một
 /// dòng hàng của sản phẩm. Chỉ đọc bảng của `orders`.
 pub(crate) struct VerifiedBuyer(pub Arc<OrdersService>);
 

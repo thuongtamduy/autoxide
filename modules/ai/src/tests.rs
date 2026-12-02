@@ -404,7 +404,7 @@ async fn cong_token_dong_thoi() {
     .unwrap();
 }
 
-/// Bước 33 (D-275): khách đặt khoá và mô hình riêng thì lời gọi của khách đi bằng chúng; hạn mức
+/// Bước 33: khách đặt khoá và mô hình riêng thì lời gọi của khách đi bằng chúng; hạn mức
 /// đếm riêng từng khách.
 #[tokio::test]
 async fn khoa_mo_hinh_va_han_muc_theo_khach() {

@@ -1,4 +1,4 @@
-//! Thời gian thực qua stream SSE của kernel (D-20261119-step61-stream-audience): người mua nhận event
+//! Thời gian thực qua stream SSE của kernel: người mua nhận event
 //! của cuộc trò chuyện của mình, người khác thì không; nhân viên nhánh khác không nhận.
 
 use std::time::Duration;

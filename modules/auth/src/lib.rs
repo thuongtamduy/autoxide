@@ -1,8 +1,8 @@
 //! Module `auth`: tài khoản người dùng và mật khẩu.
 //!
 //! Đây là module của core, không phải module nghiệp vụ: mọi bản cài Autoxide đều
-//! cần nó. Hiện có: người dùng với mật khẩu hash bằng Argon2id (D-044), đăng nhập
-//! bằng access token và refresh token xoay vòng (D-045). Các mục sau của lộ trình
+//! cần nó. Hiện có: người dùng với mật khẩu hash bằng Argon2id, đăng nhập
+//! bằng access token và refresh token xoay vòng. Các mục sau của lộ trình
 //! thêm role, permission và API key vào chính module này.
 //!
 //! Module khác KHÔNG đọc bảng `auth_…`; chúng lấy người dùng qua trait
@@ -118,7 +118,7 @@ struct AuthModule {
     config: Option<AuthConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (endpoint, tool MCP, job, event nghe, kiểm tra của `doctor`, hook tách khách, trait cho module khác).
 impl Module for AuthModule {
     fn manifest(&self) -> Manifest {
@@ -129,7 +129,7 @@ impl Module for AuthModule {
         )
         // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
         .essential()
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được bật kèm (bước
         // 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
@@ -145,8 +145,8 @@ impl Module for AuthModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules([cleanup::schedule()])
-        // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau
-        // (D-20261121-registration-uniform). Hành vi cũ giữ tới ngày sunset.
+        // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau.
+        // Hành vi cũ giữ tới ngày sunset.
         .deprecations([autoxide_kernel::http::Deprecation::post("/register", "2026-11-21")
             .sunset("2027-05-21")
             .successor("/api/v1/auth/registrations")])
@@ -181,7 +181,7 @@ impl Module for AuthModule {
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
         let entitlements: autoxide_kernel::entitlement::EntitlementsHandle = context.kernel()?;
         let administrator = Arc::new(doctor::Administrator { databases: databases.clone() });
-        // Chính sách đăng nhập theo khách (D-20261126-tenant-login-policy): đọc cài đặt ở nút gốc qua `organizations`.
+        // Chính sách đăng nhập theo khách: đọc cài đặt ở nút gốc qua `organizations`.
         let policy = policy::TenantPolicy::new(
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
         );
@@ -303,7 +303,7 @@ impl Module for AuthModule {
             context.permissions().clone(),
             outbox.clone(),
         ));
-        // Máy chủ uỷ quyền OAuth cho client MCP (bước 71 G4, D-20261126-mcp-oauth): bật khi có public URL và trang
+        // Máy chủ uỷ quyền OAuth cho client MCP (bước 71 G4): bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context
             .require::<autoxide_kernel::public_url::PublicUrl>()
@@ -349,7 +349,7 @@ impl Module for AuthModule {
         // `Arc<X>` tự đổi thành `Arc<dyn Trait>`: bên dùng chỉ thấy trait.
         context.provide::<dyn Authenticator>(Arc::new(authenticator))?;
         context.provide::<dyn api::Users>(users.clone())?;
-        // Mail của sandbox chỉ tới nhân viên khách gốc vào được sandbox (D-232).
+        // Mail của sandbox chỉ tới nhân viên khách gốc vào được sandbox.
         context.provide::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients>(
             Arc::new(sandbox::StaffRecipients { databases: databases.clone() }),
         )?;
@@ -540,14 +540,14 @@ impl AuthModule {
         // Lệnh sinh dữ liệu đo (bước 39 B1): chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(administrator.databases.clone()))?;
-        // Uỷ quyền vào sandbox (bước 38, D-232): nghe event sandbox của kernel; rào quyền theo khách bị xoá.
+        // Uỷ quyền vào sandbox (bước 38): nghe event sandbox của kernel; rào quyền theo khách bị xoá.
         for subscription in sandbox::subscriptions() {
             context.subscribe(subscription)?;
         }
         for subscription in guardrail::subscriptions(Some(state.guardrails.clone())) {
             context.subscribe(subscription)?;
         }
-        // Sao role vào sandbox mới (bước 38, D-232).
+        // Sao role vào sandbox mới (bước 38).
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::RoleCopy { roles: state.roles.clone() }),
         )?;
@@ -566,7 +566,7 @@ impl AuthModule {
         Ok(())
     }
 
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {

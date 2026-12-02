@@ -1,4 +1,4 @@
-//! Uỷ quyền theo cây khách hàng (bước 34 mục 10, D-310).
+//! Uỷ quyền theo cây khách hàng (bước 34 mục 10).
 //!
 //! Khách cha P cấp: "người giữ role R (ở nút gốc của P) được làm việc ở khách con C, tại nút O của
 //! C, với các permission của R". Người đó gọi API như thường bằng credential của P, kèm header

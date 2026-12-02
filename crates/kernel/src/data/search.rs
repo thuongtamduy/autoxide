@@ -53,7 +53,7 @@ pub fn fold(text: &str) -> String {
 
 /// The form compared in "exact diacritic" matching: like [`normalize`], then merges letters and marks into
 /// one form (Unicode NFC), so `Ảnh` typed on one machine or another gives the same string, while "anh" differs.
-/// Used as the ranking tier before searching (D-202): in Vietnamese, `dấu / dầu / dâu` mean different things.
+/// Used as the ranking tier before searching: in Vietnamese, `dấu / dầu / dâu` mean different things.
 pub fn exact_key(text: &str) -> String {
     normalize(text).nfc().collect()
 }

@@ -1,8 +1,8 @@
-//! Module `organizations`: cây tổ chức trong mỗi khách (bước 34, D-185) — trụ sở → vùng → cửa
+//! Module `organizations`: cây tổ chức trong mỗi khách (bước 34) — trụ sở → vùng → cửa
 //! hàng / kho / người bán…, loại nút do khách tự đặt, vòng đời của nút (chờ duyệt, hoạt động, tạm
 //! khoá, lưu trữ: khoá một nút thì cả nhánh ngừng ghi), dời nút.
 //!
-//! Cấu trúc cây ở kernel (`autoxide_kernel::tenancy::OrgTree`, D-303) để module nào cũng lọc dữ
+//! Cấu trúc cây ở kernel (`autoxide_kernel::tenancy::OrgTree`) để module nào cũng lọc dữ
 //! liệu của mình theo nhánh được; module này giữ phần nghĩa của nút và API quản lý cây.
 
 pub mod api;
@@ -48,7 +48,7 @@ struct OrganizationsModule {
     config: Option<OrganizationsConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, seed khách mới, trait cho module khác).
 impl Module for OrganizationsModule {
     fn manifest(&self) -> Manifest {
@@ -65,16 +65,16 @@ impl Module for OrganizationsModule {
             "The organization tree inside each tenant (head office, regions, stores, sellers…), its \
              unit types, life cycle and settings.",
         )
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .navigation(navigation)
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 .copy_on_split(&["organizations_unit_type"])
                 .table("organizations_unit", TablePolicy::OrgTree { id: "id", parent: "parent_id" })
                 .by_org(&["organizations_setting", "organizations_profile"])
-                // Nhóm nút (D-232): nhóm chép sang khách mới khi tách (nhập khi gộp), thành viên đi theo
+                // Nhóm nút: nhóm chép sang khách mới khi tách (nhập khi gộp), thành viên đi theo
                 // nút của nó.
                 .copy_on_split(&["organizations_group"])
                 .table("organizations_group_member", TablePolicy::ByOrg { column: "org_id" }),
@@ -117,7 +117,7 @@ impl Module for OrganizationsModule {
         let service = Arc::new(service);
         context.resource_type(profile::STORE, Arc::new(profile::StoreResolver))?;
         context.resource_type(unit_resource::UNIT, Arc::new(unit_resource::UnitResolver))?;
-        // Gợi ý tìm của website (D-201): cửa hàng công khai.
+        // Gợi ý tìm của website: cửa hàng công khai.
         context.contribute::<dyn autoxide_kernel::unstable::suggest::SuggestSource>(Arc::new(
             suggest::Stores(service.clone()),
         ))?;

@@ -37,7 +37,7 @@ pub(crate) const RESTOCK_CONFIRM_URL: Setting = Setting::new(
 )
 .with_example("https://www.example.com/restock-alert?token={token}");
 
-/// Trang xác nhận báo có hàng lại theo từng khách (D-20261125-tenant-link-templates).
+/// Trang xác nhận báo có hàng lại theo từng khách.
 pub(crate) const RESTOCK_CONFIRM_LINK: autoxide_kernel::tenancy::TenantSetting =
     autoxide_kernel::tenancy::TenantSetting::link(
         "inventory.link.restock_confirm",

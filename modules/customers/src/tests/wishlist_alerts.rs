@@ -1,4 +1,4 @@
-//! Báo yêu thích có hàng lại / giảm giá (D-233): tự bật kèm đồng ý, chỉ giảm thật so với mốc, bỏ người
+//! Báo yêu thích có hàng lại / giảm giá: tự bật kèm đồng ý, chỉ giảm thật so với mốc, bỏ người
 //! đã đăng ký ở `inventory`, gom lô tối đa 10, trần mỗi ngày, chỉ trong khung giờ, rút đồng ý thì dừng.
 
 use super::fake_shop::CatalogExt as _;

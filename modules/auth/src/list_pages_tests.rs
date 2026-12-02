@@ -1,4 +1,4 @@
-//! Danh sách của `auth` đổi sang `Page<T>` (bước 70 P9 mục 3, D-20261125-list-pages): tool MCP nhận cùng tham số
+//! Danh sách của `auth` đổi sang `Page<T>` (bước 70 P9 mục 3): tool MCP nhận cùng tham số
 //! trang với REST và trả đúng trang, đúng con trỏ như REST. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;

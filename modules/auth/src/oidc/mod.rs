@@ -75,8 +75,8 @@ struct StateData {
     redirect_uri: String,
     /// Lượt liên kết từ phần tài khoản (`/me/identities/{slug}/start`): người đang đăng nhập.
     link_user_id: Option<Uuid>,
-    /// Bản băm của `browser_secret` khi giao diện xin gắn lượt vào trình duyệt đang dùng
-    /// (D-20261121-oidc-browser-binding). Lượt mở trước khi có trường này: vắng.
+    /// Bản băm của `browser_secret` khi giao diện xin gắn lượt vào trình duyệt đang dùng.
+    /// Lượt mở trước khi có trường này: vắng.
     #[serde(default)]
     browser: Option<String>,
 }
@@ -283,7 +283,7 @@ impl OidcService {
     /// Gỡ liên kết `id` của người dùng `user_id`. Không gỡ cách đăng nhập cuối cùng (không mật
     /// khẩu, không passkey, không liên kết nào khác): `auth.identity_last_method`.
     ///
-    /// Kiểm và gỡ trong CÙNG transaction, sau khi khoá dòng người dùng (`rows::lock_one`, D-181):
+    /// Kiểm và gỡ trong CÙNG transaction, sau khi khoá dòng người dùng (`rows::lock_one`):
     /// hai lần gỡ hai liên kết cùng lúc nối đuôi nhau, bên sau đếm lại thấy chỉ còn một cách thì
     /// từ chối. Trước đây kiểm ngoài transaction: trên Postgres cả hai cùng thấy "còn hai liên
     /// kết" và người dùng tự khoá mình ra ngoài (mục 24 của bản rà lỗi đua 11/2026).
@@ -566,7 +566,7 @@ impl OidcService {
                 // Một trong hai phía chưa xác minh: không gộp (ai đó dựng sẵn tài khoản bằng email
                 // của người khác, hay nhà cung cấp cho đặt email tuỳ ý).
                 // Nhà cung cấp do người quyền thấp hơn chủ tài khoản cấu hình: không tự gộp
-                // (D-20261121-oidc-link-covers) — chủ tài khoản đăng nhập rồi tự liên kết.
+                // — chủ tài khoản đăng nhập rồi tự liên kết.
                 if !external.email_verified
                     || user.email_verified_at.is_none()
                     || !self.configurer_covers(tenant, provider, &user).await?
@@ -611,8 +611,7 @@ impl OidcService {
             return Ok(false);
         };
         // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
-        // quản lý nhà cung cấp thì nhà cung cấp không tự gộp vào tài khoản có quyền nào
-        // (D-20261125-durable-grants).
+        // quản lý nhà cung cấp thì nhà cung cấp không tự gộp vào tài khoản có quyền nào.
         if !by.is_active()
             || by.realm != Realm::Staff
             || !actor.has(&crate::permissions::OIDC_MANAGE)
@@ -744,7 +743,7 @@ impl OidcService {
         }
         // Role mặc định: kiểm lại người cấu hình LÚC DÙNG, như người mời khi nhận lời mời — còn tồn
         // tại, còn hoạt động, còn `auth.oidc.manage` và hiện tại tự trao được role đó ở nút đó. Không
-        // đạt (kể cả nhà cung cấp chưa có người cấu hình) thì không tạo tài khoản (D-20261125-durable-grants).
+        // đạt (kể cả nhà cung cấp chưa có người cấu hình) thì không tạo tài khoản.
         if realm == Realm::Staff && provider.default_role_id.is_some() {
             self.require_configurer_grants_default(tenant, provider).await?;
         }
@@ -765,7 +764,7 @@ impl OidcService {
         let role = provider.default_role_id;
         let reference = crate::role::member_reference(user.id);
         let limit = &crate::role::MEMBERS_LIMIT;
-        // Hạn mức số nhân sự (bước 35): giữ chỗ ngoài transaction, lỗi thì trả lại (D-326).
+        // Hạn mức số nhân sự (bước 35): giữ chỗ ngoài transaction, lỗi thì trả lại.
         let reserved = match role {
             Some(_) => self.entitlements.reserve(tenant.id(), limit, 1, &reference).await,
             None => Ok(()),

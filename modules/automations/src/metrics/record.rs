@@ -56,7 +56,7 @@ impl EventHandler for FactHandler {
             return Ok(());
         }
         let transaction = tenant.database().begin_write().await?;
-        // Nhận lại event không cộng hai lần (D-054).
+        // Nhận lại event không cộng hai lần.
         let seen = metric_seen::Entity::insert(metric_seen::ActiveModel {
             tenant_id: Set(tenant.id().as_uuid()),
             event_id: Set(event.id),

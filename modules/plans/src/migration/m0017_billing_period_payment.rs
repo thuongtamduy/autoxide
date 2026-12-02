@@ -1,4 +1,4 @@
-//! Id lượt thu của `ledger` đã trả kỳ (D-20261130-unclaimed-payments): `plans` nhận "kỳ đã trả bằng chính khoản này" theo
+//! Id lượt thu của `ledger` đã trả kỳ: `plans` nhận "kỳ đã trả bằng chính khoản này" theo
 //! id lượt thu, không theo mã của đối tác. Cột cho phép null (kỳ trả tay, kỳ trả trước bản này): mở rộng, không phá bản
 //! đang chạy.
 

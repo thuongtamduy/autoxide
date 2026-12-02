@@ -1,6 +1,6 @@
 //! Endpoint SCIM 2.0 (RFC 7644) dưới `/api/v1/auth/scim/v2`, cho hệ thống danh tính của khách
-//! (Entra ID, Okta, Google Workspace). Khác các endpoint khác của Autoxide có chủ đích
-//! (D-20261121-scim): thân `application/scim+json`, danh sách `ListResponse`, phân trang
+//! (Entra ID, Okta, Google Workspace). Khác các endpoint khác của Autoxide có chủ đích:
+//! thân `application/scim+json`, danh sách `ListResponse`, phân trang
 //! `startIndex` / `count`, lỗi theo lược đồ lỗi SCIM, xác thực bằng token SCIM của khách (không
 //! phải access token / API key). Handler chỉ đọc request, gọi `ScimService`, trả JSON.
 
@@ -213,7 +213,7 @@ pub(super) fn json_body(body: &[u8]) -> Result<Value, ScimError> {
 #[endpoint(
     get,
     path = "/scim/v2/Users",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_list_users",
     security(("bearer" = [])),
@@ -256,7 +256,7 @@ async fn scim_list_users(
 #[endpoint(
     post,
     path = "/scim/v2/Users",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_create_user",
     security(("bearer" = [])),
@@ -285,7 +285,7 @@ async fn scim_create_user(
 #[endpoint(
     get,
     path = "/scim/v2/Users/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_get_user",
     security(("bearer" = [])),
@@ -316,7 +316,7 @@ async fn scim_get_user(
 #[endpoint(
     put,
     path = "/scim/v2/Users/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_replace_user",
     security(("bearer" = [])),
@@ -352,7 +352,7 @@ async fn scim_replace_user(
 #[endpoint(
     patch,
     path = "/scim/v2/Users/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_patch_user",
     security(("bearer" = [])),
@@ -388,7 +388,7 @@ async fn scim_patch_user(
 #[endpoint(
     delete,
     path = "/scim/v2/Users/{id}",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_delete_user",
     security(("bearer" = [])),
@@ -422,7 +422,7 @@ async fn scim_delete_user(
 #[endpoint(
     get,
     path = "/scim/v2/ServiceProviderConfig",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_service_provider_config",
     responses(
@@ -439,7 +439,7 @@ async fn scim_service_provider_config() -> Reply {
 #[endpoint(
     get,
     path = "/scim/v2/ResourceTypes",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_resource_types",
     responses(
@@ -456,7 +456,7 @@ async fn scim_resource_types() -> Reply {
 #[endpoint(
     get,
     path = "/scim/v2/Schemas",
-    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
+    // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách.
     public,
     operation_id = "scim_schemas",
     responses(

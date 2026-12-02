@@ -308,7 +308,7 @@ async fn local_day_uses_org_timezone() {
 }
 
 /// Một module khai cùng một loại (giống hệt) ở hai event: `kinds` của service (và `GET /kinds`) chỉ có một dòng
-/// cho loại đó (D-20261126-list-pages-cluster-2).
+/// cho loại đó.
 #[tokio::test]
 async fn loai_khai_giong_het_o_hai_event_chi_mot_dong() {
     use autoxide_kernel::unstable::report::FactSource;

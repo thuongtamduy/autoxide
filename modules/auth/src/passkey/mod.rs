@@ -1,5 +1,4 @@
-//! Passkey (WebAuthn): đăng nhập bằng vân tay, Face ID, khoá bảo mật thay cho mật khẩu
-//! (D-077).
+//! Passkey (WebAuthn): đăng nhập bằng vân tay, Face ID, khoá bảo mật thay cho mật khẩu.
 
 pub(crate) mod authenticators;
 mod cascade;
@@ -9,7 +8,7 @@ mod webauthn;
 
 pub(crate) use entity::PasskeyRow as Passkey;
 
-/// RP ID theo khách (mục 3 của đợt cấu hình theo khách, D-20261126-tenant-passkey-rp): một tên miền khách đã xác minh.
+/// RP ID theo khách (mục 3 của đợt cấu hình theo khách): một tên miền khách đã xác minh.
 pub(crate) const TENANT_RP_ID: autoxide_kernel::tenancy::TenantSetting =
     autoxide_kernel::tenancy::TenantSetting::own_domain(
         "auth.passkey_rp_id",

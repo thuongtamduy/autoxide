@@ -1,9 +1,8 @@
 # Bước 48 — Bán đa kênh (`channels`)
 
 > Lộ trình: `docs/ROADMAP.md` bước 48 · Thiết kế: `docs/research/business-foundation.md` mục 8 (bộ nối
-> đối tác là module riêng), mục 9 · Quyết định: D-187, D-191, D-194 · Đặc tả liên quan:
+> đối tác là module riêng), mục 9 · Đặc tả liên quan:
 > `docs/steps/45-orders.md` (`OrderIntake`), `docs/steps/42-…` (`inventory`)
-> Đã gộp các quyết định: D-204, D-222, D-223…D-227 (D-228).
 > Nguồn đối chiếu thiết kế đợt 2: `docs/prompts/ui-phase2-api.md`; màn tương ứng ghi trong
 > `docs/research/ui-traceability.md`.
 
@@ -11,12 +10,12 @@
 
 Người bán ở Việt Nam bán cùng lúc trên website của mình, Shopee, Lazada, TikTok Shop, Facebook / Zalo
 mà vẫn **một kho, một danh sách sản phẩm, đơn từ mọi nơi về một chỗ**. Xong bước này: core có trait
-`SalesChannel` để mỗi sàn / mạng xã hội là một module bộ nối riêng (làm khi có tài khoản thử, D-191);
+`SalesChannel` để mỗi sàn / mạng xã hội là một module bộ nối riêng (làm khi có tài khoản thử);
 liên kết biến thể với mã trên từng kênh và giá riêng theo kênh; đồng bộ tồn có phần để dành cho từng
 kênh; đơn từ kênh vào `orders` với kênh nguồn, trừ kho chung, **không trùng khi kênh gửi lại**; báo cáo
 theo kênh; đối soát tiền kênh trả với sổ cái. Bộ nối giả (`fake`) chạy trong test. Ngoài các sàn, website
 công bố **nguồn cấp sản phẩm** (product feed) cho quảng cáo mua sắm của Google (Merchant Center) và danh mục
-sản phẩm của Meta (Facebook / Instagram) (D-204).
+sản phẩm của Meta (Facebook / Instagram).
 
 ## Bắt đầu khi
 
@@ -30,7 +29,7 @@ sản phẩm của Meta (Facebook / Instagram) (D-204).
 Crate mới `modules/channels` (`autoxide-channels`), đăng ký sau `orders`. Bố cục: `accounts/`,
 `listings/` (liên kết, giá theo kênh), `stock/` (phân bổ, đẩy tồn), `inbound/` (đơn vào, webhook,
 kéo đơn), `fulfillment.rs` (đẩy trạng thái giao lên kênh), `settlements/`, `registry.rs` (sổ bộ nối),
-`feeds/` (nguồn cấp sản phẩm, D-204), cùng các file chuẩn (`lib.rs`, `api.rs`, `config.rs`,
+`feeds/` (nguồn cấp sản phẩm), cùng các file chuẩn (`lib.rs`, `api.rs`, `config.rs`,
 `permissions.rs`, `events.rs`, `entity/`, `migration/`, `http/`, `tools.rs`, `tests/` — bộ nối giả ở
 `tests/fake_channel.rs`).
 
@@ -91,7 +90,7 @@ Credentials giải mã từ kho secret theo khách ngay trước khi gọi, khô
 
 `channels_listings` ánh xạ (tài khoản, biến thể) ↔ (`external_item_id`, `external_sku`). Đăng sản phẩm
 từ `catalog` (`Catalog::snapshot` + nội dung, ảnh) lên kênh bằng `upsert_listing` qua job. Giá theo
-kênh (D-222, một cách làm): không đặt → giá bảng giá của cửa hàng gắn với tài khoản; giá cố định cho một
+kênh (một cách làm): không đặt → giá bảng giá của cửa hàng gắn với tài khoản; giá cố định cho một
 tin đăng → `price_rule` = `Money`, có `effective_from` (giữ ở đây); giá theo % trên giá cửa hàng = **bảng
 giá suy ra** của `catalog` có cột `channel` (đặc tả 41) — `price_rule` chỉ tham chiếu `price_list_id` của
 bảng giá đó, làm tròn theo `catalog_rounding_rules`; `channels` không tự tính phần trăm hay làm tròn. Nghe
@@ -114,7 +113,7 @@ Mỗi (tài khoản, biến thể) — hay mặc định của tài khoản — 
   và `consume_allocation(tenant, reference, order_reference, quantity) -> Result<u64, Error>` (chuyển
   phần giữ sang giữ chỗ của đơn trong một transaction của `inventory`). Đơn từ kênh đó tiêu phần cứng
   trước, phần thiếu lấy từ tồn chung. Số đẩy lên kênh = phần giữ riêng còn lại + phần chia theo tỉ lệ từ
-  tồn chung (`share_bp`, mặc định 0 với `reserved`) − `buffer_qty`, không âm (D-223…D-227, đợt 2).
+  tồn chung (`share_bp`, mặc định 0 với `reserved`) − `buffer_qty`, không âm (đợt 2).
 
 **Không bán quá** trong Autoxide được bảo đảm bởi `inventory`: mọi đơn (web, POS, kênh) đều giữ chỗ
 nguyên tử. Rủi ro còn lại là độ trễ của kênh — hai kênh cùng bán cái cuối trong khoảng chưa đồng bộ:
@@ -151,7 +150,7 @@ dòng mới. Job `channels.import_order`:
    kênh huỷ sau khi nhập → `cancelled_by_channel` và đơn của `orders` cũng huỷ.
 6. Người xử lý đóng xung đột hay đơn bán quá bằng `POST /inbound-orders/{id}/resolve` → `resolved`, kèm
    `resolution_code` (danh sách lý do `channels.inbound_resolution` khai qua `Module::reason_lists`, kiểm bằng
-   `ReasonCodes::ensure` — D-223) và ghi chú.
+   `ReasonCodes::ensure`) và ghi chú.
 
 Đơn kênh mà người bán tự giao (`fulfilled_by_channel = false`): nghe `shipping.shipment_created` /
 `orders.order_status_changed` của đơn có kênh nguồn → `update_fulfillment` (mã vận đơn, hãng) qua job.
@@ -177,7 +176,7 @@ nhận). Khớp từng dòng với đơn (`external_order_id` → `order_id`) v�
 `channel_receivable` của tài khoản sau đối soát = tiền kênh còn nợ — báo cáo
 `GET /settlements/summary` so với sổ cái.
 
-### Nguồn cấp sản phẩm cho Google, Meta (D-204)
+### Nguồn cấp sản phẩm cho Google, Meta
 
 Quảng cáo mua sắm của Google (Merchant Center) và danh mục sản phẩm của Meta (Facebook / Instagram) đọc
 **nguồn cấp sản phẩm** (product feed) — một tệp do website công bố, họ tải định kỳ. Khác bộ nối sàn: không
@@ -185,7 +184,7 @@ nhận đơn, không cần tài khoản API, chỉ công bố dữ liệu công 
 
 - **Dựng tệp bằng job** `channels.build_feed` (lịch theo cấu hình của nguồn, mặc định mỗi 6 giờ, và khi
   có event giá / tồn / trạng thái sản phẩm thì gom lại dựng một lần sau 15 phút): đọc qua `api` của
-  `catalog` (tên, mô tả, ảnh, GTIN, thương hiệu, biến thể, đường dẫn — dữ liệu JSON-LD của D-201),
+  `catalog` (tên, mô tả, ảnh, GTIN, thương hiệu, biến thể, đường dẫn — dữ liệu JSON-LD),
   `inventory` (mức công khai `in_stock` / `out` / `preorder` — không lộ số tồn), `promotions` (giá khuyến
   mại không cần mã và hạn của nó). Ghi theo lô, không giữ cả danh mục trong bộ nhớ. Chỉ sản phẩm
   `active`, công khai ở cửa hàng đó. Tệp đã dựng lưu qua `media` riêng tư hay `files` (`media_id`); lỗi từng
@@ -195,7 +194,7 @@ nhận đơn, không cần tài khoản API, chỉ công bố dữ liệu công 
   tệp.
 - **Đúng chuẩn.** Trường bắt buộc theo đặc tả của Google Merchant Center và Meta Commerce tại thời điểm làm
   (tra tài liệu chính thức, ghi phiên bản trong DECISIONS); giá kèm mã tiền tệ, tiền là số nguyên đơn vị
-  nhỏ nhất đổi sang chuỗi đúng định dạng; giá gạch là giá ngay trước khuyến mại (Luật Giá, D-201 — cần
+  nhỏ nhất đổi sang chuỗi đúng định dạng; giá gạch là giá ngay trước khuyến mại (Luật Giá — cần
   đối chiếu).
 
 ### Bảng dữ liệu
@@ -206,7 +205,7 @@ migration có `down`; `outbox_migration`, `jobs_migration`).
 | Bảng | Cột chính | Khoá / index |
 |---|---|---|
 | `channels_accounts` | `id`, `tenant_id`, `org_id` (cửa hàng sở hữu), `kind`, `name`, `external_shop_id` NULL, `credentials_ref` (kho secret), `warehouse_org_ids` text, `price_list_org_id` NULL, `settings` text (`auto_cancel_oversold`, `order_pull_minutes`…), `status` (`active/paused/reauth_required/unavailable/disconnected`), `order_cursor` NULL, `last_synced_at` NULL, `created_at`, `updated_at` | unique (`tenant_id`, `kind`, `external_shop_id`); index (`tenant_id`, `org_id`) |
-| `channels_listings` | `id`, `tenant_id`, `account_id`, `variant_id`, `external_item_id` NULL, `external_sku`, `channel_attributes` text, `price_rule` text NULL (giá cố định `Money` + `effective_from`, hay tham chiếu `price_list_id`, D-222), `status` (`draft/pending/live/rejected/delisted/error`), `last_error` NULL, `last_pushed_price_*` NULL, `last_pushed_stock` NULL, `last_pushed_at` NULL, `updated_at` | unique (`tenant_id`, `account_id`, `variant_id`); unique (`tenant_id`, `account_id`, `external_sku`); index (`tenant_id`, `account_id`, `external_item_id`) |
+| `channels_listings` | `id`, `tenant_id`, `account_id`, `variant_id`, `external_item_id` NULL, `external_sku`, `channel_attributes` text, `price_rule` text NULL (giá cố định `Money` + `effective_from`, hay tham chiếu `price_list_id`), `status` (`draft/pending/live/rejected/delisted/error`), `last_error` NULL, `last_pushed_price_*` NULL, `last_pushed_stock` NULL, `last_pushed_at` NULL, `updated_at` | unique (`tenant_id`, `account_id`, `variant_id`); unique (`tenant_id`, `account_id`, `external_sku`); index (`tenant_id`, `account_id`, `external_item_id`) |
 | `channels_allocations` | `id`, `tenant_id`, `account_id`, `variant_id` NULL (NULL = mặc định), `mode` (`share/reserved`), `share_bp` INT, `reserved_qty` BIGINT, `buffer_qty` BIGINT, `updated_at` | unique (`tenant_id`, `account_id`, `variant_key`) |
 | `channels_webhook_receipts` | `id`, `tenant_id`, `account_id`, `received_at`, `signature_ok` BOOL, `body` text, `notice_ids` text, `processed_at` NULL, `error` NULL | index (`tenant_id`, `account_id`, `received_at`) — xoá sau `RAW_RETENTION_DAYS` |
 | `channels_inbound_orders` | `id`, `tenant_id`, `account_id`, `external_order_id`, `external_status`, `payload_hash`, `raw` text NULL, `status` (`received/needs_mapping/imported/oversold/conflict/failed/resolved/cancelled_by_channel`), `order_id` NULL, `conflict` text NULL, `resolution_code` NULL, `resolution_note` NULL, `attempts` INT, `received_at`, `updated_at` | unique (`tenant_id`, `account_id`, `external_order_id`); index (`tenant_id`, `status`, `updated_at`), (`tenant_id`, `order_id`) |
@@ -229,17 +228,17 @@ migration có `down`; `outbox_migration`, `jobs_migration`).
 | `GET /accounts/{id}/stock-preview?variant_id=` | `channels.read` | số sẽ đẩy cho từng kênh, kèm cách tính |
 | `POST /webhooks/{account_id}` | công khai (chữ ký của kênh) | luôn trả 200 sau khi lưu; chữ ký sai → 401 `channels.webhook_signature_invalid` |
 | `GET /inbound-orders` · `GET /inbound-orders/{id}` | `channels.orders.manage` | lọc `needs_mapping`, `oversold`, `conflict`, `failed`, `resolved`, `cancelled_by_channel` |
-| `POST /inbound-orders/{id}/mapping` · `POST /inbound-orders/{id}/retry` · `POST /inbound-orders/{id}/resolve` | `channels.orders.manage` | ánh xạ dòng, chạy lại, đóng xung đột / đơn bán quá (`resolve` nhận `resolution_code` + ghi chú, D-223) |
+| `POST /inbound-orders/{id}/mapping` · `POST /inbound-orders/{id}/retry` · `POST /inbound-orders/{id}/resolve` | `channels.orders.manage` | ánh xạ dòng, chạy lại, đóng xung đột / đơn bán quá (`resolve` nhận `resolution_code` + ghi chú) |
 | `GET /settlements` · `GET /settlements/{id}` · `POST /settlement-lines/{id}/resolve` · `GET /settlements/summary` | `channels.finance.read` / `channels.finance.manage` | đối soát |
-| `GET/POST/PATCH/DELETE /feeds` · `POST /feeds/{id}/rotate-token` · `POST /feeds/{id}/build` · `GET /feeds/{id}/issues` | `channels.feeds.manage` | nguồn cấp sản phẩm (D-204) |
-| `GET /public/feeds/{id}.{xml|csv}?token=` | công khai (token) | tệp nguồn cấp; token sai → 404 `channels.feed_not_found` (D-204) |
+| `GET/POST/PATCH/DELETE /feeds` · `POST /feeds/{id}/rotate-token` · `POST /feeds/{id}/build` · `GET /feeds/{id}/issues` | `channels.feeds.manage` | nguồn cấp sản phẩm |
+| `GET /public/feeds/{id}.{xml|csv}?token=` | công khai (token) | tệp nguồn cấp; token sai → 404 `channels.feed_not_found` |
 | `GET /reports/channels?from&to` | `channels.read` + `orders.reports.read` | doanh thu theo kênh (gọi báo cáo của `orders` qua `api` hay dùng `group_by=channel`), phí, thực nhận |
 
 ### Tool MCP
 
 `list_channel_accounts` (`read_only`), `channel_stock_preview` (`read_only`), `set_channel_allocation`,
 `link_listing`, `list_inbound_orders` (`read_only`), `map_inbound_order`, `retry_inbound_order`,
-`channel_settlement_summary` (`read_only`), `list_feed_issues` (`read_only`), `build_feed` (D-204). Cùng
+`channel_settlement_summary` (`read_only`), `list_feed_issues` (`read_only`), `build_feed`. Cùng
 service và permission như REST.
 
 ### Event
@@ -261,7 +260,7 @@ Nghe: `inventory.stock_changed`, `catalog.price_changed`, `catalog.product_statu
 `FULL_SYNC_HOURS`), `channels.publish_listing` (enqueue), `channels.push_fulfillment` (enqueue),
 `channels.fetch_settlements` (mỗi ngày), `channels.renew_allocations` (mỗi giờ, chế độ `reserved`),
 `channels.purge_raw` (mỗi ngày), `channels.build_feed` (theo lịch của nguồn, mặc định mỗi 6 giờ, và gom
-event giá / tồn / trạng thái sản phẩm dựng một lần sau 15 phút — D-204).
+event giá / tồn / trạng thái sản phẩm dựng một lần sau 15 phút).
 
 ### Cấu hình
 
@@ -273,7 +272,7 @@ event giá / tồn / trạng thái sản phẩm dựng một lần sau 15 phút 
 ### Permission
 
 `channels.read`, `channels.manage`, `channels.orders.manage`, `channels.finance.read`,
-`channels.finance.manage`, `channels.feeds.manage` (D-204).
+`channels.finance.manage`, `channels.feeds.manage`.
 
 ### Mã lỗi
 
@@ -294,9 +293,9 @@ event giá / tồn / trạng thái sản phẩm dựng một lần sau 15 phút 
 | `channels.mapping_incomplete` | 422 | Còn dòng chưa gắn sản phẩm: {lines}. |
 | `channels.rate_limited` | 503 | Kênh {kind} đang giới hạn tần suất gọi; thử lại sau {seconds} giây. |
 | `channels.settlement_line_not_found` | 404 | Không tìm thấy dòng đối soát. |
-| `channels.feed_not_found` | 404 | Không tìm thấy nguồn cấp sản phẩm. (cả khi token sai — không lộ có nguồn hay không; D-204) |
-| `channels.feed_format_unknown` | 422 | Định dạng nguồn cấp {format} không được hỗ trợ. (D-204) |
-| `channels.feed_building` | 409 | Nguồn cấp đang được dựng; thử lại sau. (D-204) |
+| `channels.feed_not_found` | 404 | Không tìm thấy nguồn cấp sản phẩm. (cả khi token sai — không lộ có nguồn hay không) |
+| `channels.feed_format_unknown` | 422 | Định dạng nguồn cấp {format} không được hỗ trợ. |
+| `channels.feed_building` | 409 | Nguồn cấp đang được dựng; thử lại sau. |
 
 ## Thứ tự làm
 
@@ -334,7 +333,7 @@ lệnh nhận được, tiêm lỗi `RateLimited` / `Unauthorized`, phát webhoo
 - `settlement_matches_and_posts_ledger_once`; `settlement_mismatch_queued`.
 - `rate_limited_connector_reschedules_job`; `unauthorized_marks_account_reauth_required`.
 - `raw_payload_purged_after_retention`.
-- Nguồn cấp sản phẩm (D-204): `feed_chi_co_san_pham_cong_khai_cua_cua_hang`,
+- Nguồn cấp sản phẩm: `feed_chi_co_san_pham_cong_khai_cua_cua_hang`,
   `feed_khong_lo_so_ton_va_gia_von`, `feed_token_sai_tra_404`, `feed_bao_loi_tung_san_pham_thieu_gtin`,
   `feed_gia_khuyen_mai_kem_han`, `feed_dung_dinh_dang_xml_google` (so với tệp mẫu).
 - Rò rỉ: `tenant_isolation`; `store_staff_sees_only_own_store_accounts`.
@@ -346,7 +345,7 @@ lệnh nhận được, tiêm lỗi `RateLimited` / `Unauthorized`, phát webhoo
       bộ nối mà không đọc mã nguồn `channels`.
 - [ ] Quyết định trong `docs/DECISIONS.md`: sổ bộ nối (đăng ký sau), hai chế độ phân bổ và giới hạn
       "không bán quá" khi kênh trễ, bút toán đối soát kênh; API `inventory` mới nếu có thêm; phiên bản đặc
-      tả Google Merchant Center / Meta Commerce dùng cho nguồn cấp (D-204).
+      tả Google Merchant Center / Meta Commerce dùng cho nguồn cấp.
 - [ ] `docs/openapi.json`, `.env.example`, CHANGELOG, ROADMAP; phát hành theo `docs/RELEASING.md`.
 
 ## Chỗ dễ sai
@@ -366,7 +365,7 @@ lệnh nhận được, tiêm lỗi `RateLimited` / `Unauthorized`, phát webhoo
 - **Múi giờ của kênh**: thời gian kênh trả có thể theo giờ địa phương không kèm múi — bộ nối phải đổi ra
   UTC; test với bộ nối giả trả giờ `+07:00`.
 - **Nguồn cấp lộ dữ liệu**: chỉ sản phẩm `active`, công khai ở cửa hàng đó; tồn chỉ ở mức công khai, không số;
-  không giá vốn, không dữ liệu cá nhân; token sai trả 404 như không có nguồn (D-204).
+  không giá vốn, không dữ liệu cá nhân; token sai trả 404 như không có nguồn.
 - **Dữ liệu người mua của kênh** bị che một phần (SĐT `*****123`): không dùng làm `buyer_key` chống bom
   hàng; đơn kênh không đưa vào thống kê COD của bước 45.
 
@@ -378,7 +377,7 @@ lệnh nhận được, tiêm lỗi `RateLimited` / `Unauthorized`, phát webhoo
 - Luật BVDLCN 91/2025 + NĐ 356/2025: dữ liệu người mua nhận từ kênh dùng để giao hàng và chăm sóc đơn;
   không dùng cho tiếp thị nếu không có đồng ý; thời hạn lưu dữ liệu thô là dữ liệu cấu hình.
 - Luật Kế toán 88/2015: bảng kê đối soát và bút toán lưu ít nhất 10 năm.
-- Luật Giá: giá gạch trong nguồn cấp sản phẩm là giá ngay trước khuyến mại (D-201, D-204) — **cần đối chiếu**.
+- Luật Giá: giá gạch trong nguồn cấp sản phẩm là giá ngay trước khuyến mại — **cần đối chiếu**.
 
 ## Agent làm bước này tự quyết
 

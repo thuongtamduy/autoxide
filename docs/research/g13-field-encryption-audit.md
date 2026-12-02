@@ -2,7 +2,7 @@
 
 Trạng thái: **thiết kế, chưa code.** Code sau khi PR 2–5 của G1 (hợp đồng kernel, `docs/research/kernel-contract-1-0.md`)
 được merge, vì cả hai phần cắm vào lớp `db` mới (`#[derive(Record)]`, handle) và bước egress che dữ liệu (§14.1 của thiết
-kế G1). Mục lộ trình: bước 71 G13 (D-20261126-release-1-0-readiness). Đầu vào: `docs/THREAT_MODEL.md`, ranh giới 3 và 5.
+kế G1). Mục lộ trình: bước 71 G13. Đầu vào: `docs/THREAT_MODEL.md`, ranh giới 3 và 5.
 
 Văn bản pháp luật nêu dưới đây cần đối chiếu văn bản gốc / người có chuyên môn pháp lý.
 
@@ -10,9 +10,9 @@ Văn bản pháp luật nêu dưới đây cần đối chiếu văn bản gốc
 
 | Có rồi | Ở đâu | Thiếu gì cho G13 |
 | --- | --- | --- |
-| Niêm phong secret: AES-256-GCM, AAD = mục đích + khách + dòng, `sealed:v1:<key_id>:…`, xoay key bằng `autoxide secrets reseal` | `crates/kernel/src/security/seal.rs` (D-257) | Chỉ cho secret mà module đọc lại (TOTP, key của đối tác). Không có cho dữ liệu cá nhân, chưa có key theo khách, key gốc không tách ra ngoài máy chủ được |
-| Key gốc `AUTOXIDE_SECRET_KEY`; thiếu thì kernel tự sinh và lưu ở `kernel_secrets` | `security/secret.rs` (D-113) | Key gốc nằm trong database thì bản dump chứa cả key gốc (xem §2.2 về key store, nơi giữ tenant key) |
-| Audit là chuỗi băm theo khách: `sequence`, `payload_hash`, `chain_hash`, đầu chuỗi ở `audit_chain`; `autoxide doctor` có bước `audit.chain`; xoá dữ liệu cá nhân vẫn giữ chuỗi | `modules/audit/src/chain.rs` (D-183, D-276) | Chuỗi không có key: ai ghi được database thì tính lại được cả chuỗi. Không neo ra ngoài: xoá đuôi cùng đầu chuỗi không để lại dấu |
+| Niêm phong secret: AES-256-GCM, AAD = mục đích + khách + dòng, `sealed:v1:<key_id>:…`, xoay key bằng `autoxide secrets reseal` | `crates/kernel/src/security/seal.rs` | Chỉ cho secret mà module đọc lại (TOTP, key của đối tác). Không có cho dữ liệu cá nhân, chưa có key theo khách, key gốc không tách ra ngoài máy chủ được |
+| Key gốc `AUTOXIDE_SECRET_KEY`; thiếu thì kernel tự sinh và lưu ở `kernel_secrets` | `security/secret.rs` | Key gốc nằm trong database thì bản dump chứa cả key gốc (xem §2.2 về key store, nơi giữ tenant key) |
+| Audit là chuỗi băm theo khách: `sequence`, `payload_hash`, `chain_hash`, đầu chuỗi ở `audit_chain`; `autoxide doctor` có bước `audit.chain`; xoá dữ liệu cá nhân vẫn giữ chuỗi | `modules/audit/src/chain.rs` | Chuỗi không có key: ai ghi được database thì tính lại được cả chuỗi. Không neo ra ngoài: xoá đuôi cùng đầu chuỗi không để lại dấu |
 | Phân loại trường `data_class = personal \| sensitive \| financial` (thiết kế) | G1 §14, §14.1 | Chỉ nói che khi đọc; chưa nói lưu thế nào |
 
 ## 2. Phần A — mã hoá mức trường
@@ -57,7 +57,7 @@ Phần riêng của file này, không có ở §14.2:
   (production: lỗi) khi key store nằm cùng ổ, cùng đường backup với database, hay khi key gốc bọc key store nằm trong
   database (`kernel_secrets`) mà `KeyProvider` là mặc định.
 - **Định dạng lưu trữ** `enc:v1:<dek_id>:<base64url(nonce 96 bit || ciphertext || tag)>`, cột `TEXT` (như nhau trên SQLite và
-  Postgres), AES-256-GCM qua `ring` (đã có, D-043). `v1` là định dạng lưu trữ: đổi thì thêm `v2`, không sửa. AAD: §14.2 g.
+  Postgres), AES-256-GCM qua `ring` (đã có). `v1` là định dạng lưu trữ: đổi thì thêm `v2`, không sửa. AAD: §14.2 g.
   Bản mã vẫn để lộ **độ dài** của giá trị và việc có / không có giá trị (NULL), §14.2 g; tài liệu người dùng ghi rõ.
 - **Blind index** chỉ cho cột thật sự cần tra đúng giá trị (số điện thoại đăng nhập, số CCCD chống trùng), ghi trong quyết
   định của module; rủi ro lộ tần suất (hai dòng cùng giá trị có cùng chỉ mục). Cách tính và xoay: §14.2 g, h.
@@ -66,7 +66,7 @@ Phần riêng của file này, không có ở §14.2:
   key store và backup cũ. **Ngoại lệ**: DEK của `kernel.audit` và mọi purpose nằm trong chuỗi băm của audit, cùng key của
   chuỗi audit (§3.2), chỉ chuyển sang chế độ chỉ giải mã / chỉ kiểm và dùng key mới cho dòng mới — không mã hoá lại, vì mã
   hoá lại đổi bản mã mà chuỗi đã băm (§14.2 h).
-- **Crypto-shredding theo từng khách đã có**: xoá khách huỷ tenant key (§14.2 b, j; D-20261126-tenant-delete-key-shred), dữ
+- **Crypto-shredding theo từng khách đã có**: xoá khách huỷ tenant key (§14.2 b, j), dữ
   liệu `Sensitive` của khách đó trong mọi backup không mở được nữa. **Theo từng người** (một DEK mỗi chủ thể dữ liệu, xoá DEK
   là xoá dữ liệu của người đó cả trong backup) là bước sau, chỉ cho bảng lớn như hồ sơ KYC; ghi thành quyết định riêng khi
   làm. Xoá theo yêu cầu chủ thể dữ liệu vẫn xoá giá trị như hôm nay.
@@ -125,7 +125,7 @@ AES-GCM nhanh hơn nhiều so với một lượt hỏi database; chi phí thậ
 - **Việc nối vào chuỗi HMAC theo khách do một job niêm phong chạy sau**: job đọc các dòng chưa niêm phong của khách theo thứ
   tự id, tính `chain_hash_v2`, ghi vào dòng và đánh dấu đã niêm phong, cập nhật đầu chuỗi. Đầu chuỗi vì vậy không thành
   điểm tuần tự trên đường request. Dòng chưa niêm phong vẫn đọc được; `doctor` báo dòng chờ niêm phong quá lâu.
-- Xoá dữ liệu cá nhân vẫn giữ chuỗi như D-183 (băm `payload_hash`, không băm dữ liệu). Ghi và niêm phong chỉ dùng
+- Xoá dữ liệu cá nhân vẫn giữ chuỗi (băm `payload_hash`, không băm dữ liệu). Ghi và niêm phong chỉ dùng
   INSERT / UPDATE theo primary key: hai database như nhau.
 
 ## 4. Phối hợp với phiên "Hợp đồng kernel" (G1 / G2)
@@ -148,4 +148,4 @@ Trước PR 1: gate `principal-constructors` có baseline rỗng (§14.2 d).
 5. Audit: `AuditAnchor`, key ký, job `audit.anchor`, `autoxide audit verify --anchors`.
 6. Tài liệu người dùng (EN + VI): cấu hình `KeyProvider`, key store và cách backup, RUNBOOK lộ key.
 
-Mỗi PR chạm kernel, bảo mật: kiểm độc lập trước khi merge (D-20261126-independent-review).
+Mỗi PR chạm kernel, bảo mật: kiểm độc lập trước khi merge.

@@ -343,7 +343,7 @@ impl CustomersService {
     }
 
     /// Tích điểm cho đơn vừa hoàn tất (gọi trong transaction của `facts`): theo quy tắc hiện hành
-    /// và hệ số hạng của hồ sơ, trên tiền hàng đã trả trừ phần hoàn (D-226).
+    /// và hệ số hạng của hồ sơ, trên tiền hàng đã trả trừ phần hoàn.
     pub(crate) async fn earn_for_order(
         &self,
         transaction: &TenantTx,

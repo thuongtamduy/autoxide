@@ -1,10 +1,10 @@
-//! Endpoint mua không cần tài khoản (D-201, D-202, D-204): tra đơn bằng số đơn + mã một lần, token
+//! Endpoint mua không cần tài khoản: tra đơn bằng số đơn + mã một lần, token
 //! xem đơn (header `Order-Token`), huỷ / đổi địa chỉ / mở hỗ trợ bằng token, gắn đơn vãng lai vào
 //! tài khoản, mở hỗ trợ cho đơn của người mua có tài khoản.
 //!
 //! Token đi bằng header riêng `Order-Token` (như `Cart-Token`), không bằng `Authorization`:
 //! `Authorization` là của đăng nhập — kernel xác thực mọi giá trị trong đó và trả 401 nếu không phải
-//! token đăng nhập (D-20261120-step45-guest-orders).
+//! token đăng nhập.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

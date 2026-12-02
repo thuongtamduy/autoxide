@@ -45,14 +45,6 @@ const FIXES: &[(&str, &str)] = &[
         "Write the fragment as changelog.d/<name>.<section>.md with one non-empty bullet; do not edit CHANGELOG.md.",
     ),
     (
-        "decisions-id",
-        "Give the decision file a unique id `D-<YYYYMMDD>-<short-name>` and run `cargo xtask decisions`.",
-    ),
-    (
-        "decisions-ref",
-        "Point to a decision id that exists (see docs/decisions/INDEX.md after `cargo xtask decisions`), or fix the typo.",
-    ),
-    (
         "dependency",
         "Remove the dependency the message names: modules talk to each other only through `autoxide_<module>::api`, and the kernel depends on no module. Move the shared type into `api` or the kernel.",
     ),
@@ -90,7 +82,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "exhaustive",
-        "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first, D-170); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
+        "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
     ),
     (
         "file-length",

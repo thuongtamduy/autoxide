@@ -12,7 +12,7 @@ categories.workspace = true
 publish.workspace = true
 
 [features]
-# The experimental tier (D-20261126-contract-tiers): fakes of the kernel's `unstable::` contracts (SMS, push, payment,
+# The experimental tier: fakes of the kernel's `unstable::` contracts (SMS, push, payment,
 # e-invoice, voice, app stores) and the helpers that return `unstable::` types. Off by default.
 unstable = []
 

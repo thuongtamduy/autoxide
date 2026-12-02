@@ -2,11 +2,11 @@
 //! module contract). The kernel knows no module - dependencies go in one direction, from module to kernel
 //! (`cargo xtask check` verifies this).
 //!
-//! Layout (D-247): files are arranged in private groups - `contracts/` (traits modules provide to each
+//! Layout: files are arranged in private groups - `contracts/` (traits modules provide to each
 //! other), `data/` (database), `security/`, `ops/` (operations), `values/` (value types). On top are the
 //! parts every module touches: `error`, `response`, `i18n`, `module`, `config`, `http`, `event`, `job`,
 //! `mcp`. Public paths do NOT carry the group name: the `pub use` below keeps
-//! `autoxide_kernel::ai::TextModel` for modules in separate repos (D-167), and `crate::ai::…` inside the
+//! `autoxide_kernel::ai::TextModel` for modules in separate repos, and `crate::ai::…` inside the
 //! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::ai`). A new
 //! module goes into the group that fits it (each group file records which step 33+ modules belong there)
 //! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
@@ -39,7 +39,7 @@ pub use security::{
     access, antispam, entitlement, idempotency, ip_hash, net, secret, throttle, tls, tokens,
 };
 pub use values::{csv, decimal, email, money, phone, public_url, slug, template, time};
-// Hạng thử nghiệm (D-20261126-contract-tiers): các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
+// Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 // phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.
 

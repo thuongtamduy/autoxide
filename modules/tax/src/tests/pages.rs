@@ -1,4 +1,4 @@
-//! Danh sách dữ liệu luật của `tax` trả theo trang (bước 70 P9, D-20261125-list-pages): theo `next_cursor` tới
+//! Danh sách dữ liệu luật của `tax` trả theo trang (bước 70 P9): theo `next_cursor` tới
 //! hết đúng bằng cả danh sách, không trùng, đúng thứ tự cũ, hai chiều; tool `tax.rates` cùng trang với REST.
 
 use super::*;

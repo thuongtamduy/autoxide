@@ -1,4 +1,4 @@
-//! The organization tree within a tenant (step 34, D-185): head office → region → store / warehouse / seller…
+//! The organization tree within a tenant (step 34): head office → region → store / warehouse / seller…
 //!
 //! The kernel keeps the **structure** of the tree: two tenant-level tables, present in every database of the fleet:
 //!
@@ -308,7 +308,7 @@ impl OrgTree {
 
     /// Whether `id` is a unit of `tenant`: the tenant's root (which exists even before a tree is built) or a
     /// node of its tree. A permission decision uses it so that a caller with a tenant-wide grant cannot
-    /// attach a record to a unit that does not exist or belongs to another tenant (D-20261125-org-must-exist).
+    /// attach a record to a unit that does not exist or belongs to another tenant.
     pub async fn contains<C: crate::db::Executor>(
         connection: &C,
         tenant: TenantId,

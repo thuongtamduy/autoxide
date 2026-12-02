@@ -1,4 +1,4 @@
-//! Index cho lịch `ledger.retry_refunds` (D-20261130-unclaimed-payments): quét lượt hoàn `pending` theo `updated_at`, như
+//! Index cho lịch `ledger.retry_refunds`: quét lượt hoàn `pending` theo `updated_at`, như
 //! `ledger_payouts_status_sweep_idx` của lịch `ledger.check_payouts`. Chỉ thêm index: không phá bản đang chạy.
 
 use autoxide_kernel::migration::prelude::*;

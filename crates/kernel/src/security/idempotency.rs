@@ -1,5 +1,5 @@
 //! Idempotency key: resending a write command (because of a flaky network, or an AI agent retrying) does not
-//! make it happen twice (D-058).
+//! make it happen twice.
 //!
 //! A client sends the header `Idempotency-Key: <string chosen by the client>` with a `POST`, `PUT`, `PATCH`
 //! or `DELETE` (per the IETF draft "The Idempotency-Key HTTP Header Field"). First time: the request runs

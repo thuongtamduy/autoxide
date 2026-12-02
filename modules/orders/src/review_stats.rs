@@ -1,5 +1,5 @@
 //! Thống kê công khai của đánh giá một sản phẩm: sao, có ảnh, theo biến thể, bản tóm tắt AI đã duyệt
-//! (website bán hàng hiện sẵn — D-109: tóm tắt AI chỉ hiện khi người duyệt).
+//! (website bán hàng hiện sẵn: tóm tắt AI chỉ hiện khi người duyệt).
 
 use sea_orm::sea_query::{Alias, Expr, Func};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};

@@ -1,4 +1,4 @@
-//! Bản chủ đề theo lịch (bước 67, D-234, D-20261122-theme-variants): ghi đè một phần theme gốc của một
+//! Bản chủ đề theo lịch (bước 67): ghi đè một phần theme gốc của một
 //! website (cùng bộ kiểm token), hiệu ứng trang trí trong danh sách cho phép, lịch, độ ưu tiên, trạng
 //! thái `draft` / `active` / `paused`.
 //!
@@ -386,7 +386,7 @@ impl ContentService {
         Ok(site)
     }
 
-    /// Kiểm dữ liệu của bản chủ đề, mọi lỗi một lần (D-083). Ghi đè đi qua cùng bộ kiểm của theme
+    /// Kiểm dữ liệu của bản chủ đề, mọi lỗi một lần. Ghi đè đi qua cùng bộ kiểm của theme
     /// gốc; ảnh của ghi đè phải là ảnh công khai.
     async fn check_variant(
         &self,

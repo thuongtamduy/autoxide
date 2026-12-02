@@ -1,4 +1,4 @@
-//! Câu SQL đã biên dịch được dùng lại với tham số khác (G16 hiệu năng, D-20261130-sqlite-qpsg).
+//! Câu SQL đã biên dịch được dùng lại với tham số khác (G16 hiệu năng).
 //!
 //! Kết nối giữ câu đã biên dịch trong cache (sqlx) và chỉ bind tham số mới ở lần chạy sau. Hai dạng câu
 //! nóng nhất của Autoxide là `cột = ?` (tìm theo khoá, theo khách) và `LIMIT ?` (mọi danh sách có

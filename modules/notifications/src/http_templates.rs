@@ -1,4 +1,4 @@
-//! Route REST của mẫu khách tự soạn (D-206, D-366) dưới `/api/v1/notifications`: schema biến của loại,
+//! Route REST của mẫu khách tự soạn dưới `/api/v1/notifications`: schema biến của loại,
 //! bản nháp, xuất bản, quay lại, xem trước, gửi thử, thương hiệu của mail. Permission được kiểm trong
 //! service TRƯỚC mọi bước tra cứu hay kiểm đầu vào.
 
@@ -344,7 +344,7 @@ async fn list_versions(
     Path((kind, channel, locale)): Path<(String, String, String)>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<VersionResponse>, Error> {
-    // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422 (D-20261126-list-pages-cluster-2).
+    // Kiểm quyền trước khi đọc tham số trang: người không có quyền nhận 403, không phải 422.
     crate::custom::require_read(&principal)?;
     let page = PageRequest::try_from(page)?;
     let target = (kind.as_str(), channel.as_str(), locale.as_str());

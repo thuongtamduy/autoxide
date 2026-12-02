@@ -1,6 +1,6 @@
 //! Control-plane tables of the multi-tenant part (internal `kernel` module, spec 33 "Data tables"):
 //! `kernel_placements`, `kernel_tenants`, `kernel_tenant_domains`. There is no `tenant_id` (class C): they
-//! describe the tenants and belong to no tenant. Every database has the same schema (D-253 item 2), but only
+//! describe the tenants and belong to no tenant. Every database has the same schema, but only
 //! the control database has data.
 //!
 //! The migration seeds the placement `main` (the control database) and the default tenant; the data of an
@@ -130,7 +130,7 @@ impl MigrationTrait for CreateTenancy {
         )
         .await?;
 
-        // Gieo placement `main` và khách mặc định (ID cố định, D-253).
+        // Gieo placement `main` và khách mặc định (ID cố định).
         let now = Timestamp::now();
         let placement = Query::insert()
             .into_table(Alias::new("kernel_placements"))

@@ -734,7 +734,7 @@ class Component extends DCLogic {
       ...s.myViews
     ];
     const allViews = [...TABS.filter(([id]) => ['all', 'pending', 'confirm', 'shipping'].includes(id)).map(([id, label]) => ({ id, label, tab: id, chan: 'all', scope: 'View của hệ thống', custom: false })), ...CUSTOM.map((v) => ({ ...v, custom: true }))];
-    // Lọc bằng lời thường (bước 52, D-201): AI đổi câu thành tham số có trong schema bộ lọc của orders.list
+    // Lọc bằng lời thường (bước 52): AI đổi câu thành tham số có trong schema bộ lọc của orders.list
     // (`POST /api/v1/ai/filters/parse`); người dùng kiểm, sửa rồi mới áp. Ở bản vẽ, bộ hiểu câu là luật từ khoá.
     const NLP = {
       status: { undelivered: ['Chưa giao', 'status=confirmed,preparing,shipping,delivery_failed', ['confirm', 'confirmed', 'prep', 'shipping', 'failed']], pending_payment: ['Chờ thanh toán', 'status=pending_payment', ['unpaid']], shipping: ['Đang giao', 'status=shipping', ['shipping']], delivery_failed: ['Giao thất bại', 'status=delivery_failed', ['failed']], delivered: ['Đã giao', 'status=delivered,completed', ['delivered', 'done']], cancelled: ['Đã huỷ', 'status=cancelled', ['cancelled']] },

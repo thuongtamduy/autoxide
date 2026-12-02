@@ -1,4 +1,4 @@
-//! Loại nội dung tự định nghĩa, phần sau (bước 67, D-235, D-20261123-content-types-later): trang chi tiết
+//! Loại nội dung tự định nghĩa, phần sau (bước 67): trang chi tiết
 //! dựng sẵn (`detail_layout`, khối `content.entry_field`), khối `content.type_list` trên trang, lọc
 //! `cf.<key>` ở danh sách công khai theo giá trị của BẢN ĐĂNG, AI gợi ý bộ trường (chỉ bản nháp). Gate
 //! chạy trên cả SQLite và Postgres.

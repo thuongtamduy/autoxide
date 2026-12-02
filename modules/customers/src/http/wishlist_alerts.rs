@@ -1,4 +1,4 @@
-//! `/me/wishlist/alerts`: người mua tự bật báo khi sản phẩm yêu thích có hàng lại hay giảm giá (D-233).
+//! `/me/wishlist/alerts`: người mua tự bật báo khi sản phẩm yêu thích có hàng lại hay giảm giá.
 
 use std::sync::Arc;
 

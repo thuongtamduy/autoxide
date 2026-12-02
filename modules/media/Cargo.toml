@@ -12,15 +12,14 @@ categories.workspace = true
 publish.workspace = true
 
 [features]
-# `api::testing::FakeMedia` cho test của module khác. Chỉ bật ở `[dev-dependencies]`
-# (D-20261122-module-test-fakes).
+# `api::testing::FakeMedia` cho test của module khác. Chỉ bật ở `[dev-dependencies]`.
 testing = []
-# Bản AVIF của ảnh thu nhỏ (`AUTOXIDE_MEDIA_AVIF`, D-20261121-avif-feature). Không bật mặc định: bộ mã hoá
+# Bản AVIF của ảnh thu nhỏ (`AUTOXIDE_MEDIA_AVIF`). Không bật mặc định: bộ mã hoá
 # `rav1e` kéo proc-macro `paste` đã ngừng bảo trì (RUSTSEC-2024-0436), nên bản build mặc định không có nó.
 avif = ["dep:ravif"]
 # Lệnh `media.bench_seed` sinh dữ liệu đo (bước 39 B1); bật qua feature `bench-seed` của `autoxide`.
-# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit` (D-20261126-contract-tiers): phụ thuộc thường, tuỳ chọn, chỉ
-# bật cùng feature này (D-20261130-bench-seed-testkit).
+# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ
+# bật cùng feature này.
 bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]

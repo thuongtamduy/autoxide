@@ -1,5 +1,4 @@
-//! Module `esms`: bộ nối gửi SMS qua eSMS (Việt Nam) — cài `SmsSender` của kernel (bước 70 P7,
-//! D-20261121-vn-providers, D-20261121-esms-adapter).
+//! Module `esms`: bộ nối gửi SMS qua eSMS (Việt Nam) — cài `SmsSender` của kernel (bước 70 P7).
 //!
 //! **Hạng thử nghiệm: viết theo tài liệu công khai của eSMS, chưa kiểm với dịch vụ thật.**
 //!
@@ -55,7 +54,7 @@ struct EsmsModule {
     config: Option<EsmsConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
+// Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for EsmsModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(

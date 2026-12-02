@@ -1,6 +1,6 @@
 //! Module `menus`: menu của website (thanh danh mục, bảng xổ lớn, menu chân trang, menu phụ) do
 //! người quản trị dựng, mục trỏ tới địa chỉ hay tới đối tượng của bất kỳ module nào qua sổ đối
-//! tượng của kernel (D-238, bước 68). Không nhầm với sổ điều hướng của bước 51
+//! tượng của kernel (bước 68). Không nhầm với sổ điều hướng của bước 51
 //! (`Module::navigation`): đó là menu của trang quản trị.
 //!
 //! Mọi bảng theo khách (bước 33): menu, cache menu công khai và lệnh nhập menu cũ đều của một
@@ -51,7 +51,7 @@ struct MenusModule {
     config: Option<MenusConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, khối, lệnh nhập menu cũ, cấu hình cho giao diện…).
 impl Module for MenusModule {
     fn manifest(&self) -> Manifest {
@@ -103,7 +103,7 @@ impl Module for MenusModule {
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
         };
-        // Luật chéo lúc lưu (D-20261128-settings-one-system): ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
+        // Luật chéo lúc lưu: ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
         let server_locales = config.locales.clone();
         context.require::<autoxide_kernel::tenancy::SettingSystem>()?.rule(
             autoxide_kernel::tenancy::SettingRule::new(

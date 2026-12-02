@@ -1,4 +1,4 @@
-//! Người chịu trách nhiệm cho dữ liệu SCIM (P16 của bước 70, D-20261128-scim-owners).
+//! Người chịu trách nhiệm cho dữ liệu SCIM (P16 của bước 70).
 //!
 //! - **Thành viên nhóm** (`auth_scim_group_members.added_by`): người tạo token SCIM đã đưa người vào nhóm, hay người
 //!   đã duyệt. Luật ánh xạ của nhóm chỉ cấp role cho thành viên mà người này cấp được role đó (quyền LÚC NÀY); còn
@@ -6,7 +6,7 @@
 //!   admin. Thành viên chờ duyệt không bị gỡ role họ đã có (không đổi gì cho người đang giữ).
 //! - **Liên kết tài khoản** (`auth_scim_users.created_by`): người tạo token đã tạo hay nhận về liên kết, hay đã đổi
 //!   email của nó qua SCIM, hay đã duyệt tài khoản — người BẢO LÃNH tài khoản và email của nó. Luật nhóm chỉ cấp
-//!   (nút, role) mà người bảo lãnh cũng cấp được; còn lại chờ duyệt (D-20261129-scim-link-vouch). Duyệt chuyển bảo lãnh
+//!   (nút, role) mà người bảo lãnh cũng cấp được; còn lại chờ duyệt. Duyệt chuyển bảo lãnh
 //!   sang người duyệt và thu hồi mọi cửa vào cũ khi người bảo lãnh cũ không cấp được role của nhóm.
 //!
 //! NULL (dòng trước m0049): không biết ai — không cấp được gì.
@@ -81,7 +81,7 @@ pub(super) struct Wanted {
 
 impl ScimService {
     /// [`Wanted`] của người `user_id`. Kết nối GHI: đọc ngay sau commit nhóm / luật, read replica có thể trễ — thấy
-    /// người đã bị gỡ khỏi nhóm vẫn còn thì không gỡ role (D-20261125-scim-sync-report).
+    /// người đã bị gỡ khỏi nhóm vẫn còn thì không gỡ role.
     pub(super) async fn wanted_grants(
         &self,
         owners: &mut Owners<'_>,
@@ -118,7 +118,7 @@ impl ScimService {
             for row in rows.iter().filter(|row| row.group_id == rule.group_id) {
                 // Người đưa vào nhóm VÀ người bảo lãnh tài khoản (cùng email của nó) đều phải cấp được cặp này: token
                 // quyền thấp tạo tài khoản với email của mình rồi người khác đưa vào nhóm admin thì không cấp
-                // (biến thể (i), D-20261129-scim-link-vouch).
+                // (biến thể (i)).
                 if owners.can_give(row.added_by, pair).await?
                     && owners.can_give(voucher, pair).await?
                 {

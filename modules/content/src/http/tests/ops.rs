@@ -324,7 +324,7 @@ async fn dang_dung_o_dau_chia_trang() {
     .unwrap();
 }
 
-/// "Đang dùng ở đâu" (bước 51, D-267): bài nhúng bài khác thì bài kia biết mình được dùng ở đâu;
+/// "Đang dùng ở đâu" (bước 51): bài nhúng bài khác thì bài kia biết mình được dùng ở đâu;
 /// người không đọc được bản ghi được hỏi thì 404.
 #[tokio::test]
 async fn dang_dung_o_dau() {

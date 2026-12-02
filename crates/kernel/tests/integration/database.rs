@@ -415,7 +415,7 @@ async fn loi_khac_khong_chay_lai() {
 
 /// SQLite không tự lập thống kê cho bộ lập kế hoạch truy vấn (Postgres có autovacuum): kết nối ghi
 /// chạy `PRAGMA optimize` lúc mở, nên mở lại database sau khi dữ liệu lớn lên thì có
-/// `sqlite_stat1` (bước 39, D-20261118-step39-sqlite-optimize). Trên Postgres: thống kê là việc của
+/// `sqlite_stat1` (bước 39). Trên Postgres: thống kê là việc của
 /// autovacuum, kết nối mở lại vẫn chạy bình thường.
 #[tokio::test]
 async fn mo_lai_thi_co_thong_ke_cho_bo_lap_ke_hoach() {

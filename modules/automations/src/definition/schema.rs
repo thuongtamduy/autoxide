@@ -2,7 +2,7 @@
 //! `$ref`). Chỉ phần schema mà tool của Autoxide dùng: `type` (một hay nhiều), `oneOf` / `anyOf`,
 //! `enum`, `required`, `properties`, `additionalProperties: false`, `items`, `minimum` / `maximum`,
 //! `minLength` / `maxLength`, `format: uuid`. Từ khoá khác bỏ qua — tool vẫn tự kiểm lần cuối khi
-//! chạy, đây là kiểm sớm lúc lưu luật để báo lỗi một lần (D-083). Vài chục dòng tự viết thay cho
+//! chạy, đây là kiểm sớm lúc lưu luật để báo lỗi một lần. Vài chục dòng tự viết thay cho
 //! một thư viện JSON Schema đầy đủ (CLAUDE.md: không thêm thư viện khi tự viết đủ).
 //!
 //! Giá trị còn là mẫu (`"{{ event.id }}"`) chưa biết kiểu: bỏ qua, chỉ kiểm có mặt. Chạy thử khô

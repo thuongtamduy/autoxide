@@ -56,8 +56,7 @@ impl RoleService {
     }
 
     /// Như `set_user_roles` (đường chỉ có trong test), do `principal` làm (REST, MCP): role được thêm hay bị
-    /// gỡ phải là role họ cấp được — cùng luật với membership, lời mời và SCIM (PT-9,
-    /// D-20261126-no-self-grant); không thì 403 `auth.role_beyond_you`.
+    /// gỡ phải là role họ cấp được — cùng luật với membership, lời mời và SCIM (PT-9); không thì 403 `auth.role_beyond_you`.
     pub(crate) async fn set_user_roles_as(
         &self,
         tenant: &TenantContext,
@@ -114,7 +113,7 @@ impl RoleService {
             .update::<UserRow>()
             .set(UserRow::UPDATED_AT, now())
             .filter(UserRow::ID.eq(user_id))
-            // Người mua không có role (D-309): như không có người dùng này.
+            // Người mua không có role: như không có người dùng này.
             .filter(UserRow::REALM.eq("staff".to_owned()))
             .exec()
             .await?;
@@ -375,14 +374,14 @@ impl RoleService {
                     .with_param("max", MAX_ROLES_PER_USER),
             );
         }
-        // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần (D-083).
+        // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần.
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng (như `set_user_roles`): hai lần gán cho cùng người nối đuôi nhau.
         let touched = transaction
             .update::<UserRow>()
             .set(UserRow::UPDATED_AT, now())
             .filter(UserRow::ID.eq(user_id))
-            // Người mua không có role (D-309): như không có người dùng này.
+            // Người mua không có role: như không có người dùng này.
             .filter(UserRow::REALM.eq("staff".to_owned()))
             .exec()
             .await?;
@@ -398,8 +397,8 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Membership bị bỏ (nút, role) cũng phải là thứ người gán gỡ được — kể cả permission cấm của role
-        // (D-20261126-no-self-grant); đọc dưới khoá dòng người dùng ở trên.
+        // Membership bị bỏ (nút, role) cũng phải là thứ người gán gỡ được — kể cả permission cấm của role;
+        // đọc dưới khoá dòng người dùng ở trên.
         let held = transaction
             .find::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user_id))
@@ -720,8 +719,7 @@ pub(crate) async fn add_roles(
     Ok(())
 }
 
-/// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng,
-/// D-310).
+/// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng).
 pub(crate) async fn root_roles(tenant: &TenantContext, user_id: Uuid) -> Result<Vec<Uuid>, Error> {
     let root = root_of(tenant.id()).as_uuid();
     Ok(tenant

@@ -63,7 +63,7 @@ impl SessionService {
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng TRƯỚC (Postgres khoá dòng này tới hết transaction): đổi mật
         // khẩu hay khoá tài khoản cũng ghi dòng này trước khi thu hồi phiên, nên hai việc
-        // nối đuôi nhau — token mới không lọt qua lệnh thu hồi (D-079). Tài khoản vừa bị
+        // nối đuôi nhau — token mới không lọt qua lệnh thu hồi. Tài khoản vừa bị
         // khoá thì dừng ở đây.
         if !lock_active_user(&transaction, user.id).await? {
             transaction.rollback().await?;

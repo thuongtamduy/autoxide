@@ -1,4 +1,4 @@
-//! `insert_many` chia danh sách dài thành nhiều câu (D-20261130-insert-many-chunks): vượt trần tham số một câu của
+//! `insert_many` chia danh sách dài thành nhiều câu: vượt trần tham số một câu của
 //! SQLite (32 766) vẫn chạy, giống Postgres; các lô nguyên tử (savepoint); upsert nhiều lô; cách ly khách ở lô sau.
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};

@@ -297,7 +297,7 @@ async fn runs(setup: &Setup) -> Vec<(String, Option<String>, Option<String>)> {
         .collect()
 }
 
-/// Mọi đường migrate placement cùng giữ khoá migration và chỗ `active` (D-20261126-placement-migration-exclusive):
+/// Mọi đường migrate placement cùng giữ khoá migration và chỗ `active`:
 /// ba lần chạy cùng lúc không đụng nhau — không lần nào hỏng vì bên kia đang tạo cùng bảng, mỗi migration áp
 /// dụng đúng một lần, và mỗi lần là một lượt ghi trong `kernel_migration_runs`.
 #[tokio::test]

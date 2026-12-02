@@ -119,7 +119,7 @@ impl CatalogService {
             .sub(TranslationRow::PRODUCT_ID)
             .filter(TranslationRow::LOCALE.eq(filter.locale.clone()));
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            // Câu tìm và các cách nói khác theo từ đồng nghĩa của khách (D-201). `search_key` lưu dạng đã gấp
+            // Câu tìm và các cách nói khác theo từ đồng nghĩa của khách. `search_key` lưu dạng đã gấp
             // (`search::fold`): gấp câu tìm như vậy rồi so nguyên văn.
             let mut any = Cond::any();
             for variant in self.expand_query(tenant, q).await? {

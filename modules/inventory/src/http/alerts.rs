@@ -1,4 +1,4 @@
-//! Báo khi có hàng lại, công khai (D-201): đăng ký, xác nhận, dừng. Xem `crate::alerts`.
+//! Báo khi có hàng lại, công khai: đăng ký, xác nhận, dừng. Xem `crate::alerts`.
 
 use std::sync::Arc;
 

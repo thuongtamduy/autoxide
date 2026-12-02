@@ -101,7 +101,7 @@ impl Cursor {
 
 /// Kiểm chữ ký HMAC của một webhook: `signature` phải là `sha256={hex}` của `"{timestamp}.{thân thô}"`
 /// và `timestamp` (giây Unix) cách `now` không quá `MAX_SKEW_SECONDS`. Hàm thuần để thử phá bằng property
-/// test (D-20261123-property-fuzzing): header do bất kỳ ai gửi tới, kể cả số biên.
+/// test: header do bất kỳ ai gửi tới, kể cả số biên.
 fn check_signature(
     secret: &[u8],
     timestamp: Option<&str>,
@@ -114,7 +114,7 @@ fn check_signature(
     };
     let signed_at: i64 = timestamp.trim().parse().map_err(|_| signature_invalid())?;
     // `checked_sub`: timestamp là số người gửi chọn; `now - i64::MIN` tràn `i64` (bản release vẫn kiểm
-    // tràn, D-179) — trước đây thành panic, giờ là chữ ký sai như mọi timestamp ngoài cửa sổ.
+    // tràn) — trước đây thành panic, giờ là chữ ký sai như mọi timestamp ngoài cửa sổ.
     let skew = now.checked_sub(signed_at).and_then(i64::checked_abs);
     if skew.is_none_or(|skew| skew > MAX_SKEW_SECONDS) {
         return Err(signature_invalid());

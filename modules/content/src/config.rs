@@ -257,7 +257,7 @@ pub(crate) const TENANT_DEFAULT_LOCALE: TenantSetting = TenantSetting::new(
 )
 .checked(|raw| tenant_default_locale(raw).map(|_| ()));
 
-/// Host được nhúng theo khách (D-20261125-tenant-link-templates, mục 6 của đợt cấu hình theo khách).
+/// Host được nhúng theo khách (mục 6 của đợt cấu hình theo khách).
 pub(crate) const TENANT_EMBED_HOSTS: TenantSetting = TenantSetting::new(
     "content.embed_hosts",
     "Hosts whose addresses this tenant's content may embed (`embed` blocks), comma-separated \

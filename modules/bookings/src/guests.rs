@@ -1,4 +1,4 @@
-//! Khách vãng lai xác nhận số điện thoại bằng mã một lần (D-20261118-step60-bookings mục 11), như tra
+//! Khách vãng lai xác nhận số điện thoại bằng mã một lần, như tra
 //! đơn vãng lai: mã 6 số gửi qua `dyn SmsSender`, database chỉ giữ bản băm có pepper riêng của khách,
 //! hết hạn sau 10 phút, sai quá 5 lần thì phải xin mã mới, mỗi mã dùng một lần.
 //!
@@ -45,7 +45,7 @@ fn check_sms(raw: &str) -> Result<(), FieldError> {
     check_sms_template(raw, SMS_PLACEHOLDERS)
 }
 
-/// Mẫu câu SMS khách tự sửa cho khớp template đã đăng ký với nhà mạng (D-20261125-sms-templates).
+/// Mẫu câu SMS khách tự sửa cho khớp template đã đăng ký với nhà mạng.
 pub(crate) const CODE_SMS_TEMPLATE: TenantSetting = TenantSetting::new(
     "bookings.sms_template.guest_code",
     "Text of the SMS that carries the code a guest enters to confirm their phone number when booking, \
@@ -202,7 +202,7 @@ impl BookingsService {
     ) -> Result<String, Error> {
         let pepper = self.pepper(tenant).await?;
         let transaction = tenant.database().begin_write().await?;
-        // Khoá lần gửi mã (D-181): N lần đoán cùng lúc nối đuôi nhau, mỗi lần thấy số lần thử của
+        // Khoá lần gửi mã: N lần đoán cùng lúc nối đuôi nhau, mỗi lần thấy số lần thử của
         // lần trước — không thì Postgres cho cả N cùng thấy dưới giới hạn và cùng được so mã.
         let Some(row) = autoxide_kernel::rows::lock_one(
             &transaction,

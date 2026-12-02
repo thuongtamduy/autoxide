@@ -28,7 +28,7 @@ use crate::service::{
 use crate::settings::Policy;
 use crate::threads::actor_of;
 
-/// Thu hồi được trong chừng này sau khi gửi (D-20261119-step61-conversations).
+/// Thu hồi được trong chừng này sau khi gửi.
 pub(crate) const RECALL_WINDOW: SignedDuration = SignedDuration::from_mins(2);
 /// Số ảnh tối đa của một tin.
 pub(crate) const MEDIA_MAX: usize = 5;
@@ -196,7 +196,7 @@ impl ConversationsService {
             created_at: at,
         };
         // Trùng `client_id` thì không chèn — `ON CONFLICT DO NOTHING`, không để lệnh lỗi trong
-        // transaction (Postgres huỷ cả transaction sau một lệnh lỗi, D-158).
+        // transaction (Postgres huỷ cả transaction sau một lệnh lỗi).
         let inserted = message::Entity::insert(row.clone().into_active_model())
             .on_conflict(
                 OnConflict::columns([

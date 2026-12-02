@@ -1,6 +1,6 @@
-//! `GET /api/v1/kernel/events/ws` (step 69 P3, D-20261119-step69-ws): real-time events over WebSocket, for
+//! `GET /api/v1/kernel/events/ws` (step 69 P3): real-time events over WebSocket, for
 //! apps that need two-way communication (chat, delivery person location). Shares the [`StreamHub`] and the
-//! permission filter of SSE (D-378): the same events, the same permissions, the same reconnection
+//! permission filter of SSE: the same events, the same permissions, the same reconnection
 //! (`last_event_id`), the same connection limit - one WebSocket session is one connection no matter how many
 //! times its subscriptions change.
 //!

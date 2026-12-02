@@ -1,4 +1,4 @@
-//! Bình luận bị ẩn tạm vì vụ việc (bước 37, D-363). `compliance` không đọc bảng của `comments`:
+//! Bình luận bị ẩn tạm vì vụ việc (bước 37). `compliance` không đọc bảng của `comments`:
 //!
 //! - Sổ đối tượng: `comments` đăng ký loại `comments.comment` (bình luận có thật không, đang hiện
 //!   không, ai viết) để vụ việc kiểm đích và biết bên bị phản ánh.

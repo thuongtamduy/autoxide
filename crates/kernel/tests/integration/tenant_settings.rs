@@ -194,7 +194,7 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
             events.iter().all(|payload| !payload.contains(secret) && !payload.contains("Xin chào"))
         );
 
-        // `kernel.business_model` chỉ nhận các mô hình đã khai (D-185).
+        // `kernel.business_model` chỉ nhận các mô hình đã khai.
         let model = "/api/v1/kernel/settings/kernel.business_model";
         let (status, bad) =
             call(&app, Method::PUT, model, "admin", Some(json!({"value": "shop"}))).await;
@@ -625,7 +625,7 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
 }
 
 /// Đặt / bỏ cài đặt nhóm `connection` (tài khoản nhà cung cấp) đòi lần xác thực gần đây; cài đặt
-/// thường thì không (D-20261122-provider-environments). URL webhook đầy đủ ghép từ URL công khai.
+/// thường thì không. URL webhook đầy đủ ghép từ URL công khai.
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
     use autoxide_kernel::access::StepUp;

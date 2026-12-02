@@ -1,6 +1,4 @@
-//! Snapshot of every verified tenant domain → its tenant and website node, for CORS (`http::cors`,
-//! D-20261125-tenant-cors) and for finding the site of a request's `Host` (`DatabaseRegistry::domain_site`,
-//! D-20261128-domain-site-snapshot).
+//! Snapshot of every verified tenant domain → its tenant and website node, for CORS (`http::cors`) and for finding the site of a request's `Host` (`DatabaseRegistry::domain_site`).
 //!
 //! - The domains table lives only in the control database, so one query reads them all; an origin or host
 //!   that is nobody's domain is a map lookup, never a query, and leaves nothing behind (a flood of random

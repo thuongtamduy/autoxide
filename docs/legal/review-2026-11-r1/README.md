@@ -6,7 +6,7 @@
 > viết code — luật sư công nghệ (dữ liệu cá nhân, thương mại điện tử, an ninh mạng) và chuyên gia thuế, hoá đơn
 > điện tử — theo quyết định của chủ dự án giao AI đóng vai rà soát thay chuyên gia bên ngoài (bước 71, mục G12). Căn cứ được tra trên web; phần lớn nguồn tìm được là
 > bản tin của công ty luật, báo chí và trang tư vấn, **không phải văn bản gốc**. Mọi kết luận cần người có chuyên môn
-> pháp lý đối chiếu văn bản gốc trước khi dựa vào (D-186). Không có kết luận nào ở đây thay cho tư vấn của luật sư.
+> pháp lý đối chiếu văn bản gốc trước khi dựa vào. Không có kết luận nào ở đây thay cho tư vấn của luật sư.
 
 Phạm vi: core và module trong repo trên `main` ngày 26/11/2026 (commit `9b7d1a6de`), nhìn từ phía người triển khai
 Autoxide cho một khách thật ở Việt Nam. Không sửa code trong vòng này; việc sửa ghi thành mục `[ ]` ở G12 của
@@ -150,7 +150,7 @@ Autoxide cho một khách thật ở Việt Nam. Không sửa code trong vòng n
   Không có thông báo, không vào sổ xử lý, `docs/AI.md` không nhắc chuyển dữ liệu ra nước ngoài. Cùng vấn đề với nhà cung
   cấp mail, SMS, lưu trữ file đặt ngoài Việt Nam.
 - **Đề xuất:** kernel cho module khai "bên xử lý và nước nhận" theo cấu hình đang chạy (vd `Module::processors`, mặc
-  định rỗng — D-038), sổ xử lý gộp tự động; `autoxide doctor` cảnh báo khi có bên nhận ngoài Việt Nam mà khách chưa ghi
+  định rỗng), sổ xử lý gộp tự động; `autoxide doctor` cảnh báo khi có bên nhận ngoài Việt Nam mà khách chưa ghi
   đã lập hồ sơ đánh giá; `docs/AI.md` thêm mục dữ liệu cá nhân. Tối thiểu cho 1.0: tài liệu.
 
 #### LG-13 · Căn cứ an ninh mạng và lưu dữ liệu trong nước cũ — **cần sửa**
@@ -179,7 +179,7 @@ Autoxide cho một khách thật ở Việt Nam. Không sửa code trong vòng n
   ghi sai ngày, sai kỳ khai thuế ở ranh giới tháng / quý.
 - **Đề xuất:** ngày lập và `tax_point` tính theo múi giờ của người bán (hồ sơ thuế / cấu hình tổ chức, mặc định
   `Asia/Ho_Chi_Minh` cho vùng thuế VN); test ở mốc 31/12/2026 23:30 và 01/01/2027 00:30 giờ Việt Nam trên cả hai
-  database. Thay đổi chạm thuế — qua kiểm độc lập (D-20261126-independent-review). Nên xong trước 31/12/2026.
+  database. Thay đổi chạm thuế — qua kiểm độc lập. Nên xong trước 31/12/2026.
 
 #### LG-7 · Gói thuế chưa theo cải cách thuế hộ kinh doanh 2026 — **cần sửa**
 
@@ -250,7 +250,7 @@ Autoxide cho một khách thật ở Việt Nam. Không sửa code trong vòng n
 - **LG-22 · Sổ đồng ý, cookie, analytics.** Đồng ý theo mục đích, có văn bản và phiên bản, rút dễ như cho; mã theo dõi
   chỉ tải sau đồng ý, từ chối ngang đồng ý; analytics không cookie, không lưu IP. Phù hợp hướng "im lặng không là đồng
   ý" mà NĐ 330/2026 phạt.
-- **LG-23 · Dòng tiền.** Core không giữ tiền người mua (D-187): ba chế độ qua đối tác, COD không về tài khoản sàn, thẻ
+- **LG-23 · Dòng tiền.** Core không giữ tiền người mua: ba chế độ qua đối tác, COD không về tài khoản sàn, thẻ
   quà tặng / số dư mặc định tắt, vòng kín (NĐ 52/2024/NĐ-CP — cần đối chiếu cho thẻ trả trước nhiều bên).
 - **LG-24 · Lưu chứng từ.** Hoá đơn chỉ xoá được bản nháp; sổ cái chỉ thêm, kỳ đã khoá không mở; đủ cho nghĩa vụ lưu 10
   năm (trừ LG-20).
@@ -258,7 +258,7 @@ Autoxide cho một khách thật ở Việt Nam. Không sửa code trong vòng n
 ## Cần người có chuyên môn xác nhận
 
 1. NĐ 248/2026: cơ quan tiếp nhận thông báo website bán hàng (Bộ hay UBND / Sở Công Thương), còn dùng online.gov.vn và
-   logo xanh / đỏ không, danh mục thông tin bắt buộc, bán trước khi được xác nhận có bị cấm không (D-358 đang "gắn nhãn,
+   logo xanh / đỏ không, danh mục thông tin bắt buộc, bán trước khi được xác nhận có bị cấm không (đang "gắn nhãn,
    không chặn") — LG-1.
 2. Trường định danh người bán của NĐ 248 Điều 18 và ngày áp dụng 01/01/2027 — LG-3.
 3. Thông tư của Bộ Công Thương đặt hạn mức khuyến mại sau NĐ 239/2026; thủ tục đăng ký / thông báo mới — LG-11.
@@ -273,7 +273,7 @@ Autoxide cho một khách thật ở Việt Nam. Không sửa code trong vòng n
 
 ## Cách làm vòng này
 
-Đọc `CLAUDE.md` (Luật số hai), D-186, D-187, D-188, D-190, quy tắc `modules/compliance/rules/vn.json`,
+Đọc `CLAUDE.md` (Luật số hai), quy tắc `modules/compliance/rules/vn.json`,
 `modules/tax/packs/vn.json`, `modules/promotions/data/vn/*.json` và code của `compliance`, `invoices`,
 `einvoice_sepay`, `tax`, `ledger`, `orders`, `customers`, `notifications`, `newsletter`, `esms`, `auth`, `analytics`,
 `ai`, `conversations`, `catalog`; tài liệu `docs/COMPLIANCE*`, `TAX*`, `MONEY*`, `PROMOTIONS*`, `AI*`. Tra căn cứ bằng

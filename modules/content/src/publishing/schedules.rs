@@ -1,4 +1,4 @@
-//! Hẹn giờ đăng / gỡ (D-102). Lịch là tài nguyên riêng, không phải một trạng thái của mục.
+//! Hẹn giờ đăng / gỡ. Lịch là tài nguyên riêng, không phải một trạng thái của mục.
 //!
 //! - Tạo lịch đăng thì ghim một revision `scheduled` của bản nháp lúc đó: lúc chạy đăng đúng
 //!   bản ấy, dù nháp đã sửa tiếp.

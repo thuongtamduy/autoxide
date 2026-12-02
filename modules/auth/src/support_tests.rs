@@ -1,4 +1,4 @@
-//! Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13, D-190, D-211, D-313), qua REST với module
+//! Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13), qua REST với module
 //! `auth` thật (khách nền tảng + một khách), cả SQLite và Postgres.
 
 use autoxide_kernel::db::Queries as _;

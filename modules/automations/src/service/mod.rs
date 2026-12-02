@@ -54,7 +54,7 @@ pub(crate) struct Automations {
 
 impl Automations {
     /// Quyền luật `rule` chạy với: quyền HIỆN TẠI của `run_as`, giới hạn bởi quyền của API key đã
-    /// tạo / sửa / bật luật nếu có (D-20261121-automation-credential) — chỉ permission key có, trong
+    /// tạo / sửa / bật luật nếu có — chỉ permission key có, trong
     /// hàng rào nút của key, cùng loại bên làm và ID key (audit thấy key). `None`: không còn người
     /// dùng đó (hay không có module xác thực).
     pub(crate) async fn rule_principal(
@@ -71,8 +71,7 @@ impl Automations {
 }
 
 /// `owner` giới hạn bởi bản chụp quyền lúc lưu / bật luật trong `rule` (không có thì giữ nguyên): theo tên
-/// permission VÀ phạm vi (nút, độ sâu) — quyền được nới sau đó, kể cả nới phạm vi, không tới luật
-/// (D-20261128-bound-keeps-scope).
+/// permission VÀ phạm vi (nút, độ sâu) — quyền được nới sau đó, kể cả nới phạm vi, không tới luật.
 pub(crate) async fn bounded(
     tenant: &autoxide_kernel::tenancy::TenantContext,
     owner: autoxide_kernel::access::Principal,
@@ -88,8 +87,7 @@ pub(crate) async fn bounded(
         bounded = bounded.with_fence(fence);
     }
     // Loại credential của người lưu luật nằm trong bản chụp: client OAuth thì luật chạy dưới danh nghĩa grant đó (loại
-    // `agent`, audit thấy grant; `run_as_api_key` giữ ID grant để tạm dừng khi grant bị thu hồi), API key thì gắn key
-    // (D-20261126-mcp-oauth).
+    // `agent`, audit thấy grant; `run_as_api_key` giữ ID grant để tạm dừng khi grant bị thu hồi), API key thì gắn key.
     if let Some(oauth) = limit.oauth() {
         bounded = bounded.with_oauth(autoxide_kernel::access::OAuthAccess::new(
             oauth.grant_id(),
@@ -104,8 +102,8 @@ pub(crate) async fn bounded(
 
 /// Cột `run_as_api_key`, `run_as_limit` cho người đang lưu / bật luật: luôn chụp quyền của người làm lúc
 /// này (`run_as_limit`), nên luật không bao giờ có hơn quyền lúc tạo / sửa / bật — kể cả khi tài khoản sau đó
-/// được thêm quyền (D-20261126-automation-owner-revoked); credential uỷ quyền (API key hay grant OAuth) thì kèm ID
-/// của nó (D-20261126-mcp-oauth).
+/// được thêm quyền; credential uỷ quyền (API key hay grant OAuth) thì kèm ID
+/// của nó.
 pub(crate) fn credential(
     principal: &autoxide_kernel::access::Principal,
 ) -> Result<(Option<Uuid>, Option<String>), Error> {

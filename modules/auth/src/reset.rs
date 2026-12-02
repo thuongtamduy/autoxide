@@ -1,7 +1,7 @@
-//! Đặt lại mật khẩu qua mail (D-063).
+//! Đặt lại mật khẩu qua mail.
 //!
 //! 1. `request(email)`: xếp một job [`SEND_RESET`] — cùng một việc cho mọi email, nên cả câu trả
-//!    lời lẫn thời gian trả lời không cho dò được email nào đã đăng ký (D-162). Job: có tài
+//!    lời lẫn thời gian trả lời không cho dò được email nào đã đăng ký. Job: có tài
 //!    khoản đang hoạt động với email đó thì tạo token ngẫu nhiên (database giữ bản băm) và gửi
 //!    mail; không có thì không làm gì.
 //! 2. `confirm(token, mật khẩu mới)`: token đúng, chưa dùng, chưa hết hạn thì đặt mật
@@ -30,7 +30,7 @@ use crate::user::UserService;
 const TOKEN_MINUTES: i64 = 30;
 /// Mỗi email nhận nhiều nhất một mail mỗi chừng này giây (chống dùng API để spam).
 const COOLDOWN_SECONDS: i64 = 60;
-/// Mục đích của token trong bảng `auth_tokens` (kernel, D-117); `subject` là ID người dùng.
+/// Mục đích của token trong bảng `auth_tokens` (kernel); `subject` là ID người dùng.
 const PURPOSE: &str = "password_reset";
 
 fn tokens() -> OneTimeTokens {
@@ -57,11 +57,11 @@ const RESET_CODE: MailTemplate = MailTemplate::new(
 /// Loại job gửi mail đặt lại mật khẩu.
 pub(crate) const SEND_RESET: &str = "auth.send_password_reset";
 
-/// Job [`SEND_RESET`]. Mang email người hỏi — job xong thì job queue xoá payload (D-079).
+/// Job [`SEND_RESET`]. Mang email người hỏi — job xong thì job queue xoá payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ResetJob {
     pub email: String,
-    /// Tài khoản nhân sự hay người mua có email này (D-309); job cũ không có: nhân sự.
+    /// Tài khoản nhân sự hay người mua có email này; job cũ không có: nhân sự.
     #[serde(default)]
     pub realm: autoxide_kernel::access::Realm,
     /// Mã ngôn ngữ của mail (`en`, `vi`).
@@ -103,7 +103,7 @@ pub(crate) struct PasswordResets {
 
 impl PasswordResets {
     /// Xếp việc gửi mail đặt lại mật khẩu cho `email`. Như nhau dù email có tồn tại hay không
-    /// — kể cả thời gian: việc tra tài khoản, tạo token, gửi mail chạy trong job (D-162).
+    /// — kể cả thời gian: việc tra tài khoản, tạo token, gửi mail chạy trong job.
     pub(crate) async fn request(
         &self,
         tenant: &TenantContext,
@@ -200,7 +200,7 @@ impl PasswordResets {
         };
         let actor = Actor::user(user_id);
         // Một transaction: mật khẩu mới, thu hồi phiên, passkey, API key, token đặt lại và
-        // đổi email khác (D-156).
+        // đổi email khác.
         self.users.recover_password(tenant, actor, user_id, new_password).await
     }
 }

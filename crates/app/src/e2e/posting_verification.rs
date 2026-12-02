@@ -1,4 +1,4 @@
-//! Xác thực tài khoản đăng nội dung (NĐ 147/2024, D-202, D-356) trên chương trình thật: `compliance`
+//! Xác thực tài khoản đăng nội dung (NĐ 147/2024) trên chương trình thật: `compliance`
 //! đăng ký bộ hỏi `PostingVerifier` của kernel, `comments` hỏi nó ở loại đích chỉ cho tài khoản đã
 //! xác thực (`AUTOXIDE_COMMENTS_VERIFIED_ONLY_TYPES`) — chưa xác thực số điện thoại bị từ chối, xác
 //! thực bằng mã SMS (bản giả) xong thì đăng được; chính sách `posting.comments` của khách khác `none`

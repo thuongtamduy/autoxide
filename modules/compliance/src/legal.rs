@@ -1,4 +1,4 @@
-//! Hồ sơ pháp lý (chủ sở hữu website) theo khách và theo nút người bán (bước 37, D-357).
+//! Hồ sơ pháp lý (chủ sở hữu website) theo khách và theo nút người bán (bước 37).
 //!
 //! Một nút một hồ sơ; nút gốc (`root_of(tenant)`) là hồ sơ của cả khách. Website, trang công khai
 //! thông tin chủ sở hữu và bộ hồ sơ Bộ Công Thương dùng hồ sơ của nút gần nhất (chính nút của

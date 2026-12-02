@@ -1,9 +1,6 @@
 # Bước 51 — Hợp đồng cho khung quản trị và mặt tiền
 
-> Lộ trình: `docs/ROADMAP.md` bước 51 · Thiết kế: `docs/research/ui-design.md` · Quyết định: D-038
-> (hàm mới của `Module` có mặc định), D-097 (giao diện là repo riêng), D-123 (sổ đối tượng), D-155 (sổ
-> module), D-185, D-200
-> Đã gộp các quyết định: D-201, D-207, D-212, D-213, D-220, D-223, D-224 (D-228); P19–P21: D-235.
+> Lộ trình: `docs/ROADMAP.md` bước 51 · Thiết kế: `docs/research/ui-design.md`
 > Mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/` (nguồn: `docs/prompts/ui-trace-roadmap.md`); P18 và
 > `ActorKind` có nguồn `docs/prompts/ui-phase2-api.md`, màn tương ứng ở `docs/research/ui-traceability.md`.
 
@@ -11,15 +8,15 @@
 
 Giao diện quản trị của thiết kế 2 dựng **menu, hộp việc, tìm kiếm và trang tổng quan từ dữ liệu của
 core**, không viết cứng: cùng một giao diện phục vụ cửa hàng độc lập, chuỗi, khách SaaS và sàn chỉ bằng
-cấu hình. Module khai phần của mình qua `Module` hay `StartContext` (mặc định rỗng, D-038), kernel gom
+cấu hình. Module khai phần của mình qua `Module` hay `StartContext` (mặc định rỗng), kernel gom
 lại và lọc theo khách, gói, permission ở nút tổ chức đang chọn. Website công khai nhúng được bản ghi
 của module khác vào bài viết mà `content` không biết khái niệm của module đó.
 
-Theo nghiên cứu các trang quản trị hàng đầu (D-201), core còn có: schema bộ lọc và view đã lưu, thao tác
+Theo nghiên cứu các trang quản trị hàng đầu, core còn có: schema bộ lọc và view đã lưu, thao tác
 hàng loạt, tìm có toán tử và mở thẳng theo mã, hộp việc theo người, giải thích quyền, agent là người dùng
 thật với lệnh chờ duyệt, dòng hoạt động và ghi chú trên mọi bản ghi; cùng job API chung, xuất danh sách
-chung (D-213), cờ theo người dùng (D-207), danh sách lý do theo khách (D-223); và để khách tự chỉnh mà không
-cần sửa code (D-235): trường tự định nghĩa trên bản ghi, nhãn gắn bản ghi, đổi câu chữ hiển thị. Mọi phần: hàm mới của
+chung, cờ theo người dùng, danh sách lý do theo khách; và để khách tự chỉnh mà không
+cần sửa code: trường tự định nghĩa trên bản ghi, nhãn gắn bản ghi, đổi câu chữ hiển thị. Mọi phần: hàm mới của
 `Module` có mặc định rỗng, chạy và có test trên cả hai database, áp như nhau cho REST và MCP.
 
 ## Bắt đầu khi
@@ -29,13 +26,13 @@ cần sửa code (D-235): trường tự định nghĩa trên bản ghi, nhãn g
 | P1 Sổ điều hướng | SAU bước 35 | `Principal` theo nút, `Scope` (34); `Entitlements::{module_enabled, has_feature}` (35) |
 | P2 Hộp việc · P3 Tìm xuyên phân hệ · P4 Số liệu tóm tắt | SAU bước 34 | `TenantContext` (33), `Scope` (34); P2 dùng SSE của bước 40 nếu đã có |
 | P5 Hoạt động gần đây | SAU bước 34 | module `audit` có cột tổ chức (33–34) |
-| P6 Nhúng bản ghi trong nội dung | ngay sau bước 33 | sổ đối tượng (D-123), `content` |
-| P7–P13 (D-201) | SAU P1–P6 | P1–P6 |
-| P14 Cờ theo người dùng | đã làm (D-207) | — |
-| P15 Job API · P16 Xuất chung (D-213) | trong bước 51 | P16 dùng schema bộ lọc của P7 và job của P15 |
-| P17 Nhập dữ liệu (D-220) | thuộc bước 56 | phần `content` / `media` / `newsletter` làm được khi P16 đã có |
-| P18 Danh sách lý do (D-223) | trong bước 51 | — |
-| P19 Trường tự định nghĩa · P20 Nhãn · P21 Đổi câu chữ (D-235) | trong bước 51, sau P7, P8 | P19, P20 dùng schema bộ lọc (P7) và thao tác hàng loạt (P8); hạn mức của bước 35 |
+| P6 Nhúng bản ghi trong nội dung | ngay sau bước 33 | sổ đối tượng, `content` |
+| P7–P13 | SAU P1–P6 | P1–P6 |
+| P14 Cờ theo người dùng | đã làm | — |
+| P15 Job API · P16 Xuất chung | trong bước 51 | P16 dùng schema bộ lọc của P7 và job của P15 |
+| P17 Nhập dữ liệu | thuộc bước 56 | phần `content` / `media` / `newsletter` làm được khi P16 đã có |
+| P18 Danh sách lý do | trong bước 51 | — |
+| P19 Trường tự định nghĩa · P20 Nhãn · P21 Đổi câu chữ | trong bước 51, sau P7, P8 | P19, P20 dùng schema bộ lọc (P7) và thao tác hàng loạt (P8); hạn mức của bước 35 |
 
 Bước 41–49 khai menu, nguồn việc, nguồn tìm, số liệu của module mình **ngay trong bước đó** nếu bước 51
 đã xong phần tương ứng; chưa xong thì bước 51 khai thay cho mọi module đang có. Bước 51 đánh dấu xong khi
@@ -57,7 +54,7 @@ File mới thêm: `kernel/src/custom_fields.rs`, `kernel/src/tags.rs`.
 
 NGOÀI phạm vi: giao diện (repo riêng); tuỳ biến menu theo từng người dùng (ghim, ẩn); trợ lý AI trong
 quản trị (bước 52); full-text search riêng (vẫn là "chứa" của `kernel::search`); nhập dữ liệu ở kernel
-(dùng module `imports` của bước 56 — P17, D-220).
+(dùng module `imports` của bước 56 — P17).
 
 ## Thiết kế
 
@@ -121,13 +118,13 @@ pub struct WorkItem {
 
 - Việc **tính từ dữ liệu của module** (đơn chưa xác nhận, KYC chờ, trang bắt buộc còn thiếu), không có
   bảng việc riêng: xử lý xong bản ghi thì việc tự biến mất. Không có nút "Đã xử lý" và không có trạng thái
-  "đã xử lý" hay "bỏ qua" lưu riêng — người dùng chỉ hoãn và giao (P10, D-212).
+  "đã xử lý" hay "bỏ qua" lưu riêng — người dùng chỉ hoãn và giao (P10).
 - `GET /api/v1/kernel/work?org_id&limit` → gom từ các nguồn người gọi có permission, sắp theo
   `severity` rồi `due_at`; mỗi nguồn có hạn thời gian (cấu hình, mặc định 300 ms), nguồn quá hạn hay
   lỗi thì bỏ qua và ghi vào `incomplete: [source]` trong response, không làm hỏng cả hộp.
 - `GET /api/v1/kernel/work/counts?org_id` → `{source: count}` cho số đếm trên menu.
 - Câu đếm phải có index; đo trên bảng lớn trước khi khai. Cache số đếm ngắn hạn trong bộ nhớ, khoá gồm
-  khách, người gọi, nút (D-190).
+  khách, người gọi, nút.
 - Có SSE (bước 40) thì phát event `kernel.work_changed` để giao diện tải lại số đếm.
 - Khác hộp thư `notifications` (`/me/inbox`, bước 37): đó là tin đã gửi cho một người.
 
@@ -159,8 +156,8 @@ pub trait SummaryMetric: Send + Sync {
     fn group(&self) -> &'static str;               // nhóm điều hướng của P1
     fn permission(&self) -> &'static Permission;
     fn label(&self) -> &'static str;               // i18n key
-    /// i18n key của câu định nghĩa (D-207): tính từ lúc nào, múi giờ nào, gồm thuế không, trừ hoàn
-    /// tiền không, COD tính lúc nào — đúng như code của `value`. Mặc định `None` (D-038).
+    /// i18n key của câu định nghĩa: tính từ lúc nào, múi giờ nào, gồm thuế không, trừ hoàn
+    /// tiền không, COD tính lúc nào — đúng như code của `value`. Mặc định `None`.
     fn definition(&self) -> Option<&'static str> { None }
     async fn value(&self, tenant: &TenantContext, scope: &Scope) -> Result<MetricValue, Error>;
 }
@@ -168,10 +165,10 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
 ```
 
 - `GET /api/v1/kernel/summary?group&org_id` → các số liệu của nhóm (hoặc của mọi nhóm khi bỏ `group`,
-  cho trang Tổng quan), mỗi số kèm `note` tuỳ chọn và `definition` (D-207: câu định nghĩa đã dịch theo
+  cho trang Tổng quan), mỗi số kèm `note` tuỳ chọn và `definition` (câu định nghĩa đã dịch theo
   ngôn ngữ của request, `null` khi số liệu không khai; mô tả trường trong OpenAPI). Hạn thời gian mỗi
   số như P2.
-- Gate (D-207): `cargo xtask check` hay test của app kiểm mọi `SummaryMetric` của module đang có đều khai
+- Gate: `cargo xtask check` hay test của app kiểm mọi `SummaryMetric` của module đang có đều khai
   `definition` và key đó có bản dịch `vi` (như kiểm `code` lỗi). Câu định nghĩa nằm cạnh code tính số,
   không viết riêng ở repo giao diện, để hộp ⓘ "Doanh thu hôm nay tính thế nào?" luôn đúng. Phần định nghĩa
   chưa làm — làm cùng P4.
@@ -187,7 +184,7 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
 
 ### P6 — Nhúng bản ghi của module khác trong nội dung
 
-- `Resource` của sổ đối tượng (D-123) thêm `image: Option<Uuid>` (ID media) — **đã làm cùng D-238** (kèm
+- `Resource` của sổ đối tượng thêm `image: Option<Uuid>` (ID media) — **đã làm cùng bước 68** (kèm
   `resolve_many`, `children`); P6 còn node `embed` của `content`.
 - Thân bài viết của `content` (ProseMirror JSON) có loại node `embed` với `attrs { kind, id }`. Khi lưu,
   `content` kiểm `kind` đã đăng ký và đối tượng tồn tại qua sổ đối tượng; khi đọc công khai, trả kèm
@@ -197,7 +194,7 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
   mới, không chụp vào bài).
 - Bước 41 đăng ký loại `catalog.product`.
 
-### P7 — Schema bộ lọc và view đã lưu (D-201)
+### P7 — Schema bộ lọc và view đã lưu
 
 - Mỗi endpoint danh sách khai **schema bộ lọc** (tên tham số, kiểu, giá trị cho phép, toán tử) bằng một
   phần mở rộng trong OpenAPI (`x-autoxide-filters`), sinh từ cùng kiểu Rust với `IntoParams` — không
@@ -207,10 +204,10 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
   từng tham số), `columns`, `group_by`, `density`, `scope` (`personal` / `node` / `tenant`, kèm `org_id`),
   `owner`. View phạm vi nút cần permission `kernel.views.share`. View hệ thống do module khai, không xoá được.
 - **Bộ lọc nội dung (A-c5).** Bài viết: `review=pending`, `scheduled=true`, `ai_generated=true`,
-  `missing_locale=<locale>`; media: `missing_alt=true` (kể cả thiếu bản dịch `alt` của một ngôn ngữ, D-202).
+  `missing_locale=<locale>`; media: `missing_alt=true` (kể cả thiếu bản dịch `alt` của một ngôn ngữ).
   Khai trong schema bộ lọc như mọi bộ lọc khác.
 
-### P8 — Thao tác hàng loạt (D-201)
+### P8 — Thao tác hàng loạt
 
 - Module khai `BulkAction { id, permission, run }`. `POST /api/v1/kernel/bulk/{resource}/{action}`
   nhận **một trong hai**: `ids` (tối đa 500) hoặc `filter` + `expected_count`; số khớp lúc chạy khác
@@ -219,7 +216,7 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
   kèm lý do / `failed` kèm `code`) đọc ở `GET /api/v1/kernel/jobs/{id}` của P15 (có tiến độ), đẩy qua SSE
   nếu bước 40 đã có.
 
-### P9 — Tìm nâng cao và mở thẳng (D-201)
+### P9 — Tìm nâng cao và mở thẳng
 
 - `FinderSource` nhận truy vấn đã phân tích: từ khoá còn lại + toán tử `is:<loại>`, `<trường>:<giá trị>`,
   so sánh `>`, `<`, khoảng `..`, phủ định `-`. Toán tử nào nguồn không hiểu thì bỏ, ghi vào `ignored`.
@@ -228,17 +225,17 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
 - `GET /api/v1/kernel/resolve?code=` — module đăng ký bộ nhận dạng mã (số đơn, mã vận đơn, số hoá đơn);
   trả bản ghi đầu tiên người gọi được xem, không trả gì nếu không có quyền (không lộ sự tồn tại).
 
-### P10 — Hộp việc theo người, việc thiết lập (D-201)
+### P10 — Hộp việc theo người, việc thiết lập
 
 - `WorkItem` có `key` ổn định (`<nguồn>:<id bản ghi>`) và `reason` (permission, nút). Bảng
   `kernel_work_states` (cấp khách hàng): `key`, `user_id`, `snoozed_until`, `assignee_id`. `POST
   /api/v1/me/work/{key}/snooze {until}`, `DELETE /api/v1/me/work/{key}/snooze` (bỏ hoãn; A-c10, A-c11), `POST
   …/assign {user_id}` (người nhận phải có quyền của nguồn). Việc tự hết khi dữ liệu không còn khớp; trạng
-  thái mồ côi dọn bằng job. Không có "Đã xử lý" (D-212).
+  thái mồ côi dọn bằng job. Không có "Đã xử lý".
 - `SetupStep` (đăng ký như `WorkSource`): `id`, `label`, `models` (mô hình áp dụng), `blocking`
   (chặn bán), `done(tenant) -> bool` tính từ dữ liệu. `GET /api/v1/kernel/setup` trả danh sách và tiến độ.
 
-### P11 — Giải thích quyền (D-201)
+### P11 — Giải thích quyền
 
 `POST /api/v1/me/can` nhận tối đa 50 cặp `{permission, org_id}`; mỗi cặp trả `allowed` và khi không:
 `reason` (`missing_permission`, `module_not_enabled`, `feature_not_in_plan`, `quota_exceeded`),
@@ -246,10 +243,10 @@ pub enum MetricValue { Money(Money), Count(u64), Ratio { numerator: u64, denomin
 đó — chỉ trả cho người gọi có quyền xem thành viên). Kết quả khớp đúng logic kiểm quyền thật: test so
 từng lý do với lỗi thật mà endpoint tương ứng trả.
 
-### P12 — Agent là người dùng, lệnh cần duyệt (D-201, D-213, D-224)
+### P12 — Agent là người dùng, lệnh cần duyệt
 
 - API key có `kind`: `human` (mặc định), `agent`, `service`.
-- **`ActorKind` (D-224).** Enum của kernel: `human`, `agent`, `service`, `system`, `support`, `app`, `scim`.
+- **`ActorKind`.** Enum của kernel: `human`, `agent`, `service`, `system`, `support`, `app`, `scim`.
   Audit ghi `actor_kind`; danh sách audit lọc được theo nó, nhiều giá trị:
   `GET /api/v1/audit?actor_kind=agent,service`; index (`tenant_id`, `actor_kind`, `id`).
 - Module đánh dấu lệnh rủi ro: `Command::requires_approval_for(ActorKind::Agent)`; `ModuleTool` thêm
@@ -258,22 +255,22 @@ từng lý do với lỗi thật mà endpoint tương ứng trả.
   permission duyệt thì lệnh chạy với `Idempotency-Key` gốc; từ chối hay hết hạn thì agent nhận lý do. Mỗi **loại**
   yêu cầu duyệt khai permission của người duyệt (mặc định: cùng permission với lệnh); loại mà người xin không có
   quyền ở khách — vd `support_access` của bước 54, nhân sự nền tảng xin vào — khai permission duyệt riêng
-  (`auth.support_access.approve`, D-232). Bảng `kernel_approval_requests` cấp khách hàng. Như nhau cho REST và tool MCP (luật kiến trúc 8). Yêu cầu
+  (`auth.support_access.approve`). Bảng `kernel_approval_requests` cấp khách hàng. Như nhau cho REST và tool MCP (luật kiến trúc 8). Yêu cầu
   đang chờ vào hộp việc (P2).
-- **Yêu cầu duyệt đầy đủ (D-213, A-c2).** `GET /api/v1/kernel/approvals?status=`,
+- **Yêu cầu duyệt đầy đủ (A-c2).** `GET /api/v1/kernel/approvals?status=`,
   `GET /api/v1/kernel/approvals/{id}`, `POST /api/v1/kernel/approvals/{id}/approve`, `POST …/reject {reason}`;
   event `kernel.approval_decided` (agent biết kết quả mà không hỏi lại liên tục); tool MCP `list_approvals`,
   `get_approval` (`read_only`), `decide_approval`.
 
-### P13 — Dòng hoạt động và ghi chú trên mọi bản ghi (D-201)
+### P13 — Dòng hoạt động và ghi chú trên mọi bản ghi
 
 - `GET /api/v1/kernel/records/{kind}/{id}/activity` gộp audit của bản ghi và ghi chú, chỉ khi người gọi
-  đọc được bản ghi (hỏi bộ tra của sổ đối tượng, D-123).
+  đọc được bản ghi (hỏi bộ tra của sổ đối tượng).
 - `POST …/notes {body}` — ghi chú nội bộ (bảng `kernel_record_notes`, cấp khách hàng); `@` nhắc người
   có quyền đọc bản ghi, gửi thông báo qua `notifications` nếu đã có. Module `customers` (bước 47) dùng
   chỗ này thay vì tự có ghi chú.
 
-### P14 — Cờ theo người dùng (đã làm, D-207)
+### P14 — Cờ theo người dùng (đã làm)
 
 Bảng `kernel_user_flags` của module nội bộ `kernel` (`id`, `user_id`, `key` ≤ 100 ký tự `a-z0-9._-`,
 `value` ≤ 200 ký tự, `updated_at`; duy nhất (`user_id`, `key`)). API dưới `/api/v1/me` (tiền tố dành
@@ -289,7 +286,7 @@ Chỉ cần đăng nhập, không permission; không endpoint đọc cờ ngư�
 **Bước 33** thêm `tenant_id` cho bảng này như mọi bảng cấp khách hàng, cùng test
 `flag_cua_khach_nay_khong_lo_sang_khach_khac`.
 
-### P15 — Job API chung (D-213, A-b2, A-c1)
+### P15 — Job API chung (A-b2, A-c1)
 
 `GET /api/v1/kernel/jobs?status=&kind=&org_id=` (job người gọi được xem: của mình, hay theo permission
 `kernel.jobs.read` trong phạm vi nút), `GET /api/v1/kernel/jobs/{id}` (`status`, `progress` {done, total},
@@ -297,17 +294,17 @@ Chỉ cần đăng nhập, không permission; không endpoint đọc cờ ngư�
 (`kernel.jobs.manage`, có audit). File kết quả giữ `AUTOXIDE_JOBS_FILE_RETENTION_DAYS` (mặc định 7). P8
 dùng endpoint này cho tiến độ thao tác hàng loạt.
 
-### P16 — Xuất danh sách theo bộ lọc (D-213, A-b8, B-c6)
+### P16 — Xuất danh sách theo bộ lọc (A-b8, B-c6)
 
 `POST /api/v1/kernel/exports {resource, params, columns, format: csv}`: `params` kiểm theo schema bộ lọc của
 P7, chạy bằng job (P15), ghi CSV qua `autoxide_kernel::csv` (chống CSV injection), xong thì báo qua
 `notifications`. Module khai danh sách xuất được qua `Module::exports` (`resource`, cột, permission, hàm đọc
-theo lô) — mặc định rỗng (D-038). Thay cho xuất riêng của `forms`, `catalog` (41:237), `orders`.
+theo lô) — mặc định rỗng. Thay cho xuất riêng của `forms`, `catalog` (41:237), `orders`.
 
-### P17 — Nhập dữ liệu: dùng module `imports` (bước 56), không làm ở kernel (D-220)
+### P17 — Nhập dữ liệu: dùng module `imports` (bước 56), không làm ở kernel
 
 Một cách nhập cho cả dự án: module `imports` của bước 56 (chạy thử trước, ánh xạ cột là dữ liệu có phiên
-bản, chạy lại không trùng, lỗi theo dòng và cột, ghi qua `api` của module đích). D-220 mở rộng nó:
+bản, chạy lại không trùng, lỗi theo dòng và cột, ghi qua `api` của module đích). Bước 58 mở rộng nó:
 
 - Thêm nguồn **`autoxide`**: định dạng CSV của chính Autoxide, **cùng cột với xuất chung (P16)** — xuất ở
   khách này nhập được ở khách khác hay sau khi sửa trên bảng tính.
@@ -317,7 +314,7 @@ bản, chạy lại không trùng, lỗi theo dòng và cột, ghi qua `api` c�
 - Đích ngoài thương mại không phải chờ bước 47: phần nhập `content` / `media` / `newsletter` của `imports` làm
   được khi bước 51 P16 (xuất chung) đã có; phần thương mại vẫn theo điều kiện bắt đầu của bước 56.
 
-### P18 — Danh sách lý do theo khách (D-223)
+### P18 — Danh sách lý do theo khách
 
 - `Module::reason_lists() -> Vec<ReasonList>` (mặc định rỗng); `ReasonList { name, defaults: [ReasonDefault {
   code, legal }] }`. Tên danh sách `<module>.<việc>`, mã `snake_case`, nhãn mặc định là i18n key
@@ -331,12 +328,12 @@ bản, chạy lại không trùng, lỗi theo dòng và cột, ghi qua `api` c�
 - `ReasonCodes::ensure(tenant, list, code)` cho service (đọc qua cache theo khách, xoá khi ghi). Dòng dữ liệu
   lưu mã, không lưu nhãn — đổi nhãn không sửa lịch sử; mã đã dùng không xoá được, chỉ tắt.
 
-### P19 — Trường tự định nghĩa trên bản ghi (D-235)
+### P19 — Trường tự định nghĩa trên bản ghi
 
 Khách thêm ô dữ liệu của riêng mình cho một loại bản ghi (vd "ngày sinh con" cho khách hàng, "mã công trình" cho
 đơn, "người phụ trách" cho bài viết) mà không sửa code.
 
-- **Module chọn tham gia:** `Module::custom_field_targets() -> Vec<CustomFieldTarget>` (mặc định rỗng — D-038).
+- **Module chọn tham gia:** `Module::custom_field_targets() -> Vec<CustomFieldTarget>` (mặc định rỗng).
   `CustomFieldTarget { target, read_permission, write_permission, visibilities }` — `target` là tên loại bản ghi
   của sổ đối tượng (`customers.customer`, `orders.order`, `content.entry`…), `visibilities` là mức hiện mà loại đó
   hỗ trợ.
@@ -349,7 +346,7 @@ Khách thêm ô dữ liệu của riêng mình cho một loại bản ghi (vd "n
   `active`, `version`.
 - **Giá trị nằm trên bản ghi** của module sở hữu: cột `custom_fields` (JSON trong `text`) ở bảng của module — đọc
   bản ghi không phải nối bảng. Service của module gọi `CustomFields::validate(tenant, target, incoming, current)`:
-  kiểm theo định nghĩa đang có, gom mọi lỗi báo một lần (D-083, đường dẫn `custom_fields.<key>`), trả giá trị đã
+  kiểm theo định nghĩa đang có, gom mọi lỗi báo một lần (đường dẫn `custom_fields.<key>`), trả giá trị đã
   chuẩn hoá. Định nghĩa đọc từ cache theo khách (xoá khi ghi).
 - **Lọc:** chỉ trường `filterable` được lọc. Module thêm migration `custom_fields::index_migration("<module>")`
   (như `outbox_migration`) tạo bảng `<module>_custom_index` (`tenant_id`, `record_id`, `field_id`, `value_text`,
@@ -376,7 +373,7 @@ Khách thêm ô dữ liệu của riêng mình cho một loại bản ghi (vd "n
   sàn); trường tự định nghĩa trên `catalog.product` chỉ có mức `internal` (dữ liệu nội bộ của khách).
 - Bước 51 khai đích cho `content.entry`; module của bước 41–49, 53, 59–62 khai đích của mình ở bước đó.
 
-### P20 — Nhãn gắn bản ghi (D-235)
+### P20 — Nhãn gắn bản ghi
 
 - `kernel_tags` (`tenant_id`, `id`, `name`, `normalized` (chữ thường, bỏ dấu), `color` (tên màu trong bảng cố định
   của kernel), `description?`, `created_by`, `created_at`; unique (`tenant_id`, `normalized`)) và `kernel_record_tags`
@@ -394,10 +391,10 @@ Khách thêm ô dữ liệu của riêng mình cho một loại bản ghi (vd "n
   không có trong đọc công khai.
 - Giới hạn: hạn mức gói `kernel.tags` (số nhãn mỗi khách), tối đa 50 nhãn mỗi bản ghi.
 - **Không phải thứ đã có:** thẻ (tag) của `content` là phân loại **công khai** của bài viết (có trang, có slug) — giữ
-  nguyên. Nhãn của `media` (D-094) đã là hợp đồng API — giữ nguyên, không chuyển. Từ bước 51, loại bản ghi mới cần
+  nguyên. Nhãn của `media` đã là hợp đồng API — giữ nguyên, không chuyển. Từ bước 51, loại bản ghi mới cần
   nhãn nội bộ dùng P20, không tự làm bảng nhãn riêng.
 
-### P21 — Đổi câu chữ hiển thị theo khách (D-235)
+### P21 — Đổi câu chữ hiển thị theo khách
 
 - Module đánh dấu i18n key **đổi được**: `Module::overridable_texts() -> Vec<OverridableText { key, legal }>`
   (mặc định rỗng) — thường là thuật ngữ và câu hướng tới người dùng cuối (vd `orders.term.order`, trạng thái đơn
@@ -440,13 +437,13 @@ Cấu hình: hạn thời gian mỗi nguồn (P2–P4, mặc định 300 ms), `A
 ## Thứ tự làm
 
 1. P6 (làm được ngay sau 33): node `embed` của `content` (dùng `resolve_many` theo lô), test lưu / đọc.
-   `Resource::image` đã có (D-238).
+   `Resource::image` đã có.
 2. P1: kiểu và `Module::navigation`, kiểm xung đột nhóm, endpoint, tool MCP; khai menu cho mọi module
    đang có.
 3. P2: `WorkSource`, endpoint hộp việc và số đếm, hạn thời gian, cache; nguồn việc cho `comments`
    (chờ duyệt), `forms` (bài nộp chưa xử lý), `content` (chờ duyệt), `compliance` nếu đã có.
 4. P3: `FinderSource`, endpoint; nguồn cho `content`, `media`, `auth` (người dùng).
-5. P4: `SummaryMetric`, `definition` và gate kiểm định nghĩa (D-207), endpoint; số liệu cho module đang có.
+5. P4: `SummaryMetric`, `definition` và gate kiểm định nghĩa, endpoint; số liệu cho module đang có.
 6. P5: `audit/activity`, `EventInfo::activity`; câu hoạt động cho event đang có.
 7. P15 job API chung (P8 và P16 dùng).
 8. P7 schema bộ lọc, view đã lưu, bộ lọc nội dung; P16 xuất chung.
@@ -459,7 +456,7 @@ Cấu hình: hạn thời gian mỗi nguồn (P2–P4, mặc định 300 ms), `A
     câu đổi được); sinh lại `docs/openapi.json`;
     CHANGELOG; đánh dấu ROADMAP.
 
-P14 đã làm (D-207). P17 làm ở bước 56 (module `imports`).
+P14 đã làm. P17 làm ở bước 56 (module `imports`).
 
 ## Test bắt buộc
 
@@ -474,13 +471,13 @@ Mọi test chạm database qua `TestDatabase::run` (SQLite và Postgres), qua RE
 - `summary_theo_pham_vi_nut`.
 - `activity_chi_hien_ban_ghi_nguoi_goi_doc_duoc`.
 - `embed_bo_doi_tuong_khong_con_cong_khai`, `embed_kind_chua_dang_ky_bi_tu_choi`.
-- P7–P13 (D-201): `views_params_sai_schema_bi_tu_choi`, `bulk_filter_dem_lech_thi_409`,
+- P7–P13: `views_params_sai_schema_bi_tu_choi`, `bulk_filter_dem_lech_thi_409`,
   `bulk_moi_ban_ghi_kiem_quyen_rieng`, `resolve_khong_lo_ban_ghi_ngoai_quyen`, `work_snooze_het_han_thi_hien_lai`,
   `can_tra_dung_ly_do_nhu_loi_that`, `agent_goi_lenh_rui_ro_nhan_202_approval_required`,
   `approval_het_han_khong_chay_lenh`, `activity_khong_lo_ban_ghi_ngoai_quyen`.
-- P18 (D-223): `ma_mac_dinh_tu_dong_co`, `khach_them_ma_rieng`, `ma_legal_khong_tat_duoc`,
+- P18: `ma_mac_dinh_tu_dong_co`, `khach_them_ma_rieng`, `ma_legal_khong_tat_duoc`,
   `ma_da_tat_bi_tu_choi_khi_ghi`, `hai_khach_khong_thay_ma_cua_nhau`.
-- P19–P21 (D-235): `truong_tu_dinh_nghia_gom_loi_mot_lan`, `loc_theo_truong_dung_tren_ca_hai_database`,
+- P19–P21: `truong_tu_dinh_nghia_gom_loi_mot_lan`, `loc_theo_truong_dung_tren_ca_hai_database`,
   `index_ghi_cung_transaction_voi_ban_ghi` (lỗi giữa chừng → không còn dòng index), `doi_kieu_truong_da_co_gia_tri_409`,
   `truong_internal_khong_lo_o_doc_cong_khai`, `truong_du_lieu_ca_nhan_vao_xuat_va_xoa`, `vuot_han_muc_truong_theo_goi`,
   `nhan_trung_ten_khac_dau_la_mot` (`VIP` / `vip`), `gan_nhan_can_quyen_ghi_ban_ghi`, `loc_tags_all_va_tags_any`,
@@ -488,7 +485,7 @@ Mọi test chạm database qua `TestDatabase::run` (SQLite và Postgres), qua RE
   `cau_cua_khach_thay_cau_mac_dinh`, `cho_dien_lech_bi_tu_choi`, `ma_loi_khong_doi_duoc`, `cau_legal_khong_doi_duoc`,
   `doc_cau_khong_cham_database_khi_cache_nong`, **đồng thời** `hai_nguoi_cung_tao_nhan_cung_ten_chi_mot_dong`; bài rò rỉ
   giữa khách cho cả bốn bảng.
-- P14 (đã có, D-207): `flag_ghi_lai_cung_key_la_ghi_de`, `khong_doc_duoc_flag_cua_nguoi_khac`,
+- P14 (đã có): `flag_ghi_lai_cung_key_la_ghi_de`, `khong_doc_duoc_flag_cua_nguoi_khac`,
   `key_sai_dinh_dang_bi_tu_choi`, `vuot_han_muc_flag_bao_loi_ro`, `xoa_tai_khoan_xoa_flag`,
   `put_dong_thoi_cung_key_chi_mot_dong`, `loc_theo_tien_to_khong_coi_gach_duoi_la_ky_tu_dai_dien`,
   `co_cua_toi_qua_http`; bước 33 thêm `flag_cua_khach_nay_khong_lo_sang_khach_khac`.
@@ -501,7 +498,7 @@ phù hợp; `docs/openapi.json` mô tả đủ từng endpoint; `./gate.sh` xanh
 ## Chỗ dễ sai
 
 - **Rò rỉ qua số đếm**: số đếm cũng là dữ liệu; nguồn phải áp phạm vi nút như danh sách.
-- **Cache thiếu khách trong khoá**: hai khách cùng một người dùng thấy số của nhau (D-190).
+- **Cache thiếu khách trong khoá**: hai khách cùng một người dùng thấy số của nhau.
 - **Một nguồn chậm kéo cả trang**: luôn có hạn thời gian và `incomplete`.
 - **Nhóm điều hướng viết cứng trong kernel**: kernel trung lập với nghiệp vụ; nhóm "Bán hàng" do module
   thương mại khai.

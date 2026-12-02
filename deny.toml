@@ -21,13 +21,13 @@ unmaintained = "all"
 # ở đây VÀ ở docs/DECISIONS.md. Gate chạy với `-D advisory-not-detected`: ngoại
 # lệ không còn cần nữa thì gate đỏ cho tới khi gỡ dòng đó đi.
 ignore = [
-  { id = "RUSTSEC-2023-0071", reason = "rsa: timing side channel when using a PRIVATE key. Only reached through webauthn_rp, which verifies passkey signatures with PUBLIC keys; no secret is ever processed. See docs/DECISIONS.md D-077." },
-  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint < 0.7.6: timing side channels on SECRET integers. Only reached through webauthn_rp (p256/p384 0.13) for public-key signature verification; no secret is ever processed. See docs/DECISIONS.md D-077." },
-  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend bug. In 4.0.0-4.1.3 that backend is only selected when built with a nightly compiler; Autoxide builds on the stable toolchain pinned in rust-toolchain.toml, so the serial/AVX2 backends are used. Only reached through webauthn_rp -> ed25519-dalek 2.2 (requires ^4). Remove when ed25519-dalek allows a fixed curve25519-dalek. See docs/decisions/D-20261129-rustsec-2026-0620.md." },
+  { id = "RUSTSEC-2023-0071", reason = "rsa: timing side channel when using a PRIVATE key. Only reached through webauthn_rp, which verifies passkey signatures with PUBLIC keys; no secret is ever processed. See docs/DECISIONS.md." },
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint < 0.7.6: timing side channels on SECRET integers. Only reached through webauthn_rp (p256/p384 0.13) for public-key signature verification; no secret is ever processed. See docs/DECISIONS.md." },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend bug. In 4.0.0-4.1.3 that backend is only selected when built with a nightly compiler; Autoxide builds on the stable toolchain pinned in rust-toolchain.toml, so the serial/AVX2 backends are used. Only reached through webauthn_rp -> ed25519-dalek 2.2 (requires ^4). Remove when ed25519-dalek allows a fixed curve25519-dalek." },
 ]
 
 [licenses]
-# Autoxide phát hành theo MIT OR Apache-2.0 (D-021). Chỉ nhận thư viện có license
+# Autoxide phát hành theo MIT OR Apache-2.0. Chỉ nhận thư viện có license
 # cho phép dùng trong sản phẩm như vậy; license copyleft (GPL, AGPL, LGPL) bị từ
 # chối vì không nằm trong danh sách.
 allow = [
@@ -41,10 +41,10 @@ allow = [
   # Danh sách chứng chỉ gốc của Mozilla (webpki-roots, dùng bởi rustls).
   "CDLA-Permissive-2.0",
   # BSD Zero Clause: thoáng hơn MIT, không bắt ghi tên tác giả (quoted_printable,
-  # bộ mã hoá nội dung mail của lettre). D-061.
+  # bộ mã hoá nội dung mail của lettre).
   "0BSD",
   # BSD 2-Clause: như BSD-3-Clause, bỏ điều khoản cấm dùng tên tác giả (arrayref, qua tiny-skia-path của
-  # krilla — PDF mẫu in chứng từ). D-353.
+  # krilla — PDF mẫu in chứng từ).
   "BSD-2-Clause",
 ]
 confidence-threshold = 0.9

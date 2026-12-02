@@ -25,7 +25,7 @@ pub mod events {
     pub const GROUP_MEMBERSHIP_CHANGED: &str = "customers.group_membership_changed";
 }
 
-/// Summary of a customer profile for other modules. Masked contact details (D-226): never a full phone number
+/// Summary of a customer profile for other modules. Masked contact details: never a full phone number
 /// or email.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -42,7 +42,7 @@ pub struct CustomerSummary {
     /// Current membership tier.
     pub tier: Option<String>,
     pub group_ids: Vec<Uuid>,
-    /// Total spent: Σ goods value of completed orders − refunds (D-226). `None` when there is no purchase yet.
+    /// Total spent: Σ goods value of completed orders − refunds. `None` when there is no purchase yet.
     pub total_spent: Option<Money>,
     pub orders_count: i64,
 }

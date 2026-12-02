@@ -1,4 +1,4 @@
-//! Dịch bài bằng AI (D-109). Yêu cầu dịch được ghi vào bảng và chạy bằng job: gọi mô hình mất
+//! Dịch bài bằng AI. Yêu cầu dịch được ghi vào bảng và chạy bằng job: gọi mô hình mất
 //! 10–60 giây, và luật của repo cấm gọi mạng trong transaction ghi. Job làm ba bước: đọc revision
 //! đã ghim của bản gốc → gọi AI (ngoài transaction) → ghi bản dịch vào **nháp**.
 //!
@@ -429,7 +429,7 @@ impl ContentService {
         };
         // Máy chủ làm thay người đã yêu cầu: quyền đã kiểm lúc yêu cầu; giữ người và API key để
         // audit ghi đúng, và để bản dịch mới là "của" họ (`content.write_own`).
-        // `in_tenant`: quyết định quyền theo đơn vị tra cây của đúng khách này (D-20261125-org-must-exist).
+        // `in_tenant`: quyết định quyền theo đơn vị tra cây của đúng khách này.
         let mut acting = Principal::with_all_permissions(by).in_tenant(tenant.id());
         if let Some(key) = request.created_by_api_key_id {
             acting = acting.via_api_key(key);

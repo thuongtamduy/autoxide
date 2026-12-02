@@ -1,4 +1,4 @@
-//! Đọc công khai các vị trí của một trang (D-236): một câu cho vị trí, một câu cho banner, ảnh theo
+//! Đọc công khai các vị trí của một trang: một câu cho vị trí, một câu cho banner, ảnh theo
 //! lô (`Media::find_many_in`), link theo lô mỗi loại một lần — không tăng theo số vị trí.
 //!
 //! - Banner `active`, đúng ngôn ngữ, của website và mọi nút tổ tiên, trong khung giờ lúc gọi, theo

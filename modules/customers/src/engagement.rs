@@ -175,7 +175,7 @@ impl CustomersService {
             count += 1;
         }
         transaction.commit().await?;
-        // Giá mốc cho báo giảm giá (D-233): đọc `catalog` sau commit. Lỗi đọc giá không làm hỏng
+        // Giá mốc cho báo giảm giá: đọc `catalog` sau commit. Lỗi đọc giá không làm hỏng
         // việc thêm; mốc được đặt ở lần đầu thấy giá.
         if let Err(error) = self.fill_baselines(tenant, profile.id).await {
             tracing::warn!(error = %error, "wishlist baseline prices not read");

@@ -1,6 +1,5 @@
 //! Requests a module sends to other systems (webhooks), described in the OpenAPI document's `webhooks` section, so a
-//! receiver can generate its handler from the document like a client does from `paths` (step 71 G7,
-//! D-20261128-openapi-3-2).
+//! receiver can generate its handler from the document like a client does from `paths` (step 71 G7).
 //!
 //! ```ignore
 //! routes![list_endpoints]

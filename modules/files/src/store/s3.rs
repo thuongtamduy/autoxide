@@ -1,4 +1,4 @@
-//! Nơi lưu S3 (hay dịch vụ tương thích S3: R2, MinIO…) qua `rusty-s3` + `reqwest` (D-20261121-s3-client):
+//! Nơi lưu S3 (hay dịch vụ tương thích S3: R2, MinIO…) qua `rusty-s3` + `reqwest`:
 //! `rusty-s3` dựng và ký request (AWS SigV4, link có hạn), `reqwest` gửi. Địa chỉ kiểu đường dẫn
 //! (`<endpoint>/<bucket>/<khoá>`) như `object_store` trước đây, nên dịch vụ tương thích nào cũng dùng được.
 //!
@@ -92,7 +92,7 @@ impl S3Store {
         let mut buffer = BytesMut::new();
         let mut written: u64 = 0;
         // Tạo multipart upload khi đã có hơn một phần. Bọc trong `Multipart`: bị bỏ giữa chừng (lỗi, request
-        // bị huỷ) thì phần đã gửi được huỷ — S3 không tự huỷ, các phần nằm lại vô hình mà vẫn tính tiền (D-158).
+        // bị huỷ) thì phần đã gửi được huỷ — S3 không tự huỷ, các phần nằm lại vô hình mà vẫn tính tiền.
         let mut multipart: Option<Multipart> = None;
         while let Some(chunk) = content.next().await {
             let chunk = chunk?;
@@ -185,7 +185,7 @@ impl S3Store {
     /// Link `PUT` ký SigV4 (bước 40 P4), ký kèm `content-type` và `x-amz-checksum-sha256`: S3 từ chối request
     /// thiếu hay sai một trong hai, và từ chối nội dung khác hash — tức khác cả cỡ. `content-length` không ký
     /// (như trước); nó vẫn được trả để client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh xác
-    /// nhận luôn đọc lại, đo cỡ và băm (D-379).
+    /// nhận luôn đọc lại, đo cỡ và băm.
     pub(super) async fn presign_upload(
         &self,
         object: &str,

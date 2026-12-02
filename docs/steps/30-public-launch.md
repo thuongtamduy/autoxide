@@ -1,13 +1,10 @@
 # Bước 30 — Ra mắt công khai
 
-> Lộ trình: `docs/ROADMAP.md` bước 30 · Quyết định: D-175 (công khai, bật lại CI và phát hành tự
-> động; thay D-107), D-176 (WebP), D-078 (phát hành, image GHCR, Dependabot), D-074 / D-108
-> (gitleaks), D-168 (số đo ảnh thu nhỏ), D-171 (agent tự phát hành), D-173 (gate hai mức),
-> D-178 (đánh số lại bước), D-192 (thứ tự từ bước 30)
+> Lộ trình: `docs/ROADMAP.md` bước 30
 >
-> **Cập nhật (D-199, chủ dự án quyết):** repo tạm giữ riêng tư. Bước 30 đã xong với phần làm được
-> trong repo (workflow viết sẵn và tự chạy khi công khai — D-197; WebP — D-196; khoảng rút khi tắt —
-> D-195; file mã nguồn mở; thử cài như người lạ bằng build từ mã nguồn). Mọi việc cần repo công khai
+> **Cập nhật (chủ dự án quyết):** repo tạm giữ riêng tư. Bước 30 đã xong với phần làm được
+> trong repo (workflow viết sẵn và tự chạy khi công khai; WebP; khoảng rút khi tắt; file mã nguồn
+> mở; thử cài như người lạ bằng build từ mã nguồn). Mọi việc cần repo công khai
 > trong đặc tả này (đổi visibility, CI xanh trên GitHub, đăng image hai kiến trúc kèm chứng thực,
 > bật secret scanning, thử cài bằng image đã đăng) là **bước 50** của `docs/ROADMAP.md`; chỉ làm
 > khi chủ dự án nói đã công khai.
@@ -27,7 +24,7 @@ không gián đoạn (`/health/ready` báo 503 trước khi máy chủ ngừng n
 Ngay (bước 29 đã merge). Song song với 31 và 32, nhưng có file dùng chung — giữ thứ tự sau:
 
 - **WebP (C1) làm và merge vào `main` trước tiên** (gate đầy đủ xanh): bước 32 chờ nó mới dời file
-  của `media` (D-192).
+  của `media`.
 - `.github/workflows/ci.yml`, `release.yml`, `gate.sh`, `docs/RELEASING.md` là của bước này. Bước 31
   sẽ thêm vào chúng (bước `api-diff` trong gate, `fetch-depth: 0` cho job gate, job nâng cấp, job SDK,
   bước test nâng cấp trong RELEASING): giữ cấu trúc file dễ thêm, không gộp job tuỳ tiện.
@@ -47,7 +44,7 @@ Agent chuẩn bị, kiểm và báo bằng tiếng Việt; chủ dự án bấm.
 | Địa chỉ liên hệ trong `CODE_OF_CONDUCT.md` | chủ dự án đưa địa chỉ | Agent hỏi; chưa có thì mục B3 để `[ ]`, không bịa địa chỉ, không để chỗ trống trong file đã commit |
 | Gói image thành Public (nếu sau lần đăng đầu vẫn Private) | Packages → autoxide → Package settings → Change visibility | Agent kiểm bằng `docker pull` khi chưa đăng nhập |
 | Bật Actions nếu bị tắt ở cấp repo | Settings → Actions → General | — |
-| ~~Quyết về lịch sử git~~ — **đã quyết (chủ dự án, 13/11/2026, D-198): giữ nguyên lịch sử git**, kể cả email tác giả commit và dòng `Claude-Session:` | — | Không viết lại lịch sử, không hỏi lại; kiểm gitleaks toàn lịch sử vẫn phải xanh |
+| ~~Quyết về lịch sử git~~ — **đã quyết (chủ dự án, 13/11/2026): giữ nguyên lịch sử git**, kể cả email tác giả commit và dòng `Claude-Session:` | — | Không viết lại lịch sử, không hỏi lại; kiểm gitleaks toàn lịch sử vẫn phải xanh |
 
 ## Phạm vi
 
@@ -63,7 +60,7 @@ Sửa / tạo:
 - `crates/kernel/src/http/health.rs`, `crates/kernel/src/config/http.rs`, `crates/kernel/locales/vi.json`,
   `crates/app/src/runtime.rs`, `crates/app/src/commands/serve.rs`, `.env.example`, `compose.yml`
 - `README.md` / `.vi.md`, `docs/DEPLOY.md` / `.vi.md`, `docs/MEDIA.md` / `.vi.md`, `docs/RELEASING.md`,
-  `gate.sh` (chỉ chú thích D-107 / D-108), `STACK.md`, `CHANGELOG.md`, `docs/DECISIONS.md`, `docs/ROADMAP.md`
+  `gate.sh` (chỉ chú thích), `STACK.md`, `CHANGELOG.md`, `docs/DECISIONS.md`, `docs/ROADMAP.md`
 
 Ngoài phạm vi: đăng npm, binary cho từng hệ điều hành, AVIF (chờ chủ dự án), Helm / Kubernetes
 manifest, kiểm hợp đồng API và test nâng cấp (bước 31), dời file của `media` (bước 32), mọi bảng
@@ -89,7 +86,7 @@ có `tenant_id` (bước 33).
 
 Báo cáo tiếng Việt: lệnh đã chạy, kết quả, việc chủ dự án cần làm.
 
-### A2. Ba workflow tự chạy lại (D-175 thay D-107)
+### A2. Ba workflow tự chạy lại
 
 Trả đúng trigger cũ (commit `429f8d9` là commit tắt; bản trước nó có trigger gốc):
 
@@ -99,14 +96,14 @@ Trả đúng trigger cũ (commit `429f8d9` là commit tắt; bản trước nó 
 | `audit.yml` | `schedule: - cron: "17 3 * * *"`, `workflow_dispatch:` |
 | `release.yml` | `push: tags: ["v*.*.*"]`, `workflow_dispatch:` (chạy thử, xem A3) |
 
-- Bỏ ba dòng chú thích "TẮT tự chạy (D-107)…" ở đầu cả ba file.
-- `dependabot.yml`: trả mục `package-ecosystem: github-actions` (D-107 bỏ vì workflow không chạy) và
+- Bỏ ba dòng chú thích "TẮT tự chạy…" ở đầu cả ba file.
+- `dependabot.yml`: trả mục `package-ecosystem: github-actions` (đã bỏ vì workflow không chạy) và
   sửa chú thích đầu file ("CI chạy gate trên từng đề xuất").
 - Kiểm bản mới nhất của từng action (`gh api repos/<action>/releases/latest`), kiểm cú pháp bằng
-  `actionlint` (image Docker ghim phiên bản, như D-074).
+  `actionlint` (image Docker ghim phiên bản).
 - Job `secrets` của CI dùng `ghcr.io/gitleaks/gitleaks:v8.30.0`, gate dùng
-  `zricethezav/gitleaks:v8.30.0` (D-108): đổi CI sang cùng image với gate để một chỗ ghim.
-- Sửa chữ "CI đã tắt" ở: chú thích bước 5 trong `gate.sh` (D-107 / D-108: giữ gitleaks trong gate,
+  `zricethezav/gitleaks:v8.30.0`: đổi CI sang cùng image với gate để một chỗ ghim.
+- Sửa chữ "CI đã tắt" ở: chú thích bước 5 trong `gate.sh` (giữ gitleaks trong gate,
   bỏ câu "repo riêng tư"), `docs/RELEASING.md`, dòng "Trạng thái" của `docs/ROADMAP.md`, `STACK.md`
   (cụm "chạy trong gate" thêm "và CI").
 - **Thứ tự:** commit trigger được làm trước khi repo công khai, nhưng mục này chỉ `[x]` khi cả ba
@@ -120,7 +117,7 @@ Viết lại job `publish` của `release.yml` thành bốn job:
    `workflow_dispatch` (chạy thử) thì bỏ bước kiểm tag.
 2. `image` — ma trận `{platform: linux/amd64, runner: ubuntu-24.04}`,
    `{platform: linux/arm64, runner: ubuntu-24.04-arm}` (runner ARM thật, miễn phí cho repo công khai;
-   không dùng QEMU — D-078 bỏ ARM vì giả lập quá lâu). `docker/build-push-action` với
+   không dùng QEMU — trước đây bỏ ARM vì giả lập quá lâu). `docker/build-push-action` với
    `platforms: ${{ matrix.platform }}`, `outputs: type=image,name=ghcr.io/<repo>,push-by-digest=true,name-canonical=true,push=true`,
    cache `type=gha,scope=<platform>`, `provenance: false`, `sbom: false` (chứng thực làm ở bước 3,
    tránh manifest "unknown/unknown" của BuildKit). Ghi digest ra artifact.
@@ -136,7 +133,7 @@ Viết lại job `publish` của `release.yml` thành bốn job:
 
 Chạy thử (`workflow_dispatch`): đăng tag `sha-<7 ký tự>` (metadata-action `type=sha`), không đăng
 `X.Y.Z` / `X.Y`, không tạo bản phát hành — để kiểm build hai kiến trúc, chứng thực và cài như người lạ
-(C3) **trước** khi phát hành thật, mà không phải phát hành giữa bước (D-171).
+(C3) **trước** khi phát hành thật, mà không phải phát hành giữa bước.
 
 Tên image: GHCR đòi chữ thường — lấy từ `docker/metadata-action` hay `${GITHUB_REPOSITORY,,}`, không
 dùng thẳng `github.repository`.
@@ -146,7 +143,7 @@ dùng thẳng `github.repository`.
 phát hành GitHub và image (bỏ bước 7 và 9 tay của agent, bỏ đoạn "token `write:packages` của chủ dự
 án"). Thêm: theo dõi `gh run watch` tới khi workflow xanh; workflow đỏ thì sửa, phát hành bản vá
 `X.Y.(Z+1)` — **không bao giờ dời hay xoá tag đã đẩy**. Mục "Nâng cấp thư viện": CI chạy trên PR của
-Dependabot, xanh mới merge. D-171 sửa theo bằng một mục mới (bỏ "image chỉ đăng khi có token").
+Dependabot, xanh mới merge. Đã bỏ câu "image chỉ đăng khi có token".
 
 `docs/DEPLOY.md` (EN + VI), mục mới "Verify the image" trước bước "Start":
 
@@ -162,7 +159,7 @@ bản đã đăng trước khi ghi (cờ của `gh attestation` đổi theo phi�
 ### A4. Bảo mật của GitHub
 
 Secret scanning, push protection, Dependabot alerts: chủ dự án bật (bảng trên), agent xác nhận bằng
-`gh api`. `./gate.sh` giữ nguyên bước gitleaks (D-108, D-175).
+`gh api`. `./gate.sh` giữ nguyên bước gitleaks.
 
 ### B1–B3. File của dự án mã nguồn mở
 
@@ -179,14 +176,14 @@ Secret scanning, push protection, Dependabot alerts: chủ dự án bật (bản
   tả permission); tự XSS; tấn công cần quyền quản trị máy chủ; bản cài bỏ qua checklist của
   `docs/DEPLOY.md` (không TLS, mở `/metrics`, thiếu `AUTOXIDE_AUTH_TOKEN_SECRET`); báo cáo máy quét tự
   động không có cách khai thác; lỗ hổng của thư viện mà `cargo deny` đã theo dõi và không khai thác được
-  qua Autoxide. Giao diện (repo riêng, D-096) ngoài phạm vi file này.
+  qua Autoxide. Giao diện (repo riêng) ngoài phạm vi file này.
 - README (EN + VI) thêm mục "Security" trỏ tới `SECURITY.md`.
 
 `CONTRIBUTING.md` (+ `.vi.md`) cho người đóng góp là người: dựng môi trường (rustup, C compiler,
-Docker, `cargo-deny`, `git config core.hooksPath .githooks`); hai mức gate (D-173: `--quick` lúc
+Docker, `cargo-deny`, `git config core.hooksPath .githooks`); hai mức gate (`--quick` lúc
 làm, `./gate.sh` đầy đủ trước PR); luật quan trọng nhất tóm từ `CLAUDE.md` — chạy trên cả SQLite và
 Postgres, module sở hữu bảng và chỉ nói qua trait, lỗi có `code` ổn định + bản dịch `locales/vi.json`,
-code mới có test chạy trên cả hai database, `/api/v1` không phá vỡ (D-059), sinh lại
+code mới có test chạy trên cả hai database, `/api/v1` không phá vỡ, sinh lại
 `docs/openapi.json` / `.env.example`, tài liệu EN + VI cùng commit, dòng `CHANGELOG.md`; cách viết commit
 (tiếng Việt hay tiếng Anh đều được, một việc một commit) và PR (mẫu PR); license phần đóng góp
 `MIT OR Apache-2.0` (như đoạn cuối README); người dùng AI agent đọc `CLAUDE.md`. README mục
@@ -234,11 +231,11 @@ Luật mới trong `cargo xtask check` (gate gọi sẵn), file mới `xtask/src
 - Test đơn vị trong `docs.rs` cho từng luật (thiếu file, thiếu bản dịch, lệch cấp, lệch số khối,
   tiêu đề trong khối code).
 
-### C1. `media`: bản nhỏ WebP (D-176)
+### C1. `media`: bản nhỏ WebP
 
 Chọn bộ mã hoá (skill `check-library-api`, đúng bản ghim): `image` 0.25.10 đang ghim chỉ mã hoá WebP
 **không mất dữ liệu** (đã kiểm `src/codecs/webp/encoder.rs`: "Right now only lossless encoding is
-supported… use libwebp"), không đủ cho số đo của D-168. Ứng viên: crate `webp` (bọc `libwebp` qua
+supported… use libwebp"), không đủ cho số đo ảnh thu nhỏ. Ứng viên: crate `webp` (bọc `libwebp` qua
 `libwebp-sys`, build C bằng `cc` — Dockerfile đã có trình biên dịch C vì SQLite đóng gói sẵn; license
 libwebp BSD-3-Clause có trong `deny.toml`). Kiểm: nén mất dữ liệu có alpha, build trên `linux/arm64`,
 `cargo deny` xanh, không cần thư viện hệ thống. Thêm vào `[workspace.dependencies]` và `STACK.md`.
@@ -258,7 +255,7 @@ alpha). Cùng job `media.make_variants`, cùng lần giải mã, trên `spawn_bl
 số có lý do (khuyến nghị bắt đầu 80, đo rồi chốt) hoặc Setting mới `AUTOXIDE_MEDIA_WEBP_QUALITY`
 (thêm thì sinh lại `.env.example`).
 
-API — khuyến nghị (D-176 để agent quyết; ghi quyết định):
+API — khuyến nghị (agent quyết; ghi quyết định):
 
 - `variants` **giữ nguyên** (chỉ JPEG / PNG): client cũ dựng `srcset` từ đó không đổi gì. Trộn WebP vào
   sẽ làm `srcset` có hai ứng viên cùng chiều rộng.
@@ -277,7 +274,7 @@ Làm lại ảnh đã có: `refresh_variants` (`refresh.rs`) coi ảnh là lệc
 chắn làm được (cùng luật `needs_refresh` hiện có, xét riêng từng định dạng). `unique_key` của job giữ
 như cũ. Mô tả task sửa theo ("…or that have no WebP copies yet").
 
-Đo (ghi vào quyết định): ảnh chụp cỡ của D-168 (khoảng 6000 × 4000, license tự do, **không commit**
+Đo (ghi vào quyết định): ảnh chụp cỡ lớn (khoảng 6000 × 4000, license tự do, **không commit**
 vào repo — ghi nguồn) và một PNG có vùng trong suốt; với mỗi chiều rộng mặc định của
 `AUTOXIDE_MEDIA_IMAGE_WIDTHS`: dung lượng JPEG/PNG so với WebP, thời gian mã hoá, trên bản build
 release.
@@ -350,11 +347,11 @@ image ARM64; B.4 là chứng thực + SBOM; C.3 là cài như người lạ).
 | 6 | `SECURITY*`, `CONTRIBUTING*`, mẫu issue / PR, README trỏ tới | B.1, B.2, B.3 (trừ CoC) |
 | 7 | `CODE_OF_CONDUCT.md` khi có địa chỉ | B.3 |
 | 8 | `xtask`: `project-files`, `docs-pair` | B.5 |
-| 9 | trigger ba workflow, Dependabot, chú thích D-107, STACK / gate.sh (sau khi repo công khai) | A.2 |
+| 9 | trigger ba workflow, Dependabot, chú thích "CI đã tắt", STACK / gate.sh (sau khi repo công khai) | A.2 |
 | 10 | `release.yml` bốn job + ARM64 + chứng thực + SBOM; RELEASING; DEPLOY "Verify the image"; chạy thử `workflow_dispatch` | A.3, A.5, B.4 |
 | 11 | (không commit) xác nhận cài đặt bảo mật của GitHub | A.4 |
 | 12 | C3 trên image chạy thử; sửa README / DEPLOY | C.3 |
-| 13 | quyết định mới ghi D-175 đã làm thế nào, D-171 bỏ "token của chủ dự án"; đánh dấu ROADMAP; phát hành (D-171) — workflow đăng image; kiểm lại C3 + `gh attestation verify` trên bản thật | tất cả |
+| 13 | quyết định mới ghi đã làm thế nào và bỏ "token của chủ dự án"; đánh dấu ROADMAP; phát hành — workflow đăng image; kiểm lại C3 + `gh attestation verify` trên bản thật | tất cả |
 
 ## Test bắt buộc
 
@@ -381,7 +378,7 @@ Chạy trên cả SQLite và Postgres (`TestDatabase::run`, `TestApp::builder`):
 
 - [ ] Báo cáo A1 gửi chủ dự án; repo công khai (chủ dự án làm)
 - [ ] CI (push `main`, PR), Security audit (lịch), Release (tag) chạy xanh trên GitHub; không còn chú
-      thích D-107; Dependabot có lại `github-actions`
+      thích "CI đã tắt"; Dependabot có lại `github-actions`
 - [ ] Image `ghcr.io/<owner>/autoxide:X.Y.Z` và `:X.Y`, hai kiến trúc, tải được khi chưa đăng nhập;
       `gh attestation verify` (provenance và SBOM) xanh; `docs/RELEASING.md` chỉ còn agent đẩy tag
 - [ ] Secret scanning, push protection, Dependabot alerts bật (đã kiểm bằng `gh api`); gitleaks còn trong gate
@@ -395,7 +392,7 @@ Chạy trên cả SQLite và Postgres (`TestDatabase::run`, `TestApp::builder`):
 
 ## Chỗ dễ sai
 
-- **Thứ tự công khai:** workflow không chạy được khi repo còn riêng tư (lý do của D-107) — đừng đánh dấu
+- **Thứ tự công khai:** workflow không chạy được khi repo còn riêng tư — đừng đánh dấu
   A2 trước khi thấy chạy xanh thật.
 - **GHCR chữ thường**, và gói lần đầu có thể Private dù repo công khai.
 - **Manifest list:** chứng thực phải gắn với digest của manifest list (thứ người dùng pull theo tag),

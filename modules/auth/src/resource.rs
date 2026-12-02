@@ -1,6 +1,6 @@
-//! Loại đối tượng `auth.user` trong sổ đối tượng của kernel (D-123): module khác lấy tên hiển
+//! Loại đối tượng `auth.user` trong sổ đối tượng của kernel: module khác lấy tên hiển
 //! thị của người dùng theo lô — vd `audit` trả tên người làm (`include=actor`, đề bài giao diện
-//! B2, D-265) — mà không phụ thuộc module `auth` (D-046). Tài khoản luôn riêng tư; chủ của nó
+//! B2) — mà không phụ thuộc module `auth`. Tài khoản luôn riêng tư; chủ của nó
 //! là chính người đó.
 
 use std::collections::HashMap;

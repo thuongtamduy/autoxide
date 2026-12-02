@@ -158,7 +158,7 @@ async fn doctor_bao_khong_co_backup_tu_dong() {
     .unwrap();
 }
 
-/// Bản được ghim (`autoxide upgrade --backup recent` dựa vào nó, D-20261130-upgrade-rest) không bị xoay vòng xoá dù
+/// Bản được ghim (`autoxide upgrade --backup recent` dựa vào nó) không bị xoay vòng xoá dù
 /// `AUTOXIDE_BACKUP_KEEP=1`; hết hạn ghim thì xoay vòng như thường.
 #[tokio::test]
 async fn ban_ghim_khong_bi_xoay_vong_xoa() {

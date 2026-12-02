@@ -213,7 +213,7 @@ async fn trang_co_cha() {
     .unwrap();
 }
 
-/// Sổ đối tượng: bài nháp có nhưng không công khai và không lộ tiêu đề (D-150); bài đã đăng có
+/// Sổ đối tượng: bài nháp có nhưng không công khai và không lộ tiêu đề; bài đã đăng có
 /// tiêu đề, tóm tắt, đường dẫn, ngôn ngữ của bản công khai; ID lạ thì không có.
 #[tokio::test]
 async fn so_doi_tuong_content_entry() {

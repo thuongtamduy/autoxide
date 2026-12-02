@@ -1,4 +1,4 @@
-//! Bộ sưu tập sản phẩm (bước 55 mục 3, D-20261119-step55-collections): chọn tay (có thứ tự) hay
+//! Bộ sưu tập sản phẩm (bước 55 mục 3): chọn tay (có thứ tự) hay
 //! theo quy tắc (danh mục, thuộc tính, khoảng giá, hàng mới, đang khuyến mại), sắp theo thứ tự chọn
 //! / mới nhất / giá / bán chạy; trang công khai có slug và SEO theo ngôn ngữ.
 //!

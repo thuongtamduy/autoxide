@@ -1,4 +1,4 @@
-//! Module `plans` (bước 35, D-185, D-323): bán phần mềm theo gói mà không sửa code. Gói là dữ liệu
+//! Module `plans` (bước 35): bán phần mềm theo gói mà không sửa code. Gói là dữ liệu
 //! (module + tính năng + hạn mức + giá theo kỳ), có gói thêm và ghi đè riêng cho từng khách; module
 //! công bố quyền dùng gộp lại của mỗi khách cho kernel (`dyn Entitlements`), kernel cưỡng chế.
 //!
@@ -87,7 +87,7 @@ impl Module for PlansModule {
         "plans"
     }
 
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+    // Tách / gộp khách (bước 38).
     fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
         use autoxide_kernel::tenancy::Relocation;
         Relocation::new()

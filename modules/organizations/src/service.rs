@@ -81,7 +81,7 @@ pub(crate) struct OrgService {
     pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hạn mức số nút theo gói (bước 35).
     pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
-    /// Hệ cài đặt của kernel (D-20261128-settings-one-system): đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
+    /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
     pub(crate) settings: Option<autoxide_kernel::tenancy::SettingSystem>,
 }

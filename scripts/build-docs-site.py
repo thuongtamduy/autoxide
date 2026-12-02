@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dựng website tài liệu có phiên bản (D-20261126-docs-site-mdbook).
+"""Dựng website tài liệu có phiên bản.
 
     scripts/build-docs-site.py <version> <out-dir> [--repo OWNER/REPO] [--ref GIT_REF]
 

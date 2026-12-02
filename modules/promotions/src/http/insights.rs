@@ -1,4 +1,4 @@
-//! Chạy thử, xung đột, lịch, số liệu (D-222). Chỉ đọc.
+//! Chạy thử, xung đột, lịch, số liệu. Chỉ đọc.
 
 use autoxide_kernel::time::Date;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ pub(crate) struct SimulateRequest {
     pub carts: Vec<Cart>,
 }
 
-// Service kiểm giỏ và số giỏ (gom lỗi một lần, D-083).
+// Service kiểm giỏ và số giỏ (gom lỗi một lần).
 impl Validate for SimulateRequest {
     fn check(&self) -> Result<(), Error> {
         Ok(())

@@ -1,7 +1,7 @@
 //! Bước `database_version` của `autoxide doctor`: bản database đang chạy có nằm trong danh sách được hỗ trợ không
-//! (bước 71 G14 "Cam kết nền tảng", D-20261128-platform-support; danh sách công khai ở docs/COMPATIBILITY.md, mục
+//! (bước 71 G14 "Cam kết nền tảng"; danh sách công khai ở docs/COMPATIBILITY.md, mục
 //! "Supported platforms"). Ngoài danh sách thì chỉ CẢNH BÁO: máy chủ vẫn chạy, người vận hành biết mình đang ở ngoài
-//! phần CI đã kiểm. Trên SQLite còn kiểm bản SQLite đi kèm có build với QPSG không (D-20261130-sqlite-qpsg).
+//! phần CI đã kiểm. Trên SQLite còn kiểm bản SQLite đi kèm có build với QPSG không.
 
 use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::database::Database;
@@ -36,7 +36,7 @@ pub(super) async fn probe(database: &Database) -> Finding {
             if finding.status != Status::Ok {
                 return finding;
             }
-            // QPSG (D-20261130-sqlite-qpsg): `.cargo/config.toml` của repo bật nó; binary build ngoài repo (workspace
+            // QPSG: `.cargo/config.toml` của repo bật nó; binary build ngoài repo (workspace
             // riêng, `cargo install`) có thể thiếu.
             match database.sqlite_compile_option("ENABLE_QPSG").await {
                 Ok(Some(false)) => qpsg_missing(&version),

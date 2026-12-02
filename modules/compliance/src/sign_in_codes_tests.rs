@@ -40,7 +40,7 @@ async fn app_with(
     let sms = Arc::new(FakeSmsSender::new());
     let capture = Arc::new(Capture::default());
     let sender: Arc<dyn SmsSender> = sms.clone();
-    // `alice`: người đã đăng nhập, xác thực lại số để mở khoá (D-20261126-otp-nist).
+    // `alice`: người đã đăng nhập, xác thực lại số để mở khoá.
     let mut builder = TestApp::builder(test).user("alice", 2, &[]).user("bob", 4, &[]).user(
         "admin",
         3,
@@ -211,7 +211,7 @@ async fn xoay_dia_chi_trong_khoi_khong_gui_them_ma() {
     .unwrap();
 }
 
-/// PT-7 (D-20261126-otp-nist): người lạ xin mã cho số của người khác rồi nhập sai cho đủ hạn mức ngày không khoá được
+/// PT-7: người lạ xin mã cho số của người khác rồi nhập sai cho đủ hạn mức ngày không khoá được
 /// chủ số ở địa chỉ khác; chính khối của họ thì bị khoá. Lần đúng xoá các lần sai trước (NIST SP 800-63B-4 §3.2.2). Đoán
 /// sai từ nhiều khối chạm trần chung → số bị khoá với mọi client lạ, nhưng client đã đăng nhập đúng bằng số (client quen)
 /// vẫn xin và dùng mã được.
@@ -306,7 +306,7 @@ async fn set_failures(tenant: &autoxide_kernel::tenancy::TenantContext, failures
     write.commit().await.unwrap();
 }
 
-/// NIST SP 800-63B-4 §3.2.2 (D-20261126-otp-nist): lần sai liên tiếp đếm bền, không theo cửa sổ thời gian. Từ 90 lần,
+/// NIST SP 800-63B-4 §3.2.2: lần sai liên tiếp đếm bền, không theo cửa sổ thời gian. Từ 90 lần,
 /// client lạ bị khoá (403 `compliance.otp_locked` cả khi xin lẫn khi kiểm mã) nhưng client quen của chủ số vẫn đăng nhập
 /// được; tới 100 thì khoá cả client quen. Đăng nhập đúng cho hết hạn mọi mã đăng nhập còn mở khác của số. Quản trị viên
 /// (`compliance.phone_locks.manage`) mở khoá; chủ số xác thực lại số từ tài khoản cũng mở khoá.

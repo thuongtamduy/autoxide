@@ -211,7 +211,7 @@ impl ScimService {
             }
         };
         let total = matching().count().await?.unsigned_abs();
-        // Phân trang theo chỉ số có chủ đích: SCIM chỉ có `startIndex` (D-20261121-scim). Danh sách nhân viên một
+        // Phân trang theo chỉ số có chủ đích: SCIM chỉ có `startIndex`. Danh sách nhân viên một
         // khách nhỏ; thứ tự theo ID (UUIDv7) ổn định giữa các trang. Lớp `db` không có `OFFSET`: đọc ID tới hết
         // trang (chỉ một cột) rồi bỏ phần trước `startIndex`.
         // Trang nằm hẳn sau dòng cuối (`startIndex` vượt tổng): trang rỗng, không đọc gì thêm. Còn lại chi phí tỉ lệ với
@@ -313,7 +313,7 @@ impl ScimService {
     }
 
     /// Khoá dòng tài khoản, dựng thân mới từ bản hiện tại bằng `change`, rồi ghi — một
-    /// transaction (đọc → so → ghi không chen được, D-181).
+    /// transaction (đọc → so → ghi không chen được).
     async fn update_user(
         &self,
         caller: &ScimCaller,
@@ -373,8 +373,8 @@ impl ScimService {
         Ok(())
     }
 
-    /// `Ok` nếu người tạo token SCIM của `caller` bao trùm mọi permission của tài khoản `target`
-    /// (D-079): token do người quyền thấp tạo không nhận về, khoá hay đổi email tài khoản quyền cao
+    /// `Ok` nếu người tạo token SCIM của `caller` bao trùm mọi permission của tài khoản `target`:
+    /// token do người quyền thấp tạo không nhận về, khoá hay đổi email tài khoản quyền cao
     /// hơn. Người tạo đã bị xoá hay khoá coi như không có permission nào.
     async fn require_creator_covers<H: Handle<Access = InTenant> + Executor>(
         &self,
@@ -385,9 +385,9 @@ impl ScimService {
         let creator = self.authority(caller).await?;
         let tenant = &caller.tenant;
         self.roles.require_covers(tenant, &creator, target).await?;
-        // `require_covers` so từng grant (nút, độ sâu) của tài khoản (D-20261128-ban-lift-scope). Thêm luật "giữ được"
+        // `require_covers` so từng grant (nút, độ sâu) của tài khoản. Thêm luật "giữ được"
         // của membership (PT-19): người tạo phải cấp được từng (nút, role) tài khoản đang giữ — cùng luật với nhóm SCIM
-        // và luật ánh xạ (D-20261125-scim-grant-cover); nó còn kiểm role `admin` và lệnh cấm của role.
+        // và luật ánh xạ; nó còn kiểm role `admin` và lệnh cấm của role.
         use crate::role::entity::UserRoleRow;
         let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
         let held: Vec<(Uuid, Uuid)> = connection
@@ -404,7 +404,7 @@ impl ScimService {
 
     /// Quyền mà token SCIM của `caller` được dùng: quyền của người tạo token **lúc này** (không
     /// phải lúc tạo token) — người tạo bị hạ quyền thì token hạ theo; bị khoá, bị xoá hay không còn
-    /// là nhân sự thì token không cấp, giữ hay gỡ được gì (D-20261125-scim-grant-cover).
+    /// là nhân sự thì token không cấp, giữ hay gỡ được gì.
     pub(super) async fn authority(
         &self,
         caller: &ScimCaller,
@@ -521,7 +521,7 @@ impl ScimService {
                         name: input.name.clone(),
                         password_hash: None,
                         disabled_at: None,
-                        // Hệ thống danh tính của khách là nguồn của email nhân viên (D-20261121-scim).
+                        // Hệ thống danh tính của khách là nguồn của email nhân viên.
                         email_verified_at: Some(now),
                         created_at: now,
                         updated_at: now,
@@ -539,7 +539,7 @@ impl ScimService {
         let id = account.id;
         let was_active = account.disabled_at.is_none();
         // Khoá tài khoản có thể lấy đi admin cuối cùng: đếm trước (sau khi đã khoá dòng người
-        // dùng — cùng thứ tự khoá với `UserService::update`, D-156).
+        // dùng — cùng thứ tự khoá với `UserService::update`).
         let admins_before = if was_active && !input.active {
             crate::role::count_active_admins(transaction).await?
         } else {
@@ -549,8 +549,7 @@ impl ScimService {
         // Mọi thay đổi trên tài khoản đã liên kết — không chỉ email và `active` — cần người tạo token
         // bao trùm quyền của tài khoản: `userName` / `externalId` là khoá hệ thống danh tính dùng để
         // khớp người; đổi chúng trên tài khoản quyền cao thì lần đẩy sau (bằng token của người quyền
-        // cao) có thể ghi hồ sơ của người khác, kể cả email, vào tài khoản đó (PT-19,
-        // D-20261125-scim-sync-report). PUT / PATCH không đổi gì thì không kiểm.
+        // cao) có thể ghi hồ sơ của người khác, kể cả email, vào tài khoản đó (PT-19). PUT / PATCH không đổi gì thì không kiểm.
         let changed = link_before.as_ref().is_some_and(|link| {
             email_changed
                 || was_active != input.active
@@ -571,8 +570,8 @@ impl ScimService {
             .set(UserRow::SEARCH_TEXT, crate::user::search_text(&input.email, &input.name));
         if email_changed {
             // Tài khoản do SCIM tạo (liên kết và tài khoản sinh cùng lúc): hệ thống danh tính là
-            // nguồn của email (D-20261121-scim). Tài khoản có sẵn được nhận về: email mới chưa ai
-            // xác nhận — để chủ tài khoản xác minh lại (D-20261121-scim-claim-covers).
+            // nguồn của email. Tài khoản có sẵn được nhận về: email mới chưa ai
+            // xác nhận — để chủ tài khoản xác minh lại.
             let created_by_scim =
                 link_before.as_ref().is_some_and(|link| link.created_at == account.created_at);
             let verified = created_by_scim.then_some(now);
@@ -622,11 +621,10 @@ impl ScimService {
             external_key: input.external_id.as_ref().map(|external| external.to_lowercase()),
             given_name: input.given_name.clone(),
             family_name: input.family_name.clone(),
-            // Người chịu trách nhiệm cho liên kết (P16, D-20261128-scim-owners): người tạo token tạo hay nhận về
+            // Người chịu trách nhiệm cho liên kết (P16): người tạo token tạo hay nhận về
             // liên kết; đổi email vừa thu hồi mọi cách vào cũ ở trên nên người đổi thành người chịu trách nhiệm.
             // Nhận về tài khoản có sẵn (không do SCIM tạo): mật khẩu, phiên, API key cũ của nó còn nguyên, nên
-            // không ai bảo lãnh — role mới qua SCIM phải được duyệt, duyệt thu hồi cửa vào cũ
-            // (D-20261129-scim-link-vouch).
+            // không ai bảo lãnh — role mới qua SCIM phải được duyệt, duyệt thu hồi cửa vào cũ.
             created_by: match &link_before {
                 Some(link) if !email_changed => link.created_by,
                 None if before.is_some() => None,

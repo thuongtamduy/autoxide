@@ -17,12 +17,12 @@ pub fn all() -> Vec<Box<dyn Module>> {
     vec![
         // Gửi mail: các module gửi mail cần nó, nên đứng trước chúng.
         Box::new(autoxide_mail::module()),
-        // AI (D-109): công bố `dyn TextModel` và `dyn Embedder` (bản "đã tắt" khi chưa cấu
+        // AI: công bố `dyn TextModel` và `dyn Embedder` (bản "đã tắt" khi chưa cấu
         // hình); `media` và `content` cần, nên đứng trước chúng.
         Box::new(autoxide_ai::module()),
         // Lưu file: các module lưu file cần nó, nên đứng trước chúng.
         Box::new(autoxide_files::module()),
-        // Đơn vị hành chính dùng chung (bước 34, D-314): `organizations` cần
+        // Đơn vị hành chính dùng chung (bước 34): `organizations` cần
         // `dyn AdministrativeUnits` để kiểm địa chỉ của nút, nên đứng trước nó.
         Box::new(autoxide_address::module()),
         // Cây tổ chức của mỗi khách (bước 34): `auth` cần `dyn OrgDirectory` để kiểm nút khi cấp
@@ -59,7 +59,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // `dyn IdentityVerifier` nếu có module cung cấp (đứng trước); `plans` (khách tự đăng ký) và module
         // thương mại chặn qua `dyn KycGate` / `dyn AcceptanceGate`.
         Box::new(autoxide_compliance::module()),
-        // Thông báo (bước 37, D-348): email, SMS, ZNS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer`,
+        // Thông báo (bước 37): email, SMS, ZNS, đẩy, hộp thư trong ứng dụng. Cần `dyn Mailer`,
         // `dyn Users` / `dyn TenantAdmins` của `auth`, sổ đồng ý và quy tắc của `compliance` (đều
         // đứng trước); `plans` (thông báo thuê bao tới quản trị khách) và module sau khai loại thông
         // báo và gửi qua `dyn Notifier`.
@@ -69,7 +69,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(autoxide_bookings::module()),
         // Gói, thuê bao, quyền dùng (bước 35): sau mọi module nền nó cần — `invoices` (hoá đơn thuê
         // bao), `ledger` (thu tiền) — và (bước 37) `compliance`. Module đăng ký trước vẫn hỏi quyền
-        // dùng được qua tay cầm của kernel, gắn sau khi mọi module khởi động (D-323).
+        // dùng được qua tay cầm của kernel, gắn sau khi mọi module khởi động.
         Box::new(autoxide_plans::module()),
         // Thư viện media: cần nơi lưu của `files` (đứng sau nó); module nội dung sau này
         // cần trait `Media` của nó.
@@ -80,7 +80,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // nên đứng sau `mail` và `files`.
         Box::new(autoxide_forms::module()),
         // Bản tin: cần `dyn Mailer` (sau `mail`), sổ đồng ý chung `dyn ConsentLedger` của
-        // `compliance` (sau `compliance`, D-367), nghe bài mới của `content` qua sổ đối tượng của
+        // `compliance` (sau `compliance`), nghe bài mới của `content` qua sổ đối tượng của
         // kernel (sau `content`).
         Box::new(autoxide_newsletter::module()),
         // Bình luận: cần `dyn Mailer` (sau `mail`), kiểm đích qua sổ đối tượng của kernel và nghe
@@ -95,13 +95,13 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // `compliance`); loại sự kiện và phễu của mọi module đọc từ kernel, nên module đăng ký sau
         // vẫn khai được.
         Box::new(autoxide_analytics::module()),
-        // Menu của website (D-238): cần `dyn Media` (ảnh của ô gợi ý) và đọc menu cũ của
+        // Menu của website: cần `dyn Media` (ảnh của ô gợi ý) và đọc menu cũ của
         // `content` để nhập sang, nên đứng sau cả hai. Đối tượng đích tra qua sổ đối tượng của
         // kernel, nên module đăng ký sau vẫn được menu trỏ tới.
         Box::new(autoxide_menus::module()),
         // Sản phẩm (bước 41): cần `dyn Media` (ảnh sản phẩm) và `dyn TaxEngine` (luật giá bán cho
-        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm
-        // (D-202). Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
+        // người tiêu dùng), nên đứng sau `media` và `tax`; đứng sau `comments` để hỏi đáp sản phẩm.
+        // Module thương mại sau (`inventory`, `promotions`, `shipping`…) đăng ký SAU nó.
         Box::new(autoxide_catalog::module()),
         // Kho (bước 42): cần `dyn Catalog` (biến thể, combo, chế độ bán) nên đứng sau `catalog`;
         // dùng `dyn OrgDirectory` (loại nút) và `dyn Ledger` (công nợ nhà cung cấp) nếu có. `orders`
@@ -134,7 +134,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
 }
 
 /// Bộ module của cấu hình mẫu (`autoxide demo`, `compose.yml`, `compose.quickstart.yml`): module chính thức cộng
-/// thuế, sổ, chứng từ và module thương mại — thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0), nhưng người
+/// thuế, sổ, chứng từ và module thương mại — thử nghiệm từ bước 71 G1, nhưng người
 /// mới chạy thử không được mất tính năng, và dữ liệu tham chiếu nạp lúc khởi động (`tax.import_pack`,
 /// `promotions.load_legal_data`) cần chúng.
 pub const SAMPLE_MODULES: &str =
@@ -197,7 +197,7 @@ pub async fn dormant_with_data(
     Ok(dormant)
 }
 
-/// Người cài đã tắt module `name` CÓ CHỦ Ý: nêu `-name` trong `AUTOXIDE_MODULES` (D-20261130-module-tiers-1-0).
+/// Người cài đã tắt module `name` CÓ CHỦ Ý: nêu `-name` trong `AUTOXIDE_MODULES`.
 /// Không nêu (kể cả khi tự viết `official` hay `core`) thì module có thể vừa bị tắt vì đổi hạng lúc nâng cấp.
 fn turned_off_on_purpose(modules: &Modules, name: &str) -> bool {
     modules.selection_text().is_some_and(|text| {
@@ -289,7 +289,7 @@ fn setting_disabling(configured: Option<&str>, names: &[&str]) -> String {
 
 /// Kiểm lúc `serve` khởi động và ghi log: module nào chạy, module nào tắt. Module tắt mà database còn dữ liệu của
 /// nó: người cài nêu `-tên` thì chỉ ghi log; không nêu thì là LỖI, không khởi động — không bao giờ lặng lẽ tắt một
-/// tính năng đang có dữ liệu (D-20261130-module-tiers-1-0). Không xem được (lỗi đọc, placement không kết nối) cũng là
+/// tính năng đang có dữ liệu. Không xem được (lỗi đọc, placement không kết nối) cũng là
 /// lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu `-tên` cho mọi module không chọn thì không cần xem gì.
 pub async fn check_at_start(modules: &Modules, database: &Database) -> Result<(), String> {
     tracing::info!(summary = %summary(modules), "modules");

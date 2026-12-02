@@ -6,7 +6,7 @@
 //!   tại của chủ key;
 //! - **access token** của phiên đăng nhập: quyền = permission các role của người dùng.
 //!
-//! **Khách lấy từ chính credential (bước 33, D-285):** access token mang claim `tid`, API key mang
+//! **Khách lấy từ chính credential (bước 33):** access token mang claim `tid`, API key mang
 //! ID khách trong chuỗi (`axk1_<ID khách>_…`); credential cấp trước bước 33 (không mang khách)
 //! thuộc khách mặc định. Bộ xác thực tìm khách đó qua sổ database rồi mới tra người dùng / bản băm
 //! của key ở database của khách — không cần header `Autoxide-Tenant` hay tên miền. Kernel so khách
@@ -45,9 +45,9 @@ pub(crate) struct RequestAuthenticator {
     pub api_keys: Arc<ApiKeyService>,
     /// Sổ database: tìm khách của credential.
     pub databases: DatabaseRegistry,
-    /// Uỷ quyền theo cây khách hàng: vào khách con (D-310).
+    /// Uỷ quyền theo cây khách hàng: vào khách con.
     pub delegations: Arc<crate::delegation::DelegationService>,
-    /// Quyền vào hỗ trợ của nhân sự nền tảng (D-313).
+    /// Quyền vào hỗ trợ của nhân sự nền tảng.
     pub support: Arc<crate::support::SupportService>,
     /// Rào quyền tối đa khách cấp trên đặt (bước 54): áp cho mọi đường vào.
     pub guardrails: Arc<crate::guardrail::GuardrailService>,
@@ -65,7 +65,7 @@ impl Authenticator for RequestAuthenticator {
         _hint: &TenantHint,
     ) -> Result<Principal, Error> {
         let token = bearer_token(authorization)?;
-        // Access token OAuth của client MCP (D-20261126-mcp-oauth): phân luồng theo tiền tố, không bao giờ lẫn với
+        // Access token OAuth của client MCP: phân luồng theo tiền tố, không bao giờ lẫn với
         // API key hay access token của phiên.
         if token.starts_with(crate::oauth::ACCESS_PREFIX) {
             return match &self.oauth {
@@ -83,8 +83,7 @@ impl Authenticator for RequestAuthenticator {
         let verified = self.sessions.verify_access(token)?;
         let (tenant, user_id) = (verified.tenant, verified.user);
         let tenant = self.tenant(tenant, crate::token::invalid_token).await?;
-        // Dòng người dùng, quyền và phiên còn sống đọc trong một câu (D-319,
-        // D-20261121-access-token-revocation). Token cũ không mang phiên (`sid`) thì chỉ kiểm
+        // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token cũ không mang phiên (`sid`) thì chỉ kiểm
         // người dùng, như trước.
         let (user, principal, live) = match verified.session {
             Some(session) => self
@@ -109,7 +108,7 @@ impl Authenticator for RequestAuthenticator {
         if !live {
             return Err(crate::token::session_ended());
         }
-        // Người mua: chỉ là tài khoản của khách, không permission nào (D-309).
+        // Người mua: chỉ là tài khoản của khách, không permission nào.
         if user.realm == autoxide_kernel::access::Realm::Customer {
             return Ok(Principal::customer(user.id).in_tenant(tenant.id()));
         }
@@ -138,7 +137,7 @@ impl Authenticator for RequestAuthenticator {
         }
     }
 
-    // Nhân sự nền tảng chỉ vào dữ liệu khách bằng lần cấp có thời hạn (D-190, D-313).
+    // Nhân sự nền tảng chỉ vào dữ liệu khách bằng lần cấp có thời hạn.
     fn decides_entry(&self) -> bool {
         true
     }

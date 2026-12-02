@@ -1,4 +1,4 @@
-//! Test mã theo dõi quảng cáo và đồng ý cookie (D-235, D-361) trên cả SQLite và Postgres: mã ID sai
+//! Test mã theo dõi quảng cáo và đồng ý cookie trên cả SQLite và Postgres: mã ID sai
 //! dạng và nhà cung cấp lạ bị từ chối, chưa đồng ý thì không trả mã nào ở nhóm chưa chọn, đổi nhóm /
 //! nhà cung cấp tăng phiên bản chính sách, bằng chứng đồng ý không lưu IP thô, người đăng nhập ghi vào
 //! sổ đồng ý chung, nhà cung cấp đang bật hiện trong danh sách bên nhận dữ liệu, câu `legal` không đổi

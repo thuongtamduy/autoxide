@@ -1,5 +1,5 @@
 //! OpenAPI documentation of the page query parameters `limit`, `cursor`, `order`, `count`, shared by
-//! [`PageQuery`], [`NaturalOrderPageQuery`] and [`SortChoicePageQuery`] (D-20261125-list-pages).
+//! [`PageQuery`], [`NaturalOrderPageQuery`] and [`SortChoicePageQuery`].
 
 // Dựng tay thay cho derive `IntoParams`, vì: (1) `inline` + `default` của utoipa ra `allOf` [enum, {default, type:
 // object}] mà trình sinh SDK dịch thành `("asc" | "desc") & Record<string, unknown>`; (2) `schema_with` thì bỏ qua

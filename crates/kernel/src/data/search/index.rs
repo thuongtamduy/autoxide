@@ -6,7 +6,7 @@
 //! Inside the transaction of the change, the module calls [`SearchIndex::enqueue`], which queues a
 //! `kernel.search_sync` job carrying the kind and IDs, in the same transaction (like the outbox). The job
 //! re-reads the current document through [`SearchSource::load`]: if present, `index`; if gone (deleted),
-//! `remove`. Running it any number of times gives the same result, so it tolerates redelivery (D-054).
+//! `remove`. Running it any number of times gives the same result, so it tolerates redelivery.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, RwLock};

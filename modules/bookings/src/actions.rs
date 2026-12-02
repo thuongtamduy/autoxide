@@ -1,5 +1,5 @@
 //! Việc trên một lịch đã đặt: xác nhận, check-in, xong, vắng mặt, huỷ, đổi giờ — theo chính sách
-//! của nút (D-20261118-step60-bookings mục 8). Mỗi việc là MỘT câu `UPDATE … WHERE status = <cũ>`:
+//! của nút. Mỗi việc là MỘT câu `UPDATE … WHERE status = <cũ>`:
 //! hai người bấm cùng lúc thì một bên được, bên kia nhận `bookings.invalid_status`.
 //!
 //! Hoàn cọc không gọi `ledger` trong transaction: ghi `refund_pending` + job `bookings.refund_deposit`
@@ -161,7 +161,7 @@ impl BookingsService {
             .ok_or_else(|| booking_not_found(id))
     }
 
-    /// Đọc và khoá lịch `id` tới hết `transaction` ghi (D-181): mọi đường đổi lịch (huỷ, đổi giờ,
+    /// Đọc và khoá lịch `id` tới hết `transaction` ghi: mọi đường đổi lịch (huỷ, đổi giờ,
     /// xác nhận…) đọc qua đây, nên hai thay đổi cùng lúc nối đuôi nhau trên Postgres — bên sau thấy
     /// giờ / chỗ bên trước vừa ghi, không cùng trả chỗ cũ hai lần. SQLite vốn một bên ghi mỗi lúc.
     pub(crate) async fn lock_booking(

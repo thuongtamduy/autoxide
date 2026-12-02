@@ -76,7 +76,7 @@ impl Module for Notes {
                 },
             )
             .returns_secret(),
-            // Tool cũ, deprecated, thay bằng `whoami` (D-240).
+            // Tool cũ, deprecated, thay bằng `whoami`.
             Tool::new(
                 "who",
                 "Tell who is calling.",
@@ -314,7 +314,7 @@ async fn thieu_hay_sai_token_thi_401() {
 }
 
 /// Tool trả secret: response mang `Cache-Control: no-store` (không ai lưu lại, kể cả lớp
-/// idempotency); tool khác thì không (D-149).
+/// idempotency); tool khác thì không.
 #[tokio::test]
 async fn tool_tra_secret_thi_response_no_store() {
     TestDatabase::run(async |test| {
@@ -347,7 +347,7 @@ async fn tool_tra_secret_thi_response_no_store() {
 }
 
 /// Tool deprecated: `tools/list` nói rõ, kết quả giữ envelope và kèm cảnh báo cho máy (`_meta`) lẫn
-/// cho mô hình (đoạn văn bản) (D-240).
+/// cho mô hình (đoạn văn bản).
 #[tokio::test]
 async fn tool_deprecated_co_cau_deprecated_va_canh_bao_trong_ket_qua() {
     TestDatabase::run(async |test| {

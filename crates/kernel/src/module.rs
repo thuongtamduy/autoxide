@@ -11,7 +11,7 @@
 //! module name: it works only through the [`Module`] trait, so adding a module does not require changing
 //! the core.
 //!
-//! A module declares itself in two places, one way for each concept (D-20261126-module-manifest):
+//! A module declares itself in two places, one way for each concept:
 //!
 //! - [`Module::manifest`] returns a [`Manifest`]: everything known before the module starts (name,
 //!   migrations, permissions, events, settings, translations, quotas, dependencies, tier…);
@@ -116,7 +116,7 @@ pub trait Module: Send + Sync {
         self.manifest().migrations.map(|build| build()).unwrap_or_default()
     }
 
-    /// A module's data upgrades (D-257): data upgrades that need the program's configuration (e.g.
+    /// A module's data upgrades: data upgrades that need the program's configuration (e.g.
     /// re-encrypting old secrets). Empty by default. See `autoxide_kernel::migration::DataUpgrade`.
     ///
     /// Old way: use [`Manifest::upgrades`](Manifest::upgrades) instead.
@@ -124,7 +124,7 @@ pub trait Module: Send + Sync {
         self.manifest().upgrades.map(|build| build()).unwrap_or_default()
     }
 
-    /// Configuration the module accepts per tenant (D-258): named `<module>.<key>`, read with
+    /// Configuration the module accepts per tenant: named `<module>.<key>`, read with
     /// `context.require::<dyn TenantSettings>()` (`autoxide_kernel::tenancy`). A tenant that has not set
     /// one falls back to the shared configuration. Connections to partners (SMTP server, payment
     /// gateway...) declare `.group(CONNECTION_GROUP)` and are named `<module>.connection.<kind>.<field>`;
@@ -162,16 +162,15 @@ pub trait Module: Send + Sync {
         None
     }
 
-    /// The module's tenant-level tables that must be KEPT when a tenant is permanently deleted (D-337):
-    /// vouchers, accounting books, invoices kept for at least 10 years (Accounting Law 88/2015, Article 41;
-    /// D-190). Empty by default: the module's data is deleted along with the tenant.
+    /// The module's tenant-level tables that must be KEPT when a tenant is permanently deleted:
+    /// vouchers, accounting books, invoices kept for at least 10 years (Accounting Law 88/2015, Article 41). Empty by default: the module's data is deleted along with the tenant.
     ///
     /// Old way: use [`Manifest::retained_tables`](Manifest::retained_tables) instead.
     fn retained_tables(&self) -> Vec<&'static str> {
         self.manifest().retained_tables
     }
 
-    /// The kinds of personal data the module holds and the retention period of each kind (step 37, D-360).
+    /// The kinds of personal data the module holds and the retention period of each kind (step 37).
     /// Called after `configure` (retention periods are read from the module's configuration); the kernel
     /// collects them into a [`RetentionCatalog`](crate::privacy::RetentionCatalog), which `compliance`
     /// publishes in the processing activity register. Empty by default.
@@ -181,7 +180,7 @@ pub trait Module: Send + Sync {
         self.manifest().retention
     }
 
-    /// The module's control-plane tables (step 33, D-253): tables shared across the whole platform that live
+    /// The module's control-plane tables (step 33): tables shared across the whole platform that live
     /// only in the control database. Each must be one of the module's own tables (`<module>_…`), or the
     /// modules do not build. A control-plane table may still carry `tenant_id` when it keeps platform data
     /// about each tenant (subscriptions, domains), but a `scope = global` record never maps such a table.
@@ -296,7 +295,7 @@ pub trait Module: Send + Sync {
         self.manifest().events
     }
 
-    /// Lifecycle events of the object kinds the module owns (D-202): which event means an object no longer
+    /// Lifecycle events of the object kinds the module owns: which event means an object no longer
     /// accepts new interaction or was removed, so a module that attaches data to objects (e.g. `comments`)
     /// can close / hide its own part without knowing the owning module. The event must be in the module's
     /// own [`events`](Self::events), the kind must be `<module name>.<kind>`, and the event's subject is
@@ -314,7 +313,7 @@ pub trait Module: Send + Sync {
         Vec::new()
     }
 
-    /// Dormant mode (step 70 P9, D-20261125-dormant-modules): called INSTEAD of `start` when the module is
+    /// Dormant mode (step 70 P9): called INSTEAD of `start` when the module is
     /// in the program but turned off (`AUTOXIDE_MODULES`), after every enabled module has started. A module
     /// that holds personal data registers here the same export part and account-deletion handler it
     /// registers when enabled, so a turned-off module's data is never left out of a person's export or
@@ -342,14 +341,14 @@ pub trait Module: Send + Sync {
     }
 
     /// The module's deprecated endpoints: the kernel marks them in OpenAPI and attaches the `Deprecation` /
-    /// `Sunset` / `Link` headers to responses (D-059).
+    /// `Sunset` / `Link` headers to responses.
     ///
     /// Old way: use [`Manifest::deprecations`](Manifest::deprecations) instead.
     fn deprecations(&self) -> Vec<crate::http::Deprecation> {
         self.manifest().deprecations
     }
 
-    /// The module's MCP tools (D-068). Called after `start` (tools usually call into the service built
+    /// The module's MCP tools. Called after `start` (tools usually call into the service built
     /// then). Names are declared short (`create_note`); the kernel adds the `<module>.` prefix.
     ///
     /// Old way: use [`StartContext::tools`](StartContext::tools) instead.
@@ -382,7 +381,7 @@ pub trait Module: Send + Sync {
         self.manifest().description
     }
 
-    /// Installation checks for `autoxide doctor` (D-166): whether storage is writable, whether an external
+    /// Installation checks for `autoxide doctor`: whether storage is writable, whether an external
     /// server responds, whether initial data is missing... Called after `start`. Names are declared short
     /// (`storage`); the kernel adds the `<module>.` prefix. A check is read-only, or cleans up whatever it
     /// wrote as a probe.
@@ -401,7 +400,7 @@ pub trait Module: Send + Sync {
         self.manifest().navigation
     }
 
-    /// The module's reason lists (step 51 P18, D-223): named `<module>.<action>`, with default codes and
+    /// The module's reason lists (step 51 P18): named `<module>.<action>`, with default codes and
     /// English labels. A tenant can rename labels, enable / disable them, and add its own codes via
     /// `/api/v1/kernel/reasons`. Default: none.
     ///
@@ -410,7 +409,7 @@ pub trait Module: Send + Sync {
         self.manifest().reason_lists
     }
 
-    /// Tenant-customizable texts (step 51 P21, D-235): terminology and end-user-facing sentences, keyed
+    /// Tenant-customizable texts (step 51 P21): terminology and end-user-facing sentences, keyed
     /// `<module>.<…>`, with a default English sentence. Error codes and error messages can never be
     /// customized. A tenant customizes them via `/api/v1/kernel/texts`; modules read them with
     /// `TextOverrides::text`. Default: none.
@@ -420,7 +419,7 @@ pub trait Module: Send + Sync {
         self.manifest().overridable_texts
     }
 
-    /// The module's record kinds that accept custom fields (step 51 P19, D-235). The module stores the
+    /// The module's record kinds that accept custom fields (step 51 P19). The module stores the
     /// values on the record (the `custom_fields` column) and validates with `CustomFields::validate`.
     /// Default: none.
     ///
@@ -429,7 +428,7 @@ pub trait Module: Send + Sync {
         self.manifest().unstable.custom_field_targets
     }
 
-    /// The module's admin commands for `autoxide task` (D-169): work an operator runs by hand, e.g.
+    /// The module's admin commands for `autoxide task`: work an operator runs by hand, e.g.
     /// rebuilding derived data after a configuration change. Called after `start`. Names are declared short
     /// (`refresh_variants`); the kernel adds the `<module>.` prefix.
     ///
@@ -456,7 +455,7 @@ pub trait Module: Send + Sync {
     }
 
     /// Non-secret configuration values the UI needs (language, upload limits...), served at
-    /// `GET /api/v1/kernel/client-config` under the module name (D-271). The endpoint needs no sign-in:
+    /// `GET /api/v1/kernel/client-config` under the module name. The endpoint needs no sign-in:
     /// only put values that anyone may see. Called once after the `start` of every module.
     ///
     /// Old way: use [`StartContext::client_config`](StartContext::client_config) instead.
@@ -482,7 +481,7 @@ pub trait Module: Send + Sync {
         crate::http::Routes::new()
     }
 
-    /// Report figures that the module's events produce (step 38, D-20261118-step38-report-facts): each
+    /// Report figures that the module's events produce (step 38): each
     /// [`FactSource`](crate::report::FactSource) says which figure one event of the module ITSELF
     /// (`<module>.…`, declared in [`events`](Self::events)) produces. The `reporting` module listens to
     /// those events and pours the figures into the aggregated report store of the tenant tree. The kernel
@@ -494,7 +493,7 @@ pub trait Module: Send + Sync {
     }
 
     /// How each tenant-level table of the module travels when an organization branch is split off into its
-    /// own tenant or two tenants are merged (step 38, D-20261118-step38-relocation): by node, by parent
+    /// own tenant or two tenants are merged (step 38): by node, by parent
     /// row, copied by the row pointing to it, the whole tenant, must be empty, or the module handles it
     /// itself ([`TablePolicy`](crate::tenancy::TablePolicy)); plus the tenant-encrypted secret columns.
     /// Default: inferred from columns (has `org_id` -> by node; a queue -> must be empty; otherwise ->
@@ -505,7 +504,7 @@ pub trait Module: Send + Sync {
         self.manifest().relocation
     }
 
-    /// The module's web analytics event kinds (step 57, D-220): the website sends kind `browser`, kind
+    /// The module's web analytics event kinds (step 57): the website sends kind `browser`, kind
     /// `server` is derived from the module's own events. The `analytics` module accepts only declared
     /// kinds. The kernel checks the declarations at startup. Default: none.
     ///
@@ -530,7 +529,7 @@ pub trait Module: Send + Sync {
         self.manifest().unstable.automation_templates
     }
 
-    /// Copies the module's configuration into a new sandbox (step 38, D-232): called by the
+    /// Copies the module's configuration into a new sandbox (step 38): called by the
     /// `kernel.sandbox_copy` job in registration order. Configuration only, never personal data,
     /// transactions or secrets. Called after `start`. Default: copies nothing.
     ///
@@ -539,15 +538,14 @@ pub trait Module: Send + Sync {
         None
     }
 
-    /// The module's record kinds that can be pushed from a sandbox to the real tenant as drafts (step 38,
-    /// D-232): `kind` is `<module>.<kind>`. Called after `start`. Default: none.
+    /// The module's record kinds that can be pushed from a sandbox to the real tenant as drafts (step 38): `kind` is `<module>.<kind>`. Called after `start`. Default: none.
     ///
     /// Old way: use [`UnstableManifest::promotable`](UnstableManifest::promotable) (inside [`Manifest::unstable`](Manifest::unstable)) instead.
     fn promotable(&self) -> Vec<crate::tenancy::sandbox::Promotable> {
         self.manifest().unstable.promotable
     }
 
-    /// Record kinds an offline app can sync (step 69 P2, D-20261119-step69-sync): a module that has them
+    /// Record kinds an offline app can sync (step 69 P2): a module that has them
     /// adds `sync::changes_migration` to its migrations, records changes with `StartContext::sync_log` in
     /// the write transaction, and serves `GET <path>/changes`. The kernel checks the declarations at
     /// startup. Default: none.
@@ -609,7 +607,7 @@ pub struct StartContext<'a> {
     blocks: &'a crate::blocks::Blocks,
     automations: &'a crate::automation::AutomationDirectory,
     sync_keep: SignedDuration,
-    /// Wraps the partner contracts so the sandbox always uses the fake implementation (step 38, D-232).
+    /// Wraps the partner contracts so the sandbox always uses the fake implementation (step 38).
     partners: &'a crate::tenancy::sandbox::PartnerGuard,
     /// The registry for sandbox copy / push of every module, filled in after every module has started.
     sandbox: &'a crate::tenancy::sandbox::SandboxCatalog,
@@ -759,7 +757,7 @@ impl StartContext<'_> {
         self.finders.register(self.module, source)
     }
 
-    /// Contributes a search suggestion source for the website (D-201); the kind must be `<module>.<kind>`.
+    /// Contributes a search suggestion source for the website; the kind must be `<module>.<kind>`.
     pub fn suggest_source(
         &mut self,
         source: Arc<dyn crate::ops::suggest::SuggestSource>,
@@ -785,7 +783,7 @@ impl StartContext<'_> {
         self.require::<crate::search::SearchIndex>()?.register(self.module, kind, source)
     }
 
-    /// Adds a search engine named `name` (an external engine module such as Meilisearch, D-220); used when
+    /// Adds a search engine named `name` (an external engine module such as Meilisearch); used when
     /// `AUTOXIDE_SEARCH_BACKEND = name`. Business modules need no changes.
     pub fn search_backend(
         &mut self,
@@ -863,7 +861,7 @@ impl StartContext<'_> {
         self.taggables.register(self.module, kind, write)
     }
 
-    /// Declares the module's records that point to other records (step 51, D-267): "where is it used".
+    /// Declares the module's records that point to other records (step 51): "where is it used".
     pub fn reference_source(&mut self, source: Arc<dyn crate::ops::usages::ReferenceSource>) {
         self.references.register(self.module, source);
     }
@@ -890,7 +888,7 @@ impl StartContext<'_> {
     }
 
     /// Registers an author-label calculator for object kind `kind` (of any module), with every label
-    /// `codes` it may return (see [`crate::resource`], D-202).
+    /// `codes` it may return (see [`crate::resource`]).
     pub fn badge_source(
         &mut self,
         kind: &'static str,
@@ -922,7 +920,7 @@ impl StartContext<'_> {
         self.resource_events
     }
 
-    /// Registers the "is the account verified to post content" checker (Decree 147/2024, D-202). Only one
+    /// Registers the "is the account verified to post content" checker (Decree 147/2024). Only one
     /// module in the program registers it.
     pub fn posting_verifier(
         &mut self,
@@ -941,8 +939,7 @@ impl StartContext<'_> {
     /// `api`: `context.provide::<dyn UserDirectory>(Arc::new(service))?`.
     ///
     /// Each trait has only one publisher; a second publication is an error. The kernel's partner contracts
-    /// (payment, SMS, mail...) are wrapped by the kernel so the sandbox always uses the fake implementation
-    /// (D-232).
+    /// (payment, SMS, mail...) are wrapped by the kernel so the sandbox always uses the fake implementation.
     //
     // `T: ?Sized`: cho phép `T` là `dyn Trait` (kiểu không có kích thước cố định).
     pub fn provide<T>(&mut self, api: Arc<T>) -> Result<(), Error>
@@ -962,8 +959,8 @@ impl StartContext<'_> {
         self.apis.require(self.module)
     }
 
-    /// A handle to the trait `T` published by any module - including one registered AFTER
-    /// (D-20261122-late-apis). The kernel fills it after every module has started; read it with
+    /// A handle to the trait `T` published by any module - including one registered AFTER.
+    /// The kernel fills it after every module has started; read it with
     /// [`Later::get`] while serving, not in `start`. No module publishes it (disabled, not installed) ->
     /// `None`. Use it when `require` is not possible because of the registration order, e.g. `auth` asking
     /// `orders`: `let phones = context.later::<dyn VerifiedPhoneTokens>();`

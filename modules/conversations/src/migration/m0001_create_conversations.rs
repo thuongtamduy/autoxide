@@ -1,5 +1,5 @@
 //! Bảng cuộc trò chuyện, tin nhắn, con trỏ đã đọc, chặn và báo vi phạm của module `conversations`
-//! (bước 61). Mọi bảng mang `tenant_id` đứng đầu mọi index (D-185); không foreign key sang bảng của
+//! (bước 61). Mọi bảng mang `tenant_id` đứng đầu mọi index; không foreign key sang bảng của
 //! module khác — chỉ giữ ID.
 
 use autoxide_kernel::migration::prelude::*;
@@ -44,7 +44,7 @@ impl MigrationTrait for Migration {
                     .col(schema::uuid("org_id"))
                     // NULL sau khi tài khoản người mua bị xoá (ẩn danh hoá).
                     .col(schema::uuid_null("customer_user_id"))
-                    // Bản ghi được hỏi, dạng `<kind>:<id>` (sổ đối tượng, D-123).
+                    // Bản ghi được hỏi, dạng `<kind>:<id>` (sổ đối tượng).
                     .col(schema::string_len_null("subject", 300))
                     .col(schema::string_len("status", 16))
                     .col(schema::uuid_null("assignee_user_id"))
@@ -53,7 +53,7 @@ impl MigrationTrait for Migration {
                     .col(schema::string_len_null("open_key", 400))
                     .col(schema::integer("unread_customer"))
                     .col(schema::integer("unread_staff"))
-                    // Trả lời tự động (D-230): người mua bấm "gặp nhân viên", số lần liên tiếp.
+                    // Trả lời tự động: người mua bấm "gặp nhân viên", số lần liên tiếp.
                     .col(schema::boolean("auto_reply_paused"))
                     .col(schema::integer("auto_replies_in_row"))
                     .col(schema::boolean("needs_agent"))
@@ -122,7 +122,7 @@ impl MigrationTrait for Migration {
                     .col(schema::text("media_ids"))
                     // Mã máy gửi tự sinh: gửi lại cùng mã không thêm tin thứ hai.
                     .col(schema::string_len("client_id", 100))
-                    // Cuộc gọi mà tin hệ thống tóm tắt (gọi điện, D-232).
+                    // Cuộc gọi mà tin hệ thống tóm tắt (gọi điện).
                     .col(schema::uuid_null("call_id"))
                     .col(schema::boolean("auto_reply"))
                     .col(schema::timestamp_with_time_zone_null("recalled_at"))

@@ -1,6 +1,6 @@
 //! Proof-of-work challenges following the ALTCHA v2 protocol (MIT), written in-house with the existing `hmac`
-//! / `sha2` — the `altcha` crate is not used because it pulls in older versions of those two libraries
-//! (D-120). Off by default (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha` turns it on).
+//! / `sha2` — the `altcha` crate is not used because it pulls in older versions of those two libraries.
+//! Off by default (`AUTOXIDE_ANTISPAM_CHALLENGE=altcha` turns it on).
 //!
 //! Fixed protocol details (the widget, the solver and the verifier must agree):
 //!
@@ -65,7 +65,7 @@ impl ChallengeVerifier for Altcha {
             + u32::from_be_bytes([random[32], random[33], random[34], random[35]]) % span;
         let (nonce, salt) = (random[..16].to_vec(), random[16..32].to_vec());
         // `cost` vòng SHA-256 trên một endpoint công khai: chạy trên thread cho việc chặn, không
-        // giữ thread async (D-150).
+        // giữ thread async.
         let (seed_salt, seed_nonce, cost) = (salt.clone(), nonce.clone(), self.cost);
         let derived =
             tokio::task::spawn_blocking(move || derive(&seed_salt, &seed_nonce, counter, cost))
@@ -271,7 +271,7 @@ mod tests {
     }
 }
 
-// Thử phá lời giải ALTCHA (D-20261123-property-fuzzing): thân do bất kỳ ai gửi tới form công khai.
+// Thử phá lời giải ALTCHA: thân do bất kỳ ai gửi tới form công khai.
 #[cfg(test)]
 mod properties {
     use super::*;

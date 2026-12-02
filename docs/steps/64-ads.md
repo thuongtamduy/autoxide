@@ -1,6 +1,6 @@
 # Bước 64 — Quảng cáo trong sàn (`ads`)
 
-> Lộ trình: `docs/ROADMAP.md` bước 64 · Quyết định: D-221 · Đặc tả liên quan: 46 (sàn), 57 (`analytics` — hiển
+> Lộ trình: `docs/ROADMAP.md` bước 64 · Đặc tả liên quan: 46 (sàn), 57 (`analytics` — hiển
 > thị, lượt bấm), 36 (phí, hoá đơn), 41 (tìm kiếm, danh sách)
 
 ## Mục tiêu
@@ -29,7 +29,7 @@ Bước 46 (sàn), 57 (`analytics`), 36 (phí sàn, hoá đơn), 41 (tìm kiếm
 - **Tính phí:** cuối ngày gộp số bấm / hiển thị hợp lệ → phí; trừ ngân sách bằng `UPDATE … WHERE spent + x <=
   budget`; phí là **doanh thu dịch vụ của sàn**, thu bằng trừ vào tiền quyết toán của người bán (`ledger`) hay hoá
   đơn định kỳ, có hoá đơn GTGT. **Không** có "ví quảng cáo" giữ tiền trả trước của người bán trên sổ sàn khi chưa
-  đối chiếu luật (D-187); nạp trước chỉ qua đối tác có giấy phép.
+  đối chiếu luật; nạp trước chỉ qua đối tác có giấy phép.
 - **Báo cáo** cho người bán: hiển thị, bấm, chi phí, đơn và doanh thu quy về quảng cáo (bấm trong 7 ngày trước
   khi mua — mô hình quy về ghi trong DECISIONS).
 

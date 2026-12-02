@@ -1,4 +1,4 @@
-//! Bản chủ đề theo lịch (bước 67, D-234, D-20261122-theme-variants): ghi đè một phần theme gốc của một
+//! Bản chủ đề theo lịch (bước 67): ghi đè một phần theme gốc của một
 //! website theo lịch (một lần, hằng ngày, hằng tuần), có ưu tiên, nháp / bật / tạm dừng.
 
 use autoxide_kernel::migration::prelude::*;

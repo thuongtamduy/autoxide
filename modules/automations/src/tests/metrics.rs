@@ -1,4 +1,4 @@
-//! Cảnh báo bất thường (D-229): số liệu so với mức nền 4 tuần hay ngưỡng, một lần mỗi kỳ, thiếu dữ
+//! Cảnh báo bất thường: số liệu so với mức nền 4 tuần hay ngưỡng, một lần mỗi kỳ, thiếu dữ
 //! liệu nền thì không báo.
 
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};

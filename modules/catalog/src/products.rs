@@ -97,7 +97,7 @@ pub(crate) struct ProductDetail {
     pub variants: Vec<VariantRow>,
     pub category_ids: Vec<Uuid>,
     pub media: Vec<ProductMediaRow>,
-    /// `alt` theo ngôn ngữ của ảnh (D-202).
+    /// `alt` theo ngôn ngữ của ảnh.
     pub media_alts: Vec<MediaAltRow>,
     /// Đoạn đầu của đường dẫn công khai (`AUTOXIDE_CATALOG_PRODUCT_PATH_PREFIX`).
     pub path_prefix: String,
@@ -283,7 +283,7 @@ pub(crate) async fn free_slug(
     Err(errors::slug_taken(base))
 }
 
-/// Dòng nội dung theo ngôn ngữ, kèm khoá tìm (`search_key`, `name_key` — D-201).
+/// Dòng nội dung theo ngôn ngữ, kèm khoá tìm (`search_key`, `name_key`).
 pub(crate) fn translation_row(
     tenant: &TenantContext,
     product_id: Uuid,
@@ -609,7 +609,7 @@ impl CatalogService {
         id: Uuid,
         permission: &autoxide_kernel::access::Permission,
     ) -> Result<ProductRow, Error> {
-        // Khoá dòng sản phẩm tới hết transaction ghi (D-181): mọi lệnh sửa sản phẩm, biến thể, giấy
+        // Khoá dòng sản phẩm tới hết transaction ghi: mọi lệnh sửa sản phẩm, biến thể, giấy
         // tờ đi qua đây nên nối đuôi nhau trên Postgres — mở bán (kiểm giấy tờ bắt buộc) không chen
         // giữa lúc giấy tờ đang bị xoá, hai lần sửa không cùng xuất phát từ bản cũ rồi phát event
         // trùng.
@@ -795,7 +795,7 @@ impl CatalogService {
         }
     }
 
-    /// Khách là sàn (`kernel.business_model = marketplace`, D-185)?
+    /// Khách là sàn (`kernel.business_model = marketplace`)?
     pub(crate) async fn is_marketplace(&self, tenant: &TenantContext) -> Result<bool, Error> {
         let Some(settings) = &self.settings else { return Ok(false) };
         let model = settings.get(tenant, &autoxide_kernel::tenancy::BUSINESS_MODEL).await?;
@@ -808,7 +808,7 @@ impl CatalogService {
     /// `kyc.required_activities` của `compliance` (dữ liệu có ngày hiệu lực) quyết; thiếu thì
     /// `compliance.kyc_required` (403).
     ///
-    /// Người bán là nút sở hữu hay một nút tổ tiên của nó dưới gốc (D-185: sàn → người bán → kho / cửa
+    /// Người bán là nút sở hữu hay một nút tổ tiên của nó dưới gốc (sàn → người bán → kho / cửa
     /// hàng): một nút trong chuỗi đã định danh là đủ. Không có `KycGate` (module `compliance` bị tắt, vd
     /// `AUTOXIDE_MODULES=official,-compliance`): không kiểm được nên từ chối
     /// (`catalog.seller_verification_unavailable`) — hướng an toàn theo luật số hai.
@@ -970,7 +970,7 @@ impl CatalogService {
     }
 
     /// Nhóm thuế của sản phẩm phải có trong engine thuế (bước 36) ở vùng thuế của nút bán. Chưa
-    /// cài `tax` hay nút chưa có hồ sơ thuế thì không kiểm được — bỏ qua (D-20261118-step41-readiness).
+    /// cài `tax` hay nút chưa có hồ sơ thuế thì không kiểm được — bỏ qua.
     async fn check_tax_category_known(
         &self,
         tenant: &TenantContext,
@@ -1020,7 +1020,7 @@ pub(crate) async fn lock_product(transaction: &TenantTx, id: Uuid) -> Result<Pro
 }
 
 /// Ghi các cột của `after` khác `before` cùng `updated_at` (dòng đã khoá trong `transaction`); `expected`: chỉ ghi khi
-/// `updated_at` còn là giá trị đó (D-084). Không dòng nào đổi → 412 `precondition_failed`.
+/// `updated_at` còn là giá trị đó. Không dòng nào đổi → 412 `precondition_failed`.
 async fn write_product(
     transaction: &TenantTx,
     before: &ProductRow,
@@ -1048,7 +1048,7 @@ async fn write_product(
     })
     .filter(ProductRow::ID.eq(after.id));
     if let Some(expected) = expected {
-        // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+        // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
         update = update.filter(ProductRow::UPDATED_AT.eq(expected));
     }
     if update.exec().await? == 0 {

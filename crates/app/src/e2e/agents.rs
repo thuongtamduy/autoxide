@@ -285,7 +285,7 @@ async fn prompt_cua_module_theo_permission() {
     .unwrap();
 }
 
-/// `/llms-full.txt` và `/.well-known/api-catalog` (D-20261128-machine-discovery): bản đầy đủ nêu mọi endpoint với quyền và
+/// `/llms-full.txt` và `/.well-known/api-catalog`: bản đầy đủ nêu mọi endpoint với quyền và
 /// dấu duyệt, mọi tool; danh mục RFC 9727 trỏ tới đường có thật (không 404).
 #[tokio::test]
 async fn llms_full_va_api_catalog() {
@@ -326,7 +326,7 @@ async fn llms_full_va_api_catalog() {
     .unwrap();
 }
 
-/// Đối chiếu scheme `apiKey` của OpenAPI với hành vi thật (D-20261128-openapi-3-2): gọi MỌI thao tác có `apiKey` bằng một
+/// Đối chiếu scheme `apiKey` của OpenAPI với hành vi thật: gọi MỌI thao tác có `apiKey` bằng một
 /// API key có đủ mọi permission (tham số đường dẫn là UUID rỗng, thân `{}`); không thao tác nào được trả một mã từ chối
 /// API key. Thao tác từ chối API key phải nêu mã đó trong tài liệu để kernel bỏ `apiKey` khỏi nó.
 #[tokio::test]

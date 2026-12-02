@@ -1,4 +1,4 @@
-//! Module `notifications` (bước 37 phần B, D-348): thông báo tới người dùng qua email, SMS, Zalo ZNS,
+//! Module `notifications` (bước 37 phần B): thông báo tới người dùng qua email, SMS, Zalo ZNS,
 //! web push, đẩy di động và hộp thư trong ứng dụng.
 //!
 //! - Module khác khai loại thông báo ([`api::NotificationKind`]) và gửi qua [`api::Notifier`].
@@ -63,7 +63,7 @@ struct NotificationsModule {
     config: NotificationsConfig,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, event nghe, bản sao sandbox, trait cho module khác).
 impl Module for NotificationsModule {
     fn manifest(&self) -> Manifest {
@@ -151,7 +151,7 @@ impl Module for NotificationsModule {
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::NotificationsPersonalData,
         ))?;
-        // Mẫu thông báo trong sandbox (bước 38, D-232).
+        // Mẫu thông báo trong sandbox (bước 38).
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::Templates { service: service.clone() }),
         )?;
@@ -209,7 +209,7 @@ impl Module for NotificationsModule {
 }
 
 impl NotificationsModule {
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
+    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let days = |value: i64| Keep::Days(u32::try_from(value).unwrap_or(u32::MAX));
@@ -232,7 +232,7 @@ impl NotificationsModule {
     }
 }
 
-// Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+// Tách / gộp khách (bước 38).
 fn relocation() -> autoxide_kernel::tenancy::Relocation {
     use autoxide_kernel::tenancy::Relocation;
     Relocation::new()

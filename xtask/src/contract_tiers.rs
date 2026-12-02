@@ -1,8 +1,8 @@
-//! Hai luật của ba hạng phần công khai (D-20261126-contract-tiers), chạy trong `cargo xtask check` (chỉ đọc file):
+//! Hai luật của ba hạng phần công khai, chạy trong `cargo xtask check` (chỉ đọc file):
 //!
 //! - `module-api-tier`: `api` của module hạng ổn định (`core` / `official` trong bảng của `docs/MODULES.md`) không nhắc
 //!   `unstable::` — module ổn định được dùng phần thử nghiệm của kernel bên trong, nhưng hợp đồng của nó không được
-//!   lộ kiểu thử nghiệm. `api` không tham chiếu `crate::…` (D-031) nên kiểu thử nghiệm chỉ vào được `api` bằng đường
+//!   lộ kiểu thử nghiệm. `api` không tham chiếu `crate::…` nên kiểu thử nghiệm chỉ vào được `api` bằng đường
 //!   `autoxide_kernel::unstable::…` viết ra: đọc chữ là đủ, không cần dựng.
 //! - `unstable-feature`: crate dùng `autoxide_kernel::unstable::…` trong mã không phải test thì khai
 //!   `features = ["unstable"]` cho `autoxide-kernel` ở `[dependencies]`. Trong workspace cargo gộp feature (binary bật

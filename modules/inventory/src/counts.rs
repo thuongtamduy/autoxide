@@ -1,5 +1,5 @@
 //! Kiểm kê (bước 42 mục 3): mở phiếu ở một kho → nhập số đếm từng biến thể (REST hay CSV) → áp
-//! dụng: chênh lệch thành dòng sổ `count` có lý do (danh sách `inventory.adjustment`, D-223).
+//! dụng: chênh lệch thành dòng sổ `count` có lý do (danh sách `inventory.adjustment`).
 //!
 //! Kiểm kê khi đang bán: lúc nhập số đếm của một dòng, lưu `on_hand` lúc đó (`expected_at_count`);
 //! khi áp dụng, chênh lệch = `counted − expected_at_count` cộng vào `on_hand` HIỆN TẠI — hàng bán xen

@@ -1,4 +1,4 @@
-//! One settings system for a tenant (D-20261128-settings-one-system): the per-tenant settings ([`TenantSetting`],
+//! One settings system for a tenant: the per-tenant settings ([`TenantSetting`],
 //! stored by the kernel) and the settings inherited down the organization tree ([`OrgSetting`], whose values the
 //! `organizations` module stores) are two **scopes** of one system, served by one kernel service:
 //!

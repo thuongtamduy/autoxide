@@ -1,4 +1,4 @@
-//! Neutral resource registry (D-123): a module registers a kind of object (`<module>.<kind>`, e.g.
+//! Neutral resource registry: a module registers a kind of object (`<module>.<kind>`, e.g.
 //! `content.entry`) together with a resolver; other modules ask "does this object exist, is it public, what are
 //! its name and path" without depending on the owning module and without reading its tables.
 //!
@@ -7,9 +7,9 @@
 //! - Resolve: `context.resources()` (obtained at startup and kept) then `resolve(kind, id)`. The registry also
 //!   contains kinds registered by modules that start AFTER.
 //! - Resolve many objects at once, by language: `resolve_many(kind, ids, locale)`; the children of a kind
-//!   that has a tree (e.g. categories): `children(kind, id, locale, limit)` (D-238, used by `menus`).
+//!   that has a tree (e.g. categories): `children(kind, id, locale, limit)` (used by `menus`).
 //!
-//! Two companions (D-202), also business-neutral:
+//! Two companions, also business-neutral:
 //!
 //! - **Lifecycle events** ([`ResourceEvent`]): the owning module declares through `Module::resource_events`
 //!   which event means an object "no longer accepts new interactions" ([`ResourceChange::Closed`]) or "was
@@ -735,8 +735,7 @@ pub trait RecordHistory: Send + Sync {
     ) -> Result<Vec<HistoryLine>, Error>;
 
     /// One page of the events with subject `subject`, ordered by event ID (UUIDv7, so the order they were
-    /// recorded): newest first unless `page` asks `asc`; the cursor is the ID of the last line
-    /// (D-20261125-list-pages).
+    /// recorded): newest first unless `page` asks `asc`; the cursor is the ID of the last line.
     ///
     /// The default implementation exists only so that providers written before this method keep compiling: it
     /// reads the newest [`HISTORY_PAGE_FALLBACK_LIMIT`] events through [`history`](Self::history) (a finite

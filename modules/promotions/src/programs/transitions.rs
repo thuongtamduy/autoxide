@@ -65,7 +65,7 @@ fn entitlement_key(id: Uuid) -> String {
 }
 
 impl PromotionsService {
-    /// Kiểm trước khi bật, không ghi (D-225).
+    /// Kiểm trước khi bật, không ghi.
     pub(crate) async fn activation_check(
         &self,
         tenant: &TenantContext,
@@ -136,7 +136,7 @@ impl PromotionsService {
         }
         // Tổng số ngày giảm giá trong năm cộng cả chương trình khác: hai lần bật cùng lúc từng cùng
         // thấy chương trình kia còn nháp và cùng qua, tổng vượt trần (cả hai DB — bước kiểm ngoài
-        // transaction). Khoá chung của khách rồi kiểm lại trong transaction (D-181).
+        // transaction). Khoá chung của khách rồi kiểm lại trong transaction.
         lock_revision(&transaction, tenant).await?;
         if let Some(limit) = limit {
             let program = crate::compiled::program_of(&view);

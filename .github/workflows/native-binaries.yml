@@ -1,5 +1,4 @@
-# Dựng binary `autoxide` cho macOS (arm64, x86_64) và Windows (x86_64) trên máy runner của từng hệ điều hành (G6,
-# D-20261126-demo-and-native-binaries, D-20261130-native-binaries-dry-run). Workflow dùng lại được (`workflow_call`):
+# Dựng binary `autoxide` cho macOS (arm64, x86_64) và Windows (x86_64) trên máy runner của từng hệ điều hành (G6). Workflow dùng lại được (`workflow_call`):
 # - `release.yml` gọi nó trên tag, rồi job `publish` băm, chứng thực (SLSA) và ký `SHA256SUMS` cho các archive;
 # - `native-dry-run.yml` gọi nó không cần tag (pull request chạm workflow này, hay chạy tay) để chứng minh dựng được.
 # Workflow này KHÔNG đăng gì, không có quyền ghi, không có token OIDC: chỉ dựng, chạy thử `--version` và `demo --help`

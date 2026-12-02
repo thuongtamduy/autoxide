@@ -230,7 +230,7 @@ impl ScimService {
             }
         };
         let total = matching().count().await?.unsigned_abs();
-        // Phân trang theo chỉ số có chủ đích, như `Users` (D-20261121-scim): đọc ID tới hết trang rồi bỏ phần trước.
+        // Phân trang theo chỉ số có chủ đích, như `Users`: đọc ID tới hết trang rồi bỏ phần trước.
         // Trang nằm hẳn sau dòng cuối: trang rỗng, không đọc gì thêm (như `Users`).
         let skip = start_index.saturating_sub(1);
         let rows = if count == 0 || skip >= total {
@@ -331,7 +331,7 @@ impl ScimService {
         let group_id = Uuid::try_parse(id).map_err(|_| group_not_found(id))?;
         let transaction = tenant.db().begin_write().await?;
         let result = async {
-            // Khoá dòng nhóm: hai PATCH thành viên cùng lúc nối đuôi nhau (D-181).
+            // Khoá dòng nhóm: hai PATCH thành viên cùng lúc nối đuôi nhau.
             let row = transaction
                 .find::<ScimGroupRow>()
                 .filter(ScimGroupRow::ID.eq(group_id))
@@ -534,7 +534,7 @@ impl ScimService {
                 id: Uuid::now_v7(),
                 group_id: row.id,
                 user_id: *user_id,
-                // Luật của nhóm chỉ cấp cho thành viên mà người này cấp được role (D-20261128-scim-owners).
+                // Luật của nhóm chỉ cấp cho thành viên mà người này cấp được role.
                 added_by: Some(caller.created_by),
                 created_at: now,
             };
@@ -572,7 +572,7 @@ impl ScimService {
     }
 
     /// Người tạo token của `caller` cấp (`give`) hay gỡ được mọi (nút, role) mà luật ánh xạ của
-    /// nhóm `group_id` cấp không (D-20261125-scim-grant-cover); không thì 403.
+    /// nhóm `group_id` cấp không; không thì 403.
     async fn require_group_grantable(
         &self,
         transaction: &TenantTx,
@@ -625,7 +625,7 @@ impl ScimService {
         }
         // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
         // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt
-        // bảo lãnh đúng email đó — token khác đổi email ngay trước khi duyệt thì từ chối (D-20261129-scim-link-vouch).
+        // bảo lãnh đúng email đó — token khác đổi email ngay trước khi duyệt thì từ chối.
         let account = transaction
             .find::<UserRow>()
             .filter(UserRow::ID.eq(user_id))
@@ -670,7 +670,7 @@ impl ScimService {
             .await?;
         // Người bảo lãnh tài khoản (và email của nó) cũ không cấp được role của nhóm: người duyệt nhận bảo lãnh, và mọi
         // cửa vào cũ — kể cả do email người cũ đặt — bị thu hồi trong CÙNG transaction, dưới khoá dòng người dùng (đổi
-        // email qua SCIM cũng khoá dòng này) (D-20261129-scim-link-vouch).
+        // email qua SCIM cũng khoá dòng này).
         let vouched = self.take_vouch(&transaction, tenant, principal, user_id, &pairs).await?;
         let event = events::ScimGroupUpdated {
             before: Some(json!({"member": user_id, "added_by": row.added_by})),

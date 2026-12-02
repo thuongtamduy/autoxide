@@ -1,5 +1,5 @@
-//! Token SCIM không cấp, giữ hay gỡ thứ gì vượt quá quyền của người tạo token — tính lúc DÙNG token
-//! (D-20261121-scim-claim-covers, D-20261125-scim-grant-cover). Qua REST thật, cả SQLite và Postgres.
+//! Token SCIM không cấp, giữ hay gỡ thứ gì vượt quá quyền của người tạo token — tính lúc DÙNG token.
+//! Qua REST thật, cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
 use autoxide_testkit::http::StatusCode;
@@ -364,7 +364,7 @@ async fn token_cua_nguoi_tao_bi_khoa_hay_bi_xoa() {
                 .unwrap();
             transaction.commit().await.unwrap();
         }
-        // Xoá tài khoản thu hồi luôn token SCIM nó tạo (D-20261125-durable-grants); khoá thẳng trong
+        // Xoá tài khoản thu hồi luôn token SCIM nó tạo; khoá thẳng trong
         // database (không qua service) thì token còn, nhưng người tạo bị khoá nên token không làm được gì.
         let (status, _) = scim(&app, "GET", "/Users", &gone_token, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -398,7 +398,7 @@ async fn token_cua_nguoi_tao_bi_khoa_hay_bi_xoa() {
 async fn them_thanh_vien_dong_thoi_voi_dat_luat_khong_de_lai_thanh_vien_cho() {
     // Khoá dòng nhóm ở cả hai phía: lần thêm thành viên và lần đặt luật nối đuôi nhau. Sau cả hai,
     // người được token quyền thấp đưa vào hoặc không ở trong nhóm (luật đặt trước, lần thêm bị 403),
-    // hoặc ở trong nhóm và chờ duyệt (`waiting_user_ids`, D-20261128-scim-owners) — không bao giờ
+    // hoặc ở trong nhóm và chờ duyệt (`waiting_user_ids`) — không bao giờ
     // thành admin, kể cả ở lần đồng bộ sau của token admin.
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;
@@ -448,7 +448,7 @@ async fn dat_luat_cho_khoa_nhom_cua_lan_ghi_thanh_vien() {
     // Ép đúng thứ tự xen kẽ: một transaction đóng vai `update_group` của token quyền thấp (khoá dòng
     // nhóm, thấy nhóm chưa có luật, ghi thành viên X) và CHƯA commit; trong lúc đó admin đặt luật
     // "nhóm → admin". Đặt luật phải chờ khoá nhóm, rồi thấy X. Người đưa X vào (token quyền thấp)
-    // không cấp được `admin`, nên X chờ duyệt (`waiting_user_ids`, D-20261128-scim-owners), không
+    // không cấp được `admin`, nên X chờ duyệt (`waiting_user_ids`), không
     // thành admin.
     use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {

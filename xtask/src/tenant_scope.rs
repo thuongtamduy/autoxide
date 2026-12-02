@@ -1,5 +1,5 @@
-//! Luật `tenant-scope` (D-20261121-security-lints): truy vấn trên entity cấp khách hàng phải lọc
-//! theo khách bằng `.scoped(&tenant)` (`autoxide_kernel::tenancy::ScopeExt`, D-253). Quên lọc là
+//! Luật `tenant-scope`: truy vấn trên entity cấp khách hàng phải lọc
+//! theo khách bằng `.scoped(&tenant)` (`autoxide_kernel::tenancy::ScopeExt`). Quên lọc là
 //! lộ dữ liệu giữa các khách — lỗi đợt rà soát bảo mật tháng 11/2026 tìm thấy nhiều lần.
 //!
 //! Cách kiểm (theo văn bản, trên code đã che comment/chuỗi/test — xem `source.rs`):
@@ -15,7 +15,7 @@
 //!
 //! Giới hạn (cố ý, để ít báo nhầm): không theo dõi truy vấn truyền qua hàm khác, không thấy entity
 //! gọi qua tham số generic (`E::find()`), không kiểm `Entity::update(model)` / `Entity::delete`
-//! (một dòng, đã `.validate()?.scoped(…)` theo D-253). Chỗ cố ý không lọc (đọc mọi khách trong job
+//! (một dòng, đã `.validate()?.scoped(…)`). Chỗ cố ý không lọc (đọc mọi khách trong job
 //! nền của mặt điều khiển…) ghi `// tenant-scope: <lý do>` ngay trên câu lệnh.
 
 use std::collections::BTreeMap;

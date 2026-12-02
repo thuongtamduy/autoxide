@@ -1,5 +1,5 @@
 //! Listing tenants: filters, `expand`, and the keyset page.
-//! Moved out of `admin.rs` unchanged (D-20261118-file-length).
+//! Moved out of `admin.rs` unchanged.
 
 use super::*;
 

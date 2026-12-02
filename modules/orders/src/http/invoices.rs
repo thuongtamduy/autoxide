@@ -1,4 +1,4 @@
-//! Endpoint hoá đơn và chứng từ của đơn (D-215, B-c5): xin xuất hoá đơn (nhân viên / người mua),
+//! Endpoint hoá đơn và chứng từ của đơn (B-c5): xin xuất hoá đơn (nhân viên / người mua),
 //! danh sách và bản in PDF chứng từ cho người mua có tài khoản và cho token xem đơn vãng lai.
 
 use autoxide_kernel::time::Date;

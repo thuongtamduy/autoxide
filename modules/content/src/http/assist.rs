@@ -1,4 +1,4 @@
-//! Endpoint trợ giúp biên tập (D-109): kiểm SEO (không AI), gợi ý SEO (AI). Không endpoint nào
+//! Endpoint trợ giúp biên tập: kiểm SEO (không AI), gợi ý SEO (AI). Không endpoint nào
 //! ở đây ghi vào mục; người xem gợi ý rồi áp bằng `PATCH /entries/{id}`.
 
 use autoxide_kernel::time::Timestamp;

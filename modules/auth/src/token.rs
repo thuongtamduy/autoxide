@@ -4,7 +4,7 @@
 //! (`iat`) và hết hạn (`exp`), bên cấp (`iss`). Máy chủ kiểm chữ ký bằng khoá bí mật, không cần
 //! hỏi database — nên token phải sống ngắn: nó không thu hồi được trước khi hết hạn.
 //!
-//! **Khoá ký theo khách (bước 33, D-285):** khách mặc định ký bằng đúng khoá cấu hình
+//! **Khoá ký theo khách (bước 33):** khách mặc định ký bằng đúng khoá cấu hình
 //! (`AUTOXIDE_AUTH_TOKEN_SECRET`) như trước — token cấp trước khi nâng cấp vẫn dùng được; khách
 //! khác ký bằng khoá dẫn xuất `HMAC-SHA256(khoá cấu hình, "auth.access_token\0tenant\0<id>")`,
 //! cùng cách nhãn với `SecretKey::derive_for` của kernel. Khoá cấu hình không lấy từ `SecretKey`
@@ -13,7 +13,7 @@
 //! mặc định.
 //!
 //! Tự viết thay vì dùng thư viện `jsonwebtoken`: ta chỉ cần đúng một thuật toán,
-//! còn thư viện kéo theo RSA và đường cong elliptic có lỗ hổng chưa vá (D-045).
+//! còn thư viện kéo theo RSA và đường cong elliptic có lỗ hổng chưa vá.
 //! Phần dễ sai nhất của JWT — chấp nhận thuật toán do token tự khai (`alg: none`,
 //! đổi sang thuật toán khác) — không thể xảy ra ở đây: chỉ `HS256` được nhận.
 //!
@@ -450,7 +450,7 @@ mod tests {
     }
 }
 
-/// Thử phá access token (D-20261123-property-fuzzing): khoá sinh ngẫu nhiên lúc chạy.
+/// Thử phá access token: khoá sinh ngẫu nhiên lúc chạy.
 #[cfg(test)]
 mod properties {
     use super::*;

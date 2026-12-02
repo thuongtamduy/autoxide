@@ -1,4 +1,4 @@
-//! Quyết định quyền theo đơn vị đòi đơn vị có trong cây của khách (PT-8, D-20261125-org-must-exist):
+//! Quyết định quyền theo đơn vị đòi đơn vị có trong cây của khách (PT-8):
 //! `Principal::check` với quyền toàn khách, `own` theo chủ bản ghi, nút gốc khi chưa dựng cây, nút của khách khác,
 //! principal dựng ở khách khác; và kết quả "có" được nhớ trong một request (không tra lại mỗi lần). Chạy trên
 //! cả SQLite và Postgres.

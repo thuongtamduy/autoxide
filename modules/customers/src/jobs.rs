@@ -1,6 +1,6 @@
 //! Job theo lịch của điểm thưởng (bước 47 mục 3, 6). Lịch chạy theo database (không có khách): mỗi
 //! job tìm khách có việc trong database đó rồi mở ngữ cảnh khách (`DatabaseRegistry::tenant`) trước
-//! khi gọi service (D-198). Mọi việc đổi có điều kiện: hai worker cùng chạy không làm hai lần.
+//! khi gọi service. Mọi việc đổi có điều kiện: hai worker cùng chạy không làm hai lần.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -71,7 +71,7 @@ pub(crate) fn schedules() -> Vec<Schedule> {
         // Chỗ giữ điểm của đơn chưa trả: mỗi 5 phút.
         Schedule::new(RELEASE_EXPIRED_HOLDS, RELEASE_EXPIRED_HOLDS, Duration::from_secs(300)),
         Schedule::new(EVALUATE_TIERS, EVALUATE_TIERS, DAY),
-        // Báo yêu thích: gom lô mỗi giờ (D-233).
+        // Báo yêu thích: gom lô mỗi giờ.
         Schedule::new(SEND_WISHLIST_ALERTS, SEND_WISHLIST_ALERTS, Duration::from_secs(3600)),
         Schedule::new(BIRTHDAY_VOUCHERS, BIRTHDAY_VOUCHERS, DAY),
         // Thẻ quà tặng / số dư (chỉ làm gì khi đã bật): chỗ giữ quá hạn, thẻ hết hạn.

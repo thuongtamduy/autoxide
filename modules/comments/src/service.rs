@@ -271,7 +271,7 @@ pub(crate) fn delta(from: Option<Status>, to: Option<Status>, status: Status) ->
 }
 
 /// Phần số đếm của đích trong [`shift_counts`] (không đụng `reply_count`). Bình luận gốc đổi
-/// thêm số câu hỏi (`…_thread_count`, D-202) trong cùng câu lệnh.
+/// thêm số câu hỏi (`…_thread_count`) trong cùng câu lệnh.
 pub(crate) async fn shift_target_counts(
     transaction: &TenantTx,
     row: &comment::Model,

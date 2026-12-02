@@ -27,7 +27,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(AddBankPaymentIndex),
         Box::new(AddCapturedAmount),
         Box::new(AddSandboxFlag),
-        // Quét lượt hoàn treo để gửi lại (D-20261130-unclaimed-payments).
+        // Quét lượt hoàn treo để gửi lại.
         Box::new(m0014_refund_retry_index::Migration),
     ]
 }
@@ -623,7 +623,7 @@ impl MigrationTrait for CreatePayments {
 }
 
 /// Chế độ dòng tiền, tạm giữ, chi trả, tài khoản ngân hàng và biến động số dư (VietQR), mã chuyển
-/// khoản trên thanh toán (bước 36 mục 4 và 9, D-216, D-218).
+/// khoản trên thanh toán (bước 36 mục 4 và 9).
 struct CreateFlows;
 
 impl MigrationName for CreateFlows {
@@ -922,7 +922,7 @@ impl MigrationTrait for CreateFlows {
     }
 }
 
-/// Tỉ giá có ngày hiệu lực theo cặp tiền (bước 36 mục 10, D-237, D-352) và index đọc sổ nhật ký chung
+/// Tỉ giá có ngày hiệu lực theo cặp tiền (bước 36 mục 10) và index đọc sổ nhật ký chung
 /// theo ngày (xuất kế toán).
 struct CreateExchangeRates;
 
@@ -984,7 +984,7 @@ impl MigrationTrait for CreateExchangeRates {
     }
 }
 
-/// Index cho hai đường đọc của màn kế toán (đề bài giao diện, D-382): lọc thanh toán theo số tiền
+/// Index cho hai đường đọc của màn kế toán (đề bài giao diện): lọc thanh toán theo số tiền
 /// (hàng chờ sai lệch) và đếm bút toán theo kỳ (danh sách kỳ).
 struct AddListIndexes;
 
@@ -1095,7 +1095,7 @@ impl MigrationTrait for AddCapturedAmount {
     }
 }
 
-/// Lượt thu tạo khi khách là sandbox (UT-4, D-20261127-sandbox-payment-simulation): chỉ lượt đó mới giả lập
+/// Lượt thu tạo khi khách là sandbox (UT-4): chỉ lượt đó mới giả lập
 /// được phản hồi của đối tác. Lượt có sẵn: `false`.
 struct AddSandboxFlag;
 

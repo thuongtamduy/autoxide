@@ -183,7 +183,7 @@ async fn luat_anh_xa_khong_dung_de_tu_nang_quyen() {
 
 #[tokio::test]
 async fn hai_patch_thanh_vien_cung_luc_khong_mat_ai() {
-    // Đọc nhóm → áp PATCH → ghi: khoá dòng nhóm nên hai lần thêm cùng lúc không đè nhau (D-181).
+    // Đọc nhóm → áp PATCH → ghi: khoá dòng nhóm nên hai lần thêm cùng lúc không đè nhau.
     TestDatabase::run(async |test| {
         let (app, _, _, token) = setup(test).await;
         let mut ids = Vec::new();

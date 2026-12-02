@@ -1,10 +1,10 @@
-//! Module `customers`: khách hàng và giữ chân khách (bước 47, D-194, D-222, D-226).
+//! Module `customers`: khách hàng và giữ chân khách (bước 47).
 //!
 //! - Hồ sơ bán hàng của từng người mua trong khách: theo tài khoản người mua và / hoặc số điện
 //!   thoại (khoá HMAC theo khách, như `orders`) — khách quen ở quầy không cần tài khoản.
 //! - Lịch sử mua dựng từ event của `orders`, tổng chi, số đơn.
-//! - Liên hệ đã che cho nhân viên; xem đủ cần permission riêng và ghi audit (D-226).
-//! - Nhóm khách tay hay theo quy tắc, cắm vào `orders` cho bảng giá và khuyến mại (D-222).
+//! - Liên hệ đã che cho nhân viên; xem đủ cần permission riêng và ghi audit.
+//! - Nhóm khách tay hay theo quy tắc, cắm vào `orders` cho bảng giá và khuyến mại.
 //!
 //! Đăng ký SAU `orders` (nghe event của nó, cắm vào `dyn OrderExtensions`). Đặc tả:
 //! `docs/steps/47-customers.md`.
@@ -55,7 +55,7 @@ struct CustomersModule {
     config: Option<config::CustomersConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, event nghe, kiểm tra, trait cho module khác).
 impl Module for CustomersModule {
     fn manifest(&self) -> Manifest {
@@ -78,7 +78,7 @@ impl Module for CustomersModule {
              masked contact details with audited reveal, and manual or rule-based customer groups for \
              price lists and promotions.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
         .navigation(navigation)
@@ -94,7 +94,7 @@ impl Module for CustomersModule {
         ])
         .schedules(schedules)
         .translation("vi", include_str!("../locales/vi.json"))
-        // Trường tự định nghĩa của hồ sơ khách (bước 51 P19, D-237): nội bộ, nhân viên điền.
+        // Trường tự định nghĩa của hồ sơ khách (bước 51 P19): nội bộ, nhân viên điền.
         .unstable(|unstable| {
             unstable.custom_field_targets([
                 autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
@@ -142,7 +142,7 @@ impl Module for CustomersModule {
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::CustomerPrivacy,
         ))?;
-        // Hồ sơ là một loại đối tượng: nhãn và ghi chú nội bộ của bước 51 gắn lên nó (D-237).
+        // Hồ sơ là một loại đối tượng: nhãn và ghi chú nội bộ của bước 51 gắn lên nó.
         context.resource_type(CUSTOMER, Arc::new(resource::CustomerResolver))?;
         context.taggable(CUSTOMER, permissions::MANAGE)?;
         context.routes(http::routes(service.clone()))?;
@@ -164,9 +164,9 @@ impl Module for CustomersModule {
         // của nó. Không có `orders` (vd test) thì bỏ qua.
         if let Ok(extensions) = context.require::<dyn autoxide_orders::api::OrderExtensions>() {
             extensions.set_buyer_groups(provider)?;
-            // Điểm thưởng là một cách trả tiền của đơn (D-222).
+            // Điểm thưởng là một cách trả tiền của đơn.
             extensions.add_tender(Arc::new(loyalty::tender::PointsTender(service.clone())))?;
-            // Thẻ quà tặng / số dư: TẮT mặc định — tắt thì không cắm tender (D-194).
+            // Thẻ quà tặng / số dư: TẮT mặc định — tắt thì không cắm tender.
             if service.config.stored_value_enabled {
                 extensions.add_tender(Arc::new(stored_value::GiftCardTender(service.clone())))?;
                 extensions.add_tender(Arc::new(stored_value::StoreCreditTender(service)))?;
@@ -205,7 +205,7 @@ fn subscribe(context: &mut StartContext<'_>, service: &Arc<CustomersService>) ->
         Subscription::optional(orders::ORDER_CANCELLED, holds),
         Subscription::optional(orders::CART_ABANDONED, engagement.clone()),
         Subscription::optional(autoxide_compliance::api::CONSENT_WITHDRAWN, engagement),
-        // Báo yêu thích (D-233): tín hiệu giá / tồn.
+        // Báo yêu thích: tín hiệu giá / tồn.
         Subscription::optional(catalog::DISPLAY_PRICE_CHANGED, alerts.clone()),
         Subscription::optional(catalog::PRICE_CHANGED, alerts.clone()),
         Subscription::optional(catalog::PRICE_EFFECTIVE, alerts.clone()),

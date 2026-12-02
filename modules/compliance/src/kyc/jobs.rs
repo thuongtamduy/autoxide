@@ -1,5 +1,5 @@
 //! Việc nền của định danh (KYC): xử lý callback đã lưu, và lượt hằng ngày cho hết hạn hồ sơ đã xác thực quá hạn,
-//! xoá callback cũ. Tách khỏi `kyc.rs` theo trách nhiệm (giới hạn độ dài file, D-20261118-file-length).
+//! xoá callback cũ. Tách khỏi `kyc.rs` theo trách nhiệm (giới hạn độ dài file).
 
 use std::sync::Arc;
 

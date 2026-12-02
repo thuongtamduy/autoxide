@@ -1,4 +1,4 @@
-//! Mã theo dõi quảng cáo và đồng ý cookie (D-235, D-361; Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, NĐ
+//! Mã theo dõi quảng cáo và đồng ý cookie (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, NĐ
 //! 356/2025/NĐ-CP, Luật Bảo vệ quyền lợi người tiêu dùng 19/2023/QH15 — cần đối chiếu văn bản gốc / người
 //! có chuyên môn pháp lý):
 //!
@@ -291,7 +291,7 @@ impl ComplianceService {
         change: &BannerChange,
         by: Option<Uuid>,
     ) -> Result<(), Error> {
-        // Khoá dòng banner rồi mới đọc tag đang bật (D-181): hai lần thêm / sửa tag cùng lúc nối
+        // Khoá dòng banner rồi mới đọc tag đang bật: hai lần thêm / sửa tag cùng lúc nối
         // đuôi nhau, bên sau thấy tag bên trước vừa commit và chữ ký bên trước vừa ghi — không thì
         // Postgres cho cả hai cùng tính chữ ký thiếu tag của bên kia, `policy_version` chỉ tăng một
         // lần và người dùng không bị hỏi đồng ý lại cho nhà cung cấp mới.

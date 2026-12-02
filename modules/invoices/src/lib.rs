@@ -1,4 +1,4 @@
-//! Module `invoices` (bước 36 mục 6 và 8, D-344): chứng từ kế toán. Ký hiệu theo nút / loại / năm;
+//! Module `invoices` (bước 36 mục 6 và 8): chứng từ kế toán. Ký hiệu theo nút / loại / năm;
 //! chứng từ nháp không có số, thuế tính qua `dyn TaxEngine`; phát hành cấp số tuần tự không nhảy số
 //! (`numbering`), ghi sổ qua `dyn Ledger`, gửi hoá đơn điện tử qua `EInvoiceProvider` (kể cả hoá đơn từ
 //! máy tính tiền, lập thay người bán khi có uỷ nhiệm); điều chỉnh, thay thế, huỷ. Chứng từ đã phát
@@ -62,7 +62,7 @@ impl Module for InvoicesModule {
         "invoices"
     }
 
-    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn, kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi
+    // Thử nghiệm từ bước 71 G1: chưa có người dùng thật; quy định thuế, hoá đơn, kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi
     // `AUTOXIDE_MODULES` nêu tên.
     fn stability(&self) -> autoxide_kernel::module::Stability {
         autoxide_kernel::module::Stability::Experimental
@@ -74,7 +74,7 @@ impl Module for InvoicesModule {
         vec!["tax", "ledger"]
     }
 
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+    // Tách / gộp khách (bước 38).
     fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
         use autoxide_kernel::tenancy::Relocation;
         Relocation::new()
@@ -97,7 +97,7 @@ impl Module for InvoicesModule {
          and cancellation."
     }
 
-    // Module nền: không gói nào tắt được (bước 35, D-323).
+    // Module nền: không gói nào tắt được (bước 35).
     fn always_enabled(&self) -> bool {
         true
     }

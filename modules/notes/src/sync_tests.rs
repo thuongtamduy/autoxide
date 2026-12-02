@@ -407,7 +407,7 @@ impl IdempotencyStore for MemoryStore {
     }
 }
 
-/// Giới hạn request theo khách (D-20261126-tenant-rate-limit): một lô ghi tính MỘT lượt, không một lượt cho mỗi lệnh,
+/// Giới hạn request theo khách: một lô ghi tính MỘT lượt, không một lượt cho mỗi lệnh,
 /// nên lô không bị 429 giữa chừng.
 #[tokio::test]
 async fn lo_ghi_tinh_mot_luot_vao_khach() {

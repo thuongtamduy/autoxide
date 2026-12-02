@@ -578,7 +578,7 @@ mod tests {
     use crate::http::test_support::{PASSWORD, app, app_with, bearer, call};
 
     /// Đọc thì có `ETag`; sửa kèm `If-Match` cũ thì 412, không ghi đè thay đổi của người
-    /// khác; không gửi `If-Match` thì sửa như thường (D-084).
+    /// khác; không gửi `If-Match` thì sửa như thường.
     #[tokio::test]
     async fn etag_va_if_match_chong_ghi_de() {
         use crate::http::test_support::call_with;
@@ -754,7 +754,7 @@ mod tests {
     }
 
     /// Người chỉ có `auth.users.manage` không gỡ MFA, không khoá, không đặt mật khẩu
-    /// cho người có quyền cao hơn mình; với người ngang hoặc thấp hơn thì được (D-079).
+    /// cho người có quyền cao hơn mình; với người ngang hoặc thấp hơn thì được.
     #[tokio::test]
     async fn khong_tac_dong_len_nguoi_quyen_cao_hon() {
         TestDatabase::run(async |test| {

@@ -45,8 +45,7 @@ pub(crate) fn token_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// Người tạo token còn làm token có hiệu lực không (token mạnh đúng bằng người tạo LÚC DÙNG,
-/// D-20261125-scim-grant-cover): khác `Active` thì đồng bộ sẽ bị từ chối — phải xoay token.
+/// Người tạo token còn làm token có hiệu lực không (token mạnh đúng bằng người tạo LÚC DÙNG): khác `Active` thì đồng bộ sẽ bị từ chối — phải xoay token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CreatorStatus {
     /// Người tạo còn hoạt động và còn `auth.scim.manage`.
@@ -249,7 +248,7 @@ impl ScimService {
 /// Thu hồi mọi token SCIM do người `user_id` tạo, trong `transaction` (transaction khoá tài khoản),
 /// mỗi token một event `auth.scim_token_revoked`. Token SCIM mạnh đúng bằng người tạo lúc dùng: tài
 /// khoản bị khoá hết đường vào (đổi email qua SCIM, "không phải tôi"…) mà token nó tạo còn sống thì
-/// kẻ đã giữ tài khoản vẫn hành động với quyền sau này của tài khoản (D-20261125-scim-sync-report).
+/// kẻ đã giữ tài khoản vẫn hành động với quyền sau này của tài khoản.
 pub(crate) async fn revoke_created_by_in(
     transaction: &TenantTx,
     tenant: &TenantContext,

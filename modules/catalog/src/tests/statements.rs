@@ -1,4 +1,4 @@
-//! Số câu SQL của đường đọc công khai (D-20261120-step39-hot-paths): không tăng theo số sản phẩm
+//! Số câu SQL của đường đọc công khai: không tăng theo số sản phẩm
 //! trên trang (không N+1).
 
 use autoxide_testkit::http::StatusCode;

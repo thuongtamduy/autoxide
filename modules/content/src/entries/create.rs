@@ -41,7 +41,7 @@ impl ContentService {
         if input.parent_id.is_some() && input.kind != Kind::Page {
             problems.push(FieldError::new("parent_id", "not_allowed", "only pages have a parent"));
         }
-        // Mục của loại tự định nghĩa (D-235): loại phải có và đang bật; slug không trùng trong loại.
+        // Mục của loại tự định nghĩa: loại phải có và đang bật; slug không trùng trong loại.
         let content_type = match (input.kind, input.type_id) {
             (Kind::Custom, Some(type_id)) => {
                 use crate::entity::content_type::ContentTypeRow;

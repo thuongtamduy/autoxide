@@ -1,9 +1,9 @@
-//! Event `catalog` nghe. Bên nhận chịu được nhận lại một event (D-054): mọi việc ở đây là ghi đè
+//! Event `catalog` nghe. Bên nhận chịu được nhận lại một event: mọi việc ở đây là ghi đè
 //! hay đặt lại, không cộng dồn.
 //!
 //! - `privacy::USER_DELETED` → bỏ `created_by` của sản phẩm, bảng giá, dòng giá người đó tạo.
 //! - `inventory.cost_changed` (module `inventory`, bước 42, có thể chưa cài — nhận bằng
-//!   `Subscription::optional`) → giá vốn trong `catalog_variant_costs` cho sàn giá (D-222). Payload
+//!   `Subscription::optional`) → giá vốn trong `catalog_variant_costs` cho sàn giá. Payload
 //!   mong đợi: `{"after": {"org_id", "variant_id", "unit_cost": {"amount": "<số nguyên>",
 //!   "currency": "VND"}}}` — xem `api::events::INVENTORY_COST_CHANGED`.
 //! - `orders.order_completed`, `orders.review_published` / `review_moderated` (module `orders`,

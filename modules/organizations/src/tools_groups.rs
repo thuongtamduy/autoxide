@@ -1,4 +1,4 @@
-//! Tool MCP cho nhóm nút (bước 38, D-232): cùng service, cùng permission với REST.
+//! Tool MCP cho nhóm nút (bước 38): cùng service, cùng permission với REST.
 
 use std::sync::Arc;
 

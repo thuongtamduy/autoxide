@@ -41,7 +41,7 @@ pub(crate) struct LedgerService {
     pub payout_gateways: Vec<Arc<dyn autoxide_kernel::unstable::payment::PayoutGateway>>,
     /// Nguồn biến động số dư ngân hàng (`StartContext::contribute`).
     pub bank_feeds: Vec<Arc<dyn autoxide_kernel::unstable::payment::BankFeed>>,
-    /// Nguồn tỉ giá (`StartContext::contribute`, D-237).
+    /// Nguồn tỉ giá (`StartContext::contribute`).
     pub rate_sources: Vec<Arc<dyn autoxide_kernel::unstable::payment::ExchangeRateSource>>,
     /// Engine thuế (module `tax`, đăng ký trước) cho khấu trừ thay; không có thì không khấu trừ được.
     pub tax: Option<Arc<dyn autoxide_tax::api::TaxEngine>>,
@@ -439,7 +439,7 @@ impl LedgerService {
                 .await?;
         }
         // `ON CONFLICT DO NOTHING`: hai bên cùng mở sổ cho một nút thì một bên thắng, không lỗi
-        // giữa transaction (D-158).
+        // giữa transaction.
         let inserted = transaction
             .insert(row)
             .on_conflict_do_nothing([Book::TENANT_ID.key(), Book::ORG_ID.key()])

@@ -1,9 +1,9 @@
-//! Xác nhận lại danh tính (bước 34 mục 9, D-308): người đã đăng nhập chứng minh lại mình là chủ
+//! Xác nhận lại danh tính (bước 34 mục 9): người đã đăng nhập chứng minh lại mình là chủ
 //! tài khoản bằng mật khẩu, mã TOTP, passkey hay link qua email, nhận một **token xác nhận lại**
 //! ngắn hạn, dùng một lần. Lệnh nhạy cảm (tạo API key, đổi email, bật TOTP, thêm passkey, xoá tài
 //! khoản) nhận token này thay cho `current_password` — tài khoản chỉ có passkey cũng làm được.
 //!
-//! Token lưu ở bảng `auth_tokens` (kernel, D-117) với mục đích `reauth`, chủ là ID người dùng;
+//! Token lưu ở bảng `auth_tokens` (kernel) với mục đích `reauth`, chủ là ID người dùng;
 //! dùng ở người khác hay sau khi hết hạn thì như token lạ.
 
 use autoxide_kernel::time::Duration;

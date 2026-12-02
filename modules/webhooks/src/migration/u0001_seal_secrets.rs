@@ -1,4 +1,4 @@
-//! Mã hoá secret ký của endpoint có sẵn (bước 33 B7, D-257, D-278): bản cũ lưu chữ thường. Chạy
+//! Mã hoá secret ký của endpoint có sẵn (bước 33 B7): bản cũ lưu chữ thường. Chạy
 //! ngay sau `m0007_widen_secret` (đã có `tenant_id` — một phần dữ liệu đi kèm khi mã hoá — và cột
 //! đủ dài). Chạy lại
 //! được: giá trị đã mã hoá thì bỏ qua. `down` đưa về chữ thường để bản cũ đọc được.

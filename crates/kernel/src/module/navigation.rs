@@ -1,10 +1,10 @@
-//! The navigation registry (step 51 P1, D-200): a module declares its sub-area groups and menu items; the
+//! The navigation registry (step 51 P1): a module declares its sub-area groups and menu items; the
 //! kernel collects them, checks for conflicts at startup and filters by the caller's tenant, plan and
 //! permissions (`GET /api/v1/kernel/navigation`). The kernel has no hard-coded list of sub-areas: the
 //! `home` and `settings` groups are just groups the kernel declares itself like any module.
 //!
 //! Labels are written in English where declared; the Vietnamese translation lives in the module's
-//! `locales/vi.json` under the key `text:<English sentence>`, like permission descriptions (D-264).
+//! `locales/vi.json` under the key `text:<English sentence>`, like permission descriptions.
 
 use crate::access::Permission;
 
@@ -59,7 +59,7 @@ impl NavGroup {
     }
 }
 
-/// The place of an item on mobile (step 52, D-232): the UI draws the bottom bar from `Primary` items.
+/// The place of an item on mobile (step 52): the UI draws the bottom bar from `Primary` items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum MobilePlacement {

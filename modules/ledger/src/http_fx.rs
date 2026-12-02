@@ -1,4 +1,4 @@
-//! Route REST của tỉ giá (dưới `/api/v1/ledger`, D-237, D-352): danh sách, tỉ giá hiệu lực một
+//! Route REST của tỉ giá (dưới `/api/v1/ledger`): danh sách, tỉ giá hiệu lực một
 //! ngày, ghi tay, lấy từ nguồn tỉ giá.
 
 use autoxide_kernel::time::Date;

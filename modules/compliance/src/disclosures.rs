@@ -1,4 +1,4 @@
-//! Cung cấp thông tin người bán cho cơ quan có thẩm quyền (bước 37, D-363): ghi cơ quan, số văn bản,
+//! Cung cấp thông tin người bán cho cơ quan có thẩm quyền (bước 37): ghi cơ quan, số văn bản,
 //! căn cứ, đối tượng và TÊN các trường đã đưa (không giá trị) — sổ để kiểm tra lại; giá trị chỉ trả
 //! một lần trong response. Nguồn: hồ sơ pháp lý, hồ sơ định danh và số điện thoại đã xác thực mà
 //! chính `compliance` giữ.

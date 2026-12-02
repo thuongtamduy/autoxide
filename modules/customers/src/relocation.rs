@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `customers` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `customers` (bước 38):
 //! hồ sơ và nhóm theo nút; lịch sử đơn, khoản hoàn và thành viên nhóm đi theo bản ghi cha.
 
 use autoxide_kernel::tenancy::{Relocation, TablePolicy};

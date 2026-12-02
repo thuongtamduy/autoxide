@@ -1,8 +1,8 @@
-//! Đánh giá sau mua (D-201, D-202, D-203, D-223): `orders_reviews`, phiếu "hữu ích"
+//! Đánh giá sau mua: `orders_reviews`, phiếu "hữu ích"
 //! (`orders_review_votes`), bản nháp tóm tắt AI (`orders_review_summaries`), thống kê sao theo sản
-//! phẩm (`orders_review_stats`). Chống bom hàng COD (D-194): kết quả giao của từng đơn theo khoá
+//! phẩm (`orders_review_stats`). Chống bom hàng COD: kết quả giao của từng đơn theo khoá
 //! liên hệ (`orders_delivery_outcomes`), quy tắc có ngày hiệu lực (`orders_cod_rules`), danh sách
-//! chặn có lý do và hạn (`orders_cod_blocks`). Mọi index có `tenant_id` đứng đầu (D-185).
+//! chặn có lý do và hạn (`orders_cod_blocks`). Mọi index có `tenant_id` đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -62,7 +62,7 @@ async fn reviews(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .col(schema::boolean("has_media"))
                 // `published`, `hidden`.
                 .col(schema::string_len("status", 16))
-                // Mã của danh sách `orders.review_hidden` (D-223).
+                // Mã của danh sách `orders.review_hidden`.
                 .col(schema::string_len_null("hidden_reason", 64))
                 .col(schema::uuid_null("hidden_by"))
                 .col(schema::timestamp_with_time_zone_null("hidden_at"))

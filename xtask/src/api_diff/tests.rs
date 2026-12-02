@@ -373,7 +373,7 @@ fn ngoai_le_chi_hieu_luc_dung_ban_goc_va_can_quyet_dinh() {
         base: base.to_owned(),
         rule: "response.property_removed".to_owned(),
         at: "GET /api/v1/x 200 $.a".to_owned(),
-        decision: Some("D-239".to_owned()),
+        decision: Some("field renamed on purpose".to_owned()),
     };
     let mut report = diff(&old, &new, today());
     assert_eq!(
@@ -570,7 +570,7 @@ fn so_docs_mcp_tools_voi_chinh_no_khong_co_gi() {
     assert!(report.findings.is_empty(), "{:?}", report.findings.first());
 }
 
-// Công tắc theo phiên bản (D-20261129-faster-pre-1-0): còn 0.x thì chỉ báo, từ 1.0 tự chặn lại.
+// Công tắc theo phiên bản: còn 0.x thì chỉ báo, từ 1.0 tự chặn lại.
 #[test]
 fn truoc_1_0_pha_vo_chi_bao_tu_1_0_chan_lai() {
     use crate::semver::{Mode, mode};
@@ -586,7 +586,7 @@ fn loi_ket_noi_ro_che_do() {
     use crate::semver::Mode;
     let report = verdict(Mode::Report, 2, "v0.19.0");
     assert!(report.contains("reported only"), "{report}");
-    assert!(report.contains("upgrade.md"), "{report}");
+    assert!(!report.contains("upgrade.md"), "trước 1.0 không đòi ghi chú nâng cấp: {report}");
     let deny = verdict(Mode::Deny, 1, "v1.0.0");
     assert!(deny.contains(ALLOW_FILE), "{deny}");
     assert!(!deny.contains("reported only"), "{deny}");

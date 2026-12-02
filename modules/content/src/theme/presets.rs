@@ -1,4 +1,4 @@
-//! Thư viện chủ đề mẫu đi kèm bản phát hành (bước 67, D-234): file `templates/theme-presets.json` nhúng
+//! Thư viện chủ đề mẫu đi kèm bản phát hành (bước 67): file `templates/theme-presets.json` nhúng
 //! vào binary, không cần bảng. Khách chọn mẫu → tạo bản chủ đề NHÁP của mình rồi chỉnh. Lễ theo âm lịch
 //! (Tết, Trung thu) và ngày đổi theo năm (Black Friday) ghi ngày cụ thể từng năm (`dates`) — dữ liệu, kiểm
 //! lại mỗi lần cập nhật gói mẫu (cần đối chiếu lịch chính thức); lễ ngày cố định ghi `yearly` (`MM-DD`).

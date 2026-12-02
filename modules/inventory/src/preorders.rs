@@ -1,4 +1,4 @@
-//! Hàng đặt trước (bước 42 mục 7, D-204).
+//! Hàng đặt trước (bước 42 mục 7).
 //!
 //! - Suất: biến thể `sale_mode = preorder` có `preorder_limit` (của `catalog`) thì tổng đang giữ / đã
 //!   xác nhận không vượt giới hạn. Tăng `reserved` của `inventory_preorder_counters` bằng MỘT câu

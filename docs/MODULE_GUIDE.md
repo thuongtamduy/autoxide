@@ -28,7 +28,7 @@ Business features live in modules, not in the core. A module is one crate under
 
 ## Declaring a module
 
-A module tells the core about itself in two places, one way for each concept (D-20261126-module-manifest):
+A module tells the core about itself in two places, one way for each concept:
 
 - **`Module::manifest`** returns a `Manifest`: everything known before the module starts — name, description,
   migrations, records, permissions, events, settings, translations, quotas, dependencies, tier. It is plain data,
@@ -97,7 +97,7 @@ below still name some old functions; this table gives the new way for each:
 | `sample_data` | `context.contribute::<dyn SampleData>(…)` (`tenancy::SampleData`) |
 | `sandbox_copy` | `context.contribute::<dyn SandboxCopy>(…)` (experimental) |
 
-**Kernel extension points: `contribute`** (D-20261128-contribute). Every "many modules plug in an implementation"
+**Kernel extension points: `contribute`**. Every "many modules plug in an implementation"
 concept of the kernel takes the same call, `context.contribute::<dyn Trait>(Arc::new(…))?`; the kernel recognises the
 trait and registers it where the older one-function-per-concept call did:
 
@@ -113,7 +113,7 @@ trait and registers it where the older one-function-per-concept call did:
 
 Name the trait every time: `contribute(Arc::new(x))` without `::<dyn Trait>` contributes the concrete type, which nobody
 reads, and fails at start. Contributed switch hooks run after the hooks declared with `Relocation::on_switch`; a dormant
-module does not start, so it contributes no hook (D-20261128-contributed-switch-hooks).
+module does not start, so it contributes no hook.
 
 Registrations that bind a key to an implementation keep their own call: `resource_type`, `badge_source`, `block_data`,
 `taggable`, `usage_counter`, `search_documents`, `search_backend`. The old getters (`outbox()`, `sync_log()`,

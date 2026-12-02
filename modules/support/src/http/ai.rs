@@ -1,4 +1,4 @@
-//! Gợi ý trả lời bằng AI: chỉ là bản nháp (D-109).
+//! Gợi ý trả lời bằng AI: chỉ là bản nháp.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

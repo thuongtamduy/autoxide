@@ -62,7 +62,7 @@ pub(super) async fn shop(
         200,
     )
     .await;
-    // Trang quay về sau khi trả phải thuộc cửa hàng (P-5, D-20261125-return-url-allowlist).
+    // Trang quay về sau khi trả phải thuộc cửa hàng (P-5).
     let origins = json!({"value": "https://shop.example"});
     let path = "/api/v1/kernel/settings/ledger.payments.return_origins";
     expect(&app, "PUT", path, ADMIN, Some(origins), 200).await;

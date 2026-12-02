@@ -421,7 +421,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Bước 33 (D-276): mỗi khách một chuỗi băm (khách trên database chung và khách có database
+    /// Bước 33: mỗi khách một chuỗi băm (khách trên database chung và khách có database
     /// riêng), `doctor` kiểm từng chuỗi; người của khách này không đọc được audit của khách kia.
     #[tokio::test]
     async fn chuoi_rieng_moi_khach_va_doctor_kiem_tung_khach() {
@@ -557,7 +557,7 @@ mod tests {
         .unwrap();
     }
 
-    /// Hoạt động gần đây phân trang (bước 70 P9, D-20261125-list-pages): mới nhất trước, theo `next_cursor`
+    /// Hoạt động gần đây phân trang (bước 70 P9): mới nhất trước, theo `next_cursor`
     /// tới hết không trùng không sót, `order=asc` ngược lại; dòng không có câu hoạt động không chen vào trang.
     #[tokio::test]
     async fn hoat_dong_gan_day_phan_trang() {
@@ -652,7 +652,7 @@ mod tests {
                 get(&app, "/api/v1/kernel/devtools/events?object=nothing", "dev").await;
             assert_eq!(wrong, StatusCode::UNPROCESSABLE_ENTITY);
 
-            // Phân trang keyset trong audit (D-20261125-list-pages): theo `next_cursor` tới hết không trùng
+            // Phân trang keyset trong audit: theo `next_cursor` tới hết không trùng
             // không sót, mới nhất trước; `order=asc` ngược lại; đối tượng sai và `limit` sai báo chung một lỗi.
             for _ in 0..4 {
                 recorder.handle(&event(&app, "auth.user_updated", ada, "auth.user:1")).await.unwrap();

@@ -1,4 +1,4 @@
-//! Luật `migration-safety` (bước 71 G3, D-20261128-migration-safety): migration **chưa phát hành** không được làm hỏng
+//! Luật `migration-safety` (bước 71 G3): migration **chưa phát hành** không được làm hỏng
 //! bản đang chạy trong lúc nâng cấp (bản cũ và bản mới chạy song song sau bước mở rộng) hay làm `rollback` mất dữ liệu,
 //! trừ khi ghi rõ đó là bước thu hẹp của mở rộng–thu hẹp (expand–contract).
 //!
@@ -12,7 +12,7 @@
 //!
 //! Chỗ cố ý (bước thu hẹp, bảng vừa tạo trong cùng migration chưa có dòng…) ghi `// migration-safety: <lý do>` ở dòng
 //! đó hay trong khối comment liền trên. Bước thu hẹp đánh dấu `irreversible` thì ghi ở mục changelog "cần làm khi nâng
-//! cấp" (D-20261126-upgrade-rollback).
+//! cấp".
 //!
 //! Module không có trong bảng phát hành (module mẫu `notes`, không nằm trong image phát hành) thì mọi migration của nó
 //! luôn tính là chưa phát hành: thêm vào đó vẫn phải theo luật này.

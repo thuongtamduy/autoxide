@@ -1,6 +1,6 @@
 //! Cài đặt `dyn Promotions` cho module khác (`orders` bước 45…): mỗi hàm gọi đúng hàm service mà
-//! REST và MCP dùng. Thêm: `eligible` (bộ chọn mã của website, D-201) và `automatic_prices` (giá
-//! sau giảm tự động cho danh sách công khai, D-200).
+//! REST và MCP dùng. Thêm: `eligible` (bộ chọn mã của website) và `automatic_prices` (giá
+//! sau giảm tự động cho danh sách công khai).
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};

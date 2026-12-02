@@ -1,4 +1,4 @@
-//! Endpoint chống bom hàng COD (D-194) và báo cáo bán hàng (D-213).
+//! Endpoint chống bom hàng COD và báo cáo bán hàng.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -429,7 +429,7 @@ pub(crate) async fn sales_report(
     // Không có quyền thì 403 trước khi xét tham số.
     principal.require(&crate::permissions::REPORTS_READ)?;
     let mut problems = Vec::new();
-    // Lỗi tham số trang gom chung với lỗi bộ lọc: một lần 422 (D-083).
+    // Lỗi tham số trang gom chung với lỗi bộ lọc: một lần 422.
     let page = match PageRequest::try_from(page) {
         Ok(page) => Some(page),
         Err(error) => {

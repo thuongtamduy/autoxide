@@ -3,9 +3,9 @@
 //! Hai định dạng ([`Format`]); máy chủ lưu đúng chữ người viết (đã lọc ký tự điều khiển) và dựng
 //! HTML khi trả về:
 //!
-//! - **chữ thường** (D-112): escape mọi ký tự đặc biệt, xuống dòng thành `<br>`, chỉ địa chỉ
+//! - **chữ thường**: escape mọi ký tự đặc biệt, xuống dòng thành `<br>`, chỉ địa chỉ
 //!   `http://` / `https://` thành link, có `rel="nofollow ugc noopener"`;
-//! - **Markdown giới hạn** (D-252): `pulldown-cmark` đọc, bộ dựng ở đây chỉ ra một danh sách
+//! - **Markdown giới hạn**: `pulldown-cmark` đọc, bộ dựng ở đây chỉ ra một danh sách
 //!   thẻ cố định — không có đường nào cho HTML của người viết đi qua.
 
 use autoxide_kernel::error::FieldError;
@@ -286,7 +286,7 @@ pub(crate) fn links(body: &str, format: Format) -> usize {
     }
 }
 
-/// Dựng HTML từ Markdown theo **danh sách thẻ cho phép** (D-252): chỉ ra `<p>`, `<br>`,
+/// Dựng HTML từ Markdown theo **danh sách thẻ cho phép**: chỉ ra `<p>`, `<br>`,
 /// `<strong>`, `<em>`, `<a href rel>`, `<blockquote>`, `<code>`, `<pre><code>`. Mọi chữ đi qua
 /// `escape`; HTML thô thành chữ đã escape; link chỉ `http(s)` (link khác thành chữ của nó); ảnh
 /// thành chữ `alt` (không có `<img>`: chặn ảnh theo dõi); tiêu đề, mục danh sách thành đoạn văn;
@@ -747,7 +747,7 @@ mod tests {
         tags_allowed(html, false)
     }
 
-    /// Thẻ Markdown được phép thêm (D-252), ngoài `<a>` và `<br>`.
+    /// Thẻ Markdown được phép thêm, ngoài `<a>` và `<br>`.
     const MARKDOWN_TAGS: [&str; 14] = [
         "<p>",
         "</p>",
@@ -809,7 +809,7 @@ mod tests {
                 let html = to_html(text, Format::Text);
                 proptest::prop_assert!(tags_are_safe(&html).is_ok(), "{:?} from {text:?}", tags_are_safe(&html));
                 proptest::prop_assert_eq!(link_count(text), html.matches("<a ").count());
-                // Markdown (D-252): chỉ thẻ trong danh sách cho phép; số link đếm = số thẻ `<a`.
+                // Markdown: chỉ thẻ trong danh sách cho phép; số link đếm = số thẻ `<a`.
                 let html = to_html(text, Format::Markdown);
                 proptest::prop_assert!(tags_allowed(&html, true).is_ok(), "{:?} from {text:?}", tags_allowed(&html, true));
                 proptest::prop_assert_eq!(links(text, Format::Markdown), html.matches("<a ").count());

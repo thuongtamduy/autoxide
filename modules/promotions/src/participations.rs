@@ -1,4 +1,4 @@
-//! Người bán tham gia chương trình của sàn (flash sale, ngày hội — D-222): người bán đăng ký sản
+//! Người bán tham gia chương trình của sàn (flash sale, ngày hội): người bán đăng ký sản
 //! phẩm của mình kèm giá / mức giảm đề nghị và số suất (`promotions.participate`), sàn duyệt
 //! (`promotions.publish`); duyệt xong mới thành suất flash sale. Phần giảm của sản phẩm người bán
 //! góp do chính người bán trả (`funding`).
@@ -186,7 +186,7 @@ impl PromotionsService {
         }
         let seller = request.org_id;
         let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng chương trình (D-181): đăng ký, duyệt và đổi trạng thái chương trình nối đuôi
+        // Khoá dòng chương trình: đăng ký, duyệt và đổi trạng thái chương trình nối đuôi
         // nhau trên Postgres — người bán không sửa được lần đăng ký đang được duyệt.
         let program = locked_program(&transaction, id).await?;
         // Người bán thấy chương trình của sàn ở nút cấp trên của mình; nút khác thì như không có.
@@ -337,7 +337,7 @@ impl PromotionsService {
     ) -> Result<ParticipationView, Error> {
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng chương trình trước khi đọc lần đăng ký (D-181): duyệt và từ chối cùng lúc từng
+        // Khoá dòng chương trình trước khi đọc lần đăng ký: duyệt và từ chối cùng lúc từng
         // cùng thấy `pending` trên Postgres — suất flash sale đã thêm nhưng hồ sơ ghi `rejected`.
         let program = locked_program(&transaction, id).await?;
         writable(principal, &transaction, &PUBLISH, program.org_id, || not_found(id)).await?;

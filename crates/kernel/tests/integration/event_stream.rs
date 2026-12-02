@@ -1,4 +1,4 @@
-//! Stream event thời gian thực bằng SSE (bước 40 P5, D-378): chỉ event khai `streamable`, lọc theo
+//! Stream event thời gian thực bằng SSE (bước 40 P5): chỉ event khai `streamable`, lọc theo
 //! permission, khách và tên; nối lại bằng `Last-Event-ID` không mất event; event commit muộn vẫn tới;
 //! hai máy chủ chung một database; giới hạn kết nối; không bị lớp timeout cắt; đóng khi tắt. Chạy
 //! trên cả SQLite và Postgres.
@@ -165,7 +165,7 @@ impl Server {
         let response = self.app.router().oneshot(request.body(Body::empty()).unwrap()).await;
         let response = response.unwrap();
         let status = response.status();
-        // Stream không đọc hết được bằng `TestRequest::send`: ghi độ phủ tay (D-20261123-api-coverage).
+        // Stream không đọc hết được bằng `TestRequest::send`: ghi độ phủ tay.
         autoxide_testkit::record_response(
             self.app.openapi(),
             "GET",

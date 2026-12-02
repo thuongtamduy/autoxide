@@ -1,10 +1,6 @@
 # Bước 31 — Hợp đồng API và chống hồi quy
 
-> Lộ trình: `docs/ROADMAP.md` bước 31 · Quyết định: D-059 (endpoint deprecated), D-177 (SDK
-> TypeScript trong repo, không npm — D-177 ghi "agent làm bước 32 quyết" theo số cũ; theo bảng
-> D-178 đó là bước này), D-004 (OpenAPI là nguồn sinh SDK), D-097 (giao diện ở repo riêng), D-109
-> (bản nháp AI chờ duyệt), D-164 / D-169 (`TestApp`), D-173 (gate hai mức), D-192 (bước 33 chờ bước này),
-> D-068 (MCP), D-167 (hợp đồng module), D-233 (A6 hợp đồng tool MCP, A7 `cargo semver-checks`)
+> Lộ trình: `docs/ROADMAP.md` bước 31
 
 ## Mục tiêu
 
@@ -15,7 +11,7 @@ HTTP được kiểm khớp schema của chính endpoint đó; database của b�
 migration của mọi module đi được up → down → up. Đây là lưới an toàn cho bước 33 (sửa mọi bảng của mọi
 module) — nên bước 33 chỉ bắt đầu khi bước này xong. Tool MCP có hợp đồng như endpoint (`docs/mcp-tools.json`,
 `api-diff` chặn tool đổi phá vỡ — A6); hợp đồng Rust của module được `cargo semver-checks` báo cáo mỗi lần
-phát hành (A7) (D-233).
+phát hành (A7).
 
 ## Bắt đầu khi
 
@@ -33,7 +29,7 @@ File dùng chung với bước khác:
 - Bước 30 đổi `docs/openapi.json` (WebP `sources`, 503 `shutting_down`): không phá vỡ theo luật dưới đây.
 - Bước 40 (P2) thêm tool, bước 51 (P12) thêm `requires_approval_for_agent` cho tool: mỗi bước sinh lại
   `docs/mcp-tools.json` (A6). Thêm tool là không phá vỡ; gắn cờ duyệt cho tool **đang có** là phá vỡ theo A6
-  — bước 51 làm tool mới hay ghi ngoại lệ có quyết định (D-233).
+  — bước 51 làm tool mới hay ghi ngoại lệ có quyết định.
 
 ## Phạm vi
 
@@ -43,13 +39,13 @@ Sửa / tạo: `xtask/src/` (lệnh `api-diff`, `sdk`, có thể `upgrade-test`)
 theo hợp đồng, ảnh chụp schema), `crates/app/src/e2e/` và `crates/app/tests/` (ví dụ tài liệu, migration,
 nâng cấp), `sdk/typescript/` (mới), `docs/guides/` (mới, EN + VI), `README*.md`, `gate.sh`,
 `.github/workflows/ci.yml`, `docs/RELEASING.md`, `STACK.md`, `CHANGELOG.md`, `docs/DECISIONS.md`. Thêm cho
-A6 / A7 (D-233): `crates/kernel/src/{mcp.rs, http/mcp.rs, module/registry.rs, module_catalog.rs}` (deprecation
+A6 / A7: `crates/kernel/src/{mcp.rs, http/mcp.rs, module/registry.rs, module_catalog.rs}` (deprecation
 cho tool), `crates/app/src/commands/mcp_manifest.rs` + `crates/app/src/main.rs` (lệnh `mcp-manifest`),
 `docs/mcp-tools.json` (mới), `xtask/src/semver.rs` (mới).
 
-Ngoài phạm vi: đăng npm (D-177), SDK ngôn ngữ khác, `/api/v2`, sửa hành vi endpoint (chỉ sửa **tài
+Ngoài phạm vi: đăng npm, SDK ngôn ngữ khác, `/api/v2`, sửa hành vi endpoint (chỉ sửa **tài
 liệu** khi tài liệu sai — và đó là thay đổi phải qua `api-diff`), `cargo semver-checks` **chặn** trong gate
-khi còn `0.x` — bước này chỉ báo cáo lúc phát hành, xem A7 (D-167, D-233).
+khi còn `0.x` — bước này chỉ báo cáo lúc phát hành, xem A7.
 
 ## Thiết kế
 
@@ -109,7 +105,7 @@ Thêm giá trị enum có trong response: in `warning:` (client chặt có thể
 Hiện chưa endpoint nào deprecated, nên `docs/openapi.json` không đổi. `api-diff` đọc `x-sunset` của
 **bản cũ**; bản cũ chưa có extension thì đọc câu "It will be removed on YYYY-MM-DD." trong `description`.
 
-**Ngoại lệ có chủ đích** (tài liệu cũ sai so với hành vi thật, lỗ hổng như tiền lệ D-150 / D-156): file
+**Ngoại lệ có chủ đích** (tài liệu cũ sai so với hành vi thật, lỗ hổng như các tiền lệ trước): file
 `xtask/api-breaking-allow.json`, mỗi mục `{ "base": "vX.Y.Z", "rule": "<mã>", "at": "<method path
 vị-trí>", "decision": "D-NNN" }`. Mục chỉ có hiệu lực khi `base` đúng bản gốc đang so — tự hết hạn khi có
 bản phát hành mới. Mục thiếu `decision` là lỗi. Không có mục nào thì file không cần có.
@@ -119,7 +115,7 @@ bản phát hành mới. Mục thiếu `decision` là lỗi. Không có mục n�
 ```text
 [api-breaking] operation.removed: DELETE /api/v1/media/{id} (in v0.12.0) is gone.
   Keep it working; declare it in Module::deprecations with a sunset date and add the replacement as
-  a new endpoint (CLAUDE.md, architecture rule 6; D-059). It may be removed after the sunset date.
+  a new endpoint (CLAUDE.md, architecture rule 6). It may be removed after the sunset date.
 [api-breaking] response.property_removed: GET /api/v1/content/entries/{id} 200 $.data.slug
   Clients read this field. Keep returning it (mark it deprecated in its description) and add the new field.
 ```
@@ -134,7 +130,7 @@ tương đương; operation deprecated quá sunset được bỏ, chưa tới su
 thì bỏ qua, khác `base` thì vô hiệu; `$ref` vòng lặp không treo; so `docs/openapi.json` với chính nó →
 không có gì.
 
-### A2. SDK TypeScript (D-177)
+### A2. SDK TypeScript
 
 Thư mục `sdk/typescript/`:
 
@@ -179,7 +175,7 @@ Mỗi file một tình huống, mỗi ví dụ có `curl` và TypeScript dùng S
   `Authorization: Bearer axk_…`, rate limit theo key (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`).
 - `retries.md` — `Idempotency-Key` (24 giờ, `Idempotent-Replayed: true`, 409
   `idempotency_result_not_kept` với kết quả chứa secret), cộng mã tham chiếu `reference` cho lệnh nghiệp
-  vụ (D-184).
+  vụ.
 - `pagination.md` — `limit` / `cursor` / `order`, `pagination.next_cursor`, `paginate()` của SDK.
 - `errors.md` — `code` (nhánh theo nó), `detail` theo `Accept-Language`, `errors[]` (`field`, `code`),
   `Retry-After` của 429 / 503.
@@ -194,7 +190,7 @@ Mở rộng đoạn MCP trong README: tạo API key cho agent với đúng permi
 (`claude mcp add --transport http autoxide https://<host>/mcp --header "Authorization: Bearer <key>"`)
 và client MCP khác (cấu hình JSON Streamable HTTP chung); bảng tool theo module — tên tool, permission
 (và permission thay thế), chỉ đọc / phá huỷ; giới hạn: rate limit theo API key, tool chỉ hiện khi có
-quyền, mọi ghi vào audit log, kết quả AI chỉ là gợi ý / bản nháp chờ người duyệt (D-109), tool không làm
+quyền, mọi ghi vào audit log, kết quả AI chỉ là gợi ý / bản nháp chờ người duyệt, tool không làm
 được gì REST cùng permission không làm được (luật kiến trúc 8).
 
 Bảng tool **không viết tay rồi để lệch**: test (A5) so bảng trong `mcp.md` với `modules::all()` →
@@ -216,7 +212,7 @@ Bảng tool **không viết tay rồi để lệch**: test (A5) so bảng trong 
   của CI chạy `tsc --noEmit` trên chúng cùng SDK. Kiểu sai so với SDK thì CI đỏ.
 - Bảng tool của `mcp.md`: test như A4, cùng file.
 
-### A6. Hợp đồng tool MCP — chặn thay đổi phá vỡ như `/api/v1` (D-233)
+### A6. Hợp đồng tool MCP — chặn thay đổi phá vỡ như `/api/v1`
 
 Agent viết cho bản cũ gọi tool theo tên và tham số đã biết — tool là hợp đồng như endpoint, không được
 âm thầm đổi.
@@ -287,18 +283,18 @@ Thông báo, vd:
 ```text
 [api-breaking] tool.removed: content.create_draft (in v0.13.0) is gone.
   Keep it working; declare it in Module::deprecations (Deprecation::tool) with a sunset date and add the
-  replacement as a new tool, e.g. content.create_draft_v2 (D-233). It may be removed after the sunset date.
+  replacement as a new tool, e.g. content.create_draft_v2. It may be removed after the sunset date.
 [api-breaking] tool.parameter_added_required: content.create_draft $.folder_id
   Agents built for the old version do not send it. Make it optional, or add a new tool.
 ```
 
-**Tool deprecated (mở rộng D-059 cho tool).** Thay đổi phá vỡ thì làm tool mới (vd `create_draft_v2`), tool
+**Tool deprecated (mở rộng luật endpoint deprecated cho tool).** Thay đổi phá vỡ thì làm tool mới (vd `create_draft_v2`), tool
 cũ chạy y như cũ tới ngày sunset và khai qua `Module::deprecations` — không thêm hàm mới vào `Module`:
 
 - Hàm tạo mới (phác thảo) `Deprecation::tool("create_draft", "2026-12-01").sunset("2027-06-01")
   .successor("create_draft_v2")` — tên ngắn, kernel thêm tiền tố `<module>.` như `tools()`. Cách lưu bên
   trong (trường mới, hay gom `method` / `path` vào một enum đích) agent quyết; ưu tiên cách **thêm**, không
-  đổi trường công khai đang có của `Deprecation` (hợp đồng module, D-167) — buộc phải đổi thì ghi vào
+  đổi trường công khai đang có của `Deprecation` (hợp đồng module) — buộc phải đổi thì ghi vào
   "Breaking (Rust)" (A7).
 - Kiểm như endpoint (ngày đúng dạng, `sunset` sau `since`) ở chỗ kiểm deprecation hiện có; tool và
   `successor` phải có trong `tools()` của chính module — kiểm trong `Modules::tools()` (gọi sau `start`),
@@ -312,7 +308,7 @@ cũ chạy y như cũ tới ngày sunset và khai qua `Module::deprecations` —
   `_meta` `{"autoxide/deprecation": {"since", "sunset", "successor"}}` cho máy và một mục `content` văn bản
   ("Warning: tool … is deprecated …") cho mô hình đọc — tra `CallToolResult` của `rmcp` đang ghim bằng skill
   `check-library-api` (có `meta` không, thêm `content` cạnh `structured` thế nào). Đếm số lần gọi bằng
-  `mcp_deprecated_tool_calls_total{tool}` (tên tool là tập cố định do code khai), như D-059.
+  `mcp_deprecated_tool_calls_total{tool}` (tên tool là tập cố định do code khai), như với endpoint.
 
 **Test:** trong `api_diff.rs` (JSON nhỏ viết tay) một test cho mỗi mã `tool.*` ở bảng trên, cộng
 `tool_them_tham_so_tuy_chon_thi_qua`, `tool_them_moi_thi_qua`, `tool_deprecated_qua_sunset_duoc_bo`,
@@ -321,15 +317,15 @@ cũ chạy y như cũ tới ngày sunset và khai qua `Module::deprecations` —
 `tool_deprecated_co_canh_bao_trong_ket_qua`, `tool_deprecated_co_cau_deprecated_trong_tools_list`,
 `khai_deprecation_cho_tool_khong_co_bi_tu_choi_luc_khoi_dong`; `file_mcp_tools_trong_repo_khop_voi_code`.
 
-### A7. `cargo semver-checks` cho hợp đồng Rust — trong quy trình phát hành, chưa vào gate (D-233)
+### A7. `cargo semver-checks` cho hợp đồng Rust — trong quy trình phát hành, chưa vào gate
 
-Giữ lý do của D-167: khi còn `0.x`, mọi bản minor được phép phá vỡ, nên **chặn** trong gate không có ích.
-Nhưng người viết module (D-164) vẫn cần biết bản mới phá gì — nên **báo cáo** mỗi lần phát hành.
+Giữ lý do cũ: khi còn `0.x`, mọi bản minor được phép phá vỡ, nên **chặn** trong gate không có ích.
+Nhưng người viết module vẫn cần biết bản mới phá gì — nên **báo cáo** mỗi lần phát hành.
 
 - Lệnh `cargo xtask semver [--base <tag>]` (file mới `xtask/src/semver.rs`): chọn tag như A1 (`git describe`
   từ `HEAD`, lỗi rõ khi shallow, không có tag thì in "no release tag found; nothing to compare" và thoát 0);
   gọi `cargo semver-checks` so với tag đó cho các crate là **hợp đồng module**: `autoxide-kernel`,
-  `autoxide-testkit`. Crate của module chỉ lộ `pub mod api` + `pub fn module` (D-031, `cargo xtask check`
+  `autoxide-testkit`. Crate của module chỉ lộ `pub mod api` + `pub fn module` (`cargo xtask check`
   kiểm), nên chạy công cụ trên crate module là kiểm đúng phần `api` — thêm chúng nếu thời gian chạy chấp
   nhận được (đo rồi ghi quyết định); không được thì chỉ module có `api` được module khác dùng.
 - Cách gọi, cờ chọn bản gốc (rev / thư mục build), toolchain cần, cách đọc kết quả: tra đúng phiên bản bằng
@@ -339,7 +335,7 @@ Nhưng người viết module (D-164) vẫn cần biết bản mới phá gì �
   chép vào mục `### Breaking (Rust)` của phiên bản trong `CHANGELOG.md` (và vào ghi chú phát hành, vốn lấy từ
   CHANGELOG). Không có phá vỡ thì không thêm mục.
 - **Chế độ chặn:** tự bật khi `version` của workspace ≥ `1.0.0` (đọc `Cargo.toml` gốc), hay bằng cờ
-  `--deny`; có phá vỡ thì thoát 1. Từ lúc lên `1.0`, hay khi chủ dự án quyết công bố framework (D-164), lệnh
+  `--deny`; có phá vỡ thì thoát 1. Từ lúc lên `1.0`, hay khi chủ dự án quyết công bố framework, lệnh
   vào bước bắt buộc của phát hành / workflow `Release` (và cân nhắc gate) — ghi quyết định mới lúc đó.
 - Công cụ cần mạng (cài công cụ, tải crate) và build bản của tag cũ, lâu: chạy bằng lệnh riêng, **không** trong
   `./gate.sh`.
@@ -380,7 +376,7 @@ Kịch bản trong test:
    refresh token.
 3. Dừng bản cũ bằng `docker stop` (SIGTERM, tắt êm — SQLite đóng WAL sạch).
 4. **Bản hiện tại** trên cùng database: `autoxide migrate up` (thành công), `autoxide doctor` (thoát 0,
-   gồm kiểm chuỗi băm audit — D-183), `autoxide serve`.
+   gồm kiểm chuỗi băm audit), `autoxide serve`.
 5. Đọc lại mọi bản ghi đã ghi (cùng trường, cùng giá trị), access token / refresh token cũ còn dùng được,
    đăng nhập bằng mật khẩu cũ, vài lệnh ghi (sửa bài, tải ảnh, tạo role), `autoxide task
    media.refresh_variants` chạy được. Bản cũ chưa có tính năng nào thì bỏ phần đó (đọc `--version` của
@@ -409,7 +405,7 @@ ký mặc định) và module nội bộ `kernel`, trên cả hai database:
 Result<SchemaSnapshot, TestDatabaseError>` — bảng, cột (tên, kiểu, nullable, mặc định), index (tên, cột,
 unique); hai nhánh truy vấn (`sqlite_master` + `pragma_table_info` / `pragma_index_list`;
 `information_schema.columns` + `pg_indexes`), sắp xếp ổn định, `#[non_exhaustive]`, có `Debug` để diff
-dễ đọc. Testkit là hợp đồng module (D-167): thêm, không đổi cái cũ.
+dễ đọc. Testkit là hợp đồng module: thêm, không đổi cái cũ.
 
 ### B3. Property test cho bộ kiểm đầu vào
 
@@ -420,7 +416,7 @@ database, nên luật "cả hai database" không áp.
 
 | Đích | Bất biến tối thiểu |
 | --- | --- |
-| `autoxide_kernel::email::{normalize, is_valid, checked}` | không panic; `normalize` idempotent; `is_valid(x)` ⇒ ≤ 254 byte, phần trước `@` 1–64 byte, tên miền có dấu chấm, nhãn 1–63 byte (D-174); `checked` trả `Some` đúng khi `is_valid(normalize(x))` |
+| `autoxide_kernel::email::{normalize, is_valid, checked}` | không panic; `normalize` idempotent; `is_valid(x)` ⇒ ≤ 254 byte, phần trước `@` 1–64 byte, tên miền có dấu chấm, nhãn 1–63 byte; `checked` trả `Some` đúng khi `is_valid(normalize(x))` |
 | con trỏ pagination (`crates/kernel/src/pagination.rs`, `encode` / `decode`) | `decode(encode(c)) == c`; `decode` chuỗi bất kỳ không panic; con trỏ rác qua HTTP ra 422, không 500 (một test qua `TestApp`) |
 | thân ProseMirror (`modules/content/src/entries/body.rs::check`) | JSON bất kỳ (giới hạn độ sâu) không panic; thân đã nhận thì kiểm lại vẫn nhận; `stored_image_ids` chỉ trả UUID có trong thân |
 | slug (`entries/slug.rs`) | `from_title(chữ bất kỳ, id)` luôn `is_valid`; `with_suffix(slug hợp lệ, n)` hợp lệ |
@@ -461,30 +457,30 @@ hai media type này là một cho lỗi (A1) — làm A1 trước B4.
 | --- | --- | --- |
 | 1 | kernel: `x-sunset` / `x-deprecated-since` / `x-successor` trong OpenAPI (+ test) | A.1 |
 | 2 | `xtask api-diff` + test từng luật; `gate.sh`; `ci.yml` `fetch-depth: 0`; quyết định | A.1 |
-| 3 | kernel: `Deprecation::tool`, kiểm khai báo, câu deprecated trong `tools/list`, cảnh báo trong kết quả tool; lệnh `mcp-manifest` + `docs/mcp-tools.json` + test khớp code | A6 (D-233) |
-| 4 | `api-diff` so `docs/mcp-tools.json` (luật `tool.*`) + test từng luật | A6 (D-233) |
-| 5 | `xtask semver` + test; bước trong RELEASING; `STACK.md` (phiên bản công cụ); quyết định | A7 (D-233) |
+| 3 | kernel: `Deprecation::tool`, kiểm khai báo, câu deprecated trong `tools/list`, cảnh báo trong kết quả tool; lệnh `mcp-manifest` + `docs/mcp-tools.json` + test khớp code | A6 |
+| 4 | `api-diff` so `docs/mcp-tools.json` (luật `tool.*`) + test từng luật | A6 |
+| 5 | `xtask semver` + test; bước trong RELEASING; `STACK.md` (phiên bản công cụ); quyết định | A7 |
 | 6 | testkit: kiểm response theo hợp đồng + `unchecked()`; kernel: media type của lỗi; sinh lại `docs/openapi.json`; sửa lệch khác test tìm ra (mỗi loại lệch một commit) | B.4 |
-| 7 | `xtask sdk` + `sdk/typescript/` + `--check` trong gate + job `sdk` trong CI; quyết định (D-177) | A.2 |
+| 7 | `xtask sdk` + `sdk/typescript/` + `--check` trong gate + job `sdk` trong CI; quyết định | A.2 |
 | 8 | `docs/guides/` (EN + VI) các tình huống; README trỏ tới | A.3 |
 | 9 | `docs/guides/mcp.md` (EN + VI) + test bảng tool | A.4 |
 | 10 | test ví dụ tài liệu (`e2e/guides.rs`), trích ví dụ TS cho CI | A.5 |
 | 11 | testkit `schema_snapshot`; test migration up → down → up (trống và có dữ liệu); sửa `down` hỏng nếu có (migration mới, không sửa migration đã commit) | B.2 |
 | 12 | `proptest`: từng nhóm đích một commit; sửa lỗi tìm ra (kèm ca hồi quy) | B.3 |
 | 13 | test nâng cấp + `xtask upgrade-test` + job `upgrade` + bước trong RELEASING | B.1 |
-| 14 | CHANGELOG, ROADMAP, phát hành (D-171) — kèm chạy `cargo xtask semver` lần đầu (A7) | — |
+| 14 | CHANGELOG, ROADMAP, phát hành — kèm chạy `cargo xtask semver` lần đầu (A7) | — |
 
 ## Test bắt buộc
 
 - `xtask`: test của `api_diff` (danh sách ở A1); test của bộ sinh SDK (schema mẫu → TypeScript mong đợi:
   nullable, enum, `oneOf`, `allOf`, mảng, map `additionalProperties`, tên có ký tự lạ); `sdk --check` đỏ
   khi file lệch.
-- `xtask`: test luật `tool.*` của `api_diff` và test của `semver` (danh sách ở A6, A7) (D-233).
+- `xtask`: test luật `tool.*` của `api_diff` và test của `semver` (danh sách ở A6, A7).
 - `crates/kernel`: `deprecation_ghi_x_sunset_vao_tai_lieu`; response lỗi khai `application/problem+json`;
   `tool_deprecated_co_canh_bao_trong_ket_qua`, `tool_deprecated_co_cau_deprecated_trong_tools_list`,
-  `khai_deprecation_cho_tool_khong_co_bi_tu_choi_luc_khoi_dong` — cả hai database (D-233).
+  `khai_deprecation_cho_tool_khong_co_bi_tu_choi_luc_khoi_dong` — cả hai database.
 - `crates/app/src/commands/mcp_manifest.rs`: `file_mcp_tools_trong_repo_khop_voi_code`, cả hai database
-  (D-233).
+.
 - `crates/testkit`: `response_lech_hop_dong_thi_send_bao_loi`, `unchecked_bo_qua_kiem`,
   `schema_snapshot` trên cả hai database (bảng, cột, index, unique).
 - `crates/app/src/e2e/guides.rs`: mọi ví dụ `curl` của `docs/guides/*.md` chạy được; khối code EN = VI;
@@ -509,10 +505,10 @@ hai media type này là một cho lỗi (A1) — làm A1 trước B4.
 - [ ] Mọi response trong test HTTP khớp `docs/openapi.json`; tài liệu lỗi khai đúng media type
 - [ ] `docs/mcp-tools.json` sinh từ code, test giữ khớp; `api-diff` chặn tool đổi phá vỡ (bỏ tool, thêm tham
       số bắt buộc, `read_only` thành ghi…), test cho từng luật; tool khai deprecated qua
-      `Module::deprecations`, kết quả mang cảnh báo (D-233)
+      `Module::deprecations`, kết quả mang cảnh báo
 - [ ] `cargo xtask semver` báo thay đổi phá vỡ của kernel, testkit (và `api` của module nếu đo chấp nhận
       được) so với tag trước; bước trong `docs/RELEASING.md`, mục "Breaking (Rust)" của CHANGELOG; chỉ báo
-      cáo khi `0.x`, chặn từ `1.0`; không trong `./gate.sh` (D-233)
+      cáo khi `0.x`, chặn từ `1.0`; không trong `./gate.sh`
 - [ ] `./gate.sh` đầy đủ xanh; CHANGELOG (SDK, hướng dẫn, media type lỗi trong tài liệu, `x-sunset`);
       quyết định mới; ROADMAP `[x]`; phát hành theo `docs/RELEASING.md`
 
@@ -539,17 +535,17 @@ hai media type này là một cho lỗi (A1) — làm A1 trước B4.
   thêm migration mới, hoặc ghi ngoại lệ có lý do.
 - **Ví dụ tài liệu** chứa secret giả: dùng `$TOKEN`, `axk_…` rút gọn, không chép token thật từ test ra
   tài liệu (gitleaks).
-- `proptest` sinh chuỗi Unicode lạ: bộ kiểm đếm byte hay ký tự phải đúng như D-174 ghi.
+- `proptest` sinh chuỗi Unicode lạ: bộ kiểm đếm byte hay ký tự phải đúng.
 - **Manifest tool không tất định** (thứ tự module, thứ tự khoá) làm test khớp code đỏ ngẫu nhiên — sắp theo
-  tên, không dựa vào thứ tự đăng ký (D-233).
+  tên, không dựa vào thứ tự đăng ký.
 - **Deprecation của tool lọt vào lớp HTTP** (`deprecation::apply`, middleware header) hay vào
   `ModuleDeprecation`: lớp HTTP đi tìm route không có; `method` / `path` thành tuỳ chọn là phá vỡ response
-  theo A1 (D-233).
+  theo A1.
 - **Gắn cờ cho tool đang có** (`requires_approval_for_agent` của bước 51, bỏ `read_only`) là phá vỡ dù code
-  "chỉ thêm một dòng" — làm tool mới, hay ngoại lệ có quyết định (D-233).
+  "chỉ thêm một dòng" — làm tool mới, hay ngoại lệ có quyết định.
 - **`cargo semver-checks` hiểu luật `0.x`** của SemVer: bản `0.x` tăng minor được coi như tăng major, nên có
   thể không báo gì. Phải ép công cụ so như bản không được phá vỡ (tra cờ đúng phiên bản, vd loại phát hành)
-  để lấy được danh sách; xác nhận bằng lần thử tay ở A7 (D-233).
+  để lấy được danh sách; xác nhận bằng lần thử tay ở A7.
 
 ## Căn cứ pháp lý
 
@@ -561,13 +557,13 @@ Không có yêu cầu pháp lý riêng. Ví dụ trong hướng dẫn không dù
 Ghi mỗi lựa chọn thành mục mới trong `docs/DECISIONS.md` (số kế tiếp lúc ghi):
 
 - Công cụ sinh SDK và chỗ kiểm (khuyến nghị: Rust trong `xtask`, kiểm trong gate; `tsc` chỉ trong CI) —
-  đây là quyết định D-177 giao.
+  đây là việc được giao cho agent quyết.
 - Luật ngoài danh sách của ROADMAP (`parameter.removed`, `request.constraint_tightened`,
   `response.status_removed`…) có bật không; cách xử lý enum mới trong response.
 - Thư viện kiểm JSON Schema (đo rồi chọn).
 - Test nâng cấp: integration test có điều kiện theo biến môi trường + lệnh `xtask`, ngoài `gate.sh`.
 - Tên và cách chia file trong `docs/guides/`; dạng hẹp của ví dụ `curl`.
-- Hợp đồng tool MCP làm theo A6 (D-233); agent quyết chi tiết: cách lưu deprecation của tool trong
+- Hợp đồng tool MCP làm theo A6; agent quyết chi tiết: cách lưu deprecation của tool trong
   `Deprecation`, cách đưa cảnh báo vào kết quả theo API `rmcp` đang ghim.
-- `cargo semver-checks` (A7, D-233): crate nào ngoài kernel / testkit được kiểm (đo thời gian), phiên bản
+- `cargo semver-checks` (A7): crate nào ngoài kernel / testkit được kiểm (đo thời gian), phiên bản
   công cụ ghim.

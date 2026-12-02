@@ -1,4 +1,4 @@
-//! Custom fields on records (step 51 P19, D-235): a tenant adds its own data cells to a
+//! Custom fields on records (step 51 P19): a tenant adds its own data cells to a
 //! record kind ("child's birthday" for customers, "person in charge" for posts) without changing code.
 //!
 //! - **A module opts in** with [`Module::custom_field_targets`](crate::module::Module): the record kind
@@ -96,7 +96,7 @@ pub struct CustomFieldTarget {
     /// Visibility levels this kind supports: `internal` (always present), `public`, `buyer_input`.
     pub visibilities: &'static [&'static str],
     /// Also accepts sub-kinds `<target>.<key>` created by a tenant at runtime (e.g. `content.type.du_an` for
-    /// a custom content type — step 67, D-235): each sub-kind has its own set of fields, with the same
+    /// a custom content type — step 67): each sub-kind has its own set of fields, with the same
     /// permissions.
     pub subtypes: bool,
 }
@@ -267,8 +267,7 @@ impl CustomFields {
         check_values(&fields, incoming, current, creating)
     }
 
-    /// Like [`validate`](Self::validate) when an end user creates a record (e.g. a buyer placing an order —
-    /// D-235): only fields at `buyer_input` level of `target` are considered — any other key (including
+    /// Like [`validate`](Self::validate) when an end user creates a record (e.g. a buyer placing an order): only fields at `buyer_input` level of `target` are considered — any other key (including
     /// `internal` fields) is an `unknown` error, and a required `internal` field does not block the end user
     /// (staff fill it in later).
     pub async fn validate_buyer_input(

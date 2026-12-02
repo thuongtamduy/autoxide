@@ -1,4 +1,4 @@
-//! Nhóm nút ngoài cây cho báo cáo (bước 38, D-232): tập nút tự do trong MỘT khách (vd "cửa hàng
+//! Nhóm nút ngoài cây cho báo cáo (bước 38): tập nút tự do trong MỘT khách (vd "cửa hàng
 //! miền Bắc"), không theo cây, một nút ở nhiều nhóm được.
 //!
 //! **Nhóm không cấp quyền.** Quản lý nhóm cần `organizations.groups.manage` (chỉ cấp ở độ sâu

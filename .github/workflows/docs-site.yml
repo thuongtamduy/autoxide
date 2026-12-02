@@ -1,4 +1,4 @@
-# Website tài liệu có phiên bản (D-20261126-docs-site-mdbook, G13): khi tag phát hành `vX.Y.Z` được đẩy, dựng bộ tài liệu của
+# Website tài liệu có phiên bản (G13): khi tag phát hành `vX.Y.Z` được đẩy, dựng bộ tài liệu của
 # đúng tag đó bằng mdBook (EN + VI) và đăng vào nhánh `gh-pages`; bản cũ giữ nguyên, `latest` trỏ bản chính thức cao nhất.
 # Hai job: `build` (chỉ quyền đọc; cài và chạy công cụ bên thứ ba) → artifact → `publish` (quyền ghi; chỉ chạy script của repo,
 # không cài gì). Bật GitHub Pages (Settings → Pages → nguồn: nhánh gh-pages) là việc của chủ dự án. Chạy tay

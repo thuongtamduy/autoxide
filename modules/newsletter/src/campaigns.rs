@@ -772,7 +772,7 @@ impl NewsletterService {
             row.format = format.as_str().to_owned();
         }
         if CampaignFormat::stored(&row.format) == CampaignFormat::Template {
-            // Mẫu kiểm khi lưu: cú pháp và biến, mọi lỗi một lần (D-083).
+            // Mẫu kiểm khi lưu: cú pháp và biến, mọi lỗi một lần.
             let schema = template_schema();
             let html = row.body_html.clone().unwrap_or_default();
             for (field, source) in [

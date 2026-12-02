@@ -1,4 +1,4 @@
-//! Ẩn tạm / hiện lại mục vì vụ việc (bước 37, D-363): nghe event `compliance.target_restricted` /
+//! Ẩn tạm / hiện lại mục vì vụ việc (bước 37): nghe event `compliance.target_restricted` /
 //! `compliance.target_restored` (hợp đồng `autoxide_kernel::unstable::moderation`) cho đích `content.entry:<id>`.
 //! Không đọc bảng của `compliance`: chỉ dùng payload của event.
 //!

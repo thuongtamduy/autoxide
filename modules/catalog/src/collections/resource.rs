@@ -1,4 +1,4 @@
-//! Loại `catalog.collection` trong sổ đối tượng của kernel (D-123, D-238): banner, menu trỏ tới bộ
+//! Loại `catalog.collection` trong sổ đối tượng của kernel: banner, menu trỏ tới bộ
 //! sưu tập. Công khai khi `active` trong khung giờ và có chữ ở ngôn ngữ hỏi; đường dẫn
 //! `/collections/<slug>`. Bộ sưu tập chưa công khai không đưa tiêu đề ra ngoài module.
 

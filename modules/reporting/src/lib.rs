@@ -1,5 +1,4 @@
-//! Module `reporting`: báo cáo gộp của cây khách hàng (bước 38, D-185,
-//! D-20261118-step38-report-facts).
+//! Module `reporting`: báo cáo gộp của cây khách hàng (bước 38).
 //!
 //! Hai chặng, không có transaction xuyên database:
 //!
@@ -61,7 +60,7 @@ struct ReportingModule {
     config: ReportingConfig,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, nghe event).
 impl Module for ReportingModule {
     fn manifest(&self) -> Manifest {
@@ -72,7 +71,7 @@ impl Module for ReportingModule {
         )
         // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
-        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        // Tách / gộp khách (bước 38).
         .relocation(
             Relocation::new()
                 .by_org(&["reporting_local_facts"])
@@ -120,7 +119,7 @@ impl Module for ReportingModule {
             &sources,
             self.config,
         );
-        // Nhóm nút ngoài cây (D-232) để lọc / gom báo cáo.
+        // Nhóm nút ngoài cây để lọc / gom báo cáo.
         service.groups = context.require::<dyn autoxide_organizations::api::OrgGroups>().ok();
         // Dời số liệu giữa hai kho cùng database (`rehome`) đi trong một transaction của handle mọi khách.
         service.control = Some(context.kernel()?);

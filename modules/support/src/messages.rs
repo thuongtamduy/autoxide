@@ -29,7 +29,7 @@ pub(crate) struct NewMessage {
     pub media_ids: Vec<Uuid>,
     /// Đồng nghiệp được nhắc tên trong ghi chú nội bộ.
     pub mentions: Vec<Uuid>,
-    /// Nhân viên gửi bản nháp do AI gợi ý (bước 37 gắn nhãn, D-109).
+    /// Nhân viên gửi bản nháp do AI gợi ý (bước 37 gắn nhãn).
     pub ai_assisted: bool,
 }
 
@@ -102,7 +102,7 @@ impl SupportService {
                 row.first_responded_at = Some(at);
             }
             if author == AuthorKind::Agent {
-                // Nhân viên trả lời: lượt trả lời tự động liên tiếp đếm lại từ đầu (D-230).
+                // Nhân viên trả lời: lượt trả lời tự động liên tiếp đếm lại từ đầu.
                 row.auto_replies_in_row = 0;
             }
             row.last_message_at = at;
@@ -232,7 +232,7 @@ impl SupportService {
     }
 
     /// Kiểm tệp đính kèm: tối đa [`ATTACHMENTS_MAX`], item có thật trong khách, và — với người
-    /// mua — do chính họ tải lên (D-202). Khách vãng lai không gửi tệp (không có tài khoản để tải).
+    /// mua — do chính họ tải lên. Khách vãng lai không gửi tệp (không có tài khoản để tải).
     pub(crate) async fn check_attachments_for(
         &self,
         tenant: &TenantContext,

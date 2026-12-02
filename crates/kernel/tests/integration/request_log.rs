@@ -1,4 +1,4 @@
-//! Nhật ký request theo khách (bước 52 mục 1, D-202): ghi đường dẫn mẫu, không ghi thân, query
+//! Nhật ký request theo khách (bước 52 mục 1): ghi đường dẫn mẫu, không ghi thân, query
 //! hay token; lệnh MCP ghi `mcp:<tool>`, không ghi tham số; lọc theo `actor_kind` và API key.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

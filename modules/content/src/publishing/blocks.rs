@@ -1,4 +1,4 @@
-//! Dữ liệu khối khi đọc công khai trang dựng từ khối (bước 67, D-20261122-layout-public): bỏ khối
+//! Dữ liệu khối khi đọc công khai trang dựng từ khối (bước 67): bỏ khối
 //! khách không còn dùng được, rồi gọi `BlockData` của kernel — mỗi loại khối một lần, song song,
 //! khối lỗi hay hết giờ là `null` (trang vẫn trả).
 

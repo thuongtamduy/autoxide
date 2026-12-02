@@ -1,6 +1,6 @@
 //! Login throttling: chặn đoán mật khẩu bằng cách thử liên tục.
 //!
-//! Đăng nhập bằng email (D-20261121-login-throttle-pair): đếm theo CẶP email + địa chỉ IP với
+//! Đăng nhập bằng email: đếm theo CẶP email + địa chỉ IP với
 //! `max_failures`, cộng một trần rộng hơn (`ACCOUNT_FACTOR` lần) cho cả email. Người khác chỉ
 //! khoá được cặp của chính họ; muốn khoá cả email phải thử sai từ nhiều địa chỉ, và trần đó vẫn
 //! chặn đoán mật khẩu phân tán. Không biết IP thì cặp là "email + không rõ" (như trước).
@@ -8,8 +8,8 @@
 //! Đếm lần đăng nhập sai theo email (kể cả email không tồn tại — để không lộ email
 //! nào có thật). Quá `max_failures` lần trong một `period` thì khoá đăng nhập của email
 //! đó trong `period`, kể cả khi mật khẩu đúng. Đếm trong database (bảng `auth_throttle`,
-//! bằng `Throttle` của kernel, D-116) nên mọi máy chủ dùng chung một con số, và nhiều lần thử
-//! cùng lúc không vượt được số lần cho phép (D-079).
+//! bằng `Throttle` của kernel) nên mọi máy chủ dùng chung một con số, và nhiều lần thử
+//! cùng lúc không vượt được số lần cho phép.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -77,7 +77,7 @@ impl LoginThrottle {
 
     /// Xin một lượt thử cho `email`, TRƯỚC khi kiểm mật khẩu hay mã: đếm lượt này, rồi
     /// từ chối nếu email đang (hoặc vừa) bị khoá. Đếm trước rồi mới kiểm nên nhiều request
-    /// bắn cùng lúc không vượt được số lần cho phép (D-079). Thử đúng thì gọi
+    /// bắn cùng lúc không vượt được số lần cho phép. Thử đúng thì gọi
     /// [`clear`](Self::clear).
     pub(crate) async fn reserve(&self, tenant: &TenantContext, email: &str) -> Result<(), Error> {
         refuse(self.inner.hit(tenant, &key(email)).await?)
@@ -108,7 +108,7 @@ fn key(email: &str) -> String {
 }
 
 /// Khoá đếm của cặp email + khối địa chỉ (`-`: không biết địa chỉ). Theo khối /24 hay /64, không theo
-/// địa chỉ đúng (D-20261125-address-keys): xoay địa chỉ trong khối không mở thêm lượt thử.
+/// địa chỉ đúng: xoay địa chỉ trong khối không mở thêm lượt thử.
 fn pair_key(email: &str, ip: Option<IpAddr>) -> String {
     let block = match ip {
         Some(ip) => autoxide_kernel::throttle::address_key("login-ip", ip),
@@ -156,7 +156,7 @@ mod tests {
     }
 
     /// Nhiều lần thử bắn cùng lúc: không bao giờ quá `max_failures` lượt được kiểm, và
-    /// email bị khoá sau đó — trên cả hai database (D-079).
+    /// email bị khoá sau đó — trên cả hai database.
     #[tokio::test]
     async fn thu_dong_thoi_khong_vuot_so_lan_cho_phep() {
         TestDatabase::run(async |test| {

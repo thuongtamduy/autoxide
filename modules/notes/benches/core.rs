@@ -1,4 +1,4 @@
-//! Bộ đo hiệu năng của core (D-071), qua toàn bộ đường đi của một request thật: các
+//! Bộ đo hiệu năng của core, qua toàn bộ đường đi của một request thật: các
 //! lớp HTTP của kernel → handler → service → database, dùng module mẫu `notes`.
 //!
 //! ```text

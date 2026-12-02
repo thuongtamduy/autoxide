@@ -11,11 +11,11 @@ khuyến mại, gian hàng, cửa hàng. Đặt menu trong `content` là sai ch�
 
 Việc của bạn:
 - Ghi quyết định này vào `docs/DECISIONS.md` bằng skill `record-decision`, lấy **số kế tiếp còn trống** lúc bạn ghi.
-  D-202 và số ngay sau nó đã dành cho `docs/prompts/ui-api-gaps.md` và `docs/prompts/ui-help-api.md`; xem các file
+ Hai số kế tiếp đã dành cho `docs/prompts/ui-api-gaps.md` và `docs/prompts/ui-help-api.md`; xem các file
   đó.
 - Đánh dấu dòng tiêu đề là "chủ dự án quyết".
-- Ghi rõ quyết định này thay phần menu của `content` (bước 17: D-096, D-102, D-105 cho thiết kế và endpoint
-  menu; D-149 cho luật từ chối link `//host`, giữ luật này ở module mới).
+- Ghi rõ quyết định này thay phần menu của `content` (bước 17: thiết kế và endpoint
+  menu; luật từ chối link `//host` giữ nguyên ở module mới).
 - Thêm `menus` vào danh sách module chủ dự án đã giao trong `CLAUDE.md` (mục "Hệ quả cho agent").
 
 **Không nhầm với "sổ điều hướng" của bước 51** (`Module::navigation`). Sổ đó là menu của **trang quản trị** (phân
@@ -27,9 +27,9 @@ Menu do người quản trị dựng (toàn quyền thứ tự và lối vào đ
 module khác, và có thể tự lấy nhóm con. Giao diện tham chiếu: thanh danh mục và bảng xổ của bản thiết kế mặt tiền
 (`docs/research/ui-design.md` mục 8, `docs/research/storefront-benchmark.md`).
 
-### 1. Kernel: mở rộng sổ đối tượng (D-123)
+### 1. Kernel: mở rộng sổ đối tượng
 
-Thêm vào sổ đối tượng, theo D-038: hàm mới có cài đặt mặc định, module cũ không phải sửa.
+Thêm vào sổ đối tượng: hàm mới có cài đặt mặc định, module cũ không phải sửa.
 
 - `Resource` thêm `image: Option<Uuid>` (ID media). Bước 51 P6 đã định làm; làm chung một lần.
 - `ResourceResolver` thêm hàm tuỳ chọn `children(tenant, id, locale, limit) -> Vec<ResourceRef>`, mặc định trả
@@ -71,7 +71,7 @@ Thêm vào sổ đối tượng, theo D-038: hàm mới có cài đặt mặc đ
     - `ref_kind` chưa đăng ký → `menus.ref_unknown_kind`;
     - đối tượng không tồn tại → `menus.ref_not_found`;
     - `auto_children` trên loại không có cây → `menus.children_unsupported`.
-  - Service gom mọi lỗi để báo một lần (D-083).
+  - Service gom mọi lỗi để báo một lần.
   - Permission `menus.read`, `menus.manage`.
   - Tool MCP gọi cùng service.
 - **API công khai** `GET /api/v1/menus/public/{key}?locale&site`: trả cây đã giải.
@@ -87,7 +87,7 @@ Thêm vào sổ đối tượng, theo D-038: hàm mới có cài đặt mặc đ
 
 ### 3. Chuyển từ menu của `content` (không phá người đang dùng)
 
-Endpoint menu của `content` đã phát hành, nên không sửa hành vi cũ (D-059):
+Endpoint menu của `content` đã phát hành, nên không sửa hành vi cũ:
 - Khai `/api/v1/content/menus…` và `/api/v1/content/public/menus/{key}` qua `Module::deprecations`, kèm ngày sunset
   và endpoint thay thế.
 - Có đường chuyển dữ liệu không mất menu cũ. Gợi ý: `content` công bố một trait đọc menu (trong
@@ -118,7 +118,7 @@ Màn quản trị đã vẽ theo đúng đề bài này. Khi vẽ thì lộ ra c
 1. **Tìm đối tượng cho bộ chọn.** `ResourceResolver` cần thêm hàm tìm tuỳ chọn (theo loại, chữ, ngôn ngữ, giới hạn),
    hoặc một endpoint tìm trong sổ đối tượng.
 2. **Danh sách loại đã đăng ký,** kèm cờ "có cây", để giao diện khoá "Tự lấy nhóm con" trước khi lưu.
-3. **Người quản trị xem tên của đối tượng chưa công khai.** D-150 đang để resolver trả tiêu đề rỗng khi không công
+3. **Người quản trị xem tên của đối tượng chưa công khai.** Hiện resolver trả tiêu đề rỗng khi không công
    khai. Màn cần hiện "Workshop… · sẽ không hiện". Vì vậy API đọc menu cho người có `menus.read` trả kèm tiêu đề và
    trạng thái của từng đích, hoặc ghi một ngoại lệ có lý do.
 4. **`content.term` có cài `children()` không** (danh mục nội dung có cấp cha con). Màn đang coi là có.

@@ -1,4 +1,4 @@
-//! Hoá đơn điện tử của đơn (đặc tả 45 mục "Hoá đơn và chứng từ của người mua", D-215, D-222):
+//! Hoá đơn điện tử của đơn (đặc tả 45 mục "Hoá đơn và chứng từ của người mua"):
 //!
 //! - **Khi nào:** cài đặt `orders.invoice_timing` của nút — `on_confirm`, `on_delivered` (mặc định:
 //!   lúc chuyển quyền sở hữu, NĐ 123/2020 sửa bởi NĐ 70/2025 Điều 9 — cần đối chiếu), `on_complete`,
@@ -158,7 +158,7 @@ fn tax_category(row: &line::Model) -> String {
         .unwrap_or_else(|| "vat.standard".to_owned())
 }
 
-/// Số đã chốt của một dòng đơn (hay phí giao) để so với hoá đơn (LG-10, D-20261126-invoice-tax-difference):
+/// Số đã chốt của một dòng đơn (hay phí giao) để so với hoá đơn (LG-10):
 /// `item_ref` là SKU (`None`: phí giao); `amounts` là (thuế, tổng) đơn đã tính cho phần còn trên hoá đơn — số chính
 /// xác, chưa làm tròn; `None` khi không tính được (tràn số): khi đó luôn báo khác để người vận hành xem.
 #[derive(Debug, Clone)]
@@ -172,7 +172,7 @@ struct SettledLine {
 }
 
 /// Số đã chốt của đơn để so với hoá đơn bán của nó. Đơn trộn dòng giá gồm thuế và chưa thuế không còn luôn bị báo
-/// khác: hoá đơn mang chế độ giá của từng dòng (D-20261130-invoice-line-price-mode); hoá đơn cũ lập theo một chế độ
+/// khác: hoá đơn mang chế độ giá của từng dòng; hoá đơn cũ lập theo một chế độ
 /// vẫn bị phép so từng dòng và tổng bắt (kiểm độc lập #575, V5).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Settled {
@@ -276,7 +276,7 @@ fn link_kind_of(kind: &str) -> String {
 /// [`TOLERANCE`] so với thuế đơn đã tính cho dòng đó (khớp theo SKU, phí giao: dòng không có mã — so tiền thuế, không
 /// so thuế suất: hàng chịu nhiều tầng thuế như TTĐB rồi GTGT có thuế dòng khác `trước thuế × suất GTGT`, kiểm độc lập
 /// #575, V4); hay tổng hoá đơn lệch tổng đơn quá [`TOLERANCE`] mỗi dòng. Hoá đơn giữ chế độ giá của từng dòng đơn và
-/// thuế phí giao đơn đã chốt (D-20261130-invoice-line-price-mode); ngưỡng còn cho hoá đơn cũ lập theo một chế độ giá,
+/// thuế phí giao đơn đã chốt; ngưỡng còn cho hoá đơn cũ lập theo một chế độ giá,
 /// làm tròn thuế theo cách của nó (vd phí giao gồm thuế ghi trên hoá đơn giá chưa thuế lệch tối đa 1 đồng).
 pub(crate) fn differs_from_order(
     settled: &Settled,
@@ -430,7 +430,7 @@ impl OrdersService {
             .collect();
         // Chế độ mặc định của hoá đơn theo dòng đầu; mỗi dòng mang chế độ của chính nó. Đơn luôn coi phí giao là giá
         // đã gồm thuế và đã tính thuế của nó: dòng phí giao gồm thuế, thuế cố định bằng số đơn đã chốt — hoá đơn ra
-        // đúng số khách trả, cả khi hàng giá chưa thuế (kiểm độc lập #575, V2; D-20261130-invoice-line-price-mode).
+        // đúng số khách trả, cả khi hàng giá chưa thuế (kiểm độc lập #575, V2).
         let inclusive = prices_include_tax(&lines);
         if row.shipping_fee_minor > 0 {
             let option: Value = row
@@ -458,7 +458,7 @@ impl OrdersService {
         if document_lines.is_empty() {
             return Ok(None);
         }
-        // Loại hoá đơn theo dữ liệu thuế của người bán (LG-7, D-20261128-tax-pack-vn-decree-68): engine thuế nói
+        // Loại hoá đơn theo dữ liệu thuế của người bán (LG-7): engine thuế nói
         // có bắt buộc hoá đơn điện tử không và loại nào luật đặt; không có hồ sơ thuế thì như trước (bán tại quầy →
         // hoá đơn máy tính tiền, còn lại theo `orders.invoice_kind`).
         let org = OrgId::from_uuid(row.org_id);

@@ -77,7 +77,7 @@ impl MigrationTrait for OutboxMigration {
 
 /// Migration that adds the `actor_kind` column (`system` / `user` / `public`) to the `<module>_events`
 /// table, so events caused by strangers (form submissions, newsletter signups...) can be told apart from
-/// system events (D-122). A module that emits events adds it RIGHT AFTER [`outbox_migration`] (new module)
+/// system events. A module that emits events adds it RIGHT AFTER [`outbox_migration`] (new module)
 /// or as the next migration (existing module). An old row has no value: it reads as `system` / `user` by
 /// `actor_user_id`.
 pub fn outbox_actor_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
@@ -140,7 +140,7 @@ pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
 }
 
 /// Migration that adds `actor_access` (`direct` / `delegation` / `support`) and `actor_access_id` to the
-/// `<module>_events` table (step 34, D-310): the path by which the actor entered the tenant. Every module
+/// `<module>_events` table (step 34): the path by which the actor entered the tenant. Every module
 /// that emits events adds it at the END of its own migration list. An old row has no value: it reads as
 /// `direct`.
 pub fn outbox_access_migration(

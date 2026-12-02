@@ -165,7 +165,7 @@ impl ConversationsService {
         Ok(Started { thread: inserted, message: first, created: true })
     }
 
-    /// Kiểm `subject` dạng `<kind>:<id>` và bản ghi có thật (sổ đối tượng, D-123).
+    /// Kiểm `subject` dạng `<kind>:<id>` và bản ghi có thật (sổ đối tượng).
     async fn check_subject(
         &self,
         tenant: &TenantContext,
@@ -468,7 +468,7 @@ impl ConversationsService {
         let user = viewer.user_id();
         let at = now();
         let transaction = tenant.database().begin_write().await?;
-        // Con trỏ chỉ tiến (D-181): chèn nếu chưa có, rồi đổi có điều kiện "con trỏ cũ nhỏ hơn".
+        // Con trỏ chỉ tiến: chèn nếu chưa có, rồi đổi có điều kiện "con trỏ cũ nhỏ hơn".
         // Trước đây đọc rồi ghi tuyệt đối: hai thiết bị đánh dấu cùng lúc làm con trỏ lùi.
         let row = read::ActiveModel {
             tenant_id: Set(tenant.id().as_uuid()),
@@ -551,7 +551,7 @@ fn message_newer_than(thread: Uuid, latest: Uuid) -> Condition {
 }
 
 /// Chèn dòng con trỏ đọc; hai lời gọi cùng lúc thì bên sau bỏ qua (`ON CONFLICT DO NOTHING`, không để
-/// lệnh lỗi trong transaction — Postgres huỷ cả transaction sau một lệnh lỗi, D-158).
+/// lệnh lỗi trong transaction — Postgres huỷ cả transaction sau một lệnh lỗi).
 async fn insert_ignoring_duplicate<C: ConnectionTrait>(
     connection: &C,
     row: read::ActiveModel,

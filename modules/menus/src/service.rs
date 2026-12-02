@@ -50,9 +50,9 @@ pub(crate) struct Dependencies {
     pub resources: ResourceDirectory,
     /// Ảnh của ô gợi ý.
     pub media: Arc<dyn Media>,
-    /// Menu cũ của `content`, khi có module đó (lệnh nhập, D-238).
+    /// Menu cũ của `content`, khi có module đó (lệnh nhập).
     pub legacy: Option<Arc<dyn LegacyMenus>>,
-    /// Cây tổ chức: ngôn ngữ của từng website (D-307). `None`: app không có `organizations`.
+    /// Cây tổ chức: ngôn ngữ của từng website. `None`: app không có `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// Cấu hình theo khách (`menus.locales`, `menus.default_locale`); `None` trong test dựng tay.
     pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
@@ -428,7 +428,7 @@ impl MenuService {
         Ok(check_locale(&locales, &default, raw, problems))
     }
 
-    /// Ngôn ngữ website `site` đưa ra và ngôn ngữ mặc định của nó (D-307): cài đặt
+    /// Ngôn ngữ website `site` đưa ra và ngôn ngữ mặc định của nó: cài đặt
     /// `organizations.languages` của nút website, chỉ giữ ngôn ngữ máy chủ bật; không đặt, hay
     /// không còn ngôn ngữ nào: cấu hình của máy chủ.
     pub(crate) async fn site_locales(
@@ -555,7 +555,7 @@ fn snapshot(menu: &Menu, items: usize) -> serde_json::Value {
 }
 
 /// Lỗi kiểm dữ liệu với mã phù hợp: mọi lỗi cùng một loại đích thì mã riêng của loại đó, để máy
-/// nhận ra ngay (D-083); còn lại `validation_failed`. Lỗi từng chỗ nằm trong `errors`.
+/// nhận ra ngay; còn lại `validation_failed`. Lỗi từng chỗ nằm trong `errors`.
 fn invalid(problems: Vec<FieldError>) -> Error {
     let all = |code: &str| problems.iter().all(|problem| problem.code == code);
     // `ErrorKind` đứng ngay trước mã để `cargo xtask check` nhận ra đây là chỗ tạo lỗi.

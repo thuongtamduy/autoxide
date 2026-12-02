@@ -1,4 +1,4 @@
-//! Khối nền của `content` cho trang dựng từ khối (bước 67, D-229, D-20261122-base-blocks): bố cục,
+//! Khối nền của `content` cho trang dựng từ khối (bước 67): bố cục,
 //! chữ, media, thu khách, nhúng. Chỉ token của theme (`primary`…), không mã màu tự do; ảnh và video
 //! là ID `media` (`x-media`); link theo luật link của thân bài (`x-link`); chữ là chữ thuần (không
 //! HTML). Khối nào cần dữ liệu lúc đọc công khai (`content.placement`) có [`data`].
@@ -314,7 +314,7 @@ pub(crate) const POPUP: BlockType = BlockType::new(
     }"#,
 );
 
-/// Bản ghi của module khác qua sổ đối tượng (D-123), như node `embed` của thân `rich`.
+/// Bản ghi của module khác qua sổ đối tượng, như node `embed` của thân `rich`.
 pub(crate) const EMBED: BlockType = BlockType::new(
     "content.embed",
     BlockCategory::Embed,
@@ -347,7 +347,7 @@ pub(crate) const SEARCH_BOX: BlockType = BlockType::new(
     }"#,
 );
 
-/// Vùng banner có lịch, quản lý một chỗ (bước 55, D-236): dữ liệu là banner đang chạy của vị trí.
+/// Vùng banner có lịch, quản lý một chỗ (bước 55): dữ liệu là banner đang chạy của vị trí.
 pub(crate) const PLACEMENT: BlockType = BlockType::new(
     "content.placement",
     BlockCategory::Embed,
@@ -381,7 +381,7 @@ pub(crate) const SHARED_SECTION: BlockType = BlockType::new(
 );
 
 /// Một trường của mục đang xem — chỉ trong bố cục trang chi tiết của loại nội dung tự định nghĩa
-/// (`detail_layout`, D-235); `content` điền dữ liệu lúc đọc công khai.
+/// (`detail_layout`); `content` điền dữ liệu lúc đọc công khai.
 pub(crate) const ENTRY_FIELD: BlockType = BlockType::new(
     "content.entry_field",
     BlockCategory::Text,
@@ -399,7 +399,7 @@ pub(crate) const ENTRY_FIELD: BlockType = BlockType::new(
     }"#,
 );
 
-/// Danh sách mục của một loại nội dung tự định nghĩa (D-235): dữ liệu là các mục đã đăng.
+/// Danh sách mục của một loại nội dung tự định nghĩa: dữ liệu là các mục đã đăng.
 pub(crate) const TYPE_LIST: BlockType = BlockType::new(
     "content.type_list",
     BlockCategory::Embed,

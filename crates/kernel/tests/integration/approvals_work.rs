@@ -302,8 +302,7 @@ async fn nguoi_duyet_co_permission_chua_gach_duoi_thay_yeu_cau() {
 }
 
 // Lệnh không đòi permission (việc của chính người gọi, vd huỷ đơn của mình): chính chủ của agent duyệt trong phiên
-// đăng nhập của họ; người khác — kể cả có mọi quyền — không duyệt thay, agent không tự duyệt
-// (D-20261128-agent-approval-audit).
+// đăng nhập của họ; người khác — kể cả có mọi quyền — không duyệt thay, agent không tự duyệt.
 #[tokio::test]
 async fn lenh_khong_permission_do_chinh_chu_duyet() {
     TestDatabase::run(async |test| {
@@ -340,7 +339,7 @@ async fn lenh_khong_permission_do_chinh_chu_duyet() {
     .unwrap();
 }
 
-// Lệnh xoá của kernel mang `x-approval` (D-20261128-agent-approval-audit): agent gọi thì chưa có gì chạy, nhận 202
+// Lệnh xoá của kernel mang `x-approval`: agent gọi thì chưa có gì chạy, nhận 202
 // và yêu cầu duyệt; người gọi cùng lệnh thì chạy thẳng tới handler.
 #[tokio::test]
 async fn agent_xoa_tag_phai_cho_duyet() {
@@ -368,7 +367,7 @@ async fn agent_xoa_tag_phai_cho_duyet() {
 }
 
 // Bản đã duyệt chỉ dùng được bằng đúng credential đã xin: key agent khác của cùng người nhận
-// `kernel.approval_invalid` (D-20261128-agent-approval-audit).
+// `kernel.approval_invalid`.
 #[tokio::test]
 async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
     TestDatabase::run(async |test| {

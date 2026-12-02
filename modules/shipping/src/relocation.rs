@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `shipping` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `shipping` (bước 38):
 //! vùng, phương thức, lịch giao, tài khoản hãng và vận đơn theo nút; bảng con đi theo dòng cha; sổ
 //! địa chỉ người mua và chênh lệch COD là dữ liệu cả khách, ở lại khách nguồn khi tách.
 

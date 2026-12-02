@@ -158,7 +158,7 @@ async fn ky_da_tinh_khoan_thi_bao_ledger_giu() {
         assert_eq!(ledger.kept(), vec![paid]);
 
         // Thu thiếu trước đó (người đối soát đã chấp nhận số thiếu): không tự hoàn, mở mục đối soát cho người vận
-        // hành (D-20261130-unclaimed-payments).
+        // hành.
         assert_eq!(ledger.refunded(short), 0);
         assert_eq!(ledger.reported(), vec![(short, "underpaid".to_owned())]);
         assert_eq!(ledger.refunded(paid), 0);
@@ -236,7 +236,7 @@ async fn ky_tra_tay_va_khoan_thieu_di_doi_soat() {
     .unwrap();
 }
 
-/// D-20261130-unclaimed-payments: huỷ kỳ thì lượt thu còn chờ của kỳ thôi chờ (`cancel_payments`); tiền vẫn về cho kỳ
+/// huỷ kỳ thì lượt thu còn chờ của kỳ thôi chờ (`cancel_payments`); tiền vẫn về cho kỳ
 /// đã huỷ (link còn hạn) thì không tính và được hoàn — không nằm im ở tài khoản người bán. Đối tác từ chối hoàn:
 /// không lỗi (mục `refund_failed` của `ledger`), event không thử lại tới dead-letter.
 #[tokio::test]
@@ -304,7 +304,7 @@ async fn huy_ky_thi_huy_luot_thu_va_hoan_tien_ve_sau() {
     .unwrap();
 }
 
-/// Bước 71 G1 (D-20261130-module-tiers-1-0): `ledger` / `invoices` là module thử nghiệm, không bật mặc định, còn
+/// Bước 71 G1: `ledger` / `invoices` là module thử nghiệm, không bật mặc định, còn
 /// `plans` vẫn chính thức. Trả tiền một kỳ cần cả hai (tiền thu phải có hoá đơn): đủ thì lập lượt thu, thiếu một thì
 /// `409 plans.invoicing_unavailable` nói rõ cách bật — gọi lại không giúp, kỳ vẫn mở. Cả SQLite và Postgres.
 async fn pay_case(test: &TestDatabase, with_ledger: bool, with_invoices: bool) {

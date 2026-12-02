@@ -2,7 +2,7 @@
 //! (tồn kho, lượt khuyến mại) rồi tạo đơn có số tuần tự, thanh toán qua đối tác có giấy phép theo
 //! chế độ dòng tiền của khách, máy trạng thái của đơn, đổi trả, hoàn tiền, hoá đơn điện tử, bán tại
 //! quầy, đánh giá sau mua. Gọi `catalog`, `inventory`, `promotions`, `shipping`, `tax`, `ledger` qua
-//! `api` của chúng; core không bao giờ tự giữ tiền của người mua (D-187).
+//! `api` của chúng; core không bao giờ tự giữ tiền của người mua.
 //! Đặc tả: `docs/steps/45-orders.md`.
 
 mod abandoned;
@@ -84,7 +84,7 @@ struct OrdersModule {
     config: Option<OrdersConfig>,
 }
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
 // gì cần service (route, tool MCP, job, event nghe, nguồn xuất, trait cho module khác).
 impl Module for OrdersModule {
     fn manifest(&self) -> Manifest {
@@ -94,7 +94,7 @@ impl Module for OrdersModule {
              promotions, orders with sequential numbers and a lifecycle, payments through licensed \
              partners, returns and refunds, electronic invoices, point of sale, product reviews.",
         )
-        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
@@ -113,7 +113,7 @@ impl Module for OrdersModule {
             unstable
                 .blocks(blocks::all())
                 .facts(events::facts())
-                // Trường tự định nghĩa của đơn (bước 51 P19, D-235): nội bộ (nhân sự), hay ô người mua nhập
+                // Trường tự định nghĩa của đơn (bước 51 P19): nội bộ (nhân sự), hay ô người mua nhập
                 // lúc đặt hàng (`buyer_input` — "giờ nhận hàng mong muốn", "mã số thuế công ty").
                 .custom_field_targets([
                     autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
@@ -191,11 +191,11 @@ impl Module for OrdersModule {
         // Khối đánh giá cho trang dựng từ khối (bước 67); ba khối nút chỉ có props.
         context
             .block_data(blocks::REVIEWS.name, Arc::new(blocks::ReviewBlocks(service.clone())))?;
-        // Trả lời tự động về trạng thái đơn cho `support` (D-230), khi có `support`.
+        // Trả lời tự động về trạng thái đơn cho `support`, khi có `support`.
         if let Ok(facts) = context.require::<dyn autoxide_support::api::SupportFacts>() {
             facts.attach(Arc::new(facts::OrderFacts::new(context.translations().clone())))?;
         }
-        // Nhãn `verified_buyer` trên sản phẩm (hỏi đáp, bình luận — D-202); xuất đơn qua xuất chung.
+        // Nhãn `verified_buyer` trên sản phẩm (hỏi đáp, bình luận); xuất đơn qua xuất chung.
         context.badge_source(
             "catalog.product",
             &["verified_buyer"],

@@ -52,7 +52,7 @@ pub(crate) struct NewVariant {
     pub preorder_ends_at: Option<Timestamp>,
     pub preorder_messages: BTreeMap<String, String>,
     pub weight_grams: Option<i64>,
-    /// Lượng tịnh (cùng `net_unit`): tính đơn giá theo đơn vị cơ sở (D-201).
+    /// Lượng tịnh (cùng `net_unit`): tính đơn giá theo đơn vị cơ sở.
     pub net_quantity: Option<i64>,
     /// `g`, `kg`, `ml`, `l`, `m` hay `piece`.
     pub net_unit: Option<String>,
@@ -76,7 +76,7 @@ pub(crate) struct VariantChecked {
     pub preorder_ends_at: Option<Timestamp>,
     pub preorder_messages: Option<String>,
     pub weight_grams: Option<i64>,
-    /// Lượng tịnh (cùng `net_unit`): tính đơn giá theo đơn vị cơ sở (D-201).
+    /// Lượng tịnh (cùng `net_unit`): tính đơn giá theo đơn vị cơ sở.
     pub net_quantity: Option<i64>,
     /// `g`, `kg`, `ml`, `l`, `m` hay `piece`.
     pub net_unit: Option<String>,
@@ -184,7 +184,7 @@ fn check_measure(problems: &mut Vec<FieldError>, field: &str, value: Option<i64>
     }
 }
 
-/// Kiểm biến thể và gom mọi lỗi (D-083). `kind`: hàng số và dịch vụ không có cân nặng hay đặt
+/// Kiểm biến thể và gom mọi lỗi. `kind`: hàng số và dịch vụ không có cân nặng hay đặt
 /// trước.
 pub(crate) fn check_variant(
     problems: &mut Vec<FieldError>,
@@ -239,7 +239,7 @@ pub(crate) fn check_variant(
     let mode = input.sale_mode.unwrap_or(SaleMode::InStock);
     let shipped = matches!(kind, ProductKind::Physical | ProductKind::Bundle);
     if mode == SaleMode::Preorder {
-        // Ngày có hàng phải sau hôm nay (D-204). So theo ngày UTC: lệch múi giờ của nút chỉ làm
+        // Ngày có hàng phải sau hôm nay. So theo ngày UTC: lệch múi giờ của nút chỉ làm
         // ranh giới sớm / muộn vài giờ, không cho đặt một ngày đã qua.
         let today = Timestamp::now().date_utc();
         if input.preorder_available_on.is_none_or(|day| day <= today) {

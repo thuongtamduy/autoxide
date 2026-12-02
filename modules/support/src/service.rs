@@ -43,7 +43,7 @@ pub(crate) struct Parts {
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được phiếu.
     pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
-    /// Sổ đối tượng: kiểm bản ghi được gắn vào phiếu (D-123); `None` trong test dựng tay.
+    /// Sổ đối tượng: kiểm bản ghi được gắn vào phiếu; `None` trong test dựng tay.
     pub resources: Option<autoxide_kernel::resource::ResourceDirectory>,
     /// Chuyển phiếu thành khiếu nại người tiêu dùng; `None` khi không cài `compliance`.
     pub complaints: Option<Arc<dyn autoxide_compliance::api::ComplaintIntake>>,
@@ -106,7 +106,7 @@ pub(crate) fn not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// Đọc và khoá dòng phiếu `id` tới hết `transaction` ghi (D-181). Mọi đường đọc trạng thái phiếu
+/// Đọc và khoá dòng phiếu `id` tới hết `transaction` ghi. Mọi đường đọc trạng thái phiếu
 /// rồi ghi lại (đổi trạng thái, thêm tin, đếm lần thử mã, trả lời tự động) khoá qua đây: trên
 /// Postgres hai transaction không cùng đọc trạng thái cũ rồi ghi đè nhau (phiếu đã đóng bị mở lại,
 /// lần thử mã bị đếm mất); SQLite vốn một bên ghi mỗi lúc.
@@ -137,7 +137,7 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Gom lỗi đầu vào và báo một lần (D-083).
+/// Gom lỗi đầu vào và báo một lần.
 pub(crate) fn finish(problems: Vec<FieldError>) -> Result<(), Error> {
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }
@@ -188,7 +188,7 @@ pub(crate) fn mask_email(email: &str) -> String {
     }
 }
 
-/// Che số điện thoại: giữ 3 số đầu và 3 số cuối (`090•••567`, như D-202).
+/// Che số điện thoại: giữ 3 số đầu và 3 số cuối (`090•••567`).
 pub(crate) fn mask_phone(phone: &str) -> String {
     let digits: Vec<char> = phone.chars().collect();
     if digits.len() <= 6 {

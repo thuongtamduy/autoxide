@@ -3,7 +3,7 @@
 // tới từng placement), nên nhanh cả khi có nhiều khách.
 //
 // Placement `migrating` mà lấy được khoá migration ngay thì không ai đang migrate nó: tiến trình đã dừng giữa
-// chừng (D-20261126-placement-migration-exclusive). Lần migrate sau tự dọn; doctor nói rõ để người vận hành chạy.
+// chừng. Lần migrate sau tự dọn; doctor nói rõ để người vận hành chạy.
 
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 

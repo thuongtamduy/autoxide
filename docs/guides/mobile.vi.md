@@ -6,7 +6,7 @@ Autoxide chỉ có API: app điện thoại, app máy tính hay máy bán hàng 
 
 ## 1. Chọn SDK
 
-SDK TypeScript ([`sdk/typescript`](../../sdk/typescript/)) sinh từ hợp đồng API (`docs/openapi.json`), nên luôn khớp với máy chủ cùng phiên bản. Dùng cho web, React Native và Node. Không có SDK Swift, Kotlin hay Dart chính thức (quyết định D-20261121-drop-mobile-sdk): app native hoặc Flutter thì tự sinh client từ `docs/openapi.json` (cũng phục vụ ở `/api/v1/openapi.json`) bằng công cụ sinh OpenAPI của nền tảng đó, hoặc gọi thẳng các endpoint REST. Client nào cũng theo ba luật cho mọi lệnh gọi:
+SDK TypeScript ([`sdk/typescript`](../../sdk/typescript/)) sinh từ hợp đồng API (`docs/openapi.json`), nên luôn khớp với máy chủ cùng phiên bản. Dùng cho web, React Native và Node. Không có SDK Swift, Kotlin hay Dart chính thức: app native hoặc Flutter thì tự sinh client từ `docs/openapi.json` (cũng phục vụ ở `/api/v1/openapi.json`) bằng công cụ sinh OpenAPI của nền tảng đó, hoặc gọi thẳng các endpoint REST. Client nào cũng theo ba luật cho mọi lệnh gọi:
 
 - Gửi access token trong `Authorization: Bearer …`.
 - Lệnh ghi gửi header `Idempotency-Key` (một UUID ngẫu nhiên mới cho mỗi hành động, giữ nguyên khi gửi lại): mạng điện thoại chập chờn nên app hay gửi lại — xem [Gửi lại an toàn](retries.vi.md).

@@ -1026,7 +1026,7 @@ async fn dieu_chinh_nam_sau_tu_chon_day_so_dung_nam() {
         let (status, adjusted) = call(&app, "POST", &format!("/documents/{id}/adjust"), Some(adjust)).await;
         assert_eq!(status, StatusCode::CREATED, "{adjusted}");
         let draft = adjusted["data"]["id"].as_str().unwrap();
-        // Chưa có dãy của năm lập: lỗi nêu năm thiếu dãy (D-20261127-no-active-series-code).
+        // Chưa có dãy của năm lập: lỗi nêu năm thiếu dãy.
         let (status, refused) = call(&app, "POST", &format!("/documents/{draft}/issue"), None).await;
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         assert_eq!(refused["code"], "invoices.no_active_series");

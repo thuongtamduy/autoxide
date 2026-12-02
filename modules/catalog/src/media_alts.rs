@@ -1,4 +1,4 @@
-//! `alt` của ảnh sản phẩm theo ngôn ngữ (D-202). `catalog_product_media.alt` là bản ngôn ngữ mặc
+//! `alt` của ảnh sản phẩm theo ngôn ngữ. `catalog_product_media.alt` là bản ngôn ngữ mặc
 //! định; bản ghi đè theo ngôn ngữ ở `catalog_product_media_alts`, ngôn ngữ kiểm theo ngôn ngữ cấu
 //! hình của nội dung sản phẩm. Bỏ ảnh khỏi sản phẩm thì bỏ luôn bản ghi đè (cùng transaction, ở
 //! `put_media`).

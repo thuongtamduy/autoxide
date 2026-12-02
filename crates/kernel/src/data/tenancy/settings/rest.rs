@@ -1,5 +1,5 @@
 //! REST handlers of per-tenant settings: the caller's own tenant, and any tenant for platform staff.
-//! Moved out of `settings.rs` unchanged (D-20261118-file-length).
+//! Moved out of `settings.rs` unchanged.
 
 use super::*;
 

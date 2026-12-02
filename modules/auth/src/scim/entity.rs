@@ -1,4 +1,4 @@
-//! Bảng SCIM trên lớp `db` của kernel (D-20261126-kernel-data-layer). Khoá chính (`tenant_id`, `id`).
+//! Bảng SCIM trên lớp `db` của kernel. Khoá chính (`tenant_id`, `id`).
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;

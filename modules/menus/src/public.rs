@@ -1,4 +1,4 @@
-//! Menu công khai: cây mục đã giải cho website (D-238).
+//! Menu công khai: cây mục đã giải cho website.
 //!
 //! - Mục trỏ tới đối tượng: tiêu đề, đường dẫn lấy từ sổ đối tượng theo ngôn ngữ của menu; đối
 //!   tượng không còn công khai (hay loại không còn module nào cung cấp) thì bỏ, kèm mục con.
@@ -12,7 +12,7 @@
 //! tượng đổi tên hay đổi đường dẫn thì hiện sau tối đa một thời hạn cache — không nghe event của
 //! module khác.
 //!
-//! **Theo khách (bước 33, D-238):** khoá cache gồm khách, nên hai khách cùng (`key`, `locale`) không
+//! **Theo khách (bước 33):** khoá cache gồm khách, nên hai khách cùng (`key`, `locale`) không
 //! bao giờ nhận menu của nhau; mỗi khách một bộ đếm thế hệ, nên lệnh ghi của khách này không làm
 //! mất cache của khách khác. `ETag` tính cả ID khách.
 

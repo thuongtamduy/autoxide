@@ -85,7 +85,7 @@ fn rule_invalid(problems: Vec<FieldError>) -> Error {
 }
 
 impl CatalogService {
-    /// Kiểm JSON quy tắc `raw` và trả bản đã chuẩn hoá. Gom mọi lỗi (D-083).
+    /// Kiểm JSON quy tắc `raw` và trả bản đã chuẩn hoá. Gom mọi lỗi.
     pub(crate) async fn check_rules(
         &self,
         tenant: &TenantContext,

@@ -1,4 +1,4 @@
-//! Thân `layout` của trang (bước 67, D-229, D-20261122-page-layout): cây khối JSON cạnh thân `rich`
+//! Thân `layout` của trang (bước 67): cây khối JSON cạnh thân `rich`
 //! (ProseMirror, `body.rs`). Cùng cột `body`, phân biệt bằng `type` ở gốc — nên nháp, revision,
 //! đăng, hẹn giờ, xem trước dùng nguyên cơ chế sẵn có:
 //!
@@ -9,11 +9,11 @@
 //! ]}
 //! ```
 //!
-//! TỪ CHỐI MẶC ĐỊNH như thân `rich` (D-102): khối phải có trong sổ khối của kernel và khách đang
+//! TỪ CHỐI MẶC ĐỊNH như thân `rich`: khối phải có trong sổ khối của kernel và khách đang
 //! dùng được; props đúng schema của khối (kernel kiểm, gồm giá trị theo cỡ màn hình
 //! `{base, md?, lg?}`, ID `media`, luật link, không HTML); `id` duy nhất trong trang; chỉ khối chứa
 //! khối mới có `children`; tối đa [`MAX_BLOCKS`] khối, sâu [`MAX_DEPTH`], [`MAX_BYTES`] byte JSON.
-//! Mọi lỗi báo một lần, mỗi lỗi kèm đường dẫn JSON (D-083).
+//! Mọi lỗi báo một lần, mỗi lỗi kèm đường dẫn JSON.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

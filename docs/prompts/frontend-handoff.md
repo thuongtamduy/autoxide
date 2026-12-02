@@ -11,7 +11,7 @@ Ngày viết: 12/11/2026. Trạng thái thật luôn lấy từ `main` của rep
 | Cần biết | Xem ở |
 |---|---|
 | Hợp đồng API (endpoint, kiểu dữ liệu, lỗi, permission) | `docs/openapi.json` (sinh từ code, gate kiểm luôn khớp); máy chủ phục vụ ở `/api/v1/openapi.json` |
-| Stack giao diện đã chốt | Quyết định "Stack của dự án giao diện" trong `docs/DECISIONS.md` (D-097) |
+| Stack giao diện đã chốt | Quyết định "Stack của dự án giao diện" trong `docs/DECISIONS.md` |
 | Thiết kế `content` | `docs/prompts/step-17-content.md` + `docs/research/content.md` |
 | Thiết kế `forms`, `newsletter`, `comments` | `docs/prompts/forms-newsletter-comments.md` + `docs/research/forms-newsletter-comments.md` |
 | Thư viện media | `docs/MEDIA.md` |
@@ -103,13 +103,13 @@ xoá hẳn); công khai / riêng tư; ảnh thu nhỏ lấy bằng `?w=`; video 
   `revalidateTag` / `revalidatePath` theo `path` mới **và mọi `path` cũ** trong payload (đổi slug
   trang cha thì trang con cũng đổi). Gắn thêm tag `term:<id>` / `author:<id>` cho mỗi trang và làm
   mới chúng khi nhận `content.term_changed` / `content.author_changed` (event này không kèm danh
-  sách trang — D-106).
+  sách trang).
 - SEO: meta title / description, Open Graph (ảnh từ `media`), canonical, `noindex`, JSON-LD
   `Article` / `BreadcrumbList`; sitemap có `alternates.languages` (hreflang) từ endpoint dữ liệu
   sitemap; RSS 2.0 / Atom / JSON Feed từ endpoint feed (render thân JSON ra HTML phía máy chủ
   Next.js bằng Tiptap; ID của item là UUID, không phải URL).
 
-### AI (làm được ngay — hướng dẫn `docs/AI.md`, D-109)
+### AI (làm được ngay — hướng dẫn `docs/AI.md`)
 
 - Gọi `GET /api/v1/ai/status` (permission `ai.view`) để ẩn hay hiện nút AI: sinh chữ, đọc ảnh,
   embedding có bật không; hạn mức token hôm nay.

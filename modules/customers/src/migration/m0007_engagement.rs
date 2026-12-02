@@ -1,5 +1,5 @@
 //! Bảng yêu thích, vừa xem, nhắc giỏ bỏ dở và giới thiệu bạn của `customers` (bước 47 mục 5). Cột
-//! giá mốc và mốc đã báo trên dòng yêu thích dành cho báo có hàng lại / giảm giá (D-233).
+//! giá mốc và mốc đã báo trên dòng yêu thích dành cho báo có hàng lại / giảm giá.
 
 use autoxide_kernel::migration::prelude::*;
 

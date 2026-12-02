@@ -1,4 +1,4 @@
-//! Danh sách có `sort` (bước 70 P9, D-20261125-list-pages): mặc định của `order` theo cột sắp, và tool MCP
+//! Danh sách có `sort` (bước 70 P9): mặc định của `order` theo cột sắp, và tool MCP
 //! `media.list` trả đúng trang REST trả — mẫu cho tool danh sách của các module khác.
 
 use super::*;

@@ -23,7 +23,7 @@ pub(crate) struct AuditEntry {
     pub details: Option<String>,
     pub occurred_at: Timestamp,
     pub recorded_at: Timestamp,
-    /// Vị trí trong chuỗi băm (D-183). Có ở mọi dòng sau migration `m0004`.
+    /// Vị trí trong chuỗi băm. Có ở mọi dòng sau migration `m0004`.
     pub sequence: Option<i64>,
     pub payload_hash: Option<String>,
     pub chain_hash: Option<String>,

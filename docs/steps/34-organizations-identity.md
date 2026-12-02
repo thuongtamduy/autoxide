@@ -1,13 +1,9 @@
 # Bước 34 — Tổ chức, quyền theo độ sâu, danh tính
 
 > Lộ trình: `docs/ROADMAP.md` bước 34 · Thiết kế: `docs/research/business-foundation.md` trụ 2, mục 7
-> (dòng "nhân sự nền tảng") · Quyết định: D-185, D-190, D-192, D-193; nền cũ D-046 (role), D-063 /
-> D-162 (đặt lại mật khẩu chạy trong job), D-117 (token dùng một lần), D-181 (`rows`), D-184
-> (`reference`), D-038 (hàm mới của `Module` luôn có mặc định).
+> (dòng "nhân sự nền tảng").
 > Nguồn đối chiếu thiết kế: `docs/prompts/ui-trace-roadmap.md` (mã `A-…` / `B-…` trỏ tới `docs/research/ui-trace/`)
 > và `docs/prompts/ui-phase2-api.md` (đợt 2; màn tương ứng ghi trong `docs/research/ui-traceability.md`).
-> Đã gộp các quyết định: D-200, D-202, D-208, D-211; đối chiếu thiết kế 2 (D-208…D-218) và đợt 2
-> (D-223…D-227) (D-228).
 
 ## Mục tiêu
 
@@ -20,9 +16,9 @@ theo cây khách hàng, đăng nhập bằng link, mời người dùng, và nh�
 khi có quyền cấp có thời hạn. Phục vụ mô hình 2 (nhiều cửa hàng), 4 (chuỗi cha-con), sàn (người
 bán là nút loại `seller`); mô hình 1 và 3 không phải làm gì thêm (cây một nút, mặc định).
 
-Mỗi nút có **hồ sơ công khai** (giờ mở cửa, nhận hàng tại quầy…) cho website (D-200); nội dung và media
-thuộc nút và hiện theo website (D-208). Tài khoản có ngôn ngữ, múi giờ ưa thích, tự đổi tên hiển thị, và
-xác nhận lại danh tính trước lệnh nhạy cảm; khách tự thu hồi quyền vào hỗ trợ (D-211).
+Mỗi nút có **hồ sơ công khai** (giờ mở cửa, nhận hàng tại quầy…) cho website; nội dung và media
+thuộc nút và hiện theo website. Tài khoản có ngôn ngữ, múi giờ ưa thích, tự đổi tên hiển thị, và
+xác nhận lại danh tính trước lệnh nhạy cảm; khách tự thu hồi quyền vào hỗ trợ.
 
 ## Bắt đầu khi
 
@@ -54,15 +50,15 @@ Sửa: `crates/kernel` (`access.rs`, `tenancy`, `event` — trường `Actor`, `
 `org_settings`), `crates/testkit` (`TestApp::builder(…).member(…)`, bài rò rỉ giữa hai nhánh),
 `modules/auth` (membership có nút, role có độ sâu, realm, API key gắn nút, uỷ quyền, link đăng nhập,
 lời mời, quyền vào hỗ trợ, xác nhận lại danh tính, ưa thích của người dùng), `modules/notes` (ví dụ
-`org_id`), `modules/content`, `modules/media`, `modules/forms` (`org_id`, D-208), `crates/app/src/modules.rs`,
+`org_id`), `modules/content`, `modules/media`, `modules/forms` (`org_id`), `crates/app/src/modules.rs`,
 lệnh CLI `autoxide user invite`, `docs/MODULE_GUIDE.md` + `.vi.md`, `docs/DEPLOY.md` + `.vi.md` (cấu hình
 mới), `CHANGELOG.md`, `.env.example`, `docs/openapi.json`.
 
 **Dữ liệu theo nút:** `org_id` thêm vào `notes` (ví dụ), `content` và `media` (nút sở hữu), `forms` (NULL
-được) (D-208); `newsletter`, `comments` giữ dữ liệu cấp khách (quyền của chúng chỉ có độ sâu `tenant`).
+được); `newsletter`, `comments` giữ dữ liệu cấp khách (quyền của chúng chỉ có độ sâu `tenant`).
 
 **Làm cùng bước 45** (ghi ở đây vì danh tính và đăng nhập thuộc `auth`): tạo tài khoản từ số điện thoại đã
-xác thực, `POST /api/v1/auth/phone-signups` — mục "Tạo tài khoản từ số đã xác thực" dưới (D-202).
+xác thực, `POST /api/v1/auth/phone-signups` — mục "Tạo tài khoản từ số đã xác thực" dưới.
 
 **Thứ tự đăng ký (khác bảng tên chung — xem "Agent tự quyết" #1):** `mail`, `ai`, `files`,
 **`address`**, **`organizations`**, `auth`, … — `organizations` cần `dyn AdministrativeUnits` để kiểm
@@ -185,7 +181,7 @@ pub struct AdministrativeUnit { pub code: String, pub name: String, pub kind: Un
 #[async_trait] pub trait Invitations: Send + Sync {
     async fn invite(&self, invitation: NewInvitation) -> Result<InvitationSummary, Error>;
 }
-// `api::User` thêm `realm`, `tenant_id` (hàm tạo + `#[non_exhaustive]` theo D-170).
+// `api::User` thêm `realm`, `tenant_id` (hàm tạo + `#[non_exhaustive]`).
 ```
 
 **Nghĩa của độ sâu** (một grant = membership tại nút N với role R, R cấp permission P ở độ sâu S):
@@ -254,9 +250,9 @@ migration có `down`.
   `name`, `description`, `created_at`, `updated_at`. PK `(tenant_id, code)`.
 - `organizations_setting`: `tenant_id`, `org_id`, `key`, `value` (`text`, JSON đã kiểm),
   `updated_by`, `updated_at`. PK `(tenant_id, org_id, key)`.
-- Hồ sơ công khai của nút (D-200, đợt 2): các trường ở mục "Hồ sơ công khai của nút" dưới; ảnh chỉ giữ ID
+- Hồ sơ công khai của nút (đợt 2): các trường ở mục "Hồ sơ công khai của nút" dưới; ảnh chỉ giữ ID
   của `media` (`cover_media_id`). Logo là của thương hiệu, đặt ở cài đặt kế thừa `storefront.logo_media_id`
-  (bước 55) — không có cột logo ở hồ sơ nút (D-237).
+  (bước 55) — không có cột logo ở hồ sơ nút.
 - Migration nâng cấp: với mỗi khách đang có trên database này → nút gốc (kernel + `organizations_unit`
   loại `tenant`, tên = tên khách). Khách tạo sau: nghe `kernel.tenant_created`. `OrgDirectory::root`
   tự tạo gốc còn thiếu (dưới `OrgTree::lock`) để chịu được event đến chậm.
@@ -284,7 +280,7 @@ database mặt điều khiển) — giữ. Nếu bước 33 đã xếp `auth_rol
 
 **`notes`:** thêm `org_id` (`uuid`, NOT NULL; dòng cũ = `tenant_id`), index `(tenant_id, org_id)`.
 
-**`content`, `media`, `forms`** (D-208, A-b1, A-c3): `content` và `media` thêm `org_id` (nút sở hữu; mặc định
+**`content`, `media`, `forms`** (A-b1, A-c3): `content` và `media` thêm `org_id` (nút sở hữu; mặc định
 nút gốc khi nâng cấp); `forms` thêm `org_id` NULL được. Cách đọc theo website ở mục "Nội dung và media theo
 website và nút" dưới.
 
@@ -324,14 +320,14 @@ scoped, `organizations.units.manage` scoped, `organizations.types.manage`,
 | `GET /units/{id}/settings` | units.read | giá trị hiệu lực: `{key, value, source_unit_id, inherited}` |
 | `PUT /units/{id}/settings/{key}` `{value}` · `DELETE …/{key}` | settings.write | `DELETE` = quay về kế thừa |
 | `PATCH /units/{id}/public-profile` | profile.manage (theo độ sâu) | ghi hồ sơ công khai của nút — mục "Hồ sơ công khai của nút" (đợt 2) |
-| `GET /public/stores` | công khai | nút `public` của khách suy từ tên miền; `ETag` / `Cache-Control` như `/api/v1/address` (D-200) |
+| `GET /public/stores` | công khai | nút `public` của khách suy từ tên miền; `ETag` / `Cache-Control` như `/api/v1/address` |
 
 Khoá cài đặt do `organizations` khai: `organizations.timezone` (IANA, mặc định `UTC`),
 `organizations.currency` (`Currency::parse`), `organizations.language` (`Language` của kernel,
 mặc định `en`). `auth` khai `auth.customer_registration` (bool, mặc định `true`) và
 `auth.support_access` (bool, mặc định `true`) — bước 54 thay bằng `auth.support_access_mode`
 (`disabled` / `per_request` / `standing`; khách đang có: `true` → `standing`, `false` → `disabled`; khách mới mặc
-định `per_request` — D-232). Hồ sơ thuế do module `tax` khai ở bước 36 bằng
+định `per_request`). Hồ sơ thuế do module `tax` khai ở bước 36 bằng
 cùng cơ chế; module khác (vd giá ở bước 41) dùng khuôn `OrgTree::ancestors` + `tenancy::nearest`
 trên bảng của chính mình.
 
@@ -357,23 +353,23 @@ trên bảng của chính mình.
 | `POST /invitations/accept` `{token, name?, password?}` | công khai / đăng nhập | email chưa có tài khoản nhân sự: tạo (email coi là đã xác minh), đặt mật khẩu nếu gửi, trả tokens (đăng ký passkey tiếp bằng `/me/passkeys/registration`); đã có tài khoản: phải đăng nhập đúng tài khoản đó (`auth.invitation_sign_in_required` / `auth.invitation_email_mismatch`), chỉ thêm membership |
 | `GET /delegations?direction=incoming\|outgoing` · `POST /delegations` `{child_tenant_id, role_id, org_id?, expires_at?, reason}` · `DELETE /delegations/{id}` | `auth.delegations.read` / `auth.delegations.manage` (ở khách cha) | khách con phải là con cháu trong `kernel_tenants`; con xem được (incoming), chỉ cha hay nền tảng thu hồi |
 | `GET /support-access` | `auth.support_access.read` (ở khách) | quản trị của khách xem mọi lần cấp và lần vào |
-| `DELETE /support-access/{id}` | `auth.support_access.revoke` (ở khách) | khách tự thu hồi một lần cấp còn hạn; lần cấp `legal_request` không thu hồi được từ phía khách (D-211) |
-| `POST /support-grants` `{tenant_id, staff_user_id, role_id, basis, reason, legal_reference?, hours}` · `DELETE /support-grants/{id}` · `GET /support-grants?tenant_id=` | `auth.support.grant` (ở khách vận hành) | khách tắt `auth.support_access` (từ bước 54: chế độ `disabled`; `per_request` thì mỗi lần cấp cần khách duyệt — D-232) → chỉ `legal_request` được; trần giờ `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` (D-211 giữ như cũ) |
-| `POST /phone-signups` `{lookup_token, name?}` | công khai, rate limit theo IP | làm ở bước 45 — mục "Tạo tài khoản từ số đã xác thực" dưới (D-202) |
+| `DELETE /support-access/{id}` | `auth.support_access.revoke` (ở khách) | khách tự thu hồi một lần cấp còn hạn; lần cấp `legal_request` không thu hồi được từ phía khách |
+| `POST /support-grants` `{tenant_id, staff_user_id, role_id, basis, reason, legal_reference?, hours}` · `DELETE /support-grants/{id}` · `GET /support-grants?tenant_id=` | `auth.support.grant` (ở khách vận hành) | khách tắt `auth.support_access` (từ bước 54: chế độ `disabled`; `per_request` thì mỗi lần cấp cần khách duyệt) → chỉ `legal_request` được; trần giờ `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` (giữ như cũ) |
+| `POST /phone-signups` `{lookup_token, name?}` | công khai, rate limit theo IP | làm ở bước 45 — mục "Tạo tài khoản từ số đã xác thực" dưới |
 
 **Tính `Principal`** (đường nóng, mặt điều khiển): một câu `auth_user_role ⋈ auth_role ⟕
-auth_role_permission` lọc `user_id`, `tenant_id` (như D-076), cộng một câu cho uỷ quyền (role R
+auth_role_permission` lọc `user_id`, `tenant_id`, cộng một câu cho uỷ quyền (role R
 người đó giữ **ở gốc** khách cha, có `auth_delegation` còn hiệu lực sang khách hiện tại) và một câu
 cho `auth_support_grant` còn hạn — chỉ chạy hai câu sau khi người gọi không có membership trực tiếp
 (hay gộp `UNION ALL`, đo rồi chọn). Không tra cây lúc xác thực: grant mang nút gốc, phần nhánh do
 `scope_condition` đẩy xuống SQL. Người mua: chỉ kiểm tài khoản, không có permission.
 
-### Hồ sơ công khai của nút (D-200)
+### Hồ sơ công khai của nút
 
 Module `organizations` thêm cho mỗi nút: `public` (mặc định tắt), tên hiển thị (`display_name`), `Address`,
 giờ mở cửa theo thứ trong tuần và ngày nghỉ đặc biệt, `pickup` (nhận hàng tại quầy), tên miền gắn với nút.
 Đây là **dữ liệu của từng địa điểm** và là chỗ duy nhất giữ địa chỉ, giờ mở cửa của nút; thông tin thương hiệu
-(tên thương hiệu, logo, liên hệ, mạng xã hội) là cài đặt kế thừa `storefront.*` của bước 55 (D-237).
+(tên thương hiệu, logo, liên hệ, mạng xã hội) là cài đặt kế thừa `storefront.*` của bước 55.
 
 - **Đọc:** `GET /api/v1/organizations/public/stores` (công khai; khách suy từ tên miền như mọi endpoint
   công khai) trả các nút `public` của khách, sắp theo thứ tự khách đặt, `ETag` / `Cache-Control` như
@@ -381,11 +377,11 @@ giờ mở cửa theo thứ trong tuần và ngày nghỉ đặc biệt, `pickup
 - **Ghi** (đợt 2): `PATCH /api/v1/organizations/units/{id}/public-profile` (`organizations.profile.manage`, theo độ
   sâu) nhận `public`, `display_name`, `Address`, `opening_hours[]` (thứ, giờ mở, giờ đóng — một ngày nhiều
   khoảng được), `special_days[]` (ngày, đóng cửa hay giờ riêng, ghi chú), `pickup`, `cover_media_id?`
-  (ID của `media`, chỉ giữ ID; logo đặt ở `storefront.*` của bước 55 — D-237). Kiểm: giờ đóng sau giờ mở, ngày đặc biệt không trùng — sai
+  (ID của `media`, chỉ giữ ID; logo đặt ở `storefront.*` của bước 55). Kiểm: giờ đóng sau giờ mở, ngày đặc biệt không trùng — sai
   thì `organizations.invalid_opening_hours` (422). Ghi xong xoá `ETag` của `/public/stores`; event
   `organizations.public_profile_updated`.
 
-### Nội dung và media theo website và nút (D-208)
+### Nội dung và media theo website và nút
 
 - `content`, `media` có `org_id` (nút sở hữu), `forms` có `org_id` NULL được (bảng ở trên); quyền `content.*`,
   `media.*`, `forms.*` thành `scoped()` — độ sâu áp như mọi dữ liệu theo nút.
@@ -403,15 +399,15 @@ giờ mở cửa theo thứ trong tuần và ngày nghỉ đặc biệt, `pickup
   Bước 54 (P5, step-up) dùng chính token này.
 - **Ngôn ngữ và múi giờ ưa thích** (A-b4): `auth_user.locale`, `auth_user.time_zone` (IANA), đổi bằng
   `PATCH /api/v1/auth/me`; mail và `notifications` gửi chậm (job) dùng hai giá trị này thay cho ngôn ngữ của
-  request gốc. Thay mục đã hoãn ở D-062.
+  request gốc. Thay mục đã hoãn.
 - **Tự đổi tên hiển thị** (đợt 2): `PATCH /api/v1/auth/me` nhận thêm `name` (1–100 ký tự, bỏ khoảng trắng đầu
   cuối); cập nhật `search_text`; event `auth.user_updated`.
 - **Ưu tiên thấp** (A-b10): chính sách bắt buộc MFA theo role (`auth_role.requires_mfa`);
   `auth_user.last_login_at`.
 
-### Tạo tài khoản từ số đã xác thực (D-202 — làm ở bước 45)
+### Tạo tài khoản từ số đã xác thực (làm ở bước 45)
 
-`auth` thêm `POST /api/v1/auth/phone-signups {lookup_token, name?}` (D-20261122-late-apis) (công khai, rate limit theo IP):
+`auth` thêm `POST /api/v1/auth/phone-signups {lookup_token, name?}` (công khai, rate limit theo IP):
 lấy số điện thoại đã qua OTP từ token xem đơn của `orders` (trait `OrderLookups` do `orders` công bố ở bước
 45 — `auth` đăng ký trước nên lấy qua chỗ giữ của kernel hay `Subscription::optional`, agent bước 45 chọn),
 tạo tài khoản trong khách với số đó đã xác thực, đăng nhập bằng passkey (bước 12) hay OTP; không bắt buộc mật
@@ -436,25 +432,25 @@ tên hiển thị, đợt 2), `auth.memberships_changed`, `auth.invitation_creat
 và khách cha — hai outbox, có thể hai database: ghi ở con trong transaction cấp token, ở cha qua job
 `auth.mirror_event` để chạy lại được), `auth.support_access_granted`, `support_access_started`,
 `support_access_revoked` (ghi với `tenant_id` của khách được vào để audit của khách thấy; mang
-`revoked_by_tenant` khi khách tự thu hồi — D-211). Mọi event
+`revoked_by_tenant` khi khách tự thu hồi). Mọi event
 trong lúc vào bằng uỷ quyền / hỗ trợ mang `Actor.access`.
 
-**Job:** `auth.send_login_link` (như `auth.send_password_reset`, D-162), `auth.send_invitation`,
+**Job:** `auth.send_login_link` (như `auth.send_password_reset`), `auth.send_invitation`,
 `auth.mirror_event`. Job dọn `auth.cleanup` có sẵn xoá thêm lời mời hết hạn > 90 ngày và grant hỗ
 trợ đã hết hạn > thời hạn lưu audit (chỉ dòng grant, event audit giữ).
 
 **Cấu hình (`Setting`, sinh lại `.env.example`):** `AUTOXIDE_ORGANIZATIONS_MAX_DEPTH` (8; 2–32),
 `AUTOXIDE_AUTH_LOGIN_LINK` (`false`), `AUTOXIDE_AUTH_LOGIN_LINK_URL` (trang có `{token}`; không đặt
 thì mail chứa token), `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES` (15; 5–60), `AUTOXIDE_AUTH_INVITATION_URL`,
-`AUTOXIDE_AUTH_INVITATION_DAYS` (7; 1–30), `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` (8; 1–72 — D-211 giữ),
+`AUTOXIDE_AUTH_INVITATION_DAYS` (7; 1–30), `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` (8; 1–72 — giữ),
 `AUTOXIDE_AUTH_REAUTH_MINUTES` (10; hạn token xác nhận lại, A-b6).
 
 **Permission mới:** `organizations.units.read` / `.write` / `.manage` (scoped),
 `organizations.types.manage`, `organizations.settings.write` (scoped), `organizations.profile.manage`
 (scoped, đợt 2); `auth.invitations.manage` (scoped), `auth.customers.read`, `auth.customers.manage`,
 `auth.delegations.read`, `auth.delegations.manage`, `auth.support_access.read`,
-`auth.support_access.revoke` (D-211), `auth.support.grant`; `notes.read` / `notes.write` thành scoped;
-`content.*`, `media.*`, `forms.*` thành scoped (D-208).
+`auth.support_access.revoke`, `auth.support.grant`; `notes.read` / `notes.write` thành scoped;
+`content.*`, `media.*`, `forms.*` thành scoped.
 
 **Mã lỗi** (thêm bản dịch vào `locales/vi.json` của crate tương ứng; kernel ở locales của kernel):
 
@@ -519,11 +515,11 @@ mục xong:
 8. **Đăng nhập bằng link.** → mục 11.
 9. **Mời người dùng** + `autoxide user invite --email … --role … [--org …] [--tenant …]` (qua
    `api::Invitations`). → mục 12.
-10. **Quyền vào hỗ trợ của nhân sự nền tảng**, kể cả khách tự thu hồi (D-211). → mục 13.
-11. **Hồ sơ công khai của nút**: trường hồ sơ, `GET /public/stores` (D-200), `PATCH …/public-profile`
+10. **Quyền vào hỗ trợ của nhân sự nền tảng**, kể cả khách tự thu hồi. → mục 13.
+11. **Hồ sơ công khai của nút**: trường hồ sơ, `GET /public/stores`, `PATCH …/public-profile`
     (đợt 2); loại cửa hàng công khai trong sổ đối tượng (`organizations.store`, `resolve_many`, ảnh bìa) để menu
-    của website trỏ tới (D-238). → mục 7.
-12. **`content`, `media`, `forms`, `menus` theo nút và website** (D-208, D-238): `org_id`, quyền scoped, đọc công
+    của website trỏ tới. → mục 7.
+12. **`content`, `media`, `forms`, `menus` theo nút và website**: `org_id`, quyền scoped, đọc công
     khai theo website, bộ lọc `owner_org` / `site`; `menus` thêm `?site=` cho `GET /api/v1/menus/public/{key}` và
     lấy ngôn ngữ của website. → mục 3.
 13. **Tài khoản**: `POST /me/reauth`, `locale` / `time_zone` / `name` qua `PATCH /me`, `requires_mfa` theo
@@ -532,7 +528,7 @@ mục xong:
     sau bước 13), ghi số đo vào DECISIONS; `docs/openapi.json`; `CHANGELOG.md`; tài liệu deploy; gate
     đầy đủ; phát hành (`docs/RELEASING.md`).
 
-Không làm ở bước này: `POST /auth/phone-signups` (ROADMAP mục 14) làm ở bước 45 (D-202).
+Không làm ở bước này: `POST /auth/phone-signups` (ROADMAP mục 14) làm ở bước 45.
 
 ## Test bắt buộc
 
@@ -562,13 +558,13 @@ database nào.
   `uy_quyen_cha_vao_con_va_audit_hai_phia`, `uy_quyen_khong_cho_khach_khong_phai_con`,
   `thu_hoi_uy_quyen_co_hieu_luc_request_ke`, `ho_tro_het_han_thi_mat_quyen`,
   `khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen`, `link_dang_nhap_tra_loi_nhu_nhau_du_email_khong_co`
-  (cùng mã, cùng thân, cùng số câu ghi — như test của D-162), `link_dang_nhap_van_hoi_mfa`,
+  (cùng mã, cùng thân, cùng số câu ghi — như test đặt lại mật khẩu), `link_dang_nhap_van_hoi_mfa`,
   `link_gan_thiet_bi_sai_secret_bi_tu_choi`, `loi_moi_het_han_thu_hoi_gui_lai`,
   `nguoi_moi_khong_cap_duoc_quyen_minh_khong_co`, `api_key_ngoai_nhanh_bi_tu_choi`,
   `admin_moi_khach_khong_vao_khach_khac`.
-- Hồ sơ công khai của nút (D-200): nút không công khai không lộ qua `/public/stores`; hai khách cùng
+- Hồ sơ công khai của nút: nút không công khai không lộ qua `/public/stores`; hai khách cùng
   database không thấy cửa hàng của nhau.
-- Nội dung theo website (D-208): `bai_cua_cua_hang_a_khong_hien_tren_website_cua_cua_hang_b`,
+- Nội dung theo website: `bai_cua_cua_hang_a_khong_hien_tren_website_cua_cua_hang_b`,
   `nguoi_ban_chi_thay_media_cua_minh`.
 
 ## Tiêu chí xong
@@ -587,7 +583,7 @@ database nào.
       bảng `auth` và realm; uỷ quyền; quyền vào hỗ trợ (kèm căn cứ pháp lý); link đăng nhập; lời mời;
       nguồn dữ liệu hành chính; thứ tự đăng ký; số đo đường nóng.
 - [ ] `CHANGELOG.md` `[Unreleased]` có dòng Added / Changed (vd `notes` thành dữ liệu theo nút).
-- [ ] Đánh dấu ROADMAP, commit, phát hành theo `docs/RELEASING.md` (D-171).
+- [ ] Đánh dấu ROADMAP, commit, phát hành theo `docs/RELEASING.md`.
 
 ## Chỗ dễ sai
 
@@ -606,7 +602,7 @@ database nào.
 - **404 thay vì 403 khi đọc ngoài phạm vi** — không lộ bản ghi tồn tại; 403 `org_out_of_scope` chỉ
   khi tạo / dời vào nút người gọi tự nêu.
 - **Thời gian trả lời của link đăng nhập:** request chỉ sinh `device_secret` ngẫu nhiên và xếp job
-  cho mọi email — không tra tài khoản trong request (D-154, D-162). `device_secret` lưu dạng băm
+  cho mọi email — không tra tài khoản trong request. `device_secret` lưu dạng băm
   trong `data` của token.
 - **Lời mời và nâng quyền:** người có `auth.invitations.manage` không được mời kèm role có permission
   mình không có (như `require_covers`), và không mời vào nút ngoài phạm vi của mình.
@@ -630,13 +626,13 @@ database nào.
   Cơ sở dữ liệu quốc gia về văn bản pháp luật / Công báo, và danh mục điện tử của cơ quan thống kê
   (trang "Danh mục hành chính Việt Nam") — agent kiểm URL hiện hành, ghi URL, ngày tải, SHA-256 vào
   manifest. Danh mục là văn bản hành chính, không được bảo hộ quyền tác giả (Luật SHTT Điều 15 — cần
-  đối chiếu, D-193).
+  đối chiếu).
 - Nhân sự nền tảng vào dữ liệu khách: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026)
   và NĐ 356/2025/NĐ-CP — xử lý dữ liệu cá nhân phải có căn cứ, có mục đích, để lại vết; cung cấp dữ
   liệu cho cơ quan có thẩm quyền theo yêu cầu bằng văn bản (lưu số văn bản) — **cần đối chiếu điều
   khoản cụ thể** về trường hợp xử lý không cần đồng ý và nghĩa vụ ghi nhật ký. Khách phải kiểm soát
   được ai đang vào dữ liệu của mình nên tự thu hồi được lần cấp còn hạn, trừ yêu cầu của cơ quan có
-  thẩm quyền (D-211 — **cần đối chiếu văn bản gốc**).
+  thẩm quyền (**cần đối chiếu văn bản gốc**).
 - Email mời, link đăng nhập là thư giao dịch, không phải quảng cáo (NĐ 91/2020 không áp cho thư giao
   dịch — cần đối chiếu khi bước 37 dựng `notifications`).
 

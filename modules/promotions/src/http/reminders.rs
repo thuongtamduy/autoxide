@@ -1,4 +1,4 @@
-//! "Nhắc tôi" khi flash sale bắt đầu (D-225).
+//! "Nhắc tôi" khi flash sale bắt đầu.
 
 use std::sync::Arc;
 

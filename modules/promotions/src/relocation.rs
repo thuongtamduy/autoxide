@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `promotions` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `promotions` (bước 38):
 //! chương trình và lượt giữ của đơn theo nút; phần con của chương trình (mã, voucher, bộ đếm, số
 //! liệu, lưu vết, thông báo) đi theo chương trình; số phiên bản bộ nhớ và bộ đếm chống dò là dữ
 //! liệu tạm.

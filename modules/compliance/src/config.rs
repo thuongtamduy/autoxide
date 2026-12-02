@@ -102,8 +102,7 @@ pub(crate) const CASE_TRACKING_URL: Setting = Setting::new(
      carries the API path `GET /api/v1/compliance/public/cases/{id}?token=…`.",
 );
 
-/// Origin khách cho phép làm địa chỉ quay về sau khi xác minh danh tính, ngoài tên miền đã xác minh (L-11,
-/// D-20261128-return-url-kernel).
+/// Origin khách cho phép làm địa chỉ quay về sau khi xác minh danh tính, ngoài tên miền đã xác minh (L-11).
 pub(crate) const KYC_RETURN_ORIGINS: autoxide_kernel::tenancy::TenantSetting =
     autoxide_kernel::tenancy::TenantSetting::new(
         "compliance.kyc.return_origins",
@@ -127,7 +126,7 @@ fn check_return_origins(raw: &str) -> Result<(), autoxide_kernel::error::FieldEr
     .with_param("items", bad.join(", ")))
 }
 
-/// Trang theo dõi vụ việc theo từng khách (D-20261125-tenant-link-templates).
+/// Trang theo dõi vụ việc theo từng khách.
 pub(crate) const CASE_TRACKING_LINK: autoxide_kernel::tenancy::TenantSetting =
     autoxide_kernel::tenancy::TenantSetting::link(
         "compliance.link.case_tracking",
@@ -157,11 +156,11 @@ pub(crate) struct Otp {
     pub max_attempts: i32,
     /// `AUTOXIDE_COMPLIANCE_OTP_WRONG_PER_PHONE_PER_DAY`.
     pub wrong_per_phone_per_day: i32,
-    /// Số mã đăng nhập mỗi giờ của một số, mọi client lạ cộng lại (D-20261126-otp-nist).
+    /// Số mã đăng nhập mỗi giờ của một số, mọi client lạ cộng lại.
     pub per_phone_all_clients_per_hour: u32,
-    /// Số mã (đăng nhập và xác thực số) gửi tới một số mỗi ngày (D-20261126-otp-nist).
+    /// Số mã (đăng nhập và xác thực số) gửi tới một số mỗi ngày.
     pub per_phone_per_day: u32,
-    /// Trần chung của một số cho client lạ (D-20261126-otp-nist).
+    /// Trần chung của một số cho client lạ.
     pub wrong_per_phone_all_clients_per_day: i32,
     pub per_phone_per_hour: u32,
     pub per_user_per_day: u32,

@@ -2,13 +2,13 @@
 # Chuẩn bị máy mới (phiên agent trên cloud, container dùng xong bỏ) để chạy được `./gate.sh --quick`
 # ngay: toolchain Rust đúng bản ghim và các công cụ ngoài mà gate cần. Xem docs/CLOUD-SESSIONS.md.
 #
-#   scripts/cloud-setup.sh           toolchain + công cụ (cargo-deny, gitleaks, cargo-nextest, cargo-semver-checks) + lịch sử git đầy đủ + mục lục quyết định
+#   scripts/cloud-setup.sh           toolchain + công cụ (cargo-deny, gitleaks, cargo-nextest, cargo-semver-checks) + lịch sử git đầy đủ
 #   scripts/cloud-setup.sh --warm    thêm `cargo fetch` và build sẵn `xtask` (làm nóng cache; vài chục giây)
 #   scripts/cloud-setup.sh --prebuild  thêm build sẵn test của cả workspace (~13 phút, ~12 GB): KHÔNG đặt trong setup script
 #                                    của môi trường (có giới hạn thời gian), chạy nền sau khi phiên mở
 #   scripts/cloud-setup.sh --prebuild-bg  thêm biên dịch NỀN đúng hai thứ gate nhẹ (GATE_LOCAL=off) cần: clippy cả
 #                                    workspace và binary `autoxide`; script thoát ngay. Hook SessionStart dùng cờ này
-#                                    (D-20261202-cloud-prebuild-hook)
+#
 #   scripts/cloud-setup.sh --prebuild-budget=GIÂY  dựng chính hai thứ đó NGAY (không nền) nhưng dừng khi cả script chạy
 #                                    đủ GIÂY; phần đã dựng xong được giữ. Setup script của môi trường dùng cờ này để
 #                                    `target/` vào snapshot mà không vượt giới hạn thời gian
@@ -16,7 +16,7 @@
 # Chạy lại nhiều lần được: thứ đã có đúng phiên bản thì bỏ qua. Không cần secret, chỉ cần mạng tới
 # static.rust-lang.org và github.com. Hỏng bước nào thì thoát với thông báo nói rõ bước đó.
 #
-# Chuỗi cung ứng (D-20261123-supply-chain): mỗi công cụ ghim phiên bản VÀ SHA-256 của file tải về; sai
+# Chuỗi cung ứng: mỗi công cụ ghim phiên bản VÀ SHA-256 của file tải về; sai
 # checksum thì dừng, không cài. Nâng phiên bản: đổi ba dòng (phiên bản, URL, SHA-256) của công cụ đó
 # — phiên bản phải khớp phiên bản CI dùng (`.github/workflows/gate.yml`, `audit.yml`; gitleaks ở
 # `gate.sh`/`ci.yml`) — và lấy SHA-256 từ file checksum của nhà phát hành nếu có.
@@ -71,6 +71,10 @@ SEMVER_CHECKS_SHA256="396c8508d973c83de52660943a057e971b586f7511c3ba695762373452
 
 # Nơi đặt binary: `~/.cargo/bin` đã nằm trong PATH cùng cargo, không cần quyền root.
 BIN_DIR="${CARGO_HOME:-$HOME/.cargo}/bin"
+
+# Khoá của biên dịch nền (bước 9): lần gọi sau (vd resume phiên) thấy khoá đang giữ thì không gọi cargo, để hook không
+# đứng chờ khoá `target/`.
+PREBUILD_LOCK=/tmp/autoxide-prebuild.lock
 
 log() { printf 'cloud-setup: %s\n' "$*"; }
 die() {
@@ -137,7 +141,7 @@ else
 fi
 
 # --- 4. Làm nóng cache (tuỳ chọn) ----------------------------------------------------------------------
-if [ "$WARM" = 1 ] && command -v flock >/dev/null 2>&1 && ! flock -n /tmp/autoxide-prebuild.lock true 2>/dev/null; then
+if [ "$WARM" = 1 ] && command -v flock >/dev/null 2>&1 && ! flock -n "$PREBUILD_LOCK" true 2>/dev/null; then
   log "bỏ qua --warm: biên dịch nền đang chạy (nó đã fetch và dựng xtask)"
 elif [ "$WARM" = 1 ]; then
   log "cargo fetch --locked"
@@ -146,28 +150,10 @@ elif [ "$WARM" = 1 ]; then
   cargo build -p xtask --locked || die "build xtask hỏng."
 fi
 
-# --- 5. Mục lục quyết định ----------------------------------------------------------------------------
-# `docs/decisions/INDEX.md` không nằm trong git (D-20261125-decision-index-untracked); CLAUDE.md dặn đọc nó
-# trước khi tìm quyết định. Không làm hỏng script khi lỗi: chỉ là tiện cho agent.
-# Khi biên dịch nền (bước 9, của lần gọi trước — vd resume phiên) đang giữ khoá `target/`, `cargo xtask` sẽ chờ tới
-# khi nó xong và làm hook treo: dùng thẳng binary `xtask` đã dựng, không có thì bỏ qua.
-PREBUILD_LOCK=/tmp/autoxide-prebuild.lock
-if command -v flock >/dev/null 2>&1 && ! flock -n "$PREBUILD_LOCK" true 2>/dev/null; then
-  xtask_decisions=(target/debug/xtask decisions)
-  [ -x target/debug/xtask ] || xtask_decisions=(false)
-else
-  xtask_decisions=(cargo xtask decisions)
-fi
-if "${xtask_decisions[@]}" >/dev/null 2>&1; then
-  log "mục lục quyết định: đã sinh docs/decisions/INDEX.md"
-else
-  log "mục lục quyết định: chưa sinh được (chạy 'cargo xtask decisions' sau)"
-fi
-
 # --- 6. PostgreSQL cục bộ cho test (chỉ máy cloud) ------------------------------------------------------
 # Máy cloud có sẵn PostgreSQL nhưng tắt, và không có Docker daemon. Bật cụm có sẵn, đặt mật khẩu cho role
 # `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài test trên Postgres ngay
-# (D-263, D-20261125-cloud-dev-friction). Thiếu binary hay không đủ quyền thì bỏ qua, không làm hỏng script.
+#. Thiếu binary hay không đủ quyền thì bỏ qua, không làm hỏng script.
 POSTGRES_TEST_URL="postgres://postgres:autoxide@127.0.0.1:5432/postgres"
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2>&1 && command -v pg_ctlcluster >/dev/null 2>&1; then
   pg_version="$(pg_lsclusters --no-header 2>/dev/null | awk '$2 == "main" {print $1; exit}' || true)"
@@ -190,7 +176,7 @@ fi
 # --- 7. CARGO_INCREMENTAL=0 và đĩa (chỉ máy cloud) ----------------------------------------------------------
 # `./gate.sh` đặt CARGO_INCREMENTAL=0 (như CI), nhưng lệnh cargo gõ tay thì không: cache incremental thêm ~11 GB
 # (đo: target/ 12 GB → 23 GB sau một lần `cargo test` mặc định) và không dùng chung được với bản build của gate;
-# máy cloud có đĩa hạn chế (D-20261125-regen-and-gate-order). Hook SessionStart được nền tảng cho `CLAUDE_ENV_FILE`:
+# máy cloud có đĩa hạn chế. Hook SessionStart được nền tảng cho `CLAUDE_ENV_FILE`:
 # ghi biến vào đó thì mọi lệnh Bash sau đó có nó. Chưa kiểm chứng trên nền tảng thật (ở phiên viết script biến này
 # không đặt ngoài hook); không có thì chỉ nhắc.
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
@@ -214,7 +200,7 @@ fi
 # --- 8. Build trước test (chỉ khi có --prebuild; để cuối vì lâu) -------------------------------------------
 if [ "$PREBUILD" = 1 ]; then
   # Build trước test của cả workspace: đúng lệnh và đúng cấu hình (CARGO_INCREMENTAL=0) mà
-  # `./gate.sh --quick` dùng, nên lần gate đầu chỉ còn dựng phần đã sửa (D-20261125-cloud-dev-friction).
+  # `./gate.sh --quick` dùng, nên lần gate đầu chỉ còn dựng phần đã sửa.
   # Tốn ~13 phút (máy 4 CPU) và ~12 GB đĩa: bỏ qua khi đĩa trống dưới 25 GB, không làm hỏng script.
   free_gb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
   if [ "${free_gb:-0}" -lt 25 ]; then
@@ -229,7 +215,7 @@ fi
 # --- 9a. Dựng trước có hạn giờ (chỉ khi có --prebuild-budget) --------------------------------------------------
 # Cho setup script của môi trường: snapshot lưu cả `target/`, nên dựng được bao nhiêu thì các phiên sau có sẵn bấy nhiêu.
 # Dừng (SIGTERM) khi cả script đã chạy đủ số giây cho phép; cargo giữ mọi crate đã dựng xong (mỗi crate ghi fingerprint khi
-# xong), lần sau chỉ dựng phần còn thiếu. Cùng lệnh và CARGO_INCREMENTAL=0 với gate.sh (D-20261202-cloud-prebuild-hook).
+# xong), lần sau chỉ dựng phần còn thiếu. Cùng lệnh và CARGO_INCREMENTAL=0 với gate.sh.
 if [ "$PREBUILD_BUDGET" -gt 0 ]; then
   left=$((PREBUILD_BUDGET - SECONDS))
   if [ "$left" -lt 20 ]; then
@@ -248,8 +234,7 @@ fi
 
 # --- 9. Biên dịch nền cho gate (chỉ khi có --prebuild-bg) -----------------------------------------------------
 # Hook SessionStart gọi cờ này ở MỌI phiên cloud, kể cả phiên mở từ snapshot (setup script của môi trường không chạy
-# lại ở các phiên đó, nên tiến trình nền khởi động từ setup script chỉ có ở phiên dựng snapshot —
-# D-20261202-cloud-prebuild-hook). Dựng đúng hai thứ gate nhẹ cần, cùng lệnh và cùng CARGO_INCREMENTAL=0 với
+# lại ở các phiên đó, nên tiến trình nền khởi động từ setup script chỉ có ở phiên dựng snapshot). Dựng đúng hai thứ gate nhẹ cần, cùng lệnh và cùng CARGO_INCREMENTAL=0 với
 # gate.sh, nên lần gate đầu chỉ dựng phần đã sửa: `cargo clippy --workspace --all-targets` và binary `autoxide`
 # (`cargo xtask regen --check`). `target/` đã nóng thì hai lệnh xong trong vài giây.
 # Cái giá: cargo khoá `target/` suốt lúc dựng (vài phút trên máy lạnh); lệnh cargo gõ trong lúc đó chờ khoá rồi

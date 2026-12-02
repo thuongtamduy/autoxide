@@ -1,4 +1,4 @@
-//! Endpoint đánh giá sau mua (D-201, D-202, D-203): người mua viết / sửa, danh sách và thống kê
+//! Endpoint đánh giá sau mua: người mua viết / sửa, danh sách và thống kê
 //! công khai, phiếu "hữu ích", kiểm duyệt và trả lời của nhân viên, bản nháp tóm tắt AI.
 
 use autoxide_kernel::time::Timestamp;
@@ -276,7 +276,7 @@ pub(crate) struct SummaryResponse {
     body: Option<String>,
     /// Themes buyers often mention.
     themes: Vec<String>,
-    /// Always `true`: shown with an "AI-generated" label (D-109).
+    /// Always `true`: shown with an "AI-generated" label.
     ai_generated: bool,
     source_review_count: i32,
     generated_at: Option<Timestamp>,
@@ -612,7 +612,7 @@ pub(crate) struct SummaryRequest {
 ///
 /// Requires `orders.reviews.moderate`. A background job asks the AI model for a draft
 /// (`status: pending` → `draft`); it is shown publicly only after staff approve it, with an AI
-/// label (D-109).
+/// label.
 #[endpoint(
     post,
     path = "/products/{product_id}/review-summaries",

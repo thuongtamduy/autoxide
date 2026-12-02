@@ -1,4 +1,4 @@
-//! Tách bài thành "mẩu" để dịch bằng AI, rồi ráp bản dịch về đúng cấu trúc gốc (D-109).
+//! Tách bài thành "mẩu" để dịch bằng AI, rồi ráp bản dịch về đúng cấu trúc gốc.
 //!
 //! Mô hình **không bao giờ** thấy JSON của thân bài, link hay ID ảnh: nó chỉ thấy chữ, với định
 //! dạng trong đoạn đổi thành thẻ giữ chỗ có số — `<m1>chữ đậm</m1>`, `<br2/>`. Mỗi đoạn văn hay

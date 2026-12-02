@@ -1,5 +1,5 @@
-//! Loại đối tượng `customers.customer` trong sổ đối tượng (D-123): nhãn, ghi chú và trường tự định
-//! nghĩa của bước 51 gắn lên hồ sơ qua loại này (D-237). Tiêu đề không mang liên hệ đầy đủ.
+//! Loại đối tượng `customers.customer` trong sổ đối tượng: nhãn, ghi chú và trường tự định
+//! nghĩa của bước 51 gắn lên hồ sơ qua loại này. Tiêu đề không mang liên hệ đầy đủ.
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;

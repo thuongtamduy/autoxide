@@ -48,7 +48,7 @@ pub(crate) const LANGUAGE: OrgSetting = OrgSetting::new(
 .with_schema(r#"{"type":"string","enum":["en","vi"]}"#)
 .checked(language);
 
-/// Ngôn ngữ website của nút đưa ra (D-307): `content`, `menus` đọc qua `OrgDirectory::setting`.
+/// Ngôn ngữ website của nút đưa ra: `content`, `menus` đọc qua `OrgDirectory::setting`.
 pub(crate) const LANGUAGES: OrgSetting = OrgSetting::new(
     "organizations.languages",
     "Languages the unit's website offers, the first being its default, as a list of BCP 47 codes \

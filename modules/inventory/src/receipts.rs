@@ -1,7 +1,7 @@
-//! Phiếu nhập và trả hàng nhà cung cấp (bước 42 mục 6, D-194, D-223…D-227).
+//! Phiếu nhập và trả hàng nhà cung cấp (bước 42 mục 6).
 //!
 //! - Phiếu nhập (`PN-…`): theo đơn đặt hàng (nhận một phần được, không quá số còn lại) hay nhập
-//!   thẳng; `reference` chống trùng vĩnh viễn (D-184). Mỗi dòng ghi sổ `receipt` có giá vốn (tính
+//!   thẳng; `reference` chống trùng vĩnh viễn. Mỗi dòng ghi sổ `receipt` có giá vốn (tính
 //!   lại giá vốn bình quân), kèm lô / serial khi biến thể theo dõi.
 //! - Trả hàng nhà cung cấp (`TH-…`): ghi sổ `supplier_return`, không lấy hàng đã giữ cho đơn.
 //! - Ghi sổ cái qua `dyn Ledger` (module `ledger`, không bắt buộc) bằng job xếp trong cùng

@@ -1,21 +1,21 @@
-//! Multi-tenancy foundation (step 33, D-185, D-253): one installation serves many **customers** (tenants) whose
+//! Multi-tenancy foundation (step 33): one installation serves many **customers** (tenants) whose
 //! data never mixes.
 //!
 //! - [`TenantId`]: the tenant's ID. [`DEFAULT_TENANT`] is the default tenant, which is also the platform tenant
 //!   where the operator's accounts live; the data of an older installation belongs to it.
 //! - [`TenantContext`]: the tenant of a request / job / event, with the database that holds the tenant's data.
 //!   Every service function that touches tenant-level data takes it and gets the database through
-//!   [`TenantContext::database`], so forgetting the tenant leaves no database to query (D-253 item 1).
+//!   [`TenantContext::database`], so forgetting the tenant leaves no database to query.
 //! - [`DatabaseRegistry`]: the database registry: the control database (`DATABASE_URL`) and the placements
 //!   (data locations: `shared` or `dedicated`), opened lazily, with a limit.
 //! - Mode ([`TenancyMode`], `AUTOXIDE_TENANCY_MODE`): `single` (the default: one tenant, no extra query
 //!   per request) or `multi`.
 //! - A tenant's own domains ([`TenantDomains`], `domains.rs`): verified with a TXT record; a request
-//!   to a verified domain goes straight to the tenant (D-190).
+//!   to a verified domain goes straight to the tenant.
 //! - Moving a tenant between placements ([`TenantMoves`], `moves.rs`): `shared` ↔ `dedicated`, safe to rerun
 //!   after a failure midway.
 //! - The token in an email link that carries the tenant ([`link_token`], [`resolve_link_token`],
-//!   [`OptionalTenant`]): clicking a link on the main domain still reaches the right tenant (D-281).
+//!   [`OptionalTenant`]): clicking a link on the main domain still reaches the right tenant.
 //!
 //! The control-plane tables (`kernel_tenants`, `kernel_placements`, `kernel_tenant_domains`) are created by the
 //! internal `kernel` module (`schema.rs`); they hold data only in the control database.
@@ -220,20 +220,19 @@ impl fmt::Display for PlacementId {
 }
 
 /// The default tenant, which is also the platform tenant. A fixed ID in valid UUIDv7 form: a module's
-/// migration assigns old data to it without reading a table of `kernel` (a deliberate exception, D-253 item
-/// 3).
+/// migration assigns old data to it without reading a table of `kernel` (a deliberate exception).
 pub const DEFAULT_TENANT: TenantId =
     TenantId(Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0001));
 
 /// "No tenant": only for database-wide jobs (cleanup schedules) in the `<m>_jobs` table. `NULL` is not used
-/// because a unique index treats `NULL`s as different from each other (D-253 item 4).
+/// because a unique index treats `NULL`s as different from each other.
 pub const NO_TENANT: TenantId = TenantId(Uuid::nil());
 
 /// Placement `main`: the control database (`DATABASE_URL`). The default tenant lives here.
 pub const MAIN_PLACEMENT: PlacementId =
     PlacementId(Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0002));
 
-/// `true` since every module has moved to per-tenant data (step 33 B14, D-253 item 6): the `multi` mode can be
+/// `true` since every module has moved to per-tenant data (step 33 B14): the `multi` mode can be
 /// enabled with `AUTOXIDE_TENANCY_MODE`.
 pub const MULTI_TENANT_READY: bool = true;
 
@@ -347,9 +346,9 @@ struct Inner {
     storage: Option<Arc<dyn crate::storage::Storage>>,
     /// Read-only (`kernel_tenants.read_only`): writes are blocked where the request's tenant is resolved.
     read_only: bool,
-    /// Sandbox (D-232): the original tenant and the expiry; `None` for a real tenant.
+    /// Sandbox: the original tenant and the expiry; `None` for a real tenant.
     sandbox: Option<(TenantId, Option<Timestamp>)>,
-    /// The request came from a page on this tenant's own verified domain (CORS, D-20261125-tenant-cors).
+    /// The request came from a page on this tenant's own verified domain (CORS).
     from_page_origin: bool,
 }
 
@@ -447,7 +446,7 @@ impl TenantContext {
         TenantContext(Arc::new(Inner { sandbox: Some((of, expires_at)), ..inner }))
     }
 
-    /// A test tenant (sandbox, D-232): partners are always simulated, mail and webhooks do not leave.
+    /// A test tenant (sandbox): partners are always simulated, mail and webhooks do not leave.
     pub fn is_sandbox(&self) -> bool {
         self.0.sandbox.is_some()
     }
@@ -468,7 +467,7 @@ impl TenantContext {
     }
 
     /// The default tenant on `database`: `single` mode, and the transition path for code that has not yet
-    /// received a tenant context (D-253).
+    /// received a tenant context.
     pub fn default_on(database: Database) -> Self {
         Self::new(
             DEFAULT_TENANT,

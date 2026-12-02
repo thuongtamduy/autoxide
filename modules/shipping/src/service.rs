@@ -64,7 +64,7 @@ pub(crate) struct ShippingService {
     pub(crate) databases: autoxide_kernel::tenancy::DatabaseRegistry,
     /// Khoá gốc: mã hoá thông tin đăng nhập hãng.
     pub(crate) secret: autoxide_kernel::secret::SecretKey,
-    /// Định tuyến webhook về đúng khách từ định danh trong URL (D-20261121-provider-accounts).
+    /// Định tuyến webhook về đúng khách từ định danh trong URL.
     pub(crate) providers: autoxide_kernel::provider::ProviderAccounts,
     /// Sổ hãng vận chuyển (bộ nối đăng ký sau `shipping`).
     pub(crate) carriers: Arc<crate::registry::Registry>,

@@ -1,4 +1,4 @@
-//! Tạo sản phẩm nháp từ ảnh bằng AI (D-229): `/products/from-images`.
+//! Tạo sản phẩm nháp từ ảnh bằng AI: `/products/from-images`.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

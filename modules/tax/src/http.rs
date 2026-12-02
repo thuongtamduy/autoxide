@@ -49,7 +49,7 @@ fn reader(principal: &Principal) -> Result<(), Error> {
     principal.require(&READ)
 }
 
-// Danh sách dữ liệu luật phân trang trong bộ nhớ (`page_of`, D-20261125-list-pages mục 4): bảng thuế là dữ
+// Danh sách dữ liệu luật phân trang trong bộ nhớ (`page_of`): bảng thuế là dữ
 // liệu nền chung mọi khách (nhà vận hành nhập gói, không lớn dần theo khách), bộ máy tính thuế đã giữ trọn
 // trong bộ nhớ đệm (`TaxService::tables`) — đọc lại database theo keyset không bớt việc. Khoá ghép các cột
 // của thứ tự cũ bằng `\u{1f}` (nhỏ hơn mọi ký tự của mã) để thứ tự byte của khoá đúng thứ tự cột, thêm ID
@@ -606,7 +606,7 @@ async fn list_profiles(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ProfileResponse>, Error> {
-    // Quyền trước tham số trang: người không có quyền nhận 403, không phải 422 (D-20261126-list-pages-cluster-2).
+    // Quyền trước tham số trang: người không có quyền nhận 403, không phải 422.
     reader(&principal)?;
     let page = service.list_profiles(&tenant, &principal, &PageRequest::try_from(page)?).await?;
     Ok(page.map(|row| respond(&row, None)))

@@ -1,4 +1,4 @@
-//! Bộ máy tìm kiếm thay được (bước 40 P7, D-220): chỉ mục mặc định trong database xếp khớp đúng dấu
+//! Bộ máy tìm kiếm thay được (bước 40 P7): chỉ mục mặc định trong database xếp khớp đúng dấu
 //! trước, không lộ sang khách khác, lọc theo phạm vi nút trong bộ máy, bản ghi xoá thì biến khỏi kết
 //! quả, job đồng bộ chịu chạy lại, và bộ máy giả thay được mà module không sửa gì. Cả hai database.
 

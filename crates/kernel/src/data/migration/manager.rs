@@ -1,4 +1,4 @@
-//! The migration foundation that the kernel owns itself (D-20261121-own-migrations): the traits modules
+//! The migration foundation that the kernel owns itself: the traits modules
 //! implement ([`MigrationTrait`], [`MigrationName`]), [`SchemaManager`] (runs DDL statements on a
 //! connection or transaction), and the history table `<m>_migrations`. It replaces `sea-orm-migration`,
 //! which enables SeaORM's default feature set (pulling in `chrono`).

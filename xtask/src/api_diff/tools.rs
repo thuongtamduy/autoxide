@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// So hai manifest tool MCP (`docs/mcp-tools.json`, D-233). Tool ghép theo tên; schema đầu vào so
+/// So hai manifest tool MCP (`docs/mcp-tools.json`). Tool ghép theo tên; schema đầu vào so
 /// theo chiều request, schema kết quả theo chiều response, bằng cùng bộ so của OpenAPI.
 pub fn diff_tools(old: &Value, new: &Value, today: Date) -> Report {
     let mut report = Report::default();

@@ -1,4 +1,4 @@
-//! Bảng `shipping_…` (lớp `db` của kernel, D-20261126-kernel-data-layer) — mọi bảng là cấp khách hàng
+//! Bảng `shipping_…` (lớp `db` của kernel) — mọi bảng là cấp khách hàng
 //! (`tenant_id`). Chỉ dùng trong module này.
 
 use autoxide_kernel::db::{Record, RecordInfo, TenantKey};

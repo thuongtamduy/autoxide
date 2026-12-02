@@ -95,7 +95,7 @@ pub(crate) struct NavigationQuery {
     device: Option<String>,
 }
 
-/// Maximum number of items on the phone's bottom bar (D-232).
+/// Maximum number of items on the phone's bottom bar.
 const MOBILE_PRIMARY_MAX: usize = 5;
 
 /// `device` of the query or tool: `true` for a phone.

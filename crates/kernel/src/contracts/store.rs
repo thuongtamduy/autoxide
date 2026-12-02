@@ -1,4 +1,4 @@
-//! In-app purchases through the App Store and Google Play (step 69 P4, D-20261119-step69-store): neutral
+//! In-app purchases through the App Store and Google Play (step 69 P4): neutral
 //! traits to verify transactions with the app store's server and to receive its notifications (App Store
 //! Server Notifications v2, Google Real-time Developer Notifications) with signature verification.
 //!
@@ -7,7 +7,7 @@
 //! `context.contribute::<dyn StorePurchases>(…)` and registered BEFORE the `plans` module. Tests use
 //! `FakeStorePurchases` from the testkit.
 //!
-//! Money is collected and held by Apple / Google (licensed partners) — in line with D-187: the core holds no money.
+//! Money is collected and held by Apple / Google (licensed partners): the core holds no money.
 
 use crate::error::Error;
 use crate::time::Timestamp;

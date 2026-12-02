@@ -49,14 +49,14 @@ pub mod events {
     /// `variant_ids` and the `from` / `to` range examined. The prices currently applied to those variants may
     /// have changed.
     pub const PRICE_EFFECTIVE: &str = "catalog.price_effective";
-    /// The public price of a product at a selling branch changed (D-233): `before` / `after` are both
+    /// The public price of a product at a selling branch changed: `before` / `after` are both
     /// `{"org_id", "product_id", "price": Money | null}` — the automatic-discount price if any, otherwise the
     /// lowest price among the variants; `null` when the product is not visible there. The strikethrough price
     /// is not used. The event is only a signal: listeners re-read the current price if needed.
     pub const DISPLAY_PRICE_CHANGED: &str = "catalog.display_price_changed";
 
     /// Event of the `inventory` module (step 42) that `catalog` listens to in order to get costs for the
-    /// price floor (D-222). `catalog` reads the payload
+    /// price floor. `catalog` reads the payload
     /// `{"after": {"org_id": "<uuid>", "variant_id": "<uuid>", "unit_cost": {"amount": "<integer in the smallest unit>", "currency": "VND"}}}`
     /// (the JSON form of `Money`); if a field is missing, the event is ignored.
     pub const INVENTORY_COST_CHANGED: &str = "inventory.cost_changed";
@@ -163,7 +163,7 @@ pub enum ProductStatus {
     Archived,
 }
 
-/// Sale mode of a variant (D-204).
+/// Sale mode of a variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -215,7 +215,7 @@ pub struct VariantSnapshot {
     pub preorder_limit: Option<i64>,
     /// Pre-orders no longer accepted.
     pub preorder_ends_at: Option<Timestamp>,
-    /// Legacy flag, still readable until `inventory` and `orders` have fully moved to `sale_mode` (D-204):
+    /// Legacy flag, still readable until `inventory` and `orders` have fully moved to `sale_mode`:
     /// `true` when `sale_mode` is `Backorder`.
     pub allow_backorder: bool,
     pub lot_tracked: bool,
@@ -233,13 +233,13 @@ pub struct VariantSnapshot {
 pub struct PriceQuery {
     /// Selling store.
     pub org_id: OrgId,
-    /// B2B company (step 59; currently `None`) — D-222.
+    /// B2B company (step 59; currently `None`).
     pub company_id: Option<Uuid>,
     /// Customer group code (provided by step 47; currently free text).
     pub customer_group: Option<String>,
-    /// Sales channel (step 48; currently `None`) — D-222.
+    /// Sales channel (step 48; currently `None`).
     pub channel: Option<String>,
-    /// Market (step 63; currently `None`) — D-222.
+    /// Market (step 63; currently `None`).
     pub market: Option<String>,
     pub currency: Currency,
     pub at: Timestamp,
@@ -292,7 +292,7 @@ impl PriceQuery {
 #[non_exhaustive]
 pub struct PriceSnapshot {
     pub variant_id: Uuid,
-    /// The winning price list, in price-list selection order (D-222).
+    /// The winning price list, in price-list selection order.
     pub price_list_id: Uuid,
     /// The specific price row — captured into the document.
     pub price_id: Uuid,
@@ -307,7 +307,7 @@ pub struct PriceSnapshot {
     pub valid_to: Option<Timestamp>,
 }
 
-/// What to do when a price is below the floor (D-222).
+/// What to do when a price is below the floor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -318,7 +318,7 @@ pub enum FloorAction {
     Block,
 }
 
-/// The price floor in effect for a variant at a branch (D-222): the nearest branch's rule wins, the nearest
+/// The price floor in effect for a variant at a branch: the nearest branch's rule wins, the nearest
 /// category wins. `promotions` checks it at activation and clamps prices when computing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -379,7 +379,7 @@ pub trait Catalog: Send + Sync {
     ) -> Result<Option<VariantSnapshot>, Error>;
 
     /// Prices in effect at `query.at` (rows with `valid_from <= at`, not expired), in price-list
-    /// selection order (D-222). A variant with no price is absent from the result.
+    /// selection order. A variant with no price is absent from the result.
     async fn prices(
         &self,
         tenant: &TenantContext,
@@ -394,7 +394,7 @@ pub trait Catalog: Send + Sync {
         query: &PriceQuery,
     ) -> Result<Vec<PriceSnapshot>, Error>;
 
-    /// Price floors in effect for the variants at branch `org_id`, in currency `currency` (D-222). A variant
+    /// Price floors in effect for the variants at branch `org_id`, in currency `currency`. A variant
     /// with no rule is absent.
     async fn price_floors(
         &self,
@@ -404,7 +404,7 @@ pub trait Catalog: Send + Sync {
         variant_ids: &[Uuid],
     ) -> Result<Vec<PriceFloor>, Error>;
 
-    /// Current public prices (D-233, wishlist price-drop alerts), at the branch that owns the product
+    /// Current public prices (wishlist price-drop alerts), at the branch that owns the product
     /// (nearest shared price list in its chain): per variant it is the list price or the automatic-discount
     /// price if lower; per product it is the lowest price among the variants on sale. Does not use the
     /// strikethrough price, customer-group prices or discount codes. Not for sale / no price: absent. Each
@@ -429,7 +429,7 @@ pub trait Catalog: Send + Sync {
     ) -> Result<HashMap<Uuid, Vec<BundleComponent>>, Error>;
 }
 
-/// Public prices (D-233) per product and per variant, see [`Catalog::display_prices`].
+/// Public prices per product and per variant, see [`Catalog::display_prices`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DisplayPrices {

@@ -1,5 +1,5 @@
 //! "Has at least one of these permissions": for the shared permission check of the HTTP layer, which reads the
-//! `x-permissions` list of the OpenAPI document (D-20261126-permission-gate), and for services that accept any of
+//! `x-permissions` list of the OpenAPI document, and for services that accept any of
 //! several permissions.
 
 use super::{Permission, Principal};

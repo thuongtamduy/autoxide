@@ -1,4 +1,4 @@
-//! Module `address` (bước 34 mục 5–6, D-193, D-314): danh mục đơn vị hành chính dùng chung mọi
+//! Module `address` (bước 34 mục 5–6): danh mục đơn vị hành chính dùng chung mọi
 //! khách (Việt Nam sau sáp nhập 2025: tỉnh → xã / phường / đặc khu, không cấp huyện), nhập từ
 //! nguồn chính thức bằng lệnh `autoxide task address.import`, tra công khai qua REST / MCP, và
 //! kiểm địa chỉ cho module khác qua [`api::AdministrativeUnits`].
@@ -29,7 +29,7 @@ pub fn module() -> impl Module {
 
 struct AddressModule;
 
-// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký
+// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký
 // những gì cần service (route, tool MCP, lệnh `autoxide task`, kiểm `autoxide doctor`, trait cho module khác).
 impl Module for AddressModule {
     fn manifest(&self) -> Manifest {
@@ -38,7 +38,7 @@ impl Module for AddressModule {
             "Administrative units of Vietnam (provinces and communes after the 2025 merger) and \
              address checks, shared by every tenant.",
         )
-        // Module nền: không gói nào tắt được (bước 35, D-323).
+        // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         .migrations(migration::all)
         .control_plane_tables(["address_dataset", "address_unit"])

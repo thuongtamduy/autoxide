@@ -1,4 +1,4 @@
-//! Migrating placements through the API (D-334): the operator runs migrations of tenant databases (placements)
+//! Migrating placements through the API: the operator runs migrations of tenant databases (placements)
 //! from the UI, without logging into the server to type `autoxide migrate up --all`.
 //!
 //! - `dry_run: true`: immediately returns the pending migrations of each placement, changing nothing.

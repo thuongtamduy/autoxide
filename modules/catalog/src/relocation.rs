@@ -1,4 +1,4 @@
-//! Chính sách tách / gộp khách của các bảng của `catalog` (bước 38, D-20261118-step38-relocation):
+//! Chính sách tách / gộp khách của các bảng của `catalog` (bước 38):
 //! sản phẩm, bảng giá, rào giá, giá vốn và tuỳ biến cửa hàng theo nút; bảng con đi theo dòng cha;
 //! danh mục, thuộc tính và quy tắc làm tròn là cấu hình cả khách, chép sang khách mới khi tách
 //! (cùng thuộc tính, quy tắc hàng cấm của danh mục).

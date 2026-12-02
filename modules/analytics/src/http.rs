@@ -137,7 +137,7 @@ async fn event_types(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<EventTypeInfo>, Error> {
     let page = PageRequest::try_from(page)?;
-    // Sổ loại event do module khai trong code: phân trang trong bộ nhớ (D-20261125-list-pages mục 4).
+    // Sổ loại event do module khai trong code: phân trang trong bộ nhớ.
     let types: Vec<EventTypeInfo> = service
         .catalog
         .events()
@@ -192,7 +192,7 @@ async fn list_funnels(
 ) -> Result<Page<FunnelInfo>, Error> {
     principal.require(&ANALYTICS_READ)?;
     let page = PageRequest::try_from(page)?;
-    // Phễu do module khai trong code: phân trang trong bộ nhớ (D-20261125-list-pages mục 4).
+    // Phễu do module khai trong code: phân trang trong bộ nhớ.
     let funnels: Vec<FunnelInfo> = service
         .catalog
         .funnels()
@@ -250,7 +250,7 @@ async fn overview(
 }
 
 // `analytics.read` (ở bất kỳ nút nào; nút của website do `range` kiểm) trước khi đọc tham số trang, để người
-// không có quyền nhận 403 chứ không phải 422 (D-20261126-list-pages-cluster-2).
+// không có quyền nhận 403 chứ không phải 422.
 async fn ranked(
     service: &AnalyticsService,
     tenant: &TenantContext,

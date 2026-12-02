@@ -1,5 +1,5 @@
 //! Aggregate reads: `select((…))` + `group_by`, `having`, order by an aggregate, the number of groups, and a
-//! keyset page ranked by an aggregate (K1 of `docs/research/clusters-4-7.md`, D-20261130-grouped-aggregates).
+//! keyset page ranked by an aggregate (K1 of `docs/research/clusters-4-7.md`).
 //!
 //! Every statement built here starts from a [`Find`] of the handle, so it carries the handle's tenant filter in
 //! its `WHERE`; the count of groups wraps that same statement as a subquery, filter included. `HAVING` and the
@@ -277,12 +277,12 @@ fn rank_cursor_name(rank: &sea_query::Expr, tie: &str, most_first: bool) -> Stri
 }
 
 // Khoá của con trỏ xếp hạng: JSON `[tổng, giá trị khoá]`. Con trỏ sửa tay (sai dạng, sai kiểu khoá) là 422 ở
-// `cursor`, không bao giờ tới database (D-149).
+// `cursor`, không bao giờ tới database.
 fn parse_rank_key<K: GroupKey>(key: &str) -> Result<(i64, K), Error> {
     serde_json::from_str::<(i64, SortValue)>(key)
         .ok()
         // Khoá chữ có NUL (`\u0000` lồng trong JSON của con trỏ, lọt qua kiểm của `PageRequest`): Postgres lỗi 500,
-        // SQLite thì không — coi như con trỏ hỏng (D-157).
+        // SQLite thì không — coi như con trỏ hỏng.
         .filter(|(_, value)| !matches!(value, SortValue::Text(text) if text.contains('\0')))
         .and_then(|(count, value)| K::from_cursor_value(&value).map(|key| (count, key)))
         .ok_or_else(crate::pagination::wrong_cursor)

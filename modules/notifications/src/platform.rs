@@ -1,4 +1,4 @@
-//! Thông báo của nền tảng tới quản trị viên mọi khách (bước 35, D-348): nhân sự nền tảng gửi một lần;
+//! Thông báo của nền tảng tới quản trị viên mọi khách (bước 35): nhân sự nền tảng gửi một lần;
 //! job duyệt danh sách khách theo lô 50, mỗi khách gửi tới mọi quản trị viên (in-app + email). Khoá
 //! chống trùng theo ID thông báo: job chạy lại không gửi trùng ai.
 

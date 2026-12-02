@@ -1,4 +1,4 @@
-//! Người cấu hình nhà cung cấp OIDC (D-20261121-oidc-link-covers): người tạo hay sửa gần nhất.
+//! Người cấu hình nhà cung cấp OIDC: người tạo hay sửa gần nhất.
 //! Tự liên kết tài khoản theo email chỉ khi người này có mọi permission của tài khoản đó. Dòng có
 //! từ trước: NULL — chỉ tự liên kết tài khoản không có permission nào cho tới khi được lưu lại.
 

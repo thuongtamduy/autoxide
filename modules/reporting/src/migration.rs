@@ -112,7 +112,7 @@ impl MigrationTrait for CreateReporting {
                     .to_owned(),
             )
             .await?;
-        // Nhận lại event không tạo bản trùng (D-054).
+        // Nhận lại event không tạo bản trùng.
         index(
             manager,
             "reporting_local_facts",

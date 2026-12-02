@@ -1,5 +1,5 @@
 //! Luật `rust-free-paths`: danh sách cho phép `scripts/rust-free-paths.txt` — file mà pull request chỉ đổi chúng thì
-//! CI bỏ biên dịch và test Rust (D-20261125-ci-skip-rust) — không được chứa file nào mà Rust đọc.
+//! CI bỏ biên dịch và test Rust — không được chứa file nào mà Rust đọc.
 //!
 //! `scripts/rust-changed.sh` (bash, chạy trên CI trước khi có toolchain) mới là nơi quyết định; ở đây là bản Rust của
 //! cùng luật khớp để kiểm danh sách: mọi file trong repo khớp danh sách phải không kéo test của crate nào theo đúng mô
@@ -98,8 +98,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
             location: file.clone(),
             message: format!(
                 "matches {RULES_FILE}, so CI skips the Rust build and tests when only it changes, but it \
-                 affects the tests of {readers}; add a `!` exception for it above the matching line \
-                 (D-20261125-ci-skip-rust)"
+                 affects the tests of {readers}; add a `!` exception for it above the matching line"
             ),
         });
     }
@@ -197,8 +196,7 @@ mod tests {
         let pr_460 = ["sdk/typescript/package-lock.json", "sdk/typescript/package.json"];
         let pr_497_without_workflow = [
             "changelog.d/sdk-typescript-7.changed.md",
-            "docs/decisions/D-20261125-typescript-range.md",
-            "docs/decisions/INDEX.md",
+            "docs/DECISIONS.md",
             "sdk/typescript/README.md",
             "sdk/typescript/README.vi.md",
             "sdk/typescript/package-lock.json",

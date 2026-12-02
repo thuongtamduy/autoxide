@@ -92,7 +92,7 @@ pub(crate) const CANCELLED: NotificationKind = NotificationKind::new(
 )
 .sample(r#"{"number": "2026-000123", "link": "https://shop.example.com/orders/2026-000123"}"#);
 
-/// Hàng đặt trước đã về: mời trả phần còn lại (trả trước một phần, D-232).
+/// Hàng đặt trước đã về: mời trả phần còn lại (trả trước một phần).
 pub(crate) const BALANCE_REQUESTED: NotificationKind = NotificationKind::new(
     Category::Transactional,
     CHANNELS,
@@ -180,7 +180,7 @@ impl EventHandler for Notice {
             (None, None) => return Ok(()),
         };
         let total = Money::from_columns(row.total_minor, &row.currency)?;
-        // Ô người mua nhập lúc đặt (D-235): mẫu thư đọc `{fields.<khoá>}`.
+        // Ô người mua nhập lúc đặt: mẫu thư đọc `{fields.<khoá>}`.
         let fields = row
             .custom_fields
             .as_deref()

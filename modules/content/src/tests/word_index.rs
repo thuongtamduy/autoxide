@@ -1,4 +1,4 @@
-//! Chỉ mục từ của bản công khai (PT-15, D-20261126-content-word-index): khớp theo từ và tiền tố, chỉ mục theo kịp khi
+//! Chỉ mục từ của bản công khai (PT-15): khớp theo từ và tiền tố, chỉ mục theo kịp khi
 //! đăng lại / gỡ / xoá, chỉ trong khách của người gọi, chỉ bài người đọc thấy được trên website của họ — lọc ngay
 //! trong câu chạm chỉ mục, nên trần số bài khớp không bị bài của website khác lấp. Trần thời gian của câu do kernel
 //! lo và có test riêng (`crates/kernel/tests/integration/db_within.rs`).
@@ -130,7 +130,7 @@ async fn moi_khach_chi_thay_bai_cua_minh() {
     .unwrap();
 }
 
-/// Bài nháp (chưa đăng) và bài bị ẩn (D-363) không khớp; `noindex` chỉ bị bỏ khi bên gọi xin (gợi ý tìm kiếm).
+/// Bài nháp (chưa đăng) và bài bị ẩn không khớp; `noindex` chỉ bị bỏ khi bên gọi xin (gợi ý tìm kiếm).
 #[tokio::test]
 async fn nhap_va_bai_bi_an_khong_khop() {
     TestDatabase::run(async |test| {
@@ -253,7 +253,7 @@ async fn tien_to_voi_chu_ngoai_ascii() {
     .unwrap();
 }
 
-/// Gấp dấu tiếng Việt (D-104): "ca phe" tìm thấy "Cà phê", và ngược lại; "đ" là "d".
+/// Gấp dấu tiếng Việt: "ca phe" tìm thấy "Cà phê", và ngược lại; "đ" là "d".
 #[tokio::test]
 async fn tim_khong_dau_tieng_viet() {
     TestDatabase::run(async |test| {

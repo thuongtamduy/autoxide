@@ -1,4 +1,4 @@
-//! Sổ yêu cầu của chủ thể dữ liệu đến qua kênh khác — email, thư, điện thoại, cơ quan (D-217, D-360).
+//! Sổ yêu cầu của chủ thể dữ liệu đến qua kênh khác — email, thư, điện thoại, cơ quan.
 //! Yêu cầu người dùng tự làm trong tài khoản (xuất, xoá) chạy ngay, không qua sổ này.
 //!
 //! - Hạn trả lời là dữ liệu có ngày hiệu lực: quy tắc `privacy.subject_requests`

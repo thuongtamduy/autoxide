@@ -317,7 +317,7 @@ async fn giu_tam_het_han_tra_cho() {
         assert_eq!(ledger.kept(), vec![deposit_payment, deposit_payment]);
         assert_eq!(ledger.refunded(deposit_payment), 0);
 
-        // Cọc trả lần hai bằng khoản khác (D-20261130-unclaimed-payments): không tính, hoàn đúng số đã nhận; event
+        // Cọc trả lần hai bằng khoản khác: không tính, hoàn đúng số đã nhận; event
         // đến lại không hoàn lần hai, lịch giữ nguyên.
         let twice = uuid::Uuid::now_v7();
         let payload = json!({"payment_id": twice, "source_module": "bookings", "source_id": paid_id,

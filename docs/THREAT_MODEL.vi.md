@@ -26,8 +26,7 @@ Mỗi ranh giới trong tám ranh giới dưới đây có cùng các phần:
 - **Điểm vào** — nơi dữ liệu đi qua ranh giới.
 - **Giả định tin cậy** — điều thiết kế coi là đúng. Một bài test phá được giả định là một phát hiện.
 - **Bảng STRIDE** — mối đe doạ → control đang có → rủi ro còn lại hay việc còn mở. Control ghi nơi nó nằm: đường dẫn
-  code (tính từ gốc repo), mã quyết định (`D-…` trong [`docs/DECISIONS.md`](DECISIONS.md) hay
-  `docs/decisions/D-….md`) hoặc một luật gate của `cargo xtask check`. Control ghi **(cần kiểm chứng)** là control do
+  code (tính từ gốc repo), một chủ đề của [`docs/DECISIONS.md`](DECISIONS.md) hoặc một luật gate của `cargo xtask check`. Control ghi **(cần kiểm chứng)** là control do
   thiết kế hay tài liệu mô tả, nhưng chưa được lần theo trọn trong code khi viết tài liệu này; danh sách ở cuối, mục
   [Control cần kiểm chứng](#control-cần-kiểm-chứng).
 
@@ -112,22 +111,22 @@ header địa chỉ client.
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |
 | S | Giả làm khách khác bằng cách gửi `Host` hay `Autoxide-Tenant` của họ kèm credential của mình | Khách của credential được so với header và tên miền đã xác minh → `tenant_mismatch`; chỉ nhân sự nền tảng có `kernel.tenants.operate`, uỷ quyền hay lần cấp hỗ trợ mới vào được khách khác (`data/tenancy/request.rs`, `modules/auth/src/delegation.rs`, `modules/auth/src/support.rs`) | Đã test trên cả hai database ở P14 và đợt test 2026-11 (nhóm IDOR, TOKEN) |
-| S | Nhận một tên miền không phải của mình | DNS TXT `_autoxide-challenge.<tên miền>`; kiểm lại hằng ngày, 3 lần không thấy → `failed`; mỗi tên miền tối đa một dòng `verified` (partial unique index, P-4, D-20261125-domain-claims) | Test chắc chắn đi qua nhánh "thua cuộc đua" còn mở (P16) |
-| S | Giả địa chỉ client để né giới hạn theo địa chỉ | Địa chỉ chỉ đọc từ header đã cấu hình, đếm từ các proxy tin cậy (`http/client.rs`); khoá là một địa chỉ IPv4 hay một khối IPv6 /64 (`throttle::address_key`, PT-4, D-20261125-address-keys, gate `address-key`) | Gate chỉ bắt một mẫu viết (P17) |
-| T | Request chéo trang từ trình duyệt | CORS: danh sách `AUTOXIDE_HTTP_CORS_ORIGINS`, hoặc `https://<tên miền đã xác minh>` chỉ cho đúng khách đó (`http/cors.rs`, D-20261125-tenant-cors); credential là header bearer, không phải cookie | `*` là cấu hình sai đã ghi trong tài liệu và có cảnh báo trong log (L-5) |
-| T | Lệnh ghi bị gửi lại hay chạy hai lần (retry, agent) | `Idempotency-Key` lưu theo người gọi và request; thân khác → 422; đang chạy → 409 (`security/idempotency.rs`, `http/idempotency.rs`, D-058); kiểm đồng thời lạc quan bằng `If-Match` | — |
-| T | Chèn mã qua tham số query, cursor, khoá sắp xếp, thân request | SeaORM với giá trị bind; câu SQL viết tay chỉ qua `database::statement` (D-20261121-raw-statement); cursor mang giá trị, cột do máy chủ chọn; `ValidJson<T>` + kiểm ở service (D-083); ký tự NUL trong URL bị từ chối (`http/mod.rs`) | 8.061 case INPUT mỗi database đều qua (đợt test 2026-11) |
-| R | Người gọi chối đã gửi request | Request id trên mọi response; nhật ký request theo khách có người dùng, API key, loại tác nhân, mẫu route, status, `Idempotency-Key` (`ops/request_log.rs`, D-202); chuỗi audit của mọi thay đổi (ranh giới 4) | Request công khai (không xác thực) cố ý không vào nhật ký request |
-| I | Thân lỗi, header hay log lộ chi tiết bên trong hay secret | `Problem` theo RFC 9457 với `code` ổn định, không có stack hay câu SQL; log ghi mẫu route, không bao giờ ghi đường dẫn thô, query hay thân (`http/log.rs`); security headers trên mọi response, kể cả CSP `default-src 'none'; sandbox` (`http/security_headers.rs`, D-320) | `/metrics` trên port công khai là cấu hình sai đã ghi trong tài liệu (có cảnh báo lúc khởi động) |
-| I | Biết bản ghi hay trường nào tồn tại khi không có quyền | Lớp kiểm permission chung đọc `x-permissions` và trả 403 trước khi đọc thân, `If-Match` và tra bản ghi (`http/permission_gate.rs`, PT-13/14, D-20261126-permission-gate) | Endpoint có `x-permissions: []` (mọi người đã đăng nhập) vẫn kiểm đầu vào trước |
+| S | Nhận một tên miền không phải của mình | DNS TXT `_autoxide-challenge.<tên miền>`; kiểm lại hằng ngày, 3 lần không thấy → `failed`; mỗi tên miền tối đa một dòng `verified` (partial unique index, P-4) | Test chắc chắn đi qua nhánh "thua cuộc đua" còn mở (P16) |
+| S | Giả địa chỉ client để né giới hạn theo địa chỉ | Địa chỉ chỉ đọc từ header đã cấu hình, đếm từ các proxy tin cậy (`http/client.rs`); khoá là một địa chỉ IPv4 hay một khối IPv6 /64 (`throttle::address_key`, PT-4, gate `address-key`) | Gate chỉ bắt một mẫu viết (P17) |
+| T | Request chéo trang từ trình duyệt | CORS: danh sách `AUTOXIDE_HTTP_CORS_ORIGINS`, hoặc `https://<tên miền đã xác minh>` chỉ cho đúng khách đó (`http/cors.rs`); credential là header bearer, không phải cookie | `*` là cấu hình sai đã ghi trong tài liệu và có cảnh báo trong log (L-5) |
+| T | Lệnh ghi bị gửi lại hay chạy hai lần (retry, agent) | `Idempotency-Key` lưu theo người gọi và request; thân khác → 422; đang chạy → 409 (`security/idempotency.rs`, `http/idempotency.rs`); kiểm đồng thời lạc quan bằng `If-Match` | — |
+| T | Chèn mã qua tham số query, cursor, khoá sắp xếp, thân request | SeaORM với giá trị bind; câu SQL viết tay chỉ qua `database::statement`; cursor mang giá trị, cột do máy chủ chọn; `ValidJson<T>` + kiểm ở service; ký tự NUL trong URL bị từ chối (`http/mod.rs`) | 8.061 case INPUT mỗi database đều qua (đợt test 2026-11) |
+| R | Người gọi chối đã gửi request | Request id trên mọi response; nhật ký request theo khách có người dùng, API key, loại tác nhân, mẫu route, status, `Idempotency-Key` (`ops/request_log.rs`); chuỗi audit của mọi thay đổi (ranh giới 4) | Request công khai (không xác thực) cố ý không vào nhật ký request |
+| I | Thân lỗi, header hay log lộ chi tiết bên trong hay secret | `Problem` theo RFC 9457 với `code` ổn định, không có stack hay câu SQL; log ghi mẫu route, không bao giờ ghi đường dẫn thô, query hay thân (`http/log.rs`); security headers trên mọi response, kể cả CSP `default-src 'none'; sandbox` (`http/security_headers.rs`) | `/metrics` trên port công khai là cấu hình sai đã ghi trong tài liệu (có cảnh báo lúc khởi động) |
+| I | Biết bản ghi hay trường nào tồn tại khi không có quyền | Lớp kiểm permission chung đọc `x-permissions` và trả 403 trước khi đọc thân, `If-Match` và tra bản ghi (`http/permission_gate.rs`, PT-13/14) | Endpoint có `x-permissions: []` (mọi người đã đăng nhập) vẫn kiểm đầu vào trước |
 | I | Đọc bản nháp hay dữ liệu riêng qua route công khai | Danh sách, tìm kiếm, feed, sitemap và slug công khai lọc theo trạng thái đã đăng; token xem trước ký HMAC, so trong thời gian không đổi (`modules/content/src/publishing/preview.rs`) | PT-11 (thuật ngữ phân loại chưa có bài đăng nào dùng) còn mở (P17) |
-| D | Thân lớn hay lồng sâu, bom nén | Giới hạn thân theo route (`http/body_limit.rs`, D-066); thân request có `Content-Encoding` không được giải nén (rà soát P14); độ sâu JSON do bộ parse xử lý (nhóm DOS 2026-11) | — |
+| D | Thân lớn hay lồng sâu, bom nén | Giới hạn thân theo route (`http/body_limit.rs`); thân request có `Content-Encoding` không được giải nén (rà soát P14); độ sâu JSON do bộ parse xử lý (nhóm DOS 2026-11) | — |
 | D | Kết nối chậm hay im lặng | Hết hạn đọc header 30 giây, đóng kết nối im lặng, `AUTOXIDE_HTTP_MAX_CONNECTIONS` (M-5, L-10; `http/server.rs`) | — |
-| D | Dội request từ một client, một key hay một khách | GCRA theo địa chỉ client (`http/rate_limit.rs`), theo API key, theo khách từ gói của họ (`http/tenant_rate_limit.rs`, D-20261126-tenant-rate-limit) | DoS theo lưu lượng nằm ngoài phạm vi (`SECURITY.vi.md`) |
-| D | Tìm kiếm công khai tốn kém | Trần số lượt cùng lúc mỗi tiến trình, giới hạn theo địa chỉ và thời gian (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_*`; D-20261126-idle-polling) | Mỗi lượt tìm vẫn quét bằng `LIKE`; chỉ mục tìm chữ sau một trait còn mở (PT-15, P17) |
+| D | Dội request từ một client, một key hay một khách | GCRA theo địa chỉ client (`http/rate_limit.rs`), theo API key, theo khách từ gói của họ (`http/tenant_rate_limit.rs`) | DoS theo lưu lượng nằm ngoài phạm vi (`SECURITY.vi.md`) |
+| D | Tìm kiếm công khai tốn kém | Trần số lượt cùng lúc mỗi tiến trình, giới hạn theo địa chỉ và thời gian (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_*`) | Mỗi lượt tìm vẫn quét bằng `LIKE`; chỉ mục tìm chữ sau một trait còn mở (PT-15, P17) |
 | D | Đẩy bật cache `domain_site` bằng `Host` ngẫu nhiên | Cache giới hạn 10.000 mục | Cách bỏ mục còn mở (P16): khi bị dội như vậy, tên miền thật có thể phải đọc database ở mỗi request |
 | E | Gọi endpoint mà không có permission | `Principal::require` trong mọi handler (luật 7) cộng lớp kiểm `x-permissions` chung; 2.691 case PERM mỗi database đều qua | — |
-| E | Dùng stream event để xem event của khách hay nhánh khác | `StreamHub` lọc theo khách, permission và tầm với (`event/stream.rs`, D-378); giới hạn kết nối mỗi người dùng | Endpoint WebSocket chưa kiểm `Origin` (mức thấp: xác thực bằng header mà trình duyệt không gửi được khi mở WebSocket) (P16) |
+| E | Dùng stream event để xem event của khách hay nhánh khác | `StreamHub` lọc theo khách, permission và tầm với (`event/stream.rs`); giới hạn kết nối mỗi người dùng | Endpoint WebSocket chưa kiểm `Origin` (mức thấp: xác thực bằng header mà trình duyệt không gửi được khi mở WebSocket) (P16) |
 
 ## 2. API và MCP endpoint
 
@@ -136,7 +135,7 @@ header địa chỉ client.
 
 **Điểm vào:** `POST /mcp` và `/mcp/<module>` (Streamable HTTP, JSON-RPC): `tools/list`, `tools/call`,
 `resources/list|read`, `prompts/list|get`, `server/discover` (`crates/kernel/src/http/mcp.rs`,
-`http/mcp/protocol.rs`, `http/mcp/transport.rs`; D-068, D-20261121-mcp-server). Danh mục ở `docs/mcp-tools.json`
+`http/mcp/protocol.rs`, `http/mcp/transport.rs`). Danh mục ở `docs/mcp-tools.json`
 (khoảng 310 tool).
 
 **Giả định tin cậy:**
@@ -149,8 +148,8 @@ header địa chỉ client.
 | ------ | ---------- | --------------- | ---------------- |
 | S | Gọi tool không có credential hay với credential giả | Cùng bộ xác thực với REST, 401 trước phần giao thức (`http/mcp.rs`); 312 case MCPAUTH mỗi database đều qua | — |
 | S | DNS rebinding nhắm vào MCP client chạy trên máy | `Origin` kiểm theo cùng `OriginGrant` với CORS; origin của tên miền khách gắn với khách đó (`http/mcp/transport.rs`) | — |
-| T | Tool ghi ra ngoài phạm vi của người gọi (nhánh, bản ghi của mình) | Gate `mcp-principal`: tool có permission mà REST kiểm theo phạm vi phải dùng `Principal` của nó (`xtask/src/mcp_principal.rs`, D-20261121-security-lints); tool gọi hàm service, không đụng bảng | Gate kiểm theo văn bản: permission truyền qua biến và handler là hàm đặt tên riêng không được kiểm (giới hạn đã ghi trong luật) |
-| T | Hành động tiền hay phá huỷ từ một phiên cũ | Step-up áp cho lời gọi tool đúng như REST (`security/access/step_up.rs`, D-20261119-step54-step-up; M-3 cho automations) | — |
+| T | Tool ghi ra ngoài phạm vi của người gọi (nhánh, bản ghi của mình) | Gate `mcp-principal`: tool có permission mà REST kiểm theo phạm vi phải dùng `Principal` của nó (`xtask/src/mcp_principal.rs`); tool gọi hàm service, không đụng bảng | Gate kiểm theo văn bản: permission truyền qua biến và handler là hàm đặt tên riêng không được kiểm (giới hạn đã ghi trong luật) |
+| T | Hành động tiền hay phá huỷ từ một phiên cũ | Step-up áp cho lời gọi tool đúng như REST (`security/access/step_up.rs`; M-3 cho automations) | — |
 | R | Không biết agent nào đã làm gì | Mỗi lời gọi tool một dòng nhật ký request (`mcp:<tool>`, không ghi tham số) kèm API key; thay đổi vào chuỗi audit với tác nhân và key (`ops/request_log.rs`) | — |
 | I | `tools/list` lộ thứ người gọi không được dùng | Danh sách tool, resource và prompt lọc theo permission; tool bị cấm trả lời như tool không tồn tại (`http/mcp.rs`) | — |
 | I | Tool danh sách trả nhiều dòng hơn REST | Cùng `limit` / `cursor` và `pagination` như REST (CLAUDE.md "Luật code") | 362 case MCPIDOR mỗi database: không trả gì của khách kia |
@@ -171,30 +170,30 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.
 
 **Giả định tin cậy:**
 
-- Module nghiệp vụ chỉ kiểm permission qua `Principal` (`security/access/mod.rs`) và không phụ thuộc `auth` (D-046).
+- Module nghiệp vụ chỉ kiểm permission qua `Principal` (`security/access/mod.rs`) và không phụ thuộc `auth`.
 - Job và bộ nhận event lấy khách từ dòng đã lưu, không từ request.
 - Cấu hình đến từ biến môi trường qua `ConfigReader`; cài đặt theo khách đi qua API cài đặt của tenancy.
 
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |
-| S | Access token giả (lẫn `alg`, `tid` của khách khác) | JWT tự viết chỉ nhận `HS256`, so chữ ký trong thời gian không đổi, khoá dẫn xuất theo khách (`modules/auth/src/token.rs`, D-045, D-285); token được đối chiếu với phiên còn sống; mặc định sống 900 giây (`AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`) | 47 case TOKEN mỗi database đều qua |
+| S | Access token giả (lẫn `alg`, `tid` của khách khác) | JWT tự viết chỉ nhận `HS256`, so chữ ký trong thời gian không đổi, khoá dẫn xuất theo khách (`modules/auth/src/token.rs`); token được đối chiếu với phiên còn sống; mặc định sống 900 giây (`AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`) | 47 case TOKEN mỗi database đều qua |
 | S | Refresh token bị trộm | Xoay vòng theo họ (family) và phát hiện dùng lại: dùng lại thì thu hồi cả họ (`modules/auth/src/session/`); chỉ lưu bản băm (`session/entity.rs` `token_hash`) | — |
-| S | Đoán mật khẩu | Argon2id (tham số OWASP, `modules/auth/src/password.rs`); login throttling theo cặp email + địa chỉ cộng trần rộng hơn theo email, đếm trong database (`session/throttle.rs`, D-079, D-116, D-20261121-login-throttle-pair) | — |
-| S | Vượt yếu tố thứ hai | Mã TOTP chỉ dùng một lần mỗi bước (`mfa/service.rs`), recovery code; role đòi đăng nhập hai bước áp cả khi uỷ quyền và hỗ trợ (M-4); tài khoản chỉ có passkey phải dùng passkey (M-8); passkey qua `webauthn_rp` với nghi thức dùng một lần (D-077) | Passkey và OIDC chưa được test trọn trong trình duyệt (đợt 2026-11, mục "chưa phủ") |
-| S | Mã SMS dùng một lần bị đoán hay bị dội | Trần theo số, theo khối client và trần chung (PT-4, PT-7, D-20261125-otp-wrong-by-block) | Trần chung vẫn để người lạ khoá đăng nhập SMS của một số trong một thời gian (việc tiếp theo của PT-7, P17) |
-| S | Token dùng một lần (đặt lại, xác minh, link đăng nhập) dùng lại hay chuyển sang khách khác | 32 byte ngẫu nhiên, lưu SHA-256, gắn mục đích và khách, tiêu thụ nguyên tử (`security/tokens.rs`, D-117); token trong link mang khách (`data/tenancy/link_token.rs`, D-281) | — |
+| S | Đoán mật khẩu | Argon2id (tham số OWASP, `modules/auth/src/password.rs`); login throttling theo cặp email + địa chỉ cộng trần rộng hơn theo email, đếm trong database (`session/throttle.rs`) | — |
+| S | Vượt yếu tố thứ hai | Mã TOTP chỉ dùng một lần mỗi bước (`mfa/service.rs`), recovery code; role đòi đăng nhập hai bước áp cả khi uỷ quyền và hỗ trợ (M-4); tài khoản chỉ có passkey phải dùng passkey (M-8); passkey qua `webauthn_rp` với nghi thức dùng một lần | Passkey và OIDC chưa được test trọn trong trình duyệt (đợt 2026-11, mục "chưa phủ") |
+| S | Mã SMS dùng một lần bị đoán hay bị dội | Trần theo số, theo khối client và trần chung (PT-4, PT-7) | Trần chung vẫn để người lạ khoá đăng nhập SMS của một số trong một thời gian (việc tiếp theo của PT-7, P17) |
+| S | Token dùng một lần (đặt lại, xác minh, link đăng nhập) dùng lại hay chuyển sang khách khác | 32 byte ngẫu nhiên, lưu SHA-256, gắn mục đích và khách, tiêu thụ nguyên tử (`security/tokens.rs`); token trong link mang khách (`data/tenancy/link_token.rs`) | — |
 | S | API key bị dùng từ nơi khác | Key = phạm vi ∩ quyền hiện tại của chủ key, lưu SHA-256, có thể rào IP / CIDR, xoay key (`modules/auth/src/api_key/`, `access.rs`); key không tạo được key, token SCIM hay nhà cung cấp đăng nhập (P-1, `auth.session_required`); key chỉ xem và thu hồi được chính nó, qua REST cũng như MCP, và thu hồi key của người khác cần bao trùm quyền của chủ key (UT-2, #572) | Tới khi #572 được merge, key xem và thu hồi được các key khác của cùng chủ (đợt dùng thử phát hiện) |
-| T | Sửa phiên hay role để có thêm quyền | "Chỉ cấp cái mình có", kể cả cho chính mình (PT-9, D-20261126-no-self-grant); thay đổi qua SCIM xét theo quyền người tạo token (PT-1..3, D-20261125-scim-grant-cover) | Các chỗ bất nhất của luật cấp quyền ghi ở P16 đã đóng: so phạm vi ở mọi chỗ (D-20261128-ban-lift-scope), một mã 403 cho cấp và gỡ (D-20261128-grant-refusal-forbidden), thu hẹp role người khác đang giữ có kiểm (D-20261128-role-narrow-rule); thành viên nhóm SCIM chờ duyệt và tài khoản bị nâng mất cửa vào cũ (D-20261128-scim-owners) |
-| T | Quyết định trên một nút tổ chức không thuộc khách | `OrgTree::contains` / `ensure_exists` (PT-8, D-20261125-org-must-exist); bảng closure (`data/tenancy/org_tree.rs`) | Dòng cũ trỏ tới nút không có cần lệnh dọn (P17) |
-| T | Job hay event bị xử lý hai lần hay bởi hai worker | Job được nhận bằng `SKIP LOCKED` (PostgreSQL) hay một câu nguyên tử (SQLite) sau trait `Claim` (`job/claim.rs`, D-009); event ghi trong cùng transaction nghiệp vụ, nhận bằng câu cập nhật có điều kiện (`event/outbox.rs`, `event/dispatcher.rs`, D-054); bên nhận phải chịu được nhận lại | Test CI nhiều máy chủ là một mục riêng của G13 |
+| T | Sửa phiên hay role để có thêm quyền | "Chỉ cấp cái mình có", kể cả cho chính mình (PT-9); thay đổi qua SCIM xét theo quyền người tạo token (PT-1..3) | Các chỗ bất nhất của luật cấp quyền ghi ở P16 đã đóng: so phạm vi ở mọi chỗ, một mã 403 cho cấp và gỡ, thu hẹp role người khác đang giữ có kiểm; thành viên nhóm SCIM chờ duyệt và tài khoản bị nâng mất cửa vào cũ |
+| T | Quyết định trên một nút tổ chức không thuộc khách | `OrgTree::contains` / `ensure_exists` (PT-8); bảng closure (`data/tenancy/org_tree.rs`) | Dòng cũ trỏ tới nút không có cần lệnh dọn (P17) |
+| T | Job hay event bị xử lý hai lần hay bởi hai worker | Job được nhận bằng `SKIP LOCKED` (PostgreSQL) hay một câu nguyên tử (SQLite) sau trait `Claim` (`job/claim.rs`); event ghi trong cùng transaction nghiệp vụ, nhận bằng câu cập nhật có điều kiện (`event/outbox.rs`, `event/dispatcher.rs`); bên nhận phải chịu được nhận lại | Test CI nhiều máy chủ là một mục riêng của G13 |
 | T | Đổi cấu hình lúc đang chạy | Biến khai một lần bằng `Setting`, đọc qua `ConfigReader`; không gọi thẳng `std::env::var` (gate `env-access`); cài đặt secret theo khách chỉ ghi được, đã seal (`contracts/provider.rs`, `data/tenancy/settings.rs`) | — |
 | R | Hành động bảo mật không để lại dấu | Event cho đăng nhập, đổi role, cấp quyền, uỷ quyền, truy cập hỗ trợ, đổi key vào chuỗi audit; truy cập hỗ trợ phải có lý do (`modules/auth/src/support.rs`) | Chuỗi audit không có khoá: xem ranh giới 5 |
-| I | Đọc được secret từ bản dump database | Secret TOTP, secret webhook, khoá nhà cung cấp và URL placement được seal bằng AES-256-GCM gắn với mục đích, khách và dòng (`security/seal.rs`, D-257); xoay khoá bằng `autoxide secrets reseal` | Không đặt `AUTOXIDE_SECRET_KEY` thì khoá gốc nằm trong database (`kernel_secrets`) và đi theo bản sao lưu (`security/secret.rs`, D-113) |
-| I | Dữ liệu cá nhân trong log | Log không có thân, token, query hay IP thô; IP lưu dạng HMAC có khoá theo khối /24 hay /64 (`security/ip_hash.rs`, D-115); email admin đầu tiên không vào log (I-4) | Mã hoá ở mức trường cho dữ liệu cá nhân nhạy cảm chưa làm (mục G13) |
+| I | Đọc được secret từ bản dump database | Secret TOTP, secret webhook, khoá nhà cung cấp và URL placement được seal bằng AES-256-GCM gắn với mục đích, khách và dòng (`security/seal.rs`); xoay khoá bằng `autoxide secrets reseal` | Không đặt `AUTOXIDE_SECRET_KEY` thì khoá gốc nằm trong database (`kernel_secrets`) và đi theo bản sao lưu (`security/secret.rs`) |
+| I | Dữ liệu cá nhân trong log | Log không có thân, token, query hay IP thô; IP lưu dạng HMAC có khoá theo khối /24 hay /64 (`security/ip_hash.rs`); email admin đầu tiên không vào log (I-4) | Mã hoá ở mức trường cho dữ liệu cá nhân nhạy cảm chưa làm (mục G13) |
 | D | Bảng throttle hay idempotency phình không giới hạn | Dòng có hạn và job dọn xoá chúng **(cần kiểm chứng cho từng bảng throttle)** | — |
-| D | Tải do poll outbox / job | Lượt rảnh chỉ tốn một câu `EXISTS` mỗi database (D-20261126-idle-polling); dừng êm giữa hai lượt (PT-17) | — |
-| E | Principal hẹp chạm tới việc của admin | Permission tên `<module>.<việc>`, phạm vi theo nút tổ chức, `Principal::only` cho automations (D-20261126-automation-owner-revoked) | `run_as_limit` chỉ so tên permission, không so phạm vi; event thu hồi vào dead-letter thì luật không tạm dừng (P16) |
-| E | Nhân sự nền tảng đọc dữ liệu khách khi khách không đồng ý | Vào khách cần lần cấp hỗ trợ có thời hạn và lý do; khách tắt được truy cập hỗ trợ (`modules/auth/src/support.rs`, D-313) | — |
+| D | Tải do poll outbox / job | Lượt rảnh chỉ tốn một câu `EXISTS` mỗi database; dừng êm giữa hai lượt (PT-17) | — |
+| E | Principal hẹp chạm tới việc của admin | Permission tên `<module>.<việc>`, phạm vi theo nút tổ chức, `Principal::only` cho automations | `run_as_limit` chỉ so tên permission, không so phạm vi; event thu hồi vào dead-letter thì luật không tạm dừng (P16) |
+| E | Nhân sự nền tảng đọc dữ liệu khách khi khách không đồng ý | Vào khách cần lần cấp hỗ trợ có thời hạn và lý do; khách tắt được truy cập hỗ trợ (`modules/auth/src/support.rs`) | — |
 
 ## 4. Module
 
@@ -206,21 +205,21 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.
 
 **Giả định tin cậy:**
 
-- Module trong repo theo luật ranh giới, do `cargo xtask check` kiểm (D-031): module chỉ mở `pub mod api` và
+- Module trong repo theo luật ranh giới, do `cargo xtask check` kiểm: module chỉ mở `pub mod api` và
   `pub fn module(…)`, không import phần bên trong của module khác (`module-import`), không truy vấn database trong
   handler (`handler-database`), không đọc biến môi trường (`env-access`).
 - Module sở hữu bảng của mình (`<module>_…`), không foreign key xuyên module, không join bảng của module khác (luật 1
   và 4).
 - **Module ngoài là code được tin.** Nó được biên dịch vào cùng tiến trình, dùng cùng kết nối database và khoá
-  (D-20261121-external-modules). Luật gate của repo không chạy trên code ngoài repo.
+. Luật gate của repo không chạy trên code ngoài repo.
 
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |
 | S | Một module giả làm module khác để phát event hay cung cấp trait | Tên event mang tiền tố module và khai qua `Module::events`; trait đăng ký một lần lúc khởi động (`module/registry/`) | Trong một tiến trình, đây là việc của rà soát code, không phải ranh giới lúc chạy |
 | T | Một module ghi bảng của module khác | Tiền tố tên bảng theo module và bài test sở hữu bảng trong gate; luật `module-import` | Không áp cho module ngoài |
 | T | Bất biến nghiệp vụ bị phá bởi race (bán quá tồn, dùng mã giảm giá hai lần, thanh toán hai lần) | Cập nhật nguyên tử có cận và nhận có điều kiện (rà soát, mục "Money"; M-2); test đồng thời trên cả hai database (CLAUDE.md "Gate") | Việc tiếp theo của P17: trần giá cho giá trị rất lớn, kiểm tiền tệ ở vài đường mua hàng và POS |
-| T | Bên nhận tin mù quáng payload của event | Bên nhận đọc lại trạng thái từ bảng của mình hay trait của bên phát; phải chịu được nhận lại (D-054) | Event của module có dữ liệu theo đơn vị phải mang `org_id` ở mọi nơi (P16, D-20261125-event-org) |
-| R | Thay đổi qua một module không lần lại được | `audit` nhận mọi event và nối vào chuỗi băm (`modules/audit/src/lib.rs`, D-055, D-183) | — |
+| T | Bên nhận tin mù quáng payload của event | Bên nhận đọc lại trạng thái từ bảng của mình hay trait của bên phát; phải chịu được nhận lại | Event của module có dữ liệu theo đơn vị phải mang `org_id` ở mọi nơi (P16) |
+| R | Thay đổi qua một module không lần lại được | `audit` nhận mọi event và nối vào chuỗi băm (`modules/audit/src/lib.rs`) | — |
 | I | Dữ liệu cá nhân còn sót sau khi xoá tài khoản, hay xuất thiếu | Module khai dữ liệu cá nhân của mình cho xuất và xoá (M-7; `contracts/privacy.rs`) | Mỗi module mới phải tự khai; không gate nào kiểm **(cần kiểm chứng)** |
 | D | Module đã tắt vẫn gọi được | Module tắt không phục vụ route, tool, job hay event (`module/selection.rs`, `module/dormant.rs`, [`docs/MODULES.vi.md`](MODULES.vi.md)) | — |
 | E | Module thử nghiệm làm yếu core | Mặc định tắt; module chính thức không bao giờ phụ thuộc module thử nghiệm ([`docs/MODULES.vi.md`](MODULES.vi.md)) | Module thử nghiệm có cùng test tự động nhưng được rà ít hơn |
@@ -237,23 +236,22 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.
 
 - Mọi tính năng chạy trên SQLite và PostgreSQL (CLAUDE.md "Luật số một"); một bước kiểm chỉ đúng trên một database là
   một phát hiện.
-- Mọi bảng cấp khách có `tenant_id`, và mọi truy vấn trên nó lọc qua `.scoped(&tenant)` (`data/tenancy/scope.rs`,
-  D-253) — kể cả khi khách có database riêng.
+- Mọi bảng cấp khách có `tenant_id`, và mọi truy vấn trên nó lọc qua `.scoped(&tenant)` (`data/tenancy/scope.rs`) — kể cả khi khách có database riêng.
 - Chỉ người vận hành tới được file database, thông tin kết nối và bản sao lưu.
 
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |
-| S | Request ghi qua kết nối đọc | Kết nối đọc chỉ đọc trên cả hai database (SQLite `read_only`, PostgreSQL `default_transaction_read_only`) (`data/database.rs`, D-009) | — |
-| T | Truy vấn quên lọc theo khách | `.scoped(&tenant)` và gate `tenant-scope` (`xtask/src/tenant_scope.rs`, D-20261121-security-lints; M-6 mở rộng cho macro của module); chỗ cố ý đọc mọi khách phải ghi lý do `// tenant-scope:` | Luật kiểm theo văn bản: `E::find()` generic, truy vấn truyền qua hàm phụ và `update` / `delete` một dòng không được thấy (giới hạn đã ghi). 1.119 case REST + 362 case MCP chéo khách mỗi database không thấy gì |
-| T | SQL injection qua câu viết tay | `database::statement` với giá trị bind có kiểu (D-20261121-raw-statement); SQL trực tiếp chỉ ở chỗ đã đo (CLAUDE.md "Luật dữ liệu") | — |
+| S | Request ghi qua kết nối đọc | Kết nối đọc chỉ đọc trên cả hai database (SQLite `read_only`, PostgreSQL `default_transaction_read_only`) (`data/database.rs`) | — |
+| T | Truy vấn quên lọc theo khách | `.scoped(&tenant)` và gate `tenant-scope` (`xtask/src/tenant_scope.rs`; M-6 mở rộng cho macro của module); chỗ cố ý đọc mọi khách phải ghi lý do `// tenant-scope:` | Luật kiểm theo văn bản: `E::find()` generic, truy vấn truyền qua hàm phụ và `update` / `delete` một dòng không được thấy (giới hạn đã ghi). 1.119 case REST + 362 case MCP chéo khách mỗi database không thấy gì |
+| T | SQL injection qua câu viết tay | `database::statement` với giá trị bind có kiểu; SQL trực tiếp chỉ ở chỗ đã đo (CLAUDE.md "Luật dữ liệu") | — |
 | T | Hai tiến trình chạy migration cùng lúc | Lock migration: advisory lock của PostgreSQL, lock file của hệ điều hành cho SQLite (`data/migration/lock.rs`); migration đã commit không bao giờ sửa | — |
-| T | Sửa dòng audit mà không bị phát hiện | Dòng audit nối thành chuỗi SHA-256; `autoxide doctor` báo dòng đầu tiên bị sửa, bị xoá hay chèn (D-183) | Chuỗi **không có khoá và không neo ra ngoài**: ai có quyền ghi database dựng lại được chuỗi. Nhật ký khó sửa lén là một mục của G13 |
-| T | Bút toán sổ cái bị sửa ngoài module | Bút toán chỉ thêm, sửa bằng bút toán đảo, chuỗi băm (`modules/ledger/src/lib.rs`, D-342) | Cùng giới hạn như chuỗi audit |
+| T | Sửa dòng audit mà không bị phát hiện | Dòng audit nối thành chuỗi SHA-256; `autoxide doctor` báo dòng đầu tiên bị sửa, bị xoá hay chèn | Chuỗi **không có khoá và không neo ra ngoài**: ai có quyền ghi database dựng lại được chuỗi. Nhật ký khó sửa lén là một mục của G13 |
+| T | Bút toán sổ cái bị sửa ngoài module | Bút toán chỉ thêm, sửa bằng bút toán đảo, chuỗi băm (`modules/ledger/src/lib.rs`) | Cùng giới hạn như chuỗi audit |
 | R | Thao tác của người vận hành trên database không được ghi | Ngoài phạm vi (người vận hành được tin) | — |
-| I | Người dùng khác trên máy đọc được bản sao lưu | Thư mục sao lưu tạo với quyền `0700` (`data/backup.rs`, D-158); sao lưu theo lịch bỏ qua các bản sao lưu trước | Máy chủ không tự mã hoá file sao lưu; bản sao lưu chứa hash mật khẩu, secret đã seal và, nếu không đặt `AUTOXIDE_SECRET_KEY`, cả khoá gốc. Mã hoá trước khi chép ra ngoài là việc của người vận hành ([`docs/DEPLOY.vi.md`](DEPLOY.vi.md), mục sao lưu mã hoá ngoài máy) |
-| I | Bản xuất dữ liệu khách lộ secret | Job xuất bỏ job queue, outbox và cột secret (hash, secret); tải về cần request đã đăng nhập hay link ký sống 24 giờ; nhân sự nền tảng chỉ qua lần cấp hỗ trợ còn hạn (`data/tenancy/exports.rs`, D-328) | — |
-| I | `autoxide copy` trộn dữ liệu vào database đang dùng | Database đích phải mới (chưa có migration nào), một transaction, cùng phiên bản schema (`data/transfer.rs`, D-070) | — |
-| D | Tranh chấp ghi trên SQLite | Một kết nối ghi, lệnh ghi xếp hàng trong ứng dụng (D-009); không thấy lỗi `busy` dưới 1.024 kết nối (đợt test 2026-11) | Hướng dẫn sức chứa theo database là mục riêng của G13 |
+| I | Người dùng khác trên máy đọc được bản sao lưu | Thư mục sao lưu tạo với quyền `0700` (`data/backup.rs`); sao lưu theo lịch bỏ qua các bản sao lưu trước | Máy chủ không tự mã hoá file sao lưu; bản sao lưu chứa hash mật khẩu, secret đã seal và, nếu không đặt `AUTOXIDE_SECRET_KEY`, cả khoá gốc. Mã hoá trước khi chép ra ngoài là việc của người vận hành ([`docs/DEPLOY.vi.md`](DEPLOY.vi.md), mục sao lưu mã hoá ngoài máy) |
+| I | Bản xuất dữ liệu khách lộ secret | Job xuất bỏ job queue, outbox và cột secret (hash, secret); tải về cần request đã đăng nhập hay link ký sống 24 giờ; nhân sự nền tảng chỉ qua lần cấp hỗ trợ còn hạn (`data/tenancy/exports.rs`) | — |
+| I | `autoxide copy` trộn dữ liệu vào database đang dùng | Database đích phải mới (chưa có migration nào), một transaction, cùng phiên bản schema (`data/transfer.rs`) | — |
+| D | Tranh chấp ghi trên SQLite | Một kết nối ghi, lệnh ghi xếp hàng trong ứng dụng; không thấy lỗi `busy` dưới 1.024 kết nối (đợt test 2026-11) | Hướng dẫn sức chứa theo database là mục riêng của G13 |
 | D | Danh sách không giới hạn hay offset sâu | Chỉ dùng keyset pagination (`fetch_page`, không `OFFSET`), index cho cột sắp; gate `api-unpaged-list` | Vài danh sách cũ còn chờ trong `xtask/api-shape-allow.txt` (P9) |
 | E | Code của khách chạm bảng của mặt điều khiển | Bảng mặt điều khiển (khách, tên miền, placement, lượt chuyển) nằm ở database điều khiển; route của khách chỉ chạm qua service dành cho nền tảng (`data/tenancy/admin.rs`, `require_platform`) | — |
 
@@ -278,18 +276,17 @@ trú dữ liệu; khách trong lúc chuyển, tách hay gộp.
 | S | Quản trị viên của khách khởi động một lượt chuyển hay tách gộp | `require_platform` + `kernel.tenants.move` / `relocate` (`data/tenancy/moves/http.rs`, `relocate/http.rs`) | — |
 | S | Khách giữ lưu lượng của tên miền không còn thuộc mình | Kiểm DNS lại hằng ngày; ba lần không thấy → `failed`; lỗi DNS không tính là không thấy (`data/tenancy/domains.rs`) | Tới khoảng ba ngày định tuyến cũ sau khi tên miền đổi chủ |
 | T | Mất hay nhân đôi dữ liệu khi chuyển | Mặc định chạy thử; kiểm trước (phiên bản schema, lượt chuyển đang chạy); sao chép chạy bằng job qua các pha trạng thái; bảng chép theo `tenant_id` với cột có kiểu (`data/tenancy/moves/`, `data/transfer.rs`) | Chuyển khi đang tải và placement database riêng chưa được đợt test 2026-11 phủ |
-| T | Tách hay gộp làm gãy tham chiếu | Mỗi module khai cách từng bảng đi theo (`Module::relocation`, `data/tenancy/relocate/policy.rs`, D-20261118-step38-relocation) | Cách suy từ cột chỉ là đoán; test của binary chặn bảng chưa khai (`crates/kernel/src/module.rs`), chỉ phủ module trong repo |
+| T | Tách hay gộp làm gãy tham chiếu | Mỗi module khai cách từng bảng đi theo (`Module::relocation`, `data/tenancy/relocate/policy.rs`) | Cách suy từ cột chỉ là đoán; test của binary chặn bảng chưa khai (`crates/kernel/src/module.rs`), chỉ phủ module trong repo |
 | I | Lộ thông tin kết nối của placement | URL kết nối và cài đặt kho file riêng được seal, gắn với ID placement (`data/tenancy/registry.rs`) | — |
-| I | Dữ liệu rời khỏi quốc gia đã cam kết | Lưu trú dữ liệu theo khách; chuyển tới placement ở nước khác hay không rõ nước bị từ chối (`data/tenancy/residency.rs`, D-360) | Quốc gia của placement do người vận hành khai, không đo được |
-| I | Sandbox sao chép dữ liệu cá nhân | Sandbox chỉ chép cấu hình, ở cùng placement với khách gốc và tự hết hạn (`data/tenancy/sandbox.rs`, D-232) | Tính trọn vẹn của "chỉ cấu hình" ở từng module **(cần kiểm chứng)** |
+| I | Dữ liệu rời khỏi quốc gia đã cam kết | Lưu trú dữ liệu theo khách; chuyển tới placement ở nước khác hay không rõ nước bị từ chối (`data/tenancy/residency.rs`) | Quốc gia của placement do người vận hành khai, không đo được |
+| I | Sandbox sao chép dữ liệu cá nhân | Sandbox chỉ chép cấu hình, ở cùng placement với khách gốc và tự hết hạn (`data/tenancy/sandbox.rs`) | Tính trọn vẹn của "chỉ cấu hình" ở từng module **(cần kiểm chứng)** |
 | D | Mở quá nhiều pool | Tối đa `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` pool, bỏ pool ít dùng nhất (`data/tenancy/registry.rs`) | — |
 | D | Cache cũ sau khi tạm ngừng khách hay gỡ tên miền | Xoá cache ngay trên máy chủ thực hiện thay đổi; máy chủ khác trong `AUTOXIDE_TENANCY_CACHE_SECONDS` | Tạm ngừng và gỡ tên miền mất tới một TTL ở máy chủ khác |
 | E | Khách chạm database của khách khác | Sổ database chỉ mở placement cho khách tìm từ credential, header hay tên miền đã xác minh; khách không tự đưa chuỗi kết nối | — |
 
 ## 7. Nhà cung cấp bên ngoài
 
-**Tài sản:** dòng tiền (thanh toán, hoàn tiền, tiền vào tài khoản — core không bao giờ giữ tiền của người mua,
-D-187); trạng thái vận đơn; hoá đơn thuế; thông tin tài khoản nhà cung cấp theo khách; secret của webhook gửi đi; vị
+**Tài sản:** dòng tiền (thanh toán, hoàn tiền, tiền vào tài khoản — core không bao giờ giữ tiền của người mua); trạng thái vận đơn; hoá đơn thuế; thông tin tài khoản nhà cung cấp theo khách; secret của webhook gửi đi; vị
 trí mạng của máy chủ (SSRF).
 
 **Điểm vào:**
@@ -298,7 +295,7 @@ trí mạng của máy chủ (SSRF).
   `/api/v1/shipping/webhooks/{carrier_code}/{hook}/{token}` (và dạng cũ); IPN của MoMo, biến động số dư SePay,
   callback trạng thái của GHN (`modules/momo`, `modules/sepay`, `modules/ghn`).
 - **Ra:** lời gọi thanh toán, vận chuyển, SMS (`modules/esms`), hoá đơn điện tử (`modules/einvoice_sepay`) và mail;
-  webhook gửi đi (`modules/webhooks`, chữ ký Standard Webhooks, D-081); OIDC discovery; SMTP của khách; web push
+  webhook gửi đi (`modules/webhooks`, chữ ký Standard Webhooks); OIDC discovery; SMTP của khách; web push
   (hợp đồng `WebPushSender`).
 - **Địa chỉ do người dùng chọn:** đích webhook, issuer OIDC, máy chủ SMTP, endpoint của push subscription,
   `return_url` của thanh toán, `return_url` của KYC.
@@ -306,7 +303,7 @@ trí mạng của máy chủ (SSRF).
 **Giả định tin cậy:**
 
 - Mỗi tài khoản nhà cung cấp thuộc một khách và do khách đó cấu hình; máy chủ không bao giờ dùng tạm tài khoản của
-  khách khác (`crates/kernel/src/contracts/provider.rs`, D-20261121-provider-accounts).
+  khách khác (`crates/kernel/src/contracts/provider.rs`).
 - Bộ nối nhà cung cấp trong repo ở **hạng thử nghiệm**: viết theo tài liệu công khai, chưa chạy với dịch vụ thật (đầu
   `lib.rs` của từng bộ nối).
 
@@ -317,9 +314,9 @@ trí mạng của máy chủ (SSRF).
 | T | Lệch số tiền, tiền tệ hay tài khoản mà vẫn ghi nhận thanh toán | Số tiền và tiền tệ so với thanh toán đã lưu; tiền vào phải đúng tài khoản ngân hàng của thanh toán (M-1); mục đối soát được nhận trước khi ghi nhận (M-2); hoàn tiền giới hạn theo số đã thu (L-6); nhà cung cấp hoàn tiền phải khớp (I-1) | Khoản thanh toán khác tiền tệ sau đối soát vào dead-letter, chưa có hướng dẫn cho người vận hành (P17) |
 | T | Callback bị gửi lại | Lượt gửi được chống trùng (rà soát, mục "Inbound webhooks") — cơ chế của từng bộ nối **(cần kiểm chứng)** | — |
 | R | Tranh cãi về điều nhà cung cấp đã báo | Lời gọi nhà cung cấp ghi log không có secret, kèm số đo (`contracts/provider.rs` `send`); bút toán sổ cái chỉ thêm | — |
-| I | Lộ secret của nhà cung cấp | Cài đặt secret được seal theo khách và dòng, chỉ ghi được qua API cài đặt (`contracts/provider.rs`, D-257) | — |
+| I | Lộ secret của nhà cung cấp | Cài đặt secret được seal theo khách và dòng, chỉ ghi được qua API cài đặt (`contracts/provider.rs`) | — |
 | I | Chuyển hướng mở sau thanh toán hay xác minh danh tính | `return_url` của thanh toán phải là `https://` trên tên miền đã xác minh của khách hay origin trong danh sách (P-5, `ledger.return_url_not_allowed`) | `return_url` của KYC chưa có danh sách (L-11, P16); hiện chưa có bộ nối xác minh danh tính nào |
-| I | SSRF: máy chủ gọi vào địa chỉ nội bộ | Bộ lọc chung `crates/kernel/src/security/net.rs` (D-149, D-20261121-ssrf-targets): IP không công khai bị từ chối lúc lưu; tên miền phân giải qua `PublicOnly` lúc kết nối (chống DNS rebinding), tắt chuyển hướng, bỏ qua proxy hệ thống (L-4); giao thức không phải HTTP phân giải một lần rồi nối đúng IP đó | 65 case SSRF mỗi database: không gì tới được listener trên máy |
+| I | SSRF: máy chủ gọi vào địa chỉ nội bộ | Bộ lọc chung `crates/kernel/src/security/net.rs`: IP không công khai bị từ chối lúc lưu; tên miền phân giải qua `PublicOnly` lúc kết nối (chống DNS rebinding), tắt chuyển hướng, bỏ qua proxy hệ thống (L-4); giao thức không phải HTTP phân giải một lần rồi nối đúng IP đó | 65 case SSRF mỗi database: không gì tới được listener trên máy |
 | I | Web push tới địa chỉ nội bộ | Push subscription chỉ nhận máy chủ công khai; hợp đồng `WebPushSender` đòi chỉ nối IP công khai (PT-10, `contracts/push.rs`) | Repo chưa có bộ gửi web push thật |
 | D | Lời gọi ra bị treo hay trả thân rất lớn | `http_client` có timeout, không chuyển hướng; thân response giới hạn bởi `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` (I-2); thân webhook giới hạn theo route (`webhook_max_bytes` của `ledger`) | — |
 | D | Lạm dụng chi phí SMS (mỗi tin do cửa hàng trả) | Giới hạn theo số, theo khối client và theo giờ (P-2, PT-4) | — |
@@ -340,12 +337,12 @@ vai client của API thuộc ranh giới 1–3.
 
 - AI tắt cho tới khi người cài cấu hình nhà cung cấp ([`docs/AI.vi.md`](AI.vi.md)).
 - Kết quả của mô hình là dữ liệu không tin cậy: phải khớp JSON Schema và chỉ thành **gợi ý hay bản nháp**; người
-  (hay agent có permission đăng) quyết định (D-109).
+  (hay agent có permission đăng) quyết định.
 - Luật cho mô hình ở `instructions`; dữ liệu người dùng chỉ ở `input` (`Prompt::new(…).input(…)`).
 
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |
-| S | Nội dung do kẻ tấn công kiểm soát (một đánh giá, một phiếu hỗ trợ, một mô tả sản phẩm) bảo mô hình làm việc khác (prompt injection) | Tách `instructions` và `input`; kết quả phải khớp JSON Schema (`ai.output_invalid`); mô hình không có tool và không có credential; kết quả chỉ là bản nháp (D-109) | Injection vẫn có thể làm lệch bản nháp; người duyệt là control. Bài do AI tạo mang `ai_generated`, lúc đăng ghi `ai_reviewed` ([`docs/AI.vi.md`](AI.vi.md)) |
+| S | Nội dung do kẻ tấn công kiểm soát (một đánh giá, một phiếu hỗ trợ, một mô tả sản phẩm) bảo mô hình làm việc khác (prompt injection) | Tách `instructions` và `input`; kết quả phải khớp JSON Schema (`ai.output_invalid`); mô hình không có tool và không có credential; kết quả chỉ là bản nháp | Injection vẫn có thể làm lệch bản nháp; người duyệt là control. Bài do AI tạo mang `ai_generated`, lúc đăng ghi `ai_reviewed` ([`docs/AI.vi.md`](AI.vi.md)) |
 | T | Bản nháp ghi đè sửa đổi của người | Bản dịch chỉ lưu khi không ai sửa bản đích từ lúc yêu cầu (`content.translation_conflict`) | — |
 | T | Kết quả mô hình mang markup hay link không an toàn | Bản dịch giữ link, ảnh và ID từ bản gốc; thẻ đánh số phải về đủ và đúng | Việc làm sạch mọi bản nháp AI trước khi client hiển thị **(cần kiểm chứng theo từng tính năng)** |
 | R | Ai đã đăng chữ do AI tạo | `ai_reviewed` kèm người và thời điểm khi đăng; chuỗi audit | — |

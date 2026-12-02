@@ -1,9 +1,9 @@
-//! Bảng `content_types`: loại nội dung tự định nghĩa của khách (bước 67, D-235).
+//! Bảng `content_types`: loại nội dung tự định nghĩa của khách (bước 67).
 
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-/// Dòng của `content_types` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+/// Dòng của `content_types` (lớp `db` của kernel).
 #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "content_types", scope = tenant)]
 pub(crate) struct ContentTypeRow {

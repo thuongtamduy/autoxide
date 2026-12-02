@@ -1,4 +1,4 @@
-//! Luồng trả trước một phần (D-232, phép tính ở [`crate::advance`]): công bố trên giỏ, lập kế hoạch lúc
+//! Luồng trả trước một phần (phép tính ở [`crate::advance`]): công bố trên giỏ, lập kế hoạch lúc
 //! đặt, khoản trả trước thành công → `partially_paid`, hàng về đủ → yêu cầu phần còn lại (link thanh
 //! toán qua `ledger`, hạn `balance_due_hours`), người mua mở lại link hết hạn, phần còn lại thành công →
 //! `paid`. Quá hạn và huỷ có giữ lại ở `advance_cancel.rs`.

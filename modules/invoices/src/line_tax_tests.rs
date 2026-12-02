@@ -1,4 +1,4 @@
-//! Test của cách tính thuế theo nhóm dòng (D-20261130-invoice-line-price-mode, kiểm độc lập #733): chia nhóm và thứ
+//! Test của cách tính thuế theo nhóm dòng (kiểm độc lập #733): chia nhóm và thứ
 //! tự nhóm, ảnh chụp gộp, chứng từ một nhóm giữ nguyên số và ảnh chụp của engine, thuế cố định chỉ giữ khi khớp, đơn
 //! giá chưa thuế gửi nhà cung cấp hoá đơn điện tử. Engine thuế giả ở đây: thuế suất theo mã loại thuế.
 

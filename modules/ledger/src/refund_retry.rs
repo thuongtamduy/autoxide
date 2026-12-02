@@ -1,4 +1,4 @@
-//! Lượt hoàn mà đối tác chưa trả lời (D-20261130-unclaimed-payments, kiểm độc lập #698 N1 và vòng 3).
+//! Lượt hoàn mà đối tác chưa trả lời (kiểm độc lập #698 N1 và vòng 3).
 //!
 //! - Lịch `ledger.retry_refunds`: lượt hoàn đã giữ chỗ (`pending`) mà đối tác chưa nhận (lỗi tạm: 409 / 429 / 5xx, chưa
 //!   có `provider_ref`) được gửi lại, không chờ bên gọi gửi lại — bên gọi có thể không bao giờ gửi lại. Đối tác chống trùng

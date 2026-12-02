@@ -1,6 +1,6 @@
 //! Nhà cung cấp đăng nhập của khách (bảng `auth_oidc_provider`, bước 40 P3): quản trị khách khai
 //! Google, Microsoft, GitHub hay một issuer OIDC bất kỳ. `client_secret` mã hoá khi lưu bằng lớp
-//! AEAD của kernel (bước 33, D-257) và không bao giờ trả lại.
+//! AEAD của kernel (bước 33) và không bao giờ trả lại.
 
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
@@ -37,14 +37,14 @@ pub(crate) struct ProviderRow {
     /// JSON: mảng tên miền email được phép; `None`: mọi tên miền.
     pub allowed_email_domains: Option<String>,
     pub allow_signup: bool,
-    /// `staff` hay `customer` (D-309): loại tài khoản đăng nhập bằng nhà cung cấp này.
+    /// `staff` hay `customer`: loại tài khoản đăng nhập bằng nhà cung cấp này.
     pub realm: String,
     pub default_org_id: Option<Uuid>,
     pub default_role_id: Option<Uuid>,
     pub enabled: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Người tạo hay sửa gần nhất (D-20261121-oidc-link-covers); `None`: dòng có từ trước.
+    /// Người tạo hay sửa gần nhất; `None`: dòng có từ trước.
     pub configured_by: Option<Uuid>,
 }
 
@@ -239,7 +239,7 @@ impl ProviderService {
         client: &OidcClient,
         input: NewProvider,
     ) -> Result<Provider, Error> {
-        // Nhà cung cấp tự liên kết tài khoản theo quyền của người cấu hình (D-20261121-oidc-link-covers),
+        // Nhà cung cấp tự liên kết tài khoản theo quyền của người cấu hình,
         // không theo phạm vi key: API key không được thêm hay sửa nó (pentest 2026-11).
         crate::access::require_session(principal)?;
         let mut problems = Vec::new();
@@ -371,8 +371,7 @@ impl ProviderService {
         }
         let mut problems = check(&row, client, &redirect_uris, allowed.as_deref());
         // Mọi lần sửa, không chỉ khi đổi trường mặc định: người sửa nhà cung cấp còn role mặc định
-        // (issuer, client, tự đăng ký, tên miền…) quyết định ai nhận role đó, nên phải tự trao được nó
-        // (D-20261125-durable-grants).
+        // (issuer, client, tự đăng ký, tên miền…) quyết định ai nhận role đó, nên phải tự trao được nó.
         problems.extend(self.check_defaults(tenant, principal, &row).await?);
         let secret_changed = changes.client_secret.is_some();
         if let Some(secret) = changes.client_secret {
@@ -675,8 +674,7 @@ fn domains(list: &[String]) -> Vec<String> {
 /// `auth.oidc_provider_updated`. Sức mạnh tự liên kết danh tính ngoài vào tài khoản có sẵn đo bằng
 /// quyền HIỆN TẠI của người cấu hình: tài khoản bị khoá (hay được trao quyền cao sau này) mà vẫn là
 /// người cấu hình thì nhà cung cấp kẻ tấn công dựng sẵn gộp được vào tài khoản quyền cao. Liên kết sẵn
-/// có vẫn đăng nhập được; chỉ ngừng tự liên kết cho tới khi người quản lý lưu lại nhà cung cấp
-/// (D-20261125-durable-grants).
+/// có vẫn đăng nhập được; chỉ ngừng tự liên kết cho tới khi người quản lý lưu lại nhà cung cấp.
 pub(crate) async fn forget_configurer_in(
     transaction: &TenantTx,
     tenant: &TenantContext,

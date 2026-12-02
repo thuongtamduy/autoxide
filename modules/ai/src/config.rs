@@ -1,4 +1,4 @@
-//! Cấu hình của module `ai` (D-109). Biến sinh chữ mang tiền tố `AUTOXIDE_AI_`, biến embedding
+//! Cấu hình của module `ai`. Biến sinh chữ mang tiền tố `AUTOXIDE_AI_`, biến embedding
 //! mang tiền tố `AUTOXIDE_EMBEDDING_`. Không đặt gì thì AI tắt và mọi thứ khác chạy như cũ.
 
 use std::time::Duration;

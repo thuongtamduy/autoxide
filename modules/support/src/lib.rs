@@ -1,4 +1,4 @@
-//! Module `support`: phiếu hỗ trợ khách hàng (bước 53, D-204).
+//! Module `support`: phiếu hỗ trợ khách hàng (bước 53).
 //!
 //! Người mua (có tài khoản hay vãng lai) gửi yêu cầu; nhân viên của nút (cửa hàng, gian hàng) nhận,
 //! trả lời, theo dõi tới khi xong. Khiếu nại có hạn luật định ở `compliance`, tranh chấp ở
@@ -125,11 +125,11 @@ impl Module for SupportModule {
         context.provide::<dyn api::SupportIntake>(service.clone())?;
         // Email trả lời vào lại phiếu (module nhận thư gọi vào; tắt theo chính sách).
         context.provide::<dyn api::InboundMail>(service.clone())?;
-        // Điểm cắm cho module đăng ký sau (`shipping`, `orders`): nguồn câu trả lời từ dữ liệu (D-230).
+        // Điểm cắm cho module đăng ký sau (`shipping`, `orders`): nguồn câu trả lời từ dữ liệu.
         context.provide::<dyn api::SupportFacts>(Arc::new(service.parts.facts.clone()))?;
         // Bộ trả lời tự động cho chat (bước 61).
         context.provide::<dyn api::AutoResponder>(service.clone())?;
-        // Phiếu là một loại đối tượng (D-123): vụ việc khiếu nại của `compliance` trỏ tới nó.
+        // Phiếu là một loại đối tượng: vụ việc khiếu nại của `compliance` trỏ tới nó.
         context.resource_type("support.ticket", Arc::new(intake::TicketResolver))?;
         // Hộp việc (bước 51): phiếu đang chờ nhân viên.
         context.contribute::<dyn WorkSource>(Arc::new(sla::Waiting))?;

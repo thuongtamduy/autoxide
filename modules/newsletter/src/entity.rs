@@ -1,4 +1,4 @@
-//! Bảng của module `newsletter` (lớp `db` của kernel, D-20261126-kernel-data-layer). Chỉ dùng trong module này.
+//! Bảng của module `newsletter` (lớp `db` của kernel). Chỉ dùng trong module này.
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -36,7 +36,7 @@ pub(crate) struct CampaignRow {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// `static` (gửi đúng như viết) hay `template` (mẫu dựng riêng cho từng người nhận, D-367).
+    /// `static` (gửi đúng như viết) hay `template` (mẫu dựng riêng cho từng người nhận).
     pub format: String,
 }
 
@@ -61,7 +61,7 @@ pub(crate) struct DeliveryRow {
     pub sent_at: Option<Timestamp>,
     /// Lý do `skipped` / `failed` (`suppressed`, `unsubscribed`, `hard_bounce`…).
     pub error: Option<String>,
-    /// Người nhận huỷ đăng ký bằng link của chính thư này (D-269).
+    /// Người nhận huỷ đăng ký bằng link của chính thư này.
     pub unsubscribed_at: Option<Timestamp>,
     pub created_at: Timestamp,
 }
@@ -136,7 +136,7 @@ pub(crate) struct SubscriptionRow {
     pub confirmed_at: Option<Timestamp>,
     pub unsubscribed_at: Option<Timestamp>,
     pub updated_at: Timestamp,
-    /// Sổ đồng ý của `compliance` đã biết tới đâu: `''`, `granted` hay `withdrawn` (D-367).
+    /// Sổ đồng ý của `compliance` đã biết tới đâu: `''`, `granted` hay `withdrawn`.
     pub ledger_state: String,
 }
 

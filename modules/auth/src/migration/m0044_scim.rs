@@ -1,4 +1,4 @@
-//! Đồng bộ nhân viên qua SCIM 2.0 (bước 66, D-20261121-scim): token SCIM của khách và liên kết tài
+//! Đồng bộ nhân viên qua SCIM 2.0 (bước 66): token SCIM của khách và liên kết tài
 //! khoản nhân sự với người dùng ở hệ thống danh tính của khách (Entra ID, Okta, Google). Bảng cấp
 //! khách: khoá chính `(tenant_id, id)`. Không foreign key — liên kết xoá cùng tài khoản trong
 //! transaction của lệnh xoá (như `auth_identity`).

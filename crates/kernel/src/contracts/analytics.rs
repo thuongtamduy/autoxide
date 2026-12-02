@@ -1,4 +1,4 @@
-//! Analytics event types and funnels declared by modules (step 57, D-220): a module says "which events my
+//! Analytics event types and funnels declared by modules (step 57): a module says "which events my
 //! website / server produces" with [`AnalyticsEvent`] (`Module::analytics_events`) and "which funnels are
 //! worth measuring" with [`Funnel`] (`Module::funnels`). The `analytics` module reads the
 //! [`AnalyticsCatalog`] at startup: it accepts website events only for declared types (unknown types are
