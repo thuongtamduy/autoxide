@@ -24,9 +24,6 @@ pub fn run() -> ExitCode {
         Err(errors) => return report_invalid_configuration(&errors),
     };
     let config = settings.config.clone();
-    // Tệp SQLite do chính lần chạy này tạo mà `serve` lỗi trước khi có bảng nào: dọn, để lần sau
-    // không gặp thư mục `data/` mồ côi (xem `CreatedByThisRun`).
-    let created = CreatedByThisRun::watch(&config.database);
     let task = async move {
         for (name, nearest) in settings::unknown_variables() {
             tracing::warn!(
@@ -39,10 +36,7 @@ pub fn run() -> ExitCode {
     };
     match run_with_observability(&config, task) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            created.clean_up();
-            report_failure(&error)
-        }
+        Err(error) => report_failure(&error),
     }
 }
 
@@ -65,21 +59,23 @@ impl CreatedByThisRun {
         Self { file: Some(file), directory }
     }
 
-    /// Chỉ xoá tệp còn nguyên một trang trống (<= 4096 byte, chưa có bảng nào): tệp đã có dữ liệu thì không
-    /// bao giờ đụng tới. Lỗi xoá bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
-    fn clean_up(&self) {
+    /// Xoá tệp SQLite do lần chạy này tạo, nhưng CHỈ khi SQLite tự xác nhận nó không có bảng nào (kể cả phần còn
+    /// nằm trong `-wal`: kích thước tệp chính không nói lên gì ở chế độ WAL). Tệp có bảng, hay nghi ngờ gì thì
+    /// giữ nguyên. Lỗi xoá bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
+    async fn clean_up(&self) {
         let Some(file) = &self.file else { return };
-        if std::fs::metadata(file).is_ok_and(|meta| meta.len() <= 4096) {
-            let _ = std::fs::remove_file(file);
-            for suffix in ["-wal", "-shm"] {
-                let mut side = file.clone().into_os_string();
-                side.push(suffix);
-                let _ = std::fs::remove_file(side);
-            }
-            if let Some(directory) = &self.directory {
-                // `remove_dir` chỉ xoá thư mục rỗng.
-                let _ = std::fs::remove_dir(directory);
-            }
+        if !autoxide_kernel::database::sqlite_file_has_no_tables(file).await {
+            return;
+        }
+        let _ = std::fs::remove_file(file);
+        for suffix in ["-wal", "-shm"] {
+            let mut side = file.clone().into_os_string();
+            side.push(suffix);
+            let _ = std::fs::remove_file(side);
+        }
+        if let Some(directory) = &self.directory {
+            // `remove_dir` chỉ xoá thư mục rỗng.
+            let _ = std::fs::remove_dir(directory);
         }
     }
 }
@@ -89,7 +85,16 @@ pub async fn serve<F>(settings: Settings, shutdown: F) -> Result<(), String>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    let (runtime, listeners) = prepare(settings).await?;
+    // Chỉ lỗi KHỞI ĐỘNG mới dọn (xem `CreatedByThisRun`): qua `prepare` rồi là máy chủ đã nhận request, mọi lỗi
+    // sau đó không được đụng tới dữ liệu.
+    let created = CreatedByThisRun::watch(&settings.config.database);
+    let (runtime, listeners) = match prepare(settings).await {
+        Ok(started) => started,
+        Err(error) => {
+            created.clean_up().await;
+            return Err(error);
+        }
+    };
     run_server(runtime, listeners, shutdown).await
 }
 
@@ -368,32 +373,68 @@ mod tests {
         crate::settings::read_with(&source, Vec::new()).unwrap().config.database
     }
 
-    #[test]
-    fn serve_loi_don_tep_sqlite_rong_do_chinh_no_tao() {
-        let root =
-            std::env::temp_dir().join(format!("autoxide-serve-clean-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let file = root.join("data").join("a.sqlite");
-        let created = CreatedByThisRun::watch(&config_for(&file));
-        // `Database::connect` tạo thư mục và tệp trống rồi `serve` lỗi.
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, vec![0u8; 4096]).unwrap();
-        created.clean_up();
-        assert!(!root.join("data").exists(), "thư mục data/ rỗng phải được dọn");
+    fn sqlite_settings(file: &std::path::Path, address: &str) -> crate::settings::Settings {
+        let url = format!("sqlite://{}", file.display());
+        let source = autoxide_kernel::config::ConfigSource::from_pairs([
+            ("DATABASE_URL", url.as_str()),
+            ("AUTOXIDE_HTTP_ADDRESS", address),
+        ]);
+        crate::settings::read_with(&source, Vec::new()).unwrap()
+    }
 
-        // Tệp đã có dữ liệu (hay có từ trước) thì không bao giờ xoá.
-        let existing = root.join("old.sqlite");
-        std::fs::write(&existing, vec![0u8; 8192]).unwrap();
-        let before = CreatedByThisRun::watch(&config_for(&existing));
-        before.clean_up();
-        assert!(existing.exists());
-        let grown = root.join("data2").join("b.sqlite");
-        let created = CreatedByThisRun::watch(&config_for(&grown));
-        std::fs::create_dir_all(grown.parent().unwrap()).unwrap();
-        std::fs::write(&grown, vec![0u8; 8192]).unwrap();
-        created.clean_up();
-        assert!(grown.exists(), "tệp đã có bảng không bị xoá");
-        std::fs::remove_dir_all(&root).unwrap();
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("autoxide-serve-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        root
+    }
+
+    // Lỗi khởi động (còn migration chưa áp dụng) trên thư mục mới: tệp trống và `data/` do chính lần chạy tạo bị dọn.
+    #[tokio::test]
+    async fn serve_loi_khoi_dong_don_tep_sqlite_rong_do_chinh_no_tao() {
+        let root = scratch("clean");
+        let file = root.join("data").join("a.sqlite");
+        let error = super::serve(sqlite_settings(&file, "127.0.0.1:0"), std::future::ready(()))
+            .await
+            .unwrap_err();
+        assert!(error.contains("migrate up"), "{error}");
+        assert!(!root.join("data").exists(), "thư mục data/ rỗng phải được dọn");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Tệp đã có bảng (dù dữ liệu còn nằm trong `-wal`, kết nối còn mở) không bao giờ bị xoá.
+    #[tokio::test]
+    async fn don_dep_khong_xoa_tep_da_co_bang_ke_ca_khi_nam_trong_wal() {
+        let root = scratch("wal");
+        let file = root.join("data").join("b.sqlite");
+        let created = CreatedByThisRun::watch(&config_for(&file));
+        let settings = sqlite_settings(&file, "127.0.0.1:0");
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        settings.modules.migrator().unwrap().up(&db).await.unwrap();
+        // Chưa đóng `db`: chưa checkpoint, phần lớn dữ liệu còn trong `-wal`.
+        created.clean_up().await;
+        assert!(file.exists(), "tệp đã có bảng không bị xoá");
+        let _ = db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Lỗi SAU khởi động (cổng bận, đã migrate) thì không đụng tới dữ liệu: `prepare` lỗi nhưng tệp có bảng.
+    #[tokio::test]
+    async fn serve_loi_cong_ban_sau_migrate_giu_nguyen_tep_co_du_lieu() {
+        let root = scratch("busy");
+        let file = root.join("data").join("c.sqlite");
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = taken.local_addr().unwrap().to_string();
+        let settings = sqlite_settings(&file, &address);
+        let db =
+            autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
+        settings.modules.migrator().unwrap().up(&db).await.unwrap();
+        let _ = db.close().await;
+        let error = super::serve(settings, std::future::ready(())).await.unwrap_err();
+        assert!(error.contains("cannot listen"), "{error}");
+        assert!(file.exists(), "tệp có bảng phải còn");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
