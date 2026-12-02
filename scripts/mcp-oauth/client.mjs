@@ -98,6 +98,8 @@ async function api(method, path, { token, body } = {}) {
   const headers = { accept: 'application/json' };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
+  // POST cần quyền bắt buộc `Idempotency-Key`: mỗi lượt gọi một UUID mới (script không gọi lại).
+  if (method === 'POST') headers['idempotency-key'] = crypto.randomUUID();
   const response = await fetch(`${BASE}${path}`, {
     method,
     headers,
