@@ -1185,6 +1185,8 @@ cả SQLite và Postgres.
       dựng router; cùng `background_threads` của jemalloc, RSS lúc rảnh SQLite 246 → 171 MB, Postgres 240 → 165 MB
 - [x] G9: `scripts/loadtest.sh` in CPU ms / request (và `LOADTEST_ONLY=find`), `load-compare.py` báo cột CPU;
       `docs/CAPACITY.md` EN+VI theo số đo thật
+- [x] G9: `docs/quality/load-baseline.json` điền từ hai lần `load.yml` trên bec6e1c8 (lấy số tệ hơn; runner dao động tới 2×;
+      chạy cùng lúc `main` d3c12943 chậm hơn: Postgres `auth/me` 1 187 so với 2 693 req/s), kèm `cpu_ms_per_request`
 - [x] Tìm kiếm `LIKE '%…%'` quét cả bảng → chỉ mục trigram sau trait `TextIndex` cho `kernel_search_docs`: SQLite FTS5
       `trigram` (contentless, trigger), Postgres `pg_trgm` GIN; `LIKE` vẫn quyết định nên kết quả không đổi. Đo 100k
       dòng (bản debug, có thống kê): chữ hiếm SQLite 150 → 2 ms, Postgres 95 → 3 ms; không khớp SQLite 133 → 0,7 ms,
