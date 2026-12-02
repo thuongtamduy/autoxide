@@ -95,7 +95,7 @@ async fn thao_tac_chi_bearer_tu_choi_api_key() {
         let key = created["data"]["key"].as_str().unwrap_or_else(|| panic!("{created}")).to_owned();
         // Key dùng được (không bị chặn vì chờ duyệt hay hết hạn): từ chối bên dưới là do operation, không do key hỏng.
         let me = app.get("/api/v1/auth/me").token(&key).send().await.unwrap();
-        assert_eq!(me.status().as_u16(), 200, "{}", me.json());
+        assert_eq!(me.status_code().as_u16(), 200, "{}", me.json());
 
         let mut findings = Vec::new();
         for (method, path, operation) in &operations {
