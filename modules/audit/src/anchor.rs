@@ -166,10 +166,7 @@ impl AuditAnchor for DirectoryAnchor {
             let mut newest: Option<String> = None;
             for entry in entries {
                 let name = entry?.file_name().to_string_lossy().into_owned();
-                let numbered = name.len() == 25
-                    && name.ends_with(".json")
-                    && name.bytes().take(20).all(|byte| byte.is_ascii_digit());
-                if numbered && newest.as_ref().is_none_or(|current| name > *current) {
+                if numbered(&name) && newest.as_ref().is_none_or(|current| name > *current) {
                     newest = Some(name);
                 }
             }
@@ -194,8 +191,8 @@ impl AuditAnchor for DirectoryAnchor {
             let mut found = Vec::new();
             for entry in entries {
                 let path = entry?.path();
-                // Bỏ file tạm (`.…tmp`) của lần ghi đang dở.
-                if path.extension().is_some_and(|extension| extension == "json") {
+                // Cùng bộ lọc với `latest`: chỉ file `<số thứ tự 20 chữ số>.json` (bỏ file tạm của lần ghi đang dở).
+                if path.file_name().is_some_and(|name| numbered(&name.to_string_lossy())) {
                     let checkpoint: Checkpoint = serde_json::from_slice(&std::fs::read(&path)?)
                         .map_err(std::io::Error::other)?;
                     found.push(checkpoint);
@@ -207,6 +204,13 @@ impl AuditAnchor for DirectoryAnchor {
         found.sort_by_key(|checkpoint| checkpoint.sequence);
         Ok(found)
     }
+}
+
+/// Tên file checkpoint: số thứ tự 20 chữ số + `.json`.
+fn numbered(name: &str) -> bool {
+    name.len() == 25
+        && name.ends_with(".json")
+        && name.bytes().take(20).all(|byte| byte.is_ascii_digit())
 }
 
 async fn blocking<T: Send + 'static>(

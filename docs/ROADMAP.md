@@ -271,8 +271,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       (`docs/error-codes.md`), `Idempotency-Key` bắt buộc với `POST` đã đăng nhập
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool — đã có 14 việc (`evals/agent/tasks/`), bộ khung `e2e::agent_eval` (mô hình
-      giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án thêm secret `AGENT_EVAL_AI_API_KEY` và biến chọn
-      mô hình, chạy đêm đầu, chép kết quả vào `docs/quality/agent-eval.json`
+      giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án tạo tổ chức API từ trang thanh toán gói Claude Team (gói kèm tín dụng API
+      hằng tháng), lấy API key vào secret `AGENT_EVAL_AI_API_KEY` + biến `AGENT_EVAL_AI_MODEL`, chạy lượt đầu, chép kết
+      quả vào `docs/quality/agent-eval.json` (không cần sửa code). Hướng phụ nếu không dùng được tín dụng API: chuyển bên
+      chạy agent sang chính Claude Code (`claude -p` + `claude mcp add` vào `/mcp`, token `claude setup-token` ở secret
+      `CLAUDE_CODE_OAUTH_TOKEN`, không chạy cho PR từ fork, hết hạn mức thì "bỏ qua"), gỡ đường gọi API cũ cùng đợt
 - [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
       `sdk-python`; wheel đính kèm bản phát hành)
 - [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
@@ -488,11 +491,36 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         thời gian, hay hẹn giờ trong tiến trình thay hàng đợi trong database
   - [ ] Neo, kiểm độc lập vòng 4 (03/12), để lại: sau tách / gộp khách, dòng ghi lại giữ `recorded_at` gốc nên doctor
         báo "chưa neo" tới lượt job kế (≤ 15 phút); đổi trạng thái khách trong sổ sang `moving` / `provisioning` kéo
-        hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"
-  - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
-        `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
-        §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module
-        mà phiên khác đang sửa
+        hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"; lượt dời
+        dài hơn 24 giờ (hay khách kẹt ở `provisioning`) thì doctor báo trễ; nhánh "khách đã xoá / gộp không tính trễ" chưa
+        có test riêng (kiểm vòng 5, 03/12)
+  - [ ] Mã hoá theo trường (CHƯA bắt đầu; làm ở phiên mới). Đầu vào: `docs/research/g13-field-encryption-audit.md`
+        (mục "Đối chiếu với code" ở đầu file: đã làm / khác thiết kế / còn lại), §14.2 a–l của
+        `docs/research/kernel-contract-1-0.md` (nguồn duy nhất cho phần ghép vào `db`), quyết định ở `docs/DECISIONS.md`
+        mục "Khoá và secret". Đã có sẵn: `crates/kernel/src/security/keys/` — `DataKeys` (`active`/`all`/`rotate`/`retire`,
+        `for_tenant`, `on`), `KeyKind::Data | Lock | Index` bọc bằng tenant key, `init_tenant` + `autoxide keys init`,
+        `kernel_tenant_keys` / `kernel_data_keys`, lỗi `db.tenant_key_missing` / `kernel.tenant_key_not_initialized`.
+        Thứ tự làm (mỗi bước một commit, gộp `develop` + kiểm độc lập sau mỗi bước):
+        1. Gộp `develop` trước (lớp `crates/kernel/src/data/db/` đổi nhiều). Kernel: codec `enc:v1:<dek_id>:<b64>` với AAD
+           §14.2 g (khung độ dài: "enc", "v1", dek_id, purpose, khách, khoá chính), dùng `aead.rs`/`framed` đã có;
+           `kernel_field_states (tenant_id, purpose, state, updated_at)` chỉ tiến `plaintext → migrating → encrypted`.
+        2. Kernel `db`: `Sensitive<T, C>` (`T` = `String` / `serde_json::Value`), `BlindIndex<T>`, `Col<R, T, K>` với
+           `K ∈ Plain | Key | Sealed | Index` (`DbField::Kind`); chỉ `Plain` `Settable`; mã hoá trong `insert` /
+           `update_one(pk).set_sensitive(…)` sau bước kiểm khách, khoá nạp trước `BEGIN` (§14.2 e); `db.sql` từ chối
+           `Sensitive`; derive từ chối `Sensitive` trên record `scope = global`; `RecordInfo` mang loại + purpose
+           (`<module>.<đuôi bảng>.<trường>`); `check_records` kiểm trùng purpose / cột không phải `TEXT`.
+        3. `reveal(handle, principal)` kiểm `<module>.read_<lớp>` tại nút của dòng + ghi audit (§14.2 c, d). Cần bước
+           egress §14.1 (chưa có) — nếu chưa có thì làm phần tối thiểu: audit ghi đồng bộ trong `TenantTx`, đường đọc ghi
+           trước khi trả response, lỗi `kernel.audit_unavailable`.
+        4. Job `kernel.fields.rekey` (compare-and-swap theo pk), `autoxide keys finalize <purpose>` (quét + chuyển trạng
+           thái trong một transaction; không `--force`), `keys rekey`, bước doctor `db.field_not_encrypted`.
+        5. Module: `compliance` (số định danh KYC; blind index cho chống trùng, khoá `lock` không sinh lại) và `ledger`
+           (số tài khoản chi trả, `class::Financial`). Migration mở rộng-rồi-thu-hẹp làm trọn trong phiên, có `down`;
+           luật "kernel sạch": chuyển xong cột nào thì gỡ đường ghi bản rõ của cột đó cùng đợt.
+        6. Tách / gộp khách mã hoá lại bằng khoá khách đích (§14.2 j); `SandboxCopy` chép dạng đã che; xuất dữ liệu khách
+           không kèm DEK; retention key (mục dưới) trước khi xoá khách có dữ liệu mã hoá trong bảng giữ lại.
+        Lưu ý: tenant key chỉ tạo bằng `keys init` (không tạo lười); khách mới chưa tự có tenant key; test dùng
+        `AUTOXIDE_KEY_STORE` thư mục tạm (xem `crates/kernel/tests/integration/data_keys.rs`)
   - [ ] Retention key: bọc lại DEK của bảng trong `Module::retained_tables` trước khi xoá khách huỷ tenant key
   - [ ] `KeyProvider` của module bộ nối (KMS / Vault) cắm thay `LocalKeyProvider` (hiện kernel luôn dùng bản local);
         lệnh xoay khoá chuỗi audit (`DataKeys::rotate` đã có, chưa có lệnh CLI)
