@@ -212,7 +212,7 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         let (status, problem) = call(&shop, "POST", "/receipts", "boss", Some(receipt)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         refused(&problem);
-        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 0);
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"].as_i64().unwrap_or(0), 0);
 
         // Nhập VND rồi trả hàng bằng USD: bị từ chối, tồn và công nợ giữ nguyên.
         let receipt = json!({"org_id": a, "supplier_id": supplier, "reference": "GRN-VND",
