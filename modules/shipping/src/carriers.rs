@@ -79,7 +79,11 @@ fn parse_environment(problems: &mut Vec<FieldError>, raw: Option<&str>) -> Optio
     let raw = raw?;
     let parsed = Environment::parse(Some(raw));
     if parsed.is_none() {
-        problems.push(FieldError::new("environment", "invalid", "must be `production` or `sandbox`"));
+        problems.push(FieldError::new(
+            "environment",
+            "invalid",
+            "must be `production` or `sandbox`",
+        ));
     }
     parsed
 }

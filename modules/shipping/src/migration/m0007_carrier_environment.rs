@@ -49,8 +49,6 @@ impl MigrationTrait for Migration {
             .and_where(Expr::col("environment").eq("sandbox"))
             .to_owned();
         manager.exec_stmt(restore).await?;
-        manager
-            .alter_table(Table::alter().table(TABLE).drop_column("environment").to_owned())
-            .await
+        manager.alter_table(Table::alter().table(TABLE).drop_column("environment").to_owned()).await
     }
 }
