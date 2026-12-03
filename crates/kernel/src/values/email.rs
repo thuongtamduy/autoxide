@@ -70,6 +70,9 @@ fn domain_ok(local_len: usize, domain: &str) -> bool {
         && !unicode.chars().any(is_hidden)
         && canonical
         && ascii_domain(&ascii)
+        // Giữ cả giới hạn cũ: mỗi nhãn dạng Unicode cũng tối đa 63 byte UTF-8 (module dựa vào nó; bên gửi thư có thể
+        // dùng dạng Unicode khi máy chủ nhận hỗ trợ SMTPUTF8).
+        && domain.split('.').all(|label| label.len() <= LABEL_MAX)
         && local_len + 1 + ascii.len() <= MAX_LENGTH
 }
 
@@ -293,6 +296,8 @@ mod tests {
         assert!(is_valid("name@Ví-Dụ.vn"));
         // Nhãn 63 byte UTF-8 nhưng dạng `xn--` dài hơn 63: máy gửi thư không gửi được.
         assert!(!is_valid(&format!("a@{}ệ.com", "a".repeat(60))));
+        // Dạng `xn--` ngắn nhưng dạng Unicode quá 63 byte: vẫn từ chối như luật cũ.
+        assert!(!is_valid(&format!("a@{}.com", "é".repeat(32))));
     }
 
     #[test]
