@@ -658,7 +658,7 @@ impl CatalogService {
         }
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
-        self.detail(tenant, after).await
+        self.detail_latest(tenant, after).await
     }
 
     /// Thêm biến thể cho sản phẩm. Quá một biến thể cần tính năng `catalog.variants`.
