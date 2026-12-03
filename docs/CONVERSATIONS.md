@@ -70,8 +70,8 @@ customer, or for the assigned agent — one notice per conversation and window, 
 
 ## Calls
 
-- `PUT /voice/lines/{org_id}` sets the unit's line: provider, hotline, call-back hours (default 08:00–20:00 every day,
-  UTC+7), recording (off by default). The first response carries `webhook_path` for the provider — keep it.
+- `PUT /voice/lines/{org_id}` sets the unit's line: provider, hotline, call-back hours (default 08:00–20:00 every day, local
+  time of the unit: its setting `organizations.timezone`, UTC when unset), recording (off by default). The first response carries `webhook_path` for the provider — keep it.
 - Customers read `GET /me/threads/{id}/voice` first (hide call buttons when `available` is false). `POST
   /me/threads/{id}/calls` starts a browser call and returns a token for the provider's WebRTC SDK. `POST
   /me/threads/{id}/callbacks` asks to be called back at the account's verified phone number, in a window within the

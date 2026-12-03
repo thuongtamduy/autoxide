@@ -3,7 +3,7 @@
 //! lời theo ưu tiên (phút làm việc), giờ làm, ngày nghỉ, múi giờ, số ngày tự đóng, cho khách vãng
 //! lai mở phiếu, cài đặt trả lời tự động.
 
-use autoxide_kernel::time::Date;
+use autoxide_kernel::time::{Date, TimeZone};
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -21,6 +21,10 @@ use crate::permissions::SETTINGS_MANAGE;
 use crate::service::{SupportService, finish, now, org_exists};
 use crate::status::Priority;
 use crate::tickets::DEFAULT_CATEGORIES;
+
+fn utc() -> TimeZone {
+    TimeZone::UTC
+}
 
 /// Support policy of an organization unit. Units without their own policy use the nearest unit
 /// above that has one, else the defaults.
@@ -41,8 +45,10 @@ pub(crate) struct Policy {
     /// Days off (`YYYY-MM-DD`, local date).
     #[schema(value_type = Vec<String>, example = json!(["2026-09-02"]))]
     pub holidays: Vec<Date>,
-    /// Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    pub utc_offset_minutes: i32,
+    /// Time zone of the unit (the setting `organizations.timezone`, inherited down the tree): working hours and
+    /// `holidays` are local to it. Filled in when the policy is read; never stored here.
+    #[serde(skip, default = "utc")]
+    pub(crate) zone: TimeZone,
     /// A solved ticket closes after this many days without a new message (1 to 90).
     pub auto_close_days: i32,
     /// Guests (no account) may open tickets.
@@ -75,7 +81,7 @@ impl Default for Policy {
             resolve_minutes: minutes([2700, 1620, 960, 480]),
             business_hours: default_hours(),
             holidays: Vec::new(),
-            utc_offset_minutes: 420,
+            zone: TimeZone::UTC,
             auto_close_days: 7,
             guest_tickets: true,
             inbound_email: false,
@@ -89,7 +95,7 @@ impl Default for Policy {
 
 impl Policy {
     pub(crate) fn calendar(&self) -> Option<Calendar> {
-        Calendar::new(&self.business_hours, &self.holidays, self.utc_offset_minutes)
+        Calendar::new(&self.business_hours, &self.holidays, self.zone.clone())
     }
 
     pub(crate) fn first_response(&self, priority: Priority) -> Option<i64> {
@@ -148,13 +154,6 @@ impl Policy {
         if self.holidays.len() > 400 {
             problems.push(FieldError::new("holidays", "invalid", "list at most 400 days"));
         }
-        if !(-720..=840).contains(&self.utc_offset_minutes) {
-            problems.push(FieldError::new(
-                "utc_offset_minutes",
-                "invalid",
-                "must be between -720 and 840",
-            ));
-        }
         if !(1..=90).contains(&self.auto_close_days) {
             problems.push(FieldError::new(
                 "auto_close_days",
@@ -201,12 +200,37 @@ pub(crate) struct Effective {
 }
 
 impl SupportService {
-    /// Chính sách đang hiệu lực ở nút `org` (của nút, của tổ tiên gần nhất, hay mặc định).
+    /// Chính sách đang hiệu lực ở nút `org` (của nút, của tổ tiên gần nhất, hay mặc định), kèm múi giờ của nút.
     pub(crate) async fn policy(
         &self,
         tenant: &TenantContext,
         org: Uuid,
     ) -> Result<Effective, Error> {
+        let mut effective = self.stored_policy(tenant, org).await?;
+        effective.policy.zone = self.zone_of(tenant, org).await;
+        Ok(effective)
+    }
+
+    /// Múi giờ của nút `org`: cài đặt `organizations.timezone` (kế thừa theo cây). Chưa đặt, không đọc được, hay
+    /// không cài `organizations` thì UTC.
+    async fn zone_of(&self, tenant: &TenantContext, org: Uuid) -> TimeZone {
+        let Some(orgs) = &self.parts.orgs else {
+            return TimeZone::UTC;
+        };
+        match orgs.setting(tenant, OrgId::from_uuid(org), "organizations.timezone").await {
+            Ok(found) => found
+                .and_then(|found| found.value)
+                .and_then(|value| value.as_str().and_then(TimeZone::get))
+                .unwrap_or(TimeZone::UTC),
+            Err(error) => {
+                tracing::warn!(%error, %org, "cannot read the unit time zone; using UTC");
+                TimeZone::UTC
+            }
+        }
+    }
+
+    /// Chính sách đã lưu (hay mặc định), chưa gắn múi giờ.
+    async fn stored_policy(&self, tenant: &TenantContext, org: Uuid) -> Result<Effective, Error> {
         let read = tenant.db().read();
         let node = OrgId::from_uuid(org);
         let mut lineage = OrgTree::ancestors(&read, tenant.id(), node).await?;
@@ -279,6 +303,8 @@ impl SupportService {
         }
         self.settings_event(&transaction, tenant, principal, json!({"policy": org})).await?;
         transaction.commit().await?;
+        let mut policy = policy;
+        policy.zone = self.zone_of(tenant, org).await;
         Ok(Effective { policy, from: Some(org) })
     }
 

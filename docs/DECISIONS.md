@@ -123,6 +123,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Thời gian
 - Mọi thời gian dùng `autoxide_kernel::time::{Timestamp, Date}` (bọc `jiff` 1.0, múi giờ IANA nhúng trong binary); module không khai `jiff` / `chrono`. SQLite lưu chuỗi RFC 3339 đuôi `+00:00`, Postgres `timestamptz`; JSON là RFC 3339 đuôi `Z`.
+- Múi giờ một cách: tên IANA, lấy từ cài đặt `organizations.timezone` của nút (kế thừa theo cây, mặc định UTC); module không giữ độ lệch UTC hay múi giờ riêng (`support`, `conversations`, `bookings`, `orders`… cùng đọc cài đặt này). Giờ mùa hè xử lý bằng `TimeZone` của kernel. Ngoại lệ có chủ đích: thân quy tắc pháp lý có ngày hiệu lực (gói `vn` của `compliance`: `notifications.send_windows`, `cases.deadlines`…) khai `utc_offset_minutes` cố định vì áp theo giờ Việt Nam, không phải theo nút.
 - `Timestamp::now()` cắt về micro giây để giá trị trong bộ nhớ bằng giá trị đọc lại trên cả hai database.
 
 ### Khoá và ghi đồng thời

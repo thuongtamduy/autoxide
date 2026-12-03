@@ -38,9 +38,8 @@ pub(crate) struct VoiceInfoResponse {
     /// Calls are recorded: show `recording_notice` and send `recording_ack: true`.
     pub recording: bool,
     pub recording_notice: Option<String>,
-    /// When the shop calls back (local time of the shop).
+    /// When the shop calls back (local time of the unit: its setting `organizations.timezone`).
     pub callback_hours: Vec<Range>,
-    pub utc_offset_minutes: Option<i32>,
 }
 
 /// A call. Phone numbers are never included.
@@ -150,8 +149,8 @@ pub(crate) struct LineResponse {
     pub provider: String,
     pub hotline: String,
     pub recording_enabled: bool,
+    /// Call-back hours, in the local time of the unit (its setting `organizations.timezone`).
     pub callback_hours: Vec<Range>,
-    pub utc_offset_minutes: i32,
     pub active: bool,
     /// Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
     /// new token was made — keep it, it is not shown again.
@@ -169,7 +168,6 @@ impl LineResponse {
             hotline: line.hotline,
             recording_enabled: line.recording_enabled,
             callback_hours: hours,
-            utc_offset_minutes: line.utc_offset_minutes,
             active: line.active,
             updated_at: line.updated_at,
         }
@@ -208,7 +206,6 @@ pub(crate) async fn voice_info(
             recording: info.recording,
             recording_notice: info.recording_notice,
             callback_hours: info.line.as_ref().map(hours_of).unwrap_or_default(),
-            utc_offset_minutes: info.line.as_ref().map(|line| line.utc_offset_minutes),
         },
     })
 }
@@ -662,10 +659,9 @@ pub(crate) struct LineRequest {
     /// Record calls (off by default). Only when the provider plays a recording notice.
     #[serde(default)]
     recording_enabled: bool,
-    /// Call-back hours (default 08:00–20:00 every day).
+    /// Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+    /// `organizations.timezone`).
     callback_hours: Option<Vec<Range>>,
-    /// Minutes from UTC of the hours (default 420, Vietnam).
-    utc_offset_minutes: Option<i32>,
     #[serde(default = "yes")]
     active: bool,
     /// Make a new webhook token (the old one stops working).
@@ -709,7 +705,6 @@ pub(crate) async fn set_line(
         hotline: input.hotline,
         recording_enabled: input.recording_enabled,
         callback_hours: input.callback_hours,
-        utc_offset_minutes: input.utc_offset_minutes,
         active: input.active,
         rotate_token: input.rotate_token,
     };

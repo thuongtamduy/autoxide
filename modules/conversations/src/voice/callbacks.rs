@@ -13,7 +13,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::voice::{CallStatus, OutboundCall};
 use serde_json::json;
@@ -104,11 +104,12 @@ impl ConversationsService {
             ));
         }
         let at = now();
+        let zone = self.parts.settings.timezone(tenant, OrgId::from_uuid(line.org_id)).await?;
         let days = i64::from(self.config.callback_days_ahead);
         let in_hours = new.window_start < new.window_end
             && new.window_start >= at - Duration::from_mins(5)
             && new.window_end <= at + Duration::from_hours(24 * days)
-            && covers(&hours_of(&line), line.utc_offset_minutes, new.window_start, new.window_end);
+            && covers(&hours_of(&line), &zone, new.window_start, new.window_end);
         if !in_hours {
             return Err(Error::new(
                 ErrorKind::Validation,

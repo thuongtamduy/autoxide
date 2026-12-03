@@ -3,7 +3,7 @@
 //! chạy lại đồng hồ.
 
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::time::{Date, Duration, TimeOfDay, Timestamp};
+use autoxide_kernel::time::{Date, Duration, TimeOfDay, TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// Số ngày tối đa xét khi cộng giờ làm (tránh lặp vô hạn khi lịch gần như không có giờ làm).
@@ -24,60 +24,52 @@ pub(crate) struct WorkingHours {
     pub closes: String,
 }
 
-/// Một ngày tính bằng micro giây.
-const DAY_MICROS: i64 = 86_400_000_000;
 /// Một phút tính bằng micro giây.
 const MINUTE_MICROS: i64 = 60_000_000;
 
-/// Lịch làm việc đã kiểm: khung giờ theo thứ, ngày nghỉ, độ lệch UTC cố định của nút.
+/// Lịch làm việc đã kiểm: khung giờ theo thứ, ngày nghỉ, múi giờ IANA của nút.
 ///
-/// Tính bằng micro giây trên "giờ địa phương" (UTC cộng độ lệch cố định, không có giờ mùa hè), nên mọi phép tính
-/// là số nguyên chính xác, không làm tròn mất phần lẻ của phút ở mỗi khung.
+/// Mỗi ngày địa phương đổi khung giờ ra thời điểm thật bằng múi giờ của nút, nên giờ mùa hè (nếu múi giờ có) tự
+/// đúng; mọi phép cộng trừ là số nguyên micro giây trên trục thời gian thật, không làm tròn mất phần lẻ.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Calendar {
-    /// (thứ 1–7, mở, đóng), micro giây kể từ nửa đêm giờ địa phương.
-    ranges: Vec<(u8, i64, i64)>,
+    /// (thứ 1–7, mở, đóng), giờ địa phương.
+    ranges: Vec<(u8, TimeOfDay, TimeOfDay)>,
     holidays: Vec<Date>,
-    /// Độ lệch UTC, micro giây.
-    offset: i64,
+    zone: TimeZone,
 }
 
 impl Calendar {
     /// Dựng lịch; `None` khi dữ liệu sai (đã kiểm lúc ghi chính sách nên hiếm).
-    pub(crate) fn new(
-        hours: &[WorkingHours],
-        holidays: &[Date],
-        utc_offset_minutes: i32,
-    ) -> Option<Self> {
-        // Lệch UTC dưới một ngày (như `chrono::FixedOffset` trước đây).
-        let seconds = utc_offset_minutes.checked_mul(60)?;
-        if seconds.abs() >= 86_400 {
-            return None;
-        }
+    pub(crate) fn new(hours: &[WorkingHours], holidays: &[Date], zone: TimeZone) -> Option<Self> {
         let mut ranges = Vec::new();
         for range in hours {
             let (opens, closes) = (parse_time(&range.opens)?, parse_time(&range.closes)?);
-            if !(1..=7).contains(&range.day) || closes <= opens {
+            if !(1..=7).contains(&range.day) || micros_of_day(closes) <= micros_of_day(opens) {
                 return None;
             }
-            ranges.push((range.day, micros_of_day(opens), micros_of_day(closes)));
+            ranges.push((range.day, opens, closes));
         }
-        ranges.sort();
-        Some(Calendar {
-            ranges,
-            holidays: holidays.to_vec(),
-            offset: i64::from(seconds) * 1_000_000,
-        })
+        ranges.sort_by_key(|(day, opens, _)| (*day, micros_of_day(*opens)));
+        Some(Calendar { ranges, holidays: holidays.to_vec(), zone })
     }
 
-    /// Giờ địa phương của `at`: micro giây kể từ 1970-01-01 00:00 giờ địa phương.
-    fn local(&self, at: Timestamp) -> i64 {
-        at.as_unix_micros() + self.offset
-    }
-
-    /// Ngày (theo lịch) của ngày địa phương thứ `day` kể từ 1970-01-01.
-    fn date_of(day: i64) -> Option<Date> {
-        Timestamp::from_unix_micros(day.checked_mul(DAY_MICROS)?).map(Timestamp::date_utc)
+    /// Các khung làm việc của ngày địa phương `date` đổi ra thời điểm thật, theo thứ tự; rỗng khi ngày nghỉ.
+    /// Giờ rơi vào chỗ đồng hồ nhảy tới (không tồn tại) làm khung đó bị bỏ qua ngày hôm ấy.
+    fn spans(&self, date: Date) -> Vec<(i64, i64)> {
+        if self.holidays.contains(&date) {
+            return Vec::new();
+        }
+        let weekday = weekday(date);
+        self.ranges
+            .iter()
+            .filter(|(day, _, _)| *day == weekday)
+            .filter_map(|(_, opens, closes)| {
+                let open = self.zone.to_timestamp(date.at(*opens))?;
+                let close = self.zone.to_timestamp(date.at(*closes))?;
+                (close > open).then(|| (open.as_unix_micros(), close.as_unix_micros()))
+            })
+            .collect()
     }
 
     /// Thời điểm sau `minutes` phút làm việc kể từ `start`. `None` khi lịch không có giờ làm nào.
@@ -86,29 +78,22 @@ impl Calendar {
             return None;
         }
         let mut left = minutes.max(0).checked_mul(MINUTE_MICROS)?;
-        let origin = self.local(start);
-        let mut day = origin.div_euclid(DAY_MICROS);
-        let mut cursor = origin.rem_euclid(DAY_MICROS);
+        let cursor = start.as_unix_micros();
+        let mut date = start.date_in(&self.zone);
         for _ in 0..MAX_DAYS {
-            let date = Self::date_of(day)?;
-            if !self.holidays.contains(&date) {
-                let weekday = weekday(date);
-                for (range_day, opens, closes) in &self.ranges {
-                    if *range_day != weekday || *closes <= cursor {
-                        continue;
-                    }
-                    let from = cursor.max(*opens);
-                    let available = closes - from;
-                    if available >= left {
-                        // Cộng phần chênh vào chính `start`: giữ nguyên phần lẻ dưới micro giây của nó.
-                        let target = day.checked_mul(DAY_MICROS)?.checked_add(from + left)?;
-                        return start.checked_add(Duration::from_micros(target - origin));
-                    }
-                    left -= available;
+            for (open, close) in self.spans(date) {
+                if close <= cursor {
+                    continue;
                 }
+                let from = cursor.max(open);
+                let available = close - from;
+                if available >= left {
+                    // Cộng phần chênh vào chính `start`: giữ nguyên phần lẻ dưới micro giây của nó.
+                    return start.checked_add(Duration::from_micros(from + left - cursor));
+                }
+                left -= available;
             }
-            day += 1;
-            cursor = 0;
+            date = date.succ()?;
         }
         None
     }
@@ -118,30 +103,22 @@ impl Calendar {
         if to <= from {
             return 0;
         }
-        let (from, to) = (self.local(from), self.local(to));
-        let (from_day, from_time) = (from.div_euclid(DAY_MICROS), from.rem_euclid(DAY_MICROS));
-        let (to_day, to_time) = (to.div_euclid(DAY_MICROS), to.rem_euclid(DAY_MICROS));
+        let (from_micros, to_micros) = (from.as_unix_micros(), to.as_unix_micros());
+        let last = to.date_in(&self.zone);
+        let mut date = from.date_in(&self.zone);
         let mut total = 0i64;
-        let mut day = from_day;
         for _ in 0..MAX_DAYS {
-            if day > to_day {
+            if date > last {
                 break;
             }
-            let Some(date) = Self::date_of(day) else { break };
-            if !self.holidays.contains(&date) {
-                let weekday = weekday(date);
-                for (range_day, opens, closes) in &self.ranges {
-                    if *range_day != weekday {
-                        continue;
-                    }
-                    let start = if day == from_day { from_time.max(*opens) } else { *opens };
-                    let end = if day == to_day { to_time.min(*closes) } else { *closes };
-                    if end > start {
-                        total += end - start;
-                    }
+            for (open, close) in self.spans(date) {
+                let (start, end) = (from_micros.max(open), to_micros.min(close));
+                if end > start {
+                    total += end - start;
                 }
             }
-            day += 1;
+            let Some(next) = date.succ() else { break };
+            date = next;
         }
         total / MINUTE_MICROS
     }
@@ -175,8 +152,9 @@ mod tests {
 
     fn calendar(holidays: &[&str]) -> Calendar {
         let holidays: Vec<Date> = holidays.iter().map(|day| day.parse().unwrap()).collect();
-        // Giờ Việt Nam (UTC+7).
-        Calendar::new(&default_hours(), &holidays, 420).unwrap()
+        // Giờ Việt Nam (UTC+7, không có giờ mùa hè).
+        Calendar::new(&default_hours(), &holidays, TimeZone::get("Asia/Ho_Chi_Minh").unwrap())
+            .unwrap()
     }
 
     fn at(raw: &str) -> Timestamp {
@@ -200,9 +178,22 @@ mod tests {
 
     #[test]
     fn lich_khong_co_gio_lam_thi_khong_co_han() {
-        let empty = Calendar::new(&[], &[], 0).unwrap();
+        let empty = Calendar::new(&[], &[], TimeZone::UTC).unwrap();
         assert_eq!(empty.add(Timestamp::now(), 10), None);
         let bad = WorkingHours { day: 1, opens: "17:00".to_owned(), closes: "08:00".to_owned() };
-        assert!(Calendar::new(&[bad], &[], 0).is_none());
+        assert!(Calendar::new(&[bad], &[], TimeZone::UTC).is_none());
+    }
+
+    #[test]
+    fn gio_mua_he_lam_khung_gio_dich_theo_gio_dia_phuong() {
+        // New York đổi giờ ngày Chủ nhật 2026-03-08 (02:00 EST → 03:00 EDT): 09:00 địa phương hôm sau là 13:00 UTC,
+        // trước đó là 14:00 UTC.
+        let zone = TimeZone::get("America/New_York").unwrap();
+        let calendar = Calendar::new(&default_hours(), &[], zone).unwrap();
+        // Thứ Sáu 2026-03-06 16:00 EST (21:00Z) còn 60 phút; thứ Hai 2026-03-09 08:00 EDT (12:00Z) làm tiếp 60 phút.
+        let due = calendar.add(at("2026-03-06T21:00:00Z"), 120).unwrap();
+        assert_eq!(due, at("2026-03-09T13:00:00Z"));
+        // Phép ngược khớp: 120 phút làm việc giữa hai mốc đó.
+        assert_eq!(calendar.between(at("2026-03-06T21:00:00Z"), at("2026-03-09T13:00:00Z")), 120);
     }
 }

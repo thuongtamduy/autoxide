@@ -83,7 +83,6 @@ async fn voice_with(
         "hotline": "028 3822 1234",
         "recording_enabled": recording,
         "callback_hours": (1..=7).map(|day| json!({"day": day, "from": "00:00", "to": "23:59"})).collect::<Vec<_>>(),
-        "utc_offset_minutes": 0
     });
     let (status, set) =
         call(&h.app, "PUT", &format!("/voice/lines/{root}"), "agent", Some(line)).await;
@@ -356,7 +355,7 @@ async fn ghi_am_tat_mac_dinh_va_phai_xac_nhan() {
         let (_, line) = call(&v.h.app, "GET", &format!("/voice/lines/{root}"), "agent", None).await;
         assert_eq!(line["data"]["recording_enabled"], false);
         // Bật ghi âm: gọi / xin gọi lại phải kèm xác nhận.
-        let on = json!({"provider": "fake", "hotline": "02838221234", "recording_enabled": true, "utc_offset_minutes": 0,
+        let on = json!({"provider": "fake", "hotline": "02838221234", "recording_enabled": true,
             "callback_hours": (1..=7).map(|day| json!({"day": day, "from": "00:00", "to": "23:59"})).collect::<Vec<_>>()});
         let (status, _) = call(&v.h.app, "PUT", &format!("/voice/lines/{root}"), "agent", Some(on)).await;
         assert_eq!(status, StatusCode::OK);
