@@ -418,6 +418,8 @@ fn check() -> ExitCode {
         }
         violations.extend(tiers.violations);
         violations.extend(library_layer::check_private_paths(&workspace)?);
+        // Hạng nội bộ của kernel (`autoxide_kernel::host`, feature `host`): chỉ `autoxide-host` dùng.
+        violations.extend(autoxide_cli::host_tier::check(&workspace)?);
         violations.extend(library_layer::check_single_copies(&workspace.root)?);
         violations.extend(library_layer::check_strict(&workspace)?);
         // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định. Trước 1.0 chỉ cảnh báo: chưa cam kết

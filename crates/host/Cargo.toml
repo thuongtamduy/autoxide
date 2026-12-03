@@ -15,7 +15,8 @@ publish.workspace = true
 # khai crate này (`cargo xtask check`, luật `dependency`), nên thư viện nặng chỉ binary cần (bộ xuất OTLP, bộ thu
 # Prometheus, bộ ghi log) không còn nằm trong cây biên dịch của module.
 [dependencies]
-autoxide-kernel.workspace = true
+# `host`: hạng nội bộ của kernel (`autoxide_kernel::host::…`) — chỉ crate này bật.
+autoxide-kernel = { workspace = true, features = ["host"] }
 axum.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true

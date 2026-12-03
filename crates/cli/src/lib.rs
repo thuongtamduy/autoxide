@@ -10,6 +10,7 @@
 pub mod boundaries;
 pub mod check;
 pub mod hints;
+pub mod host_tier;
 pub mod i18n;
 pub mod library_layer;
 pub mod mcp_principal;
