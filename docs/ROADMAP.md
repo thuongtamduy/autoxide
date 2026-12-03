@@ -128,8 +128,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
-      - [ ] Migration: `migration/manager.rs` (28), `migration/schema.rs` (50) — `SchemaManager` / bộ dựng bảng còn
-            là kiểu của sea-query; cần lớp migration riêng của kernel (`migration::{Plan, Table, …}` đã có cho module)
+      - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
+            không đổi (ảnh chụp hai database giữ nguyên)
+      - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
+            (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
+            module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
       - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần

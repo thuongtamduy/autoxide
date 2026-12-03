@@ -21,7 +21,6 @@ stable-signatures 1 crates/kernel/src/http/request_id.rs # http
 stable-signatures 2 crates/kernel/src/job/claim.rs # sea_orm
 stable-signatures 1 crates/kernel/src/mcp.rs # utoipa
 stable-signatures 2 crates/kernel/src/mcp/resources.rs # utoipa
-stable-signatures 1 crates/kernel/src/module.rs # utoipa_axum
 stable-signatures 1 crates/kernel/src/module/registry/runtime.rs # utoipa_axum
 stable-signatures 1 crates/kernel/src/ops/client_config.rs # utoipa
 stable-signatures 2 crates/kernel/src/ops/telemetry.rs # http
@@ -35,5 +34,5 @@ stable-signatures 1 crates/testkit/src/openapi_snapshot.rs # utoipa
 stable-signatures 1 crates/testkit/src/ownership.rs # sea_orm
 stable-signatures 1 crates/testkit/src/provider.rs # http
 stable-signatures 1 crates/testkit/src/schema.rs # sea_orm
-stable-signatures-unstable 33 crates/kernel/src/module.rs # unstable
+stable-signatures-unstable 2 crates/kernel/src/module.rs # unstable
 stable-signatures-unstable 1 crates/kernel/src/module/dormant.rs # unstable
