@@ -30,12 +30,17 @@ pub struct Setting {
     pub secret: bool,
     /// Illustrative value for `.env.example` when there is no default.
     pub example: Option<&'static str>,
+    /// Names this variable had before it was renamed, newest first. Each is still read when the current name is
+    /// not set, with a warning naming the current one ([`SettingValue::rename_warning`](super::SettingValue::rename_warning)),
+    /// for at least one minor release and six months (`docs/COMPATIBILITY.md`). Set them with
+    /// [`Setting::renamed_from`].
+    pub old_names: &'static [&'static str],
 }
 
 impl Setting {
     // `const fn`: gọi được lúc biên dịch, nên `Setting` khai được bằng `const`.
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        Setting { name, description, default: None, secret: false, example: None }
+        Setting { name, description, default: None, secret: false, example: None, old_names: &[] }
     }
 
     pub const fn with_default(mut self, default: &'static str) -> Self {
@@ -50,6 +55,24 @@ impl Setting {
 
     pub const fn with_example(mut self, example: &'static str) -> Self {
         self.example = Some(example);
+        self
+    }
+
+    /// The variable used to be called by each name in `old` (newest first): keep reading them when the current
+    /// name is not set, and warn without printing the value (`autoxide serve` logs it, `autoxide config` and
+    /// `autoxide doctor` show it, `.env.example` lists the old names). The way to rename a setting without
+    /// breaking an existing `.env`.
+    ///
+    /// ```
+    /// use autoxide_kernel::config::Setting;
+    ///
+    /// const LIMIT: Setting = Setting::new("AUTOXIDE_UPLOAD_LIMIT", "Largest upload, in bytes.")
+    ///     .with_default("1048576")
+    ///     .renamed_from(&["AUTOXIDE_MAX_UPLOAD"]);
+    /// assert_eq!(LIMIT.old_names, ["AUTOXIDE_MAX_UPLOAD"]);
+    /// ```
+    pub const fn renamed_from(mut self, old: &'static [&'static str]) -> Self {
+        self.old_names = old;
         self
     }
 }

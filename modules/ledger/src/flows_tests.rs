@@ -312,6 +312,15 @@ async fn flow_self_collect_entries() {
         )
         .await;
         assert_eq!(withheld.unwrap_err().code(), "ledger.flow_mode_unsupported");
+        // Ngành `digital_content` (gói thuế `vn` từ 01/7/2026) qua được bước kiểm; ngành lạ thì không.
+        for (line, code) in
+            [("digital_content", "ledger.flow_mode_unsupported"), ("nope", "validation_failed")]
+        {
+            let event =
+                FlowEvent::TaxWithheld { revenue: vnd(1_000_000), business_line: line.to_owned() };
+            let answer = settle(app, shop, event, "O-1", &format!("O-1:withheld:{line}")).await;
+            assert_eq!(answer.unwrap_err().code(), code, "{line}");
+        }
         // Hoàn: ngược lại doanh thu và thuế.
         settle(
             app,

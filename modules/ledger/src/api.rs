@@ -704,10 +704,10 @@ pub enum FlowEvent {
     Collected { amounts: SaleAmounts, via: Collection, operator_share: Option<Money> },
     /// Marketplace fee `fee` (including the fee's VAT `vat` — kept separate in the ledger and the fee invoice).
     FeeCharged { fee: Money, vat: Money },
-    /// Withholding and paying tax on the seller's behalf on revenue `revenue` (Decree 117/2025/ND-CP — verify
-    /// against the original text): the ledger asks `TaxEngine`; only household / individual businesses are
-    /// withheld, businesses self-declare (no entry produced). `business_line`: `goods`, `services`,
-    /// `production_transport`, `other`.
+    /// Withholding and paying tax on the seller's behalf on revenue `revenue` (Decree 117/2025/ND-CP until
+    /// 2026-06-30, Decree 252/2026/ND-CP from 2026-07-01 — verify against the original text): the ledger asks
+    /// `TaxEngine`; only household / individual businesses are withheld, businesses self-declare (no entry
+    /// produced). `business_line`: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     TaxWithheld { revenue: Money, business_line: String },
     /// Refund to the buyer. Before the return window ends: reduces the held amount. Split-at-gateway mode:
     /// `amounts.gross` is the portion returned out of the marketplace's share.

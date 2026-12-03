@@ -205,6 +205,15 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["structuredContent"]["data"]["status"], "done");
         assert_eq!(done["result"]["isError"], false);
+        // Chữ người dùng cuối có thể nhập (`status` là chuỗi tự do theo schema) được đánh dấu như kết quả
+        // `tools/call` của tool trạng thái: `_meta` cho chương trình và lời dặn cho mô hình (chống prompt injection).
+        let direct = plain
+            .request("tools/call", json!({"name": "work.get", "arguments": {"id": done["result"]["structuredContent"]["data"]["id"]}}))
+            .await
+            .unwrap();
+        assert_eq!(done["result"]["_meta"]["autoxide/untrusted"], json!({"paths": ["/data/status"]}));
+        assert_eq!(done["result"]["_meta"], direct["_meta"]);
+        assert_eq!(done["result"]["content"], direct["content"]);
 
         // Huỷ: ack rỗng, rồi `cancelled`.
         let second = start(&runner).await;
@@ -224,6 +233,14 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
             serde_json::from_str(failed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(body["code"], "background_failed");
         assert_eq!(body["state"]["data"]["status"], "broken");
+        // Trạng thái cuối nằm trong thân lỗi: đánh dấu theo đường dẫn trong thân đó.
+        assert_eq!(
+            failed["result"]["_meta"]["autoxide/untrusted"],
+            json!({"paths": ["/message", "/state/data/status"]})
+        );
+        let note = &failed["result"]["content"][1];
+        assert_eq!(note["annotations"]["audience"], json!(["assistant"]), "{failed}");
+        assert!(note["text"].as_str().unwrap().contains("`/state/data/status`"), "{note}");
 
         // Người không có permission, hay id giả: như task không tồn tại.
         let other = with_tasks(McpClient::new(
