@@ -8,6 +8,7 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::migration::Plan;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{MigrationState, Migrator, ModuleMigrations};
 use autoxide_testkit::TestDatabase;
@@ -18,22 +19,19 @@ struct CreateTable {
     table: &'static str,
 }
 
-impl MigrationName for CreateTable {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateTable {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTable {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(Table::create().table(self.table).col(schema::pk_uuid("id")).to_owned())
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            autoxide_kernel::migration::Table::new(self.table).column(schema::pk_uuid("id")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(self.table).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(self.table);
     }
 }
 

@@ -2,7 +2,9 @@
 
 use sea_orm::{ConnectionTrait, DbBackend};
 
-use super::{Connection, EveryTenant, Handle, Inner, RawConnection, sealed};
+use super::{
+    Connection, EveryTenant, Executor, Handle, Inner, RawConnection, sealed, sealed_executor,
+};
 use crate::config::DatabaseBackend;
 
 /// The handle of a migration's data step (`plan.data(…)`): hand-written SQL (`sql`) on the migration's own
@@ -50,5 +52,15 @@ impl Handle for MigrationDb<'_> {
     }
     fn connection(&self) -> Connection<'_> {
         Connection(Inner::Legacy(self.connection), None, false)
+    }
+}
+
+// `Executor`: hàm kernel nhận `Executor` (và `Via` cho phần đọc catalog của `tenancy::migration::adopt`) chạy được trên
+// transaction của migration.
+impl sealed_executor::Sealed for MigrationDb<'_> {}
+
+impl Executor for MigrationDb<'_> {
+    fn executor(&self) -> Connection<'_> {
+        self.connection()
     }
 }

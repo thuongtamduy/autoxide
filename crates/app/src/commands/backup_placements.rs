@@ -77,10 +77,15 @@ pub(crate) async fn write_all(
             .map_err(|error| format!("placement `{}`: {error}", found.name))?;
         let scratch =
             std::env::temp_dir().join(format!("autoxide-backup-{}", uuid::Uuid::now_v7()));
+        // Module tắt có bảng ở placement này (chế độ "nghỉ"): bản backup của nó mang theo bảng đó.
+        let (with_migrator, with_names) =
+            super::backup::with_dormant(&runtime.modules, &database, modules)
+                .await
+                .map_err(|error| format!("placement `{}`: {error}", found.name))?;
         let manifest = backup::write_backup_of(
             &database,
-            &keyed,
-            modules,
+            &with_migrator.keyed_on(&runtime.database),
+            &with_names,
             files,
             &backup::DirectorySink::new(&target),
             &scratch,
@@ -206,8 +211,16 @@ async fn restore_into(
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
     private_dir(&scratch).map_err(|error| error.to_string())?;
     let copied = async {
-        let source =
+        let (source, dormant) =
             open_checked(&runtime.modules, &migrator, manifest, directory, &scratch).await?;
+        // Đích nhận cả migration của module tắt có bảng trong bản backup (chế độ "nghỉ"); gỡ khi lỗi cũng gỡ chúng.
+        let migrator = runtime
+            .modules
+            .migrator_with(&dormant)
+            .map_err(|error| error.to_string())?
+            .keyed_on(&runtime.database);
+        let mut names = runtime.modules.names();
+        names.extend(dormant.iter().copied());
         // Giữ lock migration và đặt placement `migrating` trong lúc chép (database lẫn file): khách của nó nhận 503
         // thay vì đọc/ghi một placement đang dở (máy chủ có thể vẫn chạy), và không ai migrate nó cùng lúc.
         let storage = match autoxide_host::tenancy::placement_storage(&registry, id)
@@ -215,12 +228,13 @@ async fn restore_into(
             .map_err(describe)?
         {
             Some(own) => Some(own),
-            None => runtime.modules.api::<dyn Storage>(),
+            None => super::backup::file_store(runtime),
         };
-        let restore = Restore { name, migrator: &migrator, source: &source, target: &target };
+        let restore =
+            Restore { name, migrator: &migrator, names: &names, source: &source, target: &target };
         let copied = match placements.lock(LOCK_WAIT).await.map_err(describe) {
             Ok(held) => {
-                let copied = restore.run(runtime, &placements, &held, storage, directory).await;
+                let copied = restore.run(&placements, &held, storage, directory).await;
                 if let Err(error) = held.release().await {
                     tracing::warn!(error = %error, "cannot release the migration lock");
                 }
@@ -243,6 +257,8 @@ async fn restore_into(
 struct Restore<'a> {
     name: &'a str,
     migrator: &'a autoxide_kernel::migration::Migrator,
+    /// Module được chép: module đang bật và module tắt có bảng trong bản backup.
+    names: &'a [&'a str],
     source: &'a autoxide_kernel::database::Database,
     target: &'a autoxide_kernel::database::Database,
 }
@@ -254,7 +270,6 @@ impl Restore<'_> {
     /// database dở; chạy lại lệnh là đủ. Gỡ cũng lỗi: để `migrating` (không ai tự đưa nó về `ready`) và báo cả hai.
     async fn run(
         &self,
-        runtime: &Runtime,
         placements: &Placements,
         held: &MigrationLock,
         storage: Option<std::sync::Arc<dyn Storage>>,
@@ -268,7 +283,7 @@ impl Restore<'_> {
         placements.mark_rollback(held, name, false).await.map_err(describe)?;
         let restored = async {
             self.migrator.up(self.target).await.map_err(|error| error.to_string())?;
-            let tables = copy_modules(self.source, self.target, &runtime.modules.names())
+            let tables = copy_modules(self.source, self.target, self.names)
                 .await
                 .map_err(|error| error.to_string())?;
             let files = match storage {

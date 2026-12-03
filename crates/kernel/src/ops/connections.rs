@@ -25,6 +25,7 @@ use utoipa_axum::routes;
 use crate::access::Principal;
 use crate::error::Error;
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
@@ -272,43 +273,29 @@ pub(crate) fn routes(state: ConnectionsState) -> OpenApiRouter {
 /// Migration that creates the table `kernel_connection_status` (tenant level, every data database).
 pub(crate) struct CreateConnectionStatus;
 
-impl MigrationName for CreateConnectionStatus {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateConnectionStatus {
+    fn name(&self) -> &'static str {
         "m0026_create_connection_status"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateConnectionStatus {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("connection", 128))
-                    .col(schema::timestamp_with_time_zone_null("last_used_at"))
-                    .col(schema::string_len_null("last_error", 2000))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_connection_status_connection")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("connection"))
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("connection", 128))
+                .column(schema::timestamp_with_time_zone_null("last_used_at"))
+                .column(schema::string_len_null("last_error", 2000))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("kernel_connection_status_connection")
+                .on(TABLE, ["tenant_id", "connection"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }
 

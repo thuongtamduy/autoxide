@@ -9,6 +9,7 @@
 
 use crate::migration::prelude::*;
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
@@ -315,75 +316,45 @@ pub(crate) fn open_condition(module: &str) -> Condition {
 /// Migration that creates [`TABLE`] (kernel migration list).
 pub(crate) struct CreateEventDeliveries;
 
-impl MigrationName for CreateEventDeliveries {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateEventDeliveries {
+    fn name(&self) -> &'static str {
         "m0044_create_event_deliveries"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateEventDeliveries {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("module", 64))
-                    .col(schema::uuid("event_id"))
-                    .col(schema::string_len("subscriber", 64))
-                    .col(schema::integer("attempts"))
-                    .col(schema::timestamp_with_time_zone("next_attempt_at"))
-                    .col(schema::timestamp_with_time_zone_null("claimed_until"))
-                    .col(schema::timestamp_with_time_zone_null("delivered_at"))
-                    .col(schema::timestamp_with_time_zone_null("failed_at"))
-                    .col(schema::text_null("last_error"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("module", 64))
+                .column(schema::uuid("event_id"))
+                .column(schema::string_len("subscriber", 64))
+                .column(schema::integer("attempts"))
+                .column(schema::timestamp_with_time_zone("next_attempt_at"))
+                .column(schema::timestamp_with_time_zone_null("claimed_until"))
+                .column(schema::timestamp_with_time_zone_null("delivered_at"))
+                .column(schema::timestamp_with_time_zone_null("failed_at"))
+                .column(schema::text_null("last_error"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         // Mỗi bên nhận một dòng cho một event (chặn hai tiến trình cùng ghi).
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_event_deliveries_subscriber_idx")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("module"))
-                    .col(Alias::new("event_id"))
-                    .col(Alias::new("subscriber"))
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::unique("kernel_event_deliveries_subscriber_idx")
+                .on(TABLE, ["tenant_id", "module", "event_id", "subscriber"]),
+        );
         // Bộ phát quét mọi khách tìm dòng tới hạn, như bảng event (`…_pending_sweep_idx`).
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_event_deliveries_pending_sweep_idx")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("delivered_at"))
-                    .col(Alias::new("failed_at"))
-                    .col(Alias::new("next_attempt_at"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::new("kernel_event_deliveries_pending_sweep_idx")
+                .on(TABLE, ["delivered_at", "failed_at", "next_attempt_at"]),
+        );
         // Dọn event và đếm tồn đọng theo module phát.
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_event_deliveries_module_sweep_idx")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("module"))
-                    .col(Alias::new("delivered_at"))
-                    .col(Alias::new("event_id"))
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("kernel_event_deliveries_module_sweep_idx")
+                .on(TABLE, ["module", "delivered_at", "event_id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }

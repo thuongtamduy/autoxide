@@ -40,6 +40,7 @@ use crate::config::RequestLogReads;
 use crate::error::{Error, FieldError};
 use crate::mcp::Tool;
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest, fetch_page};
 use crate::response::Problem;
 use crate::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, TenantScoped};
@@ -607,58 +608,45 @@ pub(crate) fn tools() -> Vec<Tool> {
 /// Table `kernel_request_log`.
 pub(crate) struct CreateRequestLog;
 
-impl MigrationName for CreateRequestLog {
-    fn name(&self) -> &str {
-        "m0031_create_request_log"
-    }
-}
-
 const TABLE: &str = "kernel_request_log";
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateRequestLog {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::timestamp_with_time_zone("at"))
-                    .col(schema::timestamp_with_time_zone("expires_at"))
-                    .col(schema::string_len("actor_kind", 16))
-                    .col(schema::uuid_null("user_id"))
-                    .col(schema::uuid_null("api_key_id"))
-                    .col(schema::string_len("method", 8))
-                    .col(schema::string_len("path", 300))
-                    .col(schema::integer("status"))
-                    .col(schema::string_len_null("code", 200))
-                    .col(schema::big_integer("duration_ms"))
-                    .col(schema::string_len_null("idempotency_key", 255))
-                    .col(schema::uuid_null("approval_id"))
-                    .col(schema::string_len_null("request_id", 128))
-                    .col(schema::string_len_null("trace_id", 32))
-                    .to_owned(),
-            )
-            .await?;
+impl crate::migration::Migration for CreateRequestLog {
+    fn name(&self) -> &'static str {
+        "m0031_create_request_log"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::timestamp_with_time_zone("at"))
+                .column(schema::timestamp_with_time_zone("expires_at"))
+                .column(schema::string_len("actor_kind", 16))
+                .column(schema::uuid_null("user_id"))
+                .column(schema::uuid_null("api_key_id"))
+                .column(schema::string_len("method", 8))
+                .column(schema::string_len("path", 300))
+                .column(schema::integer("status"))
+                .column(schema::string_len_null("code", 200))
+                .column(schema::big_integer("duration_ms"))
+                .column(schema::string_len_null("idempotency_key", 255))
+                .column(schema::uuid_null("approval_id"))
+                .column(schema::string_len_null("request_id", 128))
+                .column(schema::string_len_null("trace_id", 32)),
+        );
         for (name, columns) in [
             ("kernel_request_log_tenant_idx", vec!["tenant_id", "id"]),
             ("kernel_request_log_actor_idx", vec!["tenant_id", "actor_kind", "id"]),
             ("kernel_request_log_key_idx", vec!["tenant_id", "api_key_id", "id"]),
             ("kernel_request_log_expires_sweep_idx", vec!["expires_at"]),
         ] {
-            let mut index = Index::create();
-            index.name(name).table(Alias::new(TABLE));
-            for column in columns {
-                index.col(Alias::new(column));
-            }
-            manager.create_index(index.to_owned()).await?;
+            plan.create_index((Index::new(name)).on(TABLE, columns));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }
 

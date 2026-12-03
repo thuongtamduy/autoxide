@@ -6,13 +6,14 @@
 //!   đọc; báo vi phạm giữ lại nhưng bỏ người báo. Nhận lại event cũng không sao: lần sau không còn gì
 //!   để đổi;
 //! - hạn lưu: job `conversations.purge` mỗi ngày xoá cuộc trò chuyện có tin cuối quá
-//!   `AUTOXIDE_CONVERSATIONS_RETENTION_DAYS` ngày, cùng tin, con trỏ đọc và báo vi phạm của nó.
+//!   `AUTOXIDE_CONVERSATIONS_RETENTION_DAYS` ngày, cùng tin, con trỏ đọc, báo vi phạm, yêu cầu gọi lại và cuộc gọi
+//!   của nó (cuộc gọi còn bản ghi: để job dọn bản ghi xoá bản ghi trước, rồi dòng).
 
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{JobContext, JobHandler};
@@ -22,7 +23,7 @@ use autoxide_kernel::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{block, message, read, report, thread};
+use crate::entity::{block, call, callback, message, read, report, thread};
 use crate::service::{AuthorKind, CLOSED, ConversationsService, MODULE, now};
 use crate::voice::recordings::RecordingEraser;
 
@@ -211,70 +212,114 @@ impl ConversationsService {
         database: &Database,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        let before = now - Duration::from_hours(24 * (i64::from(self.config.retention_days)));
-        let mut total = 0;
-        loop {
-            // tenant-scope: job hạn lưu, tìm cuộc trò chuyện quá hạn của mọi khách.
-            let expired: Vec<(TenantKey, Uuid)> = all
-                .read()
-                .find::<thread::Model>()
-                .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
-                .select((thread::Model::TENANT_ID, thread::Model::ID))
-                .limit(PURGE_BATCH)
-                .all()
-                .await?;
-            if expired.is_empty() {
-                break;
-            }
-            let ids: Vec<Uuid> = expired.iter().map(|(_, id)| *id).collect();
-            let transaction = all.begin_write().await?;
-            // Xoá cuộc trò chuyện trước, nhắc lại điều kiện hạn lưu: tin mới tới giữa lúc quét thì cuộc
-            // đó còn lại — và chỉ xoá dòng con của cuộc đã thật sự bị xoá.
-            // tenant-scope: job hạn lưu, xoá cuộc trò chuyện quá hạn của mọi khách.
-            let removed = transaction
-                .delete::<thread::Model>()
-                .filter(thread::Model::ID.is_in(ids.clone()))
-                .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
-                .exec()
-                .await?;
-            // Cuộc còn lại (tin mới tới giữa lúc quét): dòng con của chúng giữ nguyên.
-            let survivors =
-                || transaction.sub(thread::Model::ID).filter(thread::Model::ID.is_in(ids.clone()));
-            // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
-            transaction
-                .delete::<message::Model>()
-                .filter(message::Model::THREAD_ID.is_in(ids.clone()))
-                .filter(!message::Model::THREAD_ID.in_sub(survivors()))
-                .exec()
-                .await?;
-            // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
-            transaction
-                .delete::<read::Model>()
-                .filter(read::Model::THREAD_ID.is_in(ids.clone()))
-                .filter(!read::Model::THREAD_ID.in_sub(survivors()))
-                .exec()
-                .await?;
-            // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
-            transaction
-                .delete::<report::Model>()
-                .filter(report::Model::THREAD_ID.is_in(ids.clone()))
-                .filter(!report::Model::THREAD_ID.in_sub(survivors()))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-            total += removed;
-            if (expired.len() as u64) < PURGE_BATCH {
-                break;
-            }
-        }
-        Throttle::new(MODULE, 1, std::time::Duration::from_secs(60))?
-            .purge(database, now - Duration::from_hours(1))
-            .await?;
-        if total > 0 {
-            tracing::info!(threads = total, "expired conversations deleted");
-        }
-        Ok(total)
+        purge(self.config.retention_days, all, database, now).await
     }
+}
+
+/// Việc của [`ConversationsService::purge`], không cần service: dùng chung với job dọn theo hạn khi module tắt
+/// (chế độ nghỉ) — việc này không ghi event nào.
+async fn purge(
+    retention_days: u32,
+    all: &AllTenants<'_>,
+    database: &Database,
+    now: Timestamp,
+) -> Result<u64, Error> {
+    let before = now - Duration::from_hours(24 * (i64::from(retention_days)));
+    let mut total = 0;
+    loop {
+        // tenant-scope: job hạn lưu, tìm cuộc trò chuyện quá hạn của mọi khách.
+        let expired: Vec<(TenantKey, Uuid)> = all
+            .read()
+            .find::<thread::Model>()
+            .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
+            .select((thread::Model::TENANT_ID, thread::Model::ID))
+            .limit(PURGE_BATCH)
+            .all()
+            .await?;
+        if expired.is_empty() {
+            break;
+        }
+        let ids: Vec<Uuid> = expired.iter().map(|(_, id)| *id).collect();
+        let transaction = all.begin_write().await?;
+        // Xoá cuộc trò chuyện trước, nhắc lại điều kiện hạn lưu: tin mới tới giữa lúc quét thì cuộc
+        // đó còn lại — và chỉ xoá dòng con của cuộc đã thật sự bị xoá.
+        // tenant-scope: job hạn lưu, xoá cuộc trò chuyện quá hạn của mọi khách.
+        let removed = transaction
+            .delete::<thread::Model>()
+            .filter(thread::Model::ID.is_in(ids.clone()))
+            .filter(thread::Model::LAST_MESSAGE_AT.lt(before))
+            .exec()
+            .await?;
+        // Cuộc còn lại (tin mới tới giữa lúc quét): dòng con của chúng giữ nguyên.
+        let survivors =
+            || transaction.sub(thread::Model::ID).filter(thread::Model::ID.is_in(ids.clone()));
+        // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
+        transaction
+            .delete::<message::Model>()
+            .filter(message::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(!message::Model::THREAD_ID.in_sub(survivors()))
+            .exec()
+            .await?;
+        // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
+        transaction
+            .delete::<read::Model>()
+            .filter(read::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(!read::Model::THREAD_ID.in_sub(survivors()))
+            .exec()
+            .await?;
+        // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
+        transaction
+            .delete::<report::Model>()
+            .filter(report::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(!report::Model::THREAD_ID.in_sub(survivors()))
+            .exec()
+            .await?;
+        // Yêu cầu gọi lại (số điện thoại đã mã hoá) đi cùng cuộc trò chuyện của nó.
+        // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
+        transaction
+            .delete::<callback::Model>()
+            .filter(callback::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(!callback::Model::THREAD_ID.in_sub(survivors()))
+            .exec()
+            .await?;
+        // Cuộc gọi còn bản ghi (trong kho hay ở nhà cung cấp): không xoá ở đây (transaction không gọi mạng) — hạn
+        // lưu về bây giờ, job dọn bản ghi xoá bản ghi rồi xoá dòng (cuộc trò chuyện đã đi). Cuộc gọi không còn bản
+        // ghi: xoá cùng cuộc trò chuyện.
+        let holds_recording = || {
+            Cond::any()
+                .with(call::Model::RECORDING_REF.is_not_null())
+                .with(call::Model::PROVIDER_RECORDING_ID.is_not_null())
+        };
+        // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
+        transaction
+            .update::<call::Model>()
+            .set(call::Model::RECORDING_EXPIRES_AT, Some(now))
+            .filter(call::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(!call::Model::THREAD_ID.in_sub(survivors()))
+            .filter(holds_recording())
+            .exec()
+            .await?;
+        // tenant-scope: dòng con của cuộc vừa xoá (job hạn lưu, mọi khách).
+        transaction
+            .delete::<call::Model>()
+            .filter(call::Model::THREAD_ID.is_in(ids.clone()))
+            .filter(!call::Model::THREAD_ID.in_sub(survivors()))
+            .filter(!holds_recording())
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        total += removed;
+        if (expired.len() as u64) < PURGE_BATCH {
+            break;
+        }
+    }
+    Throttle::new(MODULE, 1, std::time::Duration::from_secs(60))?
+        .purge(database, now - Duration::from_hours(1))
+        .await?;
+    if total > 0 {
+        tracing::info!(threads = total, "expired conversations deleted");
+    }
+    Ok(total)
 }
 
 pub(crate) struct Purge(pub Arc<ConversationsService>);
@@ -284,5 +329,19 @@ impl JobHandler for Purge {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let all = job.all_tenants("conversations past their retention");
         self.0.purge(&all, &job.database, now()).await.map(|_| ())
+    }
+}
+
+/// Job `conversations.purge` khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng
+/// việc với lúc bật, theo hạn lưu của cấu hình bản cài.
+pub(crate) struct DormantPurge {
+    pub retention_days: u32,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantPurge {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let all = job.all_tenants("conversations past their retention (module turned off)");
+        purge(self.retention_days, &all, &job.database, now()).await.map(|_| ())
     }
 }

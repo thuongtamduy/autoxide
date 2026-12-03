@@ -1103,3 +1103,12 @@
     column created_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (id)
     index kernel_dual_control_thresholds_lookup_idx (tenant_id, command, currency, effective_from)
+
+## k0008_dormant_seeds
++ table kernel_dormant_seeds
+    column module varchar(64) NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column marked_at timestamp_with_timezone_text NOT NULL
+    column claimed_by uuid_text NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (module, tenant_id)

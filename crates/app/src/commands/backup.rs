@@ -117,11 +117,11 @@ pub(crate) async fn run_backup_of(
     // schema của nguồn, nên chương trình của bản đó restore được.
     let runtime = runtime::start(settings, Migrations::Ignore).await?;
     let result = async {
-        let migrator = runtime.modules.migrator().map_err(|error| error.to_string())?;
-        let behind = migrations_behind(&migrator, &runtime.database).await?;
-        // Module đang tắt còn dữ liệu: vẫn từ chối (bản backup chỉ chứa module đang bật) cho tới khi backup mang theo
-        // được bảng của module tắt (bước 70 P9).
-        crate::modules::refuse_dormant_data(&runtime.modules, &runtime.database, "backup").await?;
+        let behind = migrations_behind(
+            &runtime.modules.migrator().map_err(|error| error.to_string())?,
+            &runtime.database,
+        )
+        .await?;
         let names = runtime.modules.names();
         // `--all`: các placement trước, manifest của database chính SAU CÙNG kèm danh sách placement — manifest chính
         // có mặt nghĩa là mọi placement nó nêu đã xong.
@@ -139,11 +139,13 @@ pub(crate) async fn run_backup_of(
         };
         let scratch =
             std::env::temp_dir().join(format!("autoxide-backup-{}", uuid::Uuid::now_v7()));
+        // Module tắt có bảng ở database chính (chế độ "nghỉ"): bản backup mang theo bảng của nó.
+        let (migrator, copied) = with_dormant(&runtime.modules, &runtime.database, &names).await?;
         let manifest = backup::write_backup_of(
             &runtime.database,
             &migrator,
-            &names,
-            runtime.modules.api::<dyn Storage>(),
+            &copied,
+            file_store(&runtime),
             &backup::DirectorySink::new(&directory),
             &scratch,
             backup::BackupOf::main(placements),
@@ -169,6 +171,29 @@ pub(crate) async fn run_backup_of(
     .await;
     let _ = runtime.close().await;
     result
+}
+
+/// Nơi lưu file chung: của `files` đang bật, hay của `files` "nghỉ" tự mở từ cấu hình (chế độ "nghỉ") — bảng của
+/// `files` tắt vẫn đi theo bản backup, nên nội dung file cũng phải đi theo.
+pub(crate) fn file_store(runtime: &runtime::Runtime) -> Option<Arc<dyn Storage>> {
+    runtime
+        .modules
+        .api::<dyn Storage>()
+        .or_else(|| runtime.modules.tenancy().and_then(|registry| registry.shared_storage()))
+}
+
+/// Migrator và danh sách module để chép `database`: module đang bật (`names`) cùng module tắt mà `database` có bảng
+/// (chế độ "nghỉ") — bảng của chúng đi theo bản chép, không bỏ lại dữ liệu.
+pub(crate) async fn with_dormant<'a>(
+    modules: &autoxide_kernel::module::Modules,
+    database: &Database,
+    names: &[&'a str],
+) -> Result<(autoxide_kernel::migration::Migrator, Vec<&'a str>), String> {
+    let dormant = modules.dormant_installed(database).await.map_err(describe)?;
+    let migrator = modules.migrator_with(&dormant).map_err(|error| error.to_string())?;
+    let mut all = names.to_vec();
+    all.extend(dormant);
+    Ok((migrator, all))
 }
 
 /// Số migration của chương trình này chưa áp dụng vào `database`. Database đã được một bản Autoxide MỚI hơn
@@ -245,9 +270,9 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
     private_dir(&scratch).map_err(|error| error.to_string())?;
     let result = async {
-        let source =
+        let (source, dormant) =
             open_checked(&settings.modules, &migrator, &manifest, &directory, &scratch).await?;
-        let restored = restore_checked(settings, &migrator, &source, &directory).await;
+        let restored = restore_checked(settings, &dormant, &source, &directory).await;
         let _ = source.close().await;
         let (tables, files) = restored?;
         let mut text = summary("Restored", &tables, files, &directory);
@@ -259,24 +284,27 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     result
 }
 
-/// Bản sao đã qua kiểm: migrate database đích, chép dữ liệu, đưa file vào nơi lưu.
+/// Bản sao đã qua kiểm: migrate database đích (cả module tắt `dormant` có bảng trong bản backup), chép dữ liệu, đưa
+/// file vào nơi lưu.
 async fn restore_checked(
     settings: Settings,
-    migrator: &autoxide_kernel::migration::Migrator,
+    dormant: &[&'static str],
     source: &Database,
     directory: &Path,
 ) -> Result<(Vec<CopiedTable>, u64), String> {
+    let migrator = settings.modules.migrator_with(dormant).map_err(|error| error.to_string())?;
     let target = Database::connect(&settings.config.database).await.map_err(|e| e.to_string())?;
     let migrated = migrator.up(&target).await.map_err(|error| error.to_string());
     let _ = target.close().await;
     migrated?;
     let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
     let restored = async {
-        let names = runtime.modules.names();
+        let mut names = runtime.modules.names();
+        names.extend(dormant.iter().copied());
         let tables = copy_modules(source, &runtime.database, &names)
             .await
             .map_err(|error| error.to_string())?;
-        let files = match runtime.modules.api::<dyn Storage>() {
+        let files = match file_store(&runtime) {
             Some(storage) => load_files(storage, &directory.join(FILES_DIR)).await?,
             None => 0,
         };
@@ -652,29 +680,6 @@ mod tests {
                 "{wrong}"
             );
 
-            // Bản backup có dữ liệu của module đang tắt (`newsletter`): từ chối khi đích còn nguyên — kiểm chính bản
-            // sao, không phải database đang chạy (module đã khởi động với sổ placement).
-            let copy_url = format!("sqlite://{}?mode=rw", eu1.join("database.sqlite").display());
-            let probe = [
-                "CREATE TABLE newsletter_probe (id TEXT)",
-                "INSERT INTO newsletter_probe VALUES ('x')",
-            ];
-            sql(&copy_url, &probe).await;
-            let dormant = crate::commands::backup_placements::restore_placement(
-                with_modules(test.url(), "official"),
-                eu1.clone(),
-                "eu-1".to_owned(),
-            )
-            .await
-            .unwrap_err();
-            assert!(
-                dormant.contains("newsletter") && dormant.contains("AUTOXIDE_MODULES"),
-                "{dormant}"
-            );
-            let states = migrator.status(&eu1_database).await.unwrap();
-            assert!(states.iter().all(|state| !state.applied), "eu-1 must stay untouched");
-            sql(&copy_url, &["DROP TABLE newsletter_probe"]).await;
-
             // Chép lỗi SAU khi đích đã được migrate (bản sao thiếu một bảng): đích được đưa về trống, placement giữ
             // `behind` — không bao giờ phục vụ lại một database dở.
             let broken = scratch.0.join("broken");
@@ -696,7 +701,6 @@ mod tests {
                 placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-1").unwrap();
             assert_eq!(state.schema_state, "behind");
 
-            // Placement KHÁC (eu-2) có dữ liệu của module đang tắt: restore eu-1 không bị từ chối nhầm.
             let eu2_id =
                 placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-2").unwrap().id;
             let eu2 = registry.placement_database(PlacementId::from_uuid(eu2_id)).await.unwrap();
@@ -705,10 +709,9 @@ mod tests {
                 let statement = autoxide_kernel::database::statement(backend, text, []);
                 sea_orm::ConnectionTrait::execute_raw(eu2.write(), statement).await.unwrap();
             };
-            run("CREATE TABLE newsletter_probe (id TEXT)").await;
-            run("INSERT INTO newsletter_probe VALUES ('x')").await;
 
-            // Thư mục của bản backup chính (`--all`) cũng được: lấy `placements/eu-1/` của nó.
+            // Thư mục của bản backup chính (`--all`) cũng được: lấy `placements/eu-1/` của nó. `newsletter` tắt mà bản
+            // backup có bảng của nó (chế độ "nghỉ"): bảng đó cũng được restore.
             let restored = crate::commands::backup_placements::restore_placement(
                 with_modules(test.url(), "official"),
                 backup.clone(),
@@ -717,6 +720,9 @@ mod tests {
             .await
             .unwrap();
             assert!(restored.starts_with("Restored placement eu-1:"), "{restored}");
+            let official = with_modules(test.url(), "official");
+            let dormant = official.modules.dormant_installed(&eu1_database).await.unwrap();
+            assert!(dormant.contains(&"newsletter"), "{dormant:?}");
             let state =
                 placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-1").unwrap();
             assert_eq!(state.schema_state, "ready");
@@ -724,13 +730,11 @@ mod tests {
             let again = restore(eu1, "eu-1").await.unwrap_err();
             assert!(again.contains("already has Autoxide tables"), "{again}");
 
-            // `--all` khi một placement có dữ liệu của module đang tắt: từ chối, nêu module.
-            let refused =
-                run_backup(with_modules(test.url(), "official"), scratch.0.join("dormant"), true)
-                    .await
-                    .unwrap_err();
-            assert!(refused.contains("newsletter"), "{refused}");
-            run("DROP TABLE newsletter_probe").await;
+            // `--all` khi `newsletter` tắt mà các placement có bảng của nó: bản backup của từng placement mang theo bảng đó.
+            let dormant_backup = scratch.0.join("dormant");
+            run_backup(official, dormant_backup.clone(), true).await.unwrap();
+            let manifest = read(&dormant_backup.join("placements/eu-2"));
+            assert!(manifest.to_string().contains("\"newsletter_lists\""), "{manifest}");
 
             // Một placement lỗi giữa chừng (database của nó do bản mới hơn migrate): lỗi, nêu placement, và thư mục
             // không có `backup.json` chính — restore không nhận nó là bản backup.
@@ -789,13 +793,8 @@ mod tests {
             run_restore(settings(&restored, &files_b), backup.clone()).await.unwrap();
             check(&restored, &files_b).await;
 
-            // Bản backup có dữ liệu của `newsletter`, bản cài này tắt nó: từ chối, đích còn trống.
-            let copy_url = format!("sqlite://{}?mode=rw", backup.join("database.sqlite").display());
-            let probe = [
-                "CREATE TABLE newsletter_probe (id TEXT)",
-                "INSERT INTO newsletter_probe VALUES ('x')",
-            ];
-            sql(&copy_url, &probe).await;
+            // Bản cài này tắt `newsletter` mà bản backup có bảng của nó (chế độ "nghỉ"): restore mang theo bảng đó,
+            // kể cả khi nguồn đi sau chương trình một migration.
             let official = scratch.0.join("official.sqlite");
             let official_url = format!("sqlite://{}?mode=rwc", official.display());
             let files_c = scratch.0.join("files-c").display().to_string();
@@ -805,18 +804,16 @@ mod tests {
                 ("AUTOXIDE_MODULES", "official"),
             ]);
             let official_settings = crate::settings::read(&source).unwrap();
-            let refused = run_restore(official_settings, backup.clone()).await.unwrap_err();
-            assert!(
-                refused.contains("the backup holds data") && refused.contains("newsletter"),
-                "{refused}"
-            );
+            let modules = official_settings.modules.migrator().unwrap();
+            let dormant_modules = crate::settings::read(&source).unwrap().modules;
+            run_restore(official_settings, backup.clone()).await.unwrap();
             let target = Database::connect(&settings(&official_url, &files_b).config.database)
                 .await
                 .unwrap();
-            let states = migrator.status(&target).await.unwrap();
-            assert!(states.iter().all(|state| !state.applied), "the target must stay untouched");
+            let installed = dormant_modules.dormant_installed(&target).await.unwrap();
+            assert!(installed.contains(&"newsletter"), "{installed:?}");
+            assert!(modules.pending(&target).await.unwrap().is_empty());
             target.close().await.unwrap();
-            sql(&copy_url, &["DROP TABLE newsletter_probe"]).await;
 
             // Database do một bản Autoxide MỚI hơn migrate (có migration chương trình này không biết): báo rõ.
             let database =
@@ -863,7 +860,7 @@ mod tests {
             )
             .await
             .unwrap();
-            checked.close().await.unwrap();
+            checked.0.close().await.unwrap();
             let last = manifest["tables"].as_array().unwrap().len() - 1;
             manifest["tables"][last]["rows"] = Value::from(3);
             std::fs::write(backup.join(MANIFEST), manifest.to_string()).unwrap();

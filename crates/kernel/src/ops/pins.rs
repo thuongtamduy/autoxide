@@ -32,6 +32,7 @@ use crate::access::Principal;
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::ops::module_catalog::ModuleCatalog;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest, SortValue, fetch_page_by};
 use crate::response::{Created, Data, Problem};
@@ -537,45 +538,29 @@ pub(crate) fn routes(state: PinsState) -> OpenApiRouter {
 /// Table `kernel_pins`.
 pub(crate) struct CreatePins;
 
-impl MigrationName for CreatePins {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreatePins {
+    fn name(&self) -> &'static str {
         "m0030_create_pins"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreatePins {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::string_len("kind", 16))
-                    .col(schema::string_len("target", 200))
-                    .col(schema::string_len_null("label", 800))
-                    .col(schema::integer("position"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_pins_user_target")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("user_id"))
-                    .col(Alias::new("target"))
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::string_len("kind", 16))
+                .column(schema::string_len("target", 200))
+                .column(schema::string_len_null("label", 800))
+                .column(schema::integer("position"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(
+            Index::unique("kernel_pins_user_target").on(TABLE, ["tenant_id", "user_id", "target"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }

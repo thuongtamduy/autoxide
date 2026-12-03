@@ -6,7 +6,7 @@
 //!
 //! Module nào CHẠY ở một bản cài là việc của `AUTOXIDE_MODULES` (bước 70 P1): `settings.rs` đưa
 //! danh sách này qua `Modules::select`. Nửa sau file là các câu báo cho người cài về lựa chọn đó
-//! (log khởi động, `autoxide doctor`, lệnh chép / backup).
+//! (log khởi động, `autoxide doctor`).
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::module::{DormantModule, Module, Modules};
@@ -181,7 +181,7 @@ async fn dormant_and_unreachable(
     Ok((dormant, unreachable))
 }
 
-/// Như [`dormant_and_unreachable`], placement không kết nối được chỉ ghi cảnh báo (cho `doctor`, `copy`, `backup`).
+/// Như [`dormant_and_unreachable`], placement không kết nối được chỉ ghi cảnh báo (cho `doctor`).
 pub async fn dormant_with_data(
     modules: &Modules,
     database: &Database,
@@ -352,50 +352,6 @@ pub async fn check_at_start(
     }
     let (message, hint) = silent_dormant_error(modules, &silent);
     Err(format!("modules: {message} {hint}"))
-}
-
-/// Lỗi nếu `database` còn dữ liệu của module đang tắt: lệnh chép dữ liệu (`copy`, `backup`) chỉ
-/// thấy bảng của module đang bật, nên chạy tiếp sẽ để lại dữ liệu đó trong im lặng.
-pub async fn refuse_dormant_data(
-    modules: &Modules,
-    database: &Database,
-    command: &str,
-) -> Result<(), String> {
-    let dormant = dormant_with_data(modules, database).await?;
-    refuse_dormant(modules, &dormant, command, "the database")
-}
-
-/// Như [`refuse_dormant_data`] cho bản sao của một bản backup: chỉ xem đúng `database`, kể cả khi
-/// module đã khởi động (khi ấy `dormant_with_data` xem database điều khiển và các placement).
-pub async fn refuse_dormant_in(
-    modules: &Modules,
-    database: &Database,
-    command: &str,
-) -> Result<(), String> {
-    let dormant = modules.dormant(database).await.map_err(|error| format!("database: {error}"))?;
-    let dormant: Vec<DormantModule> =
-        dormant.into_iter().filter(|module| !module.tables_with_data.is_empty()).collect();
-    refuse_dormant(modules, &dormant, command, "the backup")
-}
-
-/// `subject`: thứ đang chứa dữ liệu đó, cho câu báo (`the database`, `the backup`).
-fn refuse_dormant(
-    modules: &Modules,
-    dormant: &[DormantModule],
-    command: &str,
-    subject: &str,
-) -> Result<(), String> {
-    if dormant.is_empty() {
-        return Ok(());
-    }
-    let names: Vec<&str> = dormant.iter().map(|module| module.name).collect();
-    Err(format!(
-        "{subject} holds data of modules that are turned off ({}), and `autoxide {command}` \
-         only handles the modules that are on, so that data would be left out. Run the command \
-         with `{}` (or `AUTOXIDE_MODULES=all`).",
-        names.join(", "),
-        modules.setting_enabling(&names)
-    ))
 }
 
 #[cfg(test)]

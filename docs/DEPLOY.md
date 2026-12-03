@@ -1017,7 +1017,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   split into the shared database, or to merge two tenants of the same database, move one of them
   first (`autoxide tenant move`).
 - **What happens.** The tenant (both tenants when merging) answers `503 tenant_maintenance`; its
-  queued events and due jobs run first (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, default 300). Then the
+  queued events and due jobs run first (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, default 300; of a module
+  turned off, only its retention jobs: its other jobs and its events never run while it is off, so they
+  are marked failed and the plan warns about them). Then the
   rows are copied in one transaction on the target, keeping their ids; the new tenant gets the id
   of the branch's root unit, which becomes its root. Rows are checked, the tenants switch in one
   transaction (domains attached to units of the branch go with it; a merged tenant becomes

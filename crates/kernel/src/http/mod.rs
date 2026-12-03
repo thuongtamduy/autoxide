@@ -50,6 +50,7 @@ mod disposition;
 mod endpoint;
 mod entitlement;
 mod extract;
+mod extras;
 mod graphql;
 mod headers;
 mod health;
@@ -79,11 +80,10 @@ mod server;
 pub(crate) mod stream;
 mod sync;
 pub(crate) mod tenant_rate_limit;
+mod timeout;
 mod upload;
 mod webhook;
 pub(crate) mod ws;
-
-use std::time::Duration;
 
 use std::sync::Arc;
 
@@ -126,11 +126,9 @@ const DOCS_HTML: &str = concat!(
 "#
 );
 
-use crate::access::Authenticator;
 use crate::config::{CorsOrigins, HttpConfig};
 use crate::error::{Error, ErrorKind};
-use crate::i18n::Translations;
-use crate::idempotency::IdempotencyStore;
+use timeout::{enforce_timeout, timed_out};
 
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
 pub use body_limit::BodyLimit;
@@ -146,6 +144,7 @@ pub(crate) use endpoint::route_collisions;
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
 pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};
+pub use extras::Extras;
 pub use graphql::GRAPHQL_PATH;
 pub use headers::Headers;
 pub use health::{Draining, Health, health_routes};
@@ -219,174 +218,6 @@ pub struct Api {
     graphql_problems: Vec<String>,
 }
 
-/// Assembles the routes of the modules (module name, router) under [`API_PREFIX`], adds the
-/// `root` routes at the root (outside `/api/v1`, e.g. [`health_routes`]), and wraps the shared layers
-/// around all of them.
-///
-/// Things shared by every request, besides routes. Build with `Extras::default()` then the
-/// functions that set each field.
-#[derive(Clone, Default)]
-#[non_exhaustive]
-pub struct Extras {
-    /// The authenticator a module has published; handlers taking
-    /// [`Principal`](crate::access::Principal) use it. `None`: no module provides
-    /// authentication yet - a handler that needs login returns a 500 error stating what is missing.
-    pub authenticator: Option<Arc<dyn Authenticator>>,
-    /// Where idempotency keys are stored (provided by a module). `None`: the
-    /// `Idempotency-Key` header is ignored.
-    pub idempotency: Option<Arc<dyn IdempotencyStore>>,
-    /// Deprecated endpoints declared by modules: `(module name, declaration)`.
-    pub deprecations: Vec<(&'static str, Deprecation)>,
-    /// Names of experimental-tier modules: every one of their operations carries `x-stability` (step 70 P3).
-    pub experimental: Vec<&'static str>,
-    /// Request body limits specific to routes declared by modules: `(module name, declaration)`.
-    pub body_limits: Vec<(&'static str, BodyLimit)>,
-    /// MCP tools of the modules, full names (`Modules::tools`). The `/mcp` endpoint is present
-    /// when there is an `authenticator`.
-    pub tools: Vec<crate::mcp::Tool>,
-    /// MCP resources of the modules, full URIs (`Modules::mcp_resources`). The kernel adds
-    /// `autoxide://kernel/llms.txt` and `autoxide://kernel/openapi.json`.
-    pub resources: Vec<crate::mcp::McpResource>,
-    /// MCP prompts of the modules, full names (`Modules::prompts`).
-    pub prompts: Vec<crate::mcp::Prompt>,
-    /// Names and descriptions of the modules (`Modules::descriptions`), for `/llms.txt`.
-    pub modules: Vec<(&'static str, &'static str)>,
-    /// Public URL of the API (`AUTOXIDE_HTTP_PUBLIC_URL`): `/llms.txt` links are absolute when set.
-    pub public_url: Option<String>,
-    /// The OAuth authorization server a module published (step 71 G4): with `public_url` set, the kernel serves
-    /// the discovery documents and accepts OAuth access tokens issued for this server's resources.
-    pub authorization_server: Option<Arc<dyn crate::access::AuthorizationServer>>,
-    /// Error message translations (default: to use only the kernel's translations use
-    /// `Translations::new(Vec::new())`; empty means every error is in English).
-    pub translations: Translations,
-    /// The installation's database registry (step 33): handlers taking
-    /// [`TenantContext`](crate::tenancy::TenantContext) use it. `None`: a handler that needs a tenant returns a
-    /// 500 error stating what is missing.
-    pub tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// Per-tenant entitlements (step 35): routes and MCP tools of modules that the tenant's plan lacks are
-    /// blocked. Default: no provider, nothing blocked.
-    pub entitlements: crate::entitlement::EntitlementsHandle,
-    // Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
-    // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
-    sync: Vec<(&'static str, crate::sync::SyncResource)>,
-    // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
-    without_permission_gate: bool,
-    // Cấu hình và quan hệ của GraphQL (bước 71 G7), đặt qua `graphql`.
-    graphql: crate::graphql::GraphqlSetup,
-}
-
-impl Extras {
-    /// Sets the database registry (tenancy).
-    pub fn tenancy(mut self, registry: crate::tenancy::DatabaseRegistry) -> Self {
-        self.tenancy = Some(registry);
-        self
-    }
-
-    /// Sets what each tenant may use (step 35).
-    pub fn entitlements(mut self, entitlements: crate::entitlement::EntitlementsHandle) -> Self {
-        self.entitlements = entitlements;
-        self
-    }
-
-    /// Sets the authenticator a module published.
-    pub fn authenticator(mut self, authenticator: Option<Arc<dyn Authenticator>>) -> Self {
-        self.authenticator = authenticator;
-        self
-    }
-
-    /// Sets the store for idempotency keys.
-    pub fn idempotency(mut self, idempotency: Option<Arc<dyn IdempotencyStore>>) -> Self {
-        self.idempotency = idempotency;
-        self
-    }
-
-    /// Sets the deprecated endpoints: `(module name, declaration)`.
-    pub fn deprecations(mut self, deprecations: Vec<(&'static str, Deprecation)>) -> Self {
-        self.deprecations = deprecations;
-        self
-    }
-
-    /// Sets the names of the experimental modules: their operations are marked `x-stability`.
-    pub fn experimental(mut self, experimental: Vec<&'static str>) -> Self {
-        self.experimental = experimental;
-        self
-    }
-
-    /// Sets the per-route request body limits: `(module name, declaration)`.
-    pub fn body_limits(mut self, body_limits: Vec<(&'static str, BodyLimit)>) -> Self {
-        self.body_limits = body_limits;
-        self
-    }
-
-    /// Sets the MCP tools of the modules, with full names.
-    pub fn tools(mut self, tools: Vec<crate::mcp::Tool>) -> Self {
-        self.tools = tools;
-        self
-    }
-
-    /// Sets the MCP resources of the modules, with full URIs.
-    pub fn resources(mut self, resources: Vec<crate::mcp::McpResource>) -> Self {
-        self.resources = resources;
-        self
-    }
-
-    /// Sets the MCP prompts of the modules, with full names.
-    pub fn prompts(mut self, prompts: Vec<crate::mcp::Prompt>) -> Self {
-        self.prompts = prompts;
-        self
-    }
-
-    /// Sets the names and one-line descriptions of the modules, for `/llms.txt`.
-    pub fn modules(mut self, modules: Vec<(&'static str, &'static str)>) -> Self {
-        self.modules = modules;
-        self
-    }
-
-    /// Sets the public address of the API (`AUTOXIDE_HTTP_PUBLIC_URL`).
-    pub fn public_url(mut self, public_url: Option<String>) -> Self {
-        self.public_url = public_url;
-        self
-    }
-
-    /// Sets the OAuth authorization server a module published.
-    pub fn authorization_server(
-        mut self,
-        server: Option<Arc<dyn crate::access::AuthorizationServer>>,
-    ) -> Self {
-        self.authorization_server = server;
-        self
-    }
-
-    /// Sets the kinds of records offline apps can keep in sync: `(module name, declaration)`. When present the
-    /// kernel serves `/api/v1/kernel/sync/...` (a write batch runs commands through these modules' routes).
-    #[cfg(feature = "unstable")]
-    pub fn sync(mut self, sync: Vec<(&'static str, crate::sync::SyncResource)>) -> Self {
-        self.sync = sync;
-        self
-    }
-
-    /// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
-    pub fn graphql(mut self, setup: crate::graphql::GraphqlSetup) -> Self {
-        self.graphql = setup;
-        self
-    }
-
-    /// Sets the translations of error messages.
-    pub fn translations(mut self, translations: Translations) -> Self {
-        self.translations = translations;
-        self
-    }
-
-    /// Builds the routes WITHOUT the layer that enforces `x-permissions`, so a test can
-    /// see what the services themselves accept and check the documented lists against it. Only available with the
-    /// test-only feature `permission-audit` (turned on by `autoxide-testkit`); never use it in a running application.
-    #[cfg(feature = "permission-audit")]
-    pub fn without_permission_gate(mut self) -> Self {
-        self.without_permission_gate = true;
-        self
-    }
-}
-
 pub fn build(
     config: &HttpConfig,
     root: OpenApiRouter,
@@ -397,7 +228,7 @@ pub fn build(
     let mut resources = std::mem::take(&mut extras.resources);
     let openapi_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
     let llms_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
-    resources.extend(kernel_resources(&openapi_slot, &llms_slot));
+    resources.extend(llms::kernel_resources(&openapi_slot, &llms_slot));
     // Module có đường dẫn: có tài liệu OpenAPI riêng (`/api/v1/openapi/<module>.json`).
     let documented: Vec<&'static str> = modules
         .iter()
@@ -661,7 +492,7 @@ pub fn build(
             resources: protected.clone(),
         })
     });
-    let _ = sync_state.router.set(sync_router(
+    let _ = sync_state.router.set(sync::sync_router(
         sync_routes,
         body_limits.clone(),
         translations.clone(),
@@ -792,75 +623,6 @@ pub fn build(
     }
 }
 
-/// The kernel's two resources: `/llms.txt` and the OpenAPI document, readable by anyone logged in (the same
-/// content as the two public pages). The content is filled into the cell after building finishes.
-fn kernel_resources(
-    openapi: &Arc<std::sync::OnceLock<String>>,
-    llms: &Arc<std::sync::OnceLock<String>>,
-) -> Vec<crate::mcp::McpResource> {
-    let read = |slot: &Arc<std::sync::OnceLock<String>>| {
-        let slot = slot.clone();
-        move |_: crate::tenancy::TenantContext, _: crate::access::Principal| {
-            let text = slot.get().cloned();
-            async move { text.ok_or_else(|| Error::internal("the document is not built yet")) }
-        }
-    };
-    vec![
-        crate::mcp::McpResource::new(
-            "llms.txt",
-            "llms.txt",
-            "Overview of this server for agents: where the REST and MCP contracts are, how to \
-             authenticate, the conventions, the installed modules, prompts and resources. The \
-             same text as `/llms.txt`.",
-            "text/markdown",
-            read(llms),
-        )
-        .for_any_signed_in()
-        .qualify(crate::builtin::NAME),
-        crate::mcp::McpResource::new(
-            "openapi.json",
-            "OpenAPI document",
-            "The full REST contract (OpenAPI 3.1): every endpoint, its parameters, responses, \
-             error codes and the permission it needs. The same document as \
-             `/api/v1/openapi.json`.",
-            "application/json",
-            read(openapi),
-        )
-        .for_any_signed_in()
-        .qualify(crate::builtin::NAME),
-    ]
-}
-
-/// Sub-router for the sync write batch (step 69 P2): the routes of modules that have syncable records under
-/// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
-/// language, error normalization, panic catching, body limit. The authenticator and database registry travel
-/// with the batch request's extensions; rate limiting and timeout have already been counted for the batch
-/// request.
-fn sync_router(
-    routes: Vec<(&'static str, OpenApiRouter)>,
-    body_limits: Arc<body_limit::BodyLimits>,
-    translations: Arc<Translations>,
-    idempotency: Option<Arc<idempotency::Settings>>,
-) -> Router {
-    let mut router = Router::new();
-    for (name, routes) in routes {
-        router = router.nest(&format!("{API_PREFIX}/{name}"), Router::from(routes));
-    }
-    router
-        .layer(DefaultBodyLimit::disable())
-        .layer(middleware::from_fn(move |request: Request, next: Next| {
-            body_limit::limit(body_limits.clone(), request, next)
-        }))
-        .layer(CatchPanicLayer::custom(problem::PanicToProblem))
-        .layer(middleware::map_response(problem::normalize))
-        .layer(middleware::from_fn(move |request: Request, next: Next| {
-            language::localize(translations.clone(), request, next)
-        }))
-        .layer(middleware::from_fn(move |request: Request, next: Next| {
-            idempotency::idempotency(idempotency.clone(), request, next)
-        }))
-}
-
 /// Rejects a request with a NUL character (`%00`) in the path or query: that value reaching the database makes
 /// Postgres fail with a 500 while SQLite does not. One layer for every route, instead of each
 /// extractor.
@@ -870,26 +632,6 @@ async fn refuse_nul_in_url(request: Request, next: Next) -> Response {
         return nul_refused().into_response();
     }
     next.run(request).await
-}
-
-async fn enforce_timeout(limit: Duration, request: Request, next: Next) -> Response {
-    match tokio::time::timeout(limit, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => {
-            let mut response = timed_out(limit).into_response();
-            response.extensions_mut().insert(idempotency::OutcomeUnknown);
-            response
-        }
-    }
-}
-
-/// The error when a request runs longer than `limit`.
-fn timed_out(limit: Duration) -> Error {
-    Error::unavailable(
-        "request_timeout",
-        "The server did not finish handling the request within {seconds} seconds. Retry later.",
-    )
-    .with_param("seconds", limit.as_secs())
 }
 
 /// Adds `autoxide-tenant` to the response's `Vary` (keeping existing values).

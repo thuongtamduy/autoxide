@@ -19,6 +19,7 @@ use axum::body::Body;
 use axum::extract::{Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, Method, header};
+use axum::middleware::Next;
 use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use utoipa::ToSchema;
@@ -356,6 +357,36 @@ fn failed(id: String, error: &Error) -> BatchResult {
         location: None,
         body: serde_json::to_value(problem).ok(),
     }
+}
+
+/// Sub-router for the sync write batch (step 69 P2): the routes of modules that have syncable records under
+/// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
+/// language, error normalization, panic catching, body limit. The authenticator and database registry travel
+/// with the batch request's extensions; rate limiting and timeout have already been counted for the batch
+/// request.
+pub(super) fn sync_router(
+    routes: Vec<(&'static str, OpenApiRouter)>,
+    body_limits: Arc<super::body_limit::BodyLimits>,
+    translations: Arc<crate::i18n::Translations>,
+    idempotency: Option<Arc<super::idempotency::Settings>>,
+) -> Router {
+    let mut router = Router::new();
+    for (name, routes) in routes {
+        router = router.nest(&format!("{}/{name}", super::API_PREFIX), Router::from(routes));
+    }
+    router
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::body_limit::limit(body_limits.clone(), request, next)
+        }))
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
+        .layer(axum::middleware::map_response(super::problem::normalize))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::language::localize(translations.clone(), request, next)
+        }))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::idempotency::idempotency(idempotency.clone(), request, next)
+        }))
 }
 
 #[cfg(test)]

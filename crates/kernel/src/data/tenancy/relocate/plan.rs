@@ -7,7 +7,7 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use super::policy::{Mode, Resolved, Treatment};
+use super::policy::{Mode, Policies, Resolved, Treatment};
 use super::{RelocationConflict, RelocationContext, RelocationTable, RelocationWarning};
 use crate::database::Database;
 use crate::error::Error;
@@ -58,8 +58,9 @@ pub(crate) async fn moved_ids(
     Ok(moved)
 }
 
-/// The condition "due rows still waiting" of a job queue of tenant `tenant`.
-pub(crate) fn pending(kind: TableKind, tenant: TenantId) -> Condition {
+/// The condition "due rows still waiting" of a job queue of tenant `tenant`, before the turned-off modules are
+/// taken out ([`Policies::pending`](super::policy::Policies::pending)).
+pub(super) fn pending(kind: TableKind, tenant: TenantId) -> Condition {
     let condition = tenant_is(tenant).add(Expr::col(Alias::new("failed_at")).is_null());
     match kind {
         TableKind::Jobs => condition
@@ -67,6 +68,34 @@ pub(crate) fn pending(kind: TableKind, tenant: TenantId) -> Condition {
             .add(Expr::col(Alias::new("run_at")).lte(Timestamp::now())),
         _ => condition.add(Expr::col(Alias::new("delivered_at")).is_null()),
     }
+}
+
+/// Warns when queue `name` of a turned-off module holds work of `tenant` that never runs while the module is off
+/// (old jobs, undelivered events): the run marks it failed instead of waiting for it.
+async fn warn_left_behind(
+    policies: &Policies,
+    tables: &TenantTables,
+    name: &str,
+    source: &Database,
+    tenant: TenantId,
+    report: &mut Report,
+) -> Result<(), Error> {
+    let Some(condition) = policies.left_behind(name, tables.kind(name), tenant) else {
+        return Ok(());
+    };
+    let rows = tables.count_matching(source, name, condition).await.map_err(transfer)?;
+    if rows > 0 {
+        report.warnings.push(RelocationWarning {
+            table: name.to_owned(),
+            code: "relocation_dormant_queue".to_owned(),
+            message: format!(
+                "`{name}` holds {rows} job(s) or event(s) of a module that is turned off; they never run while it \
+                 is off, so the run marks all of them failed (dead-letter queue) instead of waiting for them, whichever side \
+                 their data ends up on."
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// The plan result for every table.
@@ -78,6 +107,7 @@ pub(crate) struct Report {
 
 /// Builds the plan for the `resolved` tables of run `context`.
 pub(crate) async fn report(
+    policies: &Policies,
     tables: &TenantTables,
     resolved: &[Resolved],
     context: &RelocationContext,
@@ -121,10 +151,19 @@ pub(crate) async fn report(
                     .count_matching(
                         source,
                         name,
-                        pending(tables.kind(name), context.source_tenant()),
+                        policies.pending(name, tables.kind(name), context.source_tenant()),
                     )
                     .await
                     .map_err(transfer)?;
+                warn_left_behind(
+                    policies,
+                    tables,
+                    name,
+                    source,
+                    context.source_tenant(),
+                    &mut report,
+                )
+                .await?;
                 ("drain", rows, 0)
             }
             Treatment::Handled => ("custom", 0, 0),
@@ -153,20 +192,24 @@ pub(crate) async fn report(
 /// mode): counted at `source` only — the target has no table yet, so nothing exists there and nothing can
 /// conflict; a real run creates the tables at the target first.
 pub(crate) async fn source_only(
+    policies: &Policies,
     tables: &TenantTables,
     resolved: &[Resolved],
     source: &Database,
     tenant: TenantId,
-) -> Result<Vec<RelocationTable>, Error> {
-    let mut found = Vec::new();
+    report: &mut Report,
+) -> Result<(), Error> {
     for table in resolved {
         let name = table.table.as_str();
+        if matches!(table.treatment, Treatment::Drain) {
+            warn_left_behind(policies, tables, name, source, tenant, report).await?;
+        }
         let (action, condition) = match &table.treatment {
             Treatment::Select { mode, condition } => {
                 (if *mode == Mode::Move { "move" } else { "copy" }, Some(condition.clone()))
             }
             Treatment::Leave => ("stay", Some(tenant_is(tenant))),
-            Treatment::Drain => ("drain", Some(pending(tables.kind(name), tenant))),
+            Treatment::Drain => ("drain", Some(policies.pending(name, tables.kind(name), tenant))),
             // Module tắt không đóng góp bộ xử lý riêng (`policy.rs`); có thì không đếm được ở đây.
             Treatment::Handled | Treatment::Custom(_) => ("custom", None),
         };
@@ -176,7 +219,7 @@ pub(crate) async fn source_only(
             }
             None => 0,
         };
-        found.push(RelocationTable {
+        report.tables.push(RelocationTable {
             table: name.to_owned(),
             policy: table.policy.to_owned(),
             action: action.to_owned(),
@@ -184,7 +227,7 @@ pub(crate) async fn source_only(
             existing: 0,
         });
     }
-    Ok(found)
+    Ok(())
 }
 
 /// References that cross the boundary by `child`'s foreign key: a row going whose parent is not at the target,

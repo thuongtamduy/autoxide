@@ -22,10 +22,9 @@ use crate::time::Timestamp;
 use jiff::SignedDuration;
 use std::time::Duration;
 
-use crate::migration::prelude::{
-    DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
-};
+use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, OnConflict, Query};
 
@@ -354,43 +353,28 @@ struct ThrottleMigration {
     module: &'static str,
 }
 
-impl MigrationName for ThrottleMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for ThrottleMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for ThrottleMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = table_name(self.module);
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(&table))
-                    // SHA-256 (base64url) của khoá đếm.
-                    .col(schema::string_len("key", 64).primary_key())
-                    .col(schema::integer("count"))
-                    .col(schema::timestamp_with_time_zone("window_started_at"))
-                    .col(schema::timestamp_with_time_zone_null("locked_until"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{table}_window_idx"))
-                    .table(Alias::new(&table))
-                    .col("window_started_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_table(
+            Table::new(&table)
+                // SHA-256 (base64url) của khoá đếm.
+                .column(schema::string_len("key", 64).primary_key())
+                .column(schema::integer("count"))
+                .column(schema::timestamp_with_time_zone("window_started_at"))
+                .column(schema::timestamp_with_time_zone_null("locked_until")),
+        );
+        plan.create_index(
+            Index::new(format!("{table}_window_idx")).on(&table, ["window_started_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_table(Table::drop().table(Alias::new(table_name(self.module))).to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(table_name(self.module));
     }
 }
 
