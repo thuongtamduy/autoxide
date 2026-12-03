@@ -118,8 +118,11 @@ pub struct EInvoiceLine {
     pub unit_price: Money,
     /// Amount before tax (after discount).
     pub net: Money,
-    /// Tax rate (e.g. `"8"`), `None` when not taxable.
+    /// Tax rate (e.g. `"8"`), `None` when not taxable or not declared.
     pub rate_percent: Option<String>,
+    /// The goods are taxable but the seller neither declares nor pays the tax on this sale (Vietnam: raw farm
+    /// products resold between enterprises; "KKKNT" on the invoice). `rate_percent` is `None` then.
+    pub not_declared: bool,
     pub tax: Money,
     pub total: Money,
 }
@@ -143,6 +146,7 @@ impl EInvoiceLine {
             unit_price,
             net,
             rate_percent: None,
+            not_declared: false,
             tax,
             total,
         }
@@ -159,6 +163,13 @@ impl EInvoiceLine {
         self.rate_percent = rate;
         self
     }
+
+    /// Mark the line "not declared, not paid" (see [`EInvoiceLine::not_declared`]).
+    #[must_use]
+    pub fn not_declared(mut self, not_declared: bool) -> Self {
+        self.not_declared = not_declared;
+        self
+    }
 }
 
 /// Totals per tax rate.
@@ -166,13 +177,22 @@ impl EInvoiceLine {
 #[non_exhaustive]
 pub struct EInvoiceTaxTotal {
     pub rate_percent: Option<String>,
+    /// Total of the lines marked "not declared, not paid" (see [`EInvoiceLine::not_declared`]).
+    pub not_declared: bool,
     pub net: Money,
     pub tax: Money,
 }
 
 impl EInvoiceTaxTotal {
     pub fn new(rate_percent: Option<String>, net: Money, tax: Money) -> Self {
-        EInvoiceTaxTotal { rate_percent, net, tax }
+        EInvoiceTaxTotal { rate_percent, not_declared: false, net, tax }
+    }
+
+    /// Mark the total as the one of the "not declared, not paid" lines.
+    #[must_use]
+    pub fn not_declared(mut self, not_declared: bool) -> Self {
+        self.not_declared = not_declared;
+        self
     }
 }
 

@@ -27,6 +27,10 @@ pub(crate) enum Basis {
     PerUnit,
     /// Không chịu thuế: không có số thuế, ghi "không chịu thuế" trên hoá đơn.
     Exempt,
+    /// Chịu thuế nhưng người bán không phải kê khai, tính nộp ở lần bán này (quy tắc `vat.not_declared` của gói,
+    /// vd nông sản thô bán giữa doanh nghiệp): số thuế 0, khác `Exempt` và 0%. Không có trong gói (`parse` không
+    /// nhận): chỉ service đặt khi quy tắc khớp.
+    NotDeclared,
 }
 
 impl Basis {
@@ -58,6 +62,7 @@ impl ResolvedRate {
             tax_kind: self.tax_kind.clone(),
             rate_percent: to_column(self.rate_percent),
             exempt: self.basis == Basis::Exempt,
+            not_declared: self.basis == Basis::NotDeclared,
             amount,
         }
     }
@@ -87,7 +92,7 @@ fn sum(amounts: &[Money], currency: Currency) -> Result<Money, Error> {
 /// Thuế một tầng trên `base` (tổng nhóm); `quantity` cho thuế theo đơn vị.
 fn stage_tax(rate: &ResolvedRate, base: Money, quantity: Decimal) -> Result<Money, Error> {
     match rate.basis {
-        Basis::Exempt => Ok(Money::zero(base.currency())),
+        Basis::Exempt | Basis::NotDeclared => Ok(Money::zero(base.currency())),
         Basis::Percent => base.apply_rate(rate.rate_percent / hundred(), Rounding::HalfUp),
         Basis::PerUnit => {
             let unit = rate
@@ -166,8 +171,8 @@ pub(crate) fn compute(
         groups.entry(chain.iter().map(|rate| rate.id).collect()).or_default().push(index);
     }
     let mut taxed: Vec<Option<TaxedLine>> = vec![None; lines.len()];
-    // Tổng theo (loại thuế, thuế suất, không chịu thuế) → (cơ sở, số thuế).
-    let mut totals: BTreeMap<(String, String, bool), (Money, Money)> = BTreeMap::new();
+    // Tổng theo (loại thuế, thuế suất, không chịu thuế, không kê khai) → (cơ sở, số thuế).
+    let mut totals: BTreeMap<(String, String, bool, bool), (Money, Money)> = BTreeMap::new();
     for indexes in groups.values() {
         let chain = &lines[indexes[0]].1;
         let amounts: Vec<Money> = indexes.iter().map(|index| lines[*index].0.amount).collect();
@@ -197,8 +202,12 @@ pub(crate) fn compute(
         // Cơ sở của từng tầng: giá chưa thuế cộng thuế các tầng trước.
         let mut running = net;
         for (rate, tax) in chain.iter().zip(&taxes) {
-            let key =
-                (rate.tax_kind.clone(), to_column(rate.rate_percent), rate.basis == Basis::Exempt);
+            let key = (
+                rate.tax_kind.clone(),
+                to_column(rate.rate_percent),
+                rate.basis == Basis::Exempt,
+                rate.basis == Basis::NotDeclared,
+            );
             let entry = totals.entry(key).or_insert((Money::zero(currency), Money::zero(currency)));
             entry.0 = entry.0.checked_add(running)?;
             entry.1 = entry.1.checked_add(*tax)?;
@@ -240,10 +249,11 @@ pub(crate) fn compute(
     let lines = taxed.into_iter().flatten().collect();
     let totals = totals
         .into_iter()
-        .map(|((tax_kind, rate_percent, exempt), (base, amount))| TaxTotal {
+        .map(|((tax_kind, rate_percent, exempt, not_declared), (base, amount))| TaxTotal {
             tax_kind,
             rate_percent,
             exempt,
+            not_declared,
             base,
             amount,
         })
@@ -261,7 +271,7 @@ fn reverse_split(
     let mut base = gross;
     for rate in chain.iter().rev() {
         base = match rate.basis {
-            Basis::Exempt => base,
+            Basis::Exempt | Basis::NotDeclared => base,
             Basis::Percent => base / (Decimal::ONE + rate.rate_percent / hundred()),
             Basis::PerUnit => {
                 let unit = rate.per_unit.map_or(Decimal::ZERO, Money::to_decimal);
@@ -306,7 +316,7 @@ fn inclusive_group(
     let mut positive = Vec::with_capacity(chain.len());
     for rate in chain {
         let tax = match rate.basis {
-            Basis::Exempt => Decimal::ZERO,
+            Basis::Exempt | Basis::NotDeclared => Decimal::ZERO,
             Basis::Percent => {
                 exact.checked_mul(rate.rate_percent / hundred()).ok_or_else(too_large)?
             }

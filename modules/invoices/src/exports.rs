@@ -682,7 +682,12 @@ impl InvoicesService {
                         Cell::Number(item.quantity.clone()),
                         money(item.unit_price_minor),
                         money(item.net_minor),
-                        Cell::text(item.rate_percent.clone().unwrap_or_default()),
+                        // Cột thuế suất: "KKKNT" cho dòng không kê khai, tính nộp (như trên hoá đơn).
+                        Cell::text(if item.vat_not_declared {
+                            "KKKNT".to_owned()
+                        } else {
+                            item.rate_percent.clone().unwrap_or_default()
+                        }),
                         money(item.tax_minor),
                         money(item.total_minor),
                         Cell::text(row.currency.clone()),

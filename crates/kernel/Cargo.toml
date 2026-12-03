@@ -13,6 +13,7 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+async-graphql.workspace = true
 autoxide-macros.workspace = true
 axum.workspace = true
 matchit.workspace = true
@@ -59,14 +60,16 @@ zeroize.workspace = true
 # change in a minor release. Off by default; `cargo semver-checks` checks the default features only.
 unstable = []
 # The internal tier: opens `autoxide_kernel::host::…` - parts only the `autoxide` binary drives (backup, transfer,
-# migration rollback). Turned on only by `autoxide-host`; modules must not use it (`cargo xtask check`, rule `host-tier`).
+# migrations and their lock, placements). Turned on only by `autoxide-host` (and `testing`, for the test kit); modules
+# must not use it (`cargo xtask check`, rule `host-tier`).
 host = []
 # For tests only: turned on by `autoxide-testkit` to build routes WITHOUT the layer that enforces `x-permissions`, so an
 # audit can compare the documented permissions with what the services accept. Never turn it on in an application.
 permission-audit = []
 # For tests only: turned on by `autoxide-testkit` so tests can read and write any table directly
-# (`db::all_tenants_for_tests`). Never turn it on in an application.
-testing = []
+# (`db::all_tenants_for_tests`), and build an app with placements (the internal tier `host`). Never turn it on in an
+# application.
+testing = ["host"]
 
 [dev-dependencies]
 opentelemetry_sdk.workspace = true
@@ -77,7 +80,7 @@ divan.workspace = true
 # nào kernel bắt đầu dùng thì chuyển lên [dependencies].
 # Chỉ `path`, không `version` (nên không dùng dòng của workspace): testkit phụ thuộc kernel, và crates.io
 # không nhận vòng phụ thuộc — cargo bỏ dev-dependency không có phiên bản khi đóng gói.
-autoxide-testkit = { path = "../testkit", features = ["unstable", "host"] }
+autoxide-testkit = { path = "../testkit", features = ["unstable"] }
 tokio-tungstenite.workspace = true
 # Test đọc lại số đo bằng bộ thu cục bộ và bắt log request bằng bộ ghi JSON; bộ thu và bộ ghi thật của tiến trình
 # nằm ở `autoxide-host`.

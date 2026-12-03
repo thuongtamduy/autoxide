@@ -26,6 +26,7 @@ mod fulfillments;
 mod guests;
 mod holds;
 mod http;
+mod invoice_request;
 mod invoicing;
 mod jobs;
 mod lifecycle;

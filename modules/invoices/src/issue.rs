@@ -544,14 +544,23 @@ impl InvoicesService {
                     tax,
                 )
                 .unit(item.unit.clone())
-                .rate_percent(item.rate_percent.clone()),
+                .rate_percent(item.rate_percent.clone())
+                .not_declared(item.vat_not_declared),
             );
-            match totals.iter_mut().find(|total| total.rate_percent == item.rate_percent) {
+            // Tổng theo thuế suất: dòng "không kê khai" (KKKNT) tách khỏi dòng không chịu thuế (KCT) dù cả hai không có
+            // thuế suất.
+            match totals.iter_mut().find(|total| {
+                total.rate_percent == item.rate_percent
+                    && total.not_declared == item.vat_not_declared
+            }) {
                 Some(total) => {
                     total.net = total.net.checked_add(net)?;
                     total.tax = total.tax.checked_add(tax)?;
                 }
-                None => totals.push(EInvoiceTaxTotal::new(item.rate_percent.clone(), net, tax)),
+                None => totals.push(
+                    EInvoiceTaxTotal::new(item.rate_percent.clone(), net, tax)
+                        .not_declared(item.vat_not_declared),
+                ),
             }
         }
         let (seller_party, on_behalf_of) = match row.on_behalf_of_org_id {

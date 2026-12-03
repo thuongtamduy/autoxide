@@ -11,11 +11,12 @@
 use std::path::{Path, PathBuf};
 
 use autoxide_host::backup::{self, BackupOf, BackupPlacement, FILES_DIR, private_dir};
+use autoxide_host::migration::MigrationLock;
 use autoxide_host::migration::rollback;
+use autoxide_host::tenancy::Placements;
 use autoxide_host::transfer::{CopiedTable, copy_modules};
-use autoxide_kernel::migration::MigrationLock;
 use autoxide_kernel::storage::Storage;
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, PlacementId, Placements, TenancyMode};
+use autoxide_kernel::tenancy::{MAIN_PLACEMENT, PlacementId, TenancyMode};
 
 use super::backup::{
     describe, load_files, migrations_behind, read_manifest, refuse_non_empty, summary,
@@ -44,7 +45,8 @@ pub(crate) async fn write_all(
     if registry.mode() != TenancyMode::Multi {
         return Ok((String::new(), Vec::new()));
     }
-    let placements = runtime.modules.placements(&registry).map_err(|error| error.to_string())?;
+    let placements = autoxide_host::tenancy::placements(&runtime.modules, &registry)
+        .map_err(|error| error.to_string())?;
     let listed = placements.list().await.map_err(|error| {
         format!(
             "cannot read the placement register of the main database ({}); back up with the release the \
@@ -68,7 +70,8 @@ pub(crate) async fn write_all(
         let id = PlacementId::from_uuid(found.id);
         let database = registry.placement_database(id).await.map_err(describe)?;
         // Nơi lưu riêng của placement; không có thì file của nó nằm ở nơi lưu chung, đã có trong bản chính.
-        let files = registry.placement_storage(id).await.map_err(describe)?;
+        let files =
+            autoxide_host::tenancy::placement_storage(&registry, id).await.map_err(describe)?;
         let behind = migrations_behind(&keyed, &database)
             .await
             .map_err(|error| format!("placement `{}`: {error}", found.name))?;
@@ -168,7 +171,8 @@ async fn restore_into(
 ) -> Result<String, String> {
     let registry =
         runtime.modules.tenancy().ok_or("the modules were not started with a tenancy registry")?;
-    let placements = runtime.modules.placements(&registry).map_err(|error| error.to_string())?;
+    let placements = autoxide_host::tenancy::placements(&runtime.modules, &registry)
+        .map_err(|error| error.to_string())?;
     let found = placements
         .list()
         .await
@@ -206,7 +210,10 @@ async fn restore_into(
             open_checked(&runtime.modules, &migrator, manifest, directory, &scratch).await?;
         // Giữ lock migration và đặt placement `migrating` trong lúc chép (database lẫn file): khách của nó nhận 503
         // thay vì đọc/ghi một placement đang dở (máy chủ có thể vẫn chạy), và không ai migrate nó cùng lúc.
-        let storage = match registry.placement_storage(id).await.map_err(describe)? {
+        let storage = match autoxide_host::tenancy::placement_storage(&registry, id)
+            .await
+            .map_err(describe)?
+        {
             Some(own) => Some(own),
             None => runtime.modules.api::<dyn Storage>(),
         };

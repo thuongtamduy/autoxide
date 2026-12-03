@@ -19,7 +19,29 @@ invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 | `vat.reduced_5` | 5% | |
 | `vat.zero` | 0% | exports |
 | `vat.exempt` | not subject | shown as "not subject to VAT", not as 0% |
+| `vat.farm_produce_trade` | 5%; **not declared** when sold to an `enterprise` from 2026-01-01 | raw farm products an enterprise or cooperative buys and resells, except wood and bamboo shoots (see below) |
 | `excise.beer` | 65% special consumption tax, then 10% VAT on the price including it | sample |
+
+**Raw farm products resold between enterprises** (pack `vn` version 6; Law 149/2025/QH15 and Decree
+359/2025/ND-CP, in force 2026-01-01; reviewed by AI, needs checking against the original document / a qualified legal
+professional). An enterprise, cooperative or union of cooperatives declaring VAT by credit that buys unprocessed (or
+only usually pre-processed) crops, planted-forest products, livestock or aquatic products and sells them to another
+enterprise, cooperative or union of cooperatives neither declares nor pays VAT on that sale; sold to anyone else it
+is 5%. Put such products in `vat.farm_produce_trade` (a seller that is not an enterprise or cooperative uses
+`vat.reduced_5`; a producer selling its own products uses `vat.exempt`). The pack rule `vat.not_declared` (dated
+data, not code) then gives the line a VAT component with `not_declared: true`, rate `"0"` and amount 0 — neither
+"not subject" nor 0% — but **only when the buyer is marked `enterprise`** (`buyer_kind` of `POST /tax/quote`,
+`buyer.kind` of an invoice, `invoice_request.kind` of an order with the enterprise's 10- or 13-digit tax code).
+`business` (a household business, a state agency, a buyer of unknown kind) and `consumer` pay 5%: tax not charged is
+the seller's to pay, so mark a buyer `enterprise` only when certain. Totals per rate keep these lines apart; invoice
+lines carry `vat_not_declared: true` and print `KKKNT`, and the SePay connector sends tax rate `-1` (the invoice mark
+needs checking by a qualified professional). In `orders`, a buyer's own claim is
+not proof (a 10-digit code also belongs to household businesses and state agencies), so it changes the tax only when
+the shop turns on the unit setting `orders.enterprise_buyers` (off by default: such orders pay 5% like any `business`).
+With it on, a shop shows the enterprise price with `GET /api/v1/orders/carts/{id}?buyer_kind=enterprise` and checks out
+with `invoice_request: {"kind": "enterprise", "tax_code": …, "name": …}`; the order's invoice is taxed for the same
+buyer kind, and asking for that invoice again with another kind is refused. Point-of-sale orders are taxed for a
+consumer.
 
 Withholding by marketplaces with ordering and payment, for household businesses (pack `vn` version 5; reviewed by
 AI, needs checking against the original document / a qualified legal professional). Until 2026-06-30 under Decree
@@ -85,8 +107,15 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
   (`POST /api/v1/invoices/documents/{id}/replace`). A draft invoice is re-taxed at issue
   when it was computed on another day. Adjustments and replacements keep the tax date (rate) of the invoice
   they correct. Ledger entries of orders and invoices are dated with the same tax date. `autoxide doctor`
-  warns when an imported tax jurisdiction declares no `tax_date.time_zone`.
-- The answer has a `snapshot` (rates and their ids, pack version, rounding): keep it with the document.
+  warns when an imported tax jurisdiction declares no `tax_date.time_zone`. Vietnam's rule cites Decree 123/2020/ND-CP
+  until 2026-06-30 and Decree 254/2026/ND-CP Article 9 (time of issuing invoices) from 2026-07-01; the zone is the same.
+- **Cancelling a submitted e-invoice** is forbidden in Vietnam (pack rule `einvoice.cancel_after_submission`): Decree
+  123/2020/ND-CP Article 19 as amended by Decree 70/2025/ND-CP until 2026-06-30, then Circular 91/2026/TT-BTC Article
+  10 under Decree 254/2026/ND-CP — fix an invoice by an adjustment or a replacement (a cash register invoice only by a
+  replacement). Whether an invoice with the tax authority's code that was never sent to the buyer can still be
+  cancelled needs checking against the original circular.
+- The answer has a `snapshot` (rates and their ids, pack version, rounding, `buyer_kind`, and the pack `rules` that
+  changed a tax with their legal basis): keep it with the document.
 - **Invoice lines: price mode and fixed tax.** A document has a default price mode (`prices_include_tax`); a
   line can set its own (`lines[].prices_include_tax`), so one invoice can mix both. A line of a sales document can
   carry the tax its selling module already computed (`lines[].fixed_tax`, e.g. an order's shipping fee): it is kept

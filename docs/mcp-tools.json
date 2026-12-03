@@ -5512,6 +5512,83 @@
               "additionalProperties": false,
               "description": "The roles to give in one unit.",
               "properties": {
+                "conditions": {
+                  "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+                      "properties": {
+                        "allowed_ips": {
+                          "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+                          "example": [
+                            "203.0.113.0/24"
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "hours": {
+                          "description": "Only during these working hours.",
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                              "properties": {
+                                "days": {
+                                  "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                                  "example": [
+                                    1,
+                                    2,
+                                    3,
+                                    4,
+                                    5
+                                  ],
+                                  "items": {
+                                    "format": "int32",
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                },
+                                "from": {
+                                  "description": "Start, `HH:MM`, inclusive.",
+                                  "example": "08:00",
+                                  "type": "string"
+                                },
+                                "time_zone": {
+                                  "description": "IANA time zone the hours are in.",
+                                  "example": "Asia/Ho_Chi_Minh",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                                  "example": "18:00",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "days",
+                                "from",
+                                "to",
+                                "time_zone"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "org_id": {
                   "description": "The unit; the id of the tenant is the root.",
                   "format": "uuid",
@@ -5549,6 +5626,75 @@
       "name": "auth.set_memberships",
       "output_schema": {
         "$defs": {
+          "Conditions": {
+            "additionalProperties": false,
+            "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+            "properties": {
+              "allowed_ips": {
+                "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+                "example": [
+                  "203.0.113.0/24"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "hours": {
+                "description": "Only during these working hours.",
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                    "properties": {
+                      "days": {
+                        "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                        "example": [
+                          1,
+                          2,
+                          3,
+                          4,
+                          5
+                        ],
+                        "items": {
+                          "format": "int32",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "from": {
+                        "description": "Start, `HH:MM`, inclusive.",
+                        "example": "08:00",
+                        "type": "string"
+                      },
+                      "time_zone": {
+                        "description": "IANA time zone the hours are in.",
+                        "example": "Asia/Ho_Chi_Minh",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                        "example": "18:00",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "days",
+                      "from",
+                      "to",
+                      "time_zone"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -5649,6 +5795,17 @@
             "items": {
               "description": "The roles a user has in one organization unit.",
               "properties": {
+                "conditions": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Conditions",
+                      "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -35452,7 +35609,7 @@
             ]
           },
           "buyer_kind": {
-            "description": "`consumer` (default) or `business`.",
+            "description": "`consumer` (default), `business` or `enterprise`.",
             "type": [
               "string",
               "null"
@@ -35568,7 +35725,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -35636,7 +35793,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -35662,6 +35819,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36092,7 +36253,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -36160,7 +36321,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -36186,6 +36347,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36559,7 +36724,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -36850,7 +37015,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -36876,6 +37041,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -37103,7 +37272,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -37171,7 +37340,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -37197,6 +37366,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -72075,6 +72248,10 @@
                 "description": "`true`: not subject to this tax (shown as such on the invoice, not as 0%).",
                 "type": "boolean"
               },
+              "not_declared": {
+                "description": "`true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale\n(Vietnam: raw farm products resold between enterprises from 2026-01-01; \"KKKNT\" on the invoice). The\namount is 0 and `rate_percent` is `\"0\"`; it is neither `exempt` nor a 0% rate.",
+                "type": "boolean"
+              },
               "rate_percent": {
                 "description": "Rate in percent as a decimal string, e.g. `\"8\"`; `\"0\"` for a per-unit or exempt tax.",
                 "example": "8",
@@ -72113,6 +72290,10 @@
                 "description": "Amount the tax is computed on."
               },
               "exempt": {
+                "type": "boolean"
+              },
+              "not_declared": {
+                "description": "Not declared, not paid (see [`TaxComponent::not_declared`]).",
                 "type": "boolean"
               },
               "rate_percent": {

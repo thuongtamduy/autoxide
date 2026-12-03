@@ -4659,6 +4659,29 @@ export type ComplianceWebsiteStatusRequest = {
   status: string;
 };
 
+/**
+ * When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+ * Banned permissions of the roles (`effect = deny`) always apply.
+ */
+export type Conditions = {
+  /** Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address. */
+  allowed_ips?: string[];
+  /** Only during these working hours. */
+  hours?: {
+    /** Days of the week, `1` = Monday … `7` = Sunday (ISO 8601). */
+    days: number[];
+    /** Start, `HH:MM`, inclusive. */
+    from: string;
+    /** IANA time zone the hours are in. */
+    time_zone: string;
+    /**
+     * End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+     * not supported).
+     */
+    to: string;
+  } | null;
+};
+
 /** The token of a confirmation link. */
 export type ConfirmBody = {
   /**
@@ -14523,6 +14546,7 @@ export type Data_Vec_LedgerExchangeRate = {
 /** Envelope of a single result. */
 export type Data_Vec_MembershipResponse = {
   data: {
+    conditions?: Conditions | null;
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -15677,6 +15701,55 @@ export type GiftCardCodeRequest = {
   code: string;
 };
 
+/** One error of a GraphQL response. */
+export type GraphqlError = {
+  /**
+   * `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+   * the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+   */
+  extensions?: Record<string, unknown> | null;
+  /** Where in the query (line, column). */
+  locations?: GraphqlLocation[];
+  /** What went wrong and what to change, in the language of `Accept-Language` for REST errors. */
+  message: string;
+  /** Which field failed: names and list indexes from the root. */
+  path?: GraphqlPathSegment[];
+};
+
+/** A position in a GraphQL document. */
+export type GraphqlLocation = {
+  column: number;
+  line: number;
+};
+
+/** One step of an error path: a field name (or alias), or an index in a list. */
+export type GraphqlPathSegment = string | number;
+
+/** A GraphQL request (GraphQL over HTTP, `application/json`). */
+export type GraphqlRequest = {
+  /** Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored. */
+  extensions?: Record<string, unknown> | null;
+  /** Which operation of `query` to run, when it holds several. */
+  operationName?: string | null;
+  /** The query or mutation document. */
+  query: string;
+  /** Values of the variables the operation declares. */
+  variables?: {
+    [key: string]: unknown;
+  } | null;
+};
+
+/**
+ * A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+ * failed.
+ */
+export type GraphqlResponse = {
+  /** The selected fields; a field that failed is `null`. Absent when the request failed before running. */
+  data?: unknown;
+  /** What failed. */
+  errors?: GraphqlError[];
+};
+
 /** A unit in a group. */
 export type GroupMemberResponse = {
   added_at: string;
@@ -16482,7 +16555,12 @@ export type InvoicesBuyer = {
   /** One line, up to 400 characters. */
   address?: string | null;
   email?: string | null;
-  /** `consumer` or `business`. */
+  /**
+   * `consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+   * agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+   * code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+   * declared, not paid" in Vietnam; mark a buyer so only when certain.
+   */
   kind?: string;
   /** Up to 200 characters. */
   name?: string | null;
@@ -16641,13 +16719,18 @@ export type InvoicesLine = {
   /** The line's own price mode (`true`: its price includes tax); `null`: the document's. */
   prices_include_tax?: boolean | null;
   quantity: string;
-  /** VAT rate applied, e.g. `"8"`; `null` when not taxed. */
+  /** VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`. */
   rate_percent?: string | null;
   tax: Money;
   tax_category?: string | null;
   total: Money;
   unit?: string | null;
   unit_price: Money;
+  /**
+   * `true`: VAT "not declared, not paid" on this line (Vietnam: raw farm products resold by an enterprise to an
+   * enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
+   */
+  vat_not_declared?: boolean;
 };
 
 /** One line of a document to write. */
@@ -16840,11 +16923,13 @@ export type InvoicesVatSummaryRow = {
   net: Money;
   /**
    * VAT rate in percent as written on the lines, e.g. `"10"`; `null` for lines without a rate
-   * (not subject to VAT).
+   * (not subject to VAT, or not declared).
    */
   rate_percent?: string | null;
   /** VAT: increases minus decrease adjustments. */
   tax: Money;
+  /** `true`: lines with VAT "not declared, not paid" (raw farm products resold between enterprises in Vietnam). */
+  vat_not_declared: boolean;
 };
 
 /** A gift card to issue. */
@@ -18019,6 +18104,7 @@ export type MemberCountResponse = {
 
 /** The roles to give in one unit. */
 export type MembershipRequest = {
+  conditions?: Conditions | null;
   /** The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root. */
   org_id: string;
   /** Ids of the roles in this unit. */
@@ -18027,6 +18113,7 @@ export type MembershipRequest = {
 
 /** The roles a user has in one organization unit. */
 export type MembershipResponse = {
+  conditions?: Conditions | null;
   /** The unit; the root unit has the id of the tenant. */
   org_id: string;
   /**
@@ -19655,8 +19742,7 @@ export type OrdersCheckoutRequest = {
    */
   custom_fields?: Record<string, unknown> | null;
   installment?: OrdersInstallmentRequest | null;
-  /** Company details for a VAT invoice (tax code, name, address). */
-  invoice_request?: Record<string, unknown> | null;
+  invoice_request?: OrdersInvoiceRequest | null;
   note?: string | null;
   /**
    * `cod`, `bank_transfer` (VietQR to the seller's account) or a method of the payment
@@ -19850,6 +19936,14 @@ export type OrdersInstallmentRequest = {
 export type OrdersInvoiceRequest = {
   address?: string | null;
   email?: string | null;
+  /**
+   * `business` (default with a tax code: a household business, state agency or other buyer not known to be an
+   * enterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit
+   * tax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in
+   * Vietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout
+   * needs `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).
+   */
+  kind?: string | null;
   /** Company name, required with `tax_code`. */
   name?: string | null;
   /**
@@ -24077,6 +24171,7 @@ export type Page_MemberCountResponse = {
 export type Page_MembershipResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    conditions?: Conditions | null;
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -32838,12 +32933,12 @@ export type TargetRequest = {
 export type TargetState = "public" | "not_public" | "missing" | "unknown_kind";
 
 /**
- * Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
- * depends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from
- * 2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law
- * 149/2025/QH15); the pack has no category for that case yet.
+ * Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled
+ * `vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT
+ * "not declared, not paid" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that
+ * treatment: a `business` buyer of unknown kind pays the full rate.
  */
-export type TaxBuyerKind = "consumer" | "business";
+export type TaxBuyerKind = "consumer" | "business" | "enterprise";
 
 /** A tax category. */
 export type TaxCategoryResponse = {
@@ -32860,6 +32955,12 @@ export type TaxComponent = {
   amount: Money;
   /** `true`: not subject to this tax (shown as such on the invoice, not as 0%). */
   exempt: boolean;
+  /**
+   * `true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale
+   * (Vietnam: raw farm products resold between enterprises from 2026-01-01; "KKKNT" on the invoice). The
+   * amount is 0 and `rate_percent` is `"0"`; it is neither `exempt` nor a 0% rate.
+   */
+  not_declared?: boolean;
   /** Rate in percent as a decimal string, e.g. `"8"`; `"0"` for a per-unit or exempt tax. */
   rate_percent: string;
   /** `vat`, `excise`, `pit`… */
@@ -33022,6 +33123,8 @@ export type TaxTotal = {
   /** Amount the tax is computed on. */
   base: Money;
   exempt: boolean;
+  /** Not declared, not paid (see [`TaxComponent::not_declared`]). */
+  not_declared?: boolean;
   rate_percent: string;
   tax_kind: string;
 };
@@ -44049,6 +44152,25 @@ export interface paths {
       };
     };
   };
+  "/api/v1/graphql": {
+    /** Run a GraphQL query or mutation. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: GraphqlRequest;
+      responses: {
+        200: GraphqlResponse;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        413: Problem;
+        415: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/inventory/adjustments": {
     /** Adjust stock in one warehouse, each line with a reason. */
     post: {
@@ -49176,9 +49298,10 @@ export interface paths {
   "/api/v1/orders/carts/{id}": {
     /** Read a cart with its quote. */
     get: {
-      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: TaxBuyerKind }; };
       responses: {
         200: Data_OrdersCart;
+        400: Problem;
         401: Problem;
         403: Problem;
         404: Problem;

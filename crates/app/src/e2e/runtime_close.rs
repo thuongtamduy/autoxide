@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
+use autoxide_host::tenancy::RegistryWatch;
 use autoxide_kernel::database::{Database, statement};
-use autoxide_kernel::tenancy::RegistryWatch;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::{ConnectionTrait as _, DbBackend};
 
@@ -30,7 +30,7 @@ async fn bo_runtime_giai_phong_so_database() {
         let files = std::env::temp_dir().join(format!("autoxide-close-{}", uuid::Uuid::now_v7()));
         let runtime =
             start(test.url(), &[("AUTOXIDE_FILES_DIR", files.display().to_string())]).await;
-        let watch = runtime.modules.tenancy().unwrap().watch();
+        let watch = autoxide_host::tenancy::watch(&runtime.modules.tenancy().unwrap());
         let database = runtime.database.clone();
         drop(runtime);
         assert!(released(&watch).await, "something still holds the database registry");
@@ -68,7 +68,7 @@ async fn bo_test_app_tra_ket_noi_placement() {
             builder = builder.boxed_module(module);
         }
         let app = builder.build().await.unwrap();
-        let watch = app.registry().watch();
+        let watch = autoxide_host::tenancy::watch(app.registry());
         let postgres = test.backend() == DbBackend::Postgres;
         // Mở pool của placement (đọc một câu trên database của khách) và lấy tên database của nó.
         let placement = {

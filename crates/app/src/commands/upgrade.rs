@@ -21,11 +21,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use autoxide_host::migration::MigrationLock;
+use autoxide_host::tenancy::{Placements, UpgradeRun};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{MigrationLock, Migrator};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, PlacementId, Placements, TenancyMode, UpgradeRun,
-};
+use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenancyMode};
 use serde::Serialize;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
@@ -278,12 +278,12 @@ pub(crate) async fn execute_with(
         .map_err(|error| error.to_string())?;
     let database =
         Database::connect(&settings.config.database).await.map_err(|error| error.to_string())?;
-    let registry = DatabaseRegistry::new(
+    let registry = autoxide_host::tenancy::registry(
         database.clone(),
         settings.config.database.clone(),
         settings.config.tenancy.clone(),
     );
-    let outcome = match settings.modules.placements(&registry) {
+    let outcome = match autoxide_host::tenancy::placements(&settings.modules, &registry) {
         Ok(placements) => {
             let context = Context {
                 releases: &releases,
@@ -301,7 +301,7 @@ pub(crate) async fn execute_with(
     // Pool của từng placement (mở khi lập kế hoạch và khi migrate) đóng trước khi `doctor` dựng chương trình riêng của
     // nó: không thì mỗi bước giữ thêm kết nối tới mọi placement tới hết lệnh, và Postgres bận có thể hết chỗ
     // (`too many clients` → "pool timed out" ở placement đang migrate).
-    registry.close_placements().await;
+    autoxide_host::tenancy::close_placements(&registry).await;
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
     if let Err(error) = main_lock.release().await {
         tracing::warn!(error = %error, "cannot release the migration lock");
@@ -445,7 +445,7 @@ async fn locked(
     }
     // Pool mở để đọc trạng thái từng placement không dùng tới trong lúc sao lưu (bản sao lưu dựng chương trình riêng,
     // pool riêng): đóng trước, để lệnh không giữ hai bộ kết nối tới mọi placement cùng lúc. Lúc migrate mở lại.
-    context.registry.close_placements().await;
+    autoxide_host::tenancy::close_placements(context.registry).await;
 
     if mode == Some(BackupMode::Now) {
         let directory =

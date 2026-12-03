@@ -83,6 +83,9 @@ pub(crate) struct ScimCaller {
     /// Người tạo token: SCIM chỉ nhận về, khoá hay đổi email tài khoản mà người này bao trùm quyền
     /// (như với quản trị viên).
     pub created_by: Uuid,
+    /// Địa chỉ và giờ của request: quyền của người tạo tính theo điều kiện membership của họ (bước 54 P5), như API
+    /// key — không thì token SCIM là đường vòng qua điều kiện.
+    pub facts: crate::role::conditions::RequestFacts,
 }
 
 impl ScimCaller {

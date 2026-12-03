@@ -53,13 +53,13 @@
     column credentials_sealed text NOT NULL
     column webhook_token_hash character varying(64) NOT NULL
     column settings text NOT NULL
-    column sandbox boolean NOT NULL
     column active boolean NOT NULL
     column check_status character varying(16) NOT NULL
     column checked_at timestamp with time zone NULL
     column check_error_code character varying(100) NULL
     column created_at timestamp with time zone NOT NULL
     column updated_at timestamp with time zone NOT NULL
+    column sandbox boolean NOT NULL DEFAULT false
     UNIQUE index (auto) (id)
     UNIQUE index shipping_carrier_accounts_webhook_unique (tenant_id, webhook_token_hash)
     index shipping_carrier_accounts_code_idx (tenant_id, carrier_code)
@@ -443,3 +443,24 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index shipping_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index shipping_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0007_carrier_environment
+~ table shipping_carrier_accounts
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column org_id uuid NOT NULL
+    column carrier_code character varying(64) NOT NULL
+    column name character varying(200) NOT NULL
+    column credentials_sealed text NOT NULL
+    column webhook_token_hash character varying(64) NOT NULL
+    column settings text NOT NULL
+    column active boolean NOT NULL
+    column check_status character varying(16) NOT NULL
+    column checked_at timestamp with time zone NULL
+    column check_error_code character varying(100) NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column environment character varying(16) NOT NULL DEFAULT 'production'::character varying
+    UNIQUE index (auto) (id)
+    UNIQUE index shipping_carrier_accounts_webhook_unique (tenant_id, webhook_token_hash)
+    index shipping_carrier_accounts_code_idx (tenant_id, carrier_code)

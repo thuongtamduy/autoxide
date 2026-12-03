@@ -138,6 +138,8 @@ async fn reauthenticate(
     };
     let status = if input.method == ReauthMethod::EmailLink { 202 } else { 200 };
     let by_mail = input.method == ReauthMethod::EmailLink;
+    // Passkey hay mã TOTP: lần xác nhận có yếu tố thứ hai (`acr` = `mfa`, bước 54 P5).
+    let multi_factor = matches!(input.method, ReauthMethod::Totp | ReauthMethod::Passkey);
     let issued = state.reauth.issue(&tenant, principal.user_id(), proof, language).await?;
     // Phiên của chính token đang gọi được ghi là vừa xác thực (bước 54 P5).
     let authorization = headers.get("authorization");
@@ -146,9 +148,9 @@ async fn reauthenticate(
         .ok()
         .and_then(|verified| verified.session);
     let access_token = match session {
-        Some(session) if !by_mail => {
-            Some(state.sessions.reconfirm(&tenant, principal.user_id(), session).await?)
-        }
+        Some(session) if !by_mail => Some(
+            state.sessions.reconfirm(&tenant, principal.user_id(), session, multi_factor).await?,
+        ),
         _ => None,
     };
     let data =

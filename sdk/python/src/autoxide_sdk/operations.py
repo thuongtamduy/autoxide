@@ -11979,6 +11979,27 @@ class Operations:
             self._call('patch', '/api/v1/forms/submissions/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def graphql(
+        self,
+        *,
+        body: GraphqlRequest,
+        idempotency_key: str | None = None,
+    ) -> GraphqlResponse:
+        """`POST /api/v1/graphql`: Run a GraphQL query or mutation.
+
+        The schema mirrors the REST API: each `GET` operation is a `Query` field and each other JSON operation a
+        `Mutation` field, named by its `operationId`, with its path, query and body (`input`) as arguments. Lists are
+        Relay connections (`first` / `after`). Each field runs the REST endpoint with your credentials (send them as
+        for REST): the same permissions, tenant, rate limits (one request per root field), idempotency
+        (`idempotency_key`) and agent approval (`approval`). A failed field is `null` with an error whose
+        `extensions.code` is the REST `code`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;
+        no batching, no subscriptions. The schema is at `docs/schema.graphql`, or ask for it (introspection).
+        """
+        return cast(
+            'GraphqlResponse',
+            self._call('post', '/api/v1/graphql', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def health_live(
         self,
     ) -> Health:
@@ -19071,6 +19092,7 @@ class Operations:
         id: str,
         *,
         cart_token: str | None = None,
+        buyer_kind: TaxBuyerKind | None = None,
     ) -> OrdersCart:
         """`GET /api/v1/orders/carts/{id}`: Read a cart with its quote.
 
@@ -19081,7 +19103,7 @@ class Operations:
         """
         return cast(
             'OrdersCart',
-            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, headers={'Cart-Token': cart_token}),
+            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, query={'buyer_kind': buyer_kind}, headers={'Cart-Token': cart_token}),
         )
 
     def orders_get_orders_public_payment(

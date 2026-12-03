@@ -115,10 +115,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `Migrator`): hạng nội bộ `autoxide_kernel::host::…` (feature `host`, chỉ host bật), binary dùng
             `autoxide_host::{backup, transfer, migration}`, gate `host-tier`; code giữ ở kernel vì phần đa khách gọi nó,
             `Migrator` ổn định vì module dùng, `builtin`/`module_catalog`/`user_flags` vốn `pub(crate)` (xem `DECISIONS.md`)
-      - [ ] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
+      - [x] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
             `MigrationReport`, `UpgradeRun`, `DatabaseRegistry` phần vận hành…) và `migration::MigrationLock`
             (`Placements` nhận nó): sang `autoxide_kernel::host` (binary qua `autoxide_host`) hay `unstable`; module
-            không dùng
+            không dùng — xong: `host::tenancy::…`, `host::migration::MigrationLock`, testkit chỉ chạm qua
+            `host_bridge.rs` riêng tư, gate `host-tier` quét cả testkit (kiểm độc lập: không lỗi nghiêm trọng, đã vá)
 
 ### G2 — Không để thư viện níu chân
 
@@ -156,7 +157,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       out`, lượt `Partial`): không phải khoá hay pool tự chặn mà Postgres hết chỗ (`too many clients`, sqlx thử lại tới
       hết 10 s). `upgrade` dựng tới ba chương trình (chính nó, sao lưu, `doctor`), pool placement của chúng không bao
       giờ đóng (vòng `Later` giữ sổ database sống) và pool cỡ máy chủ phình khi máy bận; đỉnh 35 → 17 kết nối:
-      `DatabaseRegistry::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
+      `host::tenancy::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
 - [x] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;
@@ -264,11 +265,19 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
       `telemetry::trace_context_migration` ở mọi module)
-- [ ] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
+- [x] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
       định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
-      các module còn lại theo cụm; test cả SQLite và Postgres
+      các module còn lại theo cụm; test cả SQLite và Postgres — xong (7c18881e): `POST /api/v1/graphql`, schema chiếu từ
+      OpenAPI nên mọi module có sẵn, field chạy handler REST (permission, khách, idempotency, rate limit từng field),
+      `Manifest::graphql` cho quan hệ, `docs/schema.graphql` qua `regen`; kiểm độc lập 4 vòng, không còn mục mở
+  - [ ] Lô ghi đồng bộ `/api/v1/kernel/sync/batch` (`sync_router`): không có timeout bên trong lớp idempotency → hết giờ
+        giữa chừng có thể chạy lệnh ghi hai lần khi gửi lại; dùng lại `field_deadline` của `http/graphql.rs` (lỗi có sẵn,
+        kiểm độc lập G7 nêu; chạm idempotency — kiểm độc lập)
+  - [ ] Tách `crates/kernel/src/http/mod.rs` (~899 dòng, >800) theo trách nhiệm
+  - [ ] Lỗi riêng của GraphQL (`graphql_invalid_query`, `too_deep`…) chưa qua lớp dịch (chỉ tiếng Anh)
+  - [ ] **(Sau 1.0)** Module khai quan hệ `Manifest::graphql` (bắt đầu từ `notes`); quan hệ `one` chỉ đọc trang đầu
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
@@ -338,10 +347,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       5+5%), ngưỡng hộ kinh doanh 1 tỷ theo NĐ 141/2026 (từ 01/01/2026), máy tính tiền tới 30/6/2026 (NĐ 254/2026); kiểm
       độc lập 2 vòng; nhãn "Do AI rà" (2bc36058). Phần dùng `household.tax_free_revenue` (hoàn thuế, tờ khai) đi cùng
       LG-8 sau 1.0
-  - [ ] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
-        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn
-  - [ ] Đối chiếu nguyên văn NĐ 254 Đ6.1.d, NĐ 141, NĐ 68 (Đ8, 11, 12), tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025
-        (nhóm "khác" trước 01/7/2026?) — hiện đọc qua bài tổng hợp
+  - [x] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
+        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn — xong (gói `vn` bản 6, 025bc23f): dòng mới từ 01/7/2026, giá trị
+        không đổi
+    - [ ] TT 91 Đ10: hoá đơn có mã chưa gửi người mua còn được huỷ không — nguồn không thống nhất, cần đối chiếu nguyên văn
+    - [ ] NĐ 254 Đ9 khoản 5 (giao dịch ban đêm: lập hoá đơn chậm nhất ngày làm việc tiếp theo) engine chưa dùng
+  - [ ] Đối chiếu nguyên văn tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025 (nhóm "khác" trước 01/7/2026?) — NĐ 68
+        (Đ8, 11, 12) đã đọc bản gốc; NĐ 254 Đ6.1.d, NĐ 141 mới đọc toàn văn qua trang trung gian (025bc23f)
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
@@ -540,7 +552,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
         60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
         hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
-- [ ] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
+- [x] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
       cứ và phạm vi ở `docs/DECISIONS.md` mục engine thuế) — hiện `buyer_kind` của `POST /tax/quote` chỉ ghi vào
       `snapshot`, người bán buôn nông sản thô cho doanh nghiệp đang không có nhóm thuế đúng. Thiết kế: (1) gói `vn` thêm
       nhóm `vat.farm_produce_trade` 5% từ 01/7/2025 và một `rule` có ngày hiệu lực từ 01/01/2026 (nhóm áp dụng, chế độ
@@ -553,6 +565,15 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đơn; (4) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác `exempt` và 0%) đi qua
       `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice; (5) test SQLite + Postgres
       hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn cần người có chuyên môn xác nhận trước
+  - Xong (025bc23f, gói `vn` bản 6): `vat.farm_produce_trade`, quy tắc `vat.not_declared` từ 01/01/2026, trạng thái
+    `not_declared` (KKKNT) qua engine / orders / invoices / SePay, `invoice_request.kind = enterprise`, cài đặt
+    `orders.enterprise_buyers` mặc định tắt; kiểm độc lập 2 vòng đã sửa, vòng 3 trên phần sửa đang chạy
+  - [ ] Ký hiệu KKKNT cho nông sản theo Luật 149 là suy luận; danh mục thuế suất hiện hành chưa đọc — cần người có chuyên
+        môn xác nhận
+  - [ ] Hồ sơ thuế chưa có loại pháp nhân người bán: đơn vị sự nghiệp khấu trừ chọn nhầm `vat.farm_produce_trade` sẽ
+        không kê khai sai; POS chưa nhận người mua doanh nghiệp
+  - [ ] Tách `orders` checkout.rs (1000 dòng), carts.rs (869), `invoices` issue.rs (1129); gộp `valid_tax_code` riêng
+        của `tax/service.rs` vào hàm chung
 - [ ] **(Sau 1.0, 03/12)** Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
       thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
       `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
@@ -845,8 +866,13 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
       đáng kể
 - [ ] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi
-- [ ] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
-      trên gán role — đã có: xác nhận lại cho việc nhạy cảm
+- [x] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
+      trên gán role — xong (eb16746b): `acr`, `auth.step_up` = `multi_factor`, `auth.step_up_permissions`, `conditions`
+      trên membership kiểm mỗi request (kể cả API key, OAuth, SCIM, uỷ quyền); kiểm độc lập 2 vòng đã sửa, vòng 3 đang chạy
+  - [ ] Rủi ro còn lại của điều kiện membership: quyền vào hỗ trợ không theo điều kiện; WebSocket hub không lọc lại topic
+        khi điều kiện hết thoả giữa chừng; dời khách có thể để nút có điều kiện lẫn nhau; múi giờ khung giờ nhập trên điều
+        kiện, không đọc từ nút; đường không có request (job, `principal_of`, người mời, owner SCIM) coi điều kiện là thoả;
+        API key có `kernel.settings.manage` đổi được `auth.step_up` (đúng đặc tả: key không step-up)
 - [ ] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
       trao quyền mình không có
 - [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi

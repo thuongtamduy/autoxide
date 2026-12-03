@@ -66,6 +66,7 @@ pub struct Manifest {
     pub(crate) schedules: Vec<crate::job::Schedule>,
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
     pub(crate) body_limits: Vec<crate::http::BodyLimit>,
+    pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) navigation: Navigation,
     pub(crate) reason_lists: Vec<crate::ops::reasons::ReasonList>,
@@ -102,6 +103,7 @@ impl Manifest {
             schedules: Vec::new(),
             deprecations: Vec::new(),
             body_limits: Vec::new(),
+            graphql: Vec::new(),
             translations: Vec::new(),
             navigation: Navigation::default(),
             reason_lists: Vec::new(),
@@ -341,6 +343,17 @@ impl Manifest {
     /// file uploads. Read after `configure`, so the limit may come from the module's configuration.
     pub fn body_limits(mut self, limits: impl IntoIterator<Item = crate::http::BodyLimit>) -> Self {
         self.body_limits.extend(limits);
+        self
+    }
+
+    /// GraphQL relations (step 71 G7): fields added to the types projected from the module's OpenAPI schemas that
+    /// follow an id to records of a list operation, loaded in batches. Optional: every REST operation is in the
+    /// GraphQL schema without declaring anything.
+    pub fn graphql(
+        mut self,
+        relations: impl IntoIterator<Item = crate::graphql::Relation>,
+    ) -> Self {
+        self.graphql.extend(relations);
         self
     }
 

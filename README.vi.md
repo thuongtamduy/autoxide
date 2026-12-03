@@ -207,9 +207,9 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
   migration, Rust API cho module) và thứ có thể đổi
 - [`docs/guides/`](docs/guides/README.vi.md) — hướng dẫn API theo tình huống, có ví dụ `curl` và
   TypeScript chạy như test: website, đăng nhập, API key, gọi lại an toàn, pagination, lỗi,
-  nối AI agent qua MCP
+  nối AI agent qua MCP, truy vấn bằng GraphQL
 - [`sdk/typescript/`](sdk/typescript/README.vi.md) — client TypeScript có kiểu, sinh từ
-  `docs/openapi.json` (dựng ứng dụng web với nó: [`docs/guides/web-app.vi.md`](docs/guides/web-app.vi.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — hợp đồng của mọi tool MCP
+  `docs/openapi.json` (dựng ứng dụng web với nó: [`docs/guides/web-app.vi.md`](docs/guides/web-app.vi.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — hợp đồng của mọi tool MCP; [`docs/schema.graphql`](docs/schema.graphql) — schema GraphQL chiếu từ `docs/openapi.json`
 - [`sdk/python/`](sdk/python/README.vi.md) — client Python có kiểu (chỉ thư viện chuẩn), sinh từ
   `docs/openapi.json`: mỗi operation một method
 - [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md) — cài đặt và deploy: Docker Compose với

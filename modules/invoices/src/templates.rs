@@ -362,6 +362,7 @@ pub(crate) fn sample_document(kind: &str) -> Document {
             net: vnd(1_000_000),
             tax_category: Some("vat.standard_reducible".to_owned()),
             rate_percent: Some("8".to_owned()),
+            vat_not_declared: false,
             tax: vnd(80_000),
             total: vnd(1_080_000),
             prices_include_tax: None,
