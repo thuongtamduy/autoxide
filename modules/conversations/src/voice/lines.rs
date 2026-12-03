@@ -15,7 +15,7 @@ use autoxide_kernel::unstable::voice::VoiceProvider;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::hours::{DEFAULT_OFFSET_MINUTES, Range, default_hours, valid};
+use super::hours::{Range, default_hours, valid};
 use crate::entity::voice_line;
 use crate::events::{self, Change};
 use crate::permissions::VOICE_MANAGE;
@@ -30,7 +30,6 @@ pub(crate) struct LineInput {
     pub hotline: String,
     pub recording_enabled: bool,
     pub callback_hours: Option<Vec<Range>>,
-    pub utc_offset_minutes: Option<i32>,
     pub active: bool,
     /// Cấp token webhook mới (token cũ hết dùng).
     pub rotate_token: bool,
@@ -105,14 +104,6 @@ impl ConversationsService {
                 "list at most 50 ranges: day 1 (Monday) to 7, times HH:MM, closing after opening",
             ));
         }
-        let offset = input.utc_offset_minutes.unwrap_or(DEFAULT_OFFSET_MINUTES);
-        if !(-720..=840).contains(&offset) {
-            problems.push(FieldError::new(
-                "utc_offset_minutes",
-                "range",
-                "must be between -720 and 840",
-            ));
-        }
         finish(problems)?;
         if input.recording_enabled
             && let Some(provider) = &provider
@@ -144,7 +135,6 @@ impl ConversationsService {
                         .set(voice_line::Model::HOTLINE, hotline)
                         .set(voice_line::Model::RECORDING_ENABLED, input.recording_enabled)
                         .set(voice_line::Model::CALLBACK_HOURS, hours_json)
-                        .set(voice_line::Model::UTC_OFFSET_MINUTES, offset)
                         .set(voice_line::Model::ACTIVE, input.active)
                         .set(voice_line::Model::UPDATED_AT, at)
                         .filter(voice_line::Model::ID.eq(row.id));
@@ -165,7 +155,6 @@ impl ConversationsService {
                         line_token_hash: token.as_deref().map(sha256).unwrap_or_default(),
                         recording_enabled: input.recording_enabled,
                         callback_hours: hours_json,
-                        utc_offset_minutes: offset,
                         active: input.active,
                         updated_at: at,
                     };

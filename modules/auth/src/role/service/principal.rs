@@ -29,13 +29,14 @@ impl RoleService {
                 RolePermissionRow::SCOPE.left_joined(),
                 RolePermissionRow::EFFECT.left_joined(),
                 UserRoleRow::CONDITIONS,
+                UserRoleRow::ROLE_ID,
             ))
             .all()
             .await?;
         let rows: Vec<GrantRow> = rows
             .into_iter()
-            .map(|(all, mfa, org, permission, scope, effect, conditions)| {
-                (Some(all), Some(mfa), org, permission, scope, effect, conditions)
+            .map(|(all, mfa, org, permission, scope, effect, conditions, role)| {
+                (Some(all), Some(mfa), org, permission, scope, effect, conditions, Some(role))
             })
             .collect();
         principal_from_rows(tenant, user_id, &rows, &self.catalog, None).await
@@ -125,6 +126,7 @@ impl RoleService {
                 RolePermissionRow::EFFECT.left_joined(),
                 UserRoleRow::CONDITIONS.left_joined(),
                 live_flag,
+                UserRoleRow::ROLE_ID.left_joined(),
             ))
             .all()
             .await?;
@@ -135,8 +137,8 @@ impl RoleService {
         let live = rows.first().is_some_and(|(_, extra)| extra.7.is_some());
         let rows: Vec<GrantRow> = rows
             .into_iter()
-            .map(|(_, (all, mfa, org, permission, scope, effect, conditions, _))| {
-                (all, mfa, org, permission, scope, effect, conditions)
+            .map(|(_, (all, mfa, org, permission, scope, effect, conditions, _, role))| {
+                (all, mfa, org, permission, scope, effect, conditions, role)
             })
             .collect();
         let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog, facts).await?;
@@ -237,7 +239,8 @@ pub(crate) async fn role_grants(
 
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
 /// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
-/// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện).
+/// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện), rồi ID role (`None`
+/// khi người dùng không có role nào).
 pub(super) type GrantRow = (
     Option<bool>,
     Option<bool>,
@@ -246,6 +249,7 @@ pub(super) type GrantRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<Uuid>,
 );
 
 /// Quyền của người dùng `user_id` từ các dòng (role, permission) của [`RoleService::principal`]
@@ -276,10 +280,25 @@ pub(super) async fn principal_from_rows(
     let mut grants = Vec::with_capacity(rows.len());
     let mut denied = Vec::new();
     let mut everything = false;
-    for (all_permissions, requires_mfa, org_id, permission, scope, effect, conditions) in rows {
+    // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54): chỉ membership đang có hiệu lực — role đòi MFA mà
+    // chưa bật MFA, hay điều kiện IP / khung giờ không thoả, thì không tính, như permission của nó.
+    let mut roles: Vec<Uuid> = Vec::new();
+    for (all_permissions, requires_mfa, org_id, permission, scope, effect, conditions, role) in rows
+    {
         let Some(all_permissions) = *all_permissions else {
             continue;
         };
+        let conditions_hold = match (facts, Conditions::from_stored(conditions.as_deref())) {
+            (Some(facts), Some(conditions)) => conditions.hold(facts),
+            _ => true,
+        };
+        if let Some(role) = role
+            && !(*requires_mfa == Some(true) && has_mfa == Some(false))
+            && conditions_hold
+            && !roles.contains(role)
+        {
+            roles.push(*role);
+        }
         let permission = permission.clone();
         if effect.as_deref() == Some(DENY) {
             denied.extend(permission);
@@ -312,7 +331,7 @@ pub(super) async fn principal_from_rows(
         Principal::with_grants(user_id, grants)
     };
     // `in_tenant` trước `without`: người toàn quyền mở ra grant ở nút gốc của đúng khách.
-    Ok(principal.in_tenant(tenant.id()).without(denied, catalog))
+    Ok(principal.in_tenant(tenant.id()).without(denied, catalog).with_roles(roles))
 }
 
 /// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó

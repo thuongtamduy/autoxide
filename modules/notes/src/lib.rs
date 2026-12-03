@@ -17,6 +17,8 @@ mod tools;
 #[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
+mod share_tests;
+#[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
 mod tenancy_tests;
@@ -73,6 +75,8 @@ impl Module for NotesModule {
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
         ))?;
+        // Ghi chú chia sẻ được (bước 54): `POST /api/v1/kernel/shares` với `object_kind = notes.note`.
+        context.shareable(permissions::NOTE_SHARES, service.clone())?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::Notes>(service)

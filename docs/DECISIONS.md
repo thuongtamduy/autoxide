@@ -123,6 +123,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Thời gian
 - Mọi thời gian dùng `autoxide_kernel::time::{Timestamp, Date}` (bọc `jiff` 1.0, múi giờ IANA nhúng trong binary); module không khai `jiff` / `chrono`. SQLite lưu chuỗi RFC 3339 đuôi `+00:00`, Postgres `timestamptz`; JSON là RFC 3339 đuôi `Z`.
+- Múi giờ một cách: tên IANA, lấy từ cài đặt `organizations.timezone` của nút (kế thừa theo cây, mặc định UTC); module không giữ độ lệch UTC hay múi giờ riêng (`support`, `conversations`, `bookings`, `orders`… cùng đọc cài đặt này). Giờ mùa hè xử lý bằng `TimeZone` của kernel. Ngoại lệ có chủ đích: thân quy tắc pháp lý có ngày hiệu lực (gói `vn` của `compliance`: `notifications.send_windows`, `cases.deadlines`…) khai `utc_offset_minutes` cố định vì áp theo giờ Việt Nam, không phải theo nút.
 - `Timestamp::now()` cắt về micro giây để giá trị trong bộ nhớ bằng giá trị đọc lại trên cả hai database.
 
 ### Khoá và ghi đồng thời
@@ -394,12 +395,39 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Không tác động lên người quyền cao hơn (gỡ MFA, passkey, khoá, đổi email, xoá, nhận về, thu hồi key, đặt mật khẩu đầu): `require_covers` so từng grant (nút, độ sâu) của người đích bằng `actor_covers`; người đích toàn quyền thì người làm phải toàn quyền không rào; lỗi `auth.target_has_more_permissions`.
 - Giải thích quyền: `POST /me/can` kiểm theo thứ tự module → tính năng gói → hạn mức → permission, lý do `feature_not_in_plan` / `quota_exceeded` kèm `upgrade_to`. "Đang dùng ở đâu": `GET /kernel/records/{kind}/{id}/usages`, module khai `ReferenceSource`, chỉ gọi nguồn mà người gọi có `<module>.read`.
 - Rào quyền tối đa cho khách con (`PUT /auth/guardrails/{tenant_id}`, `auth.guardrails.manage`, destructive, chỉ từ tài khoản của chính khách đặt, không qua uỷ quyền / hỗ trợ): quyền thật = quyền theo role ∩ mọi rào trên đường từ gốc (`Principal::within`), áp cho mọi role kể cả `admin` và người vào từ khách khác. Lưu `auth_tenant_guardrails` ở database nền tảng; cache 30 s theo khách, xoá ngay trên máy đổi. Tách khách: khách mới nhận bản sao rào TRƯỚC khi mở (lỗi thì không mở); gộp: theo rào khách nhận; khách bị xoá thì xoá rào liên quan.
+- Chia sẻ bản ghi (bước 54): quan hệ MỘT bước bản ghi → người / role / nút (đúng nút đó, không gồm nút con) / API key, lưu
+  `kernel_shares` (cấp khách, `expires_at` NULL = tới khi thu hồi). Module khai `ShareKind` (quan hệ → permission, permission
+  quản lý) qua `StartContext::shareable` cùng `ShareTarget`; kiểm bằng `Principal::check_on` / `require_on` / `scope_on` —
+  một mô tả luật cho danh sách (câu con có index `kernel_shares_subject_idx`) và từng bản ghi. Chia sẻ chỉ mở rộng **bản ghi
+  nào** một permission với tới, không bao giờ thêm permission (người nhận vẫn phải có permission đó ở đâu đó, như Salesforce
+  profile + sharing): giữ nguyên deny, rào khách, 403 `permission_denied`, và gate độ phủ quyền; rào nút của API key vẫn áp
+  lên bản ghi được chia. Chỉ người tự với tới bản ghi bằng PHẠM VI của mình (không nhờ chia sẻ) mới quản lý chia sẻ của
+  nó: cần permission quản lý của loại VÀ mọi permission của quan hệ trên chính bản ghi (`kernel.share_escalation`); người
+  được chia (kể cả `editor`, kể cả có hạn) không chia tiếp, không tự gia hạn, không thu hồi chia sẻ người khác — chia có
+  hạn không thành vô hạn được. Chia sẻ có thể sống lâu hơn quyền tạm của người chia (role kích hoạt có hạn, quyền hỗ
+  trợ): chấp nhận, thu hồi bằng tay. Chủ thể `org` khớp người có grant ở đúng nút đó. `editor` của `notes` gồm
+  `notes.write` nên xoá được ghi chú. Lệnh chia (`POST /kernel/shares`, tool `share_record`) khi AI agent gọi chờ người
+  duyệt; thu hồi thì không. Chia cho API key chỉ qua lúc tạo key (`records`). Event `kernel.share_granted` /
+  `kernel.share_revoked` cho audit. Xoá bản ghi / key / role / tài khoản thì xoá chia sẻ của nó (`Shares::forget_object`
+  / `forget_subject`, cùng transaction). Tách / gộp khách: `kernel_shares` ở lại khách nguồn (bản ghi dời đi mất chia sẻ).
 - `Principal::in_tenant` dời grant ở gốc khách cũ sang gốc khách mới; `require_at_root` chỉ nhận gốc của chính khách và gốc khách nhà của nhân sự nền tảng.
 - Đặt / bỏ cài đặt cấp khách (`PUT` / `DELETE /kernel/settings/{name}`, tool tương ứng) cần `kernel.settings.manage` qua grant ở nút gốc, không rào; không thì 403 `org_out_of_scope`. Event `kernel.setting_changed` không mang giá trị.
 
 ### API key
 - Dạng `axk1_<UUID khách 32 hex>_<ngẫu nhiên>`, gửi như Bearer, chỉ lưu băm; `prefix` hiển thị `axk1_` + 8 ký tự ngẫu nhiên. Quyền = permission của key ∩ quyền hiện tại của chủ, giữ nút / độ sâu của chủ, cộng hàng rào ở nút của key (`Principal::only`); không có key "mọi quyền". `/auth/api-keys` chỉ key của mình; quản trị mọi key ở `/auth/all-api-keys` (`auth.api_keys.manage`).
 - Mọi key có hạn: trần `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` (365, 1–3650); không nêu `expires_at` thì nhận đúng trần, xa hơn → 422 `too_far`. `allowed_ips` tối đa 50 địa chỉ / CIDR, kernel kiểm ngay sau xác thực cho mọi REST và MCP (`Principal::admits`): ngoài dải hay không biết địa chỉ → 403 `network_not_allowed`.
+- Key "chỉ bản ghi đã chọn" (bước 54, như token chi tiết của GitHub): `records` lúc tạo (tối đa 100, `(kind, id, relation)`),
+  người tạo phải chia được từng bản ghi với quan hệ đó; cột `auth_api_key.records_only` + dòng `kernel_shares` `subject_kind
+  = api_key` hết hạn cùng key. Key đó, trên MỌI loại bản ghi chia sẻ được, chỉ với tới bản ghi chia cho key VÀ chủ key còn
+  với tới; loại không khai chia sẻ không bị rào (thu hẹp bằng danh sách permission của key). Rào đóng khi không chắc: với
+  permission của loại chia sẻ được, mọi đường không xét chia sẻ (`check`, `scope`, `require_at`…) từ chối key đó (nên key
+  không tạo bản ghi mới của loại đó), và quyền dựng lại từ bản chụp (`bounded_by`, luật tự động hoá) giữ rào. Thiếu dịch vụ
+  chia sẻ thì từ chối key. Xoay vòng chép cờ và bản ghi (không còn bản ghi thì key mới không thấy gì); bản ghi của key cũ
+  hết hạn cùng key cũ. Đổi bản ghi = tạo key mới. Đóng theo TÊN permission ở mọi đường (kể cả stream SSE, tìm kiếm của
+  kernel): permission của quan hệ còn gác thứ khác thì key đó mất luôn thứ đó — hướng an toàn. Module tự lọc bằng
+  `Principal::grants()` phải tự xét `has_record_fence` (hôm nay chưa module chia sẻ được nào làm vậy).
+- Luồng thay đổi cho app ngoại tuyến (`SyncLog`) không xét chia sẻ: người chỉ thấy bản ghi nhờ chia sẻ không nhận nó qua
+  sync (đóng, không lộ); key chỉ bản ghi đã chọn nhận rỗng.
 - Duyệt key: cài đặt khách `auth.api_keys.require_approval` (mặc định tắt) → key mới `pending`, dùng thì 401 `auth.api_key_pending` tới khi người có `auth.api_keys.approve` duyệt (`POST /all-api-keys/{id}/approve`, chỉ bằng phiên, không tool MCP); người giữ quyền duyệt tạo key thì active ngay; key xoay vòng giữ trạng thái key cũ; từ chối = `DELETE /all-api-keys/{id}`.
 - Rẽ nhánh theo `Principal::credential()` ở service: phiên thấy / thu hồi mọi key của mình; API key chỉ thấy / thu hồi chính nó; token OAuth không key nào; tạo / `rotate` chỉ phiên (khác → 403 `auth.api_key_cannot_create_keys`); id không được phép → 404 `auth.api_key_not_found`. `DELETE /all-api-keys/{id}` đòi `require_covers` chủ key, trừ chủ key gọi bằng phiên. `GET /me/passkeys` cần phiên.
 - Luật tự động hoá: tạo / sửa / bật chụp quyền người làm vào `run_as_limit` (API key thêm `run_as_api_key`); lúc chạy quyền = quyền hiện tại của `run_as` giao bản chụp theo cả phạm vi (`Principal::bounded_by`) — không bao giờ hơn lúc lưu. `auth.api_key_revoked` dừng luật mang key (`credential_revoked`); `auth.access_revoked` dừng luật có `run_as` đó (`owner_access_revoked`), mở khoá không tự bật lại; grant OAuth bị thu hồi dừng luật, chỉ hết hạn thì không. Luật rời `active` kết thúc mọi lần chạy dở (`automations.rule_not_active`); runner đọc lại luật qua kết nối ghi trước mỗi bước, đòi cùng `version`. `allowed_ips` không áp lúc chạy.

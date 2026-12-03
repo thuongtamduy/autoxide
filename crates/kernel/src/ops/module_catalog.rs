@@ -81,6 +81,8 @@ pub(crate) struct ModuleCatalog {
     probes: crate::ops::connections::ConnectionProbes,
     /// Record kinds that can be labeled (step 51 P20).
     taggables: crate::ops::tags::Taggables,
+    /// Record kinds that can be shared (step 54 P3).
+    shareables: crate::ops::shares::Shareables,
     /// Phrases a tenant can change and phrases a tenant has changed (step 51 P21).
     texts: crate::ops::texts::TextOverrides,
     /// Custom fields (step 51 P19).
@@ -203,6 +205,10 @@ impl ModuleCatalog {
 
     pub(crate) fn taggables(&self) -> crate::ops::tags::Taggables {
         self.taggables.clone()
+    }
+
+    pub(crate) fn shareables(&self) -> crate::ops::shares::Shareables {
+        self.shareables.clone()
     }
 
     pub(crate) fn text_overrides(&self) -> crate::ops::texts::TextOverrides {

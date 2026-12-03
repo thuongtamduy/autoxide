@@ -340,6 +340,11 @@ impl EventHandler for UserFlags {
             crate::ops::views::forget_user(event.tenant.database().write(), &event.tenant, user_id)
                 .await?;
             crate::ops::pins::forget_user(&event.tenant, user_id).await?;
+            // Chia sẻ bản ghi cho người bị xoá (bước 54).
+            let write = event.tenant.db().begin_write().await?;
+            let subject = crate::access::ShareSubject::User(user_id);
+            crate::access::Shares::forget_subject(&write, &event.tenant, subject).await?;
+            write.commit().await?;
             tracing::info!(user_id = %user_id, count, "interface flags of a deleted user removed");
         }
         Ok(())
@@ -534,6 +539,7 @@ mod tests {
             adopt_tenancy(),
             Box::new(crate::ops::views::CreateSavedViews),
             Box::new(crate::ops::pins::CreatePins),
+            Box::new(crate::ops::shares::CreateShares),
         ];
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()

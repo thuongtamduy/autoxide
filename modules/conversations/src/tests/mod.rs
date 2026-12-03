@@ -4,6 +4,7 @@
 mod assist;
 mod chat;
 mod dormant;
+mod migrations;
 mod privacy;
 mod stream;
 mod voice;

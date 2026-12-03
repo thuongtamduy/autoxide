@@ -480,5 +480,19 @@
   "field:must be a domain name in lower case such as `shop.example`, not an IP address, without `https://`, port or path": "phải là tên miền viết thường như `shop.example`, không phải địa chỉ IP, không có `https://`, port hay đường dẫn",
   "kernel.bulk_requires_person": "AI agent không chạy được thao tác hàng loạt `{action}` trên `{resource}`: nhờ một người chạy, hoặc gửi lệnh lẻ cho từng bản ghi, lệnh đó chờ người duyệt.",
   "graphql_disabled": "GraphQL đang tắt trên máy chủ này. Hãy dùng REST API (/api/v1/openapi.json), hoặc đặt AUTOXIDE_GRAPHQL=true rồi khởi động lại.",
-  "graphql_batch_unsupported": "Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query."
+  "graphql_batch_unsupported": "Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query.",
+  "kernel.share_kind_unknown": "Bản ghi loại `{kind}` không chia sẻ được. Xem `GET /api/v1/kernel/shares/kinds` để biết các loại chia sẻ được.",
+  "kernel.share_object_not_found": "Không có bản ghi `{kind}` `{id}` nào cho bạn.",
+  "kernel.share_not_found": "Không có lượt chia sẻ nào với ID này mà bạn quản lý được.",
+  "kernel.share_busy": "Bản ghi này vừa được chia sẻ cho cùng chủ thể đúng lúc đó. Gửi lại request.",
+  "field:is a record kind that cannot be shared": "là loại bản ghi không chia sẻ được",
+  "field:is a record you cannot share with this relation (missing, or beyond your own access)": "là bản ghi bạn không chia sẻ được với quan hệ này (không có, hoặc vượt quyền của chính bạn)",
+  "field:is not an organization unit of this tenant": "không phải nút tổ chức của khách hàng này",
+  "field:must be `user`, `role` or `org`; an API key gets its records when it is created": "phải là `user`, `role` hoặc `org`; API key nhận bản ghi lúc tạo key",
+  "field:must be in the future": "phải là thời điểm trong tương lai",
+  "field:must be one of {relations}": "phải là một trong {relations}",
+  "field:names a relation the kind does not have": "nêu quan hệ mà loại bản ghi này không có",
+  "text:A record was shared with a person, role, unit or API key.": "Một bản ghi được chia sẻ cho một người, role, nút hay API key.",
+  "text:A share of a record was revoked.": "Một lượt chia sẻ bản ghi bị thu hồi.",
+  "kernel.share_escalation": "Bạn không thể chia sẻ quyền mình không có: bạn thiếu `{permission}` trên bản ghi này. Chọn quan hệ chỉ cho những permission bạn có trên bản ghi."
 }

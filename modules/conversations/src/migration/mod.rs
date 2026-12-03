@@ -5,6 +5,7 @@ mod m0001_create_conversations;
 mod m0007_voice;
 mod m0008_notify_window;
 mod m0009_list_indexes;
+mod m0010_voice_line_zone;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
 
@@ -31,6 +32,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0008_notify_window::Migration),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0009_list_indexes::Migration),
+        // Giờ nhận gọi lại theo múi giờ của nút (`organizations.timezone`), bỏ độ lệch UTC riêng của đường dây.
+        Box::new(m0010_voice_line_zone::Migration),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

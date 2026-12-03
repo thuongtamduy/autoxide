@@ -3,6 +3,8 @@
 mod approval;
 pub(crate) mod entity;
 mod listing;
+#[cfg(test)]
+mod records_tests;
 mod rotate;
 mod rules;
 mod service;
