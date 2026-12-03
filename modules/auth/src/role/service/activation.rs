@@ -164,11 +164,13 @@ impl RoleService {
             return Err(role_not_found(role_id));
         };
         let root = root_of(tenant.id()).as_uuid();
-        // Không ai đổi luật kích hoạt của role chính mình giữ (vd bỏ "cần duyệt" trong lúc đang kích hoạt nó).
+        // Không ai đổi luật kích hoạt của role chính mình chỉ đủ điều kiện (vd bỏ "cần duyệt" trong lúc đang kích hoạt
+        // nó). Người giữ role đó thường trực (vd admin đặt luật cho `admin`) thì được.
         let holds = transaction
             .find::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(actor.user_id()))
             .filter(UserRoleRow::ROLE_ID.eq(role_id))
+            .filter(UserRoleRow::ELIGIBLE.eq(true))
             .exists()
             .await?;
         if holds {

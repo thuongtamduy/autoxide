@@ -148,6 +148,18 @@ impl DelegationService {
             created_at: now,
         };
         let transaction = parent.db().begin_write().await?;
+        // Người có membership giới hạn (điều kiện, role đủ điều kiện — bước 54) không uỷ quyền role chính mình giữ:
+        // uỷ quyền mở cho người giữ role đó (kể cả mình) quyền ở khách con, còn mãi sau lần kích hoạt có hạn.
+        if crate::role::conditions::restricted_holder(
+            &transaction,
+            principal.user_id(),
+            input.role_id,
+        )
+        .await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::role::conditions::own_conditions());
+        }
         transaction.insert(row.clone()).exec().await?;
         let event = events::DelegationGranted { before: None, after: Some(describe(&row)) };
         self.outbox

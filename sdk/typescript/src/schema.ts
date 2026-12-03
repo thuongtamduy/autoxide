@@ -8927,6 +8927,26 @@ export type Data_DryRun = {
 };
 
 /** Envelope of a single result. */
+export type Data_DualControlView = {
+  /** A dual-control command and its thresholds. */
+  data: {
+    /**
+     * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
+     * is enough). `false`: every run needs a second person.
+     */
+    above_threshold: boolean;
+    /** The permission of the second person. */
+    approver: string;
+    /** The command, e.g. `orders.refund`. */
+    command: string;
+    /** What it does. */
+    description: string;
+    /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
+    thresholds: ThresholdView[];
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_EditLock = {
   /** Who is editing an entry, and until when. */
   data: {
@@ -14691,25 +14711,6 @@ export type Data_Vec_CommentCount = {
     target_id: string;
     /** Shown top-level comments only (e.g. the number of questions on a product tab). */
     thread_count: number;
-  }[];
-};
-
-/** Envelope of a single result. */
-export type Data_Vec_DualControlView = {
-  data: {
-    /**
-     * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
-     * is enough). `false`: every run needs a second person.
-     */
-    above_threshold: boolean;
-    /** The permission of the second person. */
-    approver: string;
-    /** The command, e.g. `orders.refund`. */
-    command: string;
-    /** What it does. */
-    description: string;
-    /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
-    thresholds: ThresholdView[];
   }[];
 };
 
@@ -23061,6 +23062,27 @@ export type Page_DeliveryResponse = {
      * message box, not sent).
      */
     status: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_DualControlView = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /**
+     * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
+     * is enough). `false`: every run needs a second person.
+     */
+    above_threshold: boolean;
+    /** The permission of the second person. */
+    approver: string;
+    /** The command, e.g. `orders.refund`. */
+    command: string;
+    /** What it does. */
+    description: string;
+    /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
+    thresholds: ThresholdView[];
   }[];
   pagination: Pagination;
 };
@@ -46283,11 +46305,12 @@ export interface paths {
   "/api/v1/kernel/dual-control": {
     /** List the commands that need a second person, with their thresholds. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
-        200: Data_Vec_DualControlView;
+        200: Page_DualControlView;
         401: Problem;
         403: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -46299,7 +46322,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: ThresholdRequest;
       responses: {
-        200: Data_Vec_DualControlView;
+        200: Data_DualControlView;
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;

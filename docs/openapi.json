@@ -27976,6 +27976,54 @@
         ],
         "type": "object"
       },
+      "Data_DualControlView": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A dual-control command and its thresholds.",
+            "properties": {
+              "above_threshold": {
+                "description": "`true`: only amounts at or above the threshold of their currency need a second person (none set: one person\nis enough). `false`: every run needs a second person.",
+                "type": "boolean"
+              },
+              "approver": {
+                "description": "The permission of the second person.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "command": {
+                "description": "The command, e.g. `orders.refund`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "description": {
+                "description": "What it does.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "thresholds": {
+                "description": "Every threshold set, newest effective date first per currency (including ones taking effect later).",
+                "items": {
+                  "$ref": "#/components/schemas/ThresholdView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "command",
+              "description",
+              "approver",
+              "above_threshold",
+              "thresholds"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_EditLock": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -46487,57 +46535,6 @@
                 "target_id",
                 "count",
                 "thread_count"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_Vec_DualControlView": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "items": {
-              "description": "A dual-control command and its thresholds.",
-              "properties": {
-                "above_threshold": {
-                  "description": "`true`: only amounts at or above the threshold of their currency need a second person (none set: one person\nis enough). `false`: every run needs a second person.",
-                  "type": "boolean"
-                },
-                "approver": {
-                  "description": "The permission of the second person.",
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "command": {
-                  "description": "The command, e.g. `orders.refund`.",
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "description": {
-                  "description": "What it does.",
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "thresholds": {
-                  "description": "Every threshold set, newest effective date first per currency (including ones taking effect later).",
-                  "items": {
-                    "$ref": "#/components/schemas/ThresholdView"
-                  },
-                  "type": "array"
-                }
-              },
-              "required": [
-                "command",
-                "description",
-                "approver",
-                "above_threshold",
-                "thresholds"
               ],
               "type": "object"
             },
@@ -73139,6 +73136,62 @@
                 "status",
                 "attempts",
                 "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_DualControlView": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A dual-control command and its thresholds.",
+              "properties": {
+                "above_threshold": {
+                  "description": "`true`: only amounts at or above the threshold of their currency need a second person (none set: one person\nis enough). `false`: every run needs a second person.",
+                  "type": "boolean"
+                },
+                "approver": {
+                  "description": "The permission of the second person.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "command": {
+                  "description": "The command, e.g. `orders.refund`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "description": {
+                  "description": "What it does.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "thresholds": {
+                  "description": "Every threshold set, newest effective date first per currency (including ones taking effect later).",
+                  "items": {
+                    "$ref": "#/components/schemas/ThresholdView"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "command",
+                "description",
+                "approver",
+                "above_threshold",
+                "thresholds"
               ],
               "type": "object"
             },
@@ -125034,7 +125087,7 @@
     },
     "/api/v1/auth/role-activations": {
       "get": {
-        "description": "Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.",
+        "description": "Requires `auth.users.read` over the whole tenant. Newest first unless `order=asc`; `user_id`\nnarrows to one user.",
         "operationId": "auth_list_role_activations",
         "parameters": [
           {
@@ -210529,9 +210582,55 @@
     },
     "/api/v1/kernel/dual-control": {
       "get": {
-        "description": "Requires `kernel.settings.manage`.",
+        "description": "Requires `kernel.settings.manage`. In command-name order (`order=desc` reverses it).",
         "operationId": "kernel_list_dual_control",
         "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
@@ -210550,11 +210649,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_DualControlView"
+                  "$ref": "#/components/schemas/Page_DualControlView"
                 }
               }
             },
-            "description": "Every declared command; a short fixed list, so not paged."
+            "description": "One page of declared commands."
           },
           "401": {
             "content": {
@@ -210576,6 +210675,16 @@
             },
             "description": "Missing permission `kernel.settings.manage`; code `permission_denied`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; code `validation_failed`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -210595,6 +210704,15 @@
         "tags": [
           "kernel"
         ],
+        "x-autoxide-filters": [
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "kernel.list_dual_control",
         "x-permissions": [
           "kernel.settings.manage"
         ]
@@ -210646,11 +210764,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_DualControlView"
+                  "$ref": "#/components/schemas/Data_DualControlView"
                 }
               }
             },
-            "description": "Every declared command with its thresholds after the change."
+            "description": "The command with its thresholds after the change."
           },
           "202": {
             "content": {

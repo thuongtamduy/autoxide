@@ -207,26 +207,31 @@ pub(crate) struct ThresholdRequest {
 
 /// List the commands that need a second person, with their thresholds.
 ///
-/// Requires `kernel.settings.manage`.
+/// Requires `kernel.settings.manage`. In command-name order (`order=desc` reverses it).
 #[utoipa::path(
     get,
     path = "/dual-control",
     extensions(("x-permissions" = json!(["kernel.settings.manage"]))),
     operation_id = "list_dual_control",
     security(("bearer" = [])),
+    params(crate::pagination::PageQuery),
     responses(
-        (status = 200, description = "Every declared command; a short fixed list, so not paged.", body = Data<Vec<DualControlView>>),
+        (status = 200, description = "One page of declared commands.", body = crate::pagination::Page<DualControlView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `kernel.settings.manage`; code `permission_denied`.", body = Problem),
+        (status = 422, description = "A paging parameter is invalid; code `validation_failed`.", body = Problem),
     )
 )]
 pub(super) async fn list_dual_control(
     State(state): State<Arc<ApprovalsState>>,
     tenant: TenantContext,
     principal: Principal,
-) -> Result<Data<Vec<DualControlView>>, Error> {
+    Query(page): Query<crate::pagination::PageQuery>,
+) -> Result<crate::pagination::Page<DualControlView>, Error> {
     principal.require(&crate::tenancy::SETTINGS_MANAGE)?;
-    Ok(Data { data: views(&state, &tenant).await? })
+    let page = crate::pagination::PageRequest::try_from(page)?;
+    let views = views(&state, &tenant).await?;
+    crate::pagination::page_of(views, |view| view.command.clone(), &page)
 }
 
 async fn views(
@@ -290,7 +295,7 @@ async fn views(
     security(("bearer" = [])),
     request_body = ThresholdRequest,
     responses(
-        (status = 200, description = "Every declared command with its thresholds after the change.", body = Data<Vec<DualControlView>>),
+        (status = 200, description = "The command with its thresholds after the change.", body = Data<DualControlView>),
         (status = 401, description = "Not signed in, or no recent confirmation (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `kernel.settings.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "Unknown command, a command without threshold, unknown currency, a negative amount, or an effective date in the past; see `errors`.", body = Problem),
@@ -301,7 +306,7 @@ pub(super) async fn set_threshold(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<ThresholdRequest>,
-) -> Result<Data<Vec<DualControlView>>, Error> {
+) -> Result<Data<DualControlView>, Error> {
     principal.require(&crate::tenancy::SETTINGS_MANAGE)?;
     principal.require_fresh(&crate::tenancy::SETTINGS_MANAGE)?;
     let now = now();
@@ -354,5 +359,10 @@ pub(super) async fn set_threshold(
         .to_owned();
     tenant.database().write().execute(&insert).await?;
     tracing::info!(command = %input.command, currency = currency.code(), "dual-control threshold set");
-    Ok(Data { data: views(&state, &tenant).await? })
+    let view = views(&state, &tenant)
+        .await?
+        .into_iter()
+        .find(|view| view.command == input.command)
+        .ok_or_else(|| Error::internal("a dual-control command disappeared"))?;
+    Ok(Data { data: view })
 }

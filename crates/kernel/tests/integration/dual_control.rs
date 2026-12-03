@@ -80,7 +80,9 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
-        assert_eq!(answer.json()["data"][0]["thresholds"][0]["amount_minor"], 1_000_000);
+        assert_eq!(answer.json()["data"]["thresholds"][0]["amount_minor"], 1_000_000);
+        let listed = app.get("/api/v1/kernel/dual-control").token("boss").send().await.unwrap();
+        assert_eq!(listed.json()["data"][0]["command"], "shop.refund", "{}", listed.json());
         let refused = app
             .put("/api/v1/kernel/dual-control/thresholds")
             .token("boss")

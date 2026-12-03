@@ -378,7 +378,8 @@ async fn end_my_activation(
 
 /// List role activations of the tenant.
 ///
-/// Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.
+/// Requires `auth.users.read` over the whole tenant. Newest first unless `order=asc`; `user_id`
+/// narrows to one user.
 #[endpoint(
     get,
     path = "/role-activations",
@@ -399,7 +400,8 @@ async fn list_activations(
     Query(filter): Query<ActivationsQuery>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<ActivationResponse>, Error> {
-    principal.require(&USERS_READ)?;
+    // Lần kích hoạt của cả khách (kèm lý do): chỉ người đọc được người dùng ở cả khách.
+    principal.require_at_root(&USERS_READ)?;
     let page = PageRequest::try_from(query)?;
     let page = state.roles.activations_page(&tenant, filter.user_id, &page).await?;
     Ok(page.map(ActivationResponse::from))

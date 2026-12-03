@@ -251,6 +251,12 @@ async fn tai_khoan_khan_cap_dang_nhap_co_event() {
         let (app, services) = app(test).await;
         let tenant = services.tenant.clone();
         let (admin, _ada, _) = eligible_ada(&app, &services, false).await;
+        // Quản trị viên (giữ `admin` thường trực) đặt được luật kích hoạt cho chính role `admin`.
+        let (_, _, roles) = call(&app, "GET", "/roles", Some(&admin), None).await;
+        let admin_role = roles["data"].as_array().unwrap().iter().find(|role| role["name"] == "admin").unwrap()["id"].as_str().unwrap().to_owned();
+        let rule = format!("/roles/{admin_role}/activation");
+        let (status, _, saved) = call(&app, "PUT", &rule, Some(&admin), Some(json!({"max_minutes": 60, "requires_approval": true}))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
         let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
         // Ada không giữ role `admin`: không đánh dấu được.
         let (status, _, refused) =
@@ -456,8 +462,10 @@ async fn khong_sua_role_minh_giu_va_kich_hoat_dong_thoi() {
 async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
     use autoxide_kernel::access::{Permission, PermissionConflict};
     use autoxide_kernel::module::{Manifest, Module};
-    const SUPPLIERS: Permission = Permission::new("buying.suppliers", "Create suppliers for buying.");
-    const PAY: Permission = Permission::new("buying.pay", "Approve payments to suppliers for buying.");
+    const SUPPLIERS: Permission =
+        Permission::new("buying.suppliers", "Create suppliers for buying.");
+    const PAY: Permission =
+        Permission::new("buying.pay", "Approve payments to suppliers for buying.");
     struct Buying;
     impl Module for Buying {
         fn manifest(&self) -> Manifest {

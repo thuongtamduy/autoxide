@@ -9139,6 +9139,13 @@ class Data_DryRun(TypedDict):
     data: DryRun
 
 
+class Data_DualControlView(TypedDict):
+    """Envelope of a single result."""
+
+    #: A dual-control command and its thresholds.
+    data: DualControlView
+
+
 class Data_EditLock(TypedDict):
     """Envelope of a single result."""
 
@@ -11244,12 +11251,6 @@ class Data_Vec_CommentCount(TypedDict):
     """Envelope of a single result."""
 
     data: list[CommentCount]
-
-
-class Data_Vec_DualControlView(TypedDict):
-    """Envelope of a single result."""
-
-    data: list[DualControlView]
 
 
 class Data_Vec_InventoryPublicAvailability(TypedDict):
@@ -19835,6 +19836,10 @@ Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 # One page of a list.
 Page_DeliveryResponse: TypeAlias = 'Page[DeliveryResponse]'
+
+
+# One page of a list.
+Page_DualControlView: TypeAlias = 'Page[DualControlView]'
 
 
 # One page of a list.
