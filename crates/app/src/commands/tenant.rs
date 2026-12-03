@@ -537,9 +537,10 @@ mod tests {
             database.close().await.unwrap();
             let runtime = runtime::start(settings, Migrations::RequireApplied).await.unwrap();
             let registry = runtime.modules.tenancy().unwrap();
-            let placements = runtime.modules.placements(&registry).unwrap();
+            let placements =
+                autoxide_host::tenancy::placements(&runtime.modules, &registry).unwrap();
             let url = test.extra_database().await.unwrap();
-            let new = autoxide_kernel::tenancy::NewPlacement::new(
+            let new = autoxide_host::tenancy::NewPlacement::new(
                 "spare",
                 autoxide_kernel::tenancy::PlacementKind::Dedicated,
                 url.parse().unwrap(),

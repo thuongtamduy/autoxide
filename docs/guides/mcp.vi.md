@@ -319,6 +319,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `notifications.mark_inbox_read` | — | writes |
 | `notifications.preview_template` | `notifications.templates.read` or `notifications.templates.manage` | read-only |
 | `notifications.send_notification` | `notifications.send` | writes |
+| `notifications.update_inbox_item` | — | writes |
 | `notifications.update_template_draft` | `notifications.templates.manage` | writes |
 | `orders.decide_return` | `orders.returns.manage` | destructive |
 | `orders.get_order` | `orders.read` | read-only |

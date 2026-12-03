@@ -12391,6 +12391,63 @@ class GiftCardCodeRequest(TypedDict):
     code: str
 
 
+class GraphqlError(TypedDict):
+    """One error of a GraphQL response."""
+
+    #: `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+    #: the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+    extensions: NotRequired[dict[str, Any] | None]
+
+    #: Where in the query (line, column).
+    locations: NotRequired[list[GraphqlLocation]]
+
+    #: What went wrong and what to change, in the language of `Accept-Language` for REST errors.
+    message: str
+
+    #: Which field failed: names and list indexes from the root.
+    path: NotRequired[list[GraphqlPathSegment]]
+
+
+class GraphqlLocation(TypedDict):
+    """A position in a GraphQL document."""
+
+    column: int
+
+    line: int
+
+
+# One step of an error path: a field name (or alias), or an index in a list.
+GraphqlPathSegment: TypeAlias = 'str | int'
+
+
+class GraphqlRequest(TypedDict):
+    """A GraphQL request (GraphQL over HTTP, `application/json`)."""
+
+    #: Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.
+    extensions: NotRequired[dict[str, Any] | None]
+
+    #: Which operation of `query` to run, when it holds several.
+    operationName: NotRequired[str | None]
+
+    #: The query or mutation document.
+    query: str
+
+    #: Values of the variables the operation declares.
+    variables: NotRequired[dict[str, Any] | None]
+
+
+class GraphqlResponse(TypedDict):
+    """A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+    failed.
+    """
+
+    #: The selected fields; a field that failed is `null`. Absent when the request failed before running.
+    data: NotRequired[Any]
+
+    #: What failed.
+    errors: NotRequired[list[GraphqlError]]
+
+
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
 
@@ -16444,14 +16501,14 @@ class NewShippingCarrierAccount(TypedDict):
     #: encrypted; never returned.
     credentials: dict[str, str]
 
+    #: `production` (default) or `sandbox`: which carrier host the keys belong to.
+    environment: NotRequired[str | None]
+
     #: Your name for the account (1 to 200 characters).
     name: str
 
     #: Organization unit owning the account; defaults to where you work when that is one unit.
     org_id: NotRequired[str | None]
-
-    #: Test account of the carrier.
-    sandbox: NotRequired[bool]
 
     #: Settings that are not secret (pickup warehouse at the carrier…).
     settings: NotRequired[Any]
@@ -25502,13 +25559,14 @@ class ShippingCarrierAccount(TypedDict):
 
     credential_fields: list[str]
 
+    #: `production` or `sandbox`.
+    environment: str
+
     id: str
 
     name: str
 
     org_id: str
-
-    sandbox: bool
 
     settings: Any
 
@@ -25527,9 +25585,10 @@ class ShippingCarrierAccountChanges(TypedDict):
 
     credentials: NotRequired[dict[str, str] | None]
 
-    name: NotRequired[str | None]
+    #: `production` or `sandbox`.
+    environment: NotRequired[str | None]
 
-    sandbox: NotRequired[bool | None]
+    name: NotRequired[str | None]
 
     settings: NotRequired[Any]
 

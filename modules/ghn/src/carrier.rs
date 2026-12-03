@@ -407,7 +407,7 @@ mod tests {
         let account = CarrierAccount::new(
             Default::default(),
             PROVIDER,
-            false,
+            autoxide_shipping::api::Environment::Production,
             json!({"shop_id": 1, "required_note": "CHOTHUHANG", "payment_type_id": 2}),
             credentials,
         );

@@ -115,10 +115,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `Migrator`): hạng nội bộ `autoxide_kernel::host::…` (feature `host`, chỉ host bật), binary dùng
             `autoxide_host::{backup, transfer, migration}`, gate `host-tier`; code giữ ở kernel vì phần đa khách gọi nó,
             `Migrator` ổn định vì module dùng, `builtin`/`module_catalog`/`user_flags` vốn `pub(crate)` (xem `DECISIONS.md`)
-      - [ ] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
+      - [x] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
             `MigrationReport`, `UpgradeRun`, `DatabaseRegistry` phần vận hành…) và `migration::MigrationLock`
             (`Placements` nhận nó): sang `autoxide_kernel::host` (binary qua `autoxide_host`) hay `unstable`; module
-            không dùng
+            không dùng — xong: `host::tenancy::…`, `host::migration::MigrationLock`, testkit chỉ chạm qua
+            `host_bridge.rs` riêng tư, gate `host-tier` quét cả testkit (kiểm độc lập: không lỗi nghiêm trọng, đã vá)
 
 ### G2 — Không để thư viện níu chân
 
@@ -156,7 +157,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       out`, lượt `Partial`): không phải khoá hay pool tự chặn mà Postgres hết chỗ (`too many clients`, sqlx thử lại tới
       hết 10 s). `upgrade` dựng tới ba chương trình (chính nó, sao lưu, `doctor`), pool placement của chúng không bao
       giờ đóng (vòng `Later` giữ sổ database sống) và pool cỡ máy chủ phình khi máy bận; đỉnh 35 → 17 kết nối:
-      `DatabaseRegistry::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
+      `host::tenancy::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
 - [x] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;
@@ -264,11 +265,19 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
       `telemetry::trace_context_migration` ở mọi module)
-- [ ] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
+- [x] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
       định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
-      các module còn lại theo cụm; test cả SQLite và Postgres
+      các module còn lại theo cụm; test cả SQLite và Postgres — xong (7c18881e): `POST /api/v1/graphql`, schema chiếu từ
+      OpenAPI nên mọi module có sẵn, field chạy handler REST (permission, khách, idempotency, rate limit từng field),
+      `Manifest::graphql` cho quan hệ, `docs/schema.graphql` qua `regen`; kiểm độc lập 4 vòng, không còn mục mở
+  - [ ] Lô ghi đồng bộ `/api/v1/kernel/sync/batch` (`sync_router`): không có timeout bên trong lớp idempotency → hết giờ
+        giữa chừng có thể chạy lệnh ghi hai lần khi gửi lại; dùng lại `field_deadline` của `http/graphql.rs` (lỗi có sẵn,
+        kiểm độc lập G7 nêu; chạm idempotency — kiểm độc lập)
+  - [ ] Tách `crates/kernel/src/http/mod.rs` (~899 dòng, >800) theo trách nhiệm
+  - [ ] Lỗi riêng của GraphQL (`graphql_invalid_query`, `too_deep`…) chưa qua lớp dịch (chỉ tiếng Anh)
+  - [ ] **(Sau 1.0)** Module khai quan hệ `Manifest::graphql` (bắt đầu từ `notes`); quan hệ `one` chỉ đọc trang đầu
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
@@ -310,7 +319,11 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
-      `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment`
+      `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment` — GHN `environment` và
+      chốt `Find::page*` cho code mới đã xong (1c3652ad, chờ kiểm độc lập migration `m0007_carrier_environment`); múi giờ
+      đang làm
+- [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
+      exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
 
 ### G11 — Ứng dụng tham chiếu
 

@@ -559,9 +559,8 @@ mod tests {
     /// placement trống lại ở đúng URL, restore vào đúng tên. Bản backup không đúng database thì bị từ chối.
     #[tokio::test]
     async fn multi_backup_all_roi_restore_placement() {
-        use autoxide_kernel::tenancy::{
-            DatabaseRegistry, NewPlacement, PlacementId, PlacementKind, TenancyConfig, TenancyMode,
-        };
+        use autoxide_host::tenancy::NewPlacement;
+        use autoxide_kernel::tenancy::{PlacementId, PlacementKind, TenancyConfig, TenancyMode};
         TestDatabase::run(async |test| {
             let scratch = Scratch::new();
             let files = scratch.0.join("files");
@@ -583,18 +582,19 @@ mod tests {
             // trên một Postgres bận (từng đỏ vì "pool timed out" khi Postgres hết chỗ).
             let settings = crate::commands::command_pools(multi(test.url()));
             let database = Database::connect(&settings.config.database).await.unwrap();
-            let single = DatabaseRegistry::new(
+            let single = autoxide_host::tenancy::registry(
                 database.clone(),
                 settings.config.database.clone(),
                 autoxide_kernel::tenancy::TenancyConfig::default(),
             );
             assert_eq!(skipped_placements(Some(&single)).await.unwrap(), "");
-            let registry = DatabaseRegistry::new(
+            let registry = autoxide_host::tenancy::registry(
                 database.clone(),
                 settings.config.database.clone(),
                 TenancyConfig::with_mode(TenancyMode::Multi),
             );
-            let placements = settings.modules.placements(&registry).unwrap();
+            let placements =
+                autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
             placements.up_all().await.unwrap();
             for name in ["eu-1", "eu-2"] {
                 let url = test.extra_database().await.unwrap();
@@ -745,7 +745,7 @@ mod tests {
             assert!(!partial.join(MANIFEST).exists());
             let refused = run_restore(multi(test.url()), partial).await.unwrap_err();
             assert!(refused.contains("is not a backup made by `autoxide backup`"), "{refused}");
-            registry.close_placements().await;
+            autoxide_host::tenancy::close_placements(&registry).await;
             database.close().await.unwrap();
         })
         .await

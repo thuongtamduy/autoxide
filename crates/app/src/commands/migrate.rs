@@ -7,11 +7,11 @@
 
 use std::process::ExitCode;
 
+use autoxide_host::migration::MigrationLock;
+use autoxide_host::tenancy::{PlacementFailure, PlacementMigrations, Placements, SchemaState};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{MigrationLock, MigrationState, Migrator};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, PlacementFailure, PlacementMigrations, Placements, SchemaState, TenancyMode,
-};
+use autoxide_kernel::migration::{MigrationState, Migrator};
+use autoxide_kernel::tenancy::TenancyMode;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::settings;
@@ -84,12 +84,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         let database = Database::connect(&settings.config.database)
             .await
             .map_err(|error| error.to_string())?;
-        let registry = DatabaseRegistry::new(
+        let registry = autoxide_host::tenancy::registry(
             database.clone(),
             settings.config.database.clone(),
             settings.config.tenancy.clone(),
         );
-        let report = match settings.modules.placements(&registry) {
+        let report = match autoxide_host::tenancy::placements(&settings.modules, &registry) {
             Ok(placements) => match &action {
                 Action::Status { all: true } | Action::Up { all: true } => {
                     report_all(&action, &placements, lock.as_ref()).await
@@ -462,19 +462,20 @@ mod tests {
             let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
             let settings = crate::settings::read(&source).unwrap();
             let database = Database::connect(&settings.config.database).await.unwrap();
-            let registry = DatabaseRegistry::new(
+            let registry = autoxide_host::tenancy::registry(
                 database.clone(),
                 settings.config.database.clone(),
                 settings.config.tenancy.clone(),
             );
-            let placements = settings.modules.placements(&registry).unwrap();
+            let placements =
+                autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
             let up_all = Action::Up { all: true };
 
             let first = execute_all(&up_all, &placements).await.unwrap();
             assert!(first.starts_with("== main ==\nApplied "), "{first}");
 
             let url = test.extra_database().await.unwrap();
-            let new = autoxide_kernel::tenancy::NewPlacement::new(
+            let new = autoxide_host::tenancy::NewPlacement::new(
                 "p1",
                 autoxide_kernel::tenancy::PlacementKind::Shared,
                 url.parse().unwrap(),
@@ -518,18 +519,19 @@ mod tests {
             let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
             let settings = crate::settings::read(&source).unwrap();
             let database = Database::connect(&settings.config.database).await.unwrap();
-            let registry = DatabaseRegistry::new(
+            let registry = autoxide_host::tenancy::registry(
                 database.clone(),
                 settings.config.database.clone(),
                 settings.config.tenancy.clone(),
             );
-            let placements = settings.modules.placements(&registry).unwrap();
+            let placements =
+                autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
             let up_all = Action::Up { all: true };
             execute_all(&up_all, &placements).await.unwrap();
             let broken = test.extra_database().await.unwrap();
             let good = test.extra_database().await.unwrap();
             for (name, url) in [("a-broken", &broken), ("b-good", &good)] {
-                let new = autoxide_kernel::tenancy::NewPlacement::new(
+                let new = autoxide_host::tenancy::NewPlacement::new(
                     name,
                     autoxide_kernel::tenancy::PlacementKind::Dedicated,
                     url.parse().unwrap(),

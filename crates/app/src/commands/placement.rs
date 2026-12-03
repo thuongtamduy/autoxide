@@ -8,12 +8,11 @@
 use std::io::BufRead;
 use std::process::ExitCode;
 
+use autoxide_host::tenancy::{NewPlacement, PlacementCheck, Placements};
 use autoxide_kernel::config::DatabaseUrl;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::storage::{S3Location, StorageLocation};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, NewPlacement, Placement, PlacementCheck, PlacementKind, Placements,
-};
+use autoxide_kernel::tenancy::{Placement, PlacementKind};
 
 use super::{
     EXIT_FAILURE, describe_error, report_failure, report_invalid_configuration,
@@ -108,12 +107,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             .map_err(|error| error.to_string())?;
         let outcome = match crate::runtime::require_applied(&settings.modules, &database).await {
             Ok(()) => {
-                let registry = DatabaseRegistry::new(
+                let registry = autoxide_host::tenancy::registry(
                     database.clone(),
                     settings.config.database.clone(),
                     settings.config.tenancy.clone(),
                 );
-                match settings.modules.placements(&registry) {
+                match autoxide_host::tenancy::placements(&settings.modules, &registry) {
                     Ok(placements) => execute(&placements, action).await,
                     Err(error) => Err(error.to_string()),
                 }
@@ -292,12 +291,13 @@ mod tests {
             let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
             let settings = crate::settings::read(&source).unwrap();
             let database = Database::connect(&settings.config.database).await.unwrap();
-            let registry = DatabaseRegistry::new(
+            let registry = autoxide_host::tenancy::registry(
                 database.clone(),
                 settings.config.database.clone(),
                 TenancyConfig::with_mode(TenancyMode::Multi),
             );
-            let placements = settings.modules.placements(&registry).unwrap();
+            let placements =
+                autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
             placements.up_all().await.unwrap();
             let url = test.extra_database().await.unwrap();
             let new = NewPlacement::new("eu-1", PlacementKind::Dedicated, url.parse().unwrap());

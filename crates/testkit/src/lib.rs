@@ -41,6 +41,7 @@ mod coverage;
 mod dns;
 #[cfg(feature = "unstable")]
 mod einvoice;
+mod host_bridge;
 pub mod http;
 mod identity;
 mod leak;

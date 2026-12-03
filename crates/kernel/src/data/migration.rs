@@ -32,7 +32,9 @@ use crate::module::{is_identifier, module_name_problems};
 use crate::secret::{KeyConfig, SecretKey};
 
 mod helpers;
-mod lock;
+// Hạng nội bộ: mở ra ngoài ở `crate::host::migration`.
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub(crate) mod lock;
 mod manager;
 // Rollback và câu báo "chưa migrate" của lệnh CLI chỉ binary dùng: hạng nội bộ, chỉ có khi bật feature `host`
 // (đường `autoxide_kernel::host::migration`, binary dùng qua `autoxide_host::migration`).
@@ -42,7 +44,7 @@ pub(crate) mod pending;
 pub(crate) mod rollback;
 pub mod schema;
 pub use helpers::{HelperTable, helper_tables};
-pub use lock::MigrationLock;
+pub(crate) use lock::MigrationLock;
 pub(crate) use manager::installed as module_installed;
 
 /// A data upgrade of a module. See the top of the file.

@@ -23,6 +23,7 @@ Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`c
 - [Nối AI agent qua MCP](mcp.vi.md): key cho agent, cấu hình client, các tool
 - [Nội dung chưa tin cậy: agent không bị dữ liệu điều khiển](untrusted-content.vi.md): `_meta` `autoxide/untrusted`, `x-autoxide-untrusted`, ít permission nhất, duyệt
 - [Kết nối client MCP bằng đăng nhập OAuth](mcp-oauth.vi.md): Claude, ChatGPT và client khác không cần key, trang consent, thu hồi
+- [Truy vấn API bằng GraphQL](graphql.vi.md): một request đọc nhiều thứ, connection, lỗi mang `code` của REST, giới hạn
 - [Nhận event theo thời gian thực](realtime-events.vi.md): Server-Sent Events, `Last-Event-ID`, giới hạn
 - [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md): link đã ký tới S3, xác nhận, kiểm file
 - [Thử thay đổi trong sandbox](sandbox.vi.md): bản thử của khách, đối tác giả lập, đem bản nháp về

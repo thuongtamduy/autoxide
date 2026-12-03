@@ -12929,10 +12929,11 @@ export type Data_ShippingCarrierAccount = {
     check_status: string;
     checked_at?: string | null;
     credential_fields: string[];
+    /** `production` or `sandbox`. */
+    environment: string;
     id: string;
     name: string;
     org_id: string;
-    sandbox: boolean;
     settings: unknown;
     updated_at: string;
     /**
@@ -15674,6 +15675,55 @@ export type GiftCard = {
 export type GiftCardCodeRequest = {
   /** The 16-character code; spaces and dashes are ignored. Sent in the body, never in the URL. */
   code: string;
+};
+
+/** One error of a GraphQL response. */
+export type GraphqlError = {
+  /**
+   * `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+   * the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+   */
+  extensions?: Record<string, unknown> | null;
+  /** Where in the query (line, column). */
+  locations?: GraphqlLocation[];
+  /** What went wrong and what to change, in the language of `Accept-Language` for REST errors. */
+  message: string;
+  /** Which field failed: names and list indexes from the root. */
+  path?: GraphqlPathSegment[];
+};
+
+/** A position in a GraphQL document. */
+export type GraphqlLocation = {
+  column: number;
+  line: number;
+};
+
+/** One step of an error path: a field name (or alias), or an index in a list. */
+export type GraphqlPathSegment = string | number;
+
+/** A GraphQL request (GraphQL over HTTP, `application/json`). */
+export type GraphqlRequest = {
+  /** Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored. */
+  extensions?: Record<string, unknown> | null;
+  /** Which operation of `query` to run, when it holds several. */
+  operationName?: string | null;
+  /** The query or mutation document. */
+  query: string;
+  /** Values of the variables the operation declares. */
+  variables?: {
+    [key: string]: unknown;
+  } | null;
+};
+
+/**
+ * A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+ * failed.
+ */
+export type GraphqlResponse = {
+  /** The selected fields; a field that failed is `null`. Absent when the request failed before running. */
+  data?: unknown;
+  /** What failed. */
+  errors?: GraphqlError[];
 };
 
 /** A unit in a group. */
@@ -18649,12 +18699,12 @@ export type NewShippingCarrierAccount = {
   credentials: {
     [key: string]: string;
   };
+  /** `production` (default) or `sandbox`: which carrier host the keys belong to. */
+  environment?: string | null;
   /** Your name for the account (1 to 200 characters). */
   name: string;
   /** Organization unit owning the account; defaults to where you work when that is one unit. */
   org_id?: string | null;
-  /** Test account of the carrier. */
-  sandbox?: boolean;
   /** Settings that are not secret (pickup warehouse at the carrier…). */
   settings?: unknown;
 };
@@ -26233,10 +26283,11 @@ export type Page_ShippingCarrierAccount = {
     check_status: string;
     checked_at?: string | null;
     credential_fields: string[];
+    /** `production` or `sandbox`. */
+    environment: string;
     id: string;
     name: string;
     org_id: string;
-    sandbox: boolean;
     settings: unknown;
     updated_at: string;
     /**
@@ -31274,10 +31325,11 @@ export type ShippingCarrierAccount = {
   check_status: string;
   checked_at?: string | null;
   credential_fields: string[];
+  /** `production` or `sandbox`. */
+  environment: string;
   id: string;
   name: string;
   org_id: string;
-  sandbox: boolean;
   settings: unknown;
   updated_at: string;
   /**
@@ -31294,8 +31346,9 @@ export type ShippingCarrierAccountChanges = {
   credentials?: {
     [key: string]: string;
   } | null;
+  /** `production` or `sandbox`. */
+  environment?: string | null;
   name?: string | null;
-  sandbox?: boolean | null;
   settings?: unknown;
 };
 
@@ -44066,6 +44119,25 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/graphql": {
+    /** Run a GraphQL query or mutation. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: GraphqlRequest;
+      responses: {
+        200: GraphqlResponse;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        413: Problem;
+        415: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
