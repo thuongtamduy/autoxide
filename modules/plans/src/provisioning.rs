@@ -8,6 +8,11 @@
 //!   `retry` chạy tiếp từ bước đã ghi, không làm lại bước đã xong. Tạo khách hỏng sau khi kernel đã
 //!   ghi dòng khách (gieo dữ liệu ban đầu lỗi): lần chạy lại nhận lại khách `provisioning` cùng slug
 //!   tạo sau lượt này và cấp phát tiếp.
+//! - Tiến trình chết giữa chừng (lệnh CLI bị tắt, máy chạy job sập): lượt kẹt `pending` / `running`.
+//!   Không bước nào chạy lâu (mỗi bước ghi `updated_at`), nên lượt không nhúc nhích quá
+//!   [`STALE_AFTER`] coi như bỏ dở: `retry` nhận nó như lượt `failed`, chạy lại lệnh CLI cùng nội dung
+//!   thì chạy tiếp ngay. Mỗi lần chạy phải giành lượt (`pending` → `running` có điều kiện) nên job cũ
+//!   còn trong hàng đợi và job mới không chạy chen nhau.
 //! - Vị trí dữ liệu theo gói: `shared` → placement `main` (hay placement nêu); `dedicated` → phải nêu
 //!   một placement `dedicated` đã thêm bằng `autoxide placement add` (URL có mật khẩu, không qua
 //!   API — đặc tả 33).
@@ -17,7 +22,7 @@
 use autoxide_kernel::http::{
     Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -83,6 +88,10 @@ type ProvisioningUpdate<'t> = Update<'t, ControlPlaneOnly, entity::Model>;
 
 pub(crate) const PROVISION_JOB: &str = "plans.provision";
 
+/// Lượt `pending` / `running` không ghi gì lâu hơn mốc này coi như bỏ dở (tiến trình chạy nó đã chết):
+/// mỗi bước chỉ vài giây, gọi mạng có timeout ngắn hơn nhiều.
+pub(crate) const STALE_AFTER: Duration = Duration::from_hours(1);
+
 const STEPS: [&str; 6] = ["created", "tenant_created", "subscribed", "seeded", "invited", "done"];
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -128,7 +137,7 @@ fn not_retryable(status: &str) -> Error {
     Error::new(
         ErrorKind::Conflict,
         "plans.provisioning_not_retryable",
-        "This provisioning is `{status}`: only a failed one can be run again.",
+        "This provisioning is `{status}`: only a failed one, or one left pending or running for over an hour, can be run again.",
     )
     .with_param("status", status)
 }
@@ -366,25 +375,14 @@ impl PlansService {
         Ok(Submitted::Created(row))
     }
 
-    /// Chạy lại lượt cấp phát `failed` từ bước đã ghi.
+    /// Chạy lại lượt cấp phát `failed` (hay bỏ dở, xem [`STALE_AFTER`]) từ bước đã ghi, bằng job.
     pub(crate) async fn retry_provisioning(&self, id: Uuid) -> Result<entity::Model, Error> {
         let row = self.provisioning(id).await?;
-        if row.status != "failed" {
-            return Err(not_retryable(&row.status));
-        }
         let transaction = self.control.begin_write().await?;
-        let row = transaction
-            .update::<entity::Model>()
-            .set(entity::Model::STATUS, "pending".to_owned())
-            .set(entity::Model::ERROR_CODE, None)
-            .set(entity::Model::ERROR, None)
-            .set(entity::Model::UPDATED_AT, now())
-            .filter(entity::Model::ID.eq(row.id))
-            .returning()
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| provisioning_not_found(id))?;
+        let Some(row) = reopen(&transaction, &row).await? else {
+            transaction.rollback().await?;
+            return Err(not_retryable(&self.provisioning(id).await?.status));
+        };
         self.jobs
             .enqueue_database(
                 &transaction,
@@ -427,15 +425,23 @@ impl PlansService {
 
     /// Chạy lượt cấp phát `id` từ bước đã ghi tới xong. Bước hỏng: ghi `failed` kèm lỗi, trả lỗi.
     pub(crate) async fn run_provisioning(&self, id: Uuid) -> Result<entity::Model, Error> {
-        let mut row = self.provisioning(id).await?;
-        if row.status == "done" {
-            return Ok(row);
-        }
-        row = self
-            .update_provisioning(row, |active| {
-                active.set(entity::Model::STATUS, "running".to_owned())
-            })
-            .await?;
+        // Giành lượt: chỉ một lần chạy đưa được `pending` → `running`; lần khác (job cũ còn trong hàng đợi
+        // sau `retry`, lượt đã xong hay hỏng) trả lượt như hiện có, không chạy.
+        let transaction = self.control.begin_write().await?;
+        let claimed = transaction
+            .update::<entity::Model>()
+            .set(entity::Model::STATUS, "running".to_owned())
+            .set(entity::Model::UPDATED_AT, now())
+            .filter(entity::Model::ID.eq(id))
+            .filter(entity::Model::STATUS.eq("pending".to_owned()))
+            .returning()
+            .await?
+            .into_iter()
+            .next();
+        transaction.commit().await?;
+        let Some(mut row) = claimed else {
+            return self.provisioning(id).await;
+        };
         while row.step != "done" {
             let step = next_step(&row.step);
             let outcome = self.provision_step(&row, step).await;
@@ -445,8 +451,8 @@ impl PlansService {
                     let mut steps: Vec<serde_json::Value> =
                         serde_json::from_str(&row.steps).unwrap_or_default();
                     steps.push(json!({"step": step, "at": at}));
-                    row = self
-                        .update_provisioning(row, |active| {
+                    let saved = self
+                        .update_provisioning(&row, |active| {
                             let active = active.set(entity::Model::STEP, step.to_owned()).set(
                                 entity::Model::STEPS,
                                 serde_json::Value::from(steps).to_string(),
@@ -459,37 +465,49 @@ impl PlansService {
                             }
                         })
                         .await?;
+                    // Lần chạy khác đã nhận lượt (mở lại sau khi lượt này bị coi là bỏ dở): dừng, không làm tiếp.
+                    let Some(saved) = saved else { return self.provisioning(id).await };
+                    row = saved;
                 }
                 Err(error) => {
                     tracing::warn!(provisioning_id = %id, step, error = %error, "tenant provisioning failed");
                     let failed = step_failed(step, &error);
                     let message: String = error.message().chars().take(2000).collect();
-                    self.update_provisioning(row, |active| {
-                        active
-                            .set(entity::Model::STATUS, "failed".to_owned())
-                            .set(entity::Model::ERROR_CODE, Some(error.code().to_owned()))
-                            .set(entity::Model::ERROR, Some(message))
-                    })
-                    .await?;
-                    return Err(failed);
+                    let saved = self
+                        .update_provisioning(&row, |active| {
+                            active
+                                .set(entity::Model::STATUS, "failed".to_owned())
+                                .set(entity::Model::ERROR_CODE, Some(error.code().to_owned()))
+                                .set(entity::Model::ERROR, Some(message))
+                        })
+                        .await?;
+                    return match saved {
+                        Some(_) => Err(failed),
+                        None => self.provisioning(id).await,
+                    };
                 }
             }
         }
-        let row = self
-            .update_provisioning(row, |active| active.set(entity::Model::STATUS, "done".to_owned()))
+        let saved = self
+            .update_provisioning(&row, |active| {
+                active.set(entity::Model::STATUS, "done".to_owned())
+            })
             .await?;
+        let Some(row) = saved else { return self.provisioning(id).await };
         tracing::info!(provisioning_id = %id, tenant_id = ?row.created_tenant_id, "tenant provisioned");
         // Lượt của một khách tự đăng ký: đăng ký xong.
         self.complete_signup(&row).await?;
         Ok(row)
     }
 
-    /// Ghi các cột `edit` đặt cùng `updated_at` của lượt `row`, trong transaction ghi ngắn (trước đây autocommit).
+    /// Ghi các cột `edit` đặt cùng `updated_at` của lượt `row`, trong transaction ghi ngắn — chỉ khi lượt vẫn là
+    /// của lần chạy này (`running`, đúng bước và `updated_at` lần ghi trước của nó). `None`: lần chạy khác đã nhận lượt (lượt bị coi là bỏ dở
+    /// rồi mở lại) hay lượt đã xong; lần chạy này dừng, không ghi đè.
     async fn update_provisioning<F>(
         &self,
-        row: entity::Model,
+        row: &entity::Model,
         edit: F,
-    ) -> Result<entity::Model, Error>
+    ) -> Result<Option<entity::Model>, Error>
     where
         F: for<'t> FnOnce(ProvisioningUpdate<'t>) -> ProvisioningUpdate<'t>,
     {
@@ -497,11 +515,14 @@ impl PlansService {
         let saved = edit(transaction.update::<entity::Model>())
             .set(entity::Model::UPDATED_AT, now())
             .filter(entity::Model::ID.eq(row.id))
+            .filter(entity::Model::STATUS.eq("running".to_owned()))
+            .filter(entity::Model::STEP.eq(row.step.clone()))
+            // Mốc ghi lần trước của chính lần chạy này: lần chạy khác đã nhận lượt (ghi `updated_at` mới) thì không khớp.
+            .filter(entity::Model::UPDATED_AT.eq(row.updated_at))
             .returning()
             .await?
             .into_iter()
-            .next()
-            .ok_or_else(|| provisioning_not_found(row.id))?;
+            .next();
         transaction.commit().await?;
         Ok(saved)
     }
@@ -602,13 +623,52 @@ impl crate::api::Provisioning for Provisioner {
     async fn provision(&self, request: ProvisionRequest) -> Result<ProvisioningStatus, Error> {
         // Lượt đã có (gọi lại cùng nội dung): trả như hiện có, không chạy lại — job hay lệnh khác có thể đang chạy nó
         // (chạy chen thì gửi hai thư mời); lượt `failed` chạy lại bằng `retry`.
+        // Lượt bỏ dở (lần chạy lệnh trước bị tắt giữa chừng): mở lại rồi chạy tiếp ngay.
         let row = match self.0.start_provisioning(Actor::system(), request, false).await? {
             Submitted::Created(row) => row,
+            Submitted::Replayed(row) if is_abandoned(&row, now()) => {
+                let transaction = self.0.control.begin_write().await?;
+                let reopened = reopen(&transaction, &row).await?;
+                transaction.commit().await?;
+                match reopened {
+                    Some(row) => row,
+                    None => return Ok(status_of(&self.0.provisioning(row.id).await?)),
+                }
+            }
             Submitted::Replayed(row) => return Ok(status_of(&row)),
         };
         let row = self.0.run_provisioning(row.id).await?;
         Ok(status_of(&row))
     }
+}
+
+/// Lượt `pending` / `running` không ghi gì từ trước `at − STALE_AFTER`: tiến trình chạy nó đã chết.
+fn is_abandoned(row: &entity::Model, at: Timestamp) -> bool {
+    ["pending", "running"].contains(&row.status.as_str()) && row.updated_at <= at - STALE_AFTER
+}
+
+/// Đưa lượt `failed` hay bỏ dở về `pending` (xoá lỗi) để chạy lại; có điều kiện trên trạng thái đã đọc,
+/// nên hai lệnh mở lại cùng lúc chỉ một lệnh được. `None`: lượt không mở lại được (hay vừa đổi).
+async fn reopen(
+    transaction: &autoxide_kernel::db::GlobalTx,
+    row: &entity::Model,
+) -> Result<Option<entity::Model>, Error> {
+    let at = now();
+    let mut update = transaction
+        .update::<entity::Model>()
+        .set(entity::Model::STATUS, "pending".to_owned())
+        .set(entity::Model::ERROR_CODE, None)
+        .set(entity::Model::ERROR, None)
+        .set(entity::Model::UPDATED_AT, at)
+        .filter(entity::Model::ID.eq(row.id))
+        .filter(entity::Model::STATUS.eq(row.status.clone()));
+    if row.status != "failed" {
+        if !is_abandoned(row, at) {
+            return Ok(None);
+        }
+        update = update.filter(entity::Model::UPDATED_AT.lte(at - STALE_AFTER));
+    }
+    Ok(update.returning().await?.into_iter().next())
 }
 
 fn status_of(row: &entity::Model) -> ProvisioningStatus {
@@ -855,9 +915,11 @@ async fn get_provisioning(
     Ok(Data { data: service.provisioning(id).await?.into() })
 }
 
-/// Run a failed tenant provisioning again.
+/// Run a failed or abandoned tenant provisioning again.
 ///
-/// Platform staff with `plans.provision`. It goes on from the last step done.
+/// Platform staff with `plans.provision`. It goes on from the last step done. Besides a `failed`
+/// one, a provisioning left `pending` or `running` with no progress for over an hour (the process
+/// running it died, e.g. a stopped `autoxide tenant create`) can be run again.
 #[endpoint(
     post,
     path = "/provisionings/{id}/retry",
@@ -870,7 +932,7 @@ async fn get_provisioning(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Not platform staff (`tenant_platform_only`) or missing `plans.provision` (`permission_denied`).", body = Problem),
         (status = 404, description = "No such provisioning; code `plans.provisioning_not_found`.", body = Problem),
-        (status = 409, description = "It did not fail; code `plans.provisioning_not_retryable`.", body = Problem),
+        (status = 409, description = "It did not fail and is not abandoned; code `plans.provisioning_not_retryable`.", body = Problem),
     )
 )]
 async fn retry_provisioning(
