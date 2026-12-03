@@ -140,10 +140,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm)
-      - [ ] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
+      - [x] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
             `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
             `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
-            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật
+            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật — xong: impl chung gỡ,
+            `Executor` niêm phong; kết nối thô của `Database` chỉ có khi bật `unstable` (`docs/DECISIONS.md`)
       - [x] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
             kernel luôn bật (testkit là thành viên) — code của binary gọi API chỉ công khai khi `testing` (vd
             `TenantContext::database()`) qua gate, chỉ vỡ khi dựng `-p autoxide`. Thêm bước `cargo check -p autoxide`
