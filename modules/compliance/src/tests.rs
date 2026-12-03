@@ -230,10 +230,10 @@ async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {
         let rules = app.api::<dyn ComplianceRules>().unwrap();
         let before = Timestamp::from_utc(2026, 6, 30, 16, 59, 0).unwrap();
         let after = Timestamp::from_utc(2026, 6, 30, 17, 0, 0).unwrap();
-        // Danh sách kiểm Bộ Công Thương: bản 3 (thêm mục NĐ 248/2026 Điều 10, 11, 22, 53 — LG-1b) thay
-        // bản 2 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất.
+        // Danh sách kiểm Bộ Công Thương: bản 5 (thêm mục NĐ 248/2026 Điều 4, 8, 12, 15–16, 22 khoản 3 theo bản
+        // Công báo) thay bản 2–4 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất.
         for (key, version) in
-            [("moit.checklist.sales", 3), ("moit.checklist.platform", 3), ("cases.deadlines", 2)]
+            [("moit.checklist.sales", 5), ("moit.checklist.platform", 5), ("cases.deadlines", 2)]
         {
             let old = rules.effective(DEFAULT_TENANT, key, before).await.unwrap().unwrap();
             assert_eq!(old.version, 1, "{key}");
@@ -275,6 +275,22 @@ async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {
                 .iter()
                 .all(|item| !item["legal_basis"].as_str().unwrap().contains("52/2013/NĐ-CP về"))
         );
+        // Bản 4: câu chú thích "bán trước khi được xác nhận" dẫn NĐ 248/2026 Điều 23, 25 (bản Công báo), không còn
+        // dựa vào NĐ 52/2013 hay câu "chưa thấy điều cấm".
+        for kind in ["sales", "platform"] {
+            let key = format!("moit.checklist.{kind}");
+            let rule = rules.effective(DEFAULT_TENANT, &key, after).await.unwrap().unwrap();
+            let note = rule.body["sell_before_done_note"].as_str().unwrap();
+            assert!(note.contains("Điều 23 khoản 1") && note.contains("Điều 25 khoản 1"), "{note}");
+            assert!(
+                note.contains("Công báo số 407") && !note.contains("chưa thấy điều cấm"),
+                "{note}"
+            );
+            assert_eq!(rule.body["sell_before_done"], "label", "{key}");
+            assert!(rule.body["items"].as_array().unwrap().iter().all(|item| {
+                !item["legal_basis"].as_str().unwrap().contains("theo bản phổ biến")
+            }));
+        }
         let requests = rules
             .effective(DEFAULT_TENANT, "privacy.subject_requests", after)
             .await

@@ -19,6 +19,7 @@ use super::SANDBOXES_READ;
 use crate::access::Principal;
 use crate::error::Error;
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageRequest, fetch_page};
 use crate::tenancy::{ScopeExt, TenantContext, TenantScoped};
 
@@ -258,84 +259,50 @@ const LINKS: &str = "kernel_sandbox_links";
 /// real tenant).
 pub(crate) struct CreateSandboxMessages;
 
-impl MigrationName for CreateSandboxMessages {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateSandboxMessages {
+    fn name(&self) -> &'static str {
         "m0038_create_sandbox_tables"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateSandboxMessages {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::string_len("provider", 64))
-                    .col(schema::string_len("reason", 32))
-                    .col(schema::string_len_null("recipient", 320))
-                    .col(schema::string_len_null("subject", 320))
-                    .col(schema::text("body"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_sandbox_messages_tenant")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(LINKS))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 64))
-                    .col(schema::uuid("record_id"))
-                    .col(schema::uuid_null("source_id"))
-                    .col(schema::uuid_null("promoted_id"))
-                    .col(schema::string_len_null("promoted_fingerprint", 64))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_sandbox_links_record")
-                    .table(Alias::new(LINKS))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("kind"))
-                    .col(Alias::new("record_id"))
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_sandbox_links_source")
-                    .table(Alias::new(LINKS))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("kind"))
-                    .col(Alias::new("source_id"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("channel", 16))
+                .column(schema::string_len("provider", 64))
+                .column(schema::string_len("reason", 32))
+                .column(schema::string_len_null("recipient", 320))
+                .column(schema::string_len_null("subject", 320))
+                .column(schema::text("body"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(
+            Index::new("kernel_sandbox_messages_tenant").on(TABLE, ["tenant_id", "id"]),
+        );
+        plan.create_table(
+            Table::new(LINKS)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 64))
+                .column(schema::uuid("record_id"))
+                .column(schema::uuid_null("source_id"))
+                .column(schema::uuid_null("promoted_id"))
+                .column(schema::string_len_null("promoted_fingerprint", 64))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("kernel_sandbox_links_record")
+                .on(LINKS, ["tenant_id", "kind", "record_id"]),
+        );
+        plan.create_index(
+            Index::new("kernel_sandbox_links_source").on(LINKS, ["tenant_id", "kind", "source_id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(LINKS)).to_owned()).await?;
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(LINKS);
+        plan.drop_table(TABLE);
     }
 }

@@ -31,6 +31,7 @@ mod db_within;
 mod distribution;
 mod dormant;
 mod dormant_relocation;
+mod dormant_seed;
 mod dual_control;
 mod endpoint;
 mod event;

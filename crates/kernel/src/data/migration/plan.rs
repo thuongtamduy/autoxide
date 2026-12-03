@@ -316,6 +316,16 @@ impl Index {
         self.0.if_not_exists();
         self
     }
+
+    /// A partial index: only rows matching `condition` (raw SQL that runs on both databases, e.g.
+    /// `"status" = 'verified'`).
+    pub fn filter(mut self, condition: impl Into<String>) -> Self {
+        sea_query::ConditionalStatement::and_where(
+            &mut self.0,
+            sea_query::Expr::cust(condition.into()),
+        );
+        self
+    }
 }
 
 /// What a foreign key does to the referencing rows when the referenced row is deleted.

@@ -31,6 +31,7 @@ use crate::access::{OrgTarget, Permission, Principal};
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest, fetch_page};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::{OrgId, ScopeExt, TenantContext};
@@ -774,51 +775,35 @@ pub(crate) async fn export_user(
 /// Migration that creates the table `kernel_saved_views` (tenant level, every data database).
 pub(crate) struct CreateSavedViews;
 
-impl MigrationName for CreateSavedViews {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateSavedViews {
+    fn name(&self) -> &'static str {
         "m0019_create_saved_views"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateSavedViews {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("resource", 200))
-                    .col(schema::string_len("name", 400))
-                    .col(schema::string_len("scope", 16))
-                    .col(schema::uuid_null("org_id"))
-                    .col(schema::uuid("owner_id"))
-                    .col(schema::text("params"))
-                    .col(schema::text("columns"))
-                    .col(schema::string_len_null("group_by", 64))
-                    .col(schema::string_len_null("density", 16))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_saved_views_owner_idx")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("owner_id"))
-                    .col(Alias::new("id"))
-                    .to_owned(),
-            )
-            .await?;
-        Ok(())
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("resource", 200))
+                .column(schema::string_len("name", 400))
+                .column(schema::string_len("scope", 16))
+                .column(schema::uuid_null("org_id"))
+                .column(schema::uuid("owner_id"))
+                .column(schema::text("params"))
+                .column(schema::text("columns"))
+                .column(schema::string_len_null("group_by", 64))
+                .column(schema::string_len_null("density", 16))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::new("kernel_saved_views_owner_idx").on(TABLE, ["tenant_id", "owner_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }
 

@@ -11,6 +11,7 @@
 //!   staff who are "entering" another tenant with a header do this from inside that tenant.
 //! - `single` mode: only the default tenant exists; creating a tenant is the error `tenant_single_mode`.
 
+use crate::migration::{Alter, Plan};
 use crate::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -70,21 +71,68 @@ pub trait TenantSeed: Send + Sync {
 pub(crate) type NamedSeed = (&'static str, Arc<dyn TenantSeed>);
 
 /// The seeders of every module (initial data, and sample data when provisioning: `contribute::<dyn SampleData>`),
-/// in registration order; filled in after every module has started. Cheap to clone.
+/// in registration order, with the names of the modules turned on and off in this process; filled in after
+/// every module has started. Cheap to clone.
 #[derive(Clone, Default)]
-pub(crate) struct Seeds(Arc<OnceLock<(Vec<NamedSeed>, Vec<NamedSeed>)>>);
+pub(crate) struct Seeds(Arc<OnceLock<Filled>>);
+
+struct Filled {
+    seeds: Vec<NamedSeed>,
+    samples: Vec<NamedSeed>,
+    enabled: Vec<&'static str>,
+    dormant: Vec<&'static str>,
+}
 
 impl Seeds {
-    pub(crate) fn fill(&self, seeds: Vec<NamedSeed>, samples: Vec<NamedSeed>) {
-        let _ = self.0.set((seeds, samples));
+    pub(crate) fn fill(
+        &self,
+        seeds: Vec<NamedSeed>,
+        samples: Vec<NamedSeed>,
+        enabled: Vec<&'static str>,
+        dormant: Vec<&'static str>,
+    ) {
+        let _ = self.0.set(Filled { seeds, samples, enabled, dormant });
     }
 
     pub(super) fn all(&self) -> &[NamedSeed] {
-        self.0.get().map_or(&[], |(seeds, _)| seeds.as_slice())
+        self.0.get().map_or(&[], |filled| filled.seeds.as_slice())
     }
 
     fn samples(&self) -> &[NamedSeed] {
-        self.0.get().map_or(&[], |(_, samples)| samples.as_slice())
+        self.0.get().map_or(&[], |filled| filled.samples.as_slice())
+    }
+
+    /// The seeder of module `module`, when it is turned on and has one.
+    pub(super) fn seeder(&self, module: &str) -> Option<&NamedSeed> {
+        self.all().iter().find(|(name, _)| *name == module)
+    }
+
+    /// The modules turned on in this process.
+    pub(super) fn enabled(&self) -> &[&'static str] {
+        self.0.get().map_or(&[], |filled| filled.enabled.as_slice())
+    }
+
+    /// The modules turned off in this process: no seeder runs for them.
+    pub(super) fn dormant(&self) -> &[&'static str] {
+        self.0.get().map_or(&[], |filled| filled.dormant.as_slice())
+    }
+
+    /// Seeds every module turned on for `tenant`, after marking the modules turned off so they seed it once
+    /// turned on again (`dormant_seeds`). A seeder's error goes through `wrap` with the module's name.
+    pub(super) async fn seed_tenant(
+        &self,
+        registry: &DatabaseRegistry,
+        tenant: &TenantContext,
+        wrap: impl Fn(&'static str, Error) -> Error,
+    ) -> Result<(), Error> {
+        super::dormant_seeds::mark(registry, self.dormant(), tenant.id()).await?;
+        for (module, seed) in self.all() {
+            seed.seed(tenant).await.map_err(|error| {
+                tracing::error!(module, tenant_id = %tenant.id(), error = %error, "seeding a tenant failed");
+                wrap(module, error)
+            })?;
+        }
+        Ok(())
     }
 }
 
@@ -706,12 +754,7 @@ impl TenantAdmin {
         let tenant_id = TenantId::from_uuid(id);
         self.registry.invalidate(tenant_id);
         let context = self.registry.tenant(tenant_id).await?;
-        for (module, seed) in self.seeds.all() {
-            seed.seed(&context).await.map_err(|error| {
-                tracing::error!(module, tenant_id = %id, error = %error, "seeding a tenant failed");
-                error
-            })?;
-        }
+        self.seeds.seed_tenant(&self.registry, &context, |_, error| error).await?;
         let row = self.find(id).await?;
         if row.status != TenantStatus::Provisioning.as_str() {
             return self.describe(row).await;
@@ -952,36 +995,19 @@ fn describe(row: tenant::Model, placements: &[placement::Model]) -> Tenant {
 /// independent of `status` (suspension blocks reads too); see design 2, A-3.11.
 pub(crate) struct AddReadOnly;
 
-impl crate::migration::prelude::MigrationName for AddReadOnly {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddReadOnly {
+    fn name(&self) -> &'static str {
         "m0013_tenant_read_only"
     }
-}
 
-#[async_trait::async_trait]
-impl crate::migration::prelude::MigrationTrait for AddReadOnly {
-    async fn up(
-        &self,
-        manager: &crate::migration::prelude::SchemaManager,
-    ) -> Result<(), crate::migration::prelude::DbErr> {
-        use crate::migration::prelude::*;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_tenants")
-                    .add_column(schema::boolean("read_only").default(false))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        use crate::migration::schema;
+        plan.alter_table(
+            Alter::table("kernel_tenants").add_column(schema::boolean("read_only").default(false)),
+        );
     }
 
-    async fn down(
-        &self,
-        manager: &crate::migration::prelude::SchemaManager,
-    ) -> Result<(), crate::migration::prelude::DbErr> {
-        use crate::migration::prelude::*;
-        manager
-            .alter_table(Table::alter().table("kernel_tenants").drop_column("read_only").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_tenants").drop_column("read_only"));
     }
 }

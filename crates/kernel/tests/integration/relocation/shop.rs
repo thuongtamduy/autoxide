@@ -5,6 +5,7 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::outbox_migration;
 use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{ForeignKey, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{Relocation, RelocationKind, TablePolicy, TenantId};
@@ -12,99 +13,65 @@ use autoxide_kernel::tenancy::{Relocation, RelocationKind, TablePolicy, TenantId
 /// Bảng của module mẫu `shop`.
 struct CreateShop;
 
-impl MigrationName for CreateShop {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateShop {
+    fn name(&self) -> &'static str {
         "m0001_shop"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateShop {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_items")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid_null("org_id"))
-                    .col(schema::string_len("name", 100))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("shop_items_name_unique")
-                    .table("shop_items")
-                    .unique()
-                    .col("tenant_id")
-                    .col("name")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_lines")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("item_id"))
-                    .col(schema::big_integer("quantity"))
-                    .foreign_key(
-                        ForeignKey::create()
-                            .name("shop_lines_item_fk")
-                            .from("shop_lines", "item_id")
-                            .to("shop_items", "id"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_notes")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid_null("org_id"))
-                    .col(schema::uuid_null("item_id"))
-                    .foreign_key(
-                        ForeignKey::create()
-                            .name("shop_notes_item_fk")
-                            .from("shop_notes", "item_id")
-                            .to("shop_items", "id"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_settings")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("key", 50))
-                    .col(schema::string_len("value", 100))
-                    .primary_key(Index::create().col("tenant_id").col("key"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_buyers")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("email", 100))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("shop_items")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid_null("org_id"))
+                .column(schema::string_len("name", 100)),
+        );
+        plan.create_index(
+            Index::unique("shop_items_name_unique").on("shop_items", ["tenant_id", "name"]),
+        );
+        plan.create_table(
+            Table::new("shop_lines")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("item_id"))
+                .column(schema::big_integer("quantity"))
+                .foreign_key(
+                    ForeignKey::new("shop_lines_item_fk")
+                        .from("shop_lines", ["item_id"])
+                        .to("shop_items", ["id"]),
+                ),
+        );
+        plan.create_table(
+            Table::new("shop_notes")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid_null("org_id"))
+                .column(schema::uuid_null("item_id"))
+                .foreign_key(
+                    ForeignKey::new("shop_notes_item_fk")
+                        .from("shop_notes", ["item_id"])
+                        .to("shop_items", ["id"]),
+                ),
+        );
+        plan.create_table(
+            Table::new("shop_settings")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("key", 50))
+                .column(schema::string_len("value", 100))
+                .primary_key(["tenant_id", "key"]),
+        );
+        plan.create_table(
+            Table::new("shop_buyers")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("email", 100)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in ["shop_buyers", "shop_settings", "shop_notes", "shop_lines", "shop_items"] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }
 

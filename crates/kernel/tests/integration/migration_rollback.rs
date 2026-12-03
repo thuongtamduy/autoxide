@@ -8,95 +8,69 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::host::migration::{DryRunLimits, LostData, rollback, rollback_plan};
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Index, Plan, Table};
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 
 struct CreateTable(&'static str, &'static str);
 
-impl MigrationName for CreateTable {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateTable {
+    fn name(&self) -> &'static str {
         self.0
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTable {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(Table::create().table(self.1).col(schema::pk_uuid("id")).to_owned())
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new(self.1).column(schema::pk_uuid("id")));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(self.1).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(self.1);
     }
 }
 
 struct AddColumn;
 
-impl MigrationName for AddColumn {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for AddColumn {
+    fn name(&self) -> &'static str {
         "m0002_add_title"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddColumn {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("shop_item")
-                    .add_column(schema::string_null("title"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("shop_item").add_column(schema::string_null("title")));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.alter_table(Table::alter().table("shop_item").drop_column("title").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("shop_item").drop_column("title"));
     }
 }
 
 /// `down` xoá mọi dòng hàng (bảng giữ lại): phải tính là mất dữ liệu.
 struct Purge;
 
-impl MigrationName for Purge {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Purge {
+    fn name(&self) -> &'static str {
         "m0004_purge_on_down"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for Purge {
-    async fn up(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-        Ok(())
-    }
+    fn up(&self, _plan: &mut Plan) {}
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared("DELETE FROM shop_item").await.map(drop)
+    fn down(&self, plan: &mut Plan) {
+        plan.sql("DELETE FROM shop_item");
     }
 }
 
 /// Bước thu hẹp: khai không lùi được.
 struct Contract;
 
-impl MigrationName for Contract {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Contract {
+    fn name(&self) -> &'static str {
         "m0005_contract"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for Contract {
-    async fn up(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-        Ok(())
-    }
+    fn up(&self, _plan: &mut Plan) {}
 
-    async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-        Ok(())
-    }
+    fn down(&self, _plan: &mut Plan) {}
 
     fn irreversible(&self) -> bool {
         true
@@ -233,66 +207,36 @@ async fn tu_choi_khi_bo_giua_chung_hay_khong_lui_duoc() {
 // secret (dài hơn), `down` của `m0007` chỉ chạy được khi `u0001` đã lùi.
 struct SealTable;
 
-impl MigrationName for SealTable {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for SealTable {
+    fn name(&self) -> &'static str {
         "m0001_create_seal"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for SealTable {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("seal_t")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("v", 64))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("seal_t_v_unique")
-                    .table("seal_t")
-                    .col("v")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("seal_t").column(schema::pk_uuid("id")).column(schema::string_len("v", 64)),
+        );
+        plan.create_index(Index::unique("seal_t_v_unique").on("seal_t", ["v"]));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("seal_t").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("seal_t");
     }
 }
 
 struct LooseIndex;
 
-impl MigrationName for LooseIndex {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for LooseIndex {
+    fn name(&self) -> &'static str {
         "m0002_loose"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for LooseIndex {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name("seal_t_v_unique").table("seal_t").to_owned()).await
+    fn up(&self, plan: &mut Plan) {
+        plan.drop_index("seal_t_v_unique", "seal_t");
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(
-                Index::create()
-                    .name("seal_t_v_unique")
-                    .table("seal_t")
-                    .col("v")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.create_index(Index::unique("seal_t_v_unique").on("seal_t", ["v"]));
     }
 }
 
@@ -364,34 +308,18 @@ async fn chay_thu_khong_do_duoc_buoc_can_data_upgrade_lui_truoc() {
 // hỏng vì dữ liệu trùng của chính người dùng → chạy thử vẫn từ chối.
 struct LooseAgain;
 
-impl MigrationName for LooseAgain {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for LooseAgain {
+    fn name(&self) -> &'static str {
         "m0003_loose_again"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for LooseAgain {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(
-                Index::create().name("seal_t_v_again").table("seal_t").col("id").to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(Index::new("seal_t_v_again").on("seal_t", ["id"]));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name("seal_t_v_again").table("seal_t").to_owned()).await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("seal_t_v_unique2")
-                    .table("seal_t")
-                    .col("v")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("seal_t_v_again", "seal_t");
+        plan.create_index(Index::unique("seal_t_v_unique2").on("seal_t", ["v"]));
     }
 }
 

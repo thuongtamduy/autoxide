@@ -26,6 +26,10 @@ static SLOW_RUNS: AtomicUsize = AtomicUsize::new(0);
 static FAST_RUNS: AtomicUsize = AtomicUsize::new(0);
 /// Số lần lệnh của bài lưu chậm chạy (biến riêng: hai bài chạy song song).
 static SAVED_RUNS: AtomicUsize = AtomicUsize::new(0);
+/// Số lần lệnh của bài lưu hỏng tạm thời và bài client bỏ đi chạy.
+static RETRY_RUNS: AtomicUsize = AtomicUsize::new(0);
+static DROP_RUNS: AtomicUsize = AtomicUsize::new(0);
+static DROP_STARTED: AtomicUsize = AtomicUsize::new(0);
 
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/items/slow", permission = "lot.write",
@@ -55,6 +59,26 @@ async fn run_saved(principal: Principal) -> Result<Data<bool>, Error> {
     Ok(Data { data: true })
 }
 
+/// Do something, counted for the retry test.
+#[autoxide_kernel::http::endpoint(post, path = "/items/retry", permission = "lot.write",
+    responses((status = 200, description = "Done.", body = Data<bool>)))]
+async fn run_retry(principal: Principal) -> Result<Data<bool>, Error> {
+    principal.require(&LOT_WRITE)?;
+    RETRY_RUNS.fetch_add(1, Ordering::SeqCst);
+    Ok(Data { data: true })
+}
+
+/// Do something that takes a second.
+#[autoxide_kernel::http::endpoint(post, path = "/items/drop", permission = "lot.write",
+    responses((status = 200, description = "Done.", body = Data<bool>)))]
+async fn run_drop(principal: Principal) -> Result<Data<bool>, Error> {
+    principal.require(&LOT_WRITE)?;
+    DROP_STARTED.fetch_add(1, Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    DROP_RUNS.fetch_add(1, Ordering::SeqCst);
+    Ok(Data { data: true })
+}
+
 struct Lot;
 
 impl Module for Lot {
@@ -65,7 +89,8 @@ impl Module for Lot {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![run_slow, run_fast, run_saved])?;
+        context
+            .routes(autoxide_kernel::routes![run_slow, run_fast, run_saved, run_retry, run_drop])?;
         Ok(())
     }
 }
@@ -76,6 +101,8 @@ impl Module for Lot {
 struct MemoryStore {
     keys: Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>,
     slow_save: Mutex<Option<std::time::Duration>>,
+    /// Số lần lưu kết quả kế tiếp sẽ hỏng (database tạm lỗi).
+    failing_saves: AtomicUsize,
 }
 
 #[autoxide_kernel::async_trait]
@@ -106,6 +133,11 @@ impl IdempotencyStore for MemoryStore {
         id: Uuid,
         response: StoredResponse,
     ) -> Result<(), Error> {
+        let failing = self.failing_saves.load(Ordering::SeqCst);
+        if failing > 0 {
+            self.failing_saves.store(failing - 1, Ordering::SeqCst);
+            return Err(Error::internal("the database is busy"));
+        }
         let delay = self.slow_save.lock().unwrap().take();
         if let Some(delay) = delay {
             tokio::time::sleep(delay).await;
@@ -211,6 +243,85 @@ async fn luu_ket_qua_cham_van_xong_khi_ca_lo_bi_cat() {
         let again = batch(&app, &operations).await;
         assert_eq!(again[0]["status"], 200, "{again:?}");
         assert_eq!(SAVED_RUNS.load(Ordering::SeqCst) - before, 1, "{again:?}");
+    })
+    .await
+    .unwrap();
+}
+
+async fn app_with(test: &TestDatabase, store: Arc<MemoryStore>) -> TestApp {
+    TestApp::builder(test)
+        .user("ann", 1, &["lot.write"])
+        .provide::<dyn IdempotencyStore>(store)
+        .module(Lot)
+        .build()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn luu_ket_qua_hong_tam_thoi_thi_thu_lai() {
+    TestDatabase::run(async |test| {
+        let store = Arc::new(MemoryStore::default());
+        let app = app_with(test, store.clone()).await;
+        let key = Uuid::now_v7().to_string();
+        let before = RETRY_RUNS.load(Ordering::SeqCst);
+        // Hai lần lưu đầu hỏng: lần thứ ba lưu được, gửi lại nhận kết quả đã lưu.
+        store.failing_saves.store(2, Ordering::SeqCst);
+        for _ in 0..2 {
+            let answer = app
+                .post("/api/v1/lot/items/retry")
+                .token("ann")
+                .header("idempotency-key", &key)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        }
+        assert_eq!(RETRY_RUNS.load(Ordering::SeqCst) - before, 1);
+        assert_eq!(store.failing_saves.load(Ordering::SeqCst), 0);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn client_bo_di_lenh_van_chay_xong_va_luu() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Arc::new(MemoryStore::default())).await;
+        let key = Uuid::now_v7().to_string();
+        let before = DROP_RUNS.load(Ordering::SeqCst);
+        let started = DROP_STARTED.load(Ordering::SeqCst);
+        // Client bỏ request (ngắt kết nối) khi lệnh đã bắt đầu: future của request bị huỷ.
+        let request =
+            app.post("/api/v1/lot/items/drop").token("ann").header("idempotency-key", &key).send();
+        tokio::select! {
+            _ = request => panic!("the request should still be running"),
+            () = async {
+                while DROP_STARTED.load(Ordering::SeqCst) == started {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            } => {}
+        }
+        // Lệnh vẫn chạy xong và kết quả được lưu: gửi lại cùng key (409 khi còn đang chạy) tới khi nhận kết quả đã
+        // lưu; lệnh không chạy lần hai.
+        let mut again = None;
+        for _ in 0..100 {
+            let answer = app
+                .post("/api/v1/lot/items/drop")
+                .token("ann")
+                .header("idempotency-key", &key)
+                .send()
+                .await
+                .unwrap();
+            if answer.json()["code"] != "idempotency_key_in_progress" {
+                again = Some(answer);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let again = again.expect("the first run never finished");
+        assert_eq!(again.status_code(), StatusCode::OK, "{}", again.text());
+        assert_eq!(DROP_RUNS.load(Ordering::SeqCst) - before, 1);
     })
     .await
     .unwrap();
