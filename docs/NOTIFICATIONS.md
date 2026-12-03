@@ -94,8 +94,19 @@ service connectors need the provider's keys and are not part of this release.
 
 ## For people: inbox and preferences
 
-- `GET /me/inbox` (page, `unread=true` for unread only), `GET /me/inbox/unread-count`,
-  `POST /me/inbox/{id}/read`, `POST /me/inbox/read-all`.
+- `GET /me/inbox` (page, newest first), `GET /me/inbox/unread-count`, `POST /me/inbox/{id}/read`,
+  `POST /me/inbox/read-all`. Filters: `state` (`inbox` by default: not done; `done`, `saved`, `all`),
+  `unread=true`, `kind`, `category`, `reason`.
+- Every notification says **why** you received it (`reason`): `security`, `activity` (something you did or
+  asked for), `assigned`, `mentioned`, `subscribed` (advertising you consented to), `role` (sent to every
+  administrator) or `manual` (sent by hand). A module sets it with `Notification::reason`; otherwise it
+  follows from the category and the recipient.
+- `PATCH /me/inbox/{id}` with `{"done": true}` marks a notification done (also read): it leaves the main
+  inbox and the unread count, and is deleted 90 days later. `{"saved": true}` keeps it until you unsave it,
+  past every retention time. `{"done": false}` brings it back.
+- Saved filters are the kernel's saved views: `POST /api/v1/me/views` with resource
+  `notifications.list_my_notifications` and the filter parameters.
+- Which channels each kind of notification uses is the preferences below.
 - `GET /me/preferences` lists every kind with each channel on or off; `PUT /me/preferences` takes
   `{"items": [{"target": "category:marketing", "channel": "email", "enabled": false}]}`. A target is
   `kind:<key>` or `category:<name>`; a kind setting wins over its category. Turning a security
@@ -116,7 +127,8 @@ admin; running it again never sends twice. `category` is `transactional` (admins
 suspended or past due, and once a month when they use 80% of a limit.
 
 MCP tools: `notifications.list_kinds`, `notifications.send_notification`, `notifications.list_messages`,
-`notifications.list_my_inbox`, `notifications.mark_inbox_read`, `notifications.list_my_devices`,
+`notifications.list_my_inbox`, `notifications.mark_inbox_read`, `notifications.update_inbox_item`,
+`notifications.list_my_devices`,
 `notifications.get_template_schema`,
 `notifications.preview_template`, `notifications.update_template_draft`.
 
@@ -179,6 +191,8 @@ if let Some(notifier) = &notifier {
 // In an event handler or a job:
 let notification = Notification::new(SHIPPED.key(), Recipient::User(user_id), json!({"code": code}), event.id.to_string())
     .link(format!("/orders/{id}"));
+// Optional: why the person gets it (default: from the category and the recipient).
+// let notification = notification.reason(Reason::Assigned);
 notifier.notify(tenant_id, notification).await?;
 ```
 
@@ -195,6 +209,7 @@ an invitation to sign up: `.invitation()`.
 | `AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL` | — | your page that withdraws a consent, with `{token}` |
 | `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` | 20 | transactional and advertising notifications per recipient per hour |
 
-A daily job (`notifications.purge`) applies the retention times. A person's inbox, preferences, devices and
+A daily job (`notifications.purge`) applies the retention times and deletes notifications marked done more
+than 90 days ago; saved notifications are kept. A person's inbox, preferences, devices and
 send log are part of their personal data export; when their account is deleted they are removed (the send log
 keeps the rows without address or values).

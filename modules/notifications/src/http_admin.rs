@@ -129,6 +129,7 @@ async fn send_notification(
         link: input.link,
         locale: input.locale,
         dedupe_key: input.dedupe_key,
+        reason: None,
     };
     Ok(Data { data: service.send_manual(&tenant, &principal, notification).await? })
 }
@@ -140,6 +141,8 @@ pub(crate) struct MessageResponse {
     id: Uuid,
     kind: String,
     category: String,
+    /// Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`).
+    reason: String,
     channel: String,
     user_id: Option<Uuid>,
     /// Email or phone number; `null` for push and in-app, and after the retention time.
@@ -167,6 +170,7 @@ impl From<Message> for MessageResponse {
             id: row.id,
             kind: row.kind,
             category: row.category,
+            reason: row.reason,
             channel: row.channel,
             user_id: row.user_id,
             address: row.address,
