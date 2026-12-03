@@ -206,5 +206,5 @@ pub(crate) async fn require_applied(modules: &Modules, database: &Database) -> R
     if pending.is_empty() {
         return Ok(());
     }
-    Err(autoxide_kernel::migration::pending_error(&pending).message())
+    Err(autoxide_host::migration::pending_error(&pending).message())
 }

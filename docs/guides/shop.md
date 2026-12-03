@@ -110,7 +110,7 @@ for pair in client_id=<client id> client_secret=<client secret> provider_account
     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     -d "{\"value\": \"${pair#*=}\"}"
 done
-curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d '{"kind": "vat_invoice", "symbol": "1C26TAA", "year": 2026, "einvoice_provider": "sepay"}'
 ```
 
@@ -118,11 +118,11 @@ curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Ide
 method that uses the account and books each parcel with GHN by itself (`auto_book`):
 
 ```bash
-GHN=$(curl -sS "$API/api/v1/shipping/carrier-accounts" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+GHN=$(curl -sS "$API/api/v1/shipping/carrier-accounts" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" \
   -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"carrier_code\": \"ghn\", \"name\": \"GHN\", \"credentials\": {\"token\": \"<GHN token>\"}, \"settings\": {\"shop_id\": <ShopId>}}")
 echo "$GHN" | jq -r .data.webhook_path
-curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"code\": \"ghn\", \"kind\": \"carrier\", \"names\": {\"vi\": \"Giao Hàng Nhanh\", \"en\": \"GHN\"}, \"currency\": \"VND\", \"carrier_account_id\": \"$(echo "$GHN" | jq -r .data.id)\", \"auto_book\": true}"
 ```
 
@@ -132,7 +132,7 @@ two series of the same kind, year and unit, pick one when issuing (`series_id`).
 again with `POST /api/v1/orders/{id}/invoice`.
 
 ```bash
-curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d '{"kind": "vat_invoice", "symbol": "1C26TAA", "year": 2026}'
 ```
 
@@ -152,9 +152,9 @@ listing a province (`{"country": "VN", "province_code": "01"}`) wins over the wh
 weight use `default_item_weight_grams`:
 
 ```bash
-ZONE=$(curl -sS "$API/api/v1/shipping/zones" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+ZONE=$(curl -sS "$API/api/v1/shipping/zones" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"name\": \"Viet Nam\", \"regions\": [{\"country\": \"VN\"}]}" | jq -r .data.id)
-METHOD=$(curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+METHOD=$(curl -sS "$API/api/v1/shipping/methods" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"code\": \"standard\", \"kind\": \"table_rate\", \"names\": {\"vi\": \"Giao tiêu chuẩn\", \"en\": \"Standard\"},
        \"currency\": \"VND\", \"default_item_weight_grams\": 500}" | jq -r .data.id)
 curl -sS -X PUT "$API/api/v1/shipping/methods/$METHOD/rates" -H "Authorization: Bearer $TOKEN" \
@@ -171,21 +171,21 @@ notification address with every payment.
 Give the weight and size of one item: GHN prices the parcel from them.
 
 ```bash
-PRODUCT=$(curl -sS "$API/api/v1/catalog/products" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+PRODUCT=$(curl -sS "$API/api/v1/catalog/products" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d '{"kind": "physical", "tax_category": "vat.standard", "locale": "vi", "text": {"name": "Ấm trà"},
        "variant": {"sku": "TEA-1", "weight_grams": 600, "length_mm": 300, "width_mm": 200, "height_mm": 100}}')
 PRODUCT_ID=$(echo "$PRODUCT" | jq -r .data.id)
 VARIANT=$(echo "$PRODUCT" | jq -r '.data.variants[0].id')
 
-LIST=$(curl -sS "$API/api/v1/catalog/price-lists" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+LIST=$(curl -sS "$API/api/v1/catalog/price-lists" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d '{"name": "Retail", "currency": "VND", "tax_inclusive": true}' | jq -r .data.id)
-curl -sS "$API/api/v1/catalog/price-lists/$LIST/prices" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/catalog/price-lists/$LIST/prices" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d "{\"reference\": \"opening\", \"prices\": [{\"variant_id\": \"$VARIANT\", \"amount\": {\"amount\": \"150000\", \"currency\": \"VND\"}}]}"
 
-curl -sS "$API/api/v1/inventory/adjustments" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+curl -sS "$API/api/v1/inventory/adjustments" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" -H 'Content-Type: application/json' \
   -d "{\"org_id\": \"$ORG\", \"reference\": \"opening-1\", \"lines\": [{\"variant_id\": \"$VARIANT\", \"quantity\": 10, \"reason_code\": \"found\", \"unit_cost\": {\"amount\": \"90000\", \"currency\": \"VND\"}}]}"
 
-curl -sS -X POST "$API/api/v1/catalog/products/$PRODUCT_ID/status" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+curl -sS -X POST "$API/api/v1/catalog/products/$PRODUCT_ID/status" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" \
   -H 'If-Match: *' -H 'Content-Type: application/json' -d '{"status": "active"}'
 ```
 
@@ -251,7 +251,7 @@ GHN books the parcel by itself because the method has `auto_book`:
 
 ```bash
 ORDER=<order id>
-curl -sS "$API/api/v1/orders/$ORDER/shipments" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+curl -sS "$API/api/v1/orders/$ORDER/shipments" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(openssl rand -hex 16)" \
   -H 'Content-Type: application/json' -d '{}'
 curl -sS "$API/api/v1/shipping/shipments?order_id=$ORDER" -H "Authorization: Bearer $TOKEN"
 ```
@@ -304,11 +304,20 @@ The status is `active` once the copy is done (a few seconds). Then do steps 1 to
 
 - Send `-H "Autoxide-Tenant: $SANDBOX"` with **every** call, the public ones too (cart, checkout, address
   codes): without a sign-in, that header is what picks the shop. Skip step 2's provider accounts; in step 1
-  `AUTOXIDE_MODULES` still names the connectors, so their simulated twins exist.
+  `AUTOXIDE_MODULES` still names the connectors, so their simulated twins exist. Still set the setting
+  `ledger.payments.return_origins` of step 2 inside the sandbox: without it checkout answers with a payment action
+  of kind `none` and `orders.return_url_not_allowed`.
 - A new sandbox is empty: it copies settings, roles and pages, not products, prices, stock, delivery
   methods, the tax profile or invoice series. Create them inside it (step 2's series without
   `einvoice_provider`, the tax profile, your own delivery fees; step 3). If there are several payment
   partners, set the default one inside the sandbox too.
+
+Delivery has no carrier in the sandbox: with your own delivery fees (`table_rate`), move the parcel yourself
+with `POST /api/v1/shipping/shipments/{id}/status` (`ready_to_ship`, `picked_up`, `in_transit`, `delivered`; the id
+is in `GET /api/v1/shipping/shipments?order_id=…`), and the order follows. A guest's order code is not sent
+anywhere: read the SMS in the sandbox message box (`GET /api/v1/kernel/sandbox/messages?channel=sms`).
+The address data and the tax pack must be imported on the server (the quickstart does it at start; with a
+plain binary run `autoxide task address.import` and `autoxide task tax.import_pack`).
 
 After checkout the payment stays `pending`, because no partner notifies a sandbox. Complete it as the
 partner would: see [Complete a simulated payment](sandbox.md#complete-a-simulated-payment). The order then

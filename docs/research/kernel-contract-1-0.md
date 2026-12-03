@@ -79,6 +79,10 @@ sửa — nên đã loại.
 | **Thử nghiệm** | Đổi được ở bản minor, ghi ở changelog     | Feature `unstable` (tắt mặc định) + đường `autoxide_kernel::unstable::<mô-đun>`; semver-checks chạy với feature mặc định nên không tính |
 | **Nội bộ**    | Không cam kết gì; chỉ binary `autoxide` dùng | Crate `autoxide-host` (§6); không phải phụ thuộc của module               |
 
+**Đang áp dụng (03/12/2026, xem `docs/DECISIONS.md`):** hạng nội bộ gồm crate `autoxide-host` và `autoxide_kernel::host::…`
+(feature `host`, chỉ host bật) cho phần chính kernel còn chạy (`backup`, `transfer`, rollback migration); `Migrator`,
+`Database::connect`, `tls`, `setup` giữ hạng ổn định vì module dùng. Bảng §2.1 dưới đây là điểm xuất phát lúc thiết kế.
+
 Chọn feature + mô-đun riêng (như `tokio_unstable`, `unstable` của nhiều crate) thay vì `#[doc(hidden)]` (ẩn cả tài liệu,
 người dùng không biết có) hay crate riêng cho mỗi phần thử nghiệm (tăng số crate, đường dẫn đổi khi lên hạng ổn định cũng
 là đổi phá vỡ như mô-đun). Module muốn dùng phần thử nghiệm phải bật `features = ["unstable"]` — tự thấy mình đang dựa
