@@ -65,6 +65,9 @@ Environment variables (`.env.example` lists all of them), their meaning and thei
 - A setting is never removed or renamed in a minor release. When a name has to change, the new name
   is added and the **old name keeps working**, with a warning in the startup log that names the new
   one, for at least one minor release and at least six months; it goes away only in a major release.
+  `autoxide config` and `autoxide doctor` show the same warning, and `.env.example` lists the old
+  name next to the new one. When both names are set, the new name wins (and a different value under
+  the old name is reported). Warnings never print the value.
 - A default value that changes behaviour (for example a stricter limit) changes only in a major
   release, unless it fixes a security problem; then the changelog says so under **Security**.
 - New settings always have a default, so an existing `.env` keeps working.
