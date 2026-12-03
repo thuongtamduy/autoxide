@@ -110,3 +110,69 @@ impl RoleService {
         Ok(counts)
     }
 }
+
+/// Hạn mức số nhân sự của một khách (bước 35): người khác nhau có ít nhất một role ở khách.
+pub(crate) const MEMBERS_LIMIT: autoxide_kernel::entitlement::Limit =
+    autoxide_kernel::entitlement::Limit::count(
+        "auth.members",
+        "People who hold at least one role in the tenant (staff accounts with access).",
+    );
+
+/// Số lượt tối đa [`RoleService::settle_member`] đọc lại trạng thái thật trước khi để job đối soát làm tiếp.
+pub(super) const SETTLE_ROUNDS: usize = 4;
+
+/// Mã giữ chỗ hạn mức của người dùng `user_id`.
+pub(crate) fn member_reference(user_id: Uuid) -> String {
+    format!("auth.member:{user_id}")
+}
+
+/// Người dùng `user_id` có giữ role nào ở khách `tenant` không.
+pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
+    // Đọc qua kết nối GHI, không qua `read()`: kết quả quyết định giữ hay trả chỗ trong hạn mức số
+    // nhân sự ngay sau một lần ghi; kết nối đọc có thể là read replica trễ hơn bản chính — đọc ở đó
+    // thì vừa gán role xong vẫn thấy "chưa giữ" và trả chỗ (gói bị vượt hạn mức).
+    let transaction = tenant.db().begin_write().await?;
+    let found =
+        transaction.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exists().await?;
+    transaction.rollback().await?;
+    Ok(found)
+}
+
+/// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được).
+pub(crate) async fn holds_any_role(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    roles: &[Uuid],
+) -> Result<bool, Error> {
+    if roles.is_empty() {
+        return Ok(false);
+    }
+    tenant
+        .db()
+        .read()
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ROLE_ID.is_in(roles.iter().copied()))
+        .exists()
+        .await
+}
+
+/// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách.
+pub(crate) struct MemberCounter;
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::entitlement::UsageCounter for MemberCounter {
+    async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
+        let users: BTreeSet<Uuid> = tenant
+            .db()
+            .read()
+            .find::<UserRoleRow>()
+            .select((UserRoleRow::USER_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(user_id,)| user_id)
+            .collect();
+        Ok(i64::try_from(users.len()).unwrap_or(i64::MAX))
+    }
+}

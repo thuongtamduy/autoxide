@@ -282,3 +282,129 @@ async fn tai_khoan_khan_cap_dang_nhap_co_event() {
     .await
     .unwrap();
 }
+
+/// Người chỉ đủ điều kiện cho một role vẫn được tính là có role đó khi người khác tác động lên tài khoản của họ: người
+/// quyền thấp hơn không khoá / chiếm được tài khoản ấy rồi tự kích hoạt (leo thang). Và người đang giữ role đủ điều
+/// kiện không tự cấp role nào cho mình (biến lần kích hoạt có hạn thành vĩnh viễn).
+#[tokio::test]
+async fn role_du_dieu_kien_tinh_khi_so_bao_trum_va_khong_tu_cap() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, reader) = eligible_ada(&app, &services, false).await;
+        let ada_user = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        // Người hỗ trợ chỉ có `auth.users.manage`: không khoá được ada (ada tiềm năng có `auth.users.read`).
+        let body = json!({"name": "helpdesk", "permissions": ["auth.users.manage"]});
+        let (status, _, helpdesk) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{helpdesk}");
+        let input = crate::user::NewUser {
+            email: "help@example.com".to_owned(),
+            name: "Help".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let help = services
+            .users
+            .create(&tenant, autoxide_kernel::event::Actor::system(), input)
+            .await
+            .unwrap();
+        let roles = json!({"role_ids": [helpdesk["data"]["id"]]});
+        let (status, _, _) =
+            call(&app, "PUT", &format!("/users/{}/roles", help.id), Some(&admin), Some(roles)).await;
+        assert_eq!(status, StatusCode::OK);
+        let help = bearer(&app, "help@example.com", PASSWORD).await;
+        let path = format!("/users/{}", ada_user.id);
+        let (status, _, refused) =
+            call(&app, "PATCH", &path, Some(&help), Some(json!({"disabled": true}))).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.target_has_more_permissions")),
+            "{refused}"
+        );
+
+        // Ada đủ điều kiện cho `manager` (có `auth.roles.manage`), kích hoạt rồi thử tự cấp thêm role thường.
+        let body = json!({"name": "manager", "permissions": ["auth.roles.manage", "auth.roles.read", "auth.users.read"]});
+        let (_, _, manager) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let rule = format!("/roles/{}/activation", manager["data"]["id"].as_str().unwrap());
+        call(&app, "PUT", &rule, Some(&admin), Some(json!({"max_minutes": 60}))).await;
+        let unit = tenant.id().as_uuid();
+        let memberships = format!("/users/{}/memberships", ada_user.id);
+        let eligible = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"], reader], "eligible_role_ids": [manager["data"]["id"], reader]}]});
+        let (status, _, saved) = call(&app, "PUT", &memberships, Some(&admin), Some(eligible)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let body = json!({"role_id": manager["data"]["id"], "org_id": unit, "reason": "Fix a broken role", "minutes": 30});
+        let (status, _, _) = call(&app, "POST", "/me/role-activations", Some(&ada), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let plain = json!({"name": "plain", "permissions": ["auth.roles.read"]});
+        let (_, _, plain) = call(&app, "POST", "/roles", Some(&admin), Some(plain)).await;
+        let roles = json!({"role_ids": [manager["data"]["id"], reader, plain["data"]["id"]]});
+        let (status, _, refused) =
+            call(&app, "PUT", &format!("/users/{}/roles", ada_user.id), Some(&ada), Some(roles)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
+        // Không đổi được luật kích hoạt của role chính mình giữ.
+        let (status, _, refused) =
+            call(&app, "PUT", &rule, Some(&ada), Some(json!({"max_minutes": 1440}))).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_eligible_role")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Người duyệt phải cấp được đúng role đó: người có `auth.roles.manage` mà thiếu permission của role duyệt thì lần
+/// kích hoạt bị từ chối (`approver_out_of_scope`), không có hiệu lực.
+#[tokio::test]
+async fn nguoi_duyet_ngoai_pham_vi_thi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, role_id) = eligible_ada(&app, &services, true).await;
+        let body = json!({"name": "lead", "permissions": ["auth.roles.manage"]});
+        let (_, _, lead_role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let input = crate::user::NewUser {
+            email: "lead@example.com".to_owned(),
+            name: "Lead".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let lead = services
+            .users
+            .create(&tenant, autoxide_kernel::event::Actor::system(), input)
+            .await
+            .unwrap();
+        let roles = json!({"role_ids": [lead_role["data"]["id"]]});
+        let (status, _, _) =
+            call(&app, "PUT", &format!("/users/{}/roles", lead.id), Some(&admin), Some(roles))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let lead = bearer(&app, "lead@example.com", PASSWORD).await;
+        let (status, _, pending) = call(
+            &app,
+            "POST",
+            "/me/role-activations",
+            Some(&ada),
+            Some(activation(&role_id, &tenant, 30)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{pending}");
+        let approve = format!(
+            "/api/v1/kernel/approvals/{}/approve",
+            pending["data"]["approval_id"].as_str().unwrap()
+        );
+        let answer = app.post(&approve).header("authorization", &lead).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        settle(&app).await;
+        let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
+        let (_, _, seen) = call(&app, "GET", &path, Some(&ada), None).await;
+        assert_eq!(seen["data"]["status"], "rejected", "{seen}");
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    })
+    .await
+    .unwrap();
+}

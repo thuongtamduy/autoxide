@@ -217,12 +217,13 @@ impl Conditions {
 pub(crate) fn own_conditions() -> Error {
     Error::forbidden(
         "auth.own_conditions",
-        "Your memberships have conditions (IP ranges, working hours), so you cannot give yourself roles \
-         or change those conditions. Ask another administrator.",
+        "Your memberships have conditions (IP ranges, working hours) or roles you are only eligible \
+         for, so you cannot give yourself roles or change those limits. Ask another administrator.",
     )
 }
 
-/// Người dùng `user_id` giữ ít nhất một membership có điều kiện.
+/// Người dùng `user_id` giữ ít nhất một membership có giới hạn: có điều kiện (bước 54 P5) hay chỉ đủ điều kiện (P6) —
+/// người như vậy không tự cấp role cho mình (đường vòng qua giới hạn, hay qua lần kích hoạt có hạn).
 pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
     connection: &H,
     user_id: Uuid,
@@ -230,7 +231,11 @@ pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
     connection
         .find::<UserRoleRow>()
         .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .filter(
+            autoxide_kernel::db::Cond::any()
+                .with(UserRoleRow::CONDITIONS.is_not_null())
+                .with(UserRoleRow::ELIGIBLE.eq(true)),
+        )
         .exists()
         .await
 }
@@ -263,7 +268,7 @@ pub(crate) fn self_loosens(
     conditions_of: &[Option<String>],
     root: Uuid,
 ) -> bool {
-    if !held.iter().any(|row| row.conditions.is_some()) {
+    if !held.iter().any(|row| row.conditions.is_some() || row.eligible) {
         return false;
     }
     wanted.iter().zip(conditions_of).any(|((org, roles), conditions)| {

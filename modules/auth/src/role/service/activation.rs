@@ -26,6 +26,9 @@ const CANCELLED: &str = "cancelled";
 /// Loại yêu cầu duyệt của kernel cho một lần kích hoạt.
 pub(crate) const APPROVAL_KIND: &str = "auth.role_activation";
 
+/// Lần kích hoạt chờ duyệt quá chừng này giờ thì hết hạn (như yêu cầu duyệt của kernel).
+const PENDING_HOURS: i64 = 24;
+
 /// Trần cứng của thời lượng một lần kích hoạt (24 giờ); trần của từng role nằm trong luật của role.
 pub(crate) const MAX_MINUTES: i32 = 24 * 60;
 
@@ -80,9 +83,10 @@ pub(super) async fn active_pairs(
     user_id: Uuid,
 ) -> Result<std::collections::HashSet<(Uuid, Uuid)>, Error> {
     let now = Timestamp::now();
+    // `read_latest`: kết thúc sớm có hiệu lực ngay ở request kế, không chờ bản sao đọc.
     Ok(tenant
         .db()
-        .read()
+        .read_latest()
         .find::<ActivationRow>()
         .filter(ActivationRow::USER_ID.eq(user_id))
         .filter(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
@@ -160,6 +164,17 @@ impl RoleService {
             return Err(role_not_found(role_id));
         };
         let root = root_of(tenant.id()).as_uuid();
+        // Không ai đổi luật kích hoạt của role chính mình giữ (vd bỏ "cần duyệt" trong lúc đang kích hoạt nó).
+        let holds = transaction
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(actor.user_id()))
+            .filter(UserRoleRow::ROLE_ID.eq(role_id))
+            .exists()
+            .await?;
+        if holds {
+            transaction.rollback().await?;
+            return Err(own_eligible_role());
+        }
         if let Err(error) =
             require_grantable(&transaction, tenant, actor, &[(root, role_id)], &[]).await
         {
@@ -276,11 +291,15 @@ impl RoleService {
             .filter(ActivationRow::ROLE_ID.eq(input.role_id))
             .filter(ActivationRow::ORG_ID.eq(input.org_id))
             .filter(
-                Cond::any().with(ActivationRow::STATUS.eq(PENDING.to_owned())).with(
-                    Cond::all()
-                        .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
-                        .with(ActivationRow::EXPIRES_AT.gt(Some(now))),
-                ),
+                Cond::any()
+                    .with(Cond::all().with(ActivationRow::STATUS.eq(PENDING.to_owned())).with(
+                        ActivationRow::CREATED_AT.gt(now - Duration::from_hours(PENDING_HOURS)),
+                    ))
+                    .with(
+                        Cond::all()
+                            .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
+                            .with(ActivationRow::EXPIRES_AT.gt(Some(now))),
+                    ),
             )
             .exists()
             .await?;
@@ -450,8 +469,28 @@ impl RoleService {
             return Ok(());
         };
         let now = now();
-        let approved = decision.status == "approved";
+        let mut approved = decision.status == "approved";
         row.decided_by = decision.decided_by;
+        // Người duyệt phải cấp được đúng role đó ở đúng nút (như gán role): quản lý một chi nhánh không mở được admin
+        // ở nút gốc. Không cấp được → coi như từ chối (kernel không biết role nào đang được xin).
+        let mut out_of_scope = false;
+        if approved {
+            let decider = match decision.decided_by {
+                Some(id) => self.user_principal(tenant, id).await?.map(|(_, principal)| principal),
+                None => None,
+            };
+            let pair = [(row.org_id, row.role_id)];
+            let allowed = match &decider {
+                Some(decider) => {
+                    require_grantable(&transaction, tenant, decider, &pair, &[]).await.is_ok()
+                }
+                None => false,
+            };
+            if !allowed {
+                approved = false;
+                out_of_scope = true;
+            }
+        }
         if approved {
             row.status = ACTIVE.to_owned();
             row.starts_at = Some(now);
@@ -472,6 +511,9 @@ impl RoleService {
             .await?;
         let mut after = summary(&row, "");
         after["approved_by"] = json!(row.decided_by);
+        if out_of_scope {
+            after["reason"] = json!("approver_out_of_scope");
+        }
         let actor = row.decided_by.map_or_else(Actor::system, Actor::user);
         let subject = events::user_subject(row.user_id);
         if approved {
@@ -490,11 +532,19 @@ impl RoleService {
         let now = now();
         for id in ids {
             let transaction = tenant.db().begin_write().await?;
+            let expired = Cond::any()
+                .with(
+                    Cond::all()
+                        .with(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
+                        .with(ActivationRow::EXPIRES_AT.lte(Some(now))),
+                )
+                .with(Cond::all().with(ActivationRow::STATUS.eq(PENDING.to_owned())).with(
+                    ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS)),
+                ));
             let row = transaction
                 .find::<ActivationRow>()
                 .filter(ActivationRow::ID.eq(*id))
-                .filter(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
-                .filter(ActivationRow::EXPIRES_AT.lte(Some(now)))
+                .filter(expired)
                 .for_update()
                 .one()
                 .await?;
@@ -503,7 +553,7 @@ impl RoleService {
                 continue;
             };
             row.status = EXPIRED.to_owned();
-            row.ended_at = row.expires_at;
+            row.ended_at = row.expires_at.or(Some(now));
             transaction
                 .update::<ActivationRow>()
                 .set(ActivationRow::STATUS, row.status.clone())
@@ -636,14 +686,26 @@ impl JobHandler for ActivationSweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep: AllTenants<'_> = job.all_tenants("expired role activations of every tenant");
         // tenant-scope: job định kỳ của cả database, ghi từng dòng ở đúng khách của nó.
-        let due = sweep
+        let now = now();
+        let mut due = sweep
             .read()
             .find::<ActivationRow>()
             .filter(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
-            .filter(ActivationRow::EXPIRES_AT.lte(Some(now())))
+            .filter(ActivationRow::EXPIRES_AT.lte(Some(now)))
             .limit(SWEEP_LIMIT)
             .all()
             .await?;
+        // Chờ duyệt quá hạn: hết hạn như yêu cầu duyệt của kernel.
+        due.extend(
+            sweep
+                .read()
+                .find::<ActivationRow>()
+                .filter(ActivationRow::STATUS.eq(PENDING.to_owned()))
+                .filter(ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS)))
+                .limit(SWEEP_LIMIT)
+                .all()
+                .await?,
+        );
         let mut by_tenant: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
         for row in due {
             by_tenant.entry(row.tenant_id.as_uuid()).or_default().push(row.id);

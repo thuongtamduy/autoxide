@@ -2,6 +2,9 @@
 //! quản lý người dùng. Mỗi tool gọi đúng service mà endpoint REST tương ứng gọi, với
 //! cùng permission — tool không làm được gì hơn REST.
 
+mod memberships;
+use memberships::{ListMembershipsInput, SetMembershipsInput};
+
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -797,57 +800,6 @@ mod tests {
         .await
         .unwrap();
     }
-}
-
-/// The units a user should work in, with the roles there.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SetMembershipsInput {
-    /// Id of the user.
-    user_id: Uuid,
-    /// Replaces every membership; `[]` removes all.
-    #[schema(inline)]
-    memberships: Vec<MembershipInput>,
-}
-
-/// The roles to give in one unit.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MembershipInput {
-    /// The unit; the id of the tenant is the root.
-    org_id: Uuid,
-    /// Ids of the roles in this unit.
-    role_ids: Vec<Uuid>,
-    /// When the roles here take effect (IP ranges, working hours); leave out for always.
-    #[serde(default)]
-    #[schema(inline)]
-    conditions: Option<crate::role::conditions::Conditions>,
-    /// Roles of `role_ids` the user is only eligible for (activated when needed).
-    #[serde(default)]
-    eligible_role_ids: Vec<Uuid>,
-}
-
-/// Which memberships to list.
-#[derive(Debug, Default, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ListMembershipsInput {
-    /// Only memberships on this unit (with `inherited`: also on the units above it).
-    org_id: Option<Uuid>,
-    /// Only memberships with this role.
-    role_id: Option<Uuid>,
-    /// Only the memberships of this user.
-    user_id: Option<Uuid>,
-    /// With `org_id`: also memberships on the units above it.
-    #[serde(default)]
-    inherited: bool,
-    /// Maximum number of items to return, 1 to 200. Defaults to 50.
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `desc` (newest first, the default) or `asc`.
-    order: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
-    count: Option<bool>,
 }
 
 /// A new invitation.

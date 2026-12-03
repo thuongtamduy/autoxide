@@ -6,6 +6,26 @@ use crate::role::conditions::{
     Conditions, holds_conditions, own_conditions, self_loosens, unit_conditions,
 };
 
+/// Một nút khi ghi lại membership của một người: role ở đó, điều kiện, role nào chỉ đủ điều kiện.
+pub(crate) struct MembershipWrite {
+    pub org_id: Uuid,
+    pub role_ids: Vec<Uuid>,
+    pub conditions: crate::role::conditions::Conditions,
+    /// Tập con của `role_ids`; role phải có luật kích hoạt.
+    pub eligible: Vec<Uuid>,
+}
+
+impl From<(Uuid, Vec<Uuid>)> for MembershipWrite {
+    fn from((org_id, role_ids): (Uuid, Vec<Uuid>)) -> Self {
+        MembershipWrite {
+            org_id,
+            role_ids,
+            conditions: crate::role::conditions::Conditions::default(),
+            eligible: Vec::new(),
+        }
+    }
+}
+
 impl RoleService {
     /// Các role của người dùng `user_id`, theo thứ tự tên.
     pub(crate) async fn user_roles(

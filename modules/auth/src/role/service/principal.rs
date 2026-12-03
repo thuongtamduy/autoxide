@@ -4,8 +4,9 @@ use super::*;
 use crate::role::conditions::{Conditions, RequestFacts};
 
 impl RoleService {
-    /// Bên gọi là người dùng `user_id`: permission của họ là hợp các permission của
-    /// mọi role của họ. Hai câu truy vấn, không phụ thuộc số role. Bên gọi thuộc khách `tenant`.
+    /// Quyền TIỀM NĂNG của người dùng `user_id`: hợp các permission của mọi role của họ, role chỉ đủ điều kiện
+    /// (bước 54 P6) tính như đang có, điều kiện membership coi như thoả. Chỉ dùng cho người BỊ tác động (so "bao
+    /// trùm"); quyền của người đang gọi là `user_principal…`. Bên gọi thuộc khách `tenant`.
     pub(crate) async fn principal(
         &self,
         tenant: &TenantContext,
@@ -50,7 +51,7 @@ impl RoleService {
                 }
             })
             .collect();
-        principal_from_rows(tenant, user_id, &rows, &self.catalog, None).await
+        principal_from_rows(tenant, user_id, &rows, &self.catalog, None, Potential::Yes).await
     }
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
@@ -165,7 +166,9 @@ impl RoleService {
                 },
             )
             .collect();
-        let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog, facts).await?;
+        let principal =
+            principal_from_rows(tenant, user_id, &rows, &self.catalog, facts, Potential::No)
+                .await?;
         Ok(Some((user, principal, live)))
     }
 
@@ -264,6 +267,17 @@ pub(crate) async fn role_grants(
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
 /// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
 /// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện).
+/// Tính role chỉ đủ điều kiện (bước 54 P6) thế nào.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Potential {
+    /// Như đang có: quyền TIỀM NĂNG của người đó — khi so "người làm có bao trùm người bị tác động không" (khoá,
+    /// gỡ MFA, đổi email, gộp tài khoản OIDC): người chỉ đủ điều kiện cho `admin` vẫn là admin tiềm năng, chiếm tài
+    /// khoản đó rồi kích hoạt là leo thang.
+    Yes,
+    /// Chỉ khi đang kích hoạt: quyền dùng được lúc này.
+    No,
+}
+
 pub(super) struct GrantRow {
     pub all_permissions: Option<bool>,
     pub requires_mfa: Option<bool>,
@@ -291,6 +305,7 @@ pub(super) async fn principal_from_rows(
     rows: &[GrantRow],
     catalog: &PermissionCatalog,
     facts: Option<&RequestFacts>,
+    potential: Potential,
 ) -> Result<Principal, Error> {
     // Role bắt buộc MFA: chỉ khi có role như vậy mới tra MFA của tài khoản — đường
     // nóng của mọi người khác giữ một câu.
@@ -300,7 +315,8 @@ pub(super) async fn principal_from_rows(
     }
     // Membership đủ điều kiện (bước 54 P6): chỉ khi có mới đọc lần kích hoạt đang có hiệu lực — đường nóng của
     // người khác giữ một câu.
-    let active = if rows.iter().any(|row| row.eligible == Some(true)) {
+    let active = if potential == Potential::No && rows.iter().any(|row| row.eligible == Some(true))
+    {
         super::activation::active_pairs(tenant, user_id).await?
     } else {
         std::collections::HashSet::new()
@@ -329,7 +345,8 @@ pub(super) async fn principal_from_rows(
             continue;
         }
         let org_id = row.org.unwrap_or_else(|| root.as_uuid());
-        if row.eligible == Some(true)
+        if potential == Potential::No
+            && row.eligible == Some(true)
             && !row.role.is_some_and(|role| active.contains(&(role, org_id)))
         {
             continue;
