@@ -9,8 +9,8 @@ use autoxide_kernel::identity::{
     IdentityVerifier, OutcomeStatus, PartyType, VerificationMethod, VerificationRequest,
 };
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 
 // Chữ ký đúng thì nhận; sai chữ ký, thiếu chữ ký, chữ ký của thân khác, hay header chữ ký đầu không đọc được (dù bản
 // trùng phía sau đúng) đều bị từ chối với `identity_callback_invalid`.

@@ -59,10 +59,37 @@ async fn setup(test: &TestDatabase) -> Setup {
     let ids = || OrgId::from_uuid(Uuid::now_v7());
     let (market, seller, shop) = (ids(), ids(), ids());
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, market, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, seller, market, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, shop, root, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        market,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        seller,
+        market,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        shop,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     Setup { app, payouts, gateway, market, seller, shop }
 }
@@ -178,7 +205,11 @@ impl Job for CheckPayoutsNow {
 
 async fn run_job<J: Job>(app: &TestApp, job: &J) {
     JobQueue::new("ledger")
-        .enqueue_database(app.database().write(), job, EnqueueOptions::default())
+        .enqueue_database(
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            job,
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     drain(app).await;

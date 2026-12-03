@@ -1,6 +1,6 @@
 //! Cài đặt kế thừa theo cây (bước 34 mục 4): ba cài đặt chung do module khai (múi giờ, tiền tệ,
 //! ngôn ngữ), và service lưu / đọc giá trị theo nút cho MỌI cài đặt module khác khai
-//! (`Module::org_settings`). Giá trị hiệu lực của một nút = giá trị của nút gần nhất trên chuỗi
+//! (`Manifest::org_settings`). Giá trị hiệu lực của một nút = giá trị của nút gần nhất trên chuỗi
 //! tổ tiên (gồm chính nó) có đặt; không nút nào đặt → mặc định của cài đặt.
 
 use autoxide_kernel::access::{OrgTarget, Principal};

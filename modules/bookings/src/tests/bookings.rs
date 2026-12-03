@@ -77,7 +77,11 @@ impl Job for ExpireNow {
 
 async fn expire_now(app: &TestApp) {
     JobQueue::new("bookings")
-        .enqueue_database(app.database().write(), &ExpireNow {}, EnqueueOptions::default())
+        .enqueue_database(
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &ExpireNow {},
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     drain(app).await;
@@ -791,8 +795,19 @@ async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_lich_nut_khac() {
         .await;
         set_setting(&shop, "organizations.timezone", json!("Asia/Ho_Chi_Minh"));
         let write = shop.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        let root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            branch,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         // Lịch ở nút gốc (nhân viên và dịch vụ của nút gốc).
         let lan = staff(&shop, "Lan").await;

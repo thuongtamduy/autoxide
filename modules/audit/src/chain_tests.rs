@@ -134,9 +134,21 @@ pub(crate) async fn empty_chain(tenant: &autoxide_kernel::tenancy::TenantContext
 
 /// Bước kiểm chuỗi của doctor trên mọi database của `databases` (dùng cả ở test HTTP).
 pub(crate) fn probe(databases: autoxide_kernel::tenancy::DatabaseRegistry) -> ChainProbe {
+    probe_with(databases, None)
+}
+
+/// Như [`probe`], kèm nơi lưu checkpoint `anchor`.
+pub(crate) fn probe_with(
+    databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    anchor: Option<Arc<crate::anchor::DirectoryAnchor>>,
+) -> ChainProbe {
     let database = databases.default_tenant().database().clone();
     let control = autoxide_testkit::control_plane(&database, "audit");
-    ChainProbe { databases, control, keys: keys(&database) }
+    let anchors = crate::anchor::Anchors {
+        connector: autoxide_kernel::module::Later::ready(None),
+        directory: anchor,
+    };
+    ChainProbe { databases, control, keys: keys(&database), anchors, late: crate::anchor::LATE }
 }
 
 async fn verdict(database: &Database) -> Verdict {
@@ -309,7 +321,9 @@ async fn migration_dien_chuoi_cho_du_lieu_cu() {
         let (database, migrator) = connect(test).await;
         // Schema `audit` trước khi có chuỗi (ba migration đầu); kernel đủ.
         migrator
-            .up_where(&database, &|module, name| module != "audit" || name < "m0004")
+            .up_where(&database, &|module, name| {
+                module != "audit" || (name.starts_with('m') && name < "m0004")
+            })
             .await
             .unwrap();
         for index in 0..7 {

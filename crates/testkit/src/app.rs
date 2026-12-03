@@ -34,6 +34,7 @@
 //! `app.get(…).host("shop-a.test")` sends a request to that domain. The app never queries real DNS:
 //! the TXT record is set on `app.dns()` ([`FakeDns`]).
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::HashMap;
@@ -240,8 +241,8 @@ impl TestApp {
     }
 
     /// The full router (every HTTP layer of the kernel), for sending requests yourself when the helpers are not enough.
-    pub fn router(&self) -> Router {
-        self.router.clone()
+    pub fn router(&self) -> autoxide_kernel::http::AppRouter {
+        autoxide_kernel::http::AppRouter::from_axum(self.router.clone())
     }
 
     /// The app's OpenAPI document.
@@ -327,7 +328,7 @@ impl TestApp {
     /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
     /// reach the endpoint (wrong token, locked tenant…) fails right here.
     pub async fn mcp_at(&self, token: &str, path: &str) -> Result<McpClient, TestAppError> {
-        let client = McpClient::new(self.router.clone(), path, Some(token));
+        let client = McpClient::new(self.router(), path, Some(token));
         client.discover().await.map_err(|e| fail("mcp", e))?;
         Ok(client)
     }
@@ -548,13 +549,13 @@ impl<'a> TestAppBuilder<'a> {
         modules.extend(self.modules);
         let mut modules = if self.turned_off.is_empty() {
             // Không qua bộ chọn: test của một module thường thay module nó cần bằng bản giả
-            // (`provide`), nên `Module::depends_on` không có module thật để trỏ tới.
+            // (`provide`), nên `Manifest::depends_on` không có module thật để trỏ tới.
             Modules::new(modules).map_err(|e| fail("modules", e))?
         } else {
             // Module tắt đi qua đúng bộ chọn của chương trình thật: `all` trừ từng tên.
             let mut selection = "all".to_owned();
             for module in &self.turned_off {
-                selection.push_str(&format!(",-{}", module.name()));
+                selection.push_str(&format!(",-{}", module.manifest().name()));
             }
             modules.extend(self.turned_off);
             let selection = Selection::parse(&selection).map_err(|e| fail("modules", e))?;
@@ -687,7 +688,7 @@ impl<'a> TestAppBuilder<'a> {
         }
         let contract = serde_json::to_value(&api.openapi).map_err(|e| fail("openapi", e))?;
         Ok(TestApp {
-            router: api.router,
+            router: api.router.into_axum(),
             openapi: api.openapi,
             contract,
             modules,
@@ -705,8 +706,8 @@ impl<'a> TestAppBuilder<'a> {
 struct Provider(Vec<Provision>);
 
 impl Module for Provider {
-    fn name(&self) -> &'static str {
-        "testkit"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("testkit", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -874,7 +875,7 @@ impl TestRequest<'_> {
             .map_err(|e| fail("response does not match docs/openapi.json", e))?;
         }
         Ok(TestResponse {
-            status: crate::http::StatusCode::from(status),
+            status: crate::http::StatusCode::of(status),
             headers,
             body: body.to_vec(),
         })
@@ -890,7 +891,7 @@ impl TestRequest<'_> {
             .body(self.body.unwrap_or_else(Body::empty))
             .map_err(|e| fail("request", e))?;
         let Ok(response) = self.app.router.clone().oneshot(request).await;
-        let status = crate::http::StatusCode::from(response.status());
+        let status = crate::http::StatusCode::of(response.status());
         Ok(TestStream { status, body: response.into_body().into_data_stream() })
     }
 }

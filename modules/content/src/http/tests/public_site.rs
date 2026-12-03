@@ -10,6 +10,7 @@ use super::*;
 use crate::api::{SiteExtension, SiteExtensions, SiteRequest};
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
 use autoxide_kernel::time::Timestamp;
@@ -44,16 +45,10 @@ impl SiteExtension for Cookies {
 }
 
 impl Module for Compliance {
-    fn name(&self) -> &'static str {
-        "compliance"
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", "{}")]
-    }
-
-    fn blocks(&self) -> Vec<BlockType> {
-        // Nhãn mượn câu đã dịch của `content.section` (`cargo xtask check` đòi bản dịch).
+    fn manifest(&self) -> Manifest {
+        Manifest::new("compliance", "").translation("vi", "{}").unstable(|unstable| {
+            unstable.blocks({
+// Nhãn mượn câu đã dịch của `content.section` (`cargo xtask check` đòi bản dịch).
         let footer = BlockType::new(
             "compliance.legal_footer",
             BlockCategory::Legal,
@@ -62,6 +57,8 @@ impl Module for Compliance {
             r#"{"type": "object", "additionalProperties": false, "properties": {}}"#,
         );
         vec![footer.with_data()]
+})
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -133,9 +130,9 @@ async fn khung_website_dau_chan_trang_chu_de_va_cache() {
         let (chain, shop) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
         let app = site_app(test, shop).await;
         let write = app.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, chain, root, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, shop, chain, 8).await.unwrap();
+        let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, chain, root, 8).await.unwrap();
+        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, shop, chain, 8).await.unwrap();
         write.commit().await.unwrap();
         let (chain_id, shop_id) = (chain.as_uuid(), shop.as_uuid());
 

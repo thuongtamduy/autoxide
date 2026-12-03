@@ -10,7 +10,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
     tenant_table,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::http::StatusCode;
@@ -36,24 +36,19 @@ impl JobHandler for Explodes {
 struct Demo(Arc<Mutex<Option<JobQueue>>>);
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").migrations(|| {
+            vec![
+                jobs_migration("m0001_create_jobs", "demo"),
+                adopt("m0002_tenancy", vec![tenant_table("demo")]),
+            ]
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.jobs());
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::job::JobQueue>()?);
+        context.job(JobRegistration::new(Boom::KIND, Arc::new(Explodes)))?;
         Ok(())
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "demo"),
-            adopt("m0002_tenancy", vec![tenant_table("demo")]),
-        ]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new(Boom::KIND, Arc::new(Explodes))]
     }
 }
 
@@ -73,12 +68,17 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
             .default_tenant();
         let transaction = tenant.database().begin_write().await.unwrap();
         let id = jobs
-            .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default().max_attempts(1))
+            .enqueue(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &tenant,
+                &Boom,
+                EnqueueOptions::default().max_attempts(1),
+            )
             .await
             .unwrap()
             .unwrap();
         autoxide_kernel::job::runs::track(
-            &transaction,
+            &autoxide_kernel::db::executor_for_tests(&transaction),
             &tenant,
             "demo",
             id,
@@ -154,14 +154,19 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
         for index in 0..5u128 {
             let transaction = tenant.database().begin_write().await.unwrap();
             let id = jobs
-                .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default())
+                .enqueue(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &tenant,
+                    &Boom,
+                    EnqueueOptions::default(),
+                )
                 .await
                 .unwrap()
                 .unwrap();
             // Hai job đầu do `clerk` (user 2) yêu cầu, còn lại của người khác.
             let by = if index < 2 { 2 } else { 3 };
             autoxide_kernel::job::runs::track(
-                &transaction,
+                &autoxide_kernel::db::executor_for_tests(&transaction),
                 &tenant,
                 "demo",
                 id,

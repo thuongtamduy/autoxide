@@ -123,7 +123,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // nhóm khách vào `dyn OrderExtensions`, nên đứng SAU `orders`.
         Box::new(autoxide_customers::module()),
         // Báo cáo gộp của cây khách hàng (bước 38): nghe event mà mọi module khai số liệu
-        // (`Module::facts`), cần `dyn Ledger` (tỉ giá) và `dyn OrgDirectory` (múi giờ), nên đứng
+        // (`UnstableManifest::facts`), cần `dyn Ledger` (tỉ giá) và `dyn OrgDirectory` (múi giờ), nên đứng
         // CUỐI CÙNG.
         Box::new(autoxide_reporting::module()),
         // Tự động hoá quy trình (bước 58): nghe event của mọi module và gọi tool MCP của mọi module
@@ -414,26 +414,27 @@ mod tests {
     fn mo_ta_cua_module_khong_co_dau_cach_thua() {
         let mut bad = Vec::new();
         for module in super::all() {
-            let texts = module
-                .tenant_settings()
+            let manifest = module.manifest();
+            let texts = manifest
+                .declared_tenant_settings()
                 .iter()
                 .map(|setting| (setting.name().to_owned(), setting.description()))
                 .chain(
-                    module
-                        .org_settings()
+                    manifest
+                        .declared_org_settings()
                         .iter()
                         .map(|setting| (setting.key().to_owned(), setting.description())),
                 )
                 .chain(
-                    module
-                        .permissions()
+                    manifest
+                        .declared_permissions()
                         .iter()
                         .map(|permission| (permission.name().to_owned(), permission.description())),
                 )
                 .collect::<Vec<_>>();
             for (name, text) in texts {
                 if text.contains("  ") || text.contains('\n') {
-                    bad.push(format!("{}: {name}", module.name()));
+                    bad.push(format!("{}: {name}", module.manifest().name()));
                 }
             }
         }
@@ -690,7 +691,7 @@ mod tests {
                 .header("content-type", "application/json")
                 .body(axum::body::Body::from(login.to_string()))
                 .unwrap();
-            let response = runtime.api.router.clone().oneshot(request).await.unwrap();
+            let response = runtime.api.router.clone().into_axum().oneshot(request).await.unwrap();
             let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let token = body["data"]["access_token"].as_str().unwrap().to_owned();

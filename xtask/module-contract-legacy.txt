@@ -1,7 +1,0 @@
-# Module còn khai bằng hàm cũ của trait `Module` (# `cargo xtask check`, luật `module-contract-legacy`). Mỗi dòng: `<luật> <số hàm cũ tối đa> <đường dẫn>` như
-# `security-baseline.txt`. Chỉ được giảm: chuyển xong một module sang `Module::manifest` thì xoá dòng của nó.
-# Không thêm dòng cho module mới. Danh sách rỗng thì gỡ các hàm cũ khỏi trait (trước 1.0).
-
-
-# Chỗ gọi getter / hàm đăng ký cũ của `StartContext` (luật `start-context-legacy`): thay bằng
-# `context.kernel::<H>()` / `context.contribute::<dyn Trait>(…)`, rồi hạ số hay xoá dòng. Chỉ giảm.

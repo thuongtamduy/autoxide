@@ -1,7 +1,7 @@
 //! Lệnh `autoxide secrets reseal` (bước 33): mã hoá lại mọi secret đã lưu bằng khoá hiện tại
 //! — sau khi xoay `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), hay để mã hoá
 //! secret chữ thường còn sót của bản cũ. Chạy mọi task `<module>.reseal_secrets` module khai
-//! (`Module::tasks`), theo thứ tự đăng ký; chạy lại được.
+//! (`StartContext::task`), theo thứ tự đăng ký; chạy lại được.
 
 use std::process::ExitCode;
 
@@ -83,6 +83,7 @@ mod tests {
     use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 
     use super::*;
+    use autoxide_kernel::module::Manifest;
 
     struct Reseal;
 
@@ -96,26 +97,34 @@ mod tests {
     struct Vault;
 
     impl Module for Vault {
-        fn name(&self) -> &'static str {
-            "vault"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("vault", "")
         }
 
-        fn tasks(&self) -> Vec<Task> {
-            vec![
-                Task::new(RESEAL_TASK, "Encrypt the secrets again.", Arc::new(Reseal)),
-                Task::new("other", "Something else.", Arc::new(Reseal)),
-            ]
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), Error> {
+            context.task(Task::new(RESEAL_TASK, "Encrypt the secrets again.", Arc::new(Reseal)))?;
+            context.task(Task::new("other", "Something else.", Arc::new(Reseal)))?;
+            Ok(())
         }
     }
 
     #[tokio::test]
     async fn chay_moi_task_reseal_secrets() {
-        let modules = Modules::new(vec![Box::new(Vault)]).unwrap();
-        assert_eq!(
-            reseal(&modules).await.unwrap(),
-            "vault.reseal_secrets: 2 secret(s) encrypted again"
-        );
-        let none = Modules::new(Vec::new()).unwrap();
-        assert!(reseal(&none).await.unwrap().contains("nothing to do"));
+        // Task chỉ đăng ký trong `start`: khởi động module trên database thử rồi mới chạy.
+        autoxide_testkit::TestDatabase::run(async |database| {
+            let modules =
+                crate::commands::task::tests::started(database.url(), vec![Box::new(Vault)]).await;
+            assert_eq!(
+                reseal(&modules).await.unwrap(),
+                "vault.reseal_secrets: 2 secret(s) encrypted again"
+            );
+            let none = crate::commands::task::tests::started(database.url(), Vec::new()).await;
+            assert!(reseal(&none).await.unwrap().contains("nothing to do"));
+        })
+        .await
+        .unwrap();
     }
 }

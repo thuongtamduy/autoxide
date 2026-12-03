@@ -5,6 +5,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -50,12 +51,18 @@ impl TenantSeed for Counting {
 struct Shop(Arc<Counting>);
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
-    fn seed_tenant(&self) -> Option<Arc<dyn TenantSeed>> {
-        Some(self.0.clone())
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        if let Some(seed) = Some(self.0.clone()) {
+            context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(seed)?;
+        }
+        Ok(())
     }
 }
 
@@ -124,7 +131,7 @@ async fn setup(test: &TestDatabase, mode: TenancyMode) -> Setup {
         extras,
     )
     .router;
-    Setup { modules, admin, registry, app, seed }
+    Setup { modules, admin, registry, app: app.into_axum(), seed }
 }
 
 async fn call(

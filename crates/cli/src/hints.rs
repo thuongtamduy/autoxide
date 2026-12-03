@@ -1,4 +1,4 @@
-//! Mỗi luật của `cargo xtask check` / `check-module` có một dòng "cách sửa", in ngay dưới vi phạm
+//! Mỗi luật của `cargo xtask check` / `cargo autoxide check` có một dòng "cách sửa", in ngay dưới vi phạm
 //! (bước 71, G6): người mới và AI agent thấy phải làm gì mà không phải đọc mã của xtask. Tra theo tên
 //! luật (phần trong `[ngoặc]` đầu dòng). Thêm luật mới thì thêm dòng ở đây — test dưới chặn quên.
 
@@ -89,8 +89,12 @@ const FIXES: &[(&str, &str)] = &[
         "Split the file by responsibility into child modules (move code only); a file already in xtask/file-length-baseline.txt must not grow.",
     ),
     (
+        "generated-file",
+        "Run `cargo xtask regen` and commit the files it rewrites; never edit a generated file by hand.",
+    ),
+    (
         "i18n",
-        "Add the error code to the module's `locales/vi.json` (the code is the i18n key) and list it in `Module::translations`; a translation for a code that no longer exists is deleted from the file.",
+        "Add the error code to the module's `locales/vi.json` (the code is the i18n key) and list it in `Manifest::translation`; a translation for a code that no longer exists is deleted from the file.",
     ),
     (
         "i18n-field",
@@ -98,7 +102,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "layout",
-        "Move the crate to crates/kernel, crates/host, crates/testkit, crates/app, modules/<name> or xtask.",
+        "Move the crate to crates/kernel, crates/host, crates/testkit, crates/app, crates/cli, modules/<name> or xtask.",
     ),
     ("license", "Add `license.workspace = true` to the crate's Cargo.toml."),
     (
@@ -132,14 +136,6 @@ const FIXES: &[(&str, &str)] = &[
         "Keep `autoxide_kernel::unstable::…` types out of the `api` of a stable (core or official) module: wrap them in a type the module owns, or move the item out of `api`; a module that must expose them is experimental.",
     ),
     (
-        "module-contract-legacy",
-        "Move the module to the manifest: implement `Module::manifest` (static declarations) and register routes, tools, subscriptions and jobs on `StartContext` in `start` (docs/MODULE_GUIDE.md, `notes` is the example); then lower or remove its line in xtask/module-contract-legacy.txt.",
-    ),
-    (
-        "module-contract-mixed",
-        "A module that implements `Module::manifest` declares everything there or on `StartContext`: move this old `Module` function into the manifest (or into `start`) and delete it.",
-    ),
-    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
@@ -153,7 +149,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "raw-database",
-        "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.control_plane()`. Old modules stay in xtask/library-baseline.txt until their cluster is converted.",
+        "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.kernel::<ControlPlane>()`. Old modules stay in xtask/library-baseline.txt until their cluster is converted.",
     ),
     (
         "raw-sql",
@@ -165,7 +161,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "record-registered",
-        "Add `RecordInfo::of::<Name>()` to the module's `Module::records()`, so the startup check compares the record with its table.",
+        "Add `RecordInfo::of::<Name>()` to the module's `Manifest::records()`, so the startup check compares the record with its table.",
     ),
     (
         "rust-free-paths",
@@ -186,10 +182,6 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-signatures-unstable",
         "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
-    ),
-    (
-        "start-context-legacy",
-        "Get kernel handles with `context.kernel::<Handle>()` and register extension points with `context.contribute::<dyn Trait>(…)` (table in docs/MODULE_GUIDE.md); then lower or remove the file's `start-context-legacy` line in xtask/module-contract-legacy.txt.",
     ),
     (
         "tenant-scope",
@@ -248,8 +240,12 @@ mod tests {
     #[test]
     fn moi_luat_co_cach_sua() {
         let mut missing = Vec::new();
-        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut stack = vec![source];
+        // Luật nằm ở thư viện này và ở `xtask` của repo core (bản trên crates.io không có `xtask`).
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut stack: Vec<_> = [here.join("src"), here.join("../../xtask/src")]
+            .into_iter()
+            .filter(|dir| dir.exists())
+            .collect();
         while let Some(path) = stack.pop() {
             for entry in std::fs::read_dir(&path).unwrap().flatten() {
                 let path = entry.path();

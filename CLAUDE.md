@@ -117,6 +117,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 | `crates/testkit` | `autoxide-testkit` | Đồ dùng cho test; chỉ khai ở `[dev-dependencies]`          |
 | `crates/host`    | `autoxide-host`    | Phần chỉ binary dùng (log, số đo, trace); chỉ `autoxide` khai |
 | `crates/app`     | `autoxide`         | Binary; nơi duy nhất đăng ký module                        |
+| `crates/cli`     | `autoxide-cli`     | Lệnh `cargo autoxide` (`new`, `check`) cho module ở repo riêng; không phụ thuộc core, thư viện chỉ `xtask` dùng |
 | `modules/<tên>`  | `autoxide-<tên>`   | Mỗi module một crate                                       |
 | `xtask`          | `xtask`            | Công cụ cho người phát triển (`cargo xtask check`)         |
 
@@ -134,17 +135,17 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 1. **Module sở hữu bảng của mình.** Không đọc, ghi, join bảng của module khác.
 2. **Gọi module khác qua trait nó công bố:** `context.provide::<dyn Trait>(…)` trong `start`, bên dùng
    `context.require::<dyn Trait>()`; bên cần đăng ký sau bên cung cấp.
-3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Module::events`, thêm
-   `event::outbox_migration`, ghi bằng `Outbox::record(&transaction, …)`; nhận qua `Module::subscriptions`. Bên nhận chịu
+3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Manifest::events`, thêm
+   `event::outbox_migration`, ghi bằng `Outbox::record(&transaction, …)`; nhận qua `StartContext::subscribe`. Bên nhận chịu
    được nhận lại.
 4. **Không foreign key xuyên module** — chỉ giữ ID, kể cả với bảng người dùng.
 5. **Logic ở service layer.** Handler: lấy dữ liệu vào → gọi service → trả envelope; không truy vấn database. Thân JSON nhận
    bằng `ValidJson<T>`; trường service kiểm thì chỉ service kiểm, gom mọi lỗi báo **một lần**. Tạo mới trả `Created` (201 +
    `Location`).
 6. **Mọi route có OpenAPI:** handler mang `#[endpoint(…)]` (khai `permission = "…"`, `signed_in` hay `public`), liệt kê
-   trong `routes![…]`, trả qua `Module::endpoints` (module chưa chuyển còn `#[utoipa::path]` + `OpenApiRouter::routes`).
+   trong `routes![…]`, đăng ký bằng `StartContext::routes` trong `start`.
    Không `.route(…)` trần. Route của module `x` dưới `/api/v1/x`; module khai phần đuôi.
-7. **Kiểm quyền bằng permission, không bằng tên role.** Module khai `Module::permissions` (`<module>.<việc>`); handler nhận
+7. **Kiểm quyền bằng permission, không bằng tên role.** Module khai `Manifest::permissions` (`<module>.<việc>`); handler nhận
    `principal: Principal` rồi `principal.require(&NOTES_WRITE)?`; tài liệu handler nêu permission. Module nghiệp vụ không
    phụ thuộc module `auth`.
 8. **REST và MCP dùng chung service.** Tool MCP không có logic riêng, không làm được điều REST cùng permission không làm
@@ -158,14 +159,14 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 - **Đa khách:** bảng cấp khách có `tenant_id`; mọi truy vấn lọc qua công cụ kernel (`.scoped(&tenant)`; gate `tenant-scope`;
   cố ý quét mọi khách thì ghi `// tenant-scope: <lý do>`). Dữ liệu theo tổ chức có `org_id`. Không bao giờ trả dữ liệu của
   khách hay nhánh người gọi không có quyền.
-- **Đọc / ghi tách kết nối:** `Database::read()`, `Database::write()`, nhiều lệnh ghi thì `Database::begin_write()`. Kết nối
-  đọc bị cấm ghi. Transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong.
+- **Đọc / ghi tách kết nối:** trên handle của `db` (`tenant.db()`…): `read()`, đọc bản vừa commit `read_latest()`, ghi
+  `begin_write()`. Handle đọc bị cấm ghi. Transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong.
 - **Migration:** khai qua `ModuleMigrations`; bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
   phát hành** không sửa — thêm migration mới. Từ 1.0: không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).
 - **Truy vấn qua `autoxide_kernel::db`:** `#[derive(Record)]` + `tenant.db()`; module không khai `sea-orm` / `sea-query`
   (gate `wrapped-libraries`; module chưa chuyển nằm trong `xtask/library-baseline.txt`, chỉ giảm — sửa kiểu cũ tới khi chuyển
   cả module). SQL viết tay (`db.sql`) chỉ ở chỗ đã đo là chậm, chạy trên cả hai database, ghi lý do vào `docs/DECISIONS.md`;
-  dựng bằng `autoxide_kernel::database::statement`.
+  dựng bằng `db.sql(…)` của handle.
 
 ## Luật code
 
@@ -174,7 +175,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   theo trách nhiệm, chỉ di chuyển code.
 - Một kiểu lỗi chung: `autoxide_kernel::error::Error`. `code` viết `snake_case`, lỗi của module có tiền tố `<module>.`.
   **`code` là i18n key**: câu tiếng Anh ở chỗ tạo lỗi là mặc định, bản tiếng Việt ở `locales/vi.json` của crate (khai qua
-  `Module::translations`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.
+  `Manifest::translation`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.
 - Response chỉ có `Data<T>`, `Page<T>`, lỗi `Problem` (RFC 9457). **Mọi danh sách là `Page<T>`** (chủ dự án; gate
   `api-unpaged-list`, `xtask/api-shape-allow.txt` chỉ giảm). Chia trang keyset (`limit` / `cursor` / `order`): `Find::page` +
   `PageQuery`; `Find::page_by` + `NaturalOrderPageQuery` cho thứ tự tự nhiên; có `sort` thì `SortChoicePageQuery`. Cột sắp
@@ -189,6 +190,9 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 - Cấu hình: mỗi biến khai một lần bằng `Setting`, đọc qua `ConfigReader`; không `std::env::var`. Tên chuẩn ngành nếu có
   (`DATABASE_URL`), còn lại tiền tố `AUTOXIDE_`. Chỉ có `.env.example`, không có `.env`.
 - Không thêm thư viện khi vài chục dòng tự viết là đủ; thêm thì ghi `STACK.md`.
+- **Kernel sạch nhất có thể** (chủ dự án): đổi cách làm thì gỡ cách cũ trong cùng đợt — không để hai đường song song,
+  code chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm mục lộ trình. Đụng file trên 800
+  dòng thì tách theo trách nhiệm.
 - AI: chỉ qua trait `TextModel` / `Embedder` (`autoxide_kernel::ai`), không gọi nhà cung cấp trực tiếp, không gọi trong
   transaction ghi. Luật cho mô hình ở `instructions`, dữ liệu người dùng ở `input`; kết quả theo JSON Schema, chỉ thành gợi
   ý hay bản nháp — không tự đăng. Test dùng `FakeTextModel` / `FakeEmbedder`.

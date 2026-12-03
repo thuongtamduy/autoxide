@@ -69,7 +69,7 @@ pub trait TenantSeed: Send + Sync {
 /// One module's seeder, with the module name (so an error says which module failed).
 pub(crate) type NamedSeed = (&'static str, Arc<dyn TenantSeed>);
 
-/// The seeders of every module (initial data, and sample data when provisioning: `Module::sample_data`),
+/// The seeders of every module (initial data, and sample data when provisioning: `contribute::<dyn SampleData>`),
 /// in registration order; filled in after every module has started. Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct Seeds(Arc<OnceLock<(Vec<NamedSeed>, Vec<NamedSeed>)>>);
@@ -666,7 +666,7 @@ impl TenantAdmin {
         self.provision_id(actor, id).await
     }
 
-    /// Modules that have sample data for a new tenant (`Module::sample_data`), in registration order.
+    /// Modules that have sample data for a new tenant (`contribute::<dyn SampleData>`), in registration order.
     pub fn sample_modules(&self) -> Vec<&'static str> {
         self.seeds.samples().iter().map(|(module, _)| *module).collect()
     }
@@ -729,7 +729,13 @@ impl TenantAdmin {
             reason: None,
         });
         self.outbox
-            .record(context.database().write(), &context, actor, Some(subject(id)), &event)
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                Some(subject(id)),
+                &event,
+            )
             .await?;
         tracing::info!(tenant_id = %id, "tenant provisioned");
         Ok(tenant)
@@ -825,7 +831,13 @@ impl TenantAdmin {
             reason,
         });
         self.outbox
-            .record(context.database().write(), &context, actor, Some(subject(id)), &event)
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                Some(subject(id)),
+                &event,
+            )
             .await?;
         tracing::info!(
             tenant_id = %id,

@@ -38,6 +38,7 @@ mod song_song {
 
     use autoxide_kernel::access::{OrgTarget, Permission, Principal};
     use autoxide_kernel::error::Error;
+    use autoxide_kernel::module::Manifest;
     use autoxide_kernel::module::{Module, StartContext};
     use autoxide_kernel::tenancy::TenantContext;
     use autoxide_kernel::unstable::find::{FinderSource, Found};
@@ -90,12 +91,8 @@ mod song_song {
     struct Shop(Arc<Gauge>);
 
     impl Module for Shop {
-        fn name(&self) -> &'static str {
-            "shop"
-        }
-
-        fn permissions(&self) -> Vec<Permission> {
-            vec![READ, SECRET]
+        fn manifest(&self) -> Manifest {
+            Manifest::new("shop", "").permissions([READ, SECRET])
         }
 
         fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -106,11 +103,9 @@ mod song_song {
                 ("shop.c", READ),
                 ("shop.d", READ),
             ] {
-                context.finder_source(Arc::new(Source {
-                    kind,
-                    permission,
-                    gauge: self.0.clone(),
-                }))?;
+                context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(
+                    Arc::new(Source { kind, permission, gauge: self.0.clone() }),
+                )?;
             }
             Ok(())
         }

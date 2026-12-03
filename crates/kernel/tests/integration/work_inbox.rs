@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 const DEMO_REVIEW: Permission = Permission::new("demo.review", "Review demo things.");
 const DEMO_SLOW: Permission = Permission::new("demo.slow", "See the slow source.");
@@ -91,17 +92,13 @@ impl WorkSource for Slow {
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![DEMO_REVIEW, DEMO_SLOW]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").permissions([DEMO_REVIEW, DEMO_SLOW])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.work_source(Arc::new(Waiting))?;
-        context.work_source(Arc::new(Slow))
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(Waiting))?;
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(Slow))
     }
 }
 

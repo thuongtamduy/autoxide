@@ -48,12 +48,14 @@ pub(crate) const PRODUCT_GRID: BlockType = BlockType::new(
 .with_data();
 ```
 
-Then return it from the module, next to its permissions and events:
+Then declare it in the module's manifest, next to its permissions and events:
 
 ```rust
 impl Module for ShopModule {
-    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
-        vec![PRODUCT_GRID]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "Products and orders.")
+            // …
+            .unstable(|unstable| unstable.blocks([PRODUCT_GRID]))
     }
     // …
 }

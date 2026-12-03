@@ -15,7 +15,7 @@ data and traffic decide. Measure your own with `scripts/loadtest.sh` before goin
 | Reads with an access token (`GET /auth/me`)  | ~4,500 requests/s | ~4,000 requests/s |
 | A page of 50 rows (`GET /auth/users`)        | ~1,750 requests/s | ~3,000 requests/s |
 | A write with its event, same row             | ~1,500 requests/s | ~1,000 requests/s |
-| A write of new rows (`POST /files`, 4 KiB)   | ~1,400 requests/s | ~1,900 requests/s |
+| A write of new rows (`POST /files`, 4 KiB)   | ~860 requests/s   | ~1,400 requests/s |
 | Log in (Argon2id, by design slow)            | ~150 requests/s   | ~150 requests/s   |
 
 - Measured on 2 December 2026 (the official binary, with jemalloc). The server's own CPU time per request is about

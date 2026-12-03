@@ -98,6 +98,12 @@ impl DataKey {
     pub fn is_retired(&self) -> bool {
         self.retired
     }
+
+    /// A key with fixed bytes, for unit tests of code that takes a key.
+    #[cfg(test)]
+    pub(crate) fn for_tests(id: Uuid, bytes: [u8; 32]) -> Self {
+        DataKey { id, key: Arc::new(Zeroizing::new(bytes)), retired: false }
+    }
 }
 
 /// The tenant key as the database recorded it.

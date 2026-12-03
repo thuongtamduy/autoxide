@@ -40,6 +40,7 @@ pub(crate) fn refund_rows(ledger: &FakeLedger) -> Vec<(Uuid, i64, String)> {
         .collect()
 }
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -48,7 +49,6 @@ use autoxide_catalog::api::{Catalog, ProductKind, ProductStatus, SaleMode, Varia
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext};
@@ -247,10 +247,37 @@ pub(crate) async fn shop_with<'a>(
         .module(inventory_emitter);
     let app = extra(builder, &tree).module(crate::module()).build().await.unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.chain, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, tree.chain, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, tree.chain, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.chain,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.a,
+        tree.chain,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.b,
+        tree.chain,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     Shop {
         app,
@@ -369,25 +396,32 @@ impl Emitter {
 }
 
 impl Module for Emitter {
-    fn name(&self) -> &'static str {
-        self.name
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
+            .migrations({
+                let name = self.name;
+                move || {
+                    vec![
+                        autoxide_kernel::event::outbox_migration("m0001_events", name),
+                        autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", name),
+                        autoxide_kernel::tenancy::migration::adopt(
+                            "m0003_tenancy_events",
+                            vec![autoxide_kernel::event::tenant_table(name)],
+                        ),
+                        autoxide_kernel::event::outbox_access_migration("k0001_event_access", name),
+                    ]
+                }
+            })
+            .events(
+                self.events
+                    .iter()
+                    .map(|name| EventInfo::new(name, "Test event."))
+                    .collect::<Vec<_>>(),
+            )
     }
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", self.name),
-            autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", self.name),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy_events",
-                vec![autoxide_kernel::event::tenant_table(self.name)],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", self.name),
-        ]
-    }
-    fn events(&self) -> Vec<EventInfo> {
-        self.events.iter().map(|name| EventInfo::new(name, "Test event.")).collect()
-    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        *self.outbox.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }
@@ -406,7 +440,16 @@ pub(crate) async fn emit_from<E: Event>(
     let outbox = outbox.lock().unwrap().clone().unwrap();
     let tenant = shop.default_tenant();
     let transaction = shop.database().begin_write().await.unwrap();
-    outbox.record(&transaction, &tenant, Actor::system(), None, event).await.unwrap();
+    outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            Actor::system(),
+            None,
+            event,
+        )
+        .await
+        .unwrap();
     transaction.commit().await.unwrap();
 }
 
@@ -439,31 +482,85 @@ pub(crate) async fn run_job(app: &TestApp, kind: &'static str) {
     let write = app.database().write();
     match kind {
         crate::jobs::MARK_ABANDONED_CARTS => {
-            queue.enqueue_database(write, &MarkAbandonedNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &MarkAbandonedNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::EXPIRE_UNPAID => {
-            queue.enqueue_database(write, &ExpireUnpaidNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &ExpireUnpaidNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::RECOVER_CHECKOUTS => {
-            queue.enqueue_database(write, &RecoverNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &RecoverNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::COMPLETE_DELIVERED => {
-            queue.enqueue_database(write, &CompleteNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &CompleteNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::EXPIRE_UNACCEPTED => {
-            queue.enqueue_database(write, &UnacceptedNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &UnacceptedNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::EXPIRE_PICKUPS => {
-            queue.enqueue_database(write, &PickupsNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &PickupsNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::EXPIRE_WARRANTIES => {
-            queue.enqueue_database(write, &WarrantiesNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &WarrantiesNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::EXPIRE_PREORDER_BALANCES => {
-            queue.enqueue_database(write, &BalancesNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &BalancesNow {},
+                    options(),
+                )
+                .await
         }
         crate::jobs::RESEND_REFUNDS => {
-            queue.enqueue_database(write, &ResendRefundsNow {}, options()).await
+            queue
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &ResendRefundsNow {},
+                    options(),
+                )
+                .await
         }
         other => panic!("no test job for `{other}`"),
     }

@@ -108,7 +108,7 @@ pub use residency::{Residency, parse_country};
 // `check_return_url` nhận `TenantDomains` (thử nghiệm) nên mở ở `crate::unstable::tenancy`.
 pub use return_url::{RETURN_URL_MAX_LEN, ReturnUrlProblem, invalid_return_origins};
 pub use sample::SampleData;
-pub(crate) use sample::{SampleSeed, SeedAsSample};
+pub(crate) use sample::SampleSeed;
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ};
 // Kết quả của `TenantContext::kind` (hạng ổn định), dù khai ở `sandbox`.
 pub use sandbox::TenantKind;

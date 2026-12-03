@@ -37,7 +37,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
             // `rust_files` trả đường dẫn tương đối so với thư mục crate (`src/…`).
             let text = fs::read_to_string(dir.join(&file))
                 .map_err(|error| format!("{}/{file}: {error}", package.dir))?;
-            let text = crate::module_contract::without_tests(&text);
+            let text = without_tests(&text);
             let in_api = file == "src/api.rs" || file.starts_with("src/api/");
             let outside_bodies = outside_fn_bodies(&text);
             for (index, line) in text.lines().enumerate() {
@@ -120,6 +120,55 @@ fn outside_fn_bodies(text: &str) -> Vec<String> {
 
 fn brace_delta(code: &str) -> i32 {
     code.chars().map(|c| i32::from(c == '{') - i32::from(c == '}')).sum()
+}
+
+/// Bỏ thân các `#[cfg(test)] mod x { … }` (giữ số dòng: dòng bị bỏ thành dòng trống).
+fn without_tests(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept = Vec::with_capacity(lines.len());
+    let mut index = 0;
+    while index < lines.len() {
+        let opens_test_module = lines[index].trim() == "#[cfg(test)]"
+            && lines.get(index + 1).is_some_and(|next| {
+                let next = next.trim_start();
+                next.contains("mod ") && next.trim_end().ends_with('{')
+            });
+        if !opens_test_module {
+            kept.push(lines[index]);
+            index += 1;
+            continue;
+        }
+        kept.push("");
+        index += 1;
+        let mut depth = 0;
+        while index < lines.len() {
+            depth += code_brace_delta(lines[index]);
+            kept.push("");
+            index += 1;
+            if depth <= 0 {
+                break;
+            }
+        }
+    }
+    kept.join("\n")
+}
+
+/// Số `{` trừ số `}` của dòng, bỏ phần chú thích `//` và chuỗi đơn giản.
+fn code_brace_delta(line: &str) -> i32 {
+    let code = line.split("//").next().unwrap_or_default();
+    let mut delta = 0;
+    let mut in_string = false;
+    let mut previous = ' ';
+    for character in code.chars() {
+        match character {
+            '"' if previous != '\\' => in_string = !in_string,
+            '{' if !in_string => delta += 1,
+            '}' if !in_string => delta -= 1,
+            _ => {}
+        }
+        previous = character;
+    }
+    delta
 }
 
 /// `[dependencies]` của manifest có dòng `autoxide-kernel = { … features = [… "unstable" …] }` không.

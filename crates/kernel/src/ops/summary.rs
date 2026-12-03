@@ -64,7 +64,7 @@ pub enum MetricValue {
     },
 }
 
-/// A figure that a module declares with [`StartContext::summary_metric`](crate::module::StartContext).
+/// A figure that a module declares with [`StartContext::contribute::<dyn SummaryMetric>`](crate::module::StartContext).
 /// Heavy figures are read from derived tables, not by scanning the transaction table on every page open.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
@@ -245,7 +245,10 @@ impl SummaryState {
                 continue;
             }
             if self.entitlements.module_enabled(tenant.id(), module).await?
-                && principal.require_at(read, &metric.permission(), target).await.is_ok()
+                && principal
+                    .require_at(&crate::db::Raw::of(read), &metric.permission(), target)
+                    .await
+                    .is_ok()
             {
                 allowed.push(metric);
             }

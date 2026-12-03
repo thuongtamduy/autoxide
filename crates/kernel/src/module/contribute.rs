@@ -1,20 +1,13 @@
-//! Contributions to the kernel's own extension points through [`StartContext::contribute`]:
-//! one registration call for every "many modules plug in
-//! an implementation" concept, instead of one function per concept (`work_source`, `personal_data`…).
-//!
-//! | Trait contributed | Old registration function |
-//! | --- | --- |
-//! | [`TenantSeed`](crate::tenancy::TenantSeed) | `StartContext::seed_tenant` / `Module::seed_tenant` |
-//! | [`SampleData`](crate::tenancy::SampleData) | `StartContext::sample_data` / `Module::sample_data` |
-//! | `SandboxCopy` (experimental) | `StartContext::sandbox_copy` / `Module::sandbox_copy` |
-//! | [`SwitchHook`](crate::tenancy::SwitchHook) | `Relocation::on_switch` (in `Module::relocation` / `Manifest::relocation`) |
-//! | [`PersonalData`](crate::privacy::PersonalData) | `StartContext::personal_data` |
-//! | [`PostingVerifier`](crate::access::PostingVerifier) | `StartContext::posting_verifier` |
-//! | `WorkSource`, `FinderSource`, `SuggestSource`, `SummaryMetric`, `ExportSource`, `BulkAction`, `CodeResolver`, `SetupStep`, `ConnectionProbe`, `ReferenceSource` | `work_source`, `finder_source`, `suggest_source`, `summary_metric`, `export_source`, `bulk_action`, `code_resolver`, `setup_step`, `connection_probe`, `reference_source` |
+//! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
+//! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
+//! [`SampleData`](crate::tenancy::SampleData), `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
+//! [`PersonalData`](crate::privacy::PersonalData), [`PostingVerifier`](crate::access::PostingVerifier), `WorkSource`,
+//! `FinderSource`, `SuggestSource`, `SummaryMetric`, `ExportSource`, `BulkAction`, `CodeResolver`, `SetupStep`,
+//! `ConnectionProbe`, `ReferenceSource`.
 
 // Cài đặt: `contribute::<T>` là hàm generic, `T` biết lúc biên dịch. `Arc<T>` được xem như `dyn Any` rồi thử ép
 // về từng `Arc<dyn Trait>` của kernel (`downcast_ref` so `TypeId`, sai kiểu trả `None` — không có gì không an
-// toàn). Khớp thì gửi vào đúng registry như hàm đăng ký cũ; không khớp thì là trait giữa các module (cất ở `Apis`).
+// toàn). Khớp thì gửi vào đúng registry của kernel; không khớp thì là trait giữa các module (cất ở `Apis`).
 // Seed, dữ liệu mẫu và bản sao sandbox không có registry dùng được lúc `start`: chúng cất ở `Apis` như đóng góp
 // thường, registry gom sau khi mọi module đã khởi động (`registry/contributed.rs`).
 
@@ -26,11 +19,11 @@ use crate::error::Error;
 use super::StartContext;
 
 impl StartContext<'_> {
-    /// Sends `api` to the kernel registry for its trait, as the old registration function did; `None` when the
+    /// Sends `api` to the kernel registry for its trait; `None` when the
     /// trait is not one of the kernel's registries.
     pub(super) fn contribute_to_kernel(&mut self, api: &dyn Any) -> Option<Result<(), Error>> {
         let module = self.module;
-        // Mỗi dòng: trait của kernel → registry nhận nó (đúng thân của hàm đăng ký cũ).
+        // Mỗi dòng: trait của kernel → registry nhận nó.
         macro_rules! route {
             ($($contract:ty => $registry:expr;)+) => {$(
                 if let Some(api) = api.downcast_ref::<Arc<$contract>>() {

@@ -302,6 +302,7 @@ mod request {
             http::Extras::default().authenticator(Some(authenticator)).tenancy(registry),
         )
         .router
+        .into_axum()
     }
 
     async fn call(app: &Router, headers: &[(&str, &str)]) -> (StatusCode, Value) {

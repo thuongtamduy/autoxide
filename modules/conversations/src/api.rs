@@ -1,5 +1,5 @@
 //! Contract of the `conversations` module for other modules (`autoxide_conversations::api::…`): event names
-//! to listen to with `Module::subscriptions`. Events do not carry message content.
+//! to listen to with `StartContext::subscribe`. Events do not carry message content.
 
 /// A buyer starts a conversation with a branch. `after`: `id`, `org_id`, `customer_user_id`,
 /// `subject`, `status`…

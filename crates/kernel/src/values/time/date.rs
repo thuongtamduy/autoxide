@@ -22,7 +22,7 @@ impl Date {
         civil::Date::new(year, month, day).ok().map(Date)
     }
 
-    pub fn to_jiff(self) -> civil::Date {
+    pub(crate) fn to_jiff(self) -> civil::Date {
         self.0
     }
 

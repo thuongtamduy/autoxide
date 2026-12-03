@@ -9,10 +9,10 @@
 //!
 //! Three things a module declares itself (all have defaults):
 //!
-//! - [`Module::stability`]: tier `Official` (default) or `Experimental` (may change, must be enabled
+//! - [`Manifest::stability`]: tier `Official` (default) or `Experimental` (may change, must be enabled
 //!   explicitly);
-//! - [`Module::essential`]: the core cannot run without it (login, idempotency) - it cannot be disabled;
-//! - [`Module::depends_on`]: modules it MUST have (`context.require::<…>()?`). Enabling a module also
+//! - [`Manifest::essential`]: the core cannot run without it (login, idempotency) - it cannot be disabled;
+//! - [`Manifest::depends_on`]: modules it MUST have (`context.require::<…>()?`). Enabling a module also
 //!   enables the modules it needs.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,9 +21,11 @@ use std::fmt;
 use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{ConnectionTrait, DbErr};
 
+use super::started::Loaded;
 use super::{Module, ModuleError, Modules, module_name_problems};
 use crate::config::Setting;
 use crate::database::Database;
+use crate::error::Error;
 
 /// The module selection variable. Default `official`: a new installation runs only official modules.
 pub const MODULES: Setting = Setting::new(
@@ -189,16 +191,16 @@ impl fmt::Display for SelectionError {
 impl std::error::Error for SelectionError {}
 
 pub(super) struct Selected {
-    pub(super) modules: Vec<Box<dyn Module>>,
+    pub(super) modules: Vec<Loaded>,
     pub(super) inactive: Vec<InactiveModule>,
     /// The turned-off modules themselves, in registration order (dormant mode).
-    pub(super) dormant: Vec<Box<dyn Module>>,
+    pub(super) dormant: Vec<Loaded>,
     /// `(module enabled along, module that needs it)`.
     pub(super) implied: Vec<(&'static str, &'static str)>,
 }
 
 /// An error in a module's declaration (the module author's error, not the installer's).
-fn declaration_problems(modules: &[Box<dyn Module>]) -> Vec<String> {
+fn declaration_problems(modules: &[Loaded]) -> Vec<String> {
     let names: Vec<&str> = modules.iter().map(|module| module.name()).collect();
     let mut problems = module_name_problems(&names);
     for (position, module) in modules.iter().enumerate() {
@@ -209,7 +211,7 @@ fn declaration_problems(modules: &[Box<dyn Module>]) -> Vec<String> {
                 MODULES.name
             ));
         }
-        for dependency in module.depends_on() {
+        for dependency in module.manifest().depends_on {
             let Some(found) = names.iter().position(|other| *other == dependency) else {
                 problems.push(format!(
                     "module `{name}` depends on `{dependency}`, which is not registered"
@@ -222,8 +224,8 @@ fn declaration_problems(modules: &[Box<dyn Module>]) -> Vec<String> {
                      `{name}`"
                 ));
             }
-            if module.stability() == Stability::Official
-                && modules[found].stability() == Stability::Experimental
+            if module.manifest().stability == Stability::Official
+                && modules[found].manifest().stability == Stability::Experimental
             {
                 problems.push(format!(
                     "official module `{name}` depends on experimental module `{dependency}`; an \
@@ -240,13 +242,14 @@ pub(super) fn select(
     modules: Vec<Box<dyn Module>>,
     selection: &Selection,
 ) -> Result<Selected, SelectionError> {
+    let modules: Vec<Loaded> = modules.into_iter().map(Loaded::new).collect();
     let problems = declaration_problems(&modules);
     if !problems.is_empty() {
         return Err(SelectionError::Modules(ModuleError::new(problems.join("; "))));
     }
     let names: Vec<&'static str> = modules.iter().map(|module| module.name()).collect();
     let dependencies: BTreeMap<&str, Vec<&'static str>> =
-        modules.iter().map(|module| (module.name(), module.depends_on())).collect();
+        modules.iter().map(|module| (module.name(), module.manifest().depends_on)).collect();
     let mut problems = Vec::new();
 
     // Tên gõ sai: nói rõ tên nào hợp lệ.
@@ -269,7 +272,7 @@ pub(super) fn select(
     // Module core buộc phải có: module tự khai `essential`, cùng mọi thứ chúng cần.
     let mut essential: BTreeMap<&str, Option<&str>> = modules
         .iter()
-        .filter(|module| module.essential())
+        .filter(|module| module.manifest().essential)
         .map(|module| (module.name(), None))
         .collect();
     let mut queue: Vec<&str> = essential.keys().copied().collect();
@@ -301,7 +304,7 @@ pub(super) fn select(
             let name = module.name();
             let in_base = match base {
                 Base::Core => false,
-                Base::Official => module.stability() == Stability::Official,
+                Base::Official => module.manifest().stability == Stability::Official,
                 Base::All => true,
             };
             essential.contains_key(name)
@@ -350,8 +353,8 @@ pub(super) fn select(
         } else {
             inactive.push(InactiveModule {
                 name: module.name(),
-                description: module.description(),
-                stability: module.stability(),
+                description: module.manifest().description,
+                stability: module.manifest().stability,
             });
             dormant.push(module);
         }
@@ -405,7 +408,7 @@ impl Modules {
         selection: &Selection,
     ) -> Result<Self, SelectionError> {
         let selected = select(modules, selection)?;
-        let mut registered = Modules::new(selected.modules).map_err(SelectionError::Modules)?;
+        let mut registered = Modules::build(selected.modules).map_err(SelectionError::Modules)?;
         registered.selection_text = selection.text.clone();
         registered.inactive = selected.inactive;
         registered.dormant = selected.dormant;
@@ -428,7 +431,7 @@ impl Modules {
     /// Read-only; it changes nothing. For each module, it lists the tables that hold data so the installer
     /// knows whether disabling it loses a feature in use. It looks at ONE database only; to look at the
     /// placements too, use [`dormant_everywhere`](Self::dormant_everywhere).
-    pub async fn dormant(&self, database: &Database) -> Result<Vec<DormantModule>, DbErr> {
+    pub async fn dormant(&self, database: &Database) -> Result<Vec<DormantModule>, Error> {
         let mut dormant = Vec::new();
         for module in &self.inactive {
             if let Some(tables_with_data) =
@@ -449,10 +452,10 @@ impl Modules {
     /// placement (a tenant with its own database keeps their data there). Call after
     /// [`start`](Self::start). A placement that cannot be connected to is skipped and named in
     /// `unreachable` - a reminder must not block startup.
-    pub async fn dormant_everywhere(&self) -> Result<(Vec<DormantModule>, Vec<String>), DbErr> {
-        let registry = self.tenancy().ok_or_else(|| {
-            DbErr::Custom("start the modules before looking at the placements".to_owned())
-        })?;
+    pub async fn dormant_everywhere(&self) -> Result<(Vec<DormantModule>, Vec<String>), Error> {
+        let registry = self
+            .tenancy()
+            .ok_or_else(|| Error::internal("start the modules before looking at the placements"))?;
         let mut dormant = self.dormant(registry.control()).await?;
         let mut unreachable = Vec::new();
         // Placement chỉ có ở chế độ `multi`; database cài trước khi có sổ placement (0.14) không có bảng đó, nên chế độ
@@ -460,10 +463,11 @@ impl Modules {
         if self.inactive.is_empty() || registry.mode() != crate::tenancy::TenancyMode::Multi {
             return Ok((dormant, unreachable));
         }
-        let placements = match self.placements(&registry) {
-            Ok(placements) => placements.list().await.map_err(|e| DbErr::Custom(e.message())),
-            Err(error) => Err(DbErr::Custom(error.to_string())),
-        }?;
+        let placements = self
+            .placements(&registry)
+            .map_err(|error| Error::internal(error.to_string()))?
+            .list()
+            .await?;
         for placement in placements {
             let id = crate::tenancy::PlacementId::from_uuid(placement.id);
             if id == crate::tenancy::MAIN_PLACEMENT {
@@ -526,7 +530,7 @@ impl Modules {
         while index < needed.len() {
             let name = needed[index];
             if let Some(module) = self.dormant.iter().find(|module| module.name() == name) {
-                for dependency in module.depends_on() {
+                for dependency in module.manifest().depends_on {
                     if !needed.contains(&dependency) {
                         needed.push(dependency);
                     }
@@ -571,17 +575,11 @@ mod tests {
     }
 
     impl Module for Fake {
-        fn name(&self) -> &'static str {
-            self.name
-        }
-        fn stability(&self) -> Stability {
-            self.stability
-        }
-        fn essential(&self) -> bool {
-            self.essential
-        }
-        fn depends_on(&self) -> Vec<&'static str> {
-            self.depends_on.clone()
+        fn manifest(&self) -> crate::module::Manifest {
+            let manifest = crate::module::Manifest::new(self.name, "")
+                .stability(self.stability)
+                .depends_on(self.depends_on.clone());
+            if self.essential { manifest.essential() } else { manifest }
         }
     }
 

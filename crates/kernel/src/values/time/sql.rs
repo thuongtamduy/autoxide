@@ -81,7 +81,7 @@ fn enum_text<'v>(value: &'v Value, type_name: &str) -> Option<&'v str> {
 
 impl Timestamp {
     /// The point in time in a `Value` created by [`Timestamp`] (`None`: NULL or not a point in time).
-    pub fn from_sql_value(value: &Value) -> Option<Timestamp> {
+    pub(crate) fn from_sql_value(value: &Value) -> Option<Timestamp> {
         enum_text(value, TIMESTAMPTZ)
             .and_then(format::parse_lenient_timestamp)
             .map(Timestamp::exact)
@@ -90,7 +90,7 @@ impl Timestamp {
 
 impl Date {
     /// The date in a `Value` created by [`Date`] (`None`: NULL or not a date).
-    pub fn from_sql_value(value: &Value) -> Option<Date> {
+    pub(crate) fn from_sql_value(value: &Value) -> Option<Date> {
         enum_text(value, DATE).and_then(format::parse_date).map(Date::from)
     }
 }

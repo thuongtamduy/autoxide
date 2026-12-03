@@ -1,12 +1,12 @@
 //! Copying configuration into a sandbox and pushing what was tried to the real tenant (step 38).
 //!
-//! - A module declares [`SandboxCopy`] through `Module::sandbox_copy`: the `kernel.sandbox_copy` job calls them
+//! - A module declares [`SandboxCopy`] through `contribute::<dyn SandboxCopy>`: the `kernel.sandbox_copy` job calls them
 //!   in registration order, after seeding the new tenant's data for the sandbox and before staff can enter. It
 //!   copies CONFIGURATION only; never users, buyers, orders, accounting documents, notifications, private
 //!   files, or secrets. A copy gets a new ID; it is linked to the original by [`link_copy`] (table
 //!   `kernel_sandbox_links`), so a rerun creates no duplicate and references between records follow the
 //!   original ([`copied`]).
-//! - A module declares [`Promotable`] through `Module::promotable`: `POST /kernel/sandboxes/{id}/promote`
+//! - A module declares [`Promotable`] through `UnstableManifest::promotable`: `POST /kernel/sandboxes/{id}/promote`
 //!   calls [`PromoteApply::promote`] in the real tenant's context, with the caller's own permissions. The
 //!   real tenant always receives a DRAFT (never auto-published or enabled), and never overwrites the running
 //!   version.

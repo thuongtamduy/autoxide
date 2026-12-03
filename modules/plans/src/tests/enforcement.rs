@@ -62,8 +62,25 @@ async fn add_item(
 ) -> Result<Data<u32>, Error> {
     let transaction = tenant.database().begin_write().await?;
     let actor = autoxide_kernel::event::Actor::system();
-    state.outbox.record(&transaction, &tenant, actor, None, &ItemAdded {}).await?;
-    state.jobs.enqueue(&transaction, &tenant, &Work {}, EnqueueOptions::default()).await?;
+    state
+        .outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            actor,
+            None,
+            &ItemAdded {},
+        )
+        .await?;
+    state
+        .jobs
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            &Work {},
+            EnqueueOptions::default(),
+        )
+        .await?;
     transaction.commit().await?;
     Ok(Data { data: 1 })
 }

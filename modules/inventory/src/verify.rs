@@ -2,7 +2,7 @@
 //! giữ. Chỉ báo, không sửa: lệch là lỗi của code, người vận hành xem rồi điều chỉnh có lý do.
 //!
 //! - Lệnh `autoxide task inventory.verify_levels [tenant=] [org_id=]`.
-//! - Bước kiểm của `autoxide doctor` (`Module::checks`): mẫu tối đa 1.000 dòng mỗi khách, chỉ đọc,
+//! - Bước kiểm của `autoxide doctor` (`StartContext::check`): mẫu tối đa 1.000 dòng mỗi khách, chỉ đọc,
 //!   trong một transaction snapshot.
 
 use std::collections::HashMap;

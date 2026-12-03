@@ -50,7 +50,9 @@ async fn app_with(
     }
     // Bài này thu qua cổng giả; bộ nối thật `momo` cũng góp `dyn PaymentGateway`, mà có hai cổng thì
     // mỗi thanh toán phải nêu đối tác, nên không nạp nó ở đây.
-    for module in crate::modules::all().into_iter().filter(|module| module.name() != "momo") {
+    for module in
+        crate::modules::all().into_iter().filter(|module| module.manifest().name() != "momo")
+    {
         builder = builder.boxed_module(module);
     }
     builder.build().await.unwrap()
@@ -216,7 +218,7 @@ async fn huy_ky_co_hoa_don_dien_tu_thi_dieu_chinh_giam() {
         ok(&app, Method::POST, "/tax/packs", "ops", Some(json!({"pack": pack}))).await;
         let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT).as_uuid();
         ok(&app, Method::PUT, &format!("/tax/profiles/{root}"), "ops", Some(json!({"jurisdiction": "VN", "regime": "vat_credit"}))).await;
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let year = Timestamp::now().date_in(&vietnam).year();
         let series = json!({"kind": "vat_invoice", "symbol": "1C26SAS", "year": year, "einvoice_provider": "fake"});
         ok(&app, Method::POST, "/invoices/series", "ops", Some(series)).await;

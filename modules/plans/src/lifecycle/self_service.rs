@@ -1,12 +1,13 @@
 //! Khách tự đổi gói, huỷ, tiếp tục thuê bao (tách khỏi `lifecycle.rs` theo trách nhiệm; chỉ di chuyển code).
 
+use super::proration::PriceChange;
 use super::*;
 
 impl PlansService {
     // ---- Khách tự đổi / huỷ / tiếp tục --------------------------------------------------------
 
-    /// Khách đổi gói: nâng (giá theo tháng không thấp hơn) có hiệu lực ngay, kèm kỳ tỉ lệ cho phần
-    /// còn lại của kỳ; hạ thì hẹn tới hết kỳ (không hoàn tiền).
+    /// Khách đổi gói: nâng (giá mới cho cả kỳ đang chạy không thấp hơn, xem `proration.rs`) có hiệu lực
+    /// ngay, kèm kỳ tỉ lệ cho phần còn lại của kỳ; hạ thì hẹn tới hết kỳ (không hoàn tiền).
     pub(crate) async fn change(
         &self,
         actor: Actor,
@@ -31,8 +32,21 @@ impl PlansService {
         let sub =
             lock_subscription(&transaction, tenant).await?.ok_or_else(subscription_not_found)?;
         let old_price = price_of(&transaction, sub.price_id).await?;
+        // Không đổi tiền tệ giữa chừng: tiền bù và lần gia hạn sau đều cộng trừ trên cùng một đồng tiền.
+        if let (Some(old), Some(new)) = (&old_price, &new_price)
+            && old.amount_currency != new.amount_currency
+        {
+            return Err(currency_mismatch(&new.amount_currency, &old.amount_currency));
+        }
         let before = subscription_json(&sub);
-        let upgrade = monthly(new_price.as_ref()) >= monthly(old_price.as_ref());
+        // So hai giá trên chính kỳ đang chạy (lịch thật) — cùng thước đo với tiền bù bên dưới.
+        let change = PriceChange::measure(
+            old_price.as_ref(),
+            new_price.as_ref(),
+            sub.current_period_start,
+            sub.current_period_end,
+        )?;
+        let upgrade = change.is_upgrade();
         let email = input
             .billing_email
             .map(|email| email.trim().to_owned())
@@ -97,19 +111,15 @@ impl PlansService {
                 .returning()
                 .await?,
         )?;
+        // Giá áp cho kỳ kế (nâng: giá mới ngay; hạ: giá hẹn) khác giá của kỳ gia hạn kế đã lập sẵn: lập lại kỳ đó.
+        let voided =
+            self.rebill_renewal(&transaction, &after, chosen.id, new_price.as_ref()).await?;
         // Nâng gói giữa kỳ đang tính tiền: kỳ tỉ lệ cho phần còn lại.
         if upgrade
             && sub.status == "active"
             && let Some(price) = &new_price
         {
-            let old = old_price.as_ref().map_or(0, |row| row.amount_minor);
-            let amount = proration(
-                old,
-                price.amount_minor,
-                sub.current_period_start,
-                sub.current_period_end,
-                at,
-            );
+            let amount = change.charge_at(at)?;
             if amount > 0 {
                 let period = NewPeriod {
                     kind: "proration",
@@ -120,6 +130,7 @@ impl PlansService {
                     start: at,
                     end: sub.current_period_end,
                     due: at,
+                    reissued: false,
                 };
                 self.insert_period(&transaction, &after, period).await?;
             }
@@ -157,6 +168,9 @@ impl PlansService {
         self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);
+        if let Some(period) = voided {
+            self.cancel_period_payments(period).await;
+        }
         Ok(())
     }
 
@@ -231,6 +245,7 @@ impl PlansService {
                         start: at,
                         end,
                         due: at,
+                        reissued: false,
                     };
                     self.insert_period(&transaction, &after, period).await?;
                 }
@@ -244,6 +259,16 @@ impl PlansService {
         self.cache.forget(tenant);
         Ok(())
     }
+}
+
+/// Giá đích khác tiền tệ với giá đang dùng.
+pub(crate) fn currency_mismatch(wanted: &str, current: &str) -> Error {
+    Error::conflict(
+        "plans.currency_mismatch",
+        "This price is in {wanted} but the subscription is billed in {current}: pick a price in {current}.",
+    )
+    .with_param("wanted", wanted.to_owned())
+    .with_param("current", current.to_owned())
 }
 
 /// Đặt cờ huỷ cuối kỳ của thuê bao `sub` (chỉ hai cột `cancel_at_period_end`, `updated_at`).

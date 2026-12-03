@@ -50,7 +50,7 @@ pub fn check_source(file: &str, text: &str, control: &[String]) -> Vec<Violation
                 location: format!("{file}:{}", index + 1),
                 message: format!(
                     "entity of table `{table}` has no `tenant_id`: tenant-level tables carry it \
-                     (and `impl TenantScoped`); declare the table in `Module::control_plane_tables` \
+                     (and `impl TenantScoped`); declare the table in `Manifest::control_plane_tables` \
                      if it is shared by the whole platform"
                 ),
             });

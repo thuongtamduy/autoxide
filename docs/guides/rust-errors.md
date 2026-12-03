@@ -104,4 +104,4 @@ types and clone at the boundary. Reach for lifetimes only on a hot path you have
 
 ## Errors from the repository's own checks
 
-`cargo xtask check` and `cargo xtask check-module` print `how to fix:` under every violation. Start there.
+`cargo xtask check` and `cargo autoxide check` print `how to fix:` under every violation. Start there.

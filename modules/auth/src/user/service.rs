@@ -22,8 +22,7 @@ use serde_json::json;
 
 mod credentials;
 
-/// Độ dài tối đa của email (RFC 5321) và của tên hiển thị, theo ký tự.
-const EMAIL_MAX_LENGTH: usize = 254;
+/// Độ dài tối đa của tên hiển thị, theo ký tự.
 const NAME_MAX_LENGTH: usize = 200;
 
 /// Vì sao mật khẩu được ghi (xem [`UserService::write_password`]).
@@ -754,17 +753,10 @@ pub(crate) fn email_taken(email: &str) -> Error {
     .with_param("email", email)
 }
 
-/// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ.
+/// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ — luật chung của kernel
+/// (`email::is_valid`), như mọi module.
 pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> {
-    let valid = email.chars().count() <= EMAIL_MAX_LENGTH && html5_email(email);
-    (!valid).then(|| {
-        FieldError::new(
-            field,
-            "email",
-            "must be a valid email address of at most {email_max_length} characters",
-        )
-        .with_param("email_max_length", EMAIL_MAX_LENGTH)
-    })
+    (!autoxide_kernel::email::is_valid(email)).then(|| autoxide_kernel::email::invalid(field))
 }
 
 fn check_name(name: &str) -> Option<FieldError> {
@@ -816,105 +808,3 @@ mod account_tests;
 
 #[cfg(test)]
 mod update_tests;
-
-/// Địa chỉ có dạng email theo luật HTML5 (`input type=email`) mà module dùng từ đầu (trước là `validator`, giữ nguyên
-/// luật khi bỏ thư viện): phần trước `@` chỉ chữ số Latin, chữ cái Latin và `.!#$%&'*+/=?^_`{|}~-` (tối đa 64 ký tự);
-/// tên miền gồm các nhãn ASCII 1–63 ký tự chữ / số / `-` (không mở đầu hay kết thúc bằng `-`), hay một địa chỉ IP trong
-/// `[…]` (tối đa 255 ký tự); tên miền Unicode (`tên.vn`) qua bước chuyển IDNA (UTS 46) rồi xét lại như vậy — đúng thứ tự
-/// của `validator` 0.21, nên ký tự đảo chiều, ký tự toàn khổ hay nhãn mở đầu bằng dấu kết hợp bị từ chối như trước.
-fn html5_email(email: &str) -> bool {
-    const USER_EXTRA: &str = ".!#$%&'*+/=?^_`{|}~-";
-    let Some((user, domain)) = email.rsplit_once('@') else { return false };
-    if user.chars().count() > 64 || domain.chars().count() > 255 {
-        return false;
-    }
-    let user_ok = !user.is_empty()
-        && user.chars().all(|c| c.is_ascii_alphanumeric() || USER_EXTRA.contains(c));
-    user_ok
-        && (ascii_domain(domain)
-            || idna::domain_to_ascii(domain).is_ok_and(|ascii| ascii_domain(&ascii)))
-}
-
-/// Tên miền ASCII (các nhãn 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`) hay IP trong `[…]`.
-fn ascii_domain(domain: &str) -> bool {
-    domain.split('.').all(domain_label) || ip_literal(domain)
-}
-
-/// Một nhãn ASCII của tên miền: 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`.
-fn domain_label(label: &str) -> bool {
-    (1..=63).contains(&label.len())
-        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        && !label.starts_with('-')
-        && !label.ends_with('-')
-}
-
-/// Tên miền kết thúc bằng một địa chỉ IP trong ngoặc vuông (`[127.0.0.1]`, `[2001:db8::1]`).
-fn ip_literal(domain: &str) -> bool {
-    let Some(inner) =
-        domain.strip_suffix(']').and_then(|rest| rest.rsplit_once('[')).map(|(_, ip)| ip)
-    else {
-        return false;
-    };
-    !inner.is_empty()
-        && inner.chars().all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
-        && inner.parse::<std::net::IpAddr>().is_ok()
-}
-
-#[cfg(test)]
-mod email_rule_tests {
-    use super::html5_email;
-
-    // Cùng các ca của bộ test `validator` (lấy từ Django) mà module từng dùng: luật không đổi khi bỏ thư viện.
-    #[test]
-    fn luat_email_html5_nhu_truoc() {
-        let cases = [
-            ("email@here.com", true),
-            ("weirder-email@here.and.there.com", true),
-            (r#"!def!xyz%abc@example.com"#, true),
-            ("email@[127.0.0.1]", true),
-            ("email@[2001:dB8::1]", true),
-            ("email@[2001:dB8:0:0:0:0:0:1]", true),
-            ("email@[::fffF:127.0.0.1]", true),
-            ("example@valid-----hyphens.com", true),
-            ("example@valid-with-hyphens.com", true),
-            ("test@domain.with.idn.tld.उदाहरण.परीक्षा", true),
-            (r#""test@test"@example.com"#, false),
-            ("a@atm.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true),
-            ("a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.atm", true),
-            ("a@atm.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false),
-            ("", false),
-            ("abc", false),
-            ("abc@", false),
-            ("abc@bar", true),
-            ("a @x.cz", false),
-            ("abc@.com", false),
-            ("something@@somewhere.com", false),
-            ("email@127.0.0.1", true),
-            ("email@[127.0.0.256]", false),
-            ("email@[2001:db8::12345]", false),
-            ("email@[2001:db8:0:0:0:0:1]", false),
-            ("email@[::ffff:127.0.0.256]", false),
-            ("example@invalid-.com", false),
-            ("example@-invalid.com", false),
-            ("example@invalid.com-", false),
-            ("example@inv-.alid-.com", false),
-            ("example@inv-.-alid.com", false),
-            ("test@example.com\n\n<script src=\"x.js\">", false),
-            ("trailingdot@shouldfail.com.", false),
-            ("a@b.com\n", false),
-            ("a\n@b.com", false),
-            ("a@[127.0.0.1]\n", false),
-            ("John.Doe@exam_ple.com", false),
-            ("ada@tên.vn", true),
-            // Kiểm độc lập #731: ký tự đảo chiều (RLO, LRI), `@` toàn khổ, nhãn mở đầu bằng dấu kết hợp — `validator`
-            // từ chối qua IDNA; địa chỉ như vậy hiển thị thành địa chỉ khác (giả mạo).
-            ("a@exa\u{202E}mple.com", false),
-            ("a@a\u{2066}b.com", false),
-            ("a@b\u{FF20}c.com", false),
-            ("a@x.\u{301}com", false),
-        ];
-        for (input, expected) in cases {
-            assert_eq!(html5_email(input), expected, "{input:?}");
-        }
-    }
-}

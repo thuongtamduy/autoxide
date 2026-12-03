@@ -14,7 +14,7 @@ use std::time::Duration;
 use autoxide_kernel::access::{Authenticator, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox, SignalTopics};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantHint};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -71,36 +71,32 @@ impl SignalTopics for Rooms {
 struct Notes(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy",
-                vec![autoxide_kernel::event::tenant_table("notes")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![NOTES_READ, SECRETS_READ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![
-            EventInfo::new("notes.note_created", "A note was created.").streamable(NOTES_READ),
-            EventInfo::new("notes.secret_created", "A secret note was created.")
-                .streamable(SECRETS_READ),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
+                vec![
+                    autoxide_kernel::event::outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0003_tenancy",
+                        vec![autoxide_kernel::event::tenant_table("notes")],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .permissions([NOTES_READ, SECRETS_READ])
+            .events([
+                EventInfo::new("notes.note_created", "A note was created.").streamable(NOTES_READ),
+                EventInfo::new("notes.secret_created", "A secret note was created.")
+                    .streamable(SECRETS_READ),
+            ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.outbox()?);
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         context.contribute::<dyn SignalTopics>(Arc::new(Rooms))
     }
 }
@@ -157,7 +153,7 @@ async fn server(test: &TestDatabase) -> Server {
     let address = listener.local_addr().unwrap();
     let router = app.router();
     tokio::spawn(async move {
-        let service = router.into_make_service_with_connect_info::<SocketAddr>();
+        let service = router.into_axum().into_make_service_with_connect_info::<SocketAddr>();
         axum::serve(listener, service).await.unwrap();
     });
     Server { app, outbox, tokens, url: format!("ws://{address}/api/v1/kernel/events/ws") }
@@ -170,7 +166,16 @@ impl Server {
         let tenant = self.app.default_tenant();
         let transaction = tenant.database().begin_write().await.unwrap();
         let actor = Actor::user(Uuid::from_u128(0xada));
-        self.outbox.record(&transaction, &tenant, actor, None, event).await.unwrap();
+        self.outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &tenant,
+                actor,
+                None,
+                event,
+            )
+            .await
+            .unwrap();
         transaction.commit().await.unwrap();
     }
 

@@ -5,7 +5,7 @@
 //! toán năm); Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 + NĐ 356/2025 (giữ dữ liệu khi có nghĩa vụ pháp
 //! lý khác, xoá / ẩn danh khi hết nghĩa vụ).
 //!
-//! - **Giữ**: bảng chứng từ nằm trong `Module::retained_tables` — xoá hẳn khách không xoá
+//! - **Giữ**: bảng chứng từ nằm trong `Manifest::retained_tables` — xoá hẳn khách không xoá
 //!   chúng; chứng từ đã phát hành không xoá được qua API (`invoices.retention_hold`).
 //! - **Bản lưu trữ** ([`InvoicesService::archive_tenant`]): ghi vào nơi lưu CHUNG dưới
 //!   `archives/<khách>/<id>/` — ngoài `tenants/<khách>/` nên xoá hẳn khách không xoá — các file

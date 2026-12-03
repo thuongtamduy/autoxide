@@ -77,7 +77,7 @@ impl fmt::Display for Finding {
 fn hint(rule: &str, detail: &str) -> String {
     let fix = match rule {
         "operation.removed" => {
-            "Keep it working; declare it in Module::deprecations with a sunset date and add the \
+            "Keep it working; declare it in Manifest::deprecations with a sunset date and add the \
              replacement as a new endpoint (CLAUDE.md, architecture rule 6). It may be \
              removed after the sunset date."
         }
@@ -126,7 +126,7 @@ fn hint(rule: &str, detail: &str) -> String {
              Keep the old variants, or add a new endpoint."
         }
         "tool.removed" => {
-            "Keep it working; declare it in Module::deprecations (Deprecation::tool) with a sunset \
+            "Keep it working; declare it in Manifest::deprecations (Deprecation::tool) with a sunset \
              date and add the replacement as a new tool, e.g. `<name>_v2`. It may be \
              removed after the sunset date."
         }

@@ -118,7 +118,7 @@ impl WorkItem {
     }
 }
 
-/// A work source a module declares with [`StartContext::work_source`](crate::module::StartContext).
+/// A work source a module declares with [`StartContext::contribute::<dyn WorkSource>`](crate::module::StartContext).
 ///
 /// The count statement must run on an index. The source applies the caller's (`principal`) scope at the node `target` itself.
 //
@@ -286,7 +286,10 @@ impl WorkState {
                 continue;
             }
             if source.for_any_signed_in()
-                || principal.require_at(read, &source.permission(), target).await.is_ok()
+                || principal
+                    .require_at(&crate::db::Raw::of(read), &source.permission(), target)
+                    .await
+                    .is_ok()
             {
                 allowed.push((module, source));
             }

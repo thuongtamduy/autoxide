@@ -12,10 +12,14 @@ use crate::migration::{DataUpgrade, MigrationTrait};
 use super::Stability;
 use super::navigation::Navigation;
 
-/// Builds the module's migrations (usually the module's own `migration::all`).
-pub type MigrationsFn = fn() -> Vec<Box<dyn MigrationTrait>>;
-/// Builds the module's data upgrades (usually the module's own `migration::upgrades`).
-pub type UpgradesFn = fn() -> Vec<Box<dyn DataUpgrade>>;
+// `Arc<dyn Fn…>`: manifest được dựng lại mỗi lần kernel hỏi, nên migration chỉ dựng khi cần (hàm chứ không phải
+// danh sách). Closure (không chỉ con trỏ hàm) để module chọn migration theo cấu hình của chính nó; `Arc` để
+// `Manifest` vẫn `Clone`.
+/// Builds the module's migrations.
+pub(crate) type MigrationsFn =
+    std::sync::Arc<dyn Fn() -> Vec<Box<dyn MigrationTrait>> + Send + Sync>;
+/// Builds the module's data upgrades.
+pub(crate) type UpgradesFn = std::sync::Arc<dyn Fn() -> Vec<Box<dyn DataUpgrade>> + Send + Sync>;
 
 /// What a module declares to the core before it starts: returned by
 /// [`Module::manifest`](super::Module::manifest).
@@ -36,14 +40,12 @@ pub type UpgradesFn = fn() -> Vec<Box<dyn DataUpgrade>>;
 /// New concepts arrive as new builder functions, so a module written today keeps compiling. Concepts whose
 /// shape may still change are declared through [`unstable`](Self::unstable).
 //
-// Trường `pub(crate)`: trait `Module` (ở `module.rs`, mô-đun cha) đọc thẳng để dựng các hàm cũ; người ngoài crate
+// Trường `pub(crate)`: registry của kernel (`module/started.rs`, `registry/`) đọc thẳng; người ngoài crate
 // chỉ thấy builder. `#[non_exhaustive]` không cần vì không có trường công khai — thêm trường không phá vỡ.
 #[derive(Clone)]
 pub struct Manifest {
     pub(crate) name: &'static str,
     pub(crate) description: &'static str,
-    /// `false` only for [`Manifest::legacy`]: the module still declares itself with the old `Module` functions.
-    pub(crate) declared: bool,
     pub(crate) stability: Stability,
     pub(crate) essential: bool,
     pub(crate) always_enabled: bool,
@@ -77,16 +79,9 @@ impl Manifest {
     /// of every table and configuration variable of the module), with one English sentence saying what the module
     /// does (for `/llms.txt` and the module registry).
     pub fn new(name: &'static str, description: &'static str) -> Self {
-        Manifest { name, description, declared: true, ..Self::legacy() }
-    }
-
-    /// What [`Module::manifest`](super::Module::manifest) returns for a module that has not moved to the
-    /// manifest yet: no name, nothing declared. The core then reads the module's old `Module` functions.
-    pub(crate) fn legacy() -> Self {
         Manifest {
-            name: "",
-            description: "",
-            declared: false,
+            name,
+            description,
             stability: Stability::Official,
             essential: false,
             always_enabled: false,
@@ -126,6 +121,64 @@ impl Manifest {
         self.description
     }
 
+    // Đọc lại thứ đã khai (cho lệnh `autoxide modules`, test): tên `declared_…` vì tên trơn đã là hàm builder.
+
+    /// The declared tier.
+    pub fn declared_stability(&self) -> Stability {
+        self.stability
+    }
+
+    /// Whether the module is declared [`essential`](Self::essential).
+    pub fn declared_essential(&self) -> bool {
+        self.essential
+    }
+
+    /// The declared dependencies, in declaration order.
+    pub fn declared_depends_on(&self) -> &[&'static str] {
+        &self.depends_on
+    }
+
+    /// Whether the module declares migrations.
+    pub fn has_migrations(&self) -> bool {
+        self.migrations.as_ref().is_some_and(|build| !build().is_empty())
+    }
+
+    /// The declared permissions.
+    pub fn declared_permissions(&self) -> &[Permission] {
+        &self.permissions
+    }
+
+    /// The declared events.
+    pub fn declared_events(&self) -> &[EventInfo] {
+        &self.events
+    }
+
+    /// The declared lifecycle events of the module's object kinds.
+    pub fn declared_resource_events(&self) -> &[crate::resource::ResourceEvent] {
+        &self.resource_events
+    }
+
+    /// The declared per-tenant settings.
+    pub fn declared_tenant_settings(&self) -> &[crate::tenancy::TenantSetting] {
+        &self.tenant_settings
+    }
+
+    /// The declared organization-tree settings.
+    pub fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
+        &self.org_settings
+    }
+
+    /// The declared translations: `(language, JSON content)`.
+    pub fn declared_translations(&self) -> &[(&'static str, &'static str)] {
+        &self.translations
+    }
+
+    /// The declared report fact sources (experimental tier).
+    #[cfg(feature = "unstable")]
+    pub fn declared_facts(&self) -> &[crate::report::FactSource] {
+        &self.unstable.facts
+    }
+
     /// The module's tier (step 70 P3): `Official` (default) runs when the installer chooses nothing;
     /// `Experimental` - API and tables may still change - runs only when explicitly enabled in `AUTOXIDE_MODULES`.
     /// An official module may depend only on official modules.
@@ -157,17 +210,23 @@ impl Manifest {
         self
     }
 
-    /// The function that builds the module's migrations, in the order they are applied. Once committed a
-    /// migration is never edited - add a new one at the end.
-    pub fn migrations(mut self, migrations: MigrationsFn) -> Self {
-        self.migrations = Some(migrations);
+    /// The function that builds the module's migrations (usually the module's own `migration::all`), in the
+    /// order they are applied. Once committed a migration is never edited - add a new one at the end.
+    pub fn migrations(
+        mut self,
+        migrations: impl Fn() -> Vec<Box<dyn MigrationTrait>> + Send + Sync + 'static,
+    ) -> Self {
+        self.migrations = Some(std::sync::Arc::new(migrations));
         self
     }
 
-    /// The function that builds the module's data upgrades: upgrades that need the program's
-    /// configuration, such as re-encrypting old secrets.
-    pub fn upgrades(mut self, upgrades: UpgradesFn) -> Self {
-        self.upgrades = Some(upgrades);
+    /// The function that builds the module's data upgrades (usually the module's own `migration::upgrades`):
+    /// upgrades that need the program's configuration, such as re-encrypting old secrets.
+    pub fn upgrades(
+        mut self,
+        upgrades: impl Fn() -> Vec<Box<dyn DataUpgrade>> + Send + Sync + 'static,
+    ) -> Self {
+        self.upgrades = Some(std::sync::Arc::new(upgrades));
         self
     }
 

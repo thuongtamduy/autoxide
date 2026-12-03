@@ -15,7 +15,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
     tenant_table,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
@@ -50,19 +50,23 @@ impl JobHandler for Sleeper {
 struct SlowModule(Arc<Sleeper>);
 
 impl Module for SlowModule {
-    fn name(&self) -> &'static str {
-        "slow"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("slow", "").migrations(|| {
+            vec![
+                jobs_migration("m0001_create_jobs", "slow"),
+                adopt("m0002_tenancy", vec![tenant_table("slow")]),
+            ]
+        })
     }
 
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "slow"),
-            adopt("m0002_tenancy", vec![tenant_table("slow")]),
-        ]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("slow.run", self.0.clone()).timeout(Duration::from_secs(30))]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.job(
+            JobRegistration::new("slow.run", self.0.clone()).timeout(Duration::from_secs(30)),
+        )?;
+        Ok(())
     }
 }
 
@@ -77,7 +81,12 @@ async fn setup(test: &TestDatabase) -> (Database, Modules, Arc<Sleeper>) {
     modules.start(&database).unwrap();
     let tenant = TenantContext::default_on(database.clone());
     JobQueue::new("slow")
-        .enqueue(database.write(), &tenant, &Slow, EnqueueOptions::default())
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(database.write()),
+            &tenant,
+            &Slow,
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     (database, modules, sleeper)

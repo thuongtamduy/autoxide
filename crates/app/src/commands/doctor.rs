@@ -1,7 +1,7 @@
 //! Lệnh `autoxide doctor`: kiểm bản cài đặt từng bước và nói cách sửa.
 //!
 //! Thứ tự: cấu hình → database (đọc và ghi, bản có được hỗ trợ không) → migration → khoá ký → từng bước kiểm module khai
-//! (`Module::checks`). Bước nền hỏng thì các bước dựa vào nó không chạy (báo `skipped`), để
+//! (`StartContext::check`). Bước nền hỏng thì các bước dựa vào nó không chạy (báo `skipped`), để
 //! người đọc thấy đúng một nguyên nhân thay vì một loạt lỗi kéo theo.
 
 mod database_version;

@@ -1,7 +1,7 @@
 //! Module `menus`: menu của website (thanh danh mục, bảng xổ lớn, menu chân trang, menu phụ) do
 //! người quản trị dựng, mục trỏ tới địa chỉ hay tới đối tượng của bất kỳ module nào qua sổ đối
 //! tượng của kernel (bước 68). Không nhầm với sổ điều hướng của bước 51
-//! (`Module::navigation`): đó là menu của trang quản trị.
+//! (`Manifest::navigation`): đó là menu của trang quản trị.
 //!
 //! Mọi bảng theo khách (bước 33): menu và cache menu công khai đều của một khách.
 //!

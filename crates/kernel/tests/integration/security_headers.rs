@@ -10,15 +10,15 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
 use autoxide_kernel::http::{API_CSP, DOCS_CSP};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
+use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
-use axum::http::{Method, header};
+use axum::http::header;
 use axum::response::IntoResponse;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 /// Return a file with its own, stricter policy.
-#[utoipa::path(get, path = "/own", extensions(("x-public" = json!(true))), responses((status = 200, description = "A page with its own policy.", body = String, content_type = "text/plain")))]
+#[autoxide_kernel::http::endpoint(get, path = "/own", public, responses((status = 200, description = "A page with its own policy.", body = String, content_type = "text/plain")))]
 async fn own_policy() -> axum::response::Response {
     ([(header::CONTENT_SECURITY_POLICY, "default-src 'none'")], "own").into_response()
 }
@@ -27,12 +27,15 @@ async fn own_policy() -> axum::response::Response {
 struct Pages;
 
 impl Module for Pages {
-    fn name(&self) -> &'static str {
-        "pages"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("pages", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(own_policy))
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes(autoxide_kernel::routes![own_policy])
     }
 }
 

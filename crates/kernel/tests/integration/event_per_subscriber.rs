@@ -2,6 +2,7 @@
 //! (SQLite hoặc Postgres): một module lỗi không chặn module đăng ký sau nó; chỉ bên lỗi thử lại, có dead-letter
 //! riêng; nhiều bộ phát cùng lúc không giao trùng; event đang chờ từ bản cũ vẫn được giao sau khi nâng cấp.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::{HashMap, HashSet};
@@ -16,7 +17,6 @@ use autoxide_kernel::event::{
     outbox_migration,
 };
 use autoxide_kernel::job::backlog::backlog;
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
@@ -40,28 +40,27 @@ impl Event for NoteCreated {
 struct Notes(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy",
-                vec![autoxide_kernel::event::tenant_table("notes")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![NOTE_CREATED]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
+                vec![
+                    outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0003_tenancy",
+                        vec![autoxide_kernel::event::tenant_table("notes")],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .events([NOTE_CREATED])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.outbox()?);
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }
@@ -106,12 +105,13 @@ struct Listener {
 }
 
 impl Module for Listener {
-    fn name(&self) -> &'static str {
-        self.name
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("notes.note_created", self.recorder.clone())]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.subscribe(Subscription::new("notes.note_created", self.recorder.clone()))?;
+        Ok(())
     }
 }
 
@@ -145,7 +145,7 @@ async fn record(setup: &Setup, title: &str) {
     setup
         .outbox
         .record(
-            &transaction,
+            &autoxide_kernel::db::executor_for_tests(&transaction),
             &TenantContext::default_on(setup.database.clone()),
             Actor::system(),
             None,

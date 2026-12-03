@@ -378,14 +378,19 @@ async fn shape<C: ConnectionTrait>(connection: &C) -> Result<Shape, DbErr> {
         DbBackend::Sqlite => {
             // Chỉ mục "chứa" (bảng ảo FTS5 `<bảng>_<cột>_text` của `search::text_index`) dựng từ bảng khác: bỏ đi không
             // mất dữ liệu. Bảng phụ của mọi bảng ảo được tính qua bảng ảo của nó, không tính riêng.
-            "SELECT m.name, p.name, p.dflt_value FROM sqlite_master m, pragma_table_info(m.name) p \
-             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT IN \
-             (SELECT name FROM pragma_table_list WHERE (type = 'virtual' AND name GLOB '*_text') \
-             OR type = 'shadow')"
+            // Bỏ đúng tên trong danh sách `TEXT_INDEXES` của kernel, không theo mẫu tên.
+            format!(
+                "SELECT m.name, p.name, p.dflt_value FROM sqlite_master m, pragma_table_info(m.name) p \
+                 WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT IN \
+                 (SELECT name FROM pragma_table_list WHERE (type = 'virtual' AND name IN ({})) \
+                 OR type = 'shadow')",
+                crate::search::text_index_tables_sql()
+            )
         }
         _ => {
             "SELECT table_name::text, column_name::text, column_default::text FROM information_schema.columns \
              WHERE table_schema = current_schema()"
+            .to_owned()
         }
     };
     let rows = connection.query_all_raw(Statement::from_string(backend, sql)).await?;
@@ -450,4 +455,35 @@ fn about_data(error: &DbErr) -> bool {
         return code.len() == 5;
     }
     code.parse::<u32>().is_ok_and(|number| number % 256 == 19)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Bảng của module có tên kết thúc `_text` (kể cả bảng ảo trên SQLite) vẫn được tính vào hình dạng schema, nên
+    // mất dữ liệu của nó vẫn được báo: chỉ bỏ đúng chỉ mục "chứa" của kernel, không bỏ theo mẫu tên.
+    #[tokio::test]
+    async fn bang_ten_ket_thuc_text_van_duoc_tinh_mat_du_lieu() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::DatabaseConfig::read(&mut reader);
+            let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+            let backend = database.write().get_database_backend();
+            let notes = match backend {
+                DbBackend::Sqlite => "CREATE VIRTUAL TABLE tmod_notes_text USING fts5(body)",
+                _ => "CREATE TABLE tmod_notes_text (body TEXT)",
+            };
+            database.write().execute_raw(Statement::from_string(backend, notes)).await.unwrap();
+            let shape = shape(database.write()).await.unwrap();
+            assert!(
+                shape.contains_key("tmod_notes_text"),
+                "{:?}",
+                shape.keys().collect::<Vec<_>>()
+            );
+        })
+        .await
+        .unwrap();
+    }
 }

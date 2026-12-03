@@ -1,5 +1,5 @@
 //! Settings inherited down the organization tree (step 34 item 4): time zone, currency, language, tax
-//! profile, policy... A module declares its settings with [`OrgSetting`] (`Module::org_settings`); when a
+//! profile, policy... A module declares its settings with [`OrgSetting`] (`Manifest::org_settings`); when a
 //! node sets a value, every node below it uses that value unless it sets a different one itself (chain of
 //! settings, a store overrides). If no node on the chain sets it, the setting's default value applies.
 //!

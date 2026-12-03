@@ -60,10 +60,27 @@ pub(super) async fn setup_with(
     let app = builder.build().await.unwrap();
     let write = app.database().begin_write().await.unwrap();
     // Module `organizations` có thể đã tạo nút gốc.
-    let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;
+    let _ = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+        .await;
     let root = root_of(DEFAULT_TENANT);
-    OrgTree::insert(&write, DEFAULT_TENANT, seller, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, market, root, 8).await.unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        seller,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        market,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     let pack: Value =
         serde_json::from_str(include_str!("../../../../modules/tax/packs/vn.json")).unwrap();
@@ -670,7 +687,7 @@ async fn ngay_lap_theo_gio_viet_nam() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let before = Timestamp::now().date_in(&vietnam);
         let body = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": before.year()});
         let (status, created) = call(&app, "POST", "/series", Some(body)).await;
@@ -704,7 +721,7 @@ async fn nhap_tinh_lai_thue_theo_ngay_lap() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let year = Timestamp::now().date_in(&vietnam).year();
         let body = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": year});
         let (status, created) = call(&app, "POST", "/series", Some(body)).await;
@@ -815,7 +832,7 @@ async fn nhap_dieu_chinh_sua_cung_luc_voi_lap_giu_thue_suat_goc() {
         let answer =
             app.request(Method::PUT, &format!("/api/v1/tax/profiles/{root}")).token("clerk").json(profile).send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let today = Timestamp::now().date_in(&vietnam);
         // Ngày của gốc ở phía kia mốc hết giảm GTGT so với hôm nay.
         let (original_day, original_rate) = if today < Date::new(2027, 1, 1).unwrap() {
@@ -899,7 +916,7 @@ async fn hoa_don_dien_tu_da_gui_khong_huy_duoc_o_viet_nam() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let year = Timestamp::now().date_in(&vietnam).year();
         let body = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": year, "einvoice_provider": "fake"});
         let (status, created) = call(&app, "POST", "/series", Some(body)).await;
@@ -955,7 +972,7 @@ async fn dieu_chinh_theo_thue_suat_cua_hoa_don_goc() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let today = Timestamp::now().date_in(&vietnam);
         // Ngày của hoá đơn gốc ở phía kia mốc hết giảm thuế so với hôm nay: thuế suất của nó khác hôm nay.
         let (original_day, today_rate, original_rate) = if today < Date::new(2027, 1, 1).unwrap() {
@@ -1019,7 +1036,7 @@ async fn dieu_chinh_theo_thue_suat_cua_hoa_don_goc() {
 async fn dieu_chinh_nam_sau_tu_chon_day_so_dung_nam() {
     TestDatabase::run(async |test| {
         let Setup { app, .. } = setup(test).await;
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let today = Timestamp::now().date_in(&vietnam);
         let last = today.year() - 1;
         let old = json!({"kind": "vat_invoice", "symbol": format!("1C{:02}TAA", last % 100), "year": last});
@@ -1065,7 +1082,7 @@ async fn huy_lai_sau_khi_dao_but_toan_hong_van_dao_dung_mot_lan() {
         let mut builder =
             TestApp::builder(test).user("clerk", 1, &PERMISSIONS).module(ledger.module());
         for module in crate::modules::all() {
-            if module.name() != "ledger" {
+            if module.manifest().name() != "ledger" {
                 builder = builder.boxed_module(module);
             }
         }

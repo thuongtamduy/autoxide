@@ -101,7 +101,23 @@ Tiếp theo: [Dựng ứng dụng web với Autoxide](guides/web-app.vi.md) — 
 Docker Compose, volume cho dữ liệu, secret của riêng bạn: xem mục Chạy nhanh trong
 [README](../README.vi.md#chạy-nhanh). PostgreSQL, nhiều máy chủ và HTTPS: [`DEPLOY.vi.md`](DEPLOY.vi.md).
 
-## 3. Phát triển chính Autoxide
+## 3. Module của riêng bạn (`cargo autoxide new`)
+
+Tính năng của bạn nằm trong một module, ở repo của bạn — không cần bản sao Autoxide. Cài lệnh `cargo autoxide` một lần
+(Rust từ [rustup.rs](https://rustup.rs); `vX.Y.Z` là bản bạn dựa vào, xem trang phát hành), rồi tạo và test module:
+
+```bash
+cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
+cargo autoxide new bookmarks     # module `bookmarks`, máy chủ `acme` chạy nó, test, CI, README, AGENTS.md
+cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất vài phút)
+cargo autoxide check             # luật của core, kèm cách sửa từng lỗi
+```
+
+`--entity <tên>` đặt tên một bản ghi khi nó không phải tên module bỏ chữ `s` cuối, `--dir <thư mục>` chọn thư mục,
+`--db postgres` ghi `DATABASE_URL` PostgreSQL vào `.env.example`. Từng phần sinh ra làm gì:
+[Viết module ở repo riêng](guides/writing-a-module.vi.md).
+
+## 4. Phát triển chính Autoxide
 
 Mở repo trong Codespace (trên GitHub: Code → Codespaces → Create) hay dev container của VS Code (đã có `.devcontainer/`:
 toolchain Rust đã ghim, công cụ của gate và một PostgreSQL cho test, cổng 8080 được chuyển tiếp), hoặc kiểm máy của bạn còn thiếu gì:

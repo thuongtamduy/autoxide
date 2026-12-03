@@ -1,6 +1,6 @@
 //! Endpoints and their routes: a function with `#[endpoint(…)]` is listed in [`routes!`](crate::routes), which
 //! builds the module's [`Routes`] (the HTTP routes and their OpenAPI description) for
-//! [`Module::endpoints`](crate::module::Module::endpoints).
+//! [`StartContext::routes`](crate::module::StartContext::routes).
 //!
 //! ```ignore
 //! use autoxide_kernel::http::{Path, Routes, State, endpoint};
@@ -201,9 +201,20 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Routes(self.0.routes((doc.schemas, paths, router)))
     }
 
-    /// Adds the routes of `other` (same state type).
-    pub fn merge(self, other: Routes<S>) -> Self {
-        Routes(self.0.merge(other.0))
+    /// Routes the kernel built with `utoipa` directly (its own routes predate `#[endpoint]`).
+    pub(crate) fn from_router(router: OpenApiRouter<S>) -> Self {
+        Routes(router)
+    }
+
+    /// Adds the routes of `other` (same state type), webhooks included.
+    pub fn merge(self, mut other: Routes<S>) -> Self {
+        // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
+        let webhooks = other.0.get_openapi_mut().webhooks.take();
+        let mut merged = self.0.merge(other.0);
+        if let Some(webhooks) = webhooks {
+            merged.get_openapi_mut().webhooks.get_or_insert_default().paths.extend(webhooks.paths);
+        }
+        Routes(merged)
     }
 
     /// Adds the routes of `other` under `path` (for example `/{id}/comments`). An operation of `other` on a path `self`
@@ -256,6 +267,70 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     }
 }
 
+/// What would collide when `added` is merged into `earlier`: a path + method both declare (`"GET /"`), a path the
+/// route matcher of axum cannot hold next to the earlier ones (`/{id}` and `/{key}`, or `/{id}` and `/{*rest}`, even
+/// with different methods), and a webhook name both declare. axum stops the process on such a merge; the kernel
+/// reports these instead. Collisions inside `earlier` itself are not looked for.
+pub(crate) fn route_collisions<S: Clone + Send + Sync + 'static>(
+    earlier: &OpenApiRouter<S>,
+    added: &OpenApiRouter<S>,
+) -> Vec<String> {
+    const METHODS: [&str; 8] =
+        ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+    // Cặp (path, method) mà một router khai trong tài liệu OpenAPI của nó (route nào cũng có tài liệu, luật 6).
+    let pairs = |router: &OpenApiRouter<S>| {
+        let document = serde_json::to_value(&router.get_openapi().paths).unwrap_or_default();
+        let mut found = std::collections::BTreeSet::new();
+        if let Some(paths) = document.as_object() {
+            for (path, item) in paths {
+                for method in METHODS.iter().filter(|method| item.get(**method).is_some()) {
+                    // Path rỗng là `/` với axum: chuẩn hoá trước khi so, để báo lỗi rõ thay vì để axum dừng tiến trình.
+                    let path = if path.is_empty() { "/".to_owned() } else { path.clone() };
+                    found.insert((path, method.to_uppercase()));
+                }
+            }
+        }
+        found
+    };
+    let mut collisions = Vec::new();
+    // Webhook cùng tên: khi gộp tài liệu một bản đè bản kia, mất mô tả không báo.
+    if let (Some(old), Some(new)) = (&earlier.get_openapi().webhooks, &added.get_openapi().webhooks)
+    {
+        for name in old.paths.keys().filter(|name| new.paths.contains_key(*name)) {
+            collisions.push(format!("webhook `{name}` is declared twice"));
+        }
+    }
+    let added = pairs(added);
+    if added.is_empty() {
+        return collisions;
+    }
+    let mut known: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    for (path, method) in pairs(earlier) {
+        known.entry(path).or_default().insert(method);
+    }
+    // Hỏi chính bộ khớp route của axum (matchit, cùng bản axum ghim). Cùng path và khác method thì axum gộp, không
+    // xung đột.
+    let mut matcher = matchit::Router::new();
+    for path in known.keys() {
+        let _ = matcher.insert(path.as_str(), ());
+    }
+    for (path, method) in &added {
+        if let Some(methods) = known.get(path) {
+            if methods.contains(method) {
+                collisions.push(format!("{method} {path} is declared twice"));
+            }
+            continue;
+        }
+        if let Err(error) = matcher.insert(path.as_str(), ()) {
+            collisions.push(format!("{method} {path} conflicts with an earlier route: {error}"));
+            continue;
+        }
+        known.entry(path.clone()).or_default().insert(method.clone());
+    }
+    collisions
+}
+
 async fn no_store_response(mut response: axum::response::Response) -> axum::response::Response {
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
@@ -268,6 +343,10 @@ impl Routes {
     // Cho kernel ghép vào router của module (chỗ duy nhất kiểu của utoipa-axum lộ ra, trong crate).
     pub(crate) fn into_router(self) -> OpenApiRouter {
         self.0
+    }
+
+    pub(crate) fn as_router(&self) -> &OpenApiRouter {
+        &self.0
     }
 }
 

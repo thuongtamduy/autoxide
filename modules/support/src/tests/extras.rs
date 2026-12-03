@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_compliance::api::{CaseRef, ComplaintFromTicket, ComplaintIntake};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
@@ -48,8 +49,8 @@ impl ResourceResolver for Orders {
 }
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

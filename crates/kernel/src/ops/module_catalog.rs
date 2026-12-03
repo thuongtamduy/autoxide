@@ -33,10 +33,11 @@ use crate::error::Error;
 use crate::i18n::Language;
 use crate::mcp::Tool;
 use crate::migration::{Migrator, ModuleMigrations};
-use crate::module::Module;
 use crate::response::{Data, Problem};
 
 /// Permission to view the module registry.
+mod describe;
+
 pub(crate) const MODULES_READ: Permission = Permission::new(
     "kernel.modules.read",
     "See the installed modules and what each declares: permissions, events, jobs, schedules, \
@@ -109,7 +110,7 @@ impl ModuleCatalog {
     /// Fills the registry from the modules that have started. Call once; later calls are ignored.
     pub(crate) fn fill(
         &self,
-        modules: &[Box<dyn Module>],
+        modules: &[crate::module::Loaded],
         entitlements: &crate::entitlement::EntitlementCatalog,
     ) {
         let entries = modules
@@ -126,7 +127,7 @@ impl ModuleCatalog {
                 // trạng thái báo lỗi (module `auth`, `webhooks`).
                 let set = ModuleMigrations::new(name, migrations).with_upgrades(module.upgrades());
                 let migrator = Migrator::new(vec![set]).ok();
-                let mut info = ModuleInfo::describe(module.as_ref(), position, migration_names);
+                let mut info = ModuleInfo::describe(module, position, migration_names);
                 info.always_enabled = entitlements.is_always_enabled(name);
                 info.requires =
                     entitlements.requires(name).into_iter().map(str::to_owned).collect();
@@ -137,7 +138,9 @@ impl ModuleCatalog {
         let _ = self.entries.set(entries);
         let checks = modules
             .iter()
-            .flat_map(|module| module.checks().into_iter().map(|check| (module.name(), check)))
+            .flat_map(|module| {
+                module.registered().checks.clone().into_iter().map(|check| (module.name(), check))
+            })
             .collect();
         let _ = self.checks.set(checks);
     }
@@ -317,182 +320,6 @@ pub(crate) struct ModuleInfo {
     /// `official`, or `experimental`: the module's API and data may still change between
     /// releases, and it only runs where the installation turns it on (`AUTOXIDE_MODULES`).
     stability: String,
-}
-
-impl ModuleInfo {
-    fn describe(module: &dyn Module, position: usize, migrations: Vec<String>) -> Self {
-        let name = module.name();
-        let mut languages: Vec<String> =
-            module.translations().into_iter().map(|(language, _)| language.to_owned()).collect();
-        languages.sort();
-        languages.dedup();
-        let deprecations = module.deprecations();
-        ModuleInfo {
-            name: name.to_owned(),
-            description: module.description().to_owned(),
-            resources: module
-                .mcp_resources()
-                .into_iter()
-                .map(|resource| {
-                    let resource = resource.qualify(name);
-                    ModuleResource {
-                        uri: resource.uri().to_owned(),
-                        name: resource.name().to_owned(),
-                        description: resource.description().to_owned(),
-                        mime_type: resource.mime_type().to_owned(),
-                        permissions: resource
-                            .permission()
-                            .map(|permission| permission.name().to_owned())
-                            .into_iter()
-                            .collect(),
-                    }
-                })
-                .collect(),
-            prompts: module
-                .prompts()
-                .into_iter()
-                .map(|prompt| ModulePrompt {
-                    name: format!("{name}.{}", prompt.name()),
-                    description: prompt.description().to_owned(),
-                    arguments: prompt
-                        .arguments()
-                        .iter()
-                        .map(|argument| ModulePromptArgument {
-                            name: argument.name.to_owned(),
-                            description: argument.description.to_owned(),
-                            required: argument.required,
-                        })
-                        .collect(),
-                    tools: prompt
-                        .uses_short()
-                        .iter()
-                        .map(|tool| format!("{name}.{tool}"))
-                        .collect(),
-                })
-                .collect(),
-            internal: INTERNAL.contains(&name),
-            position: u32::try_from(position).unwrap_or(u32::MAX),
-            permissions: module
-                .permissions()
-                .into_iter()
-                .map(|permission| ModulePermission {
-                    name: permission.name().to_owned(),
-                    description: permission.description().to_owned(),
-                    risk: permission.risk().as_str().to_owned(),
-                })
-                .collect(),
-            events: module
-                .events()
-                .into_iter()
-                .map(|event| ModuleEvent {
-                    name: event.name().to_owned(),
-                    description: event.description().to_owned(),
-                    stream_permission: event
-                        .stream_permission()
-                        .map(|permission| permission.name().to_owned()),
-                    stream_audience: event.stream_permission().is_some() && event.has_audience(),
-                })
-                .collect(),
-            subscriptions: module
-                .subscriptions()
-                .iter()
-                .map(|subscription| subscription.event().to_owned())
-                .collect(),
-            jobs: module.jobs().iter().map(|job| job.kind().to_owned()).collect(),
-            schedules: module
-                .schedules()
-                .into_iter()
-                .map(|schedule| ModuleSchedule {
-                    name: schedule.name.to_owned(),
-                    kind: schedule.kind.to_owned(),
-                    every_seconds: schedule.every.as_secs(),
-                })
-                .collect(),
-            tools: module
-                .tools()
-                .into_iter()
-                .map(|tool| {
-                    let tool = tool.qualify(name);
-                    ModuleTool {
-                        name: tool.name().to_owned(),
-                        description: tool.description().to_owned(),
-                        permissions: tool
-                            .permission()
-                            .into_iter()
-                            .chain(tool.alternative())
-                            .map(|permission| permission.name().to_owned())
-                            .collect(),
-                        read_only: tool.is_read_only(),
-                        destructive: tool.is_destructive(),
-                        deprecation: deprecations
-                            .iter()
-                            .find(|deprecation| {
-                                deprecation
-                                    .tool
-                                    .is_some_and(|short| tool.name() == format!("{name}.{short}"))
-                            })
-                            .map(|deprecation| ModuleToolDeprecation {
-                                since: deprecation.since.to_owned(),
-                                sunset: deprecation.sunset.map(str::to_owned),
-                                successor: deprecation
-                                    .successor
-                                    .map(|successor| format!("{name}.{successor}")),
-                            }),
-                    }
-                })
-                .collect(),
-            deprecations: deprecations
-                .iter()
-                .filter(|deprecation| !deprecation.is_tool())
-                .map(|deprecation| ModuleDeprecation {
-                    method: deprecation.method.to_string(),
-                    path: format!("{}/{name}{}", crate::http::API_PREFIX, deprecation.path),
-                    since: deprecation.since.to_owned(),
-                    sunset: deprecation.sunset.map(str::to_owned),
-                    successor: deprecation.successor.map(str::to_owned),
-                })
-                .collect(),
-            languages,
-            migrations: migrations
-                .into_iter()
-                .map(|name| ModuleMigration { name, applied: None })
-                .collect(),
-            features: module
-                .features()
-                .into_iter()
-                .map(|feature| ModuleFeature {
-                    key: feature.key().to_owned(),
-                    description: feature.description().to_owned(),
-                })
-                .collect(),
-            limits: module
-                .limits()
-                .into_iter()
-                .map(|limit| {
-                    let kind = limit.kind();
-                    ModuleLimit {
-                        key: limit.key().to_owned(),
-                        description: limit.description().to_owned(),
-                        kind: kind.as_str().to_owned(),
-                        unit: match kind {
-                            crate::entitlement::LimitKind::Amount { unit } => Some(unit.to_owned()),
-                            _ => None,
-                        },
-                        period: match kind {
-                            crate::entitlement::LimitKind::Metered { .. } => {
-                                Some("month".to_owned())
-                            }
-                            _ => None,
-                        },
-                        parts: limit.parts().map(str::to_owned),
-                    }
-                })
-                .collect(),
-            always_enabled: false,
-            requires: Vec::new(),
-            stability: module.stability().as_str().to_owned(),
-        }
-    }
 }
 
 /// A feature a plan can turn on or off.

@@ -1,8 +1,9 @@
 //! Giới hạn request theo khách: khách A gửi quá mức thì 429 `tenant_rate_limited` kèm
 //! `Retry-After`; khách B không bị khách A làm nghẽn. Đếm trong bộ nhớ và đếm chung qua database.
 
+use autoxide_kernel::module::Manifest;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::json;
 
 async fn app(test: &TestDatabase, store: &str) -> TestApp {
@@ -158,27 +159,29 @@ struct Greeting {
 }
 
 impl autoxide_kernel::module::Module for Asking {
-    fn name(&self) -> &'static str {
-        "ask"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("ask", "")
     }
 
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        vec![
-            autoxide_kernel::mcp::Tool::new(
-                "greet",
-                "Greet someone.",
-                |_: autoxide_kernel::tenancy::TenantContext,
-                 _: autoxide_kernel::access::Principal,
-                 input: GreetInput| async move {
-                    Ok::<_, autoxide_kernel::error::Error>(Greeting {
-                        text: format!("Hello, {}", input.name),
-                    })
-                },
-            )
-            .for_any_signed_in()
-            .read_only()
-            .asks_for(&["name"], "Who should I greet?"),
-        ]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.tools([autoxide_kernel::mcp::Tool::new(
+            "greet",
+            "Greet someone.",
+            |_: autoxide_kernel::tenancy::TenantContext,
+             _: autoxide_kernel::access::Principal,
+             input: GreetInput| async move {
+                Ok::<_, autoxide_kernel::error::Error>(Greeting {
+                    text: format!("Hello, {}", input.name),
+                })
+            },
+        )
+        .for_any_signed_in()
+        .read_only()
+        .asks_for(&["name"], "Who should I greet?")])?;
+        Ok(())
     }
 }
 

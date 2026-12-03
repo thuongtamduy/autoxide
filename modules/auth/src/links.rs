@@ -45,6 +45,6 @@ pub(crate) const EMAIL_CHANGE_REPORT: TenantSetting = TenantSetting::link(
     &["{token}"],
 );
 
-/// Mọi link của `auth` (khai qua `Module::tenant_settings`).
+/// Mọi link của `auth` (khai qua `Manifest::tenant_settings`).
 pub(crate) const ALL: [TenantSetting; 5] =
     [PASSWORD_RESET, EMAIL_VERIFICATION, INVITATION, LOGIN_LINK, EMAIL_CHANGE_REPORT];

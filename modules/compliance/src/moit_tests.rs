@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId};
@@ -41,8 +42,8 @@ impl ResourceResolver for FakePages {
 struct FakeContent;
 
 impl Module for FakeContent {
-    fn name(&self) -> &'static str {
-        "content"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("content", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -523,9 +524,22 @@ async fn ho_so_cua_nguoi_ban_chi_trong_pham_vi_nut() {
             .unwrap();
         let tenant = app.default_tenant();
         let transaction = tenant.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap();
+        let root = OrgTree::insert_root(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+        )
+        .await
+        .unwrap();
         for org in [seller_a, seller_b] {
-            OrgTree::insert(&transaction, DEFAULT_TENANT, org, root, 8).await.unwrap();
+            OrgTree::insert(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                DEFAULT_TENANT,
+                org,
+                root,
+                8,
+            )
+            .await
+            .unwrap();
         }
         transaction.commit().await.unwrap();
         let mut ids = Vec::new();

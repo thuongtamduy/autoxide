@@ -126,10 +126,37 @@ pub(crate) async fn setup(test: &TestDatabase, legal: bool) -> Setup {
     builder = builder.user("clerk", 99, &[]);
     let app = builder.module(crate::module()).build().await.unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.chain, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, tree.chain, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, tree.chain, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.chain,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.a,
+        tree.chain,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.b,
+        tree.chain,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     if legal {
         load_legal(&app).await;
@@ -261,7 +288,7 @@ pub(crate) async fn expire_now(setup: &Setup, order: Uuid) -> bool {
     write.commit().await.unwrap();
     autoxide_kernel::job::JobQueue::new("promotions")
         .enqueue_database(
-            setup.app.database().write(),
+            &autoxide_kernel::db::executor_for_tests(setup.app.database().write()),
             &ExpireHoldsNow {},
             autoxide_kernel::job::EnqueueOptions::default(),
         )

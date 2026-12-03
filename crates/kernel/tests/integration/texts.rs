@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::texts::{OverridableText, TextOverrides};
@@ -16,20 +17,16 @@ use serde_json::json;
 struct Shop(Arc<Mutex<Option<TextOverrides>>>);
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn overridable_texts(&self) -> Vec<OverridableText> {
-        vec![
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").overridable_texts([
             OverridableText::new("shop.term.order", "Order"),
             OverridableText::new("shop.greeting", "Hello {name}, your order {number} is ready"),
             OverridableText::new("shop.consent", "I agree to the terms").legal(),
-        ]
+        ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.text_overrides());
+        *self.0.lock().unwrap() = Some(context.kernel::<TextOverrides>()?);
         Ok(())
     }
 }

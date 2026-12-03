@@ -1,5 +1,5 @@
 //! Configuration for the UI (UI brief C): `GET /api/v1/kernel/client-config` gathers the
-//! section each module declares through [`Module::client_config`](crate::module::Module::client_config) — only
+//! section each module declares through [`StartContext::client_config`](crate::module::StartContext::client_config) — only
 //! non-secret values the UI needs so it does not have to guess the core's defaults (language, upload
 //! limits, public address…).
 //!
@@ -22,7 +22,6 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::error::Error;
-use crate::module::Module;
 use crate::response::{Data, Problem};
 
 /// Per-tenant values of a UI configuration section.
@@ -94,15 +93,11 @@ pub(crate) struct ClientConfigs(Arc<OnceLock<Vec<(&'static str, ClientSection)>>
 impl ClientConfigs {
     /// Filled from the modules that have started. A module that returns an error has no section (the error is
     /// logged).
-    pub(crate) fn fill(&self, modules: &[Box<dyn Module>]) {
+    pub(crate) fn fill(&self, modules: &[crate::module::Loaded]) {
         let sections = modules
             .iter()
-            .filter_map(|module| match module.client_config() {
-                Ok(section) => section.map(|section| (module.name(), section)),
-                Err(error) => {
-                    tracing::error!(module = module.name(), %error, "client config left out");
-                    None
-                }
+            .filter_map(|module| {
+                module.registered().client_config.clone().map(|section| (module.name(), section))
             })
             .collect();
         let _ = self.0.set(sections);

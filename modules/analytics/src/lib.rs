@@ -2,7 +2,7 @@
 //! liệu người đọc cho bên thứ ba, mặc định không cookie, chỉ giữ số đã gộp lâu dài.
 //!
 //! - Website gửi sự kiện qua `POST /api/v1/analytics/public/events`; module khác khai loại sự kiện
-//!   (`Module::analytics_events`) và phễu (`Module::funnels`) của mình; sự kiện phía máy chủ rút từ
+//!   (`UnstableManifest::analytics_events`) và phễu (`UnstableManifest::funnels`) của mình; sự kiện phía máy chủ rút từ
 //!   event của module (`ingest.rs`).
 //! - Phiên ẩn danh với khoá xoay mỗi ngày, không lưu IP hay user agent (`ingest.rs`).
 //! - Job mỗi giờ gộp theo ngày (`rollup.rs`); báo cáo chỉ đọc bảng gộp (`reports.rs`).

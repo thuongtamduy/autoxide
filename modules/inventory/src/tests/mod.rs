@@ -13,6 +13,7 @@ mod public;
 mod purchasing;
 mod reservations;
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,7 +22,6 @@ use autoxide_catalog::api::{BundleComponent, Catalog, ProductKind, VariantSnapsh
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
@@ -184,10 +184,29 @@ pub(crate) async fn shop_with<'a>(
         .provide::<dyn OrgDirectory>(orgs.clone());
     let app = extra(builder, &tree).module(crate::module()).build().await.unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.chain, root, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.chain,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     for unit in [tree.a, tree.b, tree.store] {
-        OrgTree::insert(&write, DEFAULT_TENANT, unit, tree.chain, 8).await.unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            unit,
+            tree.chain,
+            8,
+        )
+        .await
+        .unwrap();
     }
     write.commit().await.unwrap();
     Shop { app, catalog, orgs, tree }
@@ -265,25 +284,32 @@ impl Emitter {
 }
 
 impl Module for Emitter {
-    fn name(&self) -> &'static str {
-        self.name
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
+            .migrations({
+                let name = self.name;
+                move || {
+                    vec![
+                        autoxide_kernel::event::outbox_migration("m0001_events", name),
+                        autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", name),
+                        autoxide_kernel::tenancy::migration::adopt(
+                            "m0003_tenancy_events",
+                            vec![autoxide_kernel::event::tenant_table(name)],
+                        ),
+                        autoxide_kernel::event::outbox_access_migration("k0001_event_access", name),
+                    ]
+                }
+            })
+            .events(
+                self.events
+                    .iter()
+                    .map(|name| EventInfo::new(name, "Test event."))
+                    .collect::<Vec<_>>(),
+            )
     }
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", self.name),
-            autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", self.name),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy_events",
-                vec![autoxide_kernel::event::tenant_table(self.name)],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", self.name),
-        ]
-    }
-    fn events(&self) -> Vec<EventInfo> {
-        self.events.iter().map(|name| EventInfo::new(name, "Test event.")).collect()
-    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        *self.outbox.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }
@@ -312,7 +338,16 @@ pub(crate) async fn emit<E: autoxide_kernel::event::Event>(
     let outbox = outbox.lock().unwrap().clone().unwrap();
     let tenant = app.default_tenant();
     let transaction = app.database().begin_write().await.unwrap();
-    outbox.record(&transaction, &tenant, Actor::system(), subject, event).await.unwrap();
+    outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            Actor::system(),
+            subject,
+            event,
+        )
+        .await
+        .unwrap();
     transaction.commit().await.unwrap();
 }
 

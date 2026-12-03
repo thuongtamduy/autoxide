@@ -9,12 +9,13 @@ use autoxide_kernel::access::Permission;
 use autoxide_kernel::db::{
     Cond, Queries as _, Record, TenantKey, all_tenants_for_tests, register_tenant_tables_for_tests,
 };
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::custom_fields::{CustomFieldTarget, CustomFields};
 use autoxide_kernel::unstable::tags::TagIndex;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -28,16 +29,10 @@ const INDEX_MODULE: &str = "kernel_t";
 struct Vault;
 
 impl Module for Vault {
-    fn name(&self) -> &'static str {
-        "vault"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![BOX_READ, BOX_WRITE]
-    }
-
-    fn custom_field_targets(&self) -> Vec<CustomFieldTarget> {
-        vec![CustomFieldTarget::new(KIND, BOX_READ, BOX_WRITE)]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("vault", "").permissions([BOX_READ, BOX_WRITE]).unstable(|unstable| {
+            unstable.custom_field_targets([CustomFieldTarget::new(KIND, BOX_READ, BOX_WRITE)])
+        })
     }
 }
 

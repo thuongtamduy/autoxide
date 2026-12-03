@@ -789,12 +789,14 @@ struct Profile {
     test: bool,
 }
 
-/// Tên các crate được chọn nếu TẤT CẢ đều là crate công cụ (`Role::Tool`); không thì `None`.
+/// Tên các crate được chọn nếu TẤT CẢ đều là crate công cụ (`xtask`, `crates/cli`); không thì `None`.
 fn tools_only(workspace: &Workspace, crates: &BTreeSet<String>) -> Option<Vec<String>> {
     let selected: Vec<&crate::workspace::Package> =
         workspace.packages.iter().filter(|package| crates.contains(&package.name)).collect();
     let all_tools = !selected.is_empty()
-        && selected.iter().all(|package| matches!(package.role, crate::workspace::Role::Tool));
+        && selected.iter().all(|package| {
+            matches!(package.role, crate::workspace::Role::Tool | crate::workspace::Role::Cli)
+        });
     all_tools.then(|| selected.iter().map(|package| package.name.clone()).collect())
 }
 

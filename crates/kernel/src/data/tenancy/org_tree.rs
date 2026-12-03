@@ -475,7 +475,7 @@ impl OrgTree {
     /// SeaORM condition "column `column` is a node in the branch of one of `roots`": `column IN
     /// (SELECT descendant_id FROM kernel_org_closure WHERE tenant_id = … AND ancestor_id IN …)`.
     /// One indexed subquery, without pouring the ID list into memory.
-    pub fn subtree_condition<Col: ColumnTrait>(
+    pub(crate) fn subtree_condition<Col: ColumnTrait>(
         tenant: TenantId,
         roots: &[OrgId],
         column: Col,

@@ -33,7 +33,7 @@ Hợp đồng là `docs/openapi.json`, phục vụ ở `/api/v1/openapi.json`.
 - Trong `/api/v1` không có gì bị phá vỡ, ở bất kỳ bản nào: không bỏ hay đổi tên endpoint, không thêm
   đầu vào bắt buộc, không bỏ hay đổi kiểu trường của response, không đổi nghĩa của status code.
 - Thay đổi sẽ làm vỡ client thì làm thành **endpoint mới**. Endpoint cũ chạy y như cũ và được khai
-  deprecated (`Module::deprecations`): tài liệu OpenAPI đánh dấu `deprecated`, response mang header
+  deprecated (`Manifest::deprecations`): tài liệu OpenAPI đánh dấu `deprecated`, response mang header
   `Deprecation`, `Sunset` và `Link` (RFC 9745, RFC 8594) trỏ tới endpoint thay thế.
 - Endpoint deprecated chỉ bị bỏ sau **ngày sunset**, ít nhất **sáu tháng** sau bản phát hành khai
   deprecated, và không bao giờ trong một bản patch.
@@ -132,7 +132,7 @@ Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo
   duy nhất tính là phá vỡ. Bảng ở
   [`docs/MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md#độ-ổn-định-của-hợp-đồng-module).
 - Tới 1.0, các module đang được chuyển sang các lớp đó và đường cũ vẫn còn; `cargo xtask check` (và
-  `check-module` cho module ở repo riêng) chặn module phụ thuộc thẳng vào thư viện kernel đã bọc, trừ
+  `cargo autoxide check` cho module ở repo riêng) chặn module phụ thuộc thẳng vào thư viện kernel đã bọc, trừ
   các module còn trong danh sách chờ chuyển. 1.0 chỉ phát hành khi mọi module đã chuyển xong.
 - Phiên bản Rust tối thiểu theo bản Rust ổn định gần đây (`rust-toolchain.toml`). Nâng nó chỉ ở bản
   minor, không bao giờ ở bản patch, và có ghi trong changelog.

@@ -915,6 +915,27 @@ cả SQLite và Postgres.
 
 ### G1 — Phạm vi và hợp đồng 1.0
 
+- [x] Hợp đồng `Module` một cách làm cho mỗi việc: gom 49 hàm của trait và ~50 hàm đăng ký của `StartContext` thành một
+      cách khai báo (manifest hay trait con theo nhóm), mỗi khái niệm một đường đăng ký; giữ đường cũ `#[deprecated]` tới khi
+      mọi module đã chuyển; gỡ `TenantContext::legacy_default`
+      - [x] `Manifest` (builder, khái niệm thử nghiệm sau `Manifest::unstable`), đăng ký trong `start` (`subscribe`,
+            `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `seed_tenant`,
+            `sample_data`, `sandbox_copy`), `StartContext::kernel::<H>()`; `notes` chuyển làm mẫu; luật
+            `module-contract-legacy` (baseline 38 module) và `module-contract-mixed`; gỡ `legacy_default`
+
+      - [x] `contribute::<dyn Trait>` thay ~20 hàm đăng ký riêng của `StartContext` (`work_source`, `personal_data`…) và
+            `seed_tenant`/`sample_data`/`sandbox_copy`, hook của `relocation` — **làm trước khi chuyển cụm module đầu
+            tiên**; đăng ký có khoá (`resource_type`, `badge_source`…) giữ lệnh riêng,
+            getter và hàm đăng ký cũ đếm bằng luật `start-context-legacy`
+      - [x] Gỡ hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` (trước 1.0 gỡ thẳng, không
+            `#[deprecated]`): (1) kernel đọc `manifest()` và phần đăng ký trong `start` (`Loaded`); (2) module nội bộ
+            `kernel` / `antispam` và mọi module thử chuyển sang manifest — phần đăng ký của `kernel` cần mọi module đã
+            khởi động đi qua `StartContext::when_storage_known`; (3) trait chỉ còn `manifest` (bắt buộc), `configure`,
+            `start`, `dormant`; gỡ bộ chuyển, `Manifest::legacy`, trường `declared`, kiểm "trộn", getter / hàm đăng ký
+            cũ (công khai), `Relocation::on_switch`, luật `module-contract-legacy` / `module-contract-mixed` /
+            `start-context-legacy`. Kèm: `StartContext::routes` lần hai trùng route / webhook → lỗi khởi động;
+            `Routes::merge` giữ webhook; `Manifest::migrations` nhận closure; đóng góp một-mỗi-module hai lần → lỗi.
+            OpenAPI / bảng tool MCP không đổi (`regen --check`); kiểm độc lập bước 1 và module `kernel`
 - [x] Hai hạng hợp đồng: kernel tách lõi ổn định khỏi phần thử nghiệm (hoá đơn điện tử, ZNS, thoại, khối trang, phân tích,
       `bench_seed`… sau feature hay mô-đun `unstable`); module gắn nhãn hạng; `docs/COMPATIBILITY.md` (EN + VI) nói rõ hạng
       nào được cam kết gì
@@ -1008,9 +1029,14 @@ cả SQLite và Postgres.
       thêm danh sách, thêm quyền, thêm việc nền, thêm tool MCP)
 - [x] Rào chắn cho AI: `AGENTS.md` tiếng Anh, luật cho Cursor / Copilot ở gốc repo và trong module sinh ra, skill đi kèm;
       hướng dẫn xử lý các lỗi biên dịch thường gặp
-- [x] Mỗi vi phạm của `xtask check` / `check-module` có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
+- [x] Mỗi vi phạm của `xtask check` / `check-module` (nay `cargo autoxide check`) có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
       triển — `xtask/src/hints.rs` (test chặn luật thiếu dòng cách sửa), `cargo xtask doctor` (công cụ, toolchain ghim,
       PostgreSQL tuỳ chọn cho test, đĩa trống; ghi trong CONTRIBUTING)
+- [x] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
+      tải mã nguồn core — lệnh `cargo autoxide` (crate `crates/cli`, không phụ thuộc core): `new` sinh repo từ khuôn nhúng
+      (`template.bundle`, `cargo xtask regen` gói từ `examples/external-module`), `check` chạy luật module (thư viện dùng
+      chung với `xtask`, thay `check-module` / `new-module --external`); `./gate.sh --only example` dựng CLI, sinh repo,
+      `check`, lint + test SQLite (Postgres trên CI); cài bằng git tag tới khi đăng crates.io (`docs/RELEASING.md`)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
@@ -2028,3 +2054,26 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
       (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
       `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
       module của phiên khác
+
+### G2 — Không để thư viện níu chân (phần đã xong, 02/12/2026)
+
+- [x] Lớp HTTP: `#[endpoint]`, `routes!`, `Routes`, `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`,
+      `NoContent`, `Download`, `async_trait`
+- [x] `time::Duration` và các kiểu lịch dân sự của kernel (`TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`); đường cũ
+      `time::zone` / `from_local` / `parse_clock` / `Timestamp::in_zone` đã gỡ
+- [x] Chuyển 39 module sang lớp của kernel theo cụm (cụm 1, cụm 2, phần còn lại); `xtask/library-baseline.txt` rỗng,
+      `cargo xtask check` và `cargo autoxide check` chặn phụ thuộc trực tiếp vào thư viện đã có lớp; `read_latest()`
+- [x] `Database` thôi trả kết nối SeaORM ở hợp đồng ổn định (kết nối thô chỉ khi bật `unstable`); impl chung
+      `Executor for ConnectionTrait` gỡ, `Executor` niêm phong; `ping` / `server_version` / `close` trả `Error`
+- [x] Gate dựng binary không bật feature `testing` của kernel (`cargo clippy -p autoxide` trong `gate.sh`)
+- [x] `http::build` trả `http::AppRouter` kín; `serve` nhận nó; testkit `Client`, `McpClient`, `TestApp::router()`
+      hết lộ `axum`; gỡ đường cũ đổi `StatusCode` / `Method` với kiểu của `http`
+- [x] Một luật email cho cả repo (`email::is_valid`: `#[validate(email)]`, `auth`); chặn ký tự vô hình / giả dạng,
+      tên miền Unicode phải ở dạng chuẩn IDNA, ngoài ASCII chỉ chữ / số trước `@`
+- [x] Gỡ đường cũ của kernel không còn ai dùng (`search::starts_with`, `content_by_token`…); baseline
+      `stable-signatures` 46 → 33 dòng
+- [x] Nhịp và công cụ nâng thư viện: `cargo xtask deps` (bản lớn còn chậm, crate trùng phiên bản — mọi bản trùng
+      có thư viện của workspace thì workspace đã ghim bản mới nhất, phần còn lại chờ thư viện tầng dưới — và cảnh báo
+      RUSTSEC đang bỏ qua: ba mục qua `webauthn_rp` 0.3.0, bản mới nhất, chưa gỡ được); `--try <crate>` dựng thử bản
+      lớn trong worktree tạm và báo chỗ vỡ; nhịp ghi ở `docs/RELEASING.md`
+

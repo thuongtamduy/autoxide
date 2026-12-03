@@ -143,7 +143,7 @@ impl Module for CommentsModule {
             .config
             .clone()
             .ok_or_else(|| Error::internal("module `comments` started before it was configured"))?;
-        // Nghe event vòng đời do module sở hữu đích khai (`Module::resource_events`) cho các loại
+        // Nghe event vòng đời do module sở hữu đích khai (`Manifest::resource_events`) cho các loại
         // đích được bật — kernel đã kiểm event có thật, nên không cần biết module nào có mặt.
         let owner_events =
             posting::targets::owner_events(context.resource_events(), &config.target_types);

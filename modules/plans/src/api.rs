@@ -1,7 +1,7 @@
 //! Contract of the `plans` module for other modules and for the binary.
 //!
 //! Entitlements do NOT go through here: other modules ask `autoxide_kernel::entitlement::EntitlementsHandle`
-//! (obtained with `StartContext::entitlements`); the `plans` module is only the provider. What is here is the
+//! (obtained with `StartContext::kernel::<EntitlementsHandle>()`); the `plans` module is only the provider. What is here is the
 //! provisioning of new tenants by plan (step 35 item 5), for the `autoxide tenant create … --plan` command.
 
 use autoxide_kernel::error::Error;

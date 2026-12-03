@@ -1,4 +1,4 @@
-//! Lệnh `autoxide task`: liệt kê và chạy lệnh quản trị do module khai (`Module::tasks`).
+//! Lệnh `autoxide task`: liệt kê và chạy lệnh quản trị do module khai (`StartContext::task`).
 
 use std::process::ExitCode;
 
@@ -95,7 +95,7 @@ fn list(tasks: &[(String, Task)]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use autoxide_kernel::error::Error;
@@ -103,6 +103,7 @@ mod tests {
     use autoxide_kernel::task::{TaskArgs, TaskArgument, TaskRun};
 
     use super::*;
+    use autoxide_kernel::module::Manifest;
 
     struct Count;
 
@@ -119,21 +120,42 @@ mod tests {
     struct Counter;
 
     impl Module for Counter {
-        fn name(&self) -> &'static str {
-            "counter"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("counter", "")
         }
 
-        fn tasks(&self) -> Vec<Task> {
-            vec![
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), Error> {
+            context.task(
                 Task::new("count", "Counts things.", Arc::new(Count))
                     .argument(TaskArgument::required("what", "What to count."))
                     .argument(TaskArgument::optional("fail", "`true` to fail.")),
-            ]
+            )?;
+            Ok(())
         }
     }
 
-    fn modules() -> Modules {
-        Modules::new(vec![Box::new(Counter)]).unwrap()
+    /// Lệnh chỉ đăng ký trong `start`, nên phải khởi động module (trên database thử) rồi mới hỏi.
+    async fn with_modules(test: impl AsyncFnOnce(Modules)) {
+        autoxide_testkit::TestDatabase::run(async |database| {
+            let modules = started(database.url(), vec![Box::new(Counter)]).await;
+            test(modules).await;
+        })
+        .await
+        .unwrap();
+    }
+
+    pub(crate) async fn started(url: &str, list: Vec<Box<dyn Module>>) -> Modules {
+        let source = autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url)]);
+        let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
+        let config = autoxide_kernel::config::DatabaseConfig::read(&mut reader);
+        let config = reader.finish(config).unwrap().0;
+        let database = autoxide_kernel::database::Database::connect(&config).await.unwrap();
+        let mut modules = Modules::new(list).unwrap();
+        modules.start(&database).unwrap();
+        modules
     }
 
     fn raw(items: &[&str]) -> Vec<String> {
@@ -142,26 +164,31 @@ mod tests {
 
     #[tokio::test]
     async fn liet_ke_va_chay() {
-        let modules = modules();
-        let listed = execute(&modules, None, &[]).await.unwrap();
-        assert!(listed.contains("counter.count what=<…> [fail=<…>]"), "{listed}");
-        assert!(listed.contains("what (required): What to count."), "{listed}");
+        with_modules(async |modules| {
+            let listed = execute(&modules, None, &[]).await.unwrap();
+            assert!(listed.contains("counter.count what=<…> [fail=<…>]"), "{listed}");
+            assert!(listed.contains("what (required): What to count."), "{listed}");
 
-        let done = execute(&modules, Some("counter.count"), &raw(&["what=apples"])).await;
-        assert_eq!(done, Ok("counted apples".to_owned()));
+            let done = execute(&modules, Some("counter.count"), &raw(&["what=apples"])).await;
+            assert_eq!(done, Ok("counted apples".to_owned()));
+        })
+        .await;
     }
 
     #[tokio::test]
     async fn goi_sai_va_chay_hong_tach_rieng() {
-        let modules = modules();
-        let unknown = execute(&modules, Some("counter.nope"), &[]).await.unwrap_err();
-        assert!(
-            matches!(&unknown, Failure::Usage(message) if message.contains("no task `counter.nope`"))
-        );
-        let missing = execute(&modules, Some("counter.count"), &[]).await.unwrap_err();
-        assert_eq!(missing, Failure::Usage("missing argument(s): what".to_owned()));
-        let failed = execute(&modules, Some("counter.count"), &raw(&["what=x", "fail=true"])).await;
-        assert!(matches!(failed, Err(Failure::Run(_))), "{failed:?}");
+        with_modules(async |modules| {
+            let unknown = execute(&modules, Some("counter.nope"), &[]).await.unwrap_err();
+            assert!(
+                matches!(&unknown, Failure::Usage(message) if message.contains("no task `counter.nope`"))
+            );
+            let missing = execute(&modules, Some("counter.count"), &[]).await.unwrap_err();
+            assert_eq!(missing, Failure::Usage("missing argument(s): what".to_owned()));
+            let failed =
+                execute(&modules, Some("counter.count"), &raw(&["what=x", "fail=true"])).await;
+            assert!(matches!(failed, Err(Failure::Run(_))), "{failed:?}");
+        })
+        .await;
     }
 
     /// Lệnh của mọi module đăng ký trong binary khai hợp lệ, và `autoxide task` liệt kê được

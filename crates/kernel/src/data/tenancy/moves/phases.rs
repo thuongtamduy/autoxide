@@ -59,7 +59,9 @@ impl TenantMoves {
             rows: copied.iter().map(|table| table.rows).sum(),
         };
         let subject = format!("kernel.tenant:{}", moving.tenant_id);
-        self.outbox.record(&transaction, &context, actor, Some(subject), &event).await?;
+        self.outbox
+            .record(&crate::db::Raw::of(&transaction), &context, actor, Some(subject), &event)
+            .await?;
         transaction.commit().await?;
         verify(&tables, &source, &target, tenant).await?;
         self.set_state(self.control().write(), moving, runner, &to.name, COPIED, Some(&copied))

@@ -625,6 +625,20 @@ mod tests {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
             assert_eq!(fields(&problem), ["email", "name", "password"]);
 
+            // Luật email chung của kernel: tên miền phải có dấu chấm, địa chỉ IP bị từ chối; tên có dấu được nhận.
+            for email in ["abc@bar", "abc@[127.0.0.1]"] {
+                let body = json!({"email": email, "name": "Ada", "password": PASSWORD});
+                let (status, _, problem) =
+                    call(&app, "POST", "/users", Some(&admin), Some(body)).await;
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{email}: {problem}");
+                assert_eq!(fields(&problem), ["email"], "{email}");
+                assert_eq!(problem["errors"][0]["code"], "email", "{email}");
+            }
+            let body = json!({"email": "Người@Ví-Dụ.vn", "name": "Ada", "password": PASSWORD});
+            let (status, _, created) = call(&app, "POST", "/users", Some(&admin), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            assert_eq!(created["data"]["email"], "người@ví-dụ.vn");
+
             let body = json!({"name": "", "permissions": [], "current_password": ""});
             let (status, _, problem) =
                 call(&app, "POST", "/api-keys", Some(&admin), Some(body)).await;

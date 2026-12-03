@@ -47,7 +47,7 @@ pub(crate) const SHOP_ID: TenantSetting = TenantSetting::new(
 .group(CONNECTION_GROUP);
 ```
 
-Return them from `Module::tenant_settings`. The tenant then manages them with the API that already
+Return them from `Manifest::tenant_settings`. The tenant then manages them with the API that already
 exists:
 
 | What | REST | MCP tool |
@@ -110,7 +110,7 @@ message or invoice.
 
 Register a `ConnectionProbe` (`context.connection_probe`) that makes one cheap authenticated call, so
 the tenant can test the account from the settings page. Report each use with
-`context.connection_status().record(…)`; the message must not contain a secret.
+`context.kernel::<ConnectionStatus>()?.record(…)`; the message must not contain a secret.
 
 ## 4. Receive webhooks
 
@@ -212,8 +212,8 @@ twice, and two tenants with two accounts that never mix.
 
 - Add the module to `crates/app/src/modules.rs`, before the module that uses the contract, and its
   crate to `Cargo.toml` and `crates/app/Cargo.toml`.
-- Implement `Module::description`, `Module::stability` (`Stability::Experimental` until the adapter
-  has run against the real service) and `Module::depends_on` (what `start` requires).
+- Implement `Manifest::new`, `Manifest::stability` (`Stability::Experimental` until the adapter
+  has run against the real service) and `Manifest::depends_on` (what `start` requires).
 - Add the module's name to the experimental list in `crates/app/src/e2e/module_selection.rs`, a line
   to the table in `docs/MODULES.md` and `docs/MODULES.vi.md`, and its name to the module list expected
   in `crates/app/tests/integration/cli.rs`.

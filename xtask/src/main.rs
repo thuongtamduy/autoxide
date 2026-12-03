@@ -7,6 +7,8 @@
 //!   CI `semver` và lúc phát hành (xem `semver.rs`).
 //! - `sdk [--check | --extract-examples <dir>]` — sinh kiểu TypeScript và SDK Python từ
 //!   `docs/openapi.json`; `--check` (trong gate) báo khi file đã commit lệch (xem `sdk.rs`, `sdk_python.rs`).
+//! - `deps [--try <crate>]` — nhịp nâng thư viện: bản lớn còn chậm, crate trùng phiên bản, cảnh báo RUSTSEC đang bỏ
+//!   qua; `--try` dựng thử bản lớn mới trong worktree tạm và báo chỗ vỡ (xem `deps.rs`).
 //! - `upgrade-test [--from <tag>] [--image <image>] [--database …]` — test nâng cấp từ bản phát
 //!   hành trước bằng image Docker của nó; chạy trong CI và lúc phát hành (xem `upgrade.rs`).
 //! - `check` — kiểm luật ranh giới của workspace (xem `boundaries.rs`), bản dịch i18n
@@ -20,8 +22,7 @@
 //!   `Problem`, danh sách `Page<T>`).
 //!   `./gate.sh` gọi lệnh này; vi phạm thì gate đỏ.
 //! - `doctor` — máy của người phát triển đã đủ công cụ chưa, kèm lệnh cài từng thứ thiếu (xem `doctor.rs`).
-//! - `check-module <thư mục>` — các luật của `check` áp cho một module, chạy trên crate nằm ngoài
-//!   repo này (module ở repo riêng; xem `external.rs`).
+//! - Module ở repo riêng: `cargo autoxide new` / `cargo autoxide check` (crate `crates/cli`, chung luật với `check`).
 //! - `publish-check [--no-verify]` — đóng gói mọi crate như `cargo publish` rồi build thử
 //!   từng gói; chạy lúc phát hành, không đăng gì (xem `publish.rs`). Luật `publish-ready` của `check`
 //!   giữ metadata và phiên bản phụ thuộc nội bộ.
@@ -32,9 +33,7 @@
 //! - `coverage-api [--run]` — endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` chưa
 //!   được test nào gọi thành công; `--run` chạy `test-all` để đo trước (xem `coverage.rs`).
 //! - `new-module <module> <entity>` — sinh module mới từ khuôn `modules/notes` (xem
-//!   `scaffold.rs`). `new-module --external <dir> <module> <entity>
-//!   [--core-path <dir>]` — sinh một workspace Cargo riêng ngoài repo (module, binary, README, AGENTS.md,
-//!   CI mẫu) từ `examples/external-module`; `--core-path` trỏ core vào một bản checkout thay git tag.
+//!   `scaffold.rs`); `new-module --minimal <module>` từ khuôn `examples/external-module/hello`.
 //! - `test-all [--doc]` — mọi test của workspace, các file test chạy song song, trên database của
 //!   `TEST_DATABASE_URL`; phần test của `./gate.sh` đầy đủ (xem `affected.rs`).
 //! - `test-affected [--base <ref>]` — chạy test của crate bị sửa kể từ lần chạy xanh gần nhất
@@ -48,6 +47,12 @@
 //! - Hai lệnh test trên nhận thêm `--shard <k>/<n>` ở cuối: chỉ chạy phần thứ k trong n phần của
 //!   mọi test, để CI chạy n phần trên n máy cùng lúc (`./gate.sh --shard`).
 
+// Luật dùng chung với binary `cargo-autoxide` nằm ở crate `autoxide-cli`; nhập lại ở gốc để các file của xtask vẫn
+// gọi `crate::boundaries::…` như trước.
+use autoxide_cli::{
+    boundaries, i18n, library_layer, mcp_principal, source, tenancy, tenant_scope, workspace,
+};
+
 mod address_keys;
 mod affected;
 mod api_approval;
@@ -55,28 +60,22 @@ mod api_diff;
 mod api_shape;
 mod arazzo;
 mod baseline;
-mod boundaries;
 mod changelog;
 mod contract_tiers;
 mod coverage;
 mod deploy_metrics;
+mod deps;
 mod doc_language;
 mod docs;
 mod doctor;
 mod error_catalog;
 mod exhaustive;
-mod external;
-mod hints;
-mod i18n;
 mod lengths;
-mod library_layer;
 mod mcp_contract;
-mod mcp_principal;
 mod metric_labels;
 mod migration_releases;
 mod migration_safety;
 mod migration_schema;
-mod module_contract;
 mod permission_first;
 mod publish;
 mod regen;
@@ -86,21 +85,16 @@ mod sdk;
 mod sdk_python;
 mod semver;
 mod site_links;
-mod source;
 mod stable_signatures;
-mod tenancy;
-mod tenant_scope;
 mod test_shards;
 mod time_legacy;
 mod toolchain;
 mod upgrade;
-mod workspace;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: cargo xtask check
        cargo xtask doctor                        is this machine ready to work on Autoxide? (read-only)
-       cargo xtask check-module <dir>            the module rules of `check`, on a crate outside this repository
        cargo xtask coverage-api [--run]          endpoints and MCP tools no test calls successfully
        cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
@@ -111,11 +105,11 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
+       cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
        cargo xtask upgrade-test [--from <tag>|previous|oldest] [--image <image>] [--database sqlite|postgres|both]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
        cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
-       cargo xtask new-module --external <dir> <module> <entity> [--core-path <autoxide checkout>]
-                                                   a workspace of your own, outside this repository
+                                                   (a repository of your own: `cargo autoxide new`, crates/cli)
        cargo xtask test-affected [--base <ref>]   default base: the last green run, else origin/main
        cargo xtask test-affected --base <ref> --keep-env   on TEST_DATABASE_URL instead of SQLite
        cargo xtask test-all [--doc]               every test, on TEST_DATABASE_URL (default SQLite)
@@ -151,7 +145,6 @@ fn main() -> ExitCode {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["check"] => check(),
         ["doctor"] => doctor::run(),
-        ["check-module", dir] => check_module(dir),
         ["coverage-api"] => coverage_api(false),
         ["coverage-api", "--run"] => coverage_api(true),
         ["regen"] => regen(false),
@@ -172,14 +165,10 @@ fn main() -> ExitCode {
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
         ["upgrade-test", rest @ ..] => upgrade_test(rest),
+        ["deps"] => deps(None),
+        ["deps", "--try", name] => deps(Some(name)),
         ["new-module", "--minimal", module] => new_minimal_module(module),
         ["new-module", module, entity] => new_module(module, entity),
-        ["new-module", "--external", dir, module, entity] => {
-            new_external(dir, module, entity, None)
-        }
-        ["new-module", "--external", dir, module, entity, "--core-path", core] => {
-            new_external(dir, module, entity, Some(core))
-        }
         ["test-all"] => test_all(false, shard),
         ["test-all", "--doc"] => test_all(true, shard),
         ["test-affected"] => test_affected(None, false, shard),
@@ -291,6 +280,9 @@ fn regen(check: bool) -> ExitCode {
         if error_catalog::apply(&workspace, check)? {
             stale.push(error_catalog::FILE);
         }
+        if regen::template_bundle(&workspace.root, check)? {
+            stale.push(regen::TEMPLATE_BUNDLE);
+        }
         if check {
             for file in &stale {
                 eprintln!("{}", regen::stale_message(file));
@@ -329,6 +321,23 @@ fn sdk(check: bool) -> ExitCode {
     }
 }
 
+fn deps(try_crate: Option<&str>) -> ExitCode {
+    let result =
+        workspace::load().map_err(|error| error.to_string()).and_then(
+            |workspace| match try_crate {
+                Some(name) => deps::try_major(&workspace.root, name),
+                None => deps::report(&workspace.root),
+            },
+        );
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("xtask deps: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn upgrade_test(args: &[&str]) -> ExitCode {
     let result = upgrade::parse(args).and_then(|options| {
         let workspace = workspace::load().map_err(|error| error.to_string())?;
@@ -354,26 +363,6 @@ fn sdk_examples(dir: &str) -> ExitCode {
         }
         Err(error) => {
             eprintln!("xtask sdk: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn check_module(dir: &str) -> ExitCode {
-    match external::check(std::path::Path::new(dir)) {
-        Ok((module, violations)) if violations.is_empty() => {
-            println!("xtask check-module: module `{module}`, no violations");
-            ExitCode::SUCCESS
-        }
-        Ok((_, violations)) => {
-            for violation in &violations {
-                eprintln!("{violation}");
-            }
-            eprintln!("xtask check-module: {} violation(s)", violations.len());
-            ExitCode::FAILURE
-        }
-        Err(error) => {
-            eprintln!("xtask check-module: {error}");
             ExitCode::FAILURE
         }
     }
@@ -409,16 +398,6 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(layer.violations);
-        // Hợp đồng module một đường: module còn khai bằng hàm cũ ở
-        // `module-contract-legacy.txt`, chỉ giảm.
-        let mut contract = module_contract::check(&workspace)?;
-        // Getter và hàm đăng ký cũ của `StartContext`, cùng file danh sách.
-        contract.extend(module_contract::check_start_context(&workspace)?);
-        let contract = baseline::apply_file(&workspace.root, module_contract::BASELINE, contract)?;
-        for warning in &contract.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(contract.violations);
         // Đường cũ của `autoxide_kernel::time` (nhận / trả kiểu `jiff`): chỗ cũ ở `time-legacy-baseline.txt`, chỉ giảm.
         let time = time_legacy::check(&workspace)?;
         let time = baseline::apply_file(&workspace.root, time_legacy::BASELINE, time)?;
@@ -459,6 +438,14 @@ fn check() -> ExitCode {
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
         violations.extend(toolchain::check(&workspace.root)?);
+        // Khuôn nhúng của `cargo autoxide new` khớp `examples/external-module` (rẻ: chỉ đọc file).
+        if regen::template_bundle(&workspace.root, true)? {
+            violations.push(boundaries::Violation {
+                rule: "generated-file",
+                location: regen::TEMPLATE_BUNDLE.to_owned(),
+                message: "out of date with examples/external-module or modules/".to_owned(),
+            });
+        }
         // Danh sách file mà PR chỉ đổi chúng thì CI bỏ phần Rust.
         violations.extend(rust_free::check(&workspace)?);
         // Hình dạng thống nhất của API trên docs/openapi.json.
@@ -570,75 +557,6 @@ fn changelog() -> ExitCode {
         }
         Err(error) => {
             eprintln!("xtask changelog: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn new_external(dir: &str, module: &str, entity: &str, core_path: Option<&str>) -> ExitCode {
-    let result = workspace::load().and_then(|workspace| {
-        let version = semver::workspace_version(&workspace.root)?;
-        let core_dir = match core_path {
-            Some(path) => Some(
-                std::fs::canonicalize(path)
-                    .map_err(|error| format!("--core-path {path}: {error}"))?,
-            ),
-            None => None,
-        };
-        let core = match &core_dir {
-            Some(path) => scaffold::CoreSource::Path(path),
-            None => scaffold::CoreSource::Tag(&version),
-        };
-        let written = scaffold::new_external(
-            &workspace.root,
-            std::path::Path::new(dir),
-            module,
-            entity,
-            &core,
-        )?;
-        // Tên mới dài / ngắn hơn tên khuôn làm lệch định dạng (thứ tự import, độ dài dòng): định dạng
-        // lại để khung sinh ra qua `cargo fmt --check` của `check.sh` ngay. Không có rustfmt thì chỉ báo.
-        let formatted = std::process::Command::new("cargo")
-            .args(["fmt", "--all"])
-            .current_dir(dir)
-            .status()
-            .is_ok_and(|status| status.success());
-        if !formatted {
-            eprintln!("xtask new-module: `cargo fmt --all` failed in {dir}; run it there yourself");
-        }
-        let source = match &core_dir {
-            Some(path) => format!("the Autoxide checkout at {}", path.display()),
-            None => format!("Autoxide by the git tag v{version}"),
-        };
-        Ok((written.len(), source))
-    });
-    match result {
-        Ok((files, source)) => {
-            println!(
-                "Created {dir} ({files} files): module `{module}` and the server `acme`, from \
-                 examples/external-module."
-            );
-            println!("It depends on {source}.");
-            println!();
-            println!("Next (README.md of the new folder, docs/guides/writing-a-module.md):");
-            println!(
-                "  1. cd {dir} && git init && ./check.sh      (format, lints, tests on SQLite)"
-            );
-            println!(
-                "  2. cargo run -p acme-server -- migrate up && cargo run -p acme-server -- serve"
-            );
-            println!(
-                "  3. Rewrite the tables, service, descriptions and locales/vi.json for your feature;"
-            );
-            println!(
-                "     rename `acme` to your own name. AGENTS.md holds the rules for AI agents."
-            );
-            println!("  4. cargo xtask check-module {dir}/{module}   (from this repository)");
-            println!("  5. Push: .github/workflows/ci.yml runs check.sh on SQLite and PostgreSQL.");
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("xtask new-module: {error}");
             ExitCode::FAILURE
         }
     }

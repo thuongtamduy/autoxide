@@ -13,6 +13,7 @@ mod wishlist_alerts;
 
 pub(crate) use autoxide_compliance::api::testing::FakeConsentLedger;
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
@@ -23,7 +24,6 @@ use autoxide_compliance::api::{AccountVerification, VerificationLevel};
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantId, root_of};
@@ -90,25 +90,32 @@ pub(crate) struct Emitter {
 }
 
 impl Module for Emitter {
-    fn name(&self) -> &'static str {
-        self.name
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
+            .migrations({
+                let name = self.name;
+                move || {
+                    vec![
+                        autoxide_kernel::event::outbox_migration("m0001_events", name),
+                        autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", name),
+                        autoxide_kernel::tenancy::migration::adopt(
+                            "m0003_tenancy_events",
+                            vec![autoxide_kernel::event::tenant_table(name)],
+                        ),
+                        autoxide_kernel::event::outbox_access_migration("k0001_event_access", name),
+                    ]
+                }
+            })
+            .events(
+                self.events
+                    .iter()
+                    .map(|name| EventInfo::new(name, "Test event."))
+                    .collect::<Vec<_>>(),
+            )
     }
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", self.name),
-            autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", self.name),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy_events",
-                vec![autoxide_kernel::event::tenant_table(self.name)],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", self.name),
-        ]
-    }
-    fn events(&self) -> Vec<EventInfo> {
-        self.events.iter().map(|name| EventInfo::new(name, "Test event.")).collect()
-    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        *self.outbox.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }
@@ -256,10 +263,36 @@ pub(crate) async fn shop_with(test: &TestDatabase, settings: &[(&str, &str)]) ->
         .await
         .unwrap();
     let write = app.database().begin_write().await.unwrap();
-    OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, chain, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, chain, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, chain, 8).await.unwrap();
+    OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+        .await
+        .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        chain,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.a,
+        chain,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.b,
+        chain,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     Shop {
         app,
@@ -285,7 +318,16 @@ impl Shop {
         let outbox = outbox.lock().unwrap().clone().unwrap();
         let tenant = self.default_tenant();
         let transaction = self.database().begin_write().await.unwrap();
-        outbox.record(&transaction, &tenant, Actor::system(), None, event).await.unwrap();
+        outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &tenant,
+                Actor::system(),
+                None,
+                event,
+            )
+            .await
+            .unwrap();
         transaction.commit().await.unwrap();
     }
 
@@ -335,19 +377,49 @@ impl Shop {
         let write = self.database().write();
         match kind {
             crate::jobs::EXPIRE_POINTS => {
-                queue.enqueue_database(write, &ExpirePointsNow {}, options()).await
+                queue
+                    .enqueue_database(
+                        &autoxide_kernel::db::executor_for_tests(write),
+                        &ExpirePointsNow {},
+                        options(),
+                    )
+                    .await
             }
             crate::jobs::RELEASE_EXPIRED_HOLDS => {
-                queue.enqueue_database(write, &ReleaseHoldsNow {}, options()).await
+                queue
+                    .enqueue_database(
+                        &autoxide_kernel::db::executor_for_tests(write),
+                        &ReleaseHoldsNow {},
+                        options(),
+                    )
+                    .await
             }
             crate::jobs::BIRTHDAY_VOUCHERS => {
-                queue.enqueue_database(write, &BirthdayNow {}, options()).await
+                queue
+                    .enqueue_database(
+                        &autoxide_kernel::db::executor_for_tests(write),
+                        &BirthdayNow {},
+                        options(),
+                    )
+                    .await
             }
             crate::jobs::EVALUATE_TIERS => {
-                queue.enqueue_database(write, &TiersNow {}, options()).await
+                queue
+                    .enqueue_database(
+                        &autoxide_kernel::db::executor_for_tests(write),
+                        &TiersNow {},
+                        options(),
+                    )
+                    .await
             }
             crate::jobs::SEND_WISHLIST_ALERTS => {
-                queue.enqueue_database(write, &WishlistAlertsNow {}, options()).await
+                queue
+                    .enqueue_database(
+                        &autoxide_kernel::db::executor_for_tests(write),
+                        &WishlistAlertsNow {},
+                        options(),
+                    )
+                    .await
             }
             other => panic!("no test job for `{other}`"),
         }

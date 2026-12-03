@@ -9,6 +9,7 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::mail::Mailer;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -21,22 +22,24 @@ use crate::testing::{Entries, FakeMailer};
 struct TestContent;
 
 impl Module for TestContent {
-    fn name(&self) -> &'static str {
-        "content"
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![
-            EventInfo::new("content.entry_archived", "Archived."),
-            EventInfo::new("content.entry_deleted", "Deleted."),
-        ]
-    }
-
-    fn resource_events(&self) -> Vec<ResourceEvent> {
-        vec![
-            ResourceEvent::new("content.entry_archived", "content.entry", ResourceChange::Closed),
-            ResourceEvent::new("content.entry_deleted", "content.entry", ResourceChange::Removed),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("content", "")
+            .events([
+                EventInfo::new("content.entry_archived", "Archived."),
+                EventInfo::new("content.entry_deleted", "Deleted."),
+            ])
+            .resource_events([
+                ResourceEvent::new(
+                    "content.entry_archived",
+                    "content.entry",
+                    ResourceChange::Closed,
+                ),
+                ResourceEvent::new(
+                    "content.entry_deleted",
+                    "content.entry",
+                    ResourceChange::Removed,
+                ),
+            ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

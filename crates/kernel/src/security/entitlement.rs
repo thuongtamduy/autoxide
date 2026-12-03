@@ -8,7 +8,7 @@
 //! - **No provider** (`plans` not installed), or a tenant with **no subscription and no default plan**: no
 //!   limits at all, so the single-tenant model (mode `single`) is unchanged.
 //! - The **platform tenant** (the operator's tenant) is always unlimited: operators do not lock themselves out.
-//! - A module that is [`always_enabled`](crate::module::Module::always_enabled) (foundation: `auth`, `files`,
+//! - A module that is [`always_enabled`](crate::module::Manifest::always_enabled) (foundation: `auth`, `files`,
 //!   ...) is never blocked by a plan.
 //!
 //! The handle exists before the provider starts (a module registered before `plans` can still hold it): the

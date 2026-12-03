@@ -40,10 +40,37 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .await
         .unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.a1, tree.a, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.a,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.b,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.a1,
+        tree.a,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     (app, tree)
 }
@@ -143,7 +170,14 @@ async fn nut_khoa_khong_ghi_duoc_va_nut_mac_dinh() {
         assert_eq!(made["data"]["org_id"], DEFAULT_TENANT.as_uuid().to_string());
 
         let write = app.database().begin_write().await.unwrap();
-        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        OrgTree::set_writable(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            tree.a,
+            false,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         let (status, problem) =
             call(&app, "PATCH", &format!("/{note}"), "north", Some(json!({"body": "x"}))).await;

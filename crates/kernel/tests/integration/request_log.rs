@@ -9,10 +9,11 @@ use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::Tool;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -28,24 +29,30 @@ struct EchoInput {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
-    fn tools(&self) -> Vec<Tool> {
-        vec![
-            Tool::new(
-                "echo",
-                "Echo a value.",
-                |_: TenantContext, _: Principal, input: EchoInput| async move {
-                    if input.secret == "fail" {
-                        return Err(Error::conflict("shop.echo_refused", "Refused."));
-                    }
-                    Ok(json!({ "length": input.secret.len() }))
-                },
-            )
-            .for_any_signed_in(),
-        ]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.tools({
+            vec![
+                Tool::new(
+                    "echo",
+                    "Echo a value.",
+                    |_: TenantContext, _: Principal, input: EchoInput| async move {
+                        if input.secret == "fail" {
+                            return Err(Error::conflict("shop.echo_refused", "Refused."));
+                        }
+                        Ok(json!({ "length": input.secret.len() }))
+                    },
+                )
+                .for_any_signed_in(),
+            ]
+        })?;
+        Ok(())
     }
 }
 

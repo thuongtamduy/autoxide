@@ -985,7 +985,7 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   của thứ đi theo được chép sang tiền tố của khách mới. Audit log về thứ đi theo được ghi lại vào
   chuỗi băm của đích; nguồn giữ nguyên chuỗi của mình. Sổ cái đi theo nút của sổ và chuỗi niêm phong
   vẫn kiểm được. Kho báo cáo của cây đi theo (`reporting.rehome`).
-- **Thứ ở lại.** Mỗi module khai bảng của mình đi thế nào (`Module::relocation`): dữ liệu cá nhân
+- **Thứ ở lại.** Mỗi module khai bảng của mình đi thế nào (`Manifest::relocation`): dữ liệu cá nhân
   của khách (người đăng ký, đồng ý, định danh, bình luận) ở lại khách nguồn khi tách và đi theo khi
   gộp; tài khoản nhân viên có role ở nút trong nhánh được chép (đăng nhập lại); role và cấu hình
   tương tự được chép; thuê bao, phiên đăng nhập, bộ đếm ở lại.
@@ -1101,9 +1101,16 @@ Ngoài `AUTOXIDE_SECRET_KEY` (khoá gốc), hai thứ dùng khoá riêng:
 
 - **Nhật ký kiểm toán (audit log) có chữ ký.** Chuỗi audit của mỗi tenant ký bằng một khoá HMAC riêng, lưu ở bảng
   `kernel_data_keys` và bọc bằng khoá của bản cài (suy từ `AUTOXIDE_SECRET_KEY`). Người ghi được database không sửa, xoá,
-  chèn dòng audit mà `autoxide doctor` (bước `audit.chain`) không báo. Không cần cấu hình. Điều nó **chưa** bắt được:
-  đặt lại một đầu chuỗi đã ký cũ (lấy từ backup) rồi xoá các dòng sau nó, hay khôi phục cả database về bản cũ — hãy giữ
-  backup ngoài tầm tay của người quản trị database.
+  chèn dòng audit mà `autoxide doctor` (bước `audit.chain`) không báo. Không cần cấu hình. Tự nó **không** bắt được
+  việc đặt lại một đầu chuỗi đã ký cũ (lấy từ backup) rồi xoá các dòng sau nó, hay khôi phục cả database về bản cũ:
+  muốn bắt thì neo chuỗi ra ngoài.
+- **Checkpoint ngoài database.** Đặt `AUTOXIDE_AUDIT_ANCHOR_DIR` là một thư mục trên nơi lưu mà người ghi được database
+  không sửa được (máy khác, ổ gắn chỉ ghi một lần). Mỗi 15 phút, với mỗi tenant có dòng mới, một checkpoint (số thứ tự
+  và mã băm của chuỗi, không có dữ liệu cá nhân) ký bằng khoá Ed25519 của tenant được ghi vào đó, mỗi checkpoint một
+  file, không bao giờ ghi đè. `autoxide doctor` so chuỗi với checkpoint mới nhất và báo dòng audit quá 45 phút chưa có
+  checkpoint (job không chạy hay bị chặn); `autoxide task audit.verify_anchors` so với mọi checkpoint. Ngay sau khi
+  bật, `doctor` báo các dòng cũ cho tới lượt chạy đầu tiên của job (trong 15 phút). Chuỗi bị cắt bớt hay dựng lại trước một checkpoint đều bị báo. Module bộ nối có thể cung cấp
+  nơi lưu khác thay thư mục.
 - **Khoá của tenant** (để mã hoá từng trường dữ liệu cá nhân nhạy cảm, áp dần theo module): mỗi tenant một khoá ngẫu
   nhiên, giữ trong **kho khoá** — một thư mục nằm ngoài database và ngoài backup của database, đặt bằng
   `AUTOXIDE_KEY_STORE` (đường dẫn tuyệt đối, quyền `0700`, file `0600`). Database chỉ ghi dấu vân tay của mỗi khoá, nên

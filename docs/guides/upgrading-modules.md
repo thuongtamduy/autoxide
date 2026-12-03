@@ -48,10 +48,11 @@ and the `api` of core and official modules ([`docs/COMPATIBILITY.md`](../COMPATI
 4. **Run the source rules** of the new release on your crate — rules are added between releases:
 
    ```bash
-   cargo run --manifest-path /path/to/autoxide/xtask/Cargo.toml -- check-module /path/to/acme/bookmarks
+   cargo install --git https://github.com/thuongtamduy/autoxide --tag v<new version> autoxide-cli
+   cargo autoxide check
    ```
 
-   with the Autoxide checkout at the new tag.
+   (the `cargo autoxide` command of the new release).
 5. **Run your tests on both databases** (SQLite and PostgreSQL, `check.sh` of the generated workspace). Behaviour
    can change without a compile error: a new default, a stricter check, a new error code.
 6. **Deploy** as for the official server: `autoxide upgrade` (or your binary's `upgrade`) backs up, migrates and

@@ -32,7 +32,7 @@ use crate::permissions::OAUTH_GRANTS_MANAGE;
 /// (`{error, error_description}`).
 const MAX_BODY: usize = 16 * 1024;
 
-/// Trần đọc của lớp HTTP cho ba route đó (khai qua `Module::body_limits`): kernel ngừng đọc thân lớn hơn mức này và
+/// Trần đọc của lớp HTTP cho ba route đó (khai qua `Manifest::body_limits`): kernel ngừng đọc thân lớn hơn mức này và
 /// trả 413 (`payload_too_large`) trước khi tới handler. Đặt trên [`MAX_BODY`] để thân hơi quá cỡ vẫn nhận lỗi theo
 /// RFC từ handler; chỉ thân quá xa mới gặp 413 của kernel.
 const READ_LIMIT: usize = 64 * 1024;

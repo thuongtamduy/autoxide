@@ -1,6 +1,6 @@
 //! MCP (Model Context Protocol) tools: an AI agent calls the system's functions as tools.
 //!
-//! A module declares tools through `Module::tools` (called after `start`), like declaring REST routes. Each
+//! A module declares tools through `StartContext::tools` (called after `start`), like declaring REST routes. Each
 //! tool:
 //!
 //! - is named `<module>.<name>` (the kernel adds the module prefix);
@@ -15,7 +15,7 @@
 //!
 //! Besides tools, a module declares **resources** ([`McpResource`]: read-only documents, e.g. a guide or the
 //! JSON Schema of a record kind) and **prompts** ([`Prompt`]: prompt templates for common tasks) through
-//! `Module::mcp_resources` and `Module::prompts` (step 40 P2). Both are filtered by permission like tools.
+//! `StartContext::mcp_resource` and `StartContext::prompt` (step 40 P2). Both are filtered by permission like tools.
 //!
 //! ```
 //! use autoxide_kernel::access::{Permission, Principal};
@@ -155,7 +155,7 @@ pub trait ToolHandler: Send + Sync {
     ) -> Result<Value, Error>;
 }
 
-/// A deprecated tool (declared with `Deprecation::tool` in `Module::deprecations`): the date,
+/// A deprecated tool (declared with `Deprecation::tool` in `Manifest::deprecations`): the date,
 /// the removal date and the replacement tool, full names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -441,7 +441,7 @@ impl Tool {
         &self.input_schema
     }
 
-    /// Present when the tool is deprecated (set by `Modules::tools` from `Module::deprecations`).
+    /// Present when the tool is deprecated (set by `Modules::tools` from `Manifest::deprecations`).
     pub fn deprecation(&self) -> Option<&ToolDeprecation> {
         self.deprecation.as_ref()
     }

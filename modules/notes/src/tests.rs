@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 
 use autoxide_kernel::db::Queries as _;
@@ -472,16 +473,8 @@ async fn permission_cua_toi_kem_mo_ta_va_rui_ro() {
 struct Declares(Vec<autoxide_kernel::db::RecordInfo>, Vec<&'static str>);
 
 impl autoxide_kernel::module::Module for Declares {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
-        self.0.clone()
-    }
-
-    fn control_plane_tables(&self) -> Vec<&'static str> {
-        self.1.clone()
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "").records(self.0.clone()).control_plane_tables(self.1.clone())
     }
 }
 
@@ -517,7 +510,7 @@ async fn record_lech_schema_thi_khong_khoi_dong() {
     use autoxide_kernel::db::RecordInfo;
     use autoxide_kernel::module::Modules;
     TestDatabase::run(async |test| {
-        // `TestApp` đã chạy chính bước này cho record thật của `notes` (`Module::records`).
+        // `TestApp` đã chạy chính bước này cho record thật của `notes` (`Manifest::records`).
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let wrong = Modules::new(vec![Box::new(Declares(
             vec![

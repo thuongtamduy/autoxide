@@ -68,7 +68,7 @@ where
 }
 
 /// The raw bytes of the request body, for an endpoint whose body another standard defines (a form-encoded OAuth
-/// request, RFC 6749) and that the handler parses itself. The kernel's body limit applies (`Module::body_limits`);
+/// request, RFC 6749) and that the handler parses itself. The kernel's body limit applies (`Manifest::body_limits`);
 /// a JSON body is read with [`ValidJson`](super::ValidJson) instead. `body: Body`, then `&body.0`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Body(pub bytes::Bytes);

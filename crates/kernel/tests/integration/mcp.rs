@@ -13,6 +13,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Validate;
 use autoxide_kernel::http::{self, MCP_PATH};
 use autoxide_kernel::mcp::{NoInput, Tool};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_testkit::TestDatabase;
@@ -39,57 +40,57 @@ struct AddInput {
 struct Notes;
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "").permissions([NOTES_WRITE]).deprecations([
+            http::Deprecation::tool("who", "2026-11-01").sunset("2027-05-01").successor("whoami"),
+        ])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![NOTES_WRITE]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![
-            Tool::new(
-                "whoami",
-                "Tell who is calling.",
-                |_: TenantContext, principal: Principal, _: NoInput| async move {
-                    Ok(json!({ "user_id": principal.user_id() }))
-                },
-            )
-            .read_only(),
-            Tool::new(
-                "add",
-                "Add two numbers.",
-                |_: TenantContext, _: Principal, input: AddInput| async move {
-                    if input.b == 13 {
-                        return Err(Error::conflict("notes.unlucky", "13 is not allowed."));
-                    }
-                    Ok(input.a + input.b)
-                },
-            )
-            .requires(NOTES_WRITE),
-            Tool::new(
-                "issue_key",
-                "Issue a secret.",
-                |_: TenantContext, _: Principal, _: NoInput| async move {
-                    Ok(json!({ "key": "secret-once" }))
-                },
-            )
-            .returns_secret(),
-            // Tool cũ, deprecated, thay bằng `whoami`.
-            Tool::new(
-                "who",
-                "Tell who is calling.",
-                |_: TenantContext, principal: Principal, _: NoInput| async move {
-                    Ok(json!({ "user_id": principal.user_id() }))
-                },
-            )
-            .read_only(),
-        ]
-    }
-
-    fn deprecations(&self) -> Vec<http::Deprecation> {
-        vec![http::Deprecation::tool("who", "2026-11-01").sunset("2027-05-01").successor("whoami")]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.tools({
+            vec![
+                Tool::new(
+                    "whoami",
+                    "Tell who is calling.",
+                    |_: TenantContext, principal: Principal, _: NoInput| async move {
+                        Ok(json!({ "user_id": principal.user_id() }))
+                    },
+                )
+                .read_only(),
+                Tool::new(
+                    "add",
+                    "Add two numbers.",
+                    |_: TenantContext, _: Principal, input: AddInput| async move {
+                        if input.b == 13 {
+                            return Err(Error::conflict("notes.unlucky", "13 is not allowed."));
+                        }
+                        Ok(input.a + input.b)
+                    },
+                )
+                .requires(NOTES_WRITE),
+                Tool::new(
+                    "issue_key",
+                    "Issue a secret.",
+                    |_: TenantContext, _: Principal, _: NoInput| async move {
+                        Ok(json!({ "key": "secret-once" }))
+                    },
+                )
+                .returns_secret(),
+                // Tool cũ, deprecated, thay bằng `whoami`.
+                Tool::new(
+                    "who",
+                    "Tell who is calling.",
+                    |_: TenantContext, principal: Principal, _: NoInput| async move {
+                        Ok(json!({ "user_id": principal.user_id() }))
+                    },
+                )
+                .read_only(),
+            ]
+        })?;
+        Ok(())
     }
 }
 
@@ -123,12 +124,13 @@ async fn router(test: &TestDatabase) -> axum::Router {
         .unwrap()
         .0;
     let database = Database::connect(&database).await.unwrap();
-    let modules = Modules::new(vec![Box::new(Notes)]).unwrap();
+    let mut modules = Modules::new(vec![Box::new(Notes)]).unwrap();
+    modules.start(&database).unwrap();
     let extras = http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router
+    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
 }
 
 /// Router của app và đường dẫn MCP (`url.at("/notes")`: endpoint riêng của một module). Client của
@@ -150,7 +152,11 @@ async fn serve(test: &TestDatabase) -> Endpoint {
 }
 
 async fn client(endpoint: &Endpoint, token: &str) -> McpClient {
-    McpClient::new(endpoint.router.clone(), &endpoint.path, Some(token))
+    McpClient::new(
+        autoxide_kernel::http::AppRouter::from_axum(endpoint.router.clone()),
+        &endpoint.path,
+        Some(token),
+    )
 }
 
 fn arguments(value: Value) -> serde_json::Map<String, Value> {
@@ -179,7 +185,11 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
         assert_eq!(
             names(tools),
             [
+                "kernel.navigation",
+                "kernel.current_tenant",
                 "kernel.list_custom_fields",
+                "kernel.list_approvals",
+                "kernel.decide_approval",
                 "notes.whoami",
                 "notes.add",
                 "notes.issue_key",
@@ -188,7 +198,16 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
         );
         assert_eq!(
             names(reader.list_all_tools().await.unwrap()),
-            ["kernel.list_custom_fields", "notes.whoami", "notes.issue_key", "notes.who"]
+            [
+                "kernel.navigation",
+                "kernel.current_tenant",
+                "kernel.list_custom_fields",
+                "kernel.list_approvals",
+                "kernel.decide_approval",
+                "notes.whoami",
+                "notes.issue_key",
+                "notes.who"
+            ]
         );
 
         let call = CallToolRequestParams::new("notes.add")
@@ -235,7 +254,16 @@ async fn endpoint_rieng_cua_module_chi_co_tool_cua_module() {
         let kernel = client(&url.at("/kernel"), "reader").await;
         let names: Vec<String> =
             kernel.list_all_tools().await.unwrap().into_iter().map(|tool| tool.name).collect();
-        assert_eq!(names, ["kernel.list_custom_fields"]);
+        assert_eq!(
+            names,
+            [
+                "kernel.navigation",
+                "kernel.current_tenant",
+                "kernel.list_custom_fields",
+                "kernel.list_approvals",
+                "kernel.decide_approval",
+            ]
+        );
         kernel.cancel().await.unwrap();
 
         // Cùng lớp xác thực như `/mcp`; module không có thì không có endpoint.
@@ -383,24 +411,28 @@ async fn tool_deprecated_co_cau_deprecated_va_canh_bao_trong_ket_qua() {
     .unwrap();
 }
 
-#[test]
-fn khai_deprecation_cho_tool_khong_co_bi_tu_choi_luc_khoi_dong() {
+#[tokio::test]
+async fn khai_deprecation_cho_tool_khong_co_bi_tu_choi_luc_khoi_dong() {
     struct Wrong;
     impl Module for Wrong {
-        fn name(&self) -> &'static str {
-            "wrong"
-        }
-        fn tools(&self) -> Vec<Tool> {
-            vec![Tool::new("real", "x", |_: TenantContext, _: Principal, _: NoInput| async move {
-                Ok(())
-            })]
-        }
-        fn deprecations(&self) -> Vec<http::Deprecation> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("wrong", "").deprecations([
                 http::Deprecation::tool("ghost", "2026-11-01"),
                 http::Deprecation::tool("real", "2026-11-01").successor("missing"),
                 http::Deprecation::tool("real", "not-a-date"),
-            ]
+            ])
+        }
+
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), Error> {
+            context.tools([Tool::new(
+                "real",
+                "x",
+                |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) },
+            )])?;
+            Ok(())
         }
     }
 
@@ -410,59 +442,78 @@ fn khai_deprecation_cho_tool_khong_co_bi_tu_choi_luc_khoi_dong() {
 
     struct Missing;
     impl Module for Missing {
-        fn name(&self) -> &'static str {
-            "wrong"
-        }
-        fn tools(&self) -> Vec<Tool> {
-            vec![Tool::new("real", "x", |_: TenantContext, _: Principal, _: NoInput| async move {
-                Ok(())
-            })]
-        }
-        fn deprecations(&self) -> Vec<http::Deprecation> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("wrong", "").deprecations([
                 http::Deprecation::tool("ghost", "2026-11-01"),
                 http::Deprecation::tool("real", "2026-11-01").successor("missing"),
-            ]
+            ])
+        }
+
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), Error> {
+            context.tools([Tool::new(
+                "real",
+                "x",
+                |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) },
+            )])?;
+            Ok(())
         }
     }
-    let error = Modules::new(vec![Box::new(Missing)]).unwrap().tools().unwrap_err().to_string();
-    assert!(error.contains("tool deprecation `ghost`"), "{error}");
-    assert!(error.contains("tool successor `missing`"), "{error}");
+    TestDatabase::run(async |test| {
+        let error = started(test, vec![Box::new(Missing)]).await.tools().unwrap_err().to_string();
+        assert!(error.contains("tool deprecation `ghost`"), "{error}");
+        assert!(error.contains("tool successor `missing`"), "{error}");
+    })
+    .await
+    .unwrap();
 }
 
-#[test]
-fn khai_tool_sai_bi_tu_choi() {
-    struct Broken;
-    impl Module for Broken {
-        fn name(&self) -> &'static str {
-            "broken"
-        }
-        fn tools(&self) -> Vec<Tool> {
-            let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
-            vec![
-                Tool::new("Bad-Name", "x", noop),
-                Tool::new("twice", "x", noop),
-                Tool::new("twice", "x", noop),
-                Tool::new("locked", "x", noop).requires(NOTES_WRITE),
-                Tool::new("either", "x", noop)
-                    .requires(NOTES_WRITE)
-                    .or_requires(Permission::new("notes.write_own", "x")),
-            ]
-        }
-    }
+#[tokio::test]
+async fn khai_tool_sai_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        struct Broken;
+        impl Module for Broken {
+            fn manifest(&self) -> Manifest {
+                Manifest::new("broken", "")
+            }
 
-    let error = Modules::new(vec![Box::new(Broken)]).unwrap().tools().unwrap_err().to_string();
+            fn start(
+                &mut self,
+                context: &mut autoxide_kernel::module::StartContext<'_>,
+            ) -> Result<(), Error> {
+                context.tools({
+                    let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
+                    vec![
+                        Tool::new("Bad-Name", "x", noop),
+                        Tool::new("twice", "x", noop),
+                        Tool::new("twice", "x", noop),
+                        Tool::new("locked", "x", noop).requires(NOTES_WRITE),
+                        Tool::new("either", "x", noop)
+                            .requires(NOTES_WRITE)
+                            .or_requires(Permission::new("notes.write_own", "x")),
+                    ]
+                })?;
+                Ok(())
+            }
+        }
 
-    assert!(error.contains("tool `Bad-Name` of module `broken`"), "{error}");
-    assert!(error.contains("tool `broken.twice` is declared twice"), "{error}");
-    assert!(
-        error.contains("requires permission `notes.write`, which no module declares"),
-        "{error}"
-    );
-    assert!(
-        error.contains("requires permission `notes.write_own`, which no module declares"),
-        "{error}"
-    );
+        let error = started(test, vec![Box::new(Broken)]).await.tools().unwrap_err().to_string();
+
+        assert!(error.contains("tool `Bad-Name` of module `broken`"), "{error}");
+        assert!(error.contains("tool `broken.twice` is declared twice"), "{error}");
+        assert!(
+            error.contains("requires permission `notes.write`, which no module declares"),
+            "{error}"
+        );
+        assert!(
+            error.contains("requires permission `notes.write_own`, which no module declares"),
+            "{error}"
+        );
+    })
+    .await
+    .unwrap();
 }
 
 /// Tool có permission thay thế: có một trong hai là thấy và gọi được.
@@ -538,9 +589,14 @@ async fn client_ban_cu_bat_tay_va_dung_duoc_moi_phien_ban() {
     TestDatabase::run(async |test| {
         let url = serve(test).await;
         for version in ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] {
-            let legacy = McpClient::legacy(url.router.clone(), &url.path, Some("writer"), version)
-                .await
-                .unwrap();
+            let legacy = McpClient::legacy(
+                autoxide_kernel::http::AppRouter::from_axum(url.router.clone()),
+                &url.path,
+                Some("writer"),
+                version,
+            )
+            .await
+            .unwrap();
             // Máy chủ nhận đúng phiên bản client xin; client kiểm kết quả không mang trường của bản mới.
             assert_eq!(legacy.protocol_version(), version);
             let tools = legacy.list_all_tools().await.unwrap();
@@ -757,22 +813,30 @@ async fn tool_co_tieu_de_schema_ket_qua_va_goi_y() {
 struct Many;
 
 impl Module for Many {
-    fn name(&self) -> &'static str {
-        "many"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("many", "")
     }
 
-    fn tools(&self) -> Vec<Tool> {
-        (0..501)
-            .map(|index| {
-                // Tên tool là `&'static str`: trong test, rò một chuỗi nhỏ là chấp nhận được.
-                let name: &'static str = Box::leak(format!("tool_{index:03}").into_boxed_str());
-                Tool::new(name, "Do nothing.", |_: TenantContext, _: Principal, _: NoInput| async {
-                    Ok(0)
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.tools(
+            (0..501)
+                .map(|index| {
+                    // Tên tool là `&'static str`: trong test, rò một chuỗi nhỏ là chấp nhận được.
+                    let name: &'static str = Box::leak(format!("tool_{index:03}").into_boxed_str());
+                    Tool::new(
+                        name,
+                        "Do nothing.",
+                        |_: TenantContext, _: Principal, _: NoInput| async { Ok(0) },
+                    )
+                    .for_any_signed_in()
+                    .read_only()
                 })
-                .for_any_signed_in()
-                .read_only()
-            })
-            .collect()
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(())
     }
 }
 
@@ -788,7 +852,8 @@ async fn tools_list_phan_trang_bang_cursor() {
             .unwrap()
             .0;
         let database = Database::connect(&database).await.unwrap();
-        let modules = Modules::new(vec![Box::new(Many)]).unwrap();
+        let mut modules = Modules::new(vec![Box::new(Many)]).unwrap();
+        modules.start(&database).unwrap();
         let extras = http::Extras::default()
             .authenticator(Some(Arc::new(FakeAuthenticator)))
             .tools(modules.tools().unwrap())
@@ -810,4 +875,15 @@ async fn tools_list_phan_trang_bang_cursor() {
     })
     .await
     .unwrap();
+}
+
+/// Khởi động `modules` trên database thử: tool, prompt và resource của module chỉ có sau `start`.
+async fn started(test: &TestDatabase, modules: Vec<Box<dyn Module>>) -> Modules {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+    let mut modules = Modules::new(modules).unwrap();
+    modules.start(&database).unwrap();
+    modules
 }

@@ -315,7 +315,7 @@ impl TenantRelocations {
         if state == store::PLANNED && enqueue {
             self.jobs
                 .enqueue_database(
-                    &transaction,
+                    &crate::db::Raw::of(&transaction),
                     &Relocate { relocation_id: id },
                     EnqueueOptions::default(),
                 )
@@ -657,7 +657,9 @@ impl Wiring {
             seeds,
             settings,
         });
-        context.work_source(Arc::new(super::RelocationRequestsWork(service.clone())))?;
+        context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
+            super::RelocationRequestsWork(service.clone()),
+        ))?;
         context.provide::<TenantRelocations>(service.clone())?;
         self.service = Some(service);
         Ok(())

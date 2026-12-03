@@ -11,7 +11,7 @@ use super::{Actor, Event, table_name};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
-/// Where a module records its events. Obtained with `StartContext::outbox()` at
+/// Where a module records its events. Obtained with `StartContext::kernel::<Outbox>()` at
 /// startup; cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Outbox {
@@ -27,7 +27,7 @@ impl Outbox {
     }
 
     /// A standalone `Outbox`, not connected to the program's dispatcher - for a module's
-    /// tests. In the real program, obtain it with `StartContext::outbox`.
+    /// tests. In the real program, obtain it with `StartContext::kernel::<Outbox>()`.
     pub fn standalone(module: &'static str) -> Self {
         Outbox::with_wake(module, Arc::new(Notify::new()))
     }

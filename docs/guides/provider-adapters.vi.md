@@ -46,7 +46,7 @@ pub(crate) const SHOP_ID: TenantSetting = TenantSetting::new(
 .group(CONNECTION_GROUP);
 ```
 
-Trả chúng từ `Module::tenant_settings`. Khách quản lý bằng API đã có sẵn:
+Trả chúng từ `Manifest::tenant_settings`. Khách quản lý bằng API đã có sẵn:
 
 | Việc | REST | Tool MCP |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ Gửi ID Autoxide đưa (`payment_id`, `document_id`, `reference`…) làm mã c
 nhà cung cấp, để gọi lại không tạo thêm một thanh toán, một kiện hàng, một tin nhắn hay một hoá đơn.
 
 Đăng ký một `ConnectionProbe` (`context.connection_probe`) gọi một lời gọi rẻ có xác thực, để khách thử
-tài khoản từ trang cài đặt. Báo mỗi lần dùng bằng `context.connection_status().record(…)`; câu báo không
+tài khoản từ trang cài đặt. Báo mỗi lần dùng bằng `context.kernel::<ConnectionStatus>()?.record(…)`; câu báo không
 được chứa secret.
 
 ## 4. Nhận webhook
@@ -205,8 +205,8 @@ hai khách hai tài khoản không bao giờ lẫn nhau.
 
 - Thêm module vào `crates/app/src/modules.rs`, trước module dùng hợp đồng, và crate của nó vào
   `Cargo.toml` và `crates/app/Cargo.toml`.
-- Cài `Module::description`, `Module::stability` (`Stability::Experimental` cho tới khi bộ nối chạy với
-  dịch vụ thật) và `Module::depends_on` (những gì `start` đòi).
+- Cài `Manifest::new`, `Manifest::stability` (`Stability::Experimental` cho tới khi bộ nối chạy với
+  dịch vụ thật) và `Manifest::depends_on` (những gì `start` đòi).
 - Thêm tên module vào danh sách thử nghiệm ở `crates/app/src/e2e/module_selection.rs`, một dòng vào bảng
   ở `docs/MODULES.md` và `docs/MODULES.vi.md`, và tên nó vào danh sách module kỳ vọng ở
   `crates/app/tests/integration/cli.rs`.

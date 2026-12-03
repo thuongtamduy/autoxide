@@ -22,10 +22,10 @@
 #                       Không có `--only` thì chạy cả ba, như cũ.
 #   --only example      module ở repo riêng: `examples/external-module/check.sh` — workspace
 #                       Cargo riêng gồm một module và binary ghép nó với module chính thức; fmt, clippy, test trên
-#                       SQLite và (khi có GATE_POSTGRES_URL) Postgres — cộng `cargo xtask check-module` trên module
-#                       đó; rồi sinh khung `cargo xtask new-module --external` vào thư mục tạm và lint + test nó trên
-#                       SQLite. CI chạy job riêng song song. Gate đầy đủ không có `--only` cũng chạy phần này; gate
-#                       nhanh chỉ chạy khi `examples/` hay `xtask/src/scaffold.rs` đổi so với origin/main (nó build
+#                       SQLite và (khi có GATE_POSTGRES_URL) Postgres — cộng `cargo autoxide check` trên module
+#                       đó; rồi sinh repo bằng `cargo autoxide new` vào thư mục tạm, `cargo autoxide check` và lint +
+#                       test nó trên SQLite. CI chạy job riêng song song. Gate đầy đủ không có `--only` cũng chạy phần này; gate
+#                       nhanh chỉ chạy khi `examples/`, `crates/cli` hay `xtask/src/scaffold.rs` đổi so với origin/main (nó build
 #                       lại cả core ở workspace riêng).
 #   --only build        đi kèm gate đầy đủ hoặc `--pr`: build mọi chương trình test MỘT lần thành archive
 #                       của nextest ở GATE_ARCHIVE_DIR, kèm file `filter`
@@ -57,7 +57,8 @@
 # Theo thứ tự (dừng ở bước đỏ đầu tiên). Số là nhóm; thứ tự chạy thật: các kiểm rẻ 1, 3 (ranh giới) và SDK của 4 chạy ĐẦU
 # TIÊN (fail nhanh), rồi AVIF / ví dụ module khi cần, rồi clippy, kiểm file sinh (`cargo xtask regen --check`), api-diff, 5, 6, 7, 8.
 #   1. định dạng            cargo fmt --check
-#   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust)
+#   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust);
+#                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel)
 #      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
 #                           định); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
@@ -383,19 +384,20 @@ example_needed() {
   [ "$LIGHT" = 0 ] || return 1
   [ "$QUICK" = 1 ] || return 0
   git rev-parse --verify --quiet "${GATE_BASE:-origin/main}" >/dev/null || return 0
-  git diff --name-only "$(git merge-base "${GATE_BASE:-origin/main}" HEAD)" -- examples xtask/src/scaffold.rs | grep -q .
+  git diff --name-only "$(git merge-base "${GATE_BASE:-origin/main}" HEAD)" -- examples crates/cli xtask/src/scaffold.rs | grep -q .
 }
 if runs example && example_needed; then
-  step "module outside the repository: rules (cargo xtask check-module)"
-  cargo xtask check-module examples/external-module/bookmarks
-  # Khuôn của `new-module --minimal` (bước 71 G6): cùng luật như module sinh ra từ nó.
-  cargo xtask check-module examples/external-module/hello
+  # Lệnh `cargo autoxide` (crates/cli) dựng một lần; kiểm cả `bookmarks` lẫn khuôn `hello` của `new-module --minimal`.
+  step "module outside the repository: rules (cargo autoxide check)"
+  cargo build -q -p autoxide-cli
+  cargo_autoxide="${CARGO_TARGET_DIR:-$PWD/target}/debug/cargo-autoxide"
+  "$cargo_autoxide" check examples/external-module
   step "module outside the repository: examples/external-module/check.sh"
   POSTGRES_URL="${GATE_POSTGRES_URL:-}" ./examples/external-module/check.sh
-  # Khung `cargo xtask new-module --external` sinh ra: sinh vào thư mục tạm, trỏ
-  # core vào bản checkout này, rồi định dạng, lint và test trên SQLite. Dùng chung thư mục build với ví dụ nên chỉ
-  # biên dịch lại module đổi tên và binary; Postgres đã chạy ở ví dụ cùng mã nguồn ngay trên.
-  step "module outside the repository: generated workspace (cargo xtask new-module --external)"
+  # Repo `cargo autoxide new` sinh ra (từ khuôn NHÚNG trong binary, không đọc examples/): sinh vào thư mục tạm, trỏ
+  # core vào bản checkout này, chạy `cargo autoxide check`, rồi định dạng, lint và test trên SQLite. Dùng chung thư mục
+  # build với ví dụ nên chỉ biên dịch lại module đổi tên và binary; Postgres khi có GATE_POSTGRES_URL (CI).
+  step "module outside the repository: generated repository (cargo autoxide new)"
   scaffold_dir="$(mktemp -d)"
   example_target="${CARGO_TARGET_DIR:-$PWD/examples/external-module/target}"
   # Cùng hồ sơ build với `check.sh` của ví dụ (trên CI: thư viện không tối ưu), để dùng lại bản đã biên dịch.
@@ -403,7 +405,8 @@ if runs example && example_needed; then
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     EXAMPLE_PROFILE=(--config 'profile.dev.package."*".opt-level=0')
   fi
-  cargo xtask new-module --external "$scaffold_dir/acme" reading_lists reading_list --core-path . >/dev/null
+  "$cargo_autoxide" new reading_lists --dir "$scaffold_dir/acme" --core-path . >/dev/null
+  "$cargo_autoxide" check "$scaffold_dir/acme"
   cp Cargo.lock "$scaffold_dir/acme/Cargo.lock"
   (
     cd "$scaffold_dir/acme"
@@ -411,6 +414,10 @@ if runs example && example_needed; then
     cargo fmt --check -p acme-reading_lists -p acme-server
     cargo clippy --workspace --all-targets ${EXAMPLE_PROFILE[@]+"${EXAMPLE_PROFILE[@]}"} -- -D warnings
     env -u TEST_DATABASE_URL cargo test --workspace ${EXAMPLE_PROFILE[@]+"${EXAMPLE_PROFILE[@]}"}
+    # Luật số một cho repo người dùng nhận: chạy lại cùng chương trình test (đã biên dịch) trên Postgres khi có.
+    if [ -n "${GATE_POSTGRES_URL:-}" ]; then
+      TEST_DATABASE_URL="$GATE_POSTGRES_URL" cargo test --workspace ${EXAMPLE_PROFILE[@]+"${EXAMPLE_PROFILE[@]}"} -- --test-threads=4
+    fi
   )
   rm -rf "$scaffold_dir"
 fi
@@ -426,6 +433,11 @@ if runs lint; then
 if [ "$RUST_CHANGED" = true ]; then
   step "lint (cargo clippy)"
   cargo clippy --workspace --all-targets --locked -- -D warnings
+  # Clippy `--workspace` luôn bật feature `testing` của kernel (testkit là thành viên workspace và khai nó), nên
+  # code của binary hay module gọi API chỉ có khi `testing` vẫn qua bước trên. Dựng riêng binary như khi phát hành
+  # (không dev-dependency, không `--all-targets`) để `testing` tắt thật.
+  step "lint (cargo clippy -p autoxide, release features: kernel \`testing\` off)"
+  cargo clippy -p autoxide --locked -- -D warnings
 else
   step "lint (cargo clippy): skipped, no Rust-relevant change since ${GATE_BASE:-origin/main} (scripts/rust-free-paths.txt)"
 fi

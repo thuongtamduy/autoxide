@@ -1,6 +1,6 @@
 //! Setup tasks (step 51 P10): a module declares **setup steps** (create an about page, connect a
 //! payment gateway, fill in seller information…) with
-//! [`StartContext::setup_step`](crate::module::StartContext). Whether a step is done is computed from data
+//! [`StartContext::contribute::<dyn SetupStep>`](crate::module::StartContext). Whether a step is done is computed from data
 //! (`done`); there is no "mark as done" button. `GET /api/v1/kernel/setup` returns the steps the caller has
 //! permission for, matching the tenant's business model (`kernel.business_model`), with progress.
 

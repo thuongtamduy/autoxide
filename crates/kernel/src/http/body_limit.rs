@@ -1,6 +1,6 @@
 //! Request body size limit: the default `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` for every
 //! route; a route that needs a larger body (e.g. file upload) is declared separately by the module through
-//! `Module::body_limits`.
+//! `Manifest::body_limits`.
 //!
 //! This layer sits inside `Router::layer`, i.e. it runs AFTER axum picks the route: it learns which route
 //! through `MatchedPath`, like the deprecated-marking layer.
@@ -139,7 +139,7 @@ pub(crate) fn too_large_while_reading(applied: Option<AppliedLimit>, detail: Str
 }
 
 /// Whether `error` (an error while reading the request body) was caused by exceeding the limit.
-pub fn is_too_large(error: &axum::Error) -> bool {
+pub(crate) fn is_too_large(error: &axum::Error) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(current) = source {
         if current.is::<http_body_util::LengthLimitError>() {

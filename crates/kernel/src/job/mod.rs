@@ -3,8 +3,8 @@
 //! 1. A module adds [`jobs_migration`] to its own migrations: the `<module>_jobs` table.
 //! 2. A module puts a job on the queue with [`JobQueue::enqueue`] - inside the transaction of the data
 //!    change if there is one, so the job exists only when the change is saved.
-//! 3. A module declares the runner for each job kind (`Module::jobs`) and the periodic schedules
-//!    (`Module::schedules`).
+//! 3. A module declares the runner for each job kind (`StartContext::job`) and the periodic schedules
+//!    (`Manifest::schedules`).
 //! 4. The kernel's [`Worker`] claims jobs (the [`Claim`] trait: Postgres uses `FOR UPDATE SKIP LOCKED`,
 //!    SQLite uses a single `UPDATE … RETURNING` statement), runs them and records the result. On
 //!    failure it retries with backoff; beyond the allowed number of attempts the job stays with `failed_at`

@@ -282,7 +282,7 @@ async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
         for _ in 0..2 {
             autoxide_kernel::job::JobQueue::new("ledger")
                 .enqueue_database(
-                    app.database().write(),
+                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
                     &RetryRefundsNow {},
                     autoxide_kernel::job::EnqueueOptions::default(),
                 )
@@ -344,7 +344,7 @@ async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
 async fn run_retry_job(app: &TestApp) {
     autoxide_kernel::job::JobQueue::new("ledger")
         .enqueue_database(
-            app.database().write(),
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
             &RetryRefundsNow {},
             autoxide_kernel::job::EnqueueOptions::default(),
         )

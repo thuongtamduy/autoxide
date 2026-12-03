@@ -49,7 +49,7 @@ fn app(seconds: &str) -> Router {
         .route("/plain", axum::routing::get(plain).post(plain));
     let Api { router, .. } =
         http::build(&config, OpenApiRouter::new(), vec![("x", routes)], http::Extras::default());
-    router
+    router.into_axum()
 }
 
 async fn call(app: &Router, method: &str, path: &str, headers: &[(&str, &str)]) -> Response {

@@ -4,7 +4,7 @@
 //! The case-handling module (`compliance`) does **not** touch another module's tables (architecture rule 1):
 //! it emits the events [`TARGET_RESTRICTED`] / [`TARGET_RESTORED`] with a [`Restriction`] payload (a target
 //! of the form `<module>.<kind>:<id>` from the target registry). The module that owns the target
-//! listens to these two events through `Module::subscriptions` and hides / restores it itself (e.g. `content`
+//! listens to these two events through `StartContext::subscribe` and hides / restores it itself (e.g. `content`
 //! returns 451, `comments` hides the comment); it reads the data with [`restriction`]. Events are redelivered
 //! until the receiver finishes, so the receiver must be idempotent (hiding twice behaves like hiding once).
 //!

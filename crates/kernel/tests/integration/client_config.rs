@@ -6,9 +6,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{ClientSection, Module};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde::Serialize;
 use serde_json::json;
 use utoipa::ToSchema;
@@ -25,14 +26,22 @@ struct ShopConfig {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
-    fn client_config(&self) -> Result<Option<ClientSection>, Error> {
-        let config =
-            ShopConfig { currencies: vec!["VND".to_owned(), "USD".to_owned()], max_items: 50 };
-        ClientSection::new(&config).map(Some)
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        if let Some(section) = {
+            let config =
+                ShopConfig { currencies: vec!["VND".to_owned(), "USD".to_owned()], max_items: 50 };
+            ClientSection::new(&config).map(Some)
+        }? {
+            context.client_config(section)?;
+        }
+        Ok(())
     }
 }
 
@@ -40,8 +49,8 @@ impl Module for Shop {
 struct Quiet;
 
 impl Module for Quiet {
-    fn name(&self) -> &'static str {
-        "quiet"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("quiet", "")
     }
 }
 

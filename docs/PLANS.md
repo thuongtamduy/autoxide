@@ -65,7 +65,9 @@ curl -X POST https://api.example.com/api/v1/plans/provisionings \
 It runs in the background: follow it with `GET /api/v1/plans/provisionings/{id}` (`steps`, and
 `error` when it `failed`); fix the cause, then `POST …/retry` goes on from the last step done.
 From the server: `autoxide tenant create --slug acme --name "Acme Ltd" --plan <plan id>
---admin-email owner@acme.example` does the same at once. A `dedicated` plan needs `placement`: a
+--admin-email owner@acme.example` does the same at once. A provisioning left `pending` or `running`
+for over an hour (the process running it died) counts as abandoned: `POST …/retry`, or the same
+`tenant create` command again, goes on with it. A `dedicated` plan needs `placement`: a
 placement of kind `dedicated` added first with `autoxide placement add`. A plan that
 `requires_kyc` cannot be provisioned by staff: the tenant signs up by itself and passes the identity
 checks (next section).
@@ -125,7 +127,13 @@ Changes take effect at once on the server that made them and within
   `429 quota_exhausted` (only when the plan sets a maximum).
 - With `plans.billing.read` / `plans.billing.manage`: `GET /subscription`, `GET /usage`,
   `GET /billing-periods`, `POST /subscription/change` (an upgrade applies at once and bills the
-  rest of the period; a downgrade applies when the period ends; sending the same change again changes
+  rest of the period: both prices are priced over the current period by the calendar, and the
+  difference is charged for the time left, rounded down — from 100 000 VND a month to 2 400 000 VND a
+  year at the start of a 31-day month bills 2 400 000 × 31 / 365 − 100 000 = 103 835; from
+  1 200 000 VND a year to 150 000 VND a month at the start of the year bills 12 × 150 000 − 1 200 000 =
+  600 000; the new cycle starts at the next renewal, and a renewal period already opened at the old
+  price is voided and opened again at the new one (once paid, `plans.renewal_already_paid`: change
+  after it starts); a price in another currency is refused with `plans.currency_mismatch`; a downgrade applies when the period ends; sending the same change again changes
   nothing more), `POST /subscription/cancel`,
   `POST /subscription/resume`.
 

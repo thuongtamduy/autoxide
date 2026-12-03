@@ -1,6 +1,6 @@
 //! Access control: permissions declared by modules, and "who is calling" ([`Principal`]).
 //!
-//! - Each module declares its permissions through `Module::permissions`. Names are written
+//! - Each module declares its permissions through `Manifest::permissions`. Names are written
 //!   `<module>.<action>` (e.g. `notes.write`, `auth.roles.manage`); the core validates names at
 //!   startup and collects them into one catalog ([`PermissionCatalog`]).
 //! - One module (usually `auth`) publishes the trait [`Authenticator`]: it reads the
@@ -947,7 +947,7 @@ fn org_out_of_scope(org: OrgId, permission: &Permission) -> Error {
 /// Asks "has this account verified (phone number / identity) to post content" — the hook for the requirement
 /// to verify accounts that post content under Decree 147/2024/ND-CP. The module that holds
 /// verification state (step 37) registers it with
-/// [`StartContext::posting_verifier`](crate::module::StartContext::posting_verifier); modules that accept
+/// `context.contribute::<dyn PostingVerifier>(…)`; modules that accept
 /// user content (e.g. `comments`) ask through [`PostingVerification`].
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.

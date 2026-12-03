@@ -358,7 +358,7 @@ impl TenantExports {
         .await?;
         self.jobs
             .enqueue_database(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 &ExportTenant { export_id: row.id },
                 EnqueueOptions { max_attempts: Some(EXPORT_ATTEMPTS), ..EnqueueOptions::default() },
             )
@@ -381,7 +381,15 @@ impl TenantExports {
     ) -> Result<(), Error> {
         let context = self.registry.tenant(tenant).await?;
         let subject = Some(format!("kernel.tenant_export:{export_id}"));
-        self.outbox.record(context.database().write(), &context, actor, subject, event).await
+        self.outbox
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                subject,
+                event,
+            )
+            .await
     }
 
     /// Cancels export `id` of tenant `tenant` while it is `pending` or `running`: a queued export never
@@ -447,7 +455,14 @@ impl TenantExports {
         let event = ExportCancelled { export_id: row.id };
         let event_id = cancel_event_id(row);
         self.outbox
-            .record_once(context.database().write(), &context, actor, subject, &event, event_id)
+            .record_once(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                subject,
+                &event,
+                event_id,
+            )
             .await
     }
 
@@ -728,7 +743,7 @@ impl TenantExports {
 
     /// Content of export `id` of tenant `tenant` (the caller's permission has already been checked);
     /// `actor` is written to the tenant's audit.
-    pub async fn content(
+    pub(crate) async fn content(
         &self,
         actor: Actor,
         tenant: TenantId,
@@ -740,13 +755,9 @@ impl TenantExports {
         Ok(response)
     }
 
-    /// Content by the link's token (`<id>.<raw part>`). Wrong, expired or replaced: 404 as if it did not exist.
-    pub async fn content_by_token(&self, token: &str) -> Result<Response, Error> {
-        self.content_by_token_for(token, None).await
-    }
-
-    /// Like [`TenantExports::content_by_token`], for a request from the web origin of tenant `origin`'s verified
-    /// domain: a link to another tenant's export answers like a wrong link.
+    /// Content by the link's token (`<id>.<raw part>`). Wrong, expired or replaced: 404 as if it did not exist. For a
+    /// request from the web origin of tenant `origin`'s verified domain, a link to another tenant's export answers like
+    /// a wrong link.
     pub(crate) async fn content_by_token_for(
         &self,
         token: &str,

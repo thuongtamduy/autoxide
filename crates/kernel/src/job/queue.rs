@@ -41,7 +41,7 @@ impl EnqueueOptions {
     }
 }
 
-/// A module's job queue. Obtained with `StartContext::jobs()`; cheap to clone.
+/// A module's job queue. Obtained with `StartContext::kernel::<JobQueue>()`; cheap to clone.
 #[derive(Debug, Clone)]
 pub struct JobQueue {
     module: &'static str,
@@ -49,7 +49,7 @@ pub struct JobQueue {
 }
 
 impl JobQueue {
-    /// The queue of module `module`. In the program, obtain it with `StartContext::jobs()`;
+    /// The queue of module `module`. In the program, obtain it with `StartContext::kernel::<JobQueue>()`;
     /// this function is for tests and tools.
     pub fn new(module: &'static str) -> Self {
         JobQueue { module, table: table_name(module) }

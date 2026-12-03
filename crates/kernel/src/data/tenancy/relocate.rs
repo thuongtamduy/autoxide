@@ -2,7 +2,7 @@
 //! tenant T into a separate tenant T' in another database, or merge tenant T' into tenant T under a node,
 //! **keeping primary keys and history unchanged**.
 //!
-//! - Each module declares how each of its tenant-level tables travels ([`Module::relocation`]): by node
+//! - Each module declares how each of its tenant-level tables travels ([`Manifest::relocation`]): by node
 //!   ([`TablePolicy::ByOrg`]), by parent row ([`TablePolicy::FollowParent`]), copied by the rows that point to
 //!   them ([`TablePolicy::Referenced`]), whole tenant ([`TablePolicy::TenantWide`]), must be empty
 //!   ([`TablePolicy::MustBeEmpty`]) or handled by the module ([`TablePolicy::Custom`]). An undeclared table is
@@ -20,7 +20,7 @@
 //! - Only platform staff can run it (CLI, or REST with `dry_run` by default); a tenant only sends a
 //!   request (`POST /api/v1/kernel/tenant/relocation-requests`), which goes into the platform staff's inbox.
 //!
-//! [`Module::relocation`]: crate::module::Module::relocation
+//! [`Manifest::relocation`]: crate::module::Manifest::relocation
 
 mod http;
 mod kernel_tables;
@@ -203,22 +203,12 @@ pub struct SealedColumn {
     pub row_column: &'static str,
 }
 
-/// Split / merge policy of a module ([`Module::relocation`](crate::module::Module::relocation)).
-#[derive(Clone, Default)]
+/// Split / merge policy of a module ([`Manifest::relocation`](crate::module::Manifest::relocation)). Work the
+/// module must do when a run switches is a [`SwitchHook`] contributed in `start`.
+#[derive(Debug, Clone, Default)]
 pub struct Relocation {
     tables: Vec<(&'static str, TablePolicy)>,
     sealed: Vec<SealedColumn>,
-    switch_hooks: Vec<Arc<dyn SwitchHook>>,
-}
-
-impl std::fmt::Debug for Relocation {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Relocation")
-            .field("tables", &self.tables)
-            .field("sealed", &self.sealed)
-            .field("switch_hooks", &self.switch_hooks.len())
-            .finish()
-    }
 }
 
 /// A split / merge run that is switching (the `switch` step).
@@ -254,21 +244,8 @@ pub trait SwitchHook: Send + Sync {
 }
 
 impl Relocation {
-    /// Runs `hook` in the switch step of every split / merge run ([`SwitchHook`]).
-    ///
-    /// Old way: contribute the hook in `start` with `context.contribute::<dyn SwitchHook>(…)` instead.
-    pub fn on_switch(mut self, hook: Arc<dyn SwitchHook>) -> Self {
-        self.switch_hooks.push(hook);
-        self
-    }
-
-    /// The declared switch-step hooks.
-    pub fn switch_hooks(&self) -> &[Arc<dyn SwitchHook>] {
-        &self.switch_hooks
-    }
-
-    /// Declares nothing: every table is inferred from its columns (with warnings in the plan). The default
-    /// implementation of `Module::relocation`.
+    /// Declares nothing: every table is inferred from its columns (with warnings in the plan). What a manifest
+    /// that does not call [`Manifest::relocation`](crate::module::Manifest::relocation) has.
     pub fn inferred() -> Self {
         Relocation::default()
     }
@@ -533,7 +510,7 @@ impl RelocationContext {
 
     /// Condition "a source tenant row whose `column` is a node of the branch" (split), or "a source tenant row"
     /// (merge). Read at the source database.
-    pub fn branch_condition(&self, column: &str) -> Condition {
+    pub(crate) fn branch_condition(&self, column: &str) -> Condition {
         let mine = Condition::all()
             .add(Expr::col(Alias::new("tenant_id")).eq(self.source_tenant.as_uuid()));
         match self.kind {

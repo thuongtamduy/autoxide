@@ -119,9 +119,28 @@ async fn luat_cua_nut_khac_khong_thay() {
         let root = root_of(DEFAULT_TENANT);
         let (a, b) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
         let write = harness.app.database().begin_write().await.unwrap();
-        let inserted_root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, a, inserted_root, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, b, inserted_root, 8).await.unwrap();
+        let inserted_root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            a,
+            inserted_root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            b,
+            inserted_root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         assert_eq!(inserted_root, root);
         let input = NewRule {

@@ -242,7 +242,7 @@ fn operator(body: &str) -> Option<(String, SearchOp)> {
     (!value.is_empty()).then(|| (field.to_lowercase(), op(value.to_owned())))
 }
 
-/// A search source a module declares with [`StartContext::finder_source`](crate::module::StartContext).
+/// A search source a module declares with [`StartContext::contribute::<dyn FinderSource>`](crate::module::StartContext).
 /// The source applies the caller's node scope itself and returns only records that person may view.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
@@ -411,7 +411,10 @@ impl FindState {
             let permitted = match decided.iter().find(|(known, _)| *known == permission) {
                 Some((_, permitted)) => *permitted,
                 None => {
-                    let permitted = principal.require_at(read, &permission, target).await.is_ok();
+                    let permitted = principal
+                        .require_at(&crate::db::Raw::of(read), &permission, target)
+                        .await
+                        .is_ok();
                     decided.push((permission, permitted));
                     permitted
                 }

@@ -45,8 +45,14 @@ const KERNEL_PERMISSIONS: &[&str] = &[
 pub(crate) fn every_permission() -> Vec<String> {
     let mut names: Vec<String> = crate::modules::all()
         .iter()
-        .flat_map(|module| module.permissions())
-        .map(|permission| permission.name().to_owned())
+        .flat_map(|module| {
+            module
+                .manifest()
+                .declared_permissions()
+                .iter()
+                .map(|permission| permission.name().to_owned())
+                .collect::<Vec<_>>()
+        })
         .chain(KERNEL_PERMISSIONS.iter().map(|name| (*name).to_owned()))
         .collect();
     names.sort();

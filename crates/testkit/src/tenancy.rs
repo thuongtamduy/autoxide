@@ -1,7 +1,7 @@
 //! Checks the per-tenant schema (step 33) on a migrated database:
 //!
 //! - tenant-level tables (every table except control-plane tables a module declares through
-//!   `Module::control_plane_tables`, the history table `<m>_migrations` and the tables of a kernel "contains" index,
+//!   `Manifest::control_plane_tables`, the history table `<m>_migrations` and the tables of a kernel "contains" index,
 //!   [`autoxide_kernel::search::index_source_table`]) have `tenant_id` NOT NULL, with no `DEFAULT`;
 //! - the kernel's Postgres "contains" index ([`autoxide_kernel::search::is_text_index`]) is exempt from the index rule;
 //! - every unique key (primary keys included) starts with `tenant_id`, except a key made only of UUID columns
@@ -78,7 +78,7 @@ pub fn schema_tenancy_violations(snapshot: &SchemaSnapshot, control_plane: &[&st
                 // Thiếu cột thì báo một lần; khoá và index của bảng xét sau khi nâng.
                 violations.push(format!(
                     "table `{name}` has no `tenant_id`: add one (`tenancy::migration::adopt`), or \
-                     declare it in `Module::control_plane_tables` if it is shared by the whole \
+                     declare it in `Manifest::control_plane_tables` if it is shared by the whole \
                      platform"
                 ));
                 continue;

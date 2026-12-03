@@ -8,11 +8,12 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
 
@@ -70,17 +71,15 @@ impl SummaryMetric for Slow {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.summary_metric(Arc::new(Revenue))?;
-        context.summary_metric(Arc::new(Slow))
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
+            Revenue,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(Slow))
     }
 }
 

@@ -377,7 +377,6 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
- "idna",
  "metrics",
  "p256",
  "proptest",
@@ -448,6 +447,17 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "autoxide-cli"
+version = "0.21.0"
+dependencies = [
+ "clap",
+ "quote",
+ "serde",
+ "serde_json",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6502,6 +6512,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 name = "xtask"
 version = "0.21.0"
 dependencies = [
+ "autoxide-cli",
  "jiff",
  "quote",
  "serde",

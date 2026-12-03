@@ -103,28 +103,6 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Hạng module lúc 1.0: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger`,
             `invoices` sang thử nghiệm; `plans` báo `plans.invoicing_unavailable` (409) khi thiếu `invoices`/`ledger`;
             `serve`/`doctor` không tắt im lặng module còn dữ liệu — #681
-- [ ] Hợp đồng `Module` một cách làm cho mỗi việc: gom 49 hàm của trait và ~50 hàm đăng ký của `StartContext` thành một
-      cách khai báo (manifest hay trait con theo nhóm), mỗi khái niệm một đường đăng ký; giữ đường cũ `#[deprecated]` tới khi
-      mọi module đã chuyển; gỡ `TenantContext::legacy_default`
-      - [x] `Manifest` (builder, khái niệm thử nghiệm sau `Manifest::unstable`), đăng ký trong `start` (`subscribe`,
-            `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `seed_tenant`,
-            `sample_data`, `sandbox_copy`), `StartContext::kernel::<H>()`; `notes` chuyển làm mẫu; luật
-            `module-contract-legacy` (baseline 38 module) và `module-contract-mixed`; gỡ `legacy_default`
-
-      - [x] `contribute::<dyn Trait>` thay ~20 hàm đăng ký riêng của `StartContext` (`work_source`, `personal_data`…) và
-            `seed_tenant`/`sample_data`/`sandbox_copy`, hook của `relocation` — **làm trước khi chuyển cụm module đầu
-            tiên**; đăng ký có khoá (`resource_type`, `badge_source`…) giữ lệnh riêng,
-            getter và hàm đăng ký cũ đếm bằng luật `start-context-legacy`
-      - [ ] Gỡ hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` (trước 1.0 gỡ thẳng, không
-            `#[deprecated]`). Mọi module đã chuyển (baseline `module-contract-legacy` / `start-context-legacy` rỗng);
-            đo 02/12/2026 còn: 127 `impl Module` cài 387 hàm cũ trong 88 file — gần hết là test của kernel / app /
-            testkit, cộng module nội bộ của kernel (`ops/builtin.rs` 19 hàm, `module/started.rs`); ~276 chỗ kernel /
-            app / testkit gọi `module.<hàm cũ>()` thay `manifest()`. Thứ tự: (1) kernel đọc `manifest()` và phần đăng
-            ký trong `start` ở mọi chỗ gọi; (2) chuyển module nội bộ (cùng mục "Phần còn bị chính kernel gọi" dưới
-            đây) và test theo cụm file; (3) gỡ hàm cũ, `Manifest::legacy`, trường `declared`. Đụng
-            `module/registry/runtime.rs` — làm sau khi phiên phá vòng `Arc` / `runtime.close()` gộp. Luật
-            `module-contract-legacy`, `module-contract-mixed`, `start-context-legacy` GIỮ (baseline rỗng, chặn tái phát
-            khi còn hàm cũ); gỡ cùng bước (3) vì khi đó trình biên dịch chặn thay
 - [ ] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel; file trên 880 dòng tách theo trách nhiệm (phần đa khách
       ~21.700 dòng). Tách phần còn lại của kernel theo lớp: **sau 1.0** — đo 26/11/2026 chỉ rút 6–9% thời gian build lại, dưới
       ngưỡng 20% (mặt tiền giữ đường dẫn nên tách sau không phá vỡ)
@@ -138,50 +116,33 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G2 — Không để thư viện níu chân
 
+Đã xong (xem `docs/roadmap/done.md`, mục "G2"): lớp HTTP và `db` của kernel, 39 module chuyển xong, `Executor` niêm
+phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
+
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
-      utoipa (gate kiểm)
-      - [ ] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
-            `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
-            `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
-            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
-            kernel luôn bật (testkit là thành viên) — code của binary gọi API chỉ công khai khi `testing` (vd
-            `TenantContext::database()`) qua gate, chỉ vỡ khi dựng `-p autoxide`. Thêm bước `cargo check -p autoxide`
-            (hay clippy) không bật `testing` vào gate
-      - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
-            `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
-            `notes` không còn khai thư viện bọc ở `[dependencies]`
-      - [ ] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
-            `autoxide_kernel::http::build` thôi trả `axum::Router` (phần `TestResponse` / `TestRequest` /
-            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`)
-      - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
-            cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
-            `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
-- [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
-      thư viện đã có lớp
-      - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
-            `catalog` đã chuyển
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
-            xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
-            `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
-            bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
-            chặn thêm ký tự định dạng (Cf) ở `email::is_valid`
-      - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
-            `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
-            trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
-            stream), `Headers` làm extractor, `version::none_match`, `response::Saved<T>` (201 khi tạo, 200 khi đã
-            có), testkit `TestRequest::chunks`, `RelocateTable::copy_into` / `clean_from` trên handle của `db` +
-            `RelocationContext::source_snapshot`, `db::Snapshot`, `ControlPlane::all_tenants_in`,
-            `TenantDb::write_with_retry`, `time::TimeUnit`. Xong cả cụm:
-            `idempotency`, `esms`, `einvoice_sepay`, `mail`, `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong
-            `TenantTx`), `sepay`, `momo`, `files`, `audit`
-      - Cụm 2: `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
-        `autoxide_testkit::control_plane`); `comments` xong (kèm `Find::page_tiers`/`page_keyed`, phép tính cột `i32`,
-        `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`); `forms` xong (kèm
-        `http::JsonSchema`); `media` xong (kèm khoảng byte, `inline`, `headers_only` cho `http::StreamedDownload`) —
-        cụm 2 xong
-- [ ] Nhịp và công cụ nâng thư viện: `cargo xtask upgrade` hỗ trợ bản lớn (chạy thử, báo chỗ vỡ), giảm crate trùng phiên
-      bản trong `Cargo.lock`, theo dõi hai cảnh báo RUSTSEC đang bỏ qua của `webauthn_rp`
+      utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
+      - [ ] Migration: `migration/manager.rs` (28), `migration/schema.rs` (50) — `SchemaManager` / bộ dựng bảng còn
+            là kiểu của sea-query; cần lớp migration riêng của kernel (`migration::{Plan, Table, …}` đã có cho module)
+      - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
+            `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
+            `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
+            kiểu tài liệu OpenAPI của kernel
+      - [ ] Kiểu của `http` / `axum`: `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
+            `body_limit.rs`, `deprecation.rs`, `request_id.rs`, `ops/telemetry.rs`; testkit `provider.rs` (`HeaderMap`,
+            `Method`, `HeaderName`) — cần `http::Headers` / `Method` của kernel dùng ở chữ ký
+      - [ ] SeaORM còn lại: `tenancy/scope.rs` (`TenantScoped`), `security/access/decision.rs` (`scope_condition`),
+            `job/claim.rs`; testkit `lib.rs` (`connect`, `backend`), `bench_seed.rs`, `ownership.rs`, `schema.rs`
+      - [ ] `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
+            còn dùng; `xtask/time-legacy-baseline.txt`)
+      - [ ] Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
+            chuyển sang handle của `db` rồi gỡ hàm đó
+- [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
+      `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
+      `tokio-tungstenite` 0.30 (`--try`: workspace biên dịch được ngay, còn chạy test) — mỗi cái thử bằng
+      `cargo xtask deps --try <crate>` rồi nâng trên một nhánh
+- Rủi ro nhỏ (kiểm độc lập G2 email): tên miền / phần trước `@` có chữ trông giống Latin (Cyrillic `е`) vẫn hợp lệ;
+  dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`email::normalize` chưa đưa về một dạng);
+  phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong chữ khác (U+0660, U+00B7)
 
 ### G3 — Nâng cấp một nút
 
@@ -239,11 +200,22 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
         `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`), `bookings.cancel_booking`
         và `ledger.simulate_payment` gọi lại trả bản hiện có, `plans.change_subscription` gọi lại không đổi gì (bỏ
-        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id); lỗi tiền có từ trước
-        thấy khi kiểm `plans` (ngoài phạm vi "gọi lại", chưa sửa): kỳ tỉ lệ khi đổi giữa giá khác chu kỳ (tháng ↔ năm)
-        lấy `amount_minor` thô, không quy cùng chu kỳ — thu quá hay thu thiếu (mã kỳ tỉ lệ trùng giây đã sửa: thêm giá
-        đích); lượt cấp phát tạo bằng CLI (`tenant create`, không qua job) kẹt `pending` / `running` khi tiến trình chết
-        giữa chừng thì không đường nào chạy tiếp (`retry` chỉ nhận `failed`). Đã sửa: lọc trường nhạy cảm của elicitation tách
+        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id), kỳ tỉ lệ khi đổi giữa giá
+        khác chu kỳ (tháng ↔ năm) quy cùng thời gian, giá khác tiền tệ bị từ chối, lượt cấp phát bỏ dở (CLI chết giữa
+        chừng) chạy tiếp được bằng `retry` hay chạy lại lệnh, kỳ gia hạn lập sẵn theo giá cũ lập lại khi đổi gói; còn
+        lại (rủi ro nhỏ, có từ trước): tiến trình chết ngay sau khi kernel tạo khách mà chưa ghi bước thì lần chạy lại
+        gặp `tenant_slug_taken` (cần ID khách xác định từ lượt cấp phát), chết giữa lúc mời và lúc ghi bước — hay một
+        bước treo quá 1 giờ rồi bị mở lại — thì có thể gửi hai lời mời (lời mời của `auth` chưa nhận khoá chống trùng);
+        nhà vận hành huỷ (`void`) kỳ `renewal` chưa trả thì thuê bao `past_due` không còn
+        kỳ để trả (kẹt tới huỷ) còn thuê bao `active` được lập lại kỳ ở lượt `run_renewals` kế — cần chốt "huỷ kỳ
+        gia hạn = miễn kỳ đó" hay "lập lại" (cần cột lý do huỷ để phân biệt với huỷ khi đổi gói); kỳ `renewal` còn mở
+        bỏ lại khi thuê bao chuyển `canceled` (vẫn nhắc và nhận tiền); kỳ huỷ trong `run_renewals` / `renew` (lập lại
+        theo giá mới) không huỷ lượt thu đang chờ (tiền về thì hoàn); `void_period` chạy cùng lúc `change` / `mark_paid` thì báo
+        nhầm `plans.renewal_already_paid` (thử lại thì qua); trả kỳ gia hạn trước rồi trả kỳ bù sau khi kỳ gia hạn đó
+        cũng đã hết (khoá lâu hơn một kỳ) thì `renew` cho khoảng đã qua rồi đòi kỳ mới — khác thứ tự ngược lại (cho cả
+        kỳ từ lúc trả); `renew` áp gói hẹn khi kỳ kế đã trả (`active` → `active`) không ghi event đổi gói; nâng A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách); lượt cấp phát của khách tự đăng ký bỏ dở
+        không có job tự mở lại (chờ nhân sự `retry`); mốc kỳ ngày 29–31 trôi về 28 sau tháng 2 (`renew` cộng từ cuối kỳ
+        trước đã kẹp — cần lưu ngày mốc gốc). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [x] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
@@ -252,8 +224,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       (`docs/error-codes.md`), `Idempotency-Key` bắt buộc với `POST` đã đăng nhập
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool — đã có 14 việc (`evals/agent/tasks/`), bộ khung `e2e::agent_eval` (mô hình
-      giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án thêm secret `AGENT_EVAL_AI_API_KEY` và biến chọn
-      mô hình, chạy đêm đầu, chép kết quả vào `docs/quality/agent-eval.json`
+      giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án tạo tổ chức API từ trang thanh toán gói Claude Team (gói kèm tín dụng API
+      hằng tháng), lấy API key vào secret `AGENT_EVAL_AI_API_KEY` + biến `AGENT_EVAL_AI_MODEL`, chạy lượt đầu, chép kết
+      quả vào `docs/quality/agent-eval.json` (không cần sửa code). Hướng phụ nếu không dùng được tín dụng API: chuyển bên
+      chạy agent sang chính Claude Code (`claude -p` + `claude mcp add` vào `/mcp`, token `claude setup-token` ở secret
+      `CLAUDE_CODE_OAUTH_TOKEN`, không chạy cho PR từ fork, hết hạn mức thì "bỏ qua"), gỡ đường gọi API cũ cùng đợt
 - [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
       `sdk-python`; wheel đính kèm bản phát hành)
 - [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
@@ -271,8 +246,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
-- [ ] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
-      tải mã nguồn core
+- [x] Công cụ dòng lệnh độc lập — xong: `cargo autoxide new` / `check` (`crates/cli`), chi tiết ở `docs/roadmap/done.md`
+- [ ] `cargo autoxide make <loại>` kiểu `artisan make:` (thêm thực thể / endpoint / migration vào module có sẵn),
+      `cargo autoxide doctor` (máy người viết module), `migrate-module` (sửa module sang hợp đồng mới); đăng
+      `autoxide-cli` lên crates.io (chủ dự án, `docs/RELEASING.md`)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
@@ -294,8 +271,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [ ] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
-      — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; còn: lần chạy CI đầu để đặt số gốc trong
-      `docs/quality/load-baseline.json` (đang `null`, chưa chặn được hồi quy nào)
+      — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; số gốc đã đặt (02–03/12/2026)
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
       tiên dưới 30 phút; nâng cấp trong CI 100% thành công kể cả nhiều khách; agent thật làm xong việc mẫu trên 90%; p95
       đường nóng không tệ đi giữa hai bản
@@ -393,7 +369,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
     - [ ] Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
-        bản dựng sẵn hay cache, một cách gọi `check-module`; đo lại cho G9 trên máy rảnh
+        bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
   - [ ] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt,
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
@@ -453,11 +429,51 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         `kernel_tenant_keys`, `kernel_data_keys`, `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá
         khách huỷ tenant key)
   - [x] Chuỗi audit có khoá `audit-v2` (HMAC theo khách, đầu chuỗi có chữ ký, data upgrade ký đầu chuỗi có sẵn)
-  - [ ] Neo chuỗi audit ra ngoài: `AuditAnchor`, khoá ký Ed25519, job `audit.anchor`, `autoxide audit verify --anchors`
-  - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
-        `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
-        §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module
-        mà phiên khác đang sửa
+  - [x] Neo chuỗi audit ra ngoài: `AuditAnchor` + `Checkpoint` (kernel, `unstable::security`), khoá ký Ed25519 (loại
+        `sign`), job `audit.anchor` mỗi 15 phút, nơi lưu thư mục `AUTOXIDE_AUDIT_ANCHOR_DIR`, doctor so checkpoint mới
+        nhất, task `audit.verify_anchors` so mọi checkpoint (thay lệnh `autoxide audit verify --anchors` của thiết kế)
+  - [ ] Rủi ro nhỏ của phần neo (kiểm độc lập 03/12): khôi phục database hợp lệ từ backup cũ hơn checkpoint mới nhất thì
+        doctor đỏ và job không ký tiếp — chưa có lệnh để người vận hành xác nhận lần khôi phục; khoá công khai nằm trong
+        checkpoint nên bên ngoài chưa ghim được khoá để tự kiểm; xoá khách hợp lệ dựa vào bia mộ trong sổ khách (chưa có
+        tombstone ký ở nơi lưu); doctor đọc nơi lưu checkpoint khi snapshot đang mở (pool đọc 1 kết nối thì có thể báo nhầm bản
+        sao cũ sau khi dời khách); nơi lưu thư mục cần ổ hỗ trợ `hard_link` (s3fs / một số ổ SMB thì publish lỗi, chỉ thấy
+        trong log và doctor báo trễ) và `latest()` đọc mọi file của khách mỗi lượt (~35 nghìn file / năm)
+  - [ ] Neo: lịch `audit.anchor` nằm trong chính database — kẻ ghi database chặn job (chèn trước dòng lịch) nhiều ngày,
+        rồi cắt chuỗi về đúng checkpoint cuối trước khi bỏ chặn: không để lại dấu (doctor chỉ đỏ nếu chạy trong lúc bị
+        chặn). Sửa: nhịp tim ký ở nơi lưu (mỗi lượt job, kể cả không có dòng mới) để `verify_anchors` thấy khoảng trống
+        thời gian, hay hẹn giờ trong tiến trình thay hàng đợi trong database
+  - [ ] Neo, kiểm độc lập vòng 4 (03/12), để lại: sau tách / gộp khách, dòng ghi lại giữ `recorded_at` gốc nên doctor
+        báo "chưa neo" tới lượt job kế (≤ 15 phút); đổi trạng thái khách trong sổ sang `moving` / `provisioning` kéo
+        hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"; lượt dời
+        dài hơn 24 giờ (hay khách kẹt ở `provisioning`) thì doctor báo trễ; nhánh "khách đã xoá / gộp không tính trễ" chưa
+        có test riêng (kiểm vòng 5, 03/12)
+  - [ ] Mã hoá theo trường (CHƯA bắt đầu; làm ở phiên mới). Đầu vào: `docs/research/g13-field-encryption-audit.md`
+        (mục "Đối chiếu với code" ở đầu file: đã làm / khác thiết kế / còn lại), §14.2 a–l của
+        `docs/research/kernel-contract-1-0.md` (nguồn duy nhất cho phần ghép vào `db`), quyết định ở `docs/DECISIONS.md`
+        mục "Khoá và secret". Đã có sẵn: `crates/kernel/src/security/keys/` — `DataKeys` (`active`/`all`/`rotate`/`retire`,
+        `for_tenant`, `on`), `KeyKind::Data | Lock | Index` bọc bằng tenant key, `init_tenant` + `autoxide keys init`,
+        `kernel_tenant_keys` / `kernel_data_keys`, lỗi `db.tenant_key_missing` / `kernel.tenant_key_not_initialized`.
+        Thứ tự làm (mỗi bước một commit, gộp `develop` + kiểm độc lập sau mỗi bước):
+        1. Gộp `develop` trước (lớp `crates/kernel/src/data/db/` đổi nhiều). Kernel: codec `enc:v1:<dek_id>:<b64>` với AAD
+           §14.2 g (khung độ dài: "enc", "v1", dek_id, purpose, khách, khoá chính), dùng `aead.rs`/`framed` đã có;
+           `kernel_field_states (tenant_id, purpose, state, updated_at)` chỉ tiến `plaintext → migrating → encrypted`.
+        2. Kernel `db`: `Sensitive<T, C>` (`T` = `String` / `serde_json::Value`), `BlindIndex<T>`, `Col<R, T, K>` với
+           `K ∈ Plain | Key | Sealed | Index` (`DbField::Kind`); chỉ `Plain` `Settable`; mã hoá trong `insert` /
+           `update_one(pk).set_sensitive(…)` sau bước kiểm khách, khoá nạp trước `BEGIN` (§14.2 e); `db.sql` từ chối
+           `Sensitive`; derive từ chối `Sensitive` trên record `scope = global`; `RecordInfo` mang loại + purpose
+           (`<module>.<đuôi bảng>.<trường>`); `check_records` kiểm trùng purpose / cột không phải `TEXT`.
+        3. `reveal(handle, principal)` kiểm `<module>.read_<lớp>` tại nút của dòng + ghi audit (§14.2 c, d). Cần bước
+           egress §14.1 (chưa có) — nếu chưa có thì làm phần tối thiểu: audit ghi đồng bộ trong `TenantTx`, đường đọc ghi
+           trước khi trả response, lỗi `kernel.audit_unavailable`.
+        4. Job `kernel.fields.rekey` (compare-and-swap theo pk), `autoxide keys finalize <purpose>` (quét + chuyển trạng
+           thái trong một transaction; không `--force`), `keys rekey`, bước doctor `db.field_not_encrypted`.
+        5. Module: `compliance` (số định danh KYC; blind index cho chống trùng, khoá `lock` không sinh lại) và `ledger`
+           (số tài khoản chi trả, `class::Financial`). Migration mở rộng-rồi-thu-hẹp làm trọn trong phiên, có `down`;
+           luật "kernel sạch": chuyển xong cột nào thì gỡ đường ghi bản rõ của cột đó cùng đợt.
+        6. Tách / gộp khách mã hoá lại bằng khoá khách đích (§14.2 j); `SandboxCopy` chép dạng đã che; xuất dữ liệu khách
+           không kèm DEK; retention key (mục dưới) trước khi xoá khách có dữ liệu mã hoá trong bảng giữ lại.
+        Lưu ý: tenant key chỉ tạo bằng `keys init` (không tạo lười); khách mới chưa tự có tenant key; test dùng
+        `AUTOXIDE_KEY_STORE` thư mục tạm (xem `crates/kernel/tests/integration/data_keys.rs`)
   - [ ] Retention key: bọc lại DEK của bảng trong `Module::retained_tables` trước khi xoá khách huỷ tenant key
   - [ ] `KeyProvider` của module bộ nối (KMS / Vault) cắm thay `LocalKeyProvider` (hiện kernel luôn dùng bản local);
         lệnh xoay khoá chuỗi audit (`DataKeys::rotate` đã có, chưa có lệnh CLI)
@@ -472,9 +488,22 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
         60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
         hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
-- [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
-      loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
-      (chạm thuế, không tự sửa)
+- [ ] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
+      cứ và phạm vi ở `docs/DECISIONS.md` mục engine thuế) — hiện `buyer_kind` của `POST /tax/quote` chỉ ghi vào
+      `snapshot`, người bán buôn nông sản thô cho doanh nghiệp đang không có nhóm thuế đúng. Thiết kế: (1) gói `vn` thêm
+      nhóm `vat.farm_produce_trade` 5% từ 01/7/2025 và một `rule` có ngày hiệu lực từ 01/01/2026 (nhóm áp dụng, chế độ
+      người bán `vat_credit`, loại người mua) — không viết cứng trong engine; người bán phải là doanh nghiệp / hợp tác
+      xã theo phương pháp khấu trừ (`vat_credit` gồm cả đơn vị sự nghiệp… — hồ sơ thuế cần biết loại người bán);
+      (2) ngoại lệ chỉ áp khi người mua được đánh dấu **rõ** là doanh nghiệp / hợp tác xã (loại mới, vd `enterprise`),
+      `business` chung chung hay không rõ vẫn 5% — vì thu thiếu thì người bán chịu; `orders` (`invoicing.rs` `buyer_of`)
+      đang coi "có mã số thuế" là `business`, gồm cả số định danh 12 số và cơ quan nhà nước — phải tách; (3) `orders`
+      (`pricing.rs`) tính thuế lúc thanh toán không truyền loại người mua — phải truyền, không thì tổng tiền đơn lệch hoá
+      đơn; (4) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác `exempt` và 0%) đi qua
+      `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice; (5) test SQLite + Postgres
+      hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn cần người có chuyên môn xác nhận trước
+- [ ] Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
+      thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
+      `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`
@@ -507,9 +536,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
       cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi); thêm test qua `Sender`
       cho dòng giao cũ thiếu `sandbox` (hiện chỉ test hàm `with_sandbox_flag`)
-- [ ] CodeQL: soát các cảnh báo còn mở trên `main` (~60, có mức critical) — **cần chủ dự án cho xem danh sách**: phiên
-      G17 gọi `code-scanning/alerts` bị từ chối quyền (403 "Resource not accessible by integration"). Phần tên file
-      đã xong: không còn file `tests_*.rs` (đổi thành `*_tests.rs` ở #688), `paths-ignore` khớp `is_test_file`
+- [x] CodeQL: soát cảnh báo còn mở trên `main` — chủ dự án cho xem ngày 02/12/2026: không còn cảnh báo CodeQL nào (167
+      đã đóng); còn 3 cảnh báo của OpenSSF Scorecard, không phải lỗi code: `Maintained` (repo mới hơn 90 ngày),
+      `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
+      `CII-Best-Practices` (chưa đăng ký huy hiệu OpenSSF Best Practices — việc của chủ dự án nếu muốn). Tên file test
+      đã xong ở #688
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

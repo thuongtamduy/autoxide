@@ -2,9 +2,9 @@
 //! resource schema khớp OpenAPI, prompt của `content` / `comments` theo permission.
 
 use autoxide_kernel::mcp::SCHEMA_MIME;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::{GetPromptRequestParams, ReadResourceRequestParams, ResourceContents};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::Value;
 
 /// App với mọi module của binary; `agent` có quyền đọc / viết nháp nội dung và kiểm duyệt bình
@@ -38,10 +38,10 @@ fn text(contents: &[ResourceContents]) -> String {
 fn moi_module_co_mo_ta() {
     let missing: Vec<&str> = crate::modules::all()
         .iter()
-        .filter(|module| module.description().trim().is_empty())
-        .map(|module| module.name())
+        .filter(|module| module.manifest().description().trim().is_empty())
+        .map(|module| module.manifest().name())
         .collect();
-    assert!(missing.is_empty(), "modules without `Module::description`: {missing:?}");
+    assert!(missing.is_empty(), "modules without `Manifest::new`: {missing:?}");
 }
 
 #[tokio::test]

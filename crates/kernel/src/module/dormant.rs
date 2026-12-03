@@ -12,12 +12,12 @@
 //! - The kernel calls those parts only for a tenant whose database has the module's tables (its migration
 //!   history): a database that never ran the module holds none of its data.
 //! - Tenant lifecycle needs nothing from the module: deleting, exporting and moving a tenant cover the tables
-//!   of turned-off modules too, by their declarations (`Module::retained_tables`,
-//!   `Module::control_plane_tables`, `Module::relocation`, `Module::migrations`).
+//!   of turned-off modules too, by their declarations (`Manifest::retained_tables`,
+//!   `Manifest::control_plane_tables`, `Manifest::relocation`, `Manifest::migrations`).
 
 use std::sync::Arc;
 
-use super::{Apis, Module, ModuleError};
+use super::{Apis, ModuleError};
 use crate::error::Error;
 use crate::event::{Delivered, EventHandler, Subscription};
 use crate::i18n::Translations;
@@ -78,7 +78,7 @@ impl DormantContext<'_> {
     }
 
     /// Where the module writes the change stream for offline apps (`<module>_changes`), as in
-    /// [`StartContext::sync_log`](super::StartContext::sync_log): deleting a person's data records the
+    /// `StartContext::kernel::<SyncLog>()`: deleting a person's data records the
     /// deletions there too.
     pub fn sync_log(&self) -> crate::sync::SyncLog {
         crate::sync::SyncLog::new(self.module, self.sync_keep)
@@ -135,7 +135,7 @@ impl DormantContext<'_> {
 /// Calls [`Module::dormant`] of every turned-off module, after every enabled module has started; returns the
 /// account-deletion subscriptions they registered.
 pub(super) fn start(
-    dormant: &[Box<dyn Module>],
+    dormant: &[super::Loaded],
     apis: &Apis,
     tenancy: &DatabaseRegistry,
     translations: &Translations,
@@ -156,7 +156,7 @@ pub(super) fn start(
             sync_keep,
             storage: &mut storage,
         };
-        module.dormant(&mut context).map_err(|error| {
+        module.module().dormant(&mut context).map_err(|error| {
             ModuleError::new(format!(
                 "turned-off module `{name}` failed to set up its dormant part: {error}"
             ))
@@ -175,7 +175,7 @@ pub(super) fn start(
 /// One migrator per turned-off module (its own migrations only), keyed on the control database like the
 /// placements' migrator: a move applies them only where the module already has tables.
 pub(super) fn migrators(
-    dormant: &[Box<dyn Module>],
+    dormant: &[super::Loaded],
     keys: &crate::secret::KeyConfig,
     tenancy: &DatabaseRegistry,
 ) -> Result<Vec<(&'static str, crate::migration::Migrator)>, ModuleError> {

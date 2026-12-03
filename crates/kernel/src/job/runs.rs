@@ -234,7 +234,13 @@ pub(crate) async fn announce(tenant: &TenantContext, id: Uuid, failed: bool) -> 
     let outbox = crate::event::Outbox::standalone(crate::builtin::NAME);
     let transaction = tenant.database().begin_write().await?;
     outbox
-        .record(&transaction, tenant, Actor::system(), Some(format!("kernel.job:{id}")), &event)
+        .record(
+            &crate::db::Raw::of(&transaction),
+            tenant,
+            Actor::system(),
+            Some(format!("kernel.job:{id}")),
+            &event,
+        )
         .await?;
     transaction.commit().await?;
     Ok(())
@@ -548,7 +554,7 @@ async fn retry_job(
     state
         .outbox
         .record(
-            &transaction,
+            &crate::db::Raw::of(&transaction),
             &tenant,
             Actor::from(&principal),
             Some(format!("kernel.job:{id}")),

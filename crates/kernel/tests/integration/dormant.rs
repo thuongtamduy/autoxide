@@ -12,6 +12,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventHandler, EventInfo, Outbox};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{DormantContext, Module, Modules, StartContext};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
@@ -80,26 +81,23 @@ impl EventHandler for LegacyPrivacy {
 }
 
 impl Module for Legacy {
-    fn name(&self) -> &'static str {
-        "legacy"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(CreateLegacyNotes)]
-    }
-
-    fn start(&mut self, _context: &mut StartContext<'_>) -> Result<(), Error> {
-        panic!("a turned-off module never starts");
-    }
-
-    // Module tắt không bao giờ được hỏi đăng ký event khác (chỉ `USER_DELETED` qua `dormant`).
-    fn subscriptions(&self) -> Vec<autoxide_kernel::event::Subscription> {
-        vec![autoxide_kernel::event::Subscription::new(SIGNED_UP, Arc::new(Unreachable))]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("legacy", "").migrations(|| vec![Box::new(CreateLegacyNotes)])
     }
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {
         context.personal_data(Arc::new(LegacyPrivacy))?;
         context.on_user_deleted(Arc::new(LegacyPrivacy))
+    }
+
+    // Module tắt không bao giờ chạy `start`, nên không bao giờ nghe event khác (chỉ `USER_DELETED` qua `dormant`);
+    // nếu có, `Unreachable` ghi lại.
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.subscribe(autoxide_kernel::event::Subscription::new(
+            SIGNED_UP,
+            Arc::new(Unreachable),
+        ))?;
+        panic!("a turned-off module never starts");
     }
 }
 
@@ -144,23 +142,19 @@ impl Event for UserDeleted {
 }
 
 impl Module for Accounts {
-    fn name(&self) -> &'static str {
-        "auth"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        autoxide_kernel::migration::helper_tables(
-            "auth",
-            &[autoxide_kernel::migration::HelperTable::Events],
-        )
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![USER_DELETED_INFO, EventInfo::new(SIGNED_UP, "An account was created.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("auth", "")
+            .migrations(|| {
+                autoxide_kernel::migration::helper_tables(
+                    "auth",
+                    &[autoxide_kernel::migration::HelperTable::Events],
+                )
+            })
+            .events([USER_DELETED_INFO, EventInfo::new(SIGNED_UP, "An account was created.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.outbox()?);
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }
@@ -227,7 +221,16 @@ async fn count(
 
 async fn delete_account(app: &TestApp, outbox: &Outbox, tenant: &TenantContext, user: Uuid) {
     let event = UserDeleted { before: json!({"id": user}) };
-    outbox.record(tenant.database().write(), tenant, Actor::system(), None, &event).await.unwrap();
+    outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(tenant.database().write()),
+            tenant,
+            Actor::system(),
+            None,
+            &event,
+        )
+        .await
+        .unwrap();
     app.modules().dispatcher().unwrap().run_once().await.unwrap();
 }
 
@@ -270,7 +273,16 @@ async fn module_nghi_van_xuat_va_xoa_du_lieu_ca_nhan() {
 
         // Event khác (không phải xoá tài khoản) không tới module tắt: `Unreachable` không bị gọi.
         let signed = SignedUp { id: Uuid::now_v7() };
-        outbox.record(a.database().write(), &a, Actor::system(), None, &signed).await.unwrap();
+        outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(a.database().write()),
+                &a,
+                Actor::system(),
+                None,
+                &signed,
+            )
+            .await
+            .unwrap();
         app.modules().dispatcher().unwrap().run_once().await.unwrap();
         assert!(
             !REACHED.load(std::sync::atomic::Ordering::SeqCst),
@@ -436,12 +448,9 @@ impl MigrationTrait for AddTitle {
 }
 
 impl Module for LegacyV2 {
-    fn name(&self) -> &'static str {
-        "legacy"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(CreateLegacyNotes), Box::new(AddTitle)]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("legacy", "")
+            .migrations(|| vec![Box::new(CreateLegacyNotes), Box::new(AddTitle)])
     }
 }
 

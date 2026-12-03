@@ -4,10 +4,11 @@
 
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::http::{NoContent, Routes, endpoint};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::routes;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 const PROBE_READ: Permission = Permission::new("probe.read", "Read probes.");
 const PROBE_WRITE: Permission = Permission::new("probe.write", "Change probes.");
@@ -58,17 +59,19 @@ async fn nested() -> &'static str {
 struct Probe;
 
 impl Module for Probe {
-    fn name(&self) -> &'static str {
-        "probe"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("probe", "").permissions([PROBE_READ, PROBE_WRITE])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![PROBE_READ, PROBE_WRITE]
-    }
-
-    fn endpoints(&self) -> Routes {
-        let first: Routes = routes![ping, me];
-        first.merge(routes![read, remove, opts]).nest("/inner", routes![nested])
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes({
+            let first: Routes = routes![ping, me];
+            first.merge(routes![read, remove, opts]).nest("/inner", routes![nested])
+        })?;
+        Ok(())
     }
 }
 
@@ -110,11 +113,20 @@ async fn signed_in_bi_ep_dang_nhap_du_handler_khong_nhan_principal() {
         let public = app.get("/api/v1/probe/ping").send().await.unwrap();
         assert_eq!(public.status_code(), StatusCode::OK);
         // Gate phủ mọi method mà tài liệu khai, kể cả `TRACE`: không token thì 401.
-        let trace =
-            app.request(axum::http::Method::TRACE, "/api/v1/probe/opts").send().await.unwrap();
+        let trace = app
+            .request(
+                autoxide_testkit::http::Method::from_name("TRACE").unwrap(),
+                "/api/v1/probe/opts",
+            )
+            .send()
+            .await
+            .unwrap();
         assert_eq!(trace.status_code(), StatusCode::UNAUTHORIZED);
         let trace = app
-            .request(axum::http::Method::TRACE, "/api/v1/probe/opts")
+            .request(
+                autoxide_testkit::http::Method::from_name("TRACE").unwrap(),
+                "/api/v1/probe/opts",
+            )
             .token("ada")
             .send()
             .await
@@ -144,17 +156,19 @@ async fn create_thing() -> &'static str {
 struct Nester;
 
 impl Module for Nester {
-    fn name(&self) -> &'static str {
-        "probe"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("probe", "").permissions([PROBE_READ, PROBE_WRITE])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![PROBE_READ, PROBE_WRITE]
-    }
-
-    fn endpoints(&self) -> Routes {
-        let list: Routes = routes![list_things];
-        list.nest("/things", routes![create_thing])
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes({
+            let list: Routes = routes![list_things];
+            list.nest("/things", routes![create_thing])
+        })?;
+        Ok(())
     }
 }
 
@@ -229,14 +243,20 @@ async fn secret_error() -> Result<&'static str, autoxide_kernel::error::Error> {
 struct Secrets;
 
 impl Module for Secrets {
-    fn name(&self) -> &'static str {
-        "secrets"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("secrets", "")
     }
 
-    fn endpoints(&self) -> Routes {
-        // `nested` khai sau `no_store`: không được đánh dấu.
-        let marked: Routes = routes![ping, secret_error];
-        marked.no_store().merge(routes![nested])
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes({
+            // `nested` khai sau `no_store`: không được đánh dấu.
+            let marked: Routes = routes![ping, secret_error];
+            marked.no_store().merge(routes![nested])
+        })?;
+        Ok(())
     }
 }
 
@@ -273,12 +293,16 @@ async fn go() -> autoxide_kernel::http::Redirect {
 struct Raw;
 
 impl Module for Raw {
-    fn name(&self) -> &'static str {
-        "raw"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("raw", "")
     }
 
-    fn endpoints(&self) -> Routes {
-        routes![echo, go]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes(routes![echo, go])?;
+        Ok(())
     }
 }
 
@@ -287,7 +311,7 @@ async fn body_tho_va_chuyen_huong() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(Raw).build().await.unwrap();
         let answer = app
-            .request(axum::http::Method::POST, "/api/v1/raw/echo")
+            .request(autoxide_testkit::http::Method::POST, "/api/v1/raw/echo")
             .header("content-type", "application/x-www-form-urlencoded")
             .bytes("a=1&b=2")
             .send()

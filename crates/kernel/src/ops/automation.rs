@@ -6,10 +6,10 @@
 //! same permission check, tenant plan and read-only-tenant handling as the `/mcp` endpoint. The registry is
 //! filled AFTER every module has started (tools exist only from then on), like `ResourceDirectory`; a module
 //! takes the handle with
-//! [`StartContext::automation_directory`](crate::module::StartContext::automation_directory) in `start` and
+//! `context.kernel::<AutomationDirectory>()` ([`StartContext::kernel`](crate::module::StartContext::kernel)) in `start` and
 //! only uses it while serving.
 //!
-//! Rule templates ([`AutomationTemplate`]) are declared by modules through `Module::automation_templates`:
+//! Rule templates ([`AutomationTemplate`]) are declared by modules through `UnstableManifest::automation_templates`:
 //! the rule body is JSON in the format of the `automations` module (`trigger`, `conditions`, `actions`); that
 //! module validates a template as it validates a rule submitted by a user, and only admits usable ones to the
 //! template catalog.

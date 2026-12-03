@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::usages::{ReferenceSource, Referrer};
@@ -20,17 +21,16 @@ struct Shop;
 // `#[cfg(test)]` (file đã chỉ có trong test): bộ kiểm bản dịch bỏ qua câu mô tả permission giả.
 #[cfg(test)]
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<autoxide_kernel::access::Permission> {
-        vec![autoxide_kernel::access::Permission::new("shop.read", "See the shop.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
+            .permissions([autoxide_kernel::access::Permission::new("shop.read", "See the shop.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.resource_type("shop.item", Arc::new(Items))?;
-        context.reference_source(Arc::new(ShopReferences));
+        context.contribute::<dyn autoxide_kernel::unstable::usages::ReferenceSource>(Arc::new(
+            ShopReferences,
+        ))?;
         context.resource_type("shop.category", Arc::new(Categories))
     }
 }
@@ -375,9 +375,28 @@ async fn menu_theo_website_va_nhanh() {
             .await
             .unwrap();
         let write = app.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        let root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            a,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            b,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
 
         let menu = |label: &str, org_id: Option<OrgId>| {

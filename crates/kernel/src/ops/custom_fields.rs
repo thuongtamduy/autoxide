@@ -1,7 +1,7 @@
 //! Custom fields on records (step 51 P19): a tenant adds its own data cells to a
 //! record kind ("child's birthday" for customers, "person in charge" for posts) without changing code.
 //!
-//! - **A module opts in** with [`Module::custom_field_targets`](crate::module::Module): the record kind
+//! - **A module opts in** with [`UnstableManifest::custom_field_targets`](crate::module::Module): the record kind
 //!   of the entity registry, the read / write permissions, and the supported visibility levels.
 //! - **Definitions** live in `kernel_custom_fields` (tenant level): `key` (immutable), `data_type`, label /
 //!   help per language, required, choices, length / value-range constraints (regular expressions written by a

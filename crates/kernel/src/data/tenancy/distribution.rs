@@ -145,7 +145,7 @@ struct DistributeJob {
     target_tenant_id: Uuid,
 }
 
-/// The distributor of a module. Obtained with `StartContext::distributor()`; cheap to clone.
+/// The distributor of a module. Obtained with `StartContext::kernel::<Distributor>()`; cheap to clone.
 #[derive(Clone)]
 pub struct Distributor {
     module: &'static str,
@@ -168,7 +168,7 @@ fn col(name: &str) -> Alias {
 }
 
 impl Distributor {
-    /// The distributor of `module` (inside the program, obtained with `StartContext::distributor()`).
+    /// The distributor of `module` (inside the program, obtained with `StartContext::kernel::<Distributor>()`).
     pub fn new(
         module: &'static str,
         registry: DatabaseRegistry,
@@ -430,7 +430,7 @@ impl Distributor {
         Ok(failed.len() as u64)
     }
 
-    /// Runner of the `<module>.distribute` job for `Module::jobs`: `kind` must be
+    /// Runner of the `<module>.distribute` job for `StartContext::job`: `kind` must be
     /// [`job_kind`](Self::job_kind) (a `&'static str` constant of the module, e.g. `"catalog.distribute"`).
     pub fn job(&self, kind: &'static str, apply: Arc<dyn DistributionApply>) -> JobRegistration {
         JobRegistration::new(kind, Arc::new(DistributeRunner { distributor: self.clone(), apply }))

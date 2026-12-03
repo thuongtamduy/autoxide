@@ -12,10 +12,9 @@ use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Later, Module, Modules, StartContext};
 use autoxide_testkit::TestDatabase;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 /// Hợp đồng mà module `users` công bố (trong module thật, nó nằm ở `users::api`).
 trait UserDirectory: Send + Sync {
@@ -34,8 +33,8 @@ impl UserDirectory for UserService {
 struct Users;
 
 impl Module for Users {
-    fn name(&self) -> &'static str {
-        "users"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("users", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -56,25 +55,21 @@ impl Notes {
 }
 
 /// List notes.
-#[utoipa::path(get, path = "/", responses((status = 200, description = "The notes")))]
+#[autoxide_kernel::http::endpoint(get, path = "/", public, responses((status = 200, description = "The notes")))]
 async fn list_notes() -> &'static str {
     "notes"
 }
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let users = context.require::<dyn UserDirectory>()?;
         self.seen.lock().unwrap().push(users.display_name(7));
         self.users = Some(users);
-        Ok(())
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(list_notes))
+        context.routes(autoxide_kernel::routes![list_notes])
     }
 }
 
@@ -82,8 +77,8 @@ impl Module for Notes {
 struct Pinger(Arc<Mutex<Vec<String>>>);
 
 impl Module for Pinger {
-    fn name(&self) -> &'static str {
-        "pinger"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("pinger", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -98,8 +93,8 @@ impl Module for Pinger {
 struct Broken;
 
 impl Module for Broken {
-    fn name(&self) -> &'static str {
-        "broken"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("broken", "")
     }
 
     fn start(&mut self, _context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -142,8 +137,8 @@ async fn module_lay_duoc_trait_cua_module_dang_ky_truoc() {
 struct LateReader(Arc<Mutex<Option<Later<dyn UserDirectory>>>>);
 
 impl Module for LateReader {
-    fn name(&self) -> &'static str {
-        "late_reader"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("late_reader", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -193,7 +188,7 @@ async fn can_trait_cua_module_dang_ky_sau_thi_bao_ro_cach_sua() {
         );
         assert!(
             error.contains("The providing module must be registered before `notes`")
-                && error.contains("`Module::depends_on`")
+                && error.contains("`Manifest::depends_on`")
                 && error.contains("AUTOXIDE_MODULES"),
             "{error}"
         );
@@ -212,21 +207,19 @@ async fn hai_muc_thoi_han_luu_trung_ten_trong_mot_module_la_loi() {
     TestDatabase::run(async |database| {
         struct Keeps(&'static str, usize);
         impl Module for Keeps {
-            fn name(&self) -> &'static str {
-                self.0
-            }
-
-            fn retention(&self) -> Vec<RetentionPolicy> {
-                (0..self.1)
-                    .map(|_| {
-                        RetentionPolicy::new(
-                            "shared.logs",
-                            "Logs.",
-                            DataCategory::Basic,
-                            Keep::Days(30),
-                        )
-                    })
-                    .collect()
+            fn manifest(&self) -> Manifest {
+                Manifest::new(self.0, "").retention(
+                    (0..self.1)
+                        .map(|_| {
+                            RetentionPolicy::new(
+                                "shared.logs",
+                                "Logs.",
+                                DataCategory::Basic,
+                                Keep::Days(30),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                )
             }
         }
         let db = connect(database).await;
@@ -251,8 +244,8 @@ async fn hai_module_cong_bo_cung_mot_trait_la_loi() {
     TestDatabase::run(async |database| {
         struct OtherUsers;
         impl Module for OtherUsers {
-            fn name(&self) -> &'static str {
-                "accounts"
+            fn manifest(&self) -> Manifest {
+                Manifest::new("accounts", "")
             }
 
             fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -284,8 +277,8 @@ async fn nhieu_module_cung_gop_mot_trait() {
         }
         struct Contributor(&'static str, usize);
         impl Module for Contributor {
-            fn name(&self) -> &'static str {
-                self.0
+            fn manifest(&self) -> Manifest {
+                Manifest::new(self.0, "")
             }
 
             fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -297,8 +290,8 @@ async fn nhieu_module_cung_gop_mot_trait() {
         }
         struct Reader(Arc<Mutex<Vec<String>>>);
         impl Module for Reader {
-            fn name(&self) -> &'static str {
-                "reader"
+            fn manifest(&self) -> Manifest {
+                Manifest::new("reader", "")
             }
 
             fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -480,12 +473,8 @@ async fn module_nhan_database_va_khai_route() {
 struct Declares(&'static str, Vec<Permission>);
 
 impl Module for Declares {
-    fn name(&self) -> &'static str {
-        self.0
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        self.1.clone()
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.0, "").permissions(self.1.clone())
     }
 }
 
@@ -493,9 +482,10 @@ impl Module for Declares {
 async fn module_thay_danh_muc_permission_cua_moi_module() {
     struct Reader(Arc<Mutex<Vec<String>>>);
     impl Module for Reader {
-        fn name(&self) -> &'static str {
-            "reader"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("reader", "")
         }
+
         fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
             let names = context.permissions().iter().map(|p| p.name().to_owned());
             self.0.lock().unwrap().extend(names);
@@ -563,16 +553,15 @@ fn permission_sai_ten_bi_tu_choi_luc_dang_ky() {
 fn khai_deprecated_sai_bi_tu_choi_luc_dang_ky() {
     struct Old;
     impl Module for Old {
-        fn name(&self) -> &'static str {
-            "notes"
-        }
-        fn deprecations(&self) -> Vec<autoxide_kernel::http::Deprecation> {
-            use autoxide_kernel::http::Deprecation;
-            use axum::http::Method;
-            vec![
-                Deprecation::new(Method::GET, "/{id}", "01/11/2026"),
-                Deprecation::new(Method::GET, "/", "2026-11-01").sunset("2026-10-01"),
-            ]
+        fn manifest(&self) -> Manifest {
+            Manifest::new("notes", "").deprecations({
+                use autoxide_kernel::http::Deprecation;
+                use axum::http::Method;
+                vec![
+                    Deprecation::new(Method::GET, "/{id}", "01/11/2026"),
+                    Deprecation::new(Method::GET, "/", "2026-11-01").sunset("2026-10-01"),
+                ]
+            })
         }
     }
 
@@ -594,38 +583,39 @@ async fn other() -> &'static str {
     "other"
 }
 
-/// Module khai cùng một route ở cả `routes` (cách cũ) và `endpoints` (cách mới) khi `twice`.
+/// Module gọi `StartContext::routes` hai lần; lần hai trùng route của lần một khi `twice`.
 struct Both {
     twice: bool,
 }
 
 impl Module for Both {
-    fn name(&self) -> &'static str {
-        "both"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("both", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(list_notes))
-    }
-
-    fn endpoints(&self) -> autoxide_kernel::http::Routes {
-        if self.twice {
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![list_notes])?;
+        context.routes(if self.twice {
             autoxide_kernel::routes![hello, other]
         } else {
             autoxide_kernel::routes![other]
-        }
+        })?;
+        Ok(())
     }
 }
 
-/// `Module::routes` và `Module::endpoints` trùng path + method: không khởi động, báo đúng route trùng (thay vì axum
-/// dừng tiến trình lúc ghép router); không trùng thì hai cách cùng chạy.
+/// Hai lần `StartContext::routes` trùng path + method: không khởi động, báo đúng route trùng (thay vì axum dừng tiến
+/// trình lúc ghép router); không trùng thì cả hai cùng chạy.
 #[tokio::test]
-async fn route_trung_giua_routes_va_endpoints_thi_khong_khoi_dong() {
+async fn route_trung_giua_hai_lan_dang_ky_thi_khong_khoi_dong() {
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         let mut modules = Modules::new(vec![Box::new(Both { twice: true })]).unwrap();
         let error = modules.start(&db).unwrap_err().to_string();
-        assert!(error.contains("both: GET /"), "{error}");
+        assert!(
+            error.contains("routes of module `both` collide: GET / is declared twice"),
+            "{error}"
+        );
         assert!(!error.contains("/other"), "{error}");
 
         let mut modules = Modules::new(vec![Box::new(Both { twice: false })]).unwrap();
@@ -646,47 +636,37 @@ struct HookBody {
     id: String,
 }
 
-/// Module khai webhook ở cả cách cũ (tài liệu OpenAPI của `routes`) lẫn cách mới (`Routes::webhook`); tên webhook
-/// cách mới là `new_name`.
+/// Module khai webhook ở hai lần `StartContext::routes`; tên webhook lần hai là `new_name`.
 struct Hooks {
     new_name: &'static str,
 }
 
 impl Module for Hooks {
-    fn name(&self) -> &'static str {
-        "hooks"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("hooks", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        use utoipa::openapi::path::{HttpMethod, OperationBuilder};
-        let mut router = OpenApiRouter::new().routes(routes!(list_notes));
-        let operation = OperationBuilder::new().summary(Some("Old event.")).build();
-        router.get_openapi_mut().webhooks.get_or_insert_default().paths.insert(
-            "event".to_owned(),
-            utoipa::openapi::PathItem::new(HttpMethod::Post, operation),
-        );
-        router
-    }
-
-    fn endpoints(&self) -> autoxide_kernel::http::Routes {
-        autoxide_kernel::routes![other].webhook::<HookBody>(autoxide_kernel::http::Webhook::new(
-            self.new_name,
-            "New event.",
-            "Answer 2xx.",
-        ))
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![list_notes].webhook::<HookBody>(
+            autoxide_kernel::http::Webhook::new("event", "Old event.", "Answer 2xx."),
+        ))?;
+        context.routes(autoxide_kernel::routes![other].webhook::<HookBody>(
+            autoxide_kernel::http::Webhook::new(self.new_name, "New event.", "Answer 2xx."),
+        ))?;
+        Ok(())
     }
 }
 
-/// Webhook cùng tên ở `Module::routes` và `Module::endpoints`: không khởi động (trước đây bản mới đè bản cũ trong
-/// tài liệu, không báo); khác tên thì tài liệu giữ cả hai.
+/// Webhook cùng tên ở hai lần `StartContext::routes`: không khởi động (bản sau sẽ đè bản trước trong tài liệu, không
+/// báo); khác tên thì tài liệu giữ cả hai.
 #[tokio::test]
-async fn webhook_trung_ten_giua_hai_cach_thi_khong_khoi_dong() {
+async fn webhook_trung_ten_giua_hai_lan_dang_ky_thi_khong_khoi_dong() {
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         let mut modules = Modules::new(vec![Box::new(Hooks { new_name: "event" })]).unwrap();
         let error = modules.start(&db).unwrap_err().to_string();
         assert!(
-            error.contains("hooks: webhook `event` is in both routes and endpoints"),
+            error.contains("routes of module `hooks` collide: webhook `event` is declared twice"),
             "{error}"
         );
 
@@ -702,13 +682,13 @@ async fn webhook_trung_ten_giua_hai_cach_thi_khong_khoi_dong() {
     .unwrap();
 }
 
-/// Get one item by `id` (cách cũ).
-#[utoipa::path(get, path = "/{id}", params(("id" = String, Path, description = "Id.")), responses((status = 200, description = "Item.")))]
+/// Get one item by `id`.
+#[autoxide_kernel::http::endpoint(get, path = "/{id}", public, params(("id" = String, Path, description = "Id.")), responses((status = 200, description = "Item.")))]
 async fn item_by_id() -> &'static str {
     "id"
 }
 
-/// Delete one item by `key` (cách mới): cùng route `/{…}` với tên tham số khác.
+/// Delete one item by `key`: cùng route `/{…}` với tên tham số khác.
 #[autoxide_kernel::http::endpoint(delete, path = "/{key}", public, params(("key" = String, Path, description = "Key.")), responses((status = 204, description = "Deleted.")))]
 async fn item_by_key() -> autoxide_kernel::http::NoContent {
     autoxide_kernel::http::NoContent
@@ -717,16 +697,14 @@ async fn item_by_key() -> autoxide_kernel::http::NoContent {
 struct Renamed;
 
 impl Module for Renamed {
-    fn name(&self) -> &'static str {
-        "renamed"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("renamed", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(item_by_id))
-    }
-
-    fn endpoints(&self) -> autoxide_kernel::http::Routes {
-        autoxide_kernel::routes![item_by_key]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![item_by_id])?;
+        context.routes(autoxide_kernel::routes![item_by_key])?;
+        Ok(())
     }
 }
 
@@ -738,14 +716,19 @@ async fn route_cung_dang_khac_ten_tham_so_thi_khong_khoi_dong() {
         let db = connect(database).await;
         let mut modules = Modules::new(vec![Box::new(Renamed)]).unwrap();
         let error = modules.start(&db).unwrap_err().to_string();
-        assert!(error.contains("renamed: DELETE /{key} (endpoints) conflicts"), "{error}");
+        assert!(
+            error.contains(
+                "routes of module `renamed` collide: DELETE /{key} conflicts with an earlier route"
+            ),
+            "{error}"
+        );
     })
     .await
     .unwrap();
 }
 
-/// Every file under a path (cách cũ, tham số đuôi).
-#[utoipa::path(get, path = "/{*rest}", params(("rest" = String, Path, description = "Path.")), responses((status = 200, description = "File.")))]
+/// Every file under a path (tham số đuôi).
+#[autoxide_kernel::http::endpoint(get, path = "/{*rest}", public, params(("rest" = String, Path, description = "Path.")), responses((status = 200, description = "File.")))]
 async fn any_file() -> &'static str {
     "file"
 }
@@ -762,19 +745,23 @@ struct Wildcard {
 }
 
 impl Module for Wildcard {
-    fn name(&self) -> &'static str {
-        "wildcard"
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        let files = OpenApiRouter::new().routes(routes!(any_file));
-        if self.nested { OpenApiRouter::new().nest("/files", files) } else { files }
+    fn manifest(&self) -> Manifest {
+        Manifest::new("wildcard", "")
     }
 
     // Test cố ý dùng endpoint `#[deprecated]` để kiểm tài liệu có `deprecated: true`.
     #[allow(deprecated)]
-    fn endpoints(&self) -> autoxide_kernel::http::Routes {
-        autoxide_kernel::routes![old_delete]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes({
+            let files = autoxide_kernel::routes![any_file];
+            if self.nested {
+                autoxide_kernel::http::Routes::new().nest("/files", files)
+            } else {
+                files
+            }
+        })?;
+        context.routes(autoxide_kernel::routes![old_delete])?;
+        Ok(())
     }
 }
 
@@ -786,7 +773,12 @@ async fn tham_so_duoi_xung_dot_va_endpoint_cu_co_dau_deprecated() {
         let db = connect(database).await;
         let mut modules = Modules::new(vec![Box::new(Wildcard { nested: false })]).unwrap();
         let error = modules.start(&db).unwrap_err().to_string();
-        assert!(error.contains("wildcard: DELETE /{id} (endpoints) conflicts"), "{error}");
+        assert!(
+            error.contains(
+                "routes of module `wildcard` collide: DELETE /{id} conflicts with an earlier route"
+            ),
+            "{error}"
+        );
 
         let mut modules = Modules::new(vec![Box::new(Wildcard { nested: true })]).unwrap();
         modules.start(&db).unwrap();

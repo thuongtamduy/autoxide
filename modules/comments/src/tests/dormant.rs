@@ -3,6 +3,7 @@
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Delivered, EventHandler};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::tenancy::TenantContext;
@@ -16,8 +17,8 @@ use uuid::Uuid;
 struct Stand(&'static str);
 
 impl autoxide_kernel::module::Module for Stand {
-    fn name(&self) -> &'static str {
-        self.0
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.0, "")
     }
 }
 

@@ -1,7 +1,7 @@
 //! Số liệu cho kích hoạt `metric` — cảnh báo bất thường: thống kê đơn giản, tất định, giải
 //! thích được; không học máy.
 //!
-//! - `fact:<loại>`: số liệu báo cáo mà module khai cho event của mình (`Module::facts`, bước 38). Module
+//! - `fact:<loại>`: số liệu báo cáo mà module khai cho event của mình (`UnstableManifest::facts`, bước 38). Module
 //!   này nghe các event đó và cộng theo giờ UTC vào `automations_metric_hours` — chỉ cho loại mà khách
 //!   có luật `metric` dùng, nên khách không dùng cảnh báo không tốn một lần ghi nào. Giá trị của kỳ là
 //!   tổng của NGÀY ĐỊA PHƯƠNG vừa hết (theo múi giờ của luật).

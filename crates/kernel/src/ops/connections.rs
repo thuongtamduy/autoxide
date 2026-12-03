@@ -3,7 +3,7 @@
 //!
 //! - A module reports each use of a connection with [`ConnectionStatus::record`] (last use, last error);
 //!   `GET /api/v1/kernel/settings` returns `last_used_at` and `last_error` for each setting of a connection.
-//! - A module declares how to test with [`StartContext::connection_probe`](crate::module::StartContext);
+//! - A module declares how to test with [`StartContext::contribute::<dyn ConnectionProbe>`](crate::module::StartContext);
 //!   `POST /api/v1/kernel/settings/{name}/test` tries it right away (not inside a write transaction, with a
 //!   timeout) and records the result like a use.
 //!

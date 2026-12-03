@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
@@ -24,36 +25,28 @@ const VAULT_WRITE: Permission = Permission::new("vault.write", "Change the vault
 struct Vault;
 
 impl Module for Vault {
-    fn name(&self) -> &'static str {
-        "vault"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![VAULT_READ, VAULT_WRITE]
-    }
-
-    fn custom_field_targets(&self) -> Vec<CustomFieldTarget> {
-        vec![CustomFieldTarget::new("vault.box", VAULT_READ, VAULT_WRITE)]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("vault", "").permissions([VAULT_READ, VAULT_WRITE]).unstable(|unstable| {
+            unstable.custom_field_targets([CustomFieldTarget::new(
+                "vault.box",
+                VAULT_READ,
+                VAULT_WRITE,
+            )])
+        })
     }
 }
 
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ, SHOP_WRITE]
-    }
-
-    fn custom_field_targets(&self) -> Vec<CustomFieldTarget> {
-        vec![
-            CustomFieldTarget::new("shop.item", SHOP_READ, SHOP_WRITE),
-            // Loại có loại con `shop.kind.<khoá>` do khách tạo.
-            CustomFieldTarget::new("shop.kind", SHOP_READ, SHOP_WRITE).with_subtypes(),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ, SHOP_WRITE]).unstable(|unstable| {
+            unstable.custom_field_targets([
+                CustomFieldTarget::new("shop.item", SHOP_READ, SHOP_WRITE),
+                // Loại có loại con `shop.kind.<khoá>` do khách tạo.
+                CustomFieldTarget::new("shop.kind", SHOP_READ, SHOP_WRITE).with_subtypes(),
+            ])
+        })
     }
 }
 

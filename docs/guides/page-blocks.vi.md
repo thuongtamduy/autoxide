@@ -45,12 +45,14 @@ pub(crate) const PRODUCT_GRID: BlockType = BlockType::new(
 .with_data();
 ```
 
-Rồi trả nó từ module, cạnh permission và event:
+Rồi khai nó trong manifest của module, cạnh permission và event:
 
 ```rust
 impl Module for ShopModule {
-    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
-        vec![PRODUCT_GRID]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "Products and orders.")
+            // …
+            .unstable(|unstable| unstable.blocks([PRODUCT_GRID]))
     }
     // …
 }

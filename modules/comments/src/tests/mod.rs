@@ -132,7 +132,7 @@ pub(super) async fn counts(database: &Database, id: &str) -> (i32, i32) {
     (row.published_count, row.pending_count)
 }
 
-/// Event vòng đời mà `content` khai (`Module::resource_events`), như kernel đưa cho `comments`.
+/// Event vòng đời mà `content` khai (`Manifest::resource_events`), như kernel đưa cho `comments`.
 pub(super) fn content_events() -> Vec<ResourceEvent> {
     vec![
         ResourceEvent::new("content.entry_archived", KIND, ResourceChange::Closed),

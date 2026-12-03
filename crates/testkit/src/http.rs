@@ -9,9 +9,8 @@
 //! assert_eq!(Method::PATCH.as_str(), "PATCH");
 //! ```
 
-// Ghi chú cho chủ dự án: hai kiểu này là kiểu của testkit, không phải của thư viện `http`. Trong lúc các module
-// chuyển, testkit vẫn cho so sánh / đổi qua lại với kiểu của `http` (impl `PartialEq`, `From` ở cuối file) để test
-// cũ còn viết `axum::http::StatusCode::OK` vẫn biên dịch; phần đó là đường cũ, gỡ khi không module nào còn dùng.
+// Ghi chú cho chủ dự án: hai kiểu này là kiểu của testkit, không phải của thư viện `http`; không đổi qua lại với kiểu
+// của `http` (test chỉ dùng kiểu của testkit).
 
 use std::borrow::Cow;
 use std::fmt;
@@ -221,39 +220,10 @@ impl fmt::Display for Method {
     }
 }
 
-// --- Đường cũ: đổi qua lại với kiểu của `http` cho test chưa chuyển. ---
-// Ngoài hợp đồng; gỡ khi không module nào còn khai `axum` / `http` ở `[dev-dependencies]`.
-
-impl From<axum::http::StatusCode> for StatusCode {
-    fn from(status: axum::http::StatusCode) -> StatusCode {
+impl StatusCode {
+    // Status của response mà `axum` trả, bên trong testkit (không công khai: test chỉ thấy kiểu của testkit).
+    pub(crate) fn of(status: axum::http::StatusCode) -> StatusCode {
         StatusCode(status.as_u16())
-    }
-}
-
-impl PartialEq<axum::http::StatusCode> for StatusCode {
-    fn eq(&self, other: &axum::http::StatusCode) -> bool {
-        self.0 == other.as_u16()
-    }
-}
-
-impl PartialEq<StatusCode> for axum::http::StatusCode {
-    fn eq(&self, other: &StatusCode) -> bool {
-        self.as_u16() == other.0
-    }
-}
-
-impl From<axum::http::Method> for Method {
-    fn from(method: axum::http::Method) -> Method {
-        match method.as_str() {
-            "GET" => Method::GET,
-            "HEAD" => Method::HEAD,
-            "POST" => Method::POST,
-            "PUT" => Method::PUT,
-            "PATCH" => Method::PATCH,
-            "DELETE" => Method::DELETE,
-            "OPTIONS" => Method::OPTIONS,
-            other => Method(Cow::Owned(other.to_owned())),
-        }
     }
 }
 
@@ -280,8 +250,8 @@ impl fmt::Debug for Client {
 
 impl Client {
     /// A client of `router` (the `router` field of what `autoxide_kernel::http::build` returns).
-    pub fn new(router: axum::Router) -> Client {
-        Client { router }
+    pub fn new(router: autoxide_kernel::http::AppRouter) -> Client {
+        Client { router: router.into_axum() }
     }
 
     /// Sends one request and reads the whole answer: its status and body.
@@ -308,7 +278,7 @@ impl Client {
             .map_err(|error| error.to_string())?;
         // Lỗi của `Router` là `Infallible` (không bao giờ xảy ra): `let Ok(…) = …` không cần nhánh lỗi.
         let Ok(response) = self.router.clone().oneshot(request).await;
-        let status = StatusCode::from(response.status());
+        let status = StatusCode::of(response.status());
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .map_err(|error| error.to_string())?;
@@ -321,11 +291,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn so_sanh_voi_so_va_kieu_cu() {
+    fn so_sanh_voi_so_va_ten_chuan() {
         assert_eq!(StatusCode::OK, 200);
-        assert_eq!(StatusCode::NOT_FOUND, axum::http::StatusCode::NOT_FOUND);
-        assert_eq!(axum::http::StatusCode::CREATED, StatusCode::CREATED);
-        assert_eq!(StatusCode::from(axum::http::StatusCode::IM_A_TEAPOT).as_u16(), 418);
+        assert_eq!(StatusCode::IM_A_TEAPOT.as_u16(), 418);
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY.to_string(), "422 Unprocessable Entity");
         assert_eq!(
             StatusCode::IM_A_TEAPOT.to_string(),
@@ -342,7 +310,6 @@ mod tests {
         assert_eq!(Method::from_name("PROPFIND").map(|m| m.to_string()), Some("PROPFIND".into()));
         assert_eq!(Method::from_name("BAD METHOD"), None);
         assert_eq!(Method::from_name(""), None);
-        assert_eq!(Method::from(axum::http::Method::DELETE), Method::DELETE);
         assert_eq!(Method::PUT.to_http().unwrap(), axum::http::Method::PUT);
     }
 }

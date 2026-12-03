@@ -188,7 +188,7 @@ async fn check_my_permissions(
         }
         let target =
             OrgTarget::new(check.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
-        match principal.require_at(read, &permission, target).await {
+        match principal.require_at(&crate::db::Raw::of(read), &permission, target).await {
             Ok(()) => answer.allowed = true,
             Err(_) => answer.reason = Some("missing_permission".to_owned()),
         }

@@ -6,46 +6,32 @@
 # hay được đặt sau `#[cfg(feature = "unstable")]`. Không thêm dòng cho code mới.
 # Định dạng như xtask/security-baseline.txt: `<luật> <số chỗ tối đa> <file>  # ghi chú`.
 stable-signatures 1 crates/kernel/src/config/http.rs # http
-stable-signatures 1 crates/kernel/src/data/backup/scheduled.rs # jiff
-stable-signatures 12 crates/kernel/src/data/database.rs # sea_orm, sea_query
 stable-signatures 28 crates/kernel/src/data/migration/manager.rs # sea_orm, sea_query
 stable-signatures 50 crates/kernel/src/data/migration/schema.rs # sea_query
-stable-signatures 6 crates/kernel/src/data/search.rs # sea_orm, sea_query
 stable-signatures 3 crates/kernel/src/data/tenancy.rs # axum, http
-stable-signatures 2 crates/kernel/src/data/tenancy/exports.rs # axum_core
-stable-signatures 2 crates/kernel/src/data/tenancy/org_tree.rs # sea_orm, sea_query
-stable-signatures 1 crates/kernel/src/data/tenancy/relocate.rs # sea_orm, sea_query
 stable-signatures 2 crates/kernel/src/data/tenancy/request.rs # http
 stable-signatures 2 crates/kernel/src/data/tenancy/scope.rs # sea_orm
-stable-signatures 2 crates/kernel/src/data/transfer.rs # sea_orm
 stable-signatures 1 crates/kernel/src/data/version.rs # http
-stable-signatures 3 crates/kernel/src/http/body_limit.rs # axum_core, http
+stable-signatures 2 crates/kernel/src/http/body_limit.rs # axum_core, http
 stable-signatures 2 crates/kernel/src/http/deprecation.rs # http
 stable-signatures 1 crates/kernel/src/http/endpoint.rs # utoipa
 stable-signatures 1 crates/kernel/src/http/health.rs # utoipa_axum
-stable-signatures 3 crates/kernel/src/http/mod.rs # axum, utoipa, utoipa_axum
+stable-signatures 2 crates/kernel/src/http/mod.rs # utoipa, utoipa_axum
 stable-signatures 1 crates/kernel/src/http/openapi.rs # utoipa
 stable-signatures 1 crates/kernel/src/http/request_id.rs # http
-stable-signatures 2 crates/kernel/src/http/server.rs # axum
 stable-signatures 2 crates/kernel/src/job/claim.rs # sea_orm
 stable-signatures 1 crates/kernel/src/mcp.rs # utoipa
 stable-signatures 2 crates/kernel/src/mcp/resources.rs # utoipa
 stable-signatures 1 crates/kernel/src/module.rs # utoipa_axum
 stable-signatures 1 crates/kernel/src/module/registry/runtime.rs # utoipa_axum
-stable-signatures 2 crates/kernel/src/module/selection.rs # sea_orm
 stable-signatures 1 crates/kernel/src/ops/client_config.rs # utoipa
 stable-signatures 2 crates/kernel/src/ops/telemetry.rs # http
 stable-signatures 2 crates/kernel/src/security/access/decision.rs # sea_orm, sea_query
-stable-signatures 4 crates/kernel/src/values/time.rs # jiff
-stable-signatures 2 crates/kernel/src/values/time/date.rs # jiff
-stable-signatures 2 crates/kernel/src/values/time/sql.rs # sea_query
-stable-signatures 4 crates/kernel/src/values/time/timestamp.rs # jiff
-stable-signatures 2 crates/testkit/src/app.rs # axum, utoipa
+stable-signatures 1 crates/kernel/src/values/time/date.rs # jiff
+stable-signatures 1 crates/testkit/src/app.rs # utoipa
 stable-signatures 2 crates/testkit/src/bench_seed.rs # sea_orm
 stable-signatures 1 crates/testkit/src/coverage.rs # utoipa
-stable-signatures 1 crates/testkit/src/http.rs # axum
 stable-signatures 2 crates/testkit/src/lib.rs # sea_orm
-stable-signatures 2 crates/testkit/src/mcp.rs # axum, http
 stable-signatures 1 crates/testkit/src/openapi_snapshot.rs # utoipa
 stable-signatures 1 crates/testkit/src/ownership.rs # sea_orm
 stable-signatures 1 crates/testkit/src/provider.rs # http

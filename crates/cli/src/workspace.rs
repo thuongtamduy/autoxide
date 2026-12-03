@@ -26,6 +26,8 @@ pub enum Role {
     Module,
     /// `xtask` — công cụ cho người phát triển.
     Tool,
+    /// `crates/cli` — lệnh `cargo autoxide` cho người viết module; thư viện của nó chỉ `xtask` dùng.
+    Cli,
     /// Vị trí không thuộc bố cục đã quy ước.
     Unknown,
 }
@@ -40,6 +42,7 @@ impl Role {
             "crates/macros" => Role::Macros,
             "crates/host" => Role::Host,
             "xtask" => Role::Tool,
+            "crates/cli" => Role::Cli,
             _ => match dir.strip_prefix("modules/") {
                 // Module nằm ngay dưới modules/, không lồng thêm cấp.
                 Some(name) if !name.is_empty() && !name.contains('/') => Role::Module,
@@ -198,6 +201,7 @@ mod tests {
         assert_eq!(Role::from_dir("crates/app"), Role::App);
         assert_eq!(Role::from_dir("modules/auth"), Role::Module);
         assert_eq!(Role::from_dir("xtask"), Role::Tool);
+        assert_eq!(Role::from_dir("crates/cli"), Role::Cli);
     }
 
     #[test]

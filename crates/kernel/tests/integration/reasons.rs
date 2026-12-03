@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::reasons::{ReasonCodes, ReasonDefault, ReasonList};
@@ -19,27 +20,19 @@ const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
 struct Shop(Arc<Mutex<Option<ReasonCodes>>>);
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ]
-    }
-
-    fn reason_lists(&self) -> Vec<ReasonList> {
-        vec![ReasonList::new(
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ]).reason_lists([ReasonList::new(
             "shop.cancel",
             vec![
                 ReasonDefault::new("customer_request", "The customer asked"),
                 ReasonDefault::new("out_of_stock", "Out of stock"),
                 ReasonDefault::new("fraud", "Suspected fraud").legal(),
             ],
-        )]
+        )])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.reason_codes());
+        *self.0.lock().unwrap() = Some(context.kernel::<ReasonCodes>()?);
         Ok(())
     }
 }

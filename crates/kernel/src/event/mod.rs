@@ -1,14 +1,14 @@
 //! Events: side effects of a change (audit, notifications...) travel through events, following the
 //! "transactional outbox" pattern.
 //!
-//! 1. A module declares the events it emits through `Module::events` and adds
+//! 1. A module declares the events it emits through `Manifest::events` and adds
 //!    [`outbox_migration`] to its migrations: the `<module>_events` table.
 //! 2. In the SAME transaction as the data change, the module records the event with
 //!    [`Outbox::record`]. If the transaction fails the event does not exist either; once committed it
 //!    certainly exists - never "changed the data but forgot to notify", nor "notified but the data
 //!    did not change".
 //! 3. After the commit, the kernel's [`Dispatcher`] reads the event tables and delivers them to the
-//!    modules that subscribed (`Module::subscriptions`), one module after another. A failing module does not
+//!    modules that subscribed (`StartContext::subscribe`), one module after another. A failing module does not
 //!    hold up the others: it alone is retried with backoff, and after [`MAX_ATTEMPTS`] attempts its delivery
 //!    is marked failed and logged.
 //!

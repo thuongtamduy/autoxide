@@ -260,7 +260,11 @@ impl Job for Deadlines {
 
 async fn enqueue_deadlines(app: &TestApp) {
     JobQueue::new("compliance")
-        .enqueue_database(app.database().write(), &Deadlines, EnqueueOptions::default())
+        .enqueue_database(
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &Deadlines,
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
 }

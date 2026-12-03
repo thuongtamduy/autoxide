@@ -1,0 +1,21 @@
+//! Library behind the `cargo autoxide` command (`cargo install autoxide-cli`).
+//!
+//! The product is the binary: `cargo autoxide new` creates the repository of an Autoxide module from the template
+//! embedded in it, and `cargo autoxide check` checks a module against the rules of the core. This library is the
+//! code the binary shares with the developer tooling of the Autoxide repository (`cargo xtask check` runs the same
+//! rules on the core); its API is not stable and may change in any release.
+
+// Luật của `cargo xtask check` (chuyển từ `xtask` sang đây để binary `cargo-autoxide` dùng chung mà không cần mã
+// nguồn core). Chú thích bên trong viết tiếng Việt như phần còn lại của xtask.
+pub mod boundaries;
+pub mod check;
+pub mod hints;
+pub mod i18n;
+pub mod library_layer;
+pub mod mcp_principal;
+pub mod scaffold;
+pub mod source;
+pub mod template;
+pub mod tenancy;
+pub mod tenant_scope;
+pub mod workspace;

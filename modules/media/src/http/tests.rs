@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::ai::TextModel;
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::storage::Storage;
 use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -805,8 +806,8 @@ impl autoxide_kernel::resource::ResourceResolver for Names {
 }
 
 impl autoxide_kernel::module::Module for FakeAuth {
-    fn name(&self) -> &'static str {
-        "auth"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("auth", "")
     }
 
     fn start(

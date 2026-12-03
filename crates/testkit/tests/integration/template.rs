@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_testkit::{TestApp, TestDatabase, template_enabled};
 use sea_orm::ConnectionTrait;
@@ -38,12 +39,8 @@ impl MigrationTrait for M0001Items {
 struct TplCheck;
 
 impl Module for TplCheck {
-    fn name(&self) -> &'static str {
-        "tplcheck"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(M0001Items)]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("tplcheck", "").migrations(|| vec![Box::new(M0001Items)])
     }
 }
 

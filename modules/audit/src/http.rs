@@ -271,6 +271,7 @@ mod tests {
     use super::*;
     use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+    use autoxide_kernel::module::Manifest;
     use autoxide_testkit::http::StatusCode;
     use autoxide_testkit::{TestApp, TestDatabase};
     use serde_json::json;
@@ -386,8 +387,8 @@ mod tests {
     }
 
     impl autoxide_kernel::module::Module for FakeAuth {
-        fn name(&self) -> &'static str {
-            "auth"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("auth", "")
         }
 
         fn start(
@@ -510,20 +511,12 @@ mod tests {
     struct Shop;
 
     impl autoxide_kernel::module::Module for Shop {
-        fn name(&self) -> &'static str {
-            "shop"
-        }
-
-        fn permissions(&self) -> Vec<autoxide_kernel::access::Permission> {
-            vec![SHOP_READ]
-        }
-
-        fn events(&self) -> Vec<autoxide_kernel::event::EventInfo> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("shop", "").permissions([SHOP_READ]).events([
                 autoxide_kernel::event::EventInfo::new("shop.item_added", "An item was added.")
                     .activity("{actor} added “{name}”", SHOP_READ),
                 autoxide_kernel::event::EventInfo::new("shop.item_viewed", "An item was viewed."),
-            ]
+            ])
         }
     }
 

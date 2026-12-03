@@ -7,21 +7,21 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, link_token, resolve_link_token};
 use autoxide_testkit::http::StatusCode as TestStatus;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
 use axum::Extension;
-use axum::http::{Method, StatusCode, header};
+use axum::http::header;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::IntoParams;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 const MANAGE: &str = "kernel.domains.manage";
 
@@ -33,10 +33,10 @@ const API: &str = "api.platform.test";
 struct Probe;
 
 /// Tell which tenant the request reached.
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     get,
     path = "/",
-    extensions(("x-public" = json!(true))),
+    public,
     responses((status = 200, description = "The tenant of the request.", body = Data<Value>))
 )]
 async fn whoami(tenant: TenantContext) -> Result<Data<Value>, Error> {
@@ -53,10 +53,10 @@ struct RedeemQuery {
 /// Tell which tenant a link token belongs to.
 ///
 /// Like `/auth/refresh`: the tenant comes from the token, the request may not name one.
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     get,
     path = "/redeem",
-    extensions(("x-public" = json!(true))),
+    public,
     params(RedeemQuery),
     responses(
         (status = 200, description = "The tenant of the token.", body = Data<Value>),
@@ -76,12 +76,15 @@ async fn redeem(
 }
 
 impl Module for Probe {
-    fn name(&self) -> &'static str {
-        "probe"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("probe", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(whoami)).routes(routes!(redeem))
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![whoami, redeem])
     }
 }
 

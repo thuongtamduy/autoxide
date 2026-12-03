@@ -3,7 +3,7 @@
 //!
 //! For things an operator runs by hand, occasionally: rebuilding derived data after a configuration change, a
 //! one-off cleanup, checking figures… Adding a command does not require editing the binary: a module declares
-//! it through [`Module::tasks`](crate::module::Module::tasks). A command runs with the server operator's
+//! it through [`StartContext::task`](crate::module::StartContext::task). A command runs with the server operator's
 //! authority (like `autoxide user create`), so it may only do what REST can do with admin permission (rule
 //! 8).
 

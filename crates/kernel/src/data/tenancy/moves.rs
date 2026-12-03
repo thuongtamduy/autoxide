@@ -267,9 +267,9 @@ pub(crate) struct Setup {
     pub(crate) migrator: Migrator,
     /// Placement management (migrating a placement through the API).
     pub(crate) placements: super::Placements,
-    /// Tables kept when a tenant is deleted for good (`Module::retained_tables`).
+    /// Tables kept when a tenant is deleted for good (`Manifest::retained_tables`).
     pub(crate) retained: Vec<&'static str>,
-    /// Split / merge policy of every module (`Module::relocation`, step 38).
+    /// Split / merge policy of every module (`Manifest::relocation`, step 38).
     pub(crate) policies: super::relocate::Policies,
     /// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
     /// mode, step 70 P9): deleting, exporting, moving, splitting and merging a

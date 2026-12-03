@@ -35,7 +35,7 @@ impl TenantMoves {
             if enqueue {
                 self.jobs
                     .enqueue_database(
-                        self.control().write(),
+                        &crate::db::Raw::of(self.control().write()),
                         &MoveTenant { move_id: moving.id },
                         EnqueueOptions::default(),
                     )
@@ -81,7 +81,7 @@ impl TenantMoves {
         if enqueue {
             self.jobs
                 .enqueue_database(
-                    &transaction,
+                    &crate::db::Raw::of(&transaction),
                     &MoveTenant { move_id: moving.id },
                     EnqueueOptions::default(),
                 )

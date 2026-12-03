@@ -65,60 +65,41 @@ impl Module for NotesModule {
 they are. Concepts of the experimental tier ([compatibility](COMPATIBILITY.md#contract-tiers-of-the-rust-api))
 go through `Manifest::unstable`.
 
-The other functions of the `Module` trait (`name`, `permissions`, `routes`, `tools`, `subscriptions`…) are the
-old way, kept until every module in this repository has moved. A module that implements `manifest` implements none of
-them: `cargo xtask check` (rule `module-contract-mixed`) and startup refuse it, and a module on the old way cannot
-register on `StartContext`. Modules still on the old way are listed in `xtask/module-contract-legacy.txt`. The steps
-below still name some old functions; this table gives the new way for each:
+The `Module` trait has four functions: `manifest`, `configure`, `start`, `dormant`. Each concept has exactly one place:
 
-| Old `Module` function | New way |
+| Concept | Where |
 | --- | --- |
-| `name`, `description` | `Manifest::new(name, description)` |
-| `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `retention`, `control_plane_tables`, `features`, `limits`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `body_limits`, `navigation`, `reason_lists`, `overridable_texts`, `relocation` | the `Manifest` function of the same name |
-| `translations` | `Manifest::translation` (one call per language) |
-| `custom_field_targets` | `UnstableManifest::custom_field_targets` (inside `Manifest::unstable`) |
-| `facts` | `UnstableManifest::facts` (inside `Manifest::unstable`) |
-| `analytics_events` | `UnstableManifest::analytics_events` (inside `Manifest::unstable`) |
-| `funnels` | `UnstableManifest::funnels` (inside `Manifest::unstable`) |
-| `automation_templates` | `UnstableManifest::automation_templates` (inside `Manifest::unstable`) |
-| `promotable` | `UnstableManifest::promotable` (inside `Manifest::unstable`) |
-| `sync_resources` | `UnstableManifest::sync_resources` (inside `Manifest::unstable`) |
-| `blocks` | `UnstableManifest::blocks` (inside `Manifest::unstable`) |
-| `subscriptions` | `StartContext::subscribe` (one call per subscription) |
-| `routes`, `endpoints` | `StartContext::routes` |
-| `tools` | `StartContext::tools` |
-| `jobs` | `StartContext::job` (one call each) |
-| `tasks` | `StartContext::task` (one call each) |
-| `checks` | `StartContext::check` (one call each) |
-| `prompts` | `StartContext::prompt` (one call each) |
-| `mcp_resources` | `StartContext::mcp_resource` (one call each) |
-| `client_config` | `StartContext::client_config` |
-| `seed_tenant` | `context.contribute::<dyn TenantSeed>(…)` |
-| `sample_data` | `context.contribute::<dyn SampleData>(…)` (`tenancy::SampleData`) |
-| `sandbox_copy` | `context.contribute::<dyn SandboxCopy>(…)` (experimental) |
+| name, description | `Manifest::new(name, description)` |
+| tier, `essential`, `always_enabled`, dependencies, migrations, data upgrades, records, tenant / tree settings, retained tables, retention, control-plane tables, features, limits, permissions, events, lifecycle events, schedules, deprecations, body limits, navigation, reason lists, overridable texts, split / merge policy | the `Manifest` function of that name (`stability`, `depends_on`, `migrations`, `permissions`…) |
+| translations | `Manifest::translation` (one call per language) |
+| custom fields, report facts, analytics events, funnels, automation templates, promotable kinds, offline sync, page blocks | `Manifest::unstable` (`UnstableManifest::…`) |
+| event subscriptions | `StartContext::subscribe` (one call per subscription) |
+| REST routes | `StartContext::routes` |
+| MCP tools | `StartContext::tools` |
+| jobs, tasks, `doctor` checks, MCP prompts / resources | `StartContext::job`, `task`, `check`, `prompt`, `mcp_resource` (one call each) |
+| configuration for the UI | `StartContext::client_config` |
+| initial data, sample data, sandbox copy | `context.contribute::<dyn TenantSeed>` / `SampleData` / `SandboxCopy` |
 
-**Kernel extension points: `contribute`**. Every "many modules plug in an implementation"
-concept of the kernel takes the same call, `context.contribute::<dyn Trait>(Arc::new(…))?`; the kernel recognises the
-trait and registers it where the older one-function-per-concept call did:
+**Kernel extension points: `contribute`**. Every "many modules plug in an implementation" concept of the kernel takes
+the same call, `context.contribute::<dyn Trait>(Arc::new(…))?`; the kernel recognises the trait and registers it in the
+right registry:
 
-| Contribute `dyn …` | Replaces `StartContext::…` |
-| --- | --- |
-| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` | `Module::seed_tenant`, `sample_data`, `sandbox_copy` |
-| `tenancy::SwitchHook` | `Relocation::on_switch` |
-| `privacy::PersonalData` | `personal_data` |
-| `access::PostingVerifier` | `posting_verifier` |
-| `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` | `work_source`, `finder_source`, `suggest_source` |
-| `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` | `summary_metric`, `export_source`, `bulk_action` |
-| `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` | `code_resolver`, `setup_step`, `connection_probe`, `reference_source` |
+| Contribute `dyn …` |
+| --- |
+| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
+| `tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
+| `privacy::PersonalData`, `access::PostingVerifier` |
+| `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
+| `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
+| `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
 
 Name the trait every time: `contribute(Arc::new(x))` without `::<dyn Trait>` contributes the concrete type, which nobody
-reads, and fails at start. Contributed switch hooks run after the hooks declared with `Relocation::on_switch`; a dormant
-module does not start, so it contributes no hook.
+reads, and fails at start. A dormant module does not start, so it contributes nothing.
 
 Registrations that bind a key to an implementation keep their own call: `resource_type`, `badge_source`, `block_data`,
-`taggable`, `usage_counter`, `search_documents`, `search_backend`. The old getters (`outbox()`, `sync_log()`,
-`entitlements()`…) and the old registrations above keep working during the transition; new code uses
-`context.kernel::<H>()` and `contribute`, and `cargo xtask check` counts the old calls (`start-context-legacy`).
+`taggable`, `usage_counter`, `search_documents`, `search_backend`. Kernel handles come from `context.kernel::<H>()`:
+`Outbox`, `JobQueue`, `SyncLog`, `ControlPlane`, `DatabaseRegistry`, `EntitlementsHandle`, `PersonalDataExport`… (the
+types that implement `KernelHandle`).
 
 ## Step by step
 
@@ -131,7 +112,7 @@ cargo xtask new-module bookmarks bookmark   # <module: plural> <entity: one reco
 ```
 
 This copies `modules/notes` to `modules/bookmarks` and renames every `notes` / `note` (in
-every case: crate name, `Module::name`, tables, permissions, events, error codes, types,
+every case: crate name, `Manifest::new`, tables, permissions, events, error codes, types,
 file names). The result passes the gate as it is; then rewrite the tables, the service,
 the descriptions and `locales/vi.json` for your feature. To register it:
 
@@ -173,10 +154,11 @@ Records are declared with `#[derive(Record)]` and queried through `autoxide_kern
 (`src/entity.rs` and `src/service.rs` of `modules/notes`): `tenant.db().read()` for reads,
 `tenant.db().begin_write()` for writes that go together. The handle filters every tenant record by
 the tenant, so a forgotten filter cannot compile. Keep write transactions short: no network calls,
-no password hashing inside. Most existing modules still use SeaORM entities and
-`Database::read()` / `write()` / `begin_write()`; that path stays until they have moved, but a new
-module does not use it (it would depend on a library the kernel wraps; see
-[Stability of the module contract](#stability-of-the-module-contract)).
+no password hashing inside. Every module uses these handles; the raw connections of `Database`
+(`read()`, `write()`, `begin_write()`) belong to the kernel and exist outside it only with the
+`unstable` feature, for the binary's own hand-written SQL (backup, doctor). Kernel functions that
+join a module's transaction (`Outbox::record`, `Principal::require_at`, `OrgTree`…) take a handle of
+`db` (trait `Executor`, sealed).
 
 Reports aggregate without hand-written SQL: `find::<R>().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)`,
 then `having(sum(…).gt(0))`, `order_by_agg_desc(sum(…))` + `limit(n)` for a top N, `count_groups()` for the
@@ -196,7 +178,7 @@ tenant and costs nothing extra per request.
 | --- | --- | --- |
 | Tenant-level (almost all tables) | yes, `NOT NULL`, no default | `notes_note`, `<m>_events`, `<m>_jobs` |
 | Migration history | no | `<m>_migrations` |
-| Control plane (rare: describes the platform, not one tenant) | no — list it in `Module::control_plane_tables` | `kernel_tenants` |
+| Control plane (rare: describes the platform, not one tenant) | no — list it in `Manifest::control_plane_tables` | `kernel_tenants` |
 
 For a tenant-level table:
 
@@ -254,11 +236,11 @@ creation that stopped half-way.
 **What happens when a tenant is deleted.** Deleting a tenant for good (`POST
 /api/v1/kernel/tenants/{id}/erase`, or when its subscription ends its retention period) deletes
 every row of the tenant in every tenant-level table, and its files. A table the law requires to
-keep (accounting records: at least 10 years in Vietnam) is listed in `Module::retained_tables`;
+keep (accounting records: at least 10 years in Vietnam) is listed in `Manifest::retained_tables`;
 its rows stay.
 
 **Settings per tenant.** A setting a tenant may change for itself is declared in
-`Module::tenant_settings` (named `<module>.<key>`) and read with
+`Manifest::tenant_settings` (named `<module>.<key>`) and read with
 `context.require::<dyn TenantSettings>()`; when the tenant has not set it, use the server's
 setting. Settings that connect to a partner service go in `CONNECTION_GROUP` and are stored
 encrypted.
@@ -319,7 +301,7 @@ has the id of the tenant. `modules/notes` is the full example.
   org_out_of_scope`. When they omit it, pick their only unit (or the root when their scope is the
   whole tenant) and ask them to choose when they work in several.
 - **Settings that units inherit** (time zone, currency, language, a module's policy): declare
-  them in `Module::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
+  them in `Manifest::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
   .with_schema(r#"{"type":"integer","minimum":0}"#).checked(check)`, key prefixed with the module,
   default and check in JSON; the schema tells interfaces which input to show. The `organizations`
   module stores the values (`PUT /api/v1/organizations/units/{id}/settings/{key}`, permission
@@ -344,7 +326,7 @@ has the id of the tenant. `modules/notes` is the full example.
 
 Platform staff can split a branch of a tenant into a tenant of its own, or merge tenants
 (`autoxide tenant split|merge`, [DEPLOY.md](DEPLOY.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)).
-Declare how each of your tenant-level tables moves in `Module::relocation`; a table you forget is
+Declare how each of your tenant-level tables moves in `Manifest::relocation`; a table you forget is
 treated by its columns (with `org_id`: by unit; otherwise it stays) and the end-to-end test of the
 binary fails until you declare it.
 
@@ -410,7 +392,7 @@ impl SandboxCopy for ShopCopy {
   `copied` finds the copy of an original (to skip it on a rerun, or to map a parent).
 - A record that cannot be written in the sandbox: skip it and log, do not fail the whole copy.
 
-**Let people bring records back** with `Module::promotable`. `POST /api/v1/kernel/sandboxes/{id}/promote`
+**Let people bring records back** with `UnstableManifest::promotable`. `POST /api/v1/kernel/sandboxes/{id}/promote`
 calls your `PromoteApply` in the real tenant with the **caller's** principal (check your own
 permissions as REST does). Always write a **draft**: never publish, never enable, never overwrite
 what is live. `request.existing` is the record in the real tenant to update (the original it was
@@ -431,7 +413,7 @@ fn promotable(&self) -> Vec<Promotable> {
 ### 3. Permissions
 
 Declare them in `src/permissions.rs` as `<module>.<action>` and return them from
-`Module::permissions`. Check permissions, never role names. Roles are made by
+`Manifest::permissions`. Check permissions, never role names. Roles are made by
 administrators from the permissions every module declares.
 
 ### 4. Service
@@ -486,7 +468,7 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
 - A permission's risk (`read`, `write`, `destructive`, `sensitive_data`, `money`) follows from
   its name (`….read` is `read`, others `write`); set another with
   `Permission::new(…).with_risk(Risk::Destructive)`.
-- Breaking change: add a new endpoint and declare the old one in `Module::deprecations`.
+- Breaking change: add a new endpoint and declare the old one in `Manifest::deprecations`.
   The gate (`cargo xtask api-diff`) compares `docs/openapi.json` with the last release and
   names each breaking change and the way to do it right. Before 1.0 it only reports them (a
   breaking change is allowed, described in a `changelog.d/<name>.upgrade.md` fragment); from
@@ -495,14 +477,14 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). For a breaking change add
   a new tool (e.g. `create_note_v2`) and declare the old one with
   `Deprecation::tool("create_note", "YYYY-MM-DD").sunset(…).successor("create_note_v2")`
-  in `Module::deprecations`: agents see it in `tools/list` and in every result.
+  in `Manifest::deprecations`: agents see it in `tools/list` and in every result.
 
 ### 6. Events and the audit log
 
-Declare events in `src/events.rs` and return them from `Module::events`. The payload is
+Declare events in `src/events.rs` and return them from `Manifest::events`. The payload is
 `{"before": …, "after": …}` (omit what does not apply) and never contains secrets. The
 `audit` module records every event; other modules subscribe through
-`Module::subscriptions` and must accept receiving the same event twice.
+`StartContext::subscribe` and must accept receiving the same event twice.
 Each subscribing module gets the event on its own: when your handler returns an error, panics or
 runs past 50 seconds, the modules after yours still receive the event, and only your module is
 retried (2, 4, 8… seconds, at most an hour apart; after 10 attempts its delivery goes to the
@@ -521,20 +503,20 @@ streamed unless declared.
 
 **Report figures.** An event that carries a business figure (an amount sold, a count of documents) can feed the
 reports of the whole customer tree (`/api/v1/reporting`, also from tenants on other databases): return a
-`FactSource` from `Module::facts` — the event (one of your own), the kinds it produces
+`FactSource` from `UnstableManifest::facts` — the event (one of your own), the kinds it produces
 (`FactKind::new("notes.created_count", "…", Measure::Quantity, &[])`) and a pure function that turns the event
 into `Fact`s (helpers `org_field`, `money_field`). Facts never hold personal data: no names, emails or user ids.
 
 **Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
 list) to its child tenants, also those on other databases: add `tenancy::distribution::distribution_migration`, call
-`context.distributor()` in `start`, `publish` in the write transaction of the parent's record, and register
-`distributor.job("<module>.distribute", apply)` in `Module::jobs`. Your `DistributionApply` writes the child's copy
+`context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
+`distributor.job("<module>.distribute", apply)` in `StartContext::job`. Your `DistributionApply` writes the child's copy
 through your own service and must be safe to run again: find the copy by `item.reference()` and update it only when
 `item.version` is newer than the version it keeps.
 
 ### 7. MCP tools
 
-`Module::tools` returns `autoxide_kernel::mcp::Tool`s. Each tool takes an input type
+`StartContext::tools` returns `autoxide_kernel::mcp::Tool`s. Each tool takes an input type
 (`Deserialize + Validate + ToSchema`, plain fields), requires the same permission as the
 matching REST endpoint, and calls the same service method:
 
@@ -568,11 +550,11 @@ tasks then poll it with `tasks/get`. A tool may ask the user for plain input fie
 
 Give the module a one-sentence English `description()`: `/llms.txt` and the module catalog show it.
 
-**Resources and prompts.** `Module::mcp_resources` returns read-only documents for agents
+**Resources and prompts.** `StartContext::mcp_resource` returns read-only documents for agents
 (`McpResource`): a guide written in a `.md` file next to the code (`McpResource::text(…,
 include_str!("mcp_guide.md"))`) or the JSON Schema of a record type (`McpResource::schema::<T>`,
 the same type the OpenAPI document uses). The core names them `autoxide://<module>/<path>`.
-`Module::prompts` returns templates for common jobs (`Prompt`): name the tools the prompt leads to
+`StartContext::prompt` returns templates for common jobs (`Prompt`): name the tools the prompt leads to
 with `.uses("tool")` — only callers who may call all of them see it — and put the user's arguments
 inside tags with `PromptArguments::fenced`, never mixed into the instructions:
 
@@ -614,7 +596,7 @@ Modules such as `comments` attach data to records of other modules without depen
   `resolve_many` (many ids in one query, titles in a language) when others look up your items in
   batches, e.g. website menus; a type with a tree (categories) returns `true` from `has_children`
   and lists sub-items in `children`. All three have defaults, so older resolvers keep working.
-- `Module::resource_events` declares which of your events (from `Module::events`, subject
+- `Manifest::resource_events` declares which of your events (from `Manifest::events`, subject
   `<kind>:<id>`) mean `ResourceChange::Closed` (takes nothing new) or `ResourceChange::Removed`
   (gone: close and hide what is attached). The kernel checks them at start.
 - `context.badge_source(kind, &["seller"], resolver)` computes badges of an author on a record of
@@ -632,9 +614,9 @@ A module that keeps data about users takes part in data export and account delet
 - implement `PersonalData` (return the user's data as JSON, without secrets) and register
   it in `Module::start` with `context.contribute::<dyn PersonalData>(…)`; it then appears in
   `GET /api/v1/auth/me/export` under the module's name;
-- subscribe to `privacy::USER_DELETED` in `Module::subscriptions` and delete the user's
+- subscribe to `privacy::USER_DELETED` in `StartContext::subscribe` and delete the user's
   rows when it arrives (`privacy::deleted_user(event)` gives the id). It may arrive twice;
-- declare how long each kind of personal data is kept in `Module::retention` (a list of
+- declare how long each kind of personal data is kept in `Manifest::retention` (a list of
   `privacy::RetentionPolicy` — name `<module>.<kind>`, `DataCategory`, `Keep::Days(n)` /
   `UntilDeleted` / `Forever`, and the setting that sets it), read from the module's settings. The
   `compliance` module lists them at `GET /api/v1/compliance/retention` against the legal limits.
@@ -717,7 +699,7 @@ features are on and how much it may use. The kernel enforces the module part by 
 plan does not include your module, its endpoints answer `403 module_not_enabled`, its MCP tools are
 hidden, its jobs wait and its event handlers are skipped; a suspended or canceled subscription
 makes writes answer `403 tenant_read_only`. A module that must never be turned off by a plan (a
-foundation such as sign-in or files) returns `true` from `Module::always_enabled`. With no plan
+foundation such as sign-in or files) returns `true` from `Manifest::always_enabled`. With no plan
 (or no `plans` module) nothing changes.
 
 Features and limits are yours to declare and check, through the handle every module receives:
@@ -730,7 +712,7 @@ fn features(&self) -> Vec<Feature> { vec![EXPORT] }
 fn limits(&self) -> Vec<Limit> { vec![PRODUCTS] }
 
 // in `start`:
-let entitlements = context.entitlements();
+let entitlements = context.kernel::<EntitlementsHandle>()?;
 context.usage_counter(&PRODUCTS, Arc::new(ProductCounter))?; // the real count, for reconciling
 ```
 
@@ -778,7 +760,7 @@ fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
 // migrations, at the end:
 autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
 // in `start`:
-let sync = context.sync_log();
+let sync = context.kernel::<SyncLog>()?;
 ```
 
 - In the write transaction of every create / change / delete, add a row:
@@ -799,20 +781,20 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 - Settings: declare each with `Setting` and read it in `Module::configure` through
   `ConfigReader` (never `std::env::var`); names start with `AUTOXIDE_<NAME>_`. Then
   regenerate `.env.example`: `cargo run -p autoxide -- config --env-example > .env.example`.
-- Background work: `Module::jobs` (handlers), `Module::schedules` (recurring jobs), and
-  `context.jobs()` to enqueue.
+- Background work: `StartContext::job` (handlers), `Manifest::schedules` (recurring jobs), and
+  `context.kernel::<JobQueue>()?` to enqueue.
 - A route that needs a larger request body than the default declares it in
-  `Module::body_limits`.
-- Settings an interface needs (languages, upload limits…) go in `Module::client_config`: a
+  `Manifest::body_limits`.
+- Settings an interface needs (languages, upload limits…) go in `StartContext::client_config`: a
   `ClientSection::new(&value)` of a `Serialize + ToSchema` struct with plain fields. They appear
   under the module's name in `GET /api/v1/kernel/client-config`, which needs no sign-in — put
   only values safe to show anyone, never a secret.
 - Anything an installer can get wrong (a directory that is not writable, an external
-  service that does not answer, missing initial data) gets a check in `Module::checks`:
+  service that does not answer, missing initial data) gets a check in `StartContext::check`:
   a `Check` whose `Probe` returns a `Finding` (ok, warning or failed, with a hint). It runs
   in `autoxide doctor`; it must not change data. See `modules/files/src/doctor.rs`.
 - Work an operator runs by hand now and then (rebuild derived data after a setting
-  changed, a one-off clean-up) is a task in `Module::tasks`: a `Task` with its
+  changed, a one-off clean-up) is a task in `StartContext::task`: a `Task` with its
   `TaskArgument`s and a `TaskRun`, run with `autoxide task <module>.<task> name=value`. It
   calls the service, like REST does. See `modules/media/src/images/refresh.rs`.
 
@@ -821,7 +803,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 Interfaces and agents learn from the kernel what a module offers; a module declares its part
 once, next to its code (step 51). Every one of these is optional (default: nothing).
 
-- **Menu**: `Module::navigation` — groups and items with permissions, plan features and a
+- **Menu**: `Manifest::navigation` — groups and items with permissions, plan features and a
   work counter. Labels are English, translated through the module's `text:` keys.
 - **Work inbox**: `context.contribute::<dyn WorkSource>(…)` — a `WorkSource` computes the work from data (no "done"
   flag), with a count for the menu. Items have a stable key `<source>:<record id>`, so people
@@ -847,16 +829,16 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
   the list's id. Bulk actions: `context.contribute::<dyn BulkAction>(…)`; the action must be safe to repeat.
 - **Risky commands**: add `("x-approval" = json!("agent"))` to the route's `extensions`; an MCP
   tool doing the same calls `.requires_approval_for_agent()`.
-- **Tenant choices**: `Module::reason_lists` (codes with English labels; legal ones stay on),
-  `Module::overridable_texts` (terms a tenant may reword; never error texts),
+- **Tenant choices**: `Manifest::reason_lists` (codes with English labels; legal ones stay on),
+  `Manifest::overridable_texts` (terms a tenant may reword; never error texts),
   `context.taggable(kind, write_permission)` for internal tags, and
-  `Module::custom_field_targets` for custom fields. A module taking custom fields stores
+  `UnstableManifest::custom_field_targets` for custom fields. A module taking custom fields stores
   `custom_fields` on its records, checks them with `CustomFields::validate`, adds
   `custom_fields::index_migration` and writes the index with `CustomFields::write_index` in the
   same transaction as the record.
 - **Connections to partners**: settings named `<module>.connection.<kind>.<field>`;
   `context.contribute::<dyn ConnectionProbe>(…)` to test one, `ConnectionStatus::record` after each use.
-- **Page blocks** (step 67): `Module::blocks` declares the blocks the module offers to pages built
+- **Page blocks** (step 67): `UnstableManifest::blocks` declares the blocks the module offers to pages built
   from blocks — `BlockType::new("<module>.<block>", category, label, ai_hint, props_schema)`, with
   `.with_data()`, `.with_children()`, `.requires(feature)`. The props schema is the JSON Schema
   subset of `autoxide_kernel::unstable::blocks::schema` (every object closed; `x-responsive`, `x-media`,
@@ -867,14 +849,14 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
 ### 9b. Blocks for pages built from blocks
 
 A module that has something to show on a website page (a form, a product grid, a menu) declares blocks
-with `Module::blocks()` and, for blocks that need current data, registers a `BlockData` in `start`.
+with `UnstableManifest::blocks()` and, for blocks that need current data, registers a `BlockData` in `start`.
 The step-by-step guide, with the props schema rules and tests, is
 [`docs/guides/page-blocks.md`](guides/page-blocks.md).
 
 ### 10. Translations
 
 Every error `code` and mail template key has a Vietnamese text in `locales/vi.json`,
-returned from `Module::translations`. The English text stays in the code where the
+returned from `Manifest::translation`. The English text stays in the code where the
 error is made.
 
 ### 11. Tests
@@ -939,7 +921,7 @@ Use the Rust version of that release (`rust-toolchain.toml`) or newer, and the s
 major versions of the vocabulary libraries (table below), or the compiler reports two
 copies of the same type.
 
-`cargo xtask check-module <dir>` (run from a checkout of this repository) applies the rules of
+`cargo autoxide check [<dir>]` (the `cargo autoxide` command, `crates/cli`; no checkout needed) applies the rules of
 `cargo xtask check` that read a module's source to a crate anywhere: the two public items, every
 route through `routes!`, no database access in handlers and tools, translated error codes,
 `tenant_id` on entities, queries filtered by tenant. What lives in the database — the table
@@ -960,12 +942,12 @@ Two kinds of libraries:
 | Kind | Libraries | A module… |
 | --- | --- | --- |
 | Vocabulary — part of the contract | `serde`, `serde_json` 1, `uuid` 1 (v7), `tokio` 1, `tracing` 0.1, `futures-core`, `bytes` 1 | declares them directly; they may appear in kernel signatures (no `tokio` type does) |
-| Behind a kernel layer — not part of the contract | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | does **not** declare them (`cargo xtask check` / `check-module`: rule `wrapped-libraries`); `tower` is allowed in `[dev-dependencies]` |
+| Behind a kernel layer — not part of the contract | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | does **not** declare them (`cargo xtask check` / `cargo autoxide check`: rule `wrapped-libraries`); `tower` is allowed in `[dev-dependencies]` |
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
 `xtask/wrapped-libraries.txt`. Until 1.0 some kernel items still show a wrapped library's type
-(the old `Database::read()`, `Module::routes`, the `http` types of the test kit…) while modules move
+(the old `Database::read()`, `StartContext::routes`, the `http` types of the test kit…) while modules move
 onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
 gone from the stable API.
 

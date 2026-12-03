@@ -68,8 +68,8 @@ fn enabled(settings: &Settings) -> Vec<&'static str> {
 fn hang_cua_tung_module_dung_nhu_da_chot() {
     let experimental: Vec<&str> = crate::modules::all()
         .iter()
-        .filter(|module| module.stability() == Stability::Experimental)
-        .map(|module| module.name())
+        .filter(|module| module.manifest().declared_stability() == Stability::Experimental)
+        .map(|module| module.manifest().name())
         .collect();
     assert_eq!(
         experimental,
@@ -100,8 +100,8 @@ fn hang_cua_tung_module_dung_nhu_da_chot() {
     );
     let essential: Vec<&str> = crate::modules::all()
         .iter()
-        .filter(|module| module.essential())
-        .map(|module| module.name())
+        .filter(|module| module.manifest().declared_essential())
+        .map(|module| module.manifest().name())
         .collect();
     assert_eq!(essential, ["auth", "idempotency"]);
 
@@ -125,18 +125,18 @@ fn tai_lieu_module_khop_voi_code() {
     let essential_names =
         enabled(&installed("sqlite://data/not-opened.sqlite", Some("core")).unwrap());
     for module in crate::modules::all() {
-        let tier = if essential_names.contains(&module.name()) {
+        let tier = if essential_names.contains(&module.manifest().name()) {
             "core"
         } else {
-            module.stability().as_str()
+            module.manifest().declared_stability().as_str()
         };
-        let needs = module.depends_on();
+        let needs = module.manifest().declared_depends_on().to_vec();
         let needs = if needs.is_empty() {
             "—".to_owned()
         } else {
             needs.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
         };
-        let row = format!("| `{}` | {tier} | {needs} |", module.name());
+        let row = format!("| `{}` | {tier} | {needs} |", module.manifest().name());
         for (path, text) in documents {
             assert!(
                 text.lines().any(|line| line.starts_with(&row)),
@@ -177,13 +177,14 @@ fn go_sai_ten_hay_tat_thieu_phu_thuoc_bao_loi_ro() {
     assert!(settings.modules.implied().contains(&("media", "content")));
 }
 
-/// Mỗi module, bật MỘT MÌNH (cùng những module nó khai ở `Module::depends_on` và module core), phải
+/// Mỗi module, bật MỘT MÌNH (cùng những module nó khai ở `Manifest::depends_on` và module core), phải
 /// khởi động được và dựng được router, tool MCP, worker, bộ phát event. Module `require` một trait
 /// mà quên khai phụ thuộc thì hỏng ở đây chứ không ở máy người cài.
 #[tokio::test]
 async fn moi_module_khoi_dong_duoc_voi_dung_phu_thuoc_da_khai() {
     TestDatabase::run(async |test| {
-        let names: Vec<&str> = crate::modules::all().iter().map(|module| module.name()).collect();
+        let names: Vec<&str> =
+            crate::modules::all().iter().map(|module| module.manifest().name()).collect();
         for name in names.iter().copied().chain(["core", "official"]) {
             let settings = installed(test.url(), Some(name))
                 .unwrap_or_else(|error| panic!("AUTOXIDE_MODULES={name}: {error}"));
@@ -286,8 +287,8 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         assert!(extensions.get("x-stability").is_none(), "{extensions}");
         let experimental_modules: Vec<&str> = crate::modules::all()
             .iter()
-            .filter(|module| module.stability() == Stability::Experimental)
-            .map(|module| module.name())
+            .filter(|module| module.manifest().declared_stability() == Stability::Experimental)
+            .map(|module| module.manifest().name())
             .collect();
         for tool in old.modules.tools().unwrap() {
             let module = tool.name().split('.').next().unwrap();
@@ -326,8 +327,8 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let dormant = new.modules.dormant(&new.database).await.unwrap();
         let with_tables = crate::modules::all()
             .iter()
-            .filter(|module| module.stability() == Stability::Experimental)
-            .filter(|module| !module.migrations().is_empty())
+            .filter(|module| module.manifest().declared_stability() == Stability::Experimental)
+            .filter(|module| module.manifest().has_migrations())
             .count();
         assert_eq!(dormant.len(), with_tables);
         let with_data =

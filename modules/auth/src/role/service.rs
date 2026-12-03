@@ -732,7 +732,7 @@ impl RoleService {
 const ADMIN_DESCRIPTION: &str =
     "Every permission, including permissions added later. Built in: cannot be changed or deleted.";
 
-/// Gieo role `admin` (mọi permission) cho khách mới (bước 33, `Module::seed_tenant`). Chạy lại
+/// Gieo role `admin` (mọi permission) cho khách mới (bước 33, `contribute::<dyn TenantSeed>`). Chạy lại
 /// được: khách đã có role toàn quyền thì thôi; hai lần gieo cùng lúc thì index unique
 /// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
 pub(crate) struct AdminRoleSeed;

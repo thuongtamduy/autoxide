@@ -29,7 +29,10 @@ fn tenant() -> TenantId {
 /// Một số trong transaction riêng, commit ngay.
 async fn take(database: &Database, tenant: TenantId, scope: &str) -> i64 {
     let transaction = database.begin_write().await.unwrap();
-    let number = numbering::next(&transaction, tenant, scope).await.unwrap();
+    let number =
+        numbering::next(&autoxide_kernel::db::executor_for_tests(&transaction), tenant, scope)
+            .await
+            .unwrap();
     transaction.commit().await.unwrap();
     number
 }
@@ -47,8 +50,12 @@ async fn numbering_concurrent_next_is_gapless() {
                     database
                         .write_with_retry(|| async {
                             let transaction = database.begin_write().await?;
-                            let number =
-                                numbering::next(&transaction, tenant, "invoices:2026").await?;
+                            let number = numbering::next(
+                                &autoxide_kernel::db::executor_for_tests(&transaction),
+                                tenant,
+                                "invoices:2026",
+                            )
+                            .await?;
                             transaction.commit().await?;
                             Ok(number)
                         })
@@ -62,7 +69,16 @@ async fn numbering_concurrent_next_is_gapless() {
         }
         numbers.sort_unstable();
         assert_eq!(numbers, (1..=32).collect::<Vec<i64>>());
-        assert_eq!(numbering::current(database.read(), tenant, "invoices:2026").await.unwrap(), 32);
+        assert_eq!(
+            numbering::current(
+                &autoxide_kernel::db::executor_for_tests(database.read()),
+                tenant,
+                "invoices:2026"
+            )
+            .await
+            .unwrap(),
+            32
+        );
     })
     .await
     .unwrap();
@@ -76,9 +92,27 @@ async fn numbering_rollback_does_not_consume() {
         let tenant = tenant();
         assert_eq!(take(&database, tenant, "receipts").await, 1);
         let transaction = database.begin_write().await.unwrap();
-        assert_eq!(numbering::next(&transaction, tenant, "receipts").await.unwrap(), 2);
+        assert_eq!(
+            numbering::next(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                tenant,
+                "receipts"
+            )
+            .await
+            .unwrap(),
+            2
+        );
         transaction.rollback().await.unwrap();
-        assert_eq!(numbering::current(database.read(), tenant, "receipts").await.unwrap(), 1);
+        assert_eq!(
+            numbering::current(
+                &autoxide_kernel::db::executor_for_tests(database.read()),
+                tenant,
+                "receipts"
+            )
+            .await
+            .unwrap(),
+            1
+        );
         assert_eq!(take(&database, tenant, "receipts").await, 2);
     })
     .await
@@ -91,16 +125,38 @@ async fn numbering_scopes_and_tenants_independent() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         let (a, b) = (tenant(), tenant());
-        assert_eq!(numbering::current(database.read(), a, "x").await.unwrap(), 0);
+        assert_eq!(
+            numbering::current(&autoxide_kernel::db::executor_for_tests(database.read()), a, "x")
+                .await
+                .unwrap(),
+            0
+        );
         assert_eq!(take(&database, a, "x").await, 1);
         assert_eq!(take(&database, a, "x").await, 2);
         assert_eq!(take(&database, a, "y").await, 1);
         assert_eq!(take(&database, b, "x").await, 1);
-        assert_eq!(numbering::current(database.read(), a, "x").await.unwrap(), 2);
+        assert_eq!(
+            numbering::current(&autoxide_kernel::db::executor_for_tests(database.read()), a, "x")
+                .await
+                .unwrap(),
+            2
+        );
         // Tên dãy rỗng là lỗi của code gọi.
         let transaction = database.begin_write().await.unwrap();
-        assert!(numbering::next(&transaction, a, "").await.is_err());
-        assert!(numbering::next(&transaction, a, &"s".repeat(201)).await.is_err());
+        assert!(
+            numbering::next(&autoxide_kernel::db::executor_for_tests(&transaction), a, "")
+                .await
+                .is_err()
+        );
+        assert!(
+            numbering::next(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                a,
+                &"s".repeat(201)
+            )
+            .await
+            .is_err()
+        );
     })
     .await
     .unwrap();

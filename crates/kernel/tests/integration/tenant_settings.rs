@@ -13,15 +13,17 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpCo
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{
     CONNECTION_GROUP, MAIN_PLACEMENT, TenantContext, TenantHint, TenantId, TenantSetting,
     TenantSettings, TenantStatus,
 };
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Request, header};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -34,12 +36,8 @@ const GREETING: TenantSetting = TenantSetting::new("demo.greeting", "Greeting sh
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![API_KEY, GREETING]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").tenant_settings([API_KEY, GREETING])
     }
 }
 
@@ -57,12 +55,8 @@ const COLOR: TenantSetting = TenantSetting::new("demo.color", "Colour of the sit
 struct Renamed;
 
 impl Module for Renamed {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![PARTNER_KEY, PARTNER_ACCOUNT, COLOR]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").tenant_settings([PARTNER_KEY, PARTNER_ACCOUNT, COLOR])
     }
 }
 
@@ -117,7 +111,7 @@ async fn start_with(test: &TestDatabase, module: Box<dyn Module>) -> (Database, 
         extras,
     )
     .router;
-    (db, modules, router)
+    (db, modules, router.into_axum())
 }
 
 async fn call(
@@ -128,7 +122,7 @@ async fn call(
     body: Option<Value>,
 ) -> (StatusCode, Value) {
     let mut request = Request::builder()
-        .method(method)
+        .method(method.as_str())
         .uri(path)
         .header(header::AUTHORIZATION, format!("Bearer {token}"));
     if body.is_some() {
@@ -136,7 +130,7 @@ async fn call(
     }
     let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
     let response = app.clone().oneshot(request.body(body).unwrap()).await.unwrap();
-    let status = response.status();
+    let status = StatusCode::from_u16(response.status().as_u16()).unwrap();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
@@ -262,11 +256,8 @@ async fn cau_hinh_la_hay_thieu_quyen_bi_tu_choi() {
 fn khai_cau_hinh_sai_bi_tu_choi() {
     struct Wrong;
     impl Module for Wrong {
-        fn name(&self) -> &'static str {
-            "wrong"
-        }
-        fn tenant_settings(&self) -> Vec<TenantSetting> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("wrong", "").tenant_settings([
                 TenantSetting::new("other.key", "Not mine."),
                 TenantSetting::new("wrong.Key", "Upper case."),
                 TenantSetting::new("wrong.empty", " "),
@@ -283,7 +274,7 @@ fn khai_cau_hinh_sai_bi_tu_choi() {
                     .secret()
                     .group(CONNECTION_GROUP),
                 TenantSetting::new("wrong.a.b", "Fine."),
-            ]
+            ])
         }
     }
     let error = Modules::new(vec![Box::new(Wrong)]).err().unwrap().to_string();

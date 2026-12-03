@@ -1,7 +1,7 @@
 //! Per-tenant display text overrides (step 51 P21): a tenant replaces terminology and sentences aimed at
 //! end users ("Order" -> "Request form") without changing code.
 //!
-//! - A module marks **replaceable** texts with [`Module::overridable_texts`](crate::module::Module): key
+//! - A module marks **replaceable** texts with [`Manifest::overridable_texts`](crate::module::Module): key
 //!   `<module>.<...>`, the default English text (translated through the module's `text:`), and `legal` (a legal
 //!   text: cannot be replaced). Error codes and error messages can never be replaced: they are a contract with
 //!   machines.

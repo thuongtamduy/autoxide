@@ -65,60 +65,40 @@ impl Module for NotesModule {
 niệm thuộc hạng thử nghiệm ([tương thích](COMPATIBILITY.vi.md#các-hạng-hợp-đồng-của-rust-api)) khai qua
 `Manifest::unstable`.
 
-Các hàm khác của trait `Module` (`name`, `permissions`, `routes`, `tools`, `subscriptions`…) là đường cũ, giữ tới khi
-mọi module trong repo đã chuyển. Module đã cài `manifest` thì không cài hàm cũ nào: `cargo xtask check` (luật
-`module-contract-mixed`) và lúc khởi động đều từ chối, và module theo đường cũ không đăng ký được trên `StartContext`.
-Module còn theo đường cũ nằm trong `xtask/module-contract-legacy.txt`. Các bước dưới đây còn nhắc vài hàm cũ; bảng này
-cho đường mới của từng hàm:
+Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`. Mỗi khái niệm có đúng một chỗ khai:
 
-| Hàm cũ của `Module` | Đường mới |
+| Khái niệm | Chỗ khai |
 | --- | --- |
-| `name`, `description` | `Manifest::new(name, description)` |
-| `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `retention`, `control_plane_tables`, `features`, `limits`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `body_limits`, `navigation`, `reason_lists`, `overridable_texts`, `relocation` | hàm cùng tên của `Manifest` |
-| `translations` | `Manifest::translation` (mỗi ngôn ngữ một lần gọi) |
-| `custom_field_targets` | `UnstableManifest::custom_field_targets` (trong `Manifest::unstable`) |
-| `facts` | `UnstableManifest::facts` (trong `Manifest::unstable`) |
-| `analytics_events` | `UnstableManifest::analytics_events` (trong `Manifest::unstable`) |
-| `funnels` | `UnstableManifest::funnels` (trong `Manifest::unstable`) |
-| `automation_templates` | `UnstableManifest::automation_templates` (trong `Manifest::unstable`) |
-| `promotable` | `UnstableManifest::promotable` (trong `Manifest::unstable`) |
-| `sync_resources` | `UnstableManifest::sync_resources` (trong `Manifest::unstable`) |
-| `blocks` | `UnstableManifest::blocks` (trong `Manifest::unstable`) |
-| `subscriptions` | `StartContext::subscribe` (mỗi đăng ký một lần gọi) |
-| `routes`, `endpoints` | `StartContext::routes` |
-| `tools` | `StartContext::tools` |
-| `jobs` | `StartContext::job` (mỗi thứ một lần gọi) |
-| `tasks` | `StartContext::task` (mỗi thứ một lần gọi) |
-| `checks` | `StartContext::check` (mỗi thứ một lần gọi) |
-| `prompts` | `StartContext::prompt` (mỗi thứ một lần gọi) |
-| `mcp_resources` | `StartContext::mcp_resource` (mỗi thứ một lần gọi) |
-| `client_config` | `StartContext::client_config` |
-| `seed_tenant` | `context.contribute::<dyn TenantSeed>(…)` |
-| `sample_data` | `context.contribute::<dyn SampleData>(…)` (`tenancy::SampleData`) |
-| `sandbox_copy` | `context.contribute::<dyn SandboxCopy>(…)` (thử nghiệm) |
+| tên, mô tả | `Manifest::new(name, description)` |
+| hạng, `essential`, `always_enabled`, phụ thuộc, migration, nâng cấp dữ liệu, record, cài đặt theo khách / theo cây, bảng giữ lại, thời hạn lưu, bảng control-plane, tính năng, hạn mức, permission, event, event vòng đời, lịch, deprecation, giới hạn thân request, điều hướng, danh sách lý do, câu khách đổi được, chính sách tách / gộp | hàm cùng tên của `Manifest` (`stability`, `depends_on`, `migrations`, `permissions`…) |
+| bản dịch | `Manifest::translation` (mỗi ngôn ngữ một lần gọi) |
+| trường tự định nghĩa, số liệu báo cáo, sự kiện phân tích, phễu, mẫu tự động hoá, loại đẩy được từ sandbox, đồng bộ offline, khối trang | `Manifest::unstable` (`UnstableManifest::…`) |
+| đăng ký nghe event | `StartContext::subscribe` (mỗi đăng ký một lần gọi) |
+| route REST | `StartContext::routes` |
+| tool MCP | `StartContext::tools` |
+| job, task, check của `doctor`, prompt / resource MCP | `StartContext::job`, `task`, `check`, `prompt`, `mcp_resource` (mỗi thứ một lần gọi) |
+| cấu hình cho giao diện | `StartContext::client_config` |
+| dữ liệu khởi tạo, dữ liệu mẫu, bản sao sandbox | `context.contribute::<dyn TenantSeed>` / `SampleData` / `SandboxCopy` |
 
-**Điểm mở rộng của kernel: `contribute`**. Mọi khái niệm "nhiều module cắm một cài đặt" của
-kernel dùng chung một lệnh, `context.contribute::<dyn Trait>(Arc::new(…))?`; kernel nhận ra trait và đăng ký vào đúng chỗ
-mà hàm riêng cũ đăng ký:
+**Điểm mở rộng của kernel: `contribute`**. Mọi khái niệm "nhiều module cắm một cài đặt" của kernel dùng chung một lệnh,
+`context.contribute::<dyn Trait>(Arc::new(…))?`; kernel nhận ra trait và đăng ký vào đúng sổ:
 
-| Đóng góp `dyn …` | Thay `StartContext::…` |
-| --- | --- |
-| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` | `Module::seed_tenant`, `sample_data`, `sandbox_copy` |
-| `tenancy::SwitchHook` | `Relocation::on_switch` |
-| `privacy::PersonalData` | `personal_data` |
-| `access::PostingVerifier` | `posting_verifier` |
-| `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` | `work_source`, `finder_source`, `suggest_source` |
-| `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` | `summary_metric`, `export_source`, `bulk_action` |
-| `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` | `code_resolver`, `setup_step`, `connection_probe`, `reference_source` |
+| Đóng góp `dyn …` |
+| --- |
+| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
+| `tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
+| `privacy::PersonalData`, `access::PostingVerifier` |
+| `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
+| `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
+| `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
 
 Luôn ghi rõ trait: `contribute(Arc::new(x))` thiếu `::<dyn Trait>` là đóng góp kiểu cụ thể, không ai đọc, và lỗi khi
-khởi động. Hook của bước chuyển đóng góp chạy sau hook khai bằng `Relocation::on_switch`; module đang nghỉ không khởi động
-nên không có hook đóng góp.
+khởi động. Module đang nghỉ không khởi động nên không đóng góp gì.
 
 Đăng ký gắn một khoá với cài đặt giữ lệnh riêng: `resource_type`, `badge_source`, `block_data`, `taggable`,
-`usage_counter`, `search_documents`, `search_backend`. Getter cũ (`outbox()`, `sync_log()`, `entitlements()`…) và các hàm
-đăng ký cũ ở trên vẫn chạy trong lúc chuyển; code mới dùng `context.kernel::<H>()` và `contribute`, `cargo xtask check`
-đếm chỗ gọi cũ (`start-context-legacy`).
+`usage_counter`, `search_documents`, `search_backend`. Handle của kernel lấy bằng `context.kernel::<H>()`: `Outbox`,
+`JobQueue`, `SyncLog`, `ControlPlane`, `DatabaseRegistry`, `EntitlementsHandle`, `PersonalDataExport`… (các kiểu cài
+`KernelHandle`).
 
 ## Từng bước
 
@@ -131,7 +111,7 @@ cargo xtask new-module bookmarks bookmark   # <module: số nhiều> <entity: m�
 ```
 
 Lệnh này chép `modules/notes` sang `modules/bookmarks` và đổi mọi `notes` / `note` (mọi
-kiểu viết hoa: tên crate, `Module::name`, bảng, permission, event, mã lỗi, kiểu, tên
+kiểu viết hoa: tên crate, `Manifest::new`, bảng, permission, event, mã lỗi, kiểu, tên
 file). Kết quả qua được gate ngay; sau đó viết lại bảng, service, mô tả và
 `locales/vi.json` cho đúng tính năng. Để đăng ký:
 
@@ -173,10 +153,11 @@ Mỗi migration là một file trong `src/migration/` và một dòng ở cuối
 Bản ghi khai bằng `#[derive(Record)]` và truy vấn qua `autoxide_kernel::db` (`src/entity.rs` và
 `src/service.rs` của `modules/notes`): đọc bằng `tenant.db().read()`, nhiều lệnh ghi đi cùng nhau
 thì `tenant.db().begin_write()`. Handle tự lọc mọi bản ghi cấp khách theo khách, nên quên lọc là
-không biên dịch được. Giữ transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong. Phần
-lớn module có sẵn còn dùng entity SeaORM và `Database::read()` / `write()` / `begin_write()`; đường
-đó còn tới khi chúng chuyển xong, nhưng module mới không dùng (nó kéo theo phụ thuộc vào thư viện
-kernel đã bọc; xem [Độ ổn định của hợp đồng module](#độ-ổn-định-của-hợp-đồng-module)).
+không biên dịch được. Giữ transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong. Mọi
+module dùng các handle này; kết nối thô của `Database` (`read()`, `write()`, `begin_write()`) thuộc
+kernel và ngoài kernel chỉ có khi bật feature `unstable`, cho SQL viết tay của binary (backup,
+doctor). Hàm kernel nhập vào transaction của module (`Outbox::record`, `Principal::require_at`,
+`OrgTree`…) nhận handle của `db` (trait `Executor`, niêm phong).
 
 Báo cáo tổng hợp không cần SQL viết tay: `find::<R>().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)`,
 rồi `having(sum(…).gt(0))`, `order_by_agg_desc(sum(…))` + `limit(n)` cho top N, `count_groups()` cho số nhóm,
@@ -196,7 +177,7 @@ có một khách và không tốn thêm gì mỗi request.
 | --- | --- | --- |
 | Cấp khách hàng (hầu hết mọi bảng) | có, `NOT NULL`, không giá trị mặc định | `notes_note`, `<m>_events`, `<m>_jobs` |
 | Lịch sử migration | không | `<m>_migrations` |
-| Mặt điều khiển (hiếm: mô tả nền tảng, không thuộc một khách) | không — khai ở `Module::control_plane_tables` | `kernel_tenants` |
+| Mặt điều khiển (hiếm: mô tả nền tảng, không thuộc một khách) | không — khai ở `Manifest::control_plane_tables` | `kernel_tenants` |
 
 Với bảng cấp khách hàng:
 
@@ -250,10 +231,10 @@ khách. Nó phải chạy lại được:
 
 **Khi khách bị xoá hẳn.** Xoá hẳn một khách (`POST /api/v1/kernel/tenants/{id}/erase`, hay khi thuê
 bao hết thời hạn lưu) xoá mọi dòng của khách trong mọi bảng cấp khách hàng, cùng file của khách.
-Bảng luật buộc giữ (chứng từ kế toán: ít nhất 10 năm ở Việt Nam) khai ở `Module::retained_tables`;
+Bảng luật buộc giữ (chứng từ kế toán: ít nhất 10 năm ở Việt Nam) khai ở `Manifest::retained_tables`;
 dòng của nó còn lại.
 
-**Cấu hình theo khách.** Cấu hình khách tự đổi được khai ở `Module::tenant_settings` (tên
+**Cấu hình theo khách.** Cấu hình khách tự đổi được khai ở `Manifest::tenant_settings` (tên
 `<module>.<khoá>`) và đọc bằng `context.require::<dyn TenantSettings>()`; khách chưa đặt thì dùng
 cấu hình của máy chủ. Cấu hình kết nối tới dịch vụ đối tác thuộc `CONNECTION_GROUP` và được lưu
 mã hoá.
@@ -311,7 +292,7 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 - **Tạo mới.** Người gọi nêu nút (`org_id`); ngoài phạm vi là `403 org_out_of_scope`. Không nêu thì
   lấy nút duy nhất của họ (hay gốc khi phạm vi là toàn khách), và bắt họ chọn khi họ làm ở nhiều nút.
 - **Cài đặt kế thừa theo cây** (múi giờ, tiền tệ, ngôn ngữ, chính sách của module): khai trong
-  `Module::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
+  `Manifest::org_settings` — `OrgSetting::new("shop.return_days", "…").with_default("30")
   .with_schema(r#"{"type":"integer","minimum":0}"#).checked(check)`, key mang tiền tố của module,
   mặc định và hàm kiểm theo JSON; schema cho giao diện biết dựng ô nhập loại nào. Module
   `organizations` lưu giá trị (`PUT /api/v1/organizations/units/{id}/settings/{key}`, permission
@@ -336,7 +317,7 @@ họ), `subtree` (nút của họ và mọi nút bên dưới) hay `tenant` (m�
 
 Nhân sự nền tảng tách được một nhánh của khách thành khách riêng, hoặc gộp khách
 (`autoxide tenant split|merge`, [DEPLOY.vi.md](DEPLOY.vi.md#tách-một-nhánh-thành-khách-riêng-và-gộp-khách)).
-Khai cách từng bảng cấp khách của module đi theo trong `Module::relocation`; bảng quên khai được
+Khai cách từng bảng cấp khách của module đi theo trong `Manifest::relocation`; bảng quên khai được
 suy từ cột (có `org_id`: theo nút; không thì ở lại) và test đầu-cuối của binary hỏng cho tới khi
 bạn khai.
 
@@ -402,7 +383,7 @@ impl SandboxCopy for ShopCopy {
   bản gốc (để bỏ qua khi job chạy lại, hay để đổi tham chiếu cha – con).
 - Bản ghi không ghi được ở sandbox: bỏ qua và ghi log, đừng làm hỏng cả lần sao.
 
-**Cho người dùng đẩy bản ghi về** bằng `Module::promotable`. `POST /api/v1/kernel/sandboxes/{id}/promote`
+**Cho người dùng đẩy bản ghi về** bằng `UnstableManifest::promotable`. `POST /api/v1/kernel/sandboxes/{id}/promote`
 gọi `PromoteApply` của module ở khách thật với principal **của người gọi** (module kiểm permission của
 mình như REST). Luôn ghi **bản nháp**: không đăng, không bật, không ghi đè bản đang chạy.
 `request.existing` là bản ghi ở khách thật cần sửa (bản gốc mà bản ghi được sao từ, hay bản lần đẩy trước
@@ -421,7 +402,7 @@ fn promotable(&self) -> Vec<Promotable> {
 
 ### 3. Permission
 
-Khai trong `src/permissions.rs` dạng `<module>.<việc>` và trả từ `Module::permissions`.
+Khai trong `src/permissions.rs` dạng `<module>.<việc>` và trả từ `Manifest::permissions`.
 Kiểm permission, không bao giờ kiểm tên role. Role do quản trị viên dựng từ permission
 mà mọi module khai.
 
@@ -476,7 +457,7 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
 - Mức rủi ro của permission (`read`, `write`, `destructive`, `sensitive_data`, `money`) suy từ
   tên (`….read` là `read`, còn lại `write`); khác thì đặt bằng
   `Permission::new(…).with_risk(Risk::Destructive)`.
-- Thay đổi phá vỡ: thêm endpoint mới và khai endpoint cũ trong `Module::deprecations`.
+- Thay đổi phá vỡ: thêm endpoint mới và khai endpoint cũ trong `Manifest::deprecations`.
   Gate (`cargo xtask api-diff`) so `docs/openapi.json` với bản phát hành gần nhất và nêu từng
   thay đổi phá vỡ cùng cách làm đúng. Trước 1.0 chỉ báo (được phá vỡ, mô tả trong một file mảnh
   `changelog.d/<tên>.upgrade.md`); từ 1.0 từ chối — công tắc theo phiên bản của workspace, không
@@ -485,13 +466,13 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). Thay đổi phá vỡ thì thêm
   tool mới (vd `create_note_v2`) và khai tool cũ bằng
   `Deprecation::tool("create_note", "YYYY-MM-DD").sunset(…).successor("create_note_v2")`
-  trong `Module::deprecations`: agent thấy điều đó trong `tools/list` và trong mọi kết quả.
+  trong `Manifest::deprecations`: agent thấy điều đó trong `tools/list` và trong mọi kết quả.
 
 ### 6. Event và audit log
 
-Khai event trong `src/events.rs` và trả từ `Module::events`. Dữ liệu dạng
+Khai event trong `src/events.rs` và trả từ `Manifest::events`. Dữ liệu dạng
 `{"before": …, "after": …}` (bỏ phần không có) và không bao giờ chứa secret. Module
-`audit` ghi mọi event; module khác đăng ký nhận qua `Module::subscriptions` và phải chịu
+`audit` ghi mọi event; module khác đăng ký nhận qua `StartContext::subscribe` và phải chịu
 được việc nhận lại cùng một event.
 Mỗi module nhận event một cách riêng: handler của bạn trả lỗi, panic hay chạy quá 50 giây thì
 các module sau bạn vẫn nhận event, và chỉ module của bạn được thử lại (cách nhau 2, 4, 8… giây,
@@ -508,20 +489,20 @@ nêu permission đọc bản ghi qua REST — payload tới mọi người có p
 Event không khai thì không được stream.
 
 **Số liệu báo cáo.** Event mang một số liệu nghiệp vụ (số tiền bán, số chứng từ) có thể đổ vào báo cáo của cả cây khách
-hàng (`/api/v1/reporting`, kể cả từ khách ở database khác): trả một `FactSource` từ `Module::facts` — event (của chính
+hàng (`/api/v1/reporting`, kể cả từ khách ở database khác): trả một `FactSource` từ `UnstableManifest::facts` — event (của chính
 module), các loại số liệu nó sinh (`FactKind::new("notes.created_count", "…", Measure::Quantity, &[])`) và một hàm thuần
 đổi event thành `Fact` (hàm phụ `org_field`, `money_field`). Số liệu không bao giờ chứa dữ liệu cá nhân: không tên, email
 hay ID người dùng.
 
 **Gửi bản ghi xuống khách con.** Khách cha (trụ sở của chuỗi) đẩy được một bản ghi (danh mục, bảng giá) xuống các khách
-con, kể cả khách ở database khác: thêm `tenancy::distribution::distribution_migration`, gọi `context.distributor()` trong
+con, kể cả khách ở database khác: thêm `tenancy::distribution::distribution_migration`, gọi `context.kernel::<Distributor>()?` trong
 `start`, `publish` trong transaction ghi bản ghi của khách cha, và khai `distributor.job("<module>.distribute", apply)` ở
-`Module::jobs`. `DistributionApply` của module ghi bản sao ở khách con qua service của chính module và phải chạy lại
+`StartContext::job`. `DistributionApply` của module ghi bản sao ở khách con qua service của chính module và phải chạy lại
 được: tìm bản sao bằng `item.reference()`, chỉ cập nhật khi `item.version` mới hơn phiên bản bản sao đang giữ.
 
 ### 7. Tool MCP
 
-`Module::tools` trả các `autoxide_kernel::mcp::Tool`. Mỗi tool nhận một kiểu đầu vào
+`StartContext::tools` trả các `autoxide_kernel::mcp::Tool`. Mỗi tool nhận một kiểu đầu vào
 (`Deserialize + Validate + ToSchema`, trường phẳng), đòi cùng permission với endpoint
 REST tương ứng, và gọi cùng hàm service:
 
@@ -553,10 +534,10 @@ Tool bắt đầu việc chạy nền (xuất, nhập dữ liệu) khai cách th
 
 Cho module một câu mô tả tiếng Anh `description()`: `/llms.txt` và sổ module hiện câu đó.
 
-**Resource và prompt.** `Module::mcp_resources` trả tài liệu chỉ đọc cho agent (`McpResource`):
+**Resource và prompt.** `StartContext::mcp_resource` trả tài liệu chỉ đọc cho agent (`McpResource`):
 hướng dẫn viết trong file `.md` cạnh code (`McpResource::text(…, include_str!("mcp_guide.md"))`)
 hay JSON Schema của một loại bản ghi (`McpResource::schema::<T>`, cùng kiểu mà tài liệu OpenAPI
-dùng). Core đặt tên `autoxide://<module>/<path>`. `Module::prompts` trả mẫu lời nhắc cho việc hay
+dùng). Core đặt tên `autoxide://<module>/<path>`. `StartContext::prompt` trả mẫu lời nhắc cho việc hay
 làm (`Prompt`): khai các tool prompt dẫn tới bằng `.uses("tool")` — chỉ người gọi được mọi tool đó
 mới thấy prompt — và đặt đối số của người dùng trong thẻ bằng `PromptArguments::fenced`, không bao
 giờ trộn vào chỉ dẫn:
@@ -599,7 +580,7 @@ Module như `comments` gắn dữ liệu vào bản ghi của module khác mà k
   (nhiều ID một câu query, tiêu đề theo ngôn ngữ) khi module khác tra bản ghi của bạn theo lô, vd menu
   của website; loại có cây (danh mục) trả `true` ở `has_children` và liệt kê mục con ở `children`. Cả
   ba có mặc định nên bộ tra cũ vẫn chạy.
-- `Module::resource_events` khai event nào của bạn (trong `Module::events`, chủ thể `<loại>:<id>`)
+- `Manifest::resource_events` khai event nào của bạn (trong `Manifest::events`, chủ thể `<loại>:<id>`)
   nghĩa là `ResourceChange::Closed` (không nhận thêm gì) hay `ResourceChange::Removed` (đã gỡ: đóng và
   ẩn mọi thứ gắn vào). Kernel kiểm lúc khởi động.
 - `context.badge_source(kind, &["seller"], resolver)` tính nhãn của tác giả trên bản ghi của loại bất
@@ -617,9 +598,9 @@ Module giữ dữ liệu về người dùng tham gia việc xuất dữ liệu 
 - cài `PersonalData` (trả dữ liệu của người dùng dạng JSON, không có secret) và đăng ký
   trong `Module::start` bằng `context.contribute::<dyn PersonalData>(…)`; phần đó có mặt trong
   `GET /api/v1/auth/me/export` dưới tên module;
-- đăng ký nhận `privacy::USER_DELETED` trong `Module::subscriptions` và xoá các dòng của
+- đăng ký nhận `privacy::USER_DELETED` trong `StartContext::subscribe` và xoá các dòng của
   người đó khi nhận (`privacy::deleted_user(event)` cho id). Có thể nhận hai lần;
-- khai mỗi loại dữ liệu cá nhân giữ bao lâu trong `Module::retention` (danh sách
+- khai mỗi loại dữ liệu cá nhân giữ bao lâu trong `Manifest::retention` (danh sách
   `privacy::RetentionPolicy` — tên `<module>.<loại>`, `DataCategory`, `Keep::Days(n)` /
   `UntilDeleted` / `Forever`, và biến cấu hình đặt nó), đọc từ cấu hình của module. Module
   `compliance` liệt kê chúng ở `GET /api/v1/compliance/retention`, so với giới hạn pháp lý.
@@ -696,7 +677,7 @@ Gói của khách (module `plans`, xem `docs/PLANS.vi.md`) quyết khách đư�
 nào bật và được dùng bao nhiêu. Phần module do kernel tự cưỡng chế: gói không có module của bạn thì
 endpoint trả `403 module_not_enabled`, tool MCP bị ẩn, job phải chờ, bên nhận event bị bỏ qua;
 thuê bao tạm khoá hay đã huỷ thì lệnh ghi trả `403 tenant_read_only`. Module không bao giờ được để
-gói tắt (nền như đăng nhập, file) trả `true` ở `Module::always_enabled`. Không có gói (hay không
+gói tắt (nền như đăng nhập, file) trả `true` ở `Manifest::always_enabled`. Không có gói (hay không
 cài `plans`) thì không đổi gì.
 
 Tính năng và hạn mức do module tự khai và tự kiểm, qua tay cầm mọi module nhận:
@@ -709,7 +690,7 @@ fn features(&self) -> Vec<Feature> { vec![EXPORT] }
 fn limits(&self) -> Vec<Limit> { vec![PRODUCTS] }
 
 // trong `start`:
-let entitlements = context.entitlements();
+let entitlements = context.kernel::<EntitlementsHandle>()?;
 context.usage_counter(&PRODUCTS, Arc::new(ProductCounter))?; // số đếm thật, để đối soát
 ```
 
@@ -756,7 +737,7 @@ fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
 // migration, ở cuối:
 autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
 // trong `start`:
-let sync = context.sync_log();
+let sync = context.kernel::<SyncLog>()?;
 ```
 
 - Trong transaction ghi của mỗi lệnh tạo / sửa / xoá, thêm một dòng:
@@ -777,19 +758,19 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
   `ConfigReader` (không bao giờ `std::env::var`); tên bắt đầu bằng `AUTOXIDE_<TÊN>_`.
   Rồi sinh lại `.env.example`:
   `cargo run -p autoxide -- config --env-example > .env.example`.
-- Việc nền: `Module::jobs` (bộ chạy), `Module::schedules` (job định kỳ), và
-  `context.jobs()` để đưa job vào hàng đợi.
-- Route cần thân request lớn hơn mặc định thì khai trong `Module::body_limits`.
-- Cấu hình giao diện cần (ngôn ngữ, giới hạn tải lên…) khai trong `Module::client_config`: một
+- Việc nền: `StartContext::job` (bộ chạy), `Manifest::schedules` (job định kỳ), và
+  `context.kernel::<JobQueue>()?` để đưa job vào hàng đợi.
+- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits`.
+- Cấu hình giao diện cần (ngôn ngữ, giới hạn tải lên…) khai trong `StartContext::client_config`: một
   `ClientSection::new(&value)` của struct `Serialize + ToSchema` có trường đơn giản. Nó hiện dưới
   tên module trong `GET /api/v1/kernel/client-config`, endpoint không cần đăng nhập — chỉ đưa giá
   trị ai xem cũng được, không bao giờ đưa secret.
 - Thứ người cài có thể làm sai (thư mục không ghi được, dịch vụ ngoài không trả lời,
-  thiếu dữ liệu ban đầu) thì có một bước kiểm trong `Module::checks`: một `Check` có
+  thiếu dữ liệu ban đầu) thì có một bước kiểm trong `StartContext::check`: một `Check` có
   `Probe` trả `Finding` (ok, warning hay failed, kèm gợi ý sửa). Nó chạy trong
   `autoxide doctor`; không được thay đổi dữ liệu. Xem `modules/files/src/doctor.rs`.
 - Việc người vận hành chạy tay thỉnh thoảng (làm lại dữ liệu dẫn xuất sau khi đổi cấu
-  hình, dọn một lần) là một lệnh trong `Module::tasks`: một `Task` kèm các `TaskArgument`
+  hình, dọn một lần) là một lệnh trong `StartContext::task`: một `Task` kèm các `TaskArgument`
   và một `TaskRun`, chạy bằng `autoxide task <module>.<lệnh> tên=giá_trị`. Nó gọi service,
   như REST. Xem `modules/media/src/images/refresh.rs`.
 
@@ -798,7 +779,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
 Giao diện và agent biết module có gì qua kernel; module khai phần của mình một lần, cạnh code
 của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc định: không có).
 
-- **Menu**: `Module::navigation` — nhóm và mục kèm permission, tính năng của gói, bộ đếm việc. Nhãn
+- **Menu**: `Manifest::navigation` — nhóm và mục kèm permission, tính năng của gói, bộ đếm việc. Nhãn
   viết tiếng Anh, dịch qua khoá `text:` của module.
 - **Hộp việc**: `context.contribute::<dyn WorkSource>(…)` — một `WorkSource` tính việc từ dữ liệu (không có cờ "đã
   xong"), kèm số đếm cho menu. Mỗi việc có khoá ổn định `<nguồn>:<id bản ghi>`, nên người dùng hoãn
@@ -825,15 +806,15 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
   làm lại.
 - **Lệnh rủi ro**: thêm `("x-approval" = json!("agent"))` vào `extensions` của route; tool MCP làm
   cùng việc gọi `.requires_approval_for_agent()`.
-- **Lựa chọn của khách**: `Module::reason_lists` (mã kèm nhãn tiếng Anh; mã pháp lý luôn bật),
-  `Module::overridable_texts` (thuật ngữ khách đổi được; không bao giờ là câu của lỗi),
-  `context.taggable(kind, write_permission)` cho nhãn nội bộ, và `Module::custom_field_targets`
+- **Lựa chọn của khách**: `Manifest::reason_lists` (mã kèm nhãn tiếng Anh; mã pháp lý luôn bật),
+  `Manifest::overridable_texts` (thuật ngữ khách đổi được; không bao giờ là câu của lỗi),
+  `context.taggable(kind, write_permission)` cho nhãn nội bộ, và `UnstableManifest::custom_field_targets`
   cho trường tự định nghĩa. Module nhận trường tự định nghĩa lưu `custom_fields` trên bản ghi, kiểm
   bằng `CustomFields::validate`, thêm `custom_fields::index_migration` và ghi index bằng
   `CustomFields::write_index` trong cùng transaction với bản ghi.
 - **Kết nối đối tác**: cấu hình tên `<module>.connection.<loại>.<trường>`;
   `context.contribute::<dyn ConnectionProbe>(…)` để thử, `ConnectionStatus::record` sau mỗi lần dùng.
-- **Khối của trang** (bước 67): `Module::blocks` khai khối module cung cấp cho trang dựng từ khối —
+- **Khối của trang** (bước 67): `UnstableManifest::blocks` khai khối module cung cấp cho trang dựng từ khối —
   `BlockType::new("<module>.<khối>", nhóm, nhãn, gợi_ý_cho_AI, schema_props)`, kèm `.with_data()`,
   `.with_children()`, `.requires(tính_năng)`. Schema props là phần con JSON Schema của
   `autoxide_kernel::unstable::blocks::schema` (object nào cũng đóng; `x-responsive`, `x-media`, `x-link`);
@@ -843,14 +824,14 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
 
 ### 9b. Khối cho trang dựng từ khối
 
-Module có thứ cần hiện trên trang website (form, lưới sản phẩm, menu) khai khối bằng `Module::blocks()` và,
+Module có thứ cần hiện trên trang website (form, lưới sản phẩm, menu) khai khối bằng `UnstableManifest::blocks()` và,
 với khối cần dữ liệu hiện tại, gắn một `BlockData` trong `start`. Hướng dẫn từng bước, kèm luật của schema
 props và cách test, ở [`docs/guides/page-blocks.vi.md`](guides/page-blocks.vi.md).
 
 ### 10. Bản dịch
 
 Mọi `code` lỗi và khoá mẫu mail có câu tiếng Việt trong `locales/vi.json`, trả từ
-`Module::translations`. Câu tiếng Anh nằm trong code, ở chỗ tạo lỗi.
+`Manifest::translation`. Câu tiếng Anh nằm trong code, ở chỗ tạo lỗi.
 
 ### 11. Test
 
@@ -914,7 +895,7 @@ Dùng phiên bản Rust của bản phát hành đó (`rust-toolchain.toml`) ho�
 phiên bản lớn của các thư viện từ vựng (bảng bên dưới), nếu không trình biên dịch báo
 hai bản của cùng một kiểu.
 
-`cargo xtask check-module <thư mục>` (chạy từ một bản checkout của repo này) áp các luật đọc mã
+`cargo autoxide check [<thư mục>]` (lệnh `cargo autoxide`, `crates/cli`; không cần bản checkout) áp các luật đọc mã
 nguồn module của `cargo xtask check` cho một crate ở bất cứ đâu: hai thứ công khai, mọi route
 qua `routes!`, handler và tool không chạm database, mã lỗi có bản dịch, entity có `tenant_id`,
 truy vấn lọc theo khách. Thứ nằm trong database — tiền tố bảng, không foreign key sang module
@@ -934,12 +915,12 @@ Hai loại thư viện:
 | Loại | Thư viện | Module… |
 | --- | --- | --- |
 | Từ vựng — thuộc hợp đồng | `serde`, `serde_json` 1, `uuid` 1 (v7), `tokio` 1, `tracing` 0.1, `futures-core`, `bytes` 1 | khai trực tiếp; được xuất hiện trong chữ ký của kernel (không có kiểu nào của `tokio`) |
-| Nằm sau lớp của kernel — không thuộc hợp đồng | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | **không** khai (`cargo xtask check` / `check-module`: luật `wrapped-libraries`); `tower` được ở `[dev-dependencies]` |
+| Nằm sau lớp của kernel — không thuộc hợp đồng | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | **không** khai (`cargo xtask check` / `cargo autoxide check`: luật `wrapped-libraries`); `tower` được ở `[dev-dependencies]` |
 
 Thư viện khác (`reqwest`, `image`, `argon2`…) là việc riêng của module: module tự khai, tự nâng, và
 không để kiểu của chúng lọt ra `api`. Danh sách thư viện đã bọc nằm ở một file,
 `xtask/wrapped-libraries.txt`. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
-(`Database::read()` cũ, `Module::routes`, kiểu `http` của testkit…) trong lúc các module chuyển sang
+(`Database::read()` cũ, `StartContext::routes`, kiểu `http` của testkit…) trong lúc các module chuyển sang
 lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch, và 1.0 chỉ phát hành khi chúng đã ra khỏi phần
 công khai hạng ổn định.
 

@@ -23,7 +23,8 @@ impl Modules {
             .flat_map(|module| {
                 let name = module.name();
                 module
-                    .deprecations()
+                    .manifest()
+                    .deprecations
                     .into_iter()
                     .filter(|deprecation| !deprecation.is_tool())
                     .map(move |deprecation| (name, deprecation))
@@ -40,10 +41,11 @@ impl Modules {
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
             let name = module.name();
-            let declared = module.tools();
+            let declared = module.registered().tools.clone();
             let short: Vec<String> = declared.iter().map(|tool| tool.name().to_owned()).collect();
             let deprecated: Vec<crate::http::Deprecation> = module
-                .deprecations()
+                .manifest()
+                .deprecations
                 .into_iter()
                 .filter(|deprecation| deprecation.is_tool())
                 .collect();
@@ -57,13 +59,14 @@ impl Modules {
                     {
                         problems.push(format!(
                             "module `{name}` declares a tool {role} `{tool}`, but it has no such \
-                             tool in Module::tools"
+                             tool in StartContext::tools"
                         ));
                     }
                 }
             }
+            let experimental =
+                module.manifest().stability == crate::module::Stability::Experimental;
             for tool in declared {
-                let experimental = module.stability() == crate::module::Stability::Experimental;
                 let mut tool = tool.qualify(name).experimental(experimental);
                 if let Some(deprecation) = deprecated.iter().find(|deprecation| {
                     deprecation.tool.is_some_and(|short| tool.name() == format!("{name}.{short}"))
@@ -130,7 +133,7 @@ impl Modules {
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
             let name = module.name();
-            for resource in module.mcp_resources() {
+            for resource in module.registered().mcp_resources.clone() {
                 let resource = resource.qualify(name);
                 problems.extend(resource.problems(name));
                 if let Some(permission) = resource.permission()
@@ -153,18 +156,18 @@ impl Modules {
 
     /// MCP prompts of every module, full name `<module>.<name>` (step 40 P2). Call after
     /// [`start`](Self::start). A wrong declaration (a badly formed or duplicate name, `uses` pointing to a
-    /// tool not present in the same module's `Module::tools`) is a startup error.
+    /// tool not present in the same module's `StartContext::tools`) is a startup error.
     pub fn prompts(&self) -> Result<Vec<crate::mcp::Prompt>, ModuleError> {
         let mut prompts = Vec::new();
         let mut problems = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
             let name = module.name();
-            let declared = module.prompts();
+            let declared = module.registered().prompts.clone();
             if declared.is_empty() {
                 continue;
             }
-            let tools = module.tools();
+            let tools = module.registered().tools.clone();
             for prompt in declared {
                 let mut used = Vec::new();
                 for short in prompt.uses_short() {
@@ -172,7 +175,7 @@ impl Modules {
                         Some(tool) => used.push(tool.clone().qualify(name)),
                         None => problems.push(format!(
                             "prompt `{name}.{}` uses tool `{short}`, but module `{name}` has no \
-                             such tool in Module::tools",
+                             such tool in StartContext::tools",
                             prompt.name()
                         )),
                     }
@@ -192,20 +195,20 @@ impl Modules {
     pub fn experimental(&self) -> Vec<&'static str> {
         self.modules
             .iter()
-            .filter(|module| module.stability() == crate::module::Stability::Experimental)
+            .filter(|module| module.manifest().stability == crate::module::Stability::Experimental)
             .map(|module| module.name())
             .collect()
     }
 
-    /// Name and one-sentence description (`Module::description`) of every module, in registration order - for
+    /// Name and one-sentence description (`Manifest::new`) of every module, in registration order - for
     /// `/llms.txt`.
     pub fn descriptions(&self) -> Vec<(&'static str, &'static str)> {
-        self.modules.iter().map(|module| (module.name(), module.description())).collect()
+        self.modules.iter().map(|module| (module.name(), module.manifest().description)).collect()
     }
 
     /// Control-plane tables of every module (including `kernel`), in registration order.
     pub fn control_plane_tables(&self) -> Vec<&'static str> {
-        self.modules.iter().flat_map(|module| module.control_plane_tables()).collect()
+        self.modules.iter().flat_map(|module| module.manifest().control_plane_tables).collect()
     }
 
     /// Request body limits specific to every module: `(module name, declaration)`.
@@ -214,7 +217,7 @@ impl Modules {
             .iter()
             .flat_map(|module| {
                 let name = module.name();
-                module.body_limits().into_iter().map(move |limit| (name, limit))
+                module.manifest().body_limits.into_iter().map(move |limit| (name, limit))
             })
             .collect()
     }
@@ -242,7 +245,7 @@ impl Modules {
         let mut problems = Vec::new();
         for module in &self.modules {
             let name = module.name();
-            let registrations = module.jobs();
+            let registrations = module.registered().jobs.clone();
             if !registrations.is_empty() {
                 modules.push(name);
             }
@@ -261,7 +264,7 @@ impl Modules {
                     problems.push(format!("job kind `{kind}` has two handlers"));
                 }
             }
-            for schedule in module.schedules() {
+            for schedule in module.manifest().schedules {
                 if crate::job::module_of(schedule.name) != Some(name)
                     || crate::job::module_of(schedule.kind) != Some(name)
                 {
@@ -305,12 +308,12 @@ impl Modules {
 
     /// Modules that have jobs (and a job table), in registration order.
     pub(super) fn job_modules(&self) -> Vec<&'static str> {
-        let with_jobs = self.modules.iter().filter(|module| !module.jobs().is_empty());
+        let with_jobs = self.modules.iter().filter(|module| !module.registered().jobs.is_empty());
         with_jobs.map(|module| module.name()).collect()
     }
 
     /// The modules that delete or anonymize their data when an account is deleted (they receive
-    /// [`USER_DELETED`](crate::privacy::USER_DELETED)): enabled modules through `Module::subscriptions`,
+    /// [`USER_DELETED`](crate::privacy::USER_DELETED)): enabled modules through `StartContext::subscribe`,
     /// turned-off modules through `Module::dormant`. Call after
     /// [`start`](Self::start).
     // Cho test của chương trình (crate `autoxide`); không thuộc hợp đồng.
@@ -321,7 +324,9 @@ impl Modules {
             .iter()
             .filter(|module| {
                 module
-                    .subscriptions()
+                    .registered()
+                    .subscriptions
+                    .clone()
                     .iter()
                     .any(|subscription| subscription.event() == crate::privacy::USER_DELETED)
             })
@@ -339,7 +344,7 @@ impl Modules {
         let mut subscriptions = Vec::new();
         let mut problems = Vec::new();
         for module in &self.modules {
-            for subscription in module.subscriptions() {
+            for subscription in module.registered().subscriptions.clone() {
                 let event = subscription.event();
                 // `privacy::USER_DELETED` và `moderation::TARGET_*` là hợp đồng của kernel: module
                 // dọn dữ liệu / sở hữu đích được đăng ký nhận chúng kể cả khi chưa cài module quản
@@ -379,7 +384,9 @@ impl Modules {
     pub fn checks(&self) -> Vec<(&'static str, crate::doctor::Check)> {
         self.modules
             .iter()
-            .flat_map(|module| module.checks().into_iter().map(|check| (module.name(), check)))
+            .flat_map(|module| {
+                module.registered().checks.clone().into_iter().map(|check| (module.name(), check))
+            })
             .collect()
     }
 
@@ -391,7 +398,7 @@ impl Modules {
         let mut problems = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
-            for task in module.tasks() {
+            for task in module.registered().tasks.clone() {
                 let full = format!("{}.{}", module.name(), task.name);
                 if !crate::task::valid_name(task.name) {
                     problems.push(format!(
@@ -429,81 +436,6 @@ impl Modules {
         crate::sync::declared(&self.modules)
     }
 
-    /// The path + method pairs a module serves both through `Module::routes` and `Module::endpoints`, as
-    /// `"<module>: <METHOD> <path>"`, and the webhooks both declare under one name: the two would collide when
-    /// merged. Called at the end of `start`.
-    pub(crate) fn overlapping_routes(&self) -> Vec<String> {
-        const METHODS: [&str; 8] =
-            ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
-        // Cặp (path, method) mà một router khai trong tài liệu OpenAPI của nó (route nào cũng có tài liệu, luật 6).
-        let pairs = |router: &OpenApiRouter| {
-            let document = serde_json::to_value(&router.get_openapi().paths).unwrap_or_default();
-            let mut found = std::collections::BTreeSet::new();
-            if let Some(paths) = document.as_object() {
-                for (path, item) in paths {
-                    for method in METHODS.iter().filter(|method| item.get(**method).is_some()) {
-                        // Path rỗng là `/` với axum: chuẩn hoá trước khi so, để báo lỗi rõ thay vì để axum dừng tiến trình.
-                        let path = if path.is_empty() { "/".to_owned() } else { path.clone() };
-                        found.insert((path, method.to_uppercase()));
-                    }
-                }
-            }
-            found
-        };
-        // Hỏi chính bộ khớp route của axum (matchit, cùng bản axum ghim): `/{id}` với `/{key}`, hay `/{id}` với
-        // `/{*rest}`, là xung đột với nó, dù method khác nhau. Cùng path và khác method thì axum gộp, không xung đột.
-        let mut overlaps = Vec::new();
-        for module in &self.modules {
-            let endpoints = module.endpoints().into_router();
-            // Webhook cùng tên ở cả hai cách: khi gộp tài liệu (`routes`) một bản đè bản kia, mất mô tả không báo.
-            let legacy = module.routes();
-            if let (Some(old), Some(new)) =
-                (&legacy.get_openapi().webhooks, &endpoints.get_openapi().webhooks)
-            {
-                for name in old.paths.keys().filter(|name| new.paths.contains_key(*name)) {
-                    overlaps.push(format!(
-                        "{}: webhook `{name}` is in both routes and endpoints",
-                        module.name()
-                    ));
-                }
-            }
-            let endpoints = pairs(&endpoints);
-            if endpoints.is_empty() {
-                continue;
-            }
-            let mut known: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
-                std::collections::BTreeMap::new();
-            for (path, method) in pairs(&legacy) {
-                known.entry(path).or_default().insert(method);
-            }
-            let mut matcher = matchit::Router::new();
-            for path in known.keys() {
-                // Xung đột giữa các route cũ với nhau không thuộc phép kiểm này (axum đã chạy chúng như thế).
-                let _ = matcher.insert(path.as_str(), ());
-            }
-            for (path, method) in &endpoints {
-                if let Some(methods) = known.get(path) {
-                    if methods.contains(method) {
-                        overlaps.push(format!(
-                            "{}: {method} {path} is in both routes and endpoints",
-                            module.name()
-                        ));
-                    }
-                    continue;
-                }
-                if let Err(error) = matcher.insert(path.as_str(), ()) {
-                    overlaps.push(format!(
-                        "{}: {method} {path} (endpoints) conflicts: {error}",
-                        module.name()
-                    ));
-                    continue;
-                }
-                known.entry(path.clone()).or_default().insert(method.clone());
-            }
-        }
-        overlaps
-    }
-
     /// Routes of each module with the module name, in registration order. Call after [`start`](Self::start).
     /// Besides each module's routes there is also `("me", ...)`: the "mine" endpoint served by the kernel
     /// under `/api/v1/me` (per-user flags) - `me` is a reserved name, no module uses it.
@@ -512,16 +444,7 @@ impl Modules {
             .modules
             .iter()
             .map(|module| {
-                let mut endpoints = module.endpoints().into_router();
-                // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
-                let webhooks = endpoints.get_openapi_mut().webhooks.take();
-                let mut merged = module.routes().merge(endpoints);
-                // Module khai webhook ở cả route kiểu cũ lẫn `Routes::webhook`: giữ cả hai (trùng tên thì `start` đã
-                // báo lỗi, xem `overlapping_routes`).
-                if let Some(webhooks) = webhooks {
-                    let document = merged.get_openapi_mut();
-                    document.webhooks.get_or_insert_default().paths.extend(webhooks.paths);
-                }
+                let merged = module.registered().routes.clone().unwrap_or_default().into_router();
                 (module.name(), merged)
             })
             .collect();

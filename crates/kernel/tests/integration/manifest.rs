@@ -64,19 +64,6 @@ impl Module for Memo {
     }
 }
 
-/// Module kiểu cũ (chưa cài `manifest`) mà đăng ký kiểu mới: bị từ chối, không lặng lẽ bỏ qua.
-struct Mixed;
-
-impl Module for Mixed {
-    fn name(&self) -> &'static str {
-        "mixed"
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.subscribe(Subscription::new(USER_DELETED, Arc::new(Forget)))
-    }
-}
-
 /// Module khai manifest không có event mà xin outbox.
 struct NoEvents;
 
@@ -90,42 +77,6 @@ impl Module for NoEvents {
     }
 }
 
-/// Module không cài cả `manifest` lẫn `name`.
-struct Nameless;
-
-impl Module for Nameless {}
-
-/// Module có manifest mà còn cài hàm khai báo cũ (tĩnh): bị từ chối ngay lúc đăng ký.
-struct MixedStatic;
-
-impl Module for MixedStatic {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("mixed_static", "Declares twice.")
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![MEMO_READ]
-    }
-}
-
-/// Module có manifest mà còn cài hàm cũ "gọi sau start": bị từ chối lúc khởi động, không mất im lặng.
-struct MixedRuntime;
-
-impl Module for MixedRuntime {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("mixed_runtime", "Declares tools the old way.")
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![
-            Tool::new("count", "Count.", |_: TenantContext, _: Principal, _: NoInput| async move {
-                Ok(0)
-            })
-            .read_only(),
-        ]
-    }
-}
-
 async fn connect(database: &TestDatabase) -> Database {
     let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
     let mut reader = ConfigReader::new(&source);
@@ -135,25 +86,19 @@ async fn connect(database: &TestDatabase) -> Database {
 
 #[test]
 fn manifest_thay_cac_ham_khai_bao_cu() {
-    let memo = Memo;
+    let memo = Memo.manifest();
     assert_eq!(memo.name(), "memo");
     assert_eq!(memo.description(), "Short memos.");
-    assert_eq!(memo.stability(), Stability::Experimental);
-    assert_eq!(memo.permissions(), [MEMO_READ]);
-    assert_eq!(memo.events(), [MEMO_CREATED]);
-    assert_eq!(memo.translations().len(), 1);
-    assert!(memo.migrations().is_empty());
+    assert_eq!(memo.declared_stability(), Stability::Experimental);
+    assert_eq!(memo.declared_permissions(), [MEMO_READ]);
+    assert_eq!(memo.declared_events(), [MEMO_CREATED]);
+    assert_eq!(memo.declared_translations().len(), 1);
+    assert!(!memo.has_migrations());
 
     let modules = Modules::new(vec![Box::new(Memo)]).unwrap();
     assert!(modules.names().contains(&"memo"));
     assert!(modules.permissions().contains("memo.read"));
     assert_eq!(modules.experimental(), ["memo"]);
-}
-
-#[test]
-fn module_khong_ten_bi_tu_choi_va_chi_cach_sua() {
-    let error = Modules::new(vec![Box::new(Nameless)]).unwrap_err().to_string();
-    assert!(error.contains("implement `Module::manifest`"), "{error}");
 }
 
 #[tokio::test]
@@ -182,47 +127,12 @@ async fn thu_dang_ky_trong_start_den_duoc_kernel() {
 }
 
 #[tokio::test]
-async fn module_kieu_cu_khong_duoc_dang_ky_kieu_moi() {
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        let mut modules = Modules::new(vec![Box::new(Mixed)]).unwrap();
-        let error = modules.start(&db).unwrap_err().to_string();
-        assert!(error.contains("does not implement `Module::manifest`"), "{error}");
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
 async fn kernel_handle_giu_luat_cua_getter_cu() {
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         let mut modules = Modules::new(vec![Box::new(NoEvents)]).unwrap();
         let error = modules.start(&db).unwrap_err().to_string();
         assert!(error.contains("declares no events"), "{error}");
-    })
-    .await
-    .unwrap();
-}
-
-#[test]
-fn manifest_cung_ham_cu_tinh_bi_tu_choi() {
-    let error = Modules::new(vec![Box::new(MixedStatic)]).unwrap_err().to_string();
-    assert!(
-        error.contains(
-            "module `mixed_static` implements `Module::manifest` and also `Module::permissions`"
-        ),
-        "{error}"
-    );
-}
-
-#[tokio::test]
-async fn manifest_cung_ham_cu_sau_start_bi_tu_choi() {
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        let mut modules = Modules::new(vec![Box::new(MixedRuntime)]).unwrap();
-        let error = modules.start(&db).unwrap_err().to_string();
-        assert!(error.contains("`mixed_runtime`") && error.contains("`Module::tools`"), "{error}");
     })
     .await
     .unwrap();

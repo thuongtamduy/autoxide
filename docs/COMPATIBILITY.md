@@ -33,7 +33,7 @@ The contract is `docs/openapi.json`, served at `/api/v1/openapi.json`.
 - Within `/api/v1` nothing breaks, in any release: no endpoint is removed or renamed, no required
   input is added, no response field is removed or changes type, no status code changes meaning.
 - A change that would break clients is made as a **new endpoint**. The old one keeps working
-  exactly as before and is declared deprecated (`Module::deprecations`): the OpenAPI document marks
+  exactly as before and is declared deprecated (`Manifest::deprecations`): the OpenAPI document marks
   it `deprecated`, and its responses carry the `Deprecation`, `Sunset` and `Link` headers
   (RFC 9745, RFC 8594) pointing to the replacement.
 - A deprecated endpoint is removed only after its **sunset date**, which is at least **six months**
@@ -137,7 +137,7 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
   (rare: `serde` 2) is the only library change that is a breaking change. The table is in
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
 - Until 1.0, modules are being moved onto those layers and the old paths still exist; `cargo xtask
-  check` (and `check-module` for a module in its own repository) stops a module from depending
+  check` (and `cargo autoxide check` for a module in its own repository) stops a module from depending
   directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
   released only once every module has moved.
 - The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it

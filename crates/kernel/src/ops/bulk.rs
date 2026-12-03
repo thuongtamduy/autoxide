@@ -1,6 +1,6 @@
 //! Bulk operations (step 51 P8).
 //!
-//! A module declares actions with [`StartContext::bulk_action`](crate::module::StartContext): a list
+//! A module declares actions with [`StartContext::contribute::<dyn BulkAction>`](crate::module::StartContext): a list
 //! (`resource`, the id from P7), the action name, the permission, and a function that works on ONE record.
 //! `POST /api/v1/kernel/bulk/{resource}/{action}` accepts **one of two**: `ids` (at most 500) or `filter` +
 //! `expected_count` (the list's filter; the kernel counts with the P16 export source; if the matching count
@@ -342,11 +342,16 @@ async fn run_bulk_action(
     let transaction = tenant.database().begin_write().await?;
     let id = state
         .jobs
-        .enqueue(&transaction, &tenant, &job, EnqueueOptions::default().max_attempts(3))
+        .enqueue(
+            &crate::db::Raw::of(&transaction),
+            &tenant,
+            &job,
+            EnqueueOptions::default().max_attempts(3),
+        )
         .await?
         .ok_or_else(|| Error::internal("the bulk job was not queued"))?;
     runs::track(
-        &transaction,
+        &crate::db::Raw::of(&transaction),
         &tenant,
         crate::builtin::NAME,
         id,
@@ -454,12 +459,14 @@ impl JobHandler for BulkRunner {
             items.push(item);
             if done % 20 == 19 {
                 let done = u64::try_from(done + 1).unwrap_or(u64::MAX);
-                runs::progress(tenant.database().write(), job.id, done, total).await?;
+                runs::progress(&crate::db::Raw::of(tenant.database().write()), job.id, done, total)
+                    .await?;
             }
         }
-        runs::progress(tenant.database().write(), job.id, total, total).await?;
+        runs::progress(&crate::db::Raw::of(tenant.database().write()), job.id, total, total)
+            .await?;
         runs::set_result(
-            tenant.database().write(),
+            &crate::db::Raw::of(tenant.database().write()),
             job.id,
             &serde_json::json!({ "ok": ok, "skipped": skipped, "failed": failed, "items": items }),
         )

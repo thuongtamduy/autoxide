@@ -233,7 +233,14 @@ where
             let stop = async move {
                 let _ = stopped.wait_for(|stop| *stop).await;
             };
-            if let Err(error) = http::serve(listener, router, stop, grace).await {
+            if let Err(error) = http::serve(
+                listener,
+                autoxide_kernel::http::AppRouter::from_axum(router),
+                stop,
+                grace,
+            )
+            .await
+            {
                 tracing::error!(error = %error, "the /metrics listener stopped");
             }
         });
@@ -541,6 +548,7 @@ mod tests {
     }
 
     use super::*;
+    use autoxide_kernel::module::Manifest;
     use std::io::{Read, Write};
 
     use autoxide_kernel::config::ConfigSource;
@@ -575,12 +583,8 @@ mod tests {
     struct Notes;
 
     impl Module for Notes {
-        fn name(&self) -> &'static str {
-            "notes"
-        }
-
-        fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-            vec![Box::new(CreateNote)]
+        fn manifest(&self) -> Manifest {
+            Manifest::new("notes", "").migrations(|| vec![Box::new(CreateNote)])
         }
     }
 

@@ -57,7 +57,7 @@ fn bo_operation() {
     assert_eq!(rules(&old, &new), ["operation.removed"]);
     let report = diff(&old, &new, today());
     let message = report.breaking().next().unwrap().to_string();
-    assert!(message.contains("Module::deprecations"), "{message}");
+    assert!(message.contains("Manifest::deprecations"), "{message}");
 }
 
 #[test]

@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::Method;
 use serde_json::Value;
 
 const ADMIN_EMAIL: &str = "admin@example.com";
@@ -301,7 +301,7 @@ async fn run_guide(test: &TestDatabase, path: &Path) -> Result<usize, String> {
         });
         let expected: Option<u16> =
             directives(&step.script, "expect").first().map(|code| code.parse().unwrap());
-        let mut request = app.request(Method::from_bytes(method.as_bytes()).unwrap(), &parsed.url);
+        let mut request = app.request(Method::from_name(&method).unwrap(), &parsed.url);
         if parsed.json {
             request = request.header("content-type", "application/json");
         }

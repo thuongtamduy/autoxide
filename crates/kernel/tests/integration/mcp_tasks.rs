@@ -14,6 +14,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
 use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::{Background, NoInput, Tool};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_testkit::TestDatabase;
@@ -47,68 +48,69 @@ struct WorkId {
 struct Works(Board);
 
 impl Module for Works {
-    fn name(&self) -> &'static str {
-        "work"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("work", "").permissions([RUN])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![RUN]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.tools(work_tools(&self.0))?;
+        Ok(())
     }
+}
 
-    fn tools(&self) -> Vec<Tool> {
-        let (start, get, cancel) = (self.0.clone(), self.0.clone(), self.0.clone());
-        vec![
-            Tool::new(
-                "start",
-                "Start a work.",
-                move |_: TenantContext, _: Principal, _: NoInput| {
-                    let board = start.clone();
-                    async move {
-                        let id = Uuid::now_v7();
-                        board.lock().unwrap().insert(id, "running".to_owned());
-                        Ok::<_, Error>(Work { id, status: "running".to_owned() })
-                    }
-                },
-            )
-            .requires(RUN)
-            .runs_in_background(
-                Background::new("get", "status", |work| Some(json!({"id": work.get("id")?})))
-                    .working(&["running"])
-                    .completed(&["done"])
-                    .cancelled(&["cancelled"])
-                    .cancel_with("cancel"),
-            ),
-            Tool::new(
-                "get",
-                "Get a work.",
-                move |_: TenantContext, _: Principal, input: WorkId| {
-                    let board = get.clone();
-                    async move {
-                        let status =
-                            board.lock().unwrap().get(&input.id).cloned().ok_or_else(|| {
-                                Error::not_found("work.not_found", "No such work.")
-                            })?;
-                        Ok::<_, Error>(Work { id: input.id, status })
-                    }
-                },
-            )
-            .requires(RUN)
-            .read_only(),
-            Tool::new(
-                "cancel",
-                "Cancel a work.",
-                move |_: TenantContext, _: Principal, input: WorkId| {
-                    let board = cancel.clone();
-                    async move {
-                        board.lock().unwrap().insert(input.id, "cancelled".to_owned());
-                        Ok::<_, Error>(Work { id: input.id, status: "cancelled".to_owned() })
-                    }
-                },
-            )
-            .requires(RUN)
-            .idempotent(),
-        ]
-    }
+/// Tool của `Works` (cả `OldStatus` dùng lại).
+fn work_tools(board: &Board) -> Vec<Tool> {
+    let board = board.clone();
+
+    let (start, get, cancel) = (board.clone(), board.clone(), board.clone());
+    vec![
+        Tool::new("start", "Start a work.", move |_: TenantContext, _: Principal, _: NoInput| {
+            let board = start.clone();
+            async move {
+                let id = Uuid::now_v7();
+                board.lock().unwrap().insert(id, "running".to_owned());
+                Ok::<_, Error>(Work { id, status: "running".to_owned() })
+            }
+        })
+        .requires(RUN)
+        .runs_in_background(
+            Background::new("get", "status", |work| Some(json!({"id": work.get("id")?})))
+                .working(&["running"])
+                .completed(&["done"])
+                .cancelled(&["cancelled"])
+                .cancel_with("cancel"),
+        ),
+        Tool::new("get", "Get a work.", move |_: TenantContext, _: Principal, input: WorkId| {
+            let board = get.clone();
+            async move {
+                let status = board
+                    .lock()
+                    .unwrap()
+                    .get(&input.id)
+                    .cloned()
+                    .ok_or_else(|| Error::not_found("work.not_found", "No such work."))?;
+                Ok::<_, Error>(Work { id: input.id, status })
+            }
+        })
+        .requires(RUN)
+        .read_only(),
+        Tool::new(
+            "cancel",
+            "Cancel a work.",
+            move |_: TenantContext, _: Principal, input: WorkId| {
+                let board = cancel.clone();
+                async move {
+                    board.lock().unwrap().insert(input.id, "cancelled".to_owned());
+                    Ok::<_, Error>(Work { id: input.id, status: "cancelled".to_owned() })
+                }
+            },
+        )
+        .requires(RUN)
+        .idempotent(),
+    ]
 }
 
 /// `Bearer runner` có `work.run`; `Bearer other` không có permission nào.
@@ -139,12 +141,13 @@ async fn router(test: &TestDatabase, board: Board) -> axum::Router {
         .unwrap()
         .0;
     let database = Database::connect(&database).await.unwrap();
-    let modules = Modules::new(vec![Box::new(Works(board))]).unwrap();
+    let mut modules = Modules::new(vec![Box::new(Works(board))]).unwrap();
+    modules.start(&database).unwrap();
     let extras = http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router
+    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
 }
 
 fn with_tasks(client: McpClient) -> McpClient {
@@ -164,8 +167,16 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
     TestDatabase::run(async |test| {
         let board = Board::default();
         let router = router(test, board.clone()).await;
-        let plain = McpClient::new(router.clone(), "/mcp", Some("runner"));
-        let runner = with_tasks(McpClient::new(router.clone(), "/mcp", Some("runner")));
+        let plain = McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            "/mcp",
+            Some("runner"),
+        );
+        let runner = with_tasks(McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            "/mcp",
+            Some("runner"),
+        ));
 
         // Máy chủ khai extension; client không khai thì nhận kết quả như cũ.
         let discovered = plain.discover().await.unwrap();
@@ -215,7 +226,11 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(body["state"]["data"]["status"], "broken");
 
         // Người không có permission, hay id giả: như task không tồn tại.
-        let other = with_tasks(McpClient::new(router.clone(), "/mcp", Some("other")));
+        let other = with_tasks(McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            "/mcp",
+            Some("other"),
+        ));
         let refused = get(&other, &id).await.unwrap_err();
         assert_eq!(refused.error.unwrap()["code"], -32602);
         let forged = get(&runner, "bm90LWEtdGFzaw").await.unwrap_err();
@@ -229,7 +244,14 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(runner.request("tasks/cancel", json!({"taskId": id})).await.unwrap(), json!({}));
 
         // Bản cũ không có extension này.
-        let legacy = McpClient::legacy(router, "/mcp", Some("runner"), "2025-11-25").await.unwrap();
+        let legacy = McpClient::legacy(
+            autoxide_kernel::http::AppRouter::from_axum(router),
+            "/mcp",
+            Some("runner"),
+            "2025-11-25",
+        )
+        .await
+        .unwrap();
         let missing = legacy.request("tasks/get", json!({"taskId": id})).await.unwrap_err();
         assert_eq!(missing.error.unwrap()["code"], -32601);
     })
@@ -241,31 +263,46 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
 struct OldStatus(Board);
 
 impl Module for OldStatus {
-    fn name(&self) -> &'static str {
-        "work"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("work", "").permissions([RUN]).deprecations([http::Deprecation::tool(
+            "get",
+            "2026-12-01",
+        )
+        .successor("cancel")])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![RUN]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        Works(self.0.clone()).tools()
-    }
-
-    fn deprecations(&self) -> Vec<http::Deprecation> {
-        vec![http::Deprecation::tool("get", "2026-12-01").successor("cancel")]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.tools(work_tools(&self.0))?;
+        Ok(())
     }
 }
 
 /// Task gọi tool trạng thái thay người gọi nên client không thấy cảnh báo deprecation của nó; tới hạn bỏ thì task
 /// hỏng. Khởi động báo lỗi: người viết module phải trỏ `Background` sang tool dùng thay trước.
-#[test]
-fn tool_trang_thai_deprecated_bi_chan_luc_khoi_dong() {
-    let modules = Modules::new(vec![Box::new(OldStatus(Board::default()))]).unwrap();
-    let error = modules.tools().unwrap_err().to_string();
-    assert!(
-        error.contains("runs in the background with tool `get`, which is deprecated"),
-        "{error}"
-    );
+#[tokio::test]
+async fn tool_trang_thai_deprecated_bi_chan_luc_khoi_dong() {
+    TestDatabase::run(async |test| {
+        let modules = started(test, vec![Box::new(OldStatus(Board::default()))]).await;
+        let error = modules.tools().unwrap_err().to_string();
+        assert!(
+            error.contains("runs in the background with tool `get`, which is deprecated"),
+            "{error}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Khởi động `modules` trên database thử: tool, prompt và resource của module chỉ có sau `start`.
+async fn started(test: &TestDatabase, modules: Vec<Box<dyn Module>>) -> Modules {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+    let mut modules = Modules::new(modules).unwrap();
+    modules.start(&database).unwrap();
+    modules
 }

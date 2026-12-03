@@ -3,6 +3,7 @@
 //! hồi sau hạn bị từ chối, quyết định cần phiên người, nhắc quá hạn không trùng, cung cấp thông tin
 //! cho cơ quan chỉ lưu tên trường, lý do được ẩn đánh giá.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -47,8 +48,8 @@ impl ResourceResolver for Items {
 struct FakeShop;
 
 impl Module for FakeShop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -344,7 +345,11 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         set_time(&app, &id, case::Model::ACK_DUE_AT, "2020-01-01T00:00:00Z").await;
         for _ in 0..2 {
             JobQueue::new("compliance")
-                .enqueue_database(app.database().write(), &CaseDeadlines, EnqueueOptions::default())
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                    &CaseDeadlines,
+                    EnqueueOptions::default(),
+                )
                 .await
                 .unwrap();
             run_jobs(&app).await;
@@ -356,7 +361,11 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         set_time(&app, &id, case::Model::DECIDE_BY, "2020-01-02T00:00:00Z").await;
         for _ in 0..2 {
             JobQueue::new("compliance")
-                .enqueue_database(app.database().write(), &CaseDeadlines, EnqueueOptions::default())
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                    &CaseDeadlines,
+                    EnqueueOptions::default(),
+                )
                 .await
                 .unwrap();
             run_jobs(&app).await;

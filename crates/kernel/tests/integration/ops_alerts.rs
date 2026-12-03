@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::doctor::{Check, Finding, Probe};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 /// Đếm số lần chạy để thấy kết quả được giữ một phút.
 struct Counted(Arc<AtomicUsize>, Finding);
@@ -25,22 +26,34 @@ impl Probe for Counted {
 struct Demo(Arc<AtomicUsize>);
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "")
     }
 
-    fn checks(&self) -> Vec<Check> {
-        let warn = Finding::warning("The demo key is not set.").with_hint("Set DEMO_KEY.");
-        let broken = Finding::failed("The demo server does not answer.");
-        vec![
-            Check::new(
-                "fine",
-                "Always fine.",
-                Arc::new(Counted(self.0.clone(), Finding::ok("Fine."))),
-            ),
-            Check::new("key", "Checks the key.", Arc::new(Counted(self.0.clone(), warn))),
-            Check::new("server", "Checks the server.", Arc::new(Counted(self.0.clone(), broken))),
-        ]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        for check in {
+            let warn = Finding::warning("The demo key is not set.").with_hint("Set DEMO_KEY.");
+            let broken = Finding::failed("The demo server does not answer.");
+            vec![
+                Check::new(
+                    "fine",
+                    "Always fine.",
+                    Arc::new(Counted(self.0.clone(), Finding::ok("Fine."))),
+                ),
+                Check::new("key", "Checks the key.", Arc::new(Counted(self.0.clone(), warn))),
+                Check::new(
+                    "server",
+                    "Checks the server.",
+                    Arc::new(Counted(self.0.clone(), broken)),
+                ),
+            ]
+        } {
+            context.check(check)?;
+        }
+        Ok(())
     }
 }
 

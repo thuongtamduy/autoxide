@@ -4,7 +4,7 @@
 //! - **Sổ mục đích xử lý** và căn cứ xử lý: mặc định của quy tắc `privacy.default_purposes` cộng phần
 //!   khách thêm / ghi đè (`compliance_purposes`); công khai ở `GET /public/purposes`.
 //! - **Thời hạn lưu** theo loại dữ liệu: sổ `RetentionCatalog` của kernel (module khai qua
-//!   `Module::retention`) đối chiếu giới hạn của quy tắc `privacy.retention_limits`.
+//!   `Manifest::retention`) đối chiếu giới hạn của quy tắc `privacy.retention_limits`.
 //! - **Sổ hoạt động xử lý**: mục đích, căn cứ, loại dữ liệu, bên nhận, thời hạn, nơi lưu.
 //! - **Nơi lưu** theo khách: đọc / đặt `data_residency` qua API kernel (chỉ nhân sự nền tảng đặt).
 //! - Dữ liệu cá nhân module giữ về một người dùng: xuất (`PersonalData`) và xoá khi tài khoản bị xoá

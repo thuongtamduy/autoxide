@@ -1,5 +1,5 @@
 //! Operational alerts for platform staff (requested by the UI, Health screen): re-runs the `autoxide doctor`
-//! checks that modules declare (`Module::checks`) and returns the ones that are not passing, each with a
+//! checks that modules declare (`StartContext::check`) and returns the ones that are not passing, each with a
 //! "what to do" sentence (`hint`). There is no alert table of its own: the truth is the result of the checks
 //! right now.
 //!

@@ -135,9 +135,9 @@ async fn open(test: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    // Bảng control-plane của file này (trong app thật: `Module::control_plane_tables`).
+    // Bảng control-plane của file này (trong app thật: `Manifest::control_plane_tables`).
     register_control_plane_for_tests(&["kernel_t_plan"]);
-    // Bảng cấp khách cho chốt chặn lúc chạy (trong app thật: record `scope = tenant` của `Module::records`).
+    // Bảng cấp khách cho chốt chặn lúc chạy (trong app thật: record `scope = tenant` của `Manifest::records`).
     register_tenant_tables_for_tests(&[
         "kernel_t_line",
         "kernel_t_period",

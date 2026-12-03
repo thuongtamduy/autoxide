@@ -333,7 +333,7 @@ impl TenantSandboxes {
             let label = format!("Copy of the configuration into the sandbox “{}”", row.name);
             let by = Some(principal.user_id());
             crate::job::runs::track(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 source,
                 "kernel",
                 job,
@@ -382,7 +382,9 @@ impl TenantSandboxes {
         event: &E,
     ) -> Result<(), Error> {
         let subject = Some(format!("kernel.sandbox:{id}"));
-        self.outbox.record(source.database().write(), source, actor, subject, event).await
+        self.outbox
+            .record(&crate::db::Raw::of(source.database().write()), source, actor, subject, event)
+            .await
     }
 
     /// Extends sandbox `id`: expires again after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days from now.

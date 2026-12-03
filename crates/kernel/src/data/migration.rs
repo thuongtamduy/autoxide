@@ -10,7 +10,7 @@
 //!
 //! Modules write migrations with `use autoxide_kernel::migration::prelude::*;`.
 //!
-//! **Data upgrades** ([`DataUpgrade`], `Module::upgrades`): data upgrade work that needs the program
+//! **Data upgrades** ([`DataUpgrade`], `Manifest::upgrades`): data upgrade work that needs the program
 //! configuration (e.g. re-encrypting old secrets with the `AUTOXIDE_SECRET_KEY` key). Named `u0001_…`,
 //! recorded in the same `<m>_migrations` table, run by `migrate up` right after the schema migration declared
 //! in [`DataUpgrade::after`]; while an upgrade is pending, `serve` refuses to run, as with a pending

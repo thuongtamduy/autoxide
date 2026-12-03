@@ -46,10 +46,11 @@ Module của bạn biên dịch theo **hợp đồng module**: `autoxide-kernel`
 4. **Chạy luật mã nguồn** của bản mới trên crate của bạn — luật được thêm giữa các bản:
 
    ```bash
-   cargo run --manifest-path /path/to/autoxide/xtask/Cargo.toml -- check-module /path/to/acme/bookmarks
+   cargo install --git https://github.com/thuongtamduy/autoxide --tag v<new version> autoxide-cli
+   cargo autoxide check
    ```
 
-   với bản checkout Autoxide ở tag mới.
+   (lệnh `cargo autoxide` của bản mới).
 5. **Chạy test trên cả hai database** (SQLite và PostgreSQL, `check.sh` của workspace được sinh). Hành vi có thể đổi
    mà không có lỗi biên dịch: mặc định mới, phép kiểm chặt hơn, mã lỗi mới.
 6. **Triển khai** như máy chủ chính thức: `autoxide upgrade` (hay lệnh `upgrade` của binary của bạn) sao lưu, chạy

@@ -6,6 +6,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
@@ -14,7 +15,6 @@ use std::time::Duration;
 use autoxide_kernel::access::{Permission, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox, StreamHub};
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -68,40 +68,36 @@ impl Event for NoteTouched {
 struct Notes(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy",
-                vec![autoxide_kernel::event::tenant_table("notes")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![NOTES_READ, SECRETS_READ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![
-            EventInfo::new("notes.note_created", "A note was created.").streamable(NOTES_READ),
-            EventInfo::new("notes.secret_created", "A secret note was created.")
-                .streamable(SECRETS_READ),
-            EventInfo::new("notes.note_touched", "A note was opened."),
-            EventInfo::new("notes.note_shared", "A note was shared with some people.")
-                .streamable(SECRETS_READ)
-                .to_audience(),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
+                vec![
+                    autoxide_kernel::event::outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0003_tenancy",
+                        vec![autoxide_kernel::event::tenant_table("notes")],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .permissions([NOTES_READ, SECRETS_READ])
+            .events([
+                EventInfo::new("notes.note_created", "A note was created.").streamable(NOTES_READ),
+                EventInfo::new("notes.secret_created", "A secret note was created.")
+                    .streamable(SECRETS_READ),
+                EventInfo::new("notes.note_touched", "A note was opened."),
+                EventInfo::new("notes.note_shared", "A note was shared with some people.")
+                    .streamable(SECRETS_READ)
+                    .to_audience(),
+            ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.outbox()?);
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }
@@ -146,7 +142,16 @@ impl Server {
     async fn record<E: Event>(&self, tenant: &TenantContext, actor: u128, event: &E) {
         let transaction = tenant.database().begin_write().await.unwrap();
         let actor = Actor::user(Uuid::from_u128(actor));
-        self.outbox.record(&transaction, tenant, actor, None, event).await.unwrap();
+        self.outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                tenant,
+                actor,
+                None,
+                event,
+            )
+            .await
+            .unwrap();
         transaction.commit().await.unwrap();
     }
 
@@ -162,7 +167,8 @@ impl Server {
         if let Some(last) = last {
             request = request.header("last-event-id", last);
         }
-        let response = self.app.router().oneshot(request.body(Body::empty()).unwrap()).await;
+        let response =
+            self.app.router().into_axum().oneshot(request.body(Body::empty()).unwrap()).await;
         let response = response.unwrap();
         let status = response.status();
         // Stream không đọc hết được bằng `TestRequest::send`: ghi độ phủ tay.
@@ -285,7 +291,8 @@ async fn khong_nhan_event_khong_co_quyen() {
         let (status, _) = server.open("ada", "names=notes.*", Some("not-an-id")).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let request = Request::get("/api/v1/kernel/events/stream?names=notes.*");
-        let response = server.app.router().oneshot(request.body(Body::empty()).unwrap()).await;
+        let response =
+            server.app.router().into_axum().oneshot(request.body(Body::empty()).unwrap()).await;
         // Không đăng nhập (chế độ nhiều khách: chưa biết khách nào): lỗi phía client, không có stream.
         assert!(response.unwrap().status().is_client_error());
     })

@@ -2,7 +2,7 @@
 //! theo chuẩn Standard Webhooks, thử lại khi lỗi và lưu lịch sử gửi.
 //!
 //! Quản trị viên (permission `webhooks.manage`) khai nơi nhận và các event muốn nhận ở
-//! `/api/v1/webhooks`. Module nhận mọi event qua `Module::subscriptions`, mỗi lần gửi là
+//! `/api/v1/webhooks`. Module nhận mọi event qua `StartContext::subscribe`, mỗi lần gửi là
 //! một job trong `webhooks_jobs`.
 
 pub mod api;
