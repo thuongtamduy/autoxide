@@ -126,7 +126,7 @@ người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đ�
 | 503 | `request_timeout`, `shutting_down` | Request chạy quá lâu, hoặc máy chủ đang khởi động lại | Chờ `Retry-After` (hoặc vài giây) rồi gửi lại; lệnh ghi kèm `Idempotency-Key` |
 
 Hai loại `429` hay gặp đếm riêng: `rate_limited` đếm **request** theo địa chỉ client (mọi endpoint,
-`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`), còn `auth.login_throttled` đếm **lần đăng nhập sai** theo email
+`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, 600 mỗi phút) và theo API key (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, 120 mỗi phút); thông báo nói rõ cái nào ("your address" hay "this API key"), còn `auth.login_throttled` đếm **lần đăng nhập sai** theo email
 (`AUTOXIDE_AUTH_LOGIN_MAX_FAILURES` trong `AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES`). Form đăng nhập không bao giờ được
 tự gửi lại.
 

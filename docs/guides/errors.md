@@ -126,7 +126,7 @@ user (it is already in their language). Codes of a module start with its name (`
 | 503 | `request_timeout`, `shutting_down` | The request took too long, or the server is restarting | Wait `Retry-After` (or a few seconds) and retry; send writes with an `Idempotency-Key` |
 
 The two common `429`s are counted apart: `rate_limited` counts **requests** per client address (every
-endpoint, `AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`), while `auth.login_throttled` counts **failed sign-ins**
+endpoint, `AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, 600 a minute) and per API key (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, 120 a minute); the message says which one ("your address" or "this API key"), while `auth.login_throttled` counts **failed sign-ins**
 per email (`AUTOXIDE_AUTH_LOGIN_MAX_FAILURES` within `AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES`). A sign-in form
 must never retry by itself.
 

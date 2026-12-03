@@ -19,7 +19,7 @@ Dùng SDK cùng phiên bản với máy chủ.
 ## Dùng
 
 ```ts
-import { AutoxideError, createClient } from "@autoxide/sdk";
+import { AutoxideError, createClient } from "./autoxide/src/index"; // thư mục bạn đã chép; với gói phát hành: "@autoxide/sdk"
 
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk_…", language: "en" });
 
@@ -46,6 +46,19 @@ try {
 
 - Câu trả lời `{"data": …}` trả về phần `data`; một trang (`data` + `pagination`) giữ nguyên.
 - `GET` kèm `ifNoneMatch: etag` trả `{ notModified: true }` khi không có gì đổi.
+- Tuỳ chọn `fetch` bọc mọi lời gọi. Máy chủ nhiều khách cần `Autoxide-Tenant: <slug>` ở mọi lời gọi, cả route công khai; gắn một lần ở đó:
+
+```ts
+const api = createClient({
+  baseUrl: "https://api.example.com",
+  token: "axk_…",
+  fetch: (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Autoxide-Tenant", "acme");
+    return fetch(input, { ...init, headers });
+  },
+});
+```
 - `token` có thể là một hàm, để đọc access token mới cho mỗi request.
 
 ### Header và `ETag`: `requestWithHeaders` và `ifMatch`
