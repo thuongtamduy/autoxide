@@ -18,7 +18,7 @@ mod relation;
 mod settings;
 mod shape;
 
-pub(crate) use execute::{Caller, FieldDeadline};
+pub(crate) use execute::Caller;
 pub(crate) use limits::{classify_errors, expanded_size, nesting, root_fields};
 pub(crate) use project::project;
 pub use relation::Relation;

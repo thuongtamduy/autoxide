@@ -96,7 +96,7 @@ pub(super) fn sub_router(
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
         .layer(middleware::from_fn(super::refuse_nul_in_url))
-        .layer(middleware::from_fn(field_deadline))
+        .layer(middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
         .layer(middleware::map_response(super::problem::normalize))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -111,23 +111,6 @@ pub(super) fn sub_router(
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             super::log::log_requests(request_log.clone(), request, next)
         }))
-}
-
-// Cắt field ở hạn chót của request GraphQL (`FieldDeadline`), như `enforce_timeout` của REST: 503 và đánh dấu kết
-// quả không rõ cho lớp idempotency.
-async fn field_deadline(request: Request, next: Next) -> Response {
-    let Some(crate::graphql::FieldDeadline(deadline)) = request.extensions().get().copied() else {
-        return next.run(request).await;
-    };
-    let limit = deadline.saturating_duration_since(tokio::time::Instant::now());
-    match tokio::time::timeout_at(deadline, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => {
-            let mut response = super::timed_out(limit).into_response();
-            response.extensions_mut().insert(super::idempotency::OutcomeUnknown);
-            response
-        }
-    }
 }
 
 /// Path of the GraphQL endpoint.
@@ -262,10 +245,8 @@ async fn graphql(
             "The content type is not supported. Send JSON with `content-type: application/json`.",
         ));
     }
-    // Hạn chót của mọi field: từ lúc handler bắt đầu, chừa một khoảng (2 giây, hay 1/4 timeout khi timeout ngắn) để lớp
-    // idempotency kịp ghi "không rõ kết quả" và trả lời trước timeout của cả request.
-    let margin = Duration::from_secs(2).min(state.request_timeout / 4);
-    let deadline = tokio::time::Instant::now() + state.request_timeout.saturating_sub(margin);
+    // Hạn chót của mọi field: trước hạn của cả request một khoảng, để lớp idempotency kịp ghi "không rõ kết quả".
+    let deadline = super::timeout::inner_deadline(request.extensions(), state.request_timeout);
     let (mut parts, body) = request.into_parts();
     let limit = state.config.max_body_bytes;
     let bytes = axum::body::to_bytes(body, limit).await.map_err(|error| {

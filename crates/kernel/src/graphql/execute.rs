@@ -119,17 +119,13 @@ pub(crate) struct Caller {
     version: Version,
     batches: std::sync::Mutex<HashMap<String, Arc<Batch>>>,
     // Hạn chót của cả request GraphQL (theo timeout của request): field bắt đầu sau đó không chạy; field đang chạy bị
-    // cắt bên trong lớp idempotency (`FieldDeadline`) để kết quả "không rõ" được ghi lại như REST.
+    // cắt bên trong lớp idempotency (`CallDeadline`) để kết quả "không rõ" được ghi lại như REST.
     deadline: tokio::time::Instant,
     calls: AtomicUsize,
     permits: tokio::sync::Semaphore,
     output: AtomicUsize,
     bodies: AtomicUsize,
 }
-
-/// Deadline of one internal REST call, read by the GraphQL sub-router's timeout layer.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct FieldDeadline(pub(crate) tokio::time::Instant);
 
 impl Caller {
     // Từ phần đầu của request GraphQL. Extension chép theo DANH SÁCH TRẮNG: chỉ thứ các lớp ngoài gắn mà handler REST
@@ -218,7 +214,7 @@ pub(super) async fn call(
             "request_timeout",
         ));
     }
-    request.extensions_mut().insert(FieldDeadline(caller.deadline));
+    request.extensions_mut().insert(crate::http::CallDeadline(caller.deadline));
     let response = caller
         .router
         .clone()

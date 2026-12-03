@@ -128,6 +128,7 @@ const DOCS_HTML: &str = concat!(
 
 use crate::config::{CorsOrigins, HttpConfig};
 use crate::error::{Error, ErrorKind};
+pub(crate) use timeout::CallDeadline;
 use timeout::{enforce_timeout, timed_out};
 
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
@@ -318,6 +319,7 @@ pub fn build(
     let sync_state = Arc::new(sync::SyncState {
         resources: std::mem::take(&mut extras.sync),
         router: std::sync::OnceLock::new(),
+        request_timeout: config.request_timeout,
     });
     let mut sync_routes = Vec::new();
     // Phần `webhooks` (thân module gửi ra ngoài) của tài liệu module: `merge` / `nest` của utoipa không mang nó theo,
