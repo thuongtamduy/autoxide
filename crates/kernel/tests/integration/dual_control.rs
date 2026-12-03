@@ -41,6 +41,19 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
             .module(Shop)
             .user("clerk", 1, &["shop.refund"])
             .user("boss", 2, &["shop.approve_refund", "kernel.settings.manage"])
+            .principal(
+                "branch",
+                Principal::with_grants(
+                    Uuid::from_u128(3),
+                    [(
+                        "kernel.settings.manage".to_owned(),
+                        autoxide_kernel::access::Grant::new(
+                            autoxide_kernel::tenancy::OrgId::from_uuid(Uuid::now_v7()),
+                            autoxide_kernel::access::Scope::Subtree,
+                        ),
+                    )],
+                ),
+            )
             .build()
             .await
             .unwrap();
@@ -93,7 +106,29 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
         assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refused.json()["errors"].as_array().unwrap().len(), 3, "{}", refused.json());
 
-        // Dưới ngưỡng: một người. Từ ngưỡng: chờ người thứ hai.
+        // Người chỉ có quyền ở một nhánh không đặt ngưỡng cho cả khách.
+        let branch = app
+            .put("/api/v1/kernel/dual-control/thresholds")
+            .token("branch")
+            .json(json!({"command": "shop.refund", "currency": "VND", "amount_minor": 1}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(branch.status_code(), StatusCode::FORBIDDEN, "{}", branch.json());
+        // Nâng ngưỡng (bớt kiểm soát) phải hẹn sau ít nhất 24 giờ.
+        let raise = json!({"command": "shop.refund", "currency": "VND", "amount_minor": 9_000_000});
+        let soon =
+            app.put("/api/v1/kernel/dual-control/thresholds").token("boss").json(raise).send().await.unwrap();
+        assert_eq!(soon.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", soon.json());
+        let later = (autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(25))
+        .to_rfc3339();
+        let raise = json!({"command": "shop.refund", "currency": "VND", "amount_minor": 9_000_000, "effective_from": later});
+        let scheduled =
+            app.put("/api/v1/kernel/dual-control/thresholds").token("boss").json(raise).send().await.unwrap();
+        assert_eq!(scheduled.status_code(), StatusCode::OK, "{}", scheduled.json());
+
+        // Dưới ngưỡng (đang hiệu lực: 1 triệu): một người. Từ ngưỡng: chờ người thứ hai.
         assert_eq!(check(999_999, None).await.unwrap(), SecondPerson::NotNeeded);
         let SecondPerson::Pending(id) = check(1_000_000, None).await.unwrap() else {
             panic!("trên ngưỡng phải chờ duyệt")
@@ -119,7 +154,13 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
         assert_eq!(approved.json()["data"]["kind"], "kernel.dual_control");
         // Duyệt chỉ cho đúng lần chạy đó (số tiền khác: không), một lần.
         assert_eq!(check(2_000_000, Some(id)).await.unwrap_err().code(), "kernel.approval_invalid");
-        assert_eq!(check(1_000_000, Some(id)).await.unwrap(), SecondPerson::Approved);
+        // Hai lần dùng cùng bản duyệt cùng lúc: đúng một lần qua.
+        let (first, second) = tokio::join!(check(1_000_000, Some(id)), check(1_000_000, Some(id)));
+        let approved = [&first, &second]
+            .iter()
+            .filter(|outcome| matches!(outcome, Ok(SecondPerson::Approved)))
+            .count();
+        assert_eq!(approved, 1, "{first:?} {second:?}");
         assert_eq!(check(1_000_000, Some(id)).await.unwrap_err().code(), "kernel.approval_invalid");
     })
     .await

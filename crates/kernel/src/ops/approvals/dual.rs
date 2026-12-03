@@ -8,6 +8,28 @@
 use super::*;
 
 const THRESHOLDS: &str = "kernel_dual_control_thresholds";
+/// Raising a threshold takes effect no sooner than this many hours later.
+const LOOSEN_DELAY_HOURS: i64 = 24;
+
+/// Event: a tenant set a threshold of a dual-control command (audit; raising one takes effect a day later at the
+/// earliest, so others can see it coming).
+pub(crate) const THRESHOLD_SET: EventInfo = EventInfo::new(
+    "kernel.dual_control_threshold_set",
+    "A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, \
+     `effective_from`).",
+);
+
+#[derive(Debug, Serialize)]
+struct ThresholdSet {
+    command: String,
+    currency: String,
+    amount_minor: i64,
+    effective_from: Timestamp,
+}
+
+impl crate::event::Event for ThresholdSet {
+    const NAME: &'static str = "kernel.dual_control_threshold_set";
+}
 // Loại yêu cầu duyệt của lệnh hai người.
 pub(super) const KIND: &str = "kernel.dual_control";
 
@@ -25,6 +47,9 @@ pub struct SecondPersonCheck {
     pub amount: Option<(i64, crate::money::Currency)>,
     /// The approval request the caller names when sending the command again (header `Autoxide-Approval`).
     pub approval: Option<Uuid>,
+    /// The unit of the record the command acts on: the person who decides must hold the approver permission there
+    /// (or above). `None`: at the root of the tenant.
+    pub unit: Option<crate::tenancy::OrgId>,
 }
 
 impl SecondPersonCheck {
@@ -40,7 +65,15 @@ impl SecondPersonCheck {
             summary: summary.into(),
             amount: None,
             approval: None,
+            unit: None,
         }
+    }
+
+    /// The unit of the record the command acts on.
+    #[must_use]
+    pub fn unit(mut self, unit: crate::tenancy::OrgId) -> Self {
+        self.unit = Some(unit);
+        self
     }
 
     /// The amount of the run (minor units) in `currency`.
@@ -99,7 +132,7 @@ pub async fn second_person<E: crate::db::Executor + ?Sized>(
             return Ok(SecondPerson::NotNeeded);
         }
     }
-    let reference = reference_of(check.command, &check.reference);
+    let reference = reference_of(principal, &check);
     if let Some(id) = check.approval {
         let update = SqlQuery::update()
             .table(Alias::new(TABLE))
@@ -122,19 +155,39 @@ pub async fn second_person<E: crate::db::Executor + ?Sized>(
              expired, already used, or for another command.",
         ));
     }
+    // Người duyệt phải có permission duyệt ở nút của bản ghi (hay cao hơn), không chỉ ở một nhánh nào đó.
+    let unit = check.unit.unwrap_or_else(|| crate::tenancy::root_of(tenant.id()));
+    let reach = Principal::with_grants(
+        principal.user_id(),
+        [(
+            declared.approver().to_owned(),
+            crate::access::Grant::new(unit, crate::access::Scope::Subtree),
+        )],
+    )
+    .in_tenant(tenant.id());
     let request = NewApproval::new(
         KIND,
         reference,
         check.summary,
         principal.user_id(),
         vec![declared.approver().to_owned()],
-    );
+    )
+    .reach(&reach);
     Ok(SecondPerson::Pending(raise(connection, tenant, request).await?))
 }
 
-// Mã tham chiếu của một lần chạy: tên lệnh + băm của `reference` (vừa cột 128 ký tự, không lộ nội dung).
-fn reference_of(command: &str, reference: &str) -> String {
-    format!("{command}:{}", crate::secret::sha256(reference))
+// Mã tham chiếu của một lần chạy: tên lệnh + băm của tham chiếu, số tiền và credential của người gọi (vừa cột 128 ký
+// tự, không lộ nội dung) — bản đã duyệt cho 1 triệu không dùng được cho 100 triệu, hay qua key khác của cùng người.
+fn reference_of(principal: &Principal, check: &SecondPersonCheck) -> String {
+    let amount = check.amount.map(|(minor, currency)| format!("{minor} {}", currency.code()));
+    let credential = principal.credential_id().map(|id| id.to_string());
+    let material = format!(
+        "{}\n{}\n{}",
+        check.reference,
+        amount.unwrap_or_default(),
+        credential.unwrap_or_default()
+    );
+    format!("{}:{}", check.command, crate::secret::sha256(&material))
 }
 
 // Ngưỡng đang có hiệu lực của `command` cho `currency` (đơn vị nhỏ nhất); `None`: chưa đặt.
@@ -152,6 +205,9 @@ async fn current_threshold(
         .and_where(Expr::col(Alias::new("currency")).eq(currency))
         .and_where(Expr::col(Alias::new("effective_from")).lte(now()))
         .order_by(Alias::new("effective_from"), Order::Desc)
+        // Hai giá trị cùng ngày hiệu lực: bản ghi sau thắng, như nhau trên hai database.
+        .order_by(Alias::new("created_at"), Order::Desc)
+        .order_by(Alias::new("id"), Order::Desc)
         .limit(1)
         .to_owned();
     match connection.query_one(&select).await? {
@@ -228,7 +284,7 @@ pub(super) async fn list_dual_control(
     principal: Principal,
     Query(page): Query<crate::pagination::PageQuery>,
 ) -> Result<crate::pagination::Page<DualControlView>, Error> {
-    principal.require(&crate::tenancy::SETTINGS_MANAGE)?;
+    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
     let page = crate::pagination::PageRequest::try_from(page)?;
     let views = views(&state, &tenant).await?;
     crate::pagination::page_of(views, |view| view.command.clone(), &page)
@@ -251,6 +307,8 @@ async fn views(
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .order_by(Alias::new("currency"), Order::Asc)
         .order_by(Alias::new("effective_from"), Order::Desc)
+        .order_by(Alias::new("created_at"), Order::Desc)
+        .order_by(Alias::new("id"), Order::Desc)
         .to_owned();
     let rows = tenant.database().read().query_all(&select).await?;
     let mut thresholds: Vec<(String, ThresholdView)> = Vec::with_capacity(rows.len());
@@ -307,7 +365,8 @@ pub(super) async fn set_threshold(
     principal: Principal,
     ValidJson(input): ValidJson<ThresholdRequest>,
 ) -> Result<Data<DualControlView>, Error> {
-    principal.require(&crate::tenancy::SETTINGS_MANAGE)?;
+    // Ngưỡng của cả khách: chỉ người có quyền ở nút gốc, vừa xác nhận lại danh tính.
+    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
     principal.require_fresh(&crate::tenancy::SETTINGS_MANAGE)?;
     let now = now();
     let mut problems = Vec::new();
@@ -330,6 +389,24 @@ pub(super) async fn set_threshold(
     let effective_from = input.effective_from.unwrap_or(now);
     if effective_from < now - SignedDuration::from_mins(1) {
         problems.push(FieldError::new("effective_from", "past", "must not be in the past"));
+    }
+    // Nới (ngưỡng cao hơn hiện tại, hay đặt lần đầu khi chưa có) là bớt kiểm soát hai người: chỉ có hiệu lực sau ít
+    // nhất 24 giờ, để người khác kịp thấy (event, hộp việc) — một người không tự nâng ngưỡng rồi tự làm ngay.
+    if let Ok(currency) = &currency {
+        let read = tenant.db().read();
+        let via = crate::db::Via::of(&read);
+        let current = current_threshold(&via, &tenant, &input.command, currency.code()).await?;
+        let loosens = current.is_some_and(|current| input.amount_minor > current);
+        if loosens && effective_from < now + SignedDuration::from_hours(LOOSEN_DELAY_HOURS) {
+            problems.push(
+                FieldError::new(
+                    "effective_from",
+                    "too_soon",
+                    "must be at least {hours} hours from now when raising a threshold",
+                )
+                .with_param("hours", LOOSEN_DELAY_HOURS),
+            );
+        }
     }
     let (Ok(currency), true) = (currency, problems.is_empty()) else {
         return Err(Error::validation(problems));
@@ -357,7 +434,25 @@ pub(super) async fn set_threshold(
             now.into(),
         ])
         .to_owned();
-    tenant.database().write().execute(&insert).await?;
+    let transaction = tenant.database().begin_write().await?;
+    transaction.execute(&insert).await?;
+    let event = ThresholdSet {
+        command: input.command.clone(),
+        currency: currency.code().to_owned(),
+        amount_minor: input.amount_minor,
+        effective_from,
+    };
+    state
+        .outbox
+        .record(
+            &crate::db::Raw::of(&transaction),
+            &tenant,
+            Actor::from(&principal),
+            Some(format!("kernel.dual_control:{}", input.command)),
+            &event,
+        )
+        .await?;
+    transaction.commit().await?;
     tracing::info!(command = %input.command, currency = currency.code(), "dual-control threshold set");
     let view = views(&state, &tenant)
         .await?

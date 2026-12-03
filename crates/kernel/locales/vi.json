@@ -501,5 +501,7 @@
   "field:must be a dual-control command with a threshold": "phải là lệnh hai người có ngưỡng",
   "field:must be an ISO 4217 currency code": "phải là mã tiền tệ ISO 4217",
   "field:must not be in the past": "không được ở quá khứ",
-  "field:must not be negative": "không được âm"
+  "field:must not be negative": "không được âm",
+  "field:must be at least {hours} hours from now when raising a threshold": "phải cách bây giờ ít nhất {hours} giờ khi nâng ngưỡng",
+  "text:A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).": "Ngưỡng của một lệnh cần người thứ hai vừa được đặt (`command`, `currency`, `amount_minor`, `effective_from`)."
 }

@@ -193,9 +193,10 @@ impl PermissionCatalog {
                 let named = segments.next() == Some(module)
                     && segments.clone().next().is_some()
                     && segments.all(is_identifier);
-                if !named {
+                if !named || command.command.len() > 64 {
                     problems.push(format!(
-                        "dual-control command `{}` of module `{module}` must be named `{module}.<name>`",
+                        "dual-control command `{}` of module `{module}` must be named `{module}.<name>`, at most 64 \
+                         characters",
                         command.command
                     ));
                 }

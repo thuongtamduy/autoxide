@@ -49,6 +49,7 @@ mod store;
 mod who;
 mod work;
 
+pub(crate) use dual::THRESHOLD_SET;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use dual::{SecondPerson, SecondPersonCheck, second_person};
 pub(crate) use migration::{

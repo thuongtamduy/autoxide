@@ -263,6 +263,7 @@ impl Module for KernelModule {
             crate::job::runs::JOB_FINISHED,
             crate::ops::records::RECORD_NOTE_ADDED,
             crate::ops::approvals::APPROVAL_DECIDED,
+            crate::ops::approvals::THRESHOLD_SET,
             crate::ops::tags::RECORD_TAGS_CHANGED,
             crate::ops::shares::SHARE_GRANTED,
             crate::ops::shares::SHARE_REVOKED,
