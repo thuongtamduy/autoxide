@@ -16434,14 +16434,14 @@ class NewShippingCarrierAccount(TypedDict):
     #: encrypted; never returned.
     credentials: dict[str, str]
 
+    #: `production` (default) or `sandbox`: which carrier host the keys belong to.
+    environment: NotRequired[str | None]
+
     #: Your name for the account (1 to 200 characters).
     name: str
 
     #: Organization unit owning the account; defaults to where you work when that is one unit.
     org_id: NotRequired[str | None]
-
-    #: Test account of the carrier.
-    sandbox: NotRequired[bool]
 
     #: Settings that are not secret (pickup warehouse at the carrier…).
     settings: NotRequired[Any]
@@ -25486,13 +25486,14 @@ class ShippingCarrierAccount(TypedDict):
 
     credential_fields: list[str]
 
+    #: `production` or `sandbox`.
+    environment: str
+
     id: str
 
     name: str
 
     org_id: str
-
-    sandbox: bool
 
     settings: Any
 
@@ -25511,9 +25512,10 @@ class ShippingCarrierAccountChanges(TypedDict):
 
     credentials: NotRequired[dict[str, str] | None]
 
-    name: NotRequired[str | None]
+    #: `production` or `sandbox`.
+    environment: NotRequired[str | None]
 
-    sandbox: NotRequired[bool | None]
+    name: NotRequired[str | None]
 
     settings: NotRequired[Any]
 

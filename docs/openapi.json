@@ -40921,6 +40921,11 @@
                 },
                 "type": "array"
               },
+              "environment": {
+                "description": "`production` or `sandbox`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -40932,9 +40937,6 @@
               "org_id": {
                 "format": "uuid",
                 "type": "string"
-              },
-              "sandbox": {
-                "type": "boolean"
               },
               "settings": {},
               "updated_at": {
@@ -40957,7 +40959,7 @@
               "name",
               "credential_fields",
               "settings",
-              "sandbox",
+              "environment",
               "active",
               "check_status",
               "updated_at"
@@ -58582,6 +58584,14 @@
             },
             "type": "object"
           },
+          "environment": {
+            "description": "`production` (default) or `sandbox`: which carrier host the keys belong to.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "name": {
             "description": "Your name for the account (1 to 200 characters).",
             "type": "string",
@@ -58594,10 +58604,6 @@
               "string",
               "null"
             ]
-          },
-          "sandbox": {
-            "description": "Test account of the carrier.",
-            "type": "boolean"
           },
           "settings": {
             "description": "Settings that are not secret (pickup warehouse at the carrier…)."
@@ -84104,6 +84110,11 @@
                   },
                   "type": "array"
                 },
+                "environment": {
+                  "description": "`production` or `sandbox`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -84115,9 +84126,6 @@
                 "org_id": {
                   "format": "uuid",
                   "type": "string"
-                },
-                "sandbox": {
-                  "type": "boolean"
                 },
                 "settings": {},
                 "updated_at": {
@@ -84140,7 +84148,7 @@
                 "name",
                 "credential_fields",
                 "settings",
-                "sandbox",
+                "environment",
                 "active",
                 "check_status",
                 "updated_at"
@@ -99972,6 +99980,11 @@
             },
             "type": "array"
           },
+          "environment": {
+            "description": "`production` or `sandbox`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -99983,9 +99996,6 @@
           "org_id": {
             "format": "uuid",
             "type": "string"
-          },
-          "sandbox": {
-            "type": "boolean"
           },
           "settings": {},
           "updated_at": {
@@ -100008,7 +100018,7 @@
           "name",
           "credential_fields",
           "settings",
-          "sandbox",
+          "environment",
           "active",
           "check_status",
           "updated_at"
@@ -100038,18 +100048,20 @@
               "null"
             ]
           },
-          "name": {
+          "environment": {
+            "description": "`production` or `sandbox`.",
             "type": [
               "string",
               "null"
             ],
             "x-autoxide-untrusted": true
           },
-          "sandbox": {
+          "name": {
             "type": [
-              "boolean",
+              "string",
               "null"
-            ]
+            ],
+            "x-autoxide-untrusted": true
           },
           "settings": {}
         },
