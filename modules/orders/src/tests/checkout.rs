@@ -294,7 +294,7 @@ async fn thong_tin_xuat_hoa_don_sai_gom_loi_mot_lan() {
         shop.inventory.stock(shop.tree.a, shirt, 5);
         let buyer = Call::as_user(&shop, "buyer1");
         let (cart, _, _) = ready_cart(&buyer, shop.tree.a, shirt, 1).await;
-        let mut request = body(&cart, "1.bad", "cod");
+        let mut request = body(&cart, "9999999999.bad", "cod");
         request["contact"]["email"] = json!("a@");
         request["invoice_request"] =
             json!({"tax_code": "12", "name": "Công ty Ví Dụ", "vat": "x", "email": " b@example.vn"});
@@ -322,7 +322,7 @@ async fn thong_tin_xuat_hoa_don_sai_gom_loi_mot_lan() {
         assert_eq!(attempts, 0);
         assert_eq!(shop.inventory.available(shop.tree.a, shirt), 5);
         // Thông tin đúng, token sai: vẫn so báo giá → 409.
-        let mut request = body(&cart, "1.bad", "cod");
+        let mut request = body(&cart, "9999999999.bad", "cod");
         request["invoice_request"] = json!({"tax_code": "0101234567", "name": "Công ty Ví Dụ"});
         let (status, error) = checkout(&buyer, Some("k2"), request).await;
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
