@@ -549,7 +549,7 @@ async fn recent_backups(
     max_age_hours: u64,
     reload: &impl Fn() -> Result<Settings, String>,
 ) -> Result<Vec<RecentBackup>, String> {
-    let latest = autoxide_kernel::backup::scheduled::newest_good(control).await.map_err(|error| {
+    let latest = autoxide_host::backup::scheduled::newest_good(control).await.map_err(|error| {
         format!(
             "`--backup recent`: cannot read the scheduled backups ({}); take a backup now instead (drop \
              `--backup recent`)",
@@ -597,7 +597,7 @@ async fn recent_backups(
 /// Database nào trong `found` không còn manifest (`backup.json`) trong kho file. Kho file chỉ có khi chương trình chạy
 /// module `files`: dựng chương trình như `autoxide backup` (không đòi migrate).
 async fn missing_manifests(
-    found: &[autoxide_kernel::backup::scheduled::GoodBackup],
+    found: &[autoxide_host::backup::scheduled::GoodBackup],
     reload: &impl Fn() -> Result<Settings, String>,
 ) -> Result<Vec<String>, String> {
     if found.is_empty() {
@@ -613,7 +613,7 @@ async fn missing_manifests(
         };
         let mut lost = Vec::new();
         for good in found {
-            let key = format!("{}{}", good.storage_prefix, autoxide_kernel::backup::MANIFEST);
+            let key = format!("{}{}", good.storage_prefix, autoxide_host::backup::MANIFEST);
             match storage.head(&key).await {
                 Ok(Some(_)) => {}
                 Ok(None) => lost.push(good.database.clone()),
@@ -646,7 +646,7 @@ async fn pin_recent(control: &Database, report: &mut Report) {
     let now = autoxide_kernel::time::Timestamp::now().as_unix_seconds();
     let until = autoxide_kernel::time::Timestamp::from_unix_seconds(now + PIN_DAYS * 24 * 3600)
         .unwrap_or_else(autoxide_kernel::time::Timestamp::now);
-    if let Err(error) = autoxide_kernel::backup::scheduled::pin(control, &ids, until).await {
+    if let Err(error) = autoxide_host::backup::scheduled::pin(control, &ids, until).await {
         tracing::warn!(error = %error, "cannot pin the scheduled backups the upgrade relies on");
         report.message = Some(format!(
             "the scheduled backups in `recent_backups` could not be pinned ({}): copy them out of the file \
