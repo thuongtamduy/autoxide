@@ -444,9 +444,7 @@ impl SupportService {
             .await?;
         let actor = decision.decided_by.map_or_else(Actor::system, Actor::user);
         let event = events::SupportAccessGranted { before: None, after: Some(describe(&grant)) };
-        self.outbox
-            .record(&transaction, &platform, actor, subject(grant.id), &event)
-            .await?;
+        self.outbox.record(&transaction, &platform, actor, subject(grant.id), &event).await?;
         transaction.commit().await?;
         self.record_at_target(tenant, actor, grant.id, &event).await?;
         tracing::info!(grant_id = %grant.id, request_id = %id, "support access approved");
