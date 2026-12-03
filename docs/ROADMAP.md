@@ -326,10 +326,16 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r1/`, không phải ý kiến pháp lý):
 
-- [ ] LG-7b: tỉ lệ khấu trừ thay của sàn năm 2026 theo NĐ 68/2026 Điều 11 (gói `vn` bản 4 giữ tỉ lệ NĐ 117/2025, các
-      nguồn không thống nhất — cần đối chiếu văn bản gốc); quy tắc `household.tax_free_revenue` mới là dữ liệu, chưa module
-      nào dùng (hoàn thuế đã khấu trừ, tờ khai — cùng LG-8 code); xác nhận ngày hiệu lực ngưỡng 500 triệu (gói ghi
-      05/3/2026)
+- [x] LG-7b: gói `vn` bản 5 — khấu trừ thay của sàn theo NĐ 252/2026 (từ 01/7/2026 thêm `other` 2+1%, `digital_content`
+      5+5%), ngưỡng hộ kinh doanh 1 tỷ theo NĐ 141/2026 (từ 01/01/2026), máy tính tiền tới 30/6/2026 (NĐ 254/2026); kiểm
+      độc lập 2 vòng; nhãn "Do AI rà" (2bc36058). Phần dùng `household.tax_free_revenue` (hoàn thuế, tờ khai) đi cùng
+      LG-8 sau 1.0
+  - [ ] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
+        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn
+  - [ ] Đối chiếu nguyên văn NĐ 254 Đ6.1.d, NĐ 141, NĐ 68 (Đ8, 11, 12), tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025
+        (nhóm "khác" trước 01/7/2026?) — hiện đọc qua bài tổng hợp
+  - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
+        xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
       người đồng ý thay (vai, quan hệ) — cần người có chuyên môn xác nhận điều luật và độ tuổi
 - [ ] LG-6 code (**sau 1.0**): `Module::processors()` (mặc định rỗng) khai bên xử lý và nước nhận theo cấu hình
