@@ -44,6 +44,10 @@ async fn create(
     let run = counter.runs.fetch_add(1, Ordering::SeqCst) + 1;
     // Đủ lâu để các request đồng thời chắc chắn chồng lên nhau.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    if body.contains("fence") && run == 1 {
+        // Lần chạy đầu xong SAU lần gửi lại đã nhận lại key (test rào theo lần chạy).
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    }
     if body.contains("explode") {
         return Err(Error::internal("boom"));
     }
@@ -341,11 +345,16 @@ async fn key_het_han_va_lan_dau_chet_giua_chung() {
             panic!("first request must start");
         };
         assert_eq!(store.begin(&tenant, "s", "k", "f", soon).await.unwrap(), Begin::InProgress);
-        // Lần đầu chết giữa chừng: quá hạn giữ thì request sau nhận quyền chạy.
+        // Lần đầu chết giữa chừng: quá hạn giữ thì request sau nhận quyền chạy, với `id` của lần chạy mới.
         set_all(&database, Row::LOCKED_UNTIL).await;
-        assert_eq!(store.begin(&tenant, "s", "k", "f", soon).await.unwrap(), Begin::Started { id });
+        let Begin::Started { id: retaken } =
+            store.begin(&tenant, "s", "k", "f", soon).await.unwrap()
+        else {
+            panic!("the expired run must be taken over");
+        };
+        assert_ne!(retaken, id);
         let stored = StoredResponse::new(201, vec![], b"ok".to_vec());
-        store.complete(&tenant, id, stored.clone()).await.unwrap();
+        assert!(store.complete(&tenant, retaken, stored.clone()).await.unwrap());
         assert_eq!(store.begin(&tenant, "s", "k", "f", soon).await.unwrap(), Begin::Replay(stored));
         // Người gọi khác dùng cùng key: không đụng nhau.
         assert!(matches!(
@@ -547,6 +556,134 @@ async fn post_can_dang_nhap_bat_buoc_idempotency_key() {
         assert_eq!(key("post", "/api/v1/guarded"), Some(true));
         assert_eq!(key("put", "/api/v1/guarded/{id}"), Some(false));
         assert_eq!(key("post", "/api/v1/notes"), None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Rào theo lần chạy: lần chạy cũ hết khoá, lần chạy mới nhận lại key; lần cũ lưu hay bỏ muộn thì không đổi gì
+/// (không đè kết quả của lần mới, không xoá dòng của nó).
+#[tokio::test]
+async fn lan_chay_cu_het_khoa_khong_de_lan_moi() {
+    TestDatabase::run(async |test| {
+        let (app, _, database) = setup(test).await;
+        let tenant = app.default_tenant();
+        let soon = now() + autoxide_kernel::time::Duration::from_secs(60);
+        let Begin::Started { id: old } = Store.begin(&tenant, "s", "k", "f", soon).await.unwrap()
+        else {
+            panic!("first run must start");
+        };
+        set_all(&database, Row::LOCKED_UNTIL).await;
+        let Begin::Started { id: new } = Store.begin(&tenant, "s", "k", "f", soon).await.unwrap()
+        else {
+            panic!("the expired run must be taken over");
+        };
+
+        // Lần cũ (database vừa tới được lại) bỏ rồi lưu muộn: cả hai không có hiệu lực.
+        let late = StoredResponse::new(201, vec![], b"old run".to_vec());
+        assert!(!Store.abandon(&tenant, old).await.unwrap());
+        assert!(!Store.complete(&tenant, old, late).await.unwrap());
+        assert_eq!(Store.begin(&tenant, "s", "k", "f", soon).await.unwrap(), Begin::InProgress);
+
+        let result = StoredResponse::new(201, vec![], b"new run".to_vec());
+        assert!(Store.complete(&tenant, new, result.clone()).await.unwrap());
+        // Kết quả đã lưu không bị lần lưu nào khác đè, cũng không bị bỏ.
+        let other = StoredResponse::new(500, vec![], b"again".to_vec());
+        assert!(!Store.complete(&tenant, new, other).await.unwrap());
+        assert!(!Store.abandon(&tenant, new).await.unwrap());
+        assert_eq!(Store.begin(&tenant, "s", "k", "f", soon).await.unwrap(), Begin::Replay(result));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đồng thời: lần chạy cũ hết khoá rồi mới lưu, cùng lúc nhiều request gửi lại cùng key. Đúng một request nhận lại
+/// key; lần lưu muộn của lần cũ chạy song song không bao giờ đè kết quả của lần mới.
+#[tokio::test]
+async fn dong_thoi_lan_cu_luu_muon_khong_de_lan_moi() {
+    TestDatabase::run(async |test| {
+        let (app, _, database) = setup(test).await;
+        let tenant = app.default_tenant();
+        let soon = now() + autoxide_kernel::time::Duration::from_secs(60);
+        for round in 0..5 {
+            let key = format!("k{round}");
+            let Begin::Started { id: old } =
+                Store.begin(&tenant, "s", &key, "f", soon).await.unwrap()
+            else {
+                panic!("first run must start");
+            };
+            set_all(&database, Row::LOCKED_UNTIL).await;
+            // Năm request gửi lại cùng lúc, cùng lúc lần cũ lưu muộn. Vòng chẵn: lần lưu muộn chạy đua với các request;
+            // vòng lẻ: nó chỉ bắt đầu khi một request đã nhận lại key (hay thấy key đang chạy) — nhánh rào chắc chắn
+            // được kiểm.
+            let spawn_late = || {
+                let tenant = tenant.clone();
+                tokio::spawn(async move {
+                    let late = StoredResponse::new(201, vec![], b"old run".to_vec());
+                    Store.complete(&tenant, old, late).await.unwrap()
+                })
+            };
+            let mut late = (round % 2 == 0).then(spawn_late);
+            let mut handles: Vec<_> = (0..5)
+                .map(|_| {
+                    let (tenant, key) = (tenant.clone(), key.clone());
+                    tokio::spawn(async move {
+                        Store.begin(&tenant, "s", &key, "f", soon).await.unwrap()
+                    })
+                })
+                .collect();
+            let mut begins = vec![handles.remove(0).await.unwrap()];
+            let late = late.get_or_insert_with(spawn_late);
+            for handle in handles {
+                begins.push(handle.await.unwrap());
+            }
+            let late_saved = late.await.unwrap();
+            assert!(round % 2 == 0 || !late_saved, "the late save of the old run must be fenced");
+            let started: Vec<Uuid> = begins
+                .iter()
+                .filter_map(|begin| match begin {
+                    Begin::Started { id } => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            if late_saved {
+                // Lần cũ lưu kịp trước khi ai nhận lại: không ai chạy lại, ai đến sau cũng nhận kết quả đó.
+                assert!(started.is_empty(), "{begins:?}");
+                continue;
+            }
+            assert_eq!(started.len(), 1, "{begins:?}");
+            let result = StoredResponse::new(201, vec![], b"new run".to_vec());
+            assert!(Store.complete(&tenant, started[0], result.clone()).await.unwrap());
+            let replay = Store.begin(&tenant, "s", &key, "f", soon).await.unwrap();
+            assert_eq!(replay, Begin::Replay(result));
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Qua REST: lần chạy đầu còn chạy khi khoá hết hạn (database không tới được lâu), lần gửi lại nhận lại key và chạy.
+/// Lần đầu xong SAU lần mới và không ghi đè kết quả của nó: gửi lại sau đó nhận kết quả của lần mới.
+#[tokio::test]
+async fn lan_dau_het_khoa_giua_chung_khong_de_ket_qua_lan_sau() {
+    TestDatabase::run(async |test| {
+        let (app, counter, database) = setup(test).await;
+        let resend = async {
+            while counter.runs.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            set_all(&database, Row::LOCKED_UNTIL).await;
+            post(&app, Some("key-fence"), "fence").await
+        };
+        let (first, second) = tokio::join!(post(&app, Some("key-fence"), "fence"), resend);
+        assert_eq!(first, (StatusCode::CREATED, None, "run 1: fence".to_owned()));
+        assert_eq!(second, (StatusCode::CREATED, None, "run 2: fence".to_owned()));
+        let again = post(&app, Some("key-fence"), "fence").await;
+        assert_eq!(
+            again,
+            (StatusCode::CREATED, Some("true".to_owned()), "run 2: fence".to_owned())
+        );
+        assert_eq!(counter.runs.load(Ordering::SeqCst), 2);
     })
     .await
     .unwrap();

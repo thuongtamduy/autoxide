@@ -37,7 +37,9 @@ pub const CORS_ORIGINS: Setting = Setting::new(
 
 pub const SHUTDOWN_SECONDS: Setting = Setting::new(
     "AUTOXIDE_HTTP_SHUTDOWN_SECONDS",
-    "On shutdown, how long to wait for requests in progress to finish before closing them.",
+    "On shutdown, how long to wait for requests in progress to finish before closing them, \
+     including write commands with an `Idempotency-Key` whose client disconnected (they run to the \
+     end and save their result before the database closes).",
 )
 .with_default("30");
 

@@ -6,73 +6,61 @@
 
 use std::collections::HashSet;
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{DataStep, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0008_name_key_lookalikes"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Dùng chính hàm của module: đổi cách tính khoá về sau thì phải thêm migration tính lại
         // như migration này.
-        rewrite(manager, crate::text::name_key).await
+        plan.data(Rewrite(crate::text::name_key));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         // Về cách của m0001: `words_key`.
-        rewrite(manager, crate::text::words_key).await
+        plan.data(Rewrite(crate::text::words_key));
     }
 }
 
-async fn rewrite(
-    manager: &SchemaManager<'_>,
-    compute: impl Fn(&str) -> String,
-) -> Result<(), DbErr> {
-    let connection = manager.get_connection();
-    // Theo thứ tự tạo: hồ sơ đến trước giữ tên khi hai hồ sơ ra cùng khoá.
-    let select = Query::select()
-        .columns(["user_id", "display_name", "name_key"])
-        .from("comments_profiles")
-        .order_by("created_at", Order::Asc)
-        .order_by("user_id", Order::Asc)
-        .to_owned();
-    let rows = connection.query_all(&select).await?;
-    let mut profiles = Vec::with_capacity(rows.len());
-    for row in rows {
-        let user_id: uuid::Uuid = row.try_get("", "user_id")?;
-        let name: String = row.try_get("", "display_name")?;
-        let key: String = row.try_get("", "name_key")?;
-        profiles.push((user_id, compute(&name), key));
-    }
-    // Một hồ sơ chỉ nhận khoá mới khi khoá đó chưa ai giữ — kể cả khoá hiện tại của mọi hồ sơ
-    // khác. Như vậy không `UPDATE` nào chạm index unique (trên Postgres, một lệnh lỗi làm hỏng
-    // cả transaction của migration), không cần thứ tự đổi hay khoá tạm.
-    let mut taken: HashSet<String> =
-        profiles.iter().map(|(_, _, current)| current.clone()).collect();
-    for (user_id, wanted, current) in profiles {
-        if wanted != current && taken.insert(wanted.clone()) {
-            set_key(connection, user_id, &wanted).await?;
+/// Tính lại `name_key` của mọi hồ sơ bằng hàm đã cho.
+struct Rewrite(fn(&str) -> String);
+
+#[autoxide_kernel::async_trait]
+impl DataStep for Rewrite {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let compute = self.0;
+        // Theo thứ tự tạo: hồ sơ đến trước giữ tên khi hai hồ sơ ra cùng khoá.
+        // tenant-scope: migration tính lại khoá cho mọi dòng của mọi khách.
+        let rows = db
+            .sql(
+                "SELECT user_id, display_name, name_key FROM comments_profiles \
+                 ORDER BY created_at ASC, user_id ASC",
+            )
+            .all::<(uuid::Uuid, String, String)>()
+            .await?;
+        let profiles: Vec<(uuid::Uuid, String, String)> =
+            rows.into_iter().map(|(user_id, name, key)| (user_id, compute(&name), key)).collect();
+        // Một hồ sơ chỉ nhận khoá mới khi khoá đó chưa ai giữ — kể cả khoá hiện tại của mọi hồ sơ
+        // khác. Như vậy không `UPDATE` nào chạm index unique (trên Postgres, một lệnh lỗi làm hỏng
+        // cả transaction của migration), không cần thứ tự đổi hay khoá tạm.
+        let mut taken: HashSet<String> =
+            profiles.iter().map(|(_, _, current)| current.clone()).collect();
+        for (user_id, wanted, current) in profiles {
+            if wanted != current && taken.insert(wanted.clone()) {
+                db.sql("UPDATE comments_profiles SET name_key = :key WHERE user_id = :user_id")
+                    .bind("key", wanted)
+                    .bind("user_id", user_id)
+                    .execute()
+                    .await?;
+            }
         }
+        Ok(())
     }
-    Ok(())
-}
-
-async fn set_key<C: ConnectionTrait>(
-    connection: &C,
-    user_id: uuid::Uuid,
-    key: &str,
-) -> Result<(), DbErr> {
-    let update = Query::update()
-        .table("comments_profiles")
-        .value("name_key", key)
-        .and_where(Expr::col("user_id").eq(user_id))
-        .to_owned();
-    connection.execute(&update).await?;
-    Ok(())
 }

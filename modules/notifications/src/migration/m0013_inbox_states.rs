@@ -8,16 +8,9 @@
 //!
 //! Chỉ thêm cột (có mặc định) và index: bản đang chạy không đọc cột mới nên không bị phá.
 
-use autoxide_kernel::migration::prelude::sea_orm::{ConnectionTrait, Statement};
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Index, Plan, schema};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0013_inbox_states"
-    }
-}
 
 const INBOX: &str = "notifications_inbox";
 const MESSAGES: &str = "notifications_messages";
@@ -29,67 +22,38 @@ const INDEXES: [(&str, &str, &[&str]); 3] = [
     (INBOX, "notifications_inbox_done_sweep_idx", &["done_at"]),
 ];
 
-async fn execute(manager: &SchemaManager<'_>, sql: &str) -> Result<(), DbErr> {
-    let connection = manager.get_connection();
-    let backend = connection.get_database_backend();
-    connection.execute_raw(Statement::from_string(backend, sql.to_owned())).await?;
-    Ok(())
-}
-
-async fn add(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    column: schema::Column,
-) -> Result<(), DbErr> {
-    // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
-    manager.alter_table(Table::alter().table(Alias::new(table)).add_column(column).to_owned()).await
-}
-
-async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    for column in columns {
-        index.col(Alias::new(*column));
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0013_inbox_states"
     }
-    manager.create_index(index.to_owned()).await
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
+        // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
         for table in [MESSAGES, INBOX] {
-            add(manager, table, schema::string_len("reason", 32).default("activity").to_owned())
-                .await?;
+            plan.alter_table(
+                Alter::table(table)
+                    .add_column(schema::string_len("reason", 32).default("activity")),
+            );
             // Câu UPDATE thường, chạy như nhau trên SQLite và Postgres.
-            execute(
-                manager,
-                &format!(
-                    "UPDATE {table} SET reason = CASE category WHEN 'security' THEN 'security' \
-                     WHEN 'marketing' THEN 'subscribed' ELSE 'activity' END"
-                ),
-            )
-            .await?;
+            plan.sql(format!(
+                "UPDATE {table} SET reason = CASE category WHEN 'security' THEN 'security' \
+                 WHEN 'marketing' THEN 'subscribed' ELSE 'activity' END"
+            ));
         }
-        add(manager, INBOX, schema::boolean("done").default(false).to_owned()).await?;
-        add(manager, INBOX, schema::timestamp_with_time_zone_null("done_at").to_owned()).await?;
-        add(manager, INBOX, schema::boolean("saved").default(false).to_owned()).await?;
+        plan.alter_table(Alter::table(INBOX).add_column(schema::boolean("done").default(false)));
+        plan.alter_table(
+            Alter::table(INBOX).add_column(schema::timestamp_with_time_zone_null("done_at")),
+        );
+        plan.alter_table(Alter::table(INBOX).add_column(schema::boolean("saved").default(false)));
         for (table, name, columns) in INDEXES {
-            index(manager, table, name, columns).await?;
+            plan.create_index(Index::new(name).on(table, columns));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         // SQLite không bỏ được cột còn nằm trong index: bỏ index trước.
         for (table, name, _) in INDEXES {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned())
-                .await?;
+            plan.drop_index(name, table);
         }
         for (table, column) in [
             (INBOX, "saved"),
@@ -98,10 +62,7 @@ impl MigrationTrait for Migration {
             (INBOX, "reason"),
             (MESSAGES, "reason"),
         ] {
-            manager
-                .alter_table(Table::alter().table(Alias::new(table)).drop_column(column).to_owned())
-                .await?;
+            plan.alter_table(Alter::table(table).drop_column(column));
         }
-        Ok(())
     }
 }

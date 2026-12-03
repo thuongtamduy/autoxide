@@ -30,6 +30,8 @@ mod m0034_not_found_paths;
 mod m0035_list_indexes;
 pub(crate) mod m0036_word_index;
 mod m0037_drop_old_menus;
+#[cfg(test)]
+mod tests;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::tenancy::migration::TenantTable;

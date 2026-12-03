@@ -305,12 +305,33 @@ async fn bai_rat_dai_van_dang_va_tim_duoc() {
     .unwrap();
 }
 
+/// Lùi migration của `content` về ngay trước `m0036_word_index` rồi chạy lại tới cuối: `up` của nó chạy trên dữ liệu
+/// đang có. `leftover`: trước khi chạy lại, để sót một bảng `content_published_words` (lần chạy cũ hỏng giữa chừng).
+async fn rerun_word_index(database: &autoxide_kernel::database::Database, leftover: bool) {
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    let all = crate::migration::all();
+    let at = all.iter().position(|migration| migration.name() == "m0036_word_index").unwrap();
+    let steps = u32::try_from(all.len() - at).unwrap();
+    let migrator = Migrator::new(vec![ModuleMigrations::new("content", all)]).unwrap();
+    migrator.down(database, "content", steps).await.unwrap();
+    if leftover {
+        let transaction = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+        transaction
+            .sql("CREATE TABLE content_published_words (tenant_id VARCHAR(36))")
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+    }
+    migrator.up(database).await.unwrap();
+}
+
 /// Migration `m0036_word_index` trên database đã có bài đăng: `down` rồi `up` (lần đầu chạy trên dữ liệu cũ) nạp lại
 /// từ của mọi bài theo lô; chạy lại vẫn đúng.
 #[tokio::test]
 async fn migration_nap_lai_tu_cho_bai_cu() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::migration::prelude::{MigrationTrait as _, SchemaManager};
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = editor();
@@ -320,18 +341,16 @@ async fn migration_nap_lai_tu_cho_bai_cu() {
             content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
             ids.push(entry.id);
         }
-        let migration = crate::migration::m0036_word_index::Migration;
         let find = async |q: &str| {
             words::matching_ids(&tenant, anywhere("en"), &WordQuery::parse(q)).await.unwrap()
         };
         for _ in 0..2 {
-            migration.down(&SchemaManager::new(database.write())).await.unwrap();
-            migration.up(&SchemaManager::new(database.write())).await.unwrap();
+            rerun_word_index(&database, false).await;
             assert_eq!(find("ha noi").await, [ids[1]]);
             assert_eq!(find("hoi an").await, [ids[2]]);
         }
-        // Chạy `up` lần nữa trên bảng đã có (lần trước hỏng giữa chừng): dựng lại, không vấp "table already exists".
-        migration.up(&SchemaManager::new(database.write())).await.unwrap();
+        // `up` trên bảng còn sót (một lần chạy cũ hỏng giữa chừng): dựng lại, không vấp "table already exists".
+        rerun_word_index(&database, true).await;
         assert_eq!(find("ha noi").await, [ids[1]]);
         // Bài đăng sau migration vẫn vào chỉ mục (ghi cùng transaction với bản đăng).
         let late = content.create(&tenant, &ada, post("Cơm tấm Sài Gòn")).await.unwrap();
@@ -347,7 +366,6 @@ async fn migration_nap_lai_tu_cho_bai_cu() {
 #[tokio::test]
 async fn migration_nap_nhieu_bai_nhieu_tu() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::migration::prelude::{MigrationTrait as _, SchemaManager};
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = editor();
@@ -360,9 +378,7 @@ async fn migration_nap_nhieu_bai_nhieu_tu() {
             content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
             last = Some(entry.id);
         }
-        let migration = crate::migration::m0036_word_index::Migration;
-        migration.down(&SchemaManager::new(database.write())).await.unwrap();
-        migration.up(&SchemaManager::new(database.write())).await.unwrap();
+        rerun_word_index(&database, false).await;
         let found = words::matching_ids(&tenant, anywhere("en"), &WordQuery::parse("bai209tu119"))
             .await
             .unwrap();

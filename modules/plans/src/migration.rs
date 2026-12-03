@@ -7,7 +7,7 @@
 //! `Manifest::control_plane_tables`).
 
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Alter, Plan};
+use autoxide_kernel::migration::{Alter, Plan, Table};
 
 mod m0015_create_store;
 mod m0016_list_indexes;
@@ -76,206 +76,137 @@ fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: boo
     );
 }
 
-/// Bản cũ của [`index`] cho [`CreatePlans`], còn ở đường cũ vì gieo dòng `plans_settings` (bước dữ liệu); gỡ khi
-/// migration đó chuyển sang `Plan`.
-async fn legacy_index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
-}
-
 /// Gói, giá, thuê bao, gói thêm, ghi đè (bước 35 phần B).
 struct CreatePlans;
 
-impl MigrationName for CreatePlans {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreatePlans {
+    fn name(&self) -> &'static str {
         "m0001_create_plans"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreatePlans {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_plan")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("code", 64))
-                    .col(schema::string_len("name", 200))
-                    .col(schema::text("description"))
-                    .col(schema::string_len("kind", 16))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::boolean("is_default"))
-                    .col(schema::integer("trial_days"))
-                    .col(schema::integer("grace_days"))
-                    .col(schema::integer("suspend_days"))
-                    .col(schema::integer("retention_days"))
-                    .col(schema::integer("renewal_lead_days"))
-                    .col(schema::string_len("placement", 16))
-                    .col(schema::boolean("requires_kyc"))
-                    .col(schema::boolean("sample_data"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        legacy_index(manager, "plans_plan", "plans_plan_code_unique", &["code"], true).await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("plans_plan")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("code", 64))
+                .column(schema::string_len("name", 200))
+                .column(schema::text("description"))
+                .column(schema::string_len("kind", 16))
+                .column(schema::string_len("status", 16))
+                .column(schema::boolean("is_default"))
+                .column(schema::integer("trial_days"))
+                .column(schema::integer("grace_days"))
+                .column(schema::integer("suspend_days"))
+                .column(schema::integer("retention_days"))
+                .column(schema::integer("renewal_lead_days"))
+                .column(schema::string_len("placement", 16))
+                .column(schema::boolean("requires_kyc"))
+                .column(schema::boolean("sample_data"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        index(plan, "plans_plan", "plans_plan_code_unique", &["code"], true);
         for (table, column, size) in
             [("plans_plan_module", "module", 64), ("plans_plan_feature", "feature", 128)]
         {
-            manager
-                .create_table(
-                    Table::create()
-                        .table(table)
-                        .col(schema::uuid("plan_id"))
-                        .col(schema::string_len(column, size))
-                        .primary_key(Index::create().col("plan_id").col(column))
-                        .to_owned(),
-                )
-                .await?;
+            plan.create_table(
+                Table::new(table)
+                    .column(schema::uuid("plan_id"))
+                    .column(schema::string_len(column, size))
+                    .primary_key(["plan_id", column]),
+            );
         }
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_plan_limit")
-                    .col(schema::uuid("plan_id"))
-                    .col(schema::string_len("limit_key", 128))
-                    .col(schema::big_integer_null("max_value"))
-                    .primary_key(Index::create().col("plan_id").col("limit_key"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_price")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("plan_id"))
-                    .col(schema::string_len("kind", 16))
-                    .col(schema::string_len("interval", 16))
-                    .col(schema::integer("interval_count"))
-                    .col(schema::big_integer("amount_minor"))
-                    .col(schema::string_len("amount_currency", 3))
-                    .col(schema::string_len_null("limit_key", 128))
-                    .col(schema::big_integer("included"))
-                    .col(schema::string_len_null("tax_category", 64))
-                    .col(schema::boolean("active"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        legacy_index(manager, "plans_price", "plans_price_plan_idx", &["plan_id"], false).await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_subscription")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("plan_id"))
-                    .col(schema::uuid_null("price_id"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::timestamp_with_time_zone("current_period_start"))
-                    .col(schema::timestamp_with_time_zone("current_period_end"))
-                    .col(schema::timestamp_with_time_zone_null("trial_ends_at"))
-                    .col(schema::timestamp_with_time_zone_null("grace_ends_at"))
-                    .col(schema::timestamp_with_time_zone_null("suspended_at"))
-                    .col(schema::timestamp_with_time_zone_null("canceled_at"))
-                    .col(schema::timestamp_with_time_zone_null("delete_after"))
-                    .col(schema::boolean("cancel_at_period_end"))
-                    .col(schema::uuid_null("scheduled_plan_id"))
-                    .col(schema::uuid_null("scheduled_price_id"))
-                    .col(schema::boolean("trial_used"))
-                    .col(schema::string_len_null("billing_email", 254))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        legacy_index(
-            manager,
-            "plans_subscription",
-            "plans_subscription_tenant_unique",
-            &["tenant_id"],
-            true,
-        )
-        .await?;
-        legacy_index(
-            manager,
+        plan.create_table(
+            Table::new("plans_plan_limit")
+                .column(schema::uuid("plan_id"))
+                .column(schema::string_len("limit_key", 128))
+                .column(schema::big_integer_null("max_value"))
+                .primary_key(["plan_id", "limit_key"]),
+        );
+        plan.create_table(
+            Table::new("plans_price")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("plan_id"))
+                .column(schema::string_len("kind", 16))
+                .column(schema::string_len("interval", 16))
+                .column(schema::integer("interval_count"))
+                .column(schema::big_integer("amount_minor"))
+                .column(schema::string_len("amount_currency", 3))
+                .column(schema::string_len_null("limit_key", 128))
+                .column(schema::big_integer("included"))
+                .column(schema::string_len_null("tax_category", 64))
+                .column(schema::boolean("active"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        index(plan, "plans_price", "plans_price_plan_idx", &["plan_id"], false);
+        plan.create_table(
+            Table::new("plans_subscription")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("plan_id"))
+                .column(schema::uuid_null("price_id"))
+                .column(schema::string_len("status", 16))
+                .column(schema::timestamp_with_time_zone("current_period_start"))
+                .column(schema::timestamp_with_time_zone("current_period_end"))
+                .column(schema::timestamp_with_time_zone_null("trial_ends_at"))
+                .column(schema::timestamp_with_time_zone_null("grace_ends_at"))
+                .column(schema::timestamp_with_time_zone_null("suspended_at"))
+                .column(schema::timestamp_with_time_zone_null("canceled_at"))
+                .column(schema::timestamp_with_time_zone_null("delete_after"))
+                .column(schema::boolean("cancel_at_period_end"))
+                .column(schema::uuid_null("scheduled_plan_id"))
+                .column(schema::uuid_null("scheduled_price_id"))
+                .column(schema::boolean("trial_used"))
+                .column(schema::string_len_null("billing_email", 254))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        index(plan, "plans_subscription", "plans_subscription_tenant_unique", &["tenant_id"], true);
+        index(
+            plan,
             "plans_subscription",
             "plans_subscription_due_idx",
             &["status", "current_period_end"],
             false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_subscription_addon")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("plan_id"))
-                    .col(schema::integer("quantity"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("plan_id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_override")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 16))
-                    .col(schema::string_len("key", 128))
-                    .col(schema::boolean_null("enabled"))
-                    .col(schema::big_integer_null("max_value"))
-                    .col(schema::string_len("reason", 500))
-                    .col(schema::timestamp_with_time_zone_null("expires_at"))
-                    .col(schema::uuid_null("created_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        legacy_index(
-            manager,
+        );
+        plan.create_table(
+            Table::new("plans_subscription_addon")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("plan_id"))
+                .column(schema::integer("quantity"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "plan_id"]),
+        );
+        plan.create_table(
+            Table::new("plans_override")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 16))
+                .column(schema::string_len("key", 128))
+                .column(schema::boolean_null("enabled"))
+                .column(schema::big_integer_null("max_value"))
+                .column(schema::string_len("reason", 500))
+                .column(schema::timestamp_with_time_zone_null("expires_at"))
+                .column(schema::uuid_null("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        index(
+            plan,
             "plans_override",
             "plans_override_key_unique",
             &["tenant_id", "kind", "key"],
             true,
-        )
-        .await?;
+        );
         // Một dòng cố định: khoá dòng này khi đổi gói mặc định, hai request không cùng đặt hai gói.
-        manager
-            .create_table(
-                Table::create()
-                    .table("plans_settings")
-                    .col(schema::integer("id").primary_key())
-                    .col(schema::timestamp_with_time_zone_null("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        let seed = Query::insert()
-            .into_table(Alias::new("plans_settings"))
-            .columns([Alias::new("id")])
-            .values_panic([1.into()])
-            .to_owned();
-        manager.exec_stmt(seed).await
+        plan.create_table(
+            Table::new("plans_settings")
+                .column(schema::integer("id").primary_key())
+                .column(schema::timestamp_with_time_zone_null("updated_at")),
+        );
+        plan.sql("INSERT INTO plans_settings (id) VALUES (1)");
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in [
             "plans_settings",
             "plans_override",
@@ -287,9 +218,8 @@ impl MigrationTrait for CreatePlans {
             "plans_plan_module",
             "plans_plan",
         ] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }
 

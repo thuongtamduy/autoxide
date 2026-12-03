@@ -2,54 +2,49 @@
 //! hướng tìm trong đường dẫn cũ và địa chỉ đích, bỏ dấu, viết thường — như nhau trên SQLite và
 //! Postgres (`autoxide_kernel::search`). Dòng có sẵn được tính lại ngay trong migration.
 
-use autoxide_kernel::migration::prelude::*;
-use sea_orm::ConnectionTrait;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{Alter, DataStep, Plan, schema};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0014_redirect_search"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("content_redirects").add_column(schema::text("search_key").default("")),
+        );
+        plan.data(FillSearchKeys);
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("content_redirects").drop_column("search_key"));
     }
 }
 
+/// Tính `search_key` cho mọi chuyển hướng đã có.
+struct FillSearchKeys;
+
 #[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("content_redirects")
-                    .add_column(ColumnDef::new("search_key").text().not_null().default(""))
-                    .to_owned(),
-            )
+impl DataStep for FillSearchKeys {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // tenant-scope: migration điền cột mới cho mọi dòng của mọi khách.
+        let rows = db
+            .sql("SELECT id, from_path, to_url FROM content_redirects")
+            .all::<(uuid::Uuid, String, Option<String>)>()
             .await?;
-        let connection = manager.get_connection();
-        let select = Query::select()
-            .columns(["id", "from_path", "to_url"])
-            .from("content_redirects")
-            .to_owned();
-        for row in connection.query_all(&select).await? {
-            let id: uuid::Uuid = row.try_get("", "id")?;
-            let from: String = row.try_get("", "from_path")?;
-            let to: Option<String> = row.try_get("", "to_url")?;
+        for (id, from, to) in rows {
             // Cùng hàm với service: đổi cách tính thì thêm migration tính lại.
             let key = crate::publishing::redirects::search_key(&from, to.as_deref());
-            let update = Query::update()
-                .table("content_redirects")
-                .value("search_key", key)
-                .and_where(Expr::col("id").eq(id))
-                .to_owned();
-            connection.execute(&update).await?;
+            db.sql("UPDATE content_redirects SET search_key = :key WHERE id = :id")
+                .bind("key", key)
+                .bind("id", id)
+                .execute()
+                .await?;
         }
         Ok(())
-    }
-
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("content_redirects").drop_column("search_key").to_owned(),
-            )
-            .await
     }
 }

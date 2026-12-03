@@ -45,6 +45,8 @@ const MAX_STORED_BODY: usize = 256 * 1024;
 
 pub(super) struct Settings {
     pub store: Arc<dyn IdempotencyStore>,
+    /// Where the task that runs the command and saves its result is tracked: shutdown waits for it.
+    pub detached: super::DetachedTasks,
     /// Authenticates the caller BEFORE reading the request body: a stranger cannot make the server hold a
     /// request body in memory or write any row to the store (measured during review). The same authenticator
     /// the handlers use (with the API key rate limit): the result is kept in the request and reused, so it is
@@ -192,8 +194,9 @@ async fn run(
     ]);
     let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
         .map_err(Error::internal)?;
-    // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng. Ghi muộn hơn có thể đè lên
-    // lần gửi lại đã nhận lại dòng (cùng `id`); bỏ cuộc trước đó thì dòng ở lại "đang chạy" như khi database hỏng.
+    // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
+    // lần gửi lại nhận lại dòng. Ghi muộn hơn thì nơi lưu tự rào (lần chạy nhận lại mang `id` mới, ghi theo `id` cũ
+    // không trúng dòng nào); bỏ cuộc trước hạn thì dòng ở lại "đang chạy" như khi database hỏng.
     let save_by =
         tokio::time::Instant::now() + settings.request_timeout + LOCK_MARGIN - SAVE_MARGIN;
     let begin =
@@ -229,7 +232,9 @@ async fn run(
     // thì lệnh (đã giữ dòng "đang chạy") vẫn chạy tới cùng và kết quả vẫn được lưu — không thì dòng ở lại "đang
     // chạy", hết `locked_until` lần gửi lại làm lệnh ghi lần hai. Thời gian chạy vẫn do lớp timeout bên trong giới
     // hạn (`enforce_timeout` của router chính, `call_deadline` của router con). Task mang span của request (log, trace).
-    let saving = tokio::spawn(tracing::Instrument::in_current_span(async move {
+    // Task được theo dõi (`DetachedTasks`): tắt tiến trình thì máy chủ chờ nó lưu xong rồi mới đóng database.
+    let detached = settings.detached.clone();
+    let saving = detached.spawn(tracing::Instrument::in_current_span(async move {
         let response = next.run(Request::from_parts(parts, body)).await;
         let (response, outcome) = settle(&settings, &tenant, id, save_by, response).await;
         if let Err(error) = &outcome {
@@ -394,7 +399,8 @@ const FALLBACK_BUDGET: Duration = Duration::from_secs(3);
 const _: () = assert!(FALLBACK_BUDGET.as_secs() < LOCK_MARGIN.as_secs() - SAVE_MARGIN.as_secs());
 
 /// Stores the result of run `id`, retrying until `until` (see [`retry_until`]): a lost save lets a resend run the
-/// write again once the lock expires, and a save after the lock could overwrite the run that took the row over.
+/// write again once the lock expires. A save after another run took the row over changes nothing (the store fences
+/// by run `id`).
 async fn complete(
     settings: &Settings,
     tenant: &crate::tenancy::TenantContext,
@@ -402,7 +408,24 @@ async fn complete(
     until: tokio::time::Instant,
     response: StoredResponse,
 ) -> Result<(), Error> {
-    retry_until(until, || settings.store.complete(tenant, id, response.clone())).await
+    retry_until(until, || {
+        let saving = settings.store.complete(tenant, id, response.clone());
+        async move { saving.await.map(|saved| fenced(saved, id, "saving the result")) }
+    })
+    .await
+}
+
+/// Logs a write the store refused: run `id` no longer holds its key (another request took the expired lock over, or
+/// the key was removed) or its result is already saved (an earlier attempt committed but reported an error). Nothing
+/// to retry.
+fn fenced(done: bool, id: uuid::Uuid, what: &'static str) {
+    if !done {
+        tracing::warn!(
+            run = %id,
+            action = what,
+            "the idempotent run no longer holds its key or its result is already saved; its write was dropped"
+        );
+    }
 }
 
 /// Runs `attempt` until it succeeds, with growing pauses (0.1 s doubling up to 2 s); no attempt starts at or after
@@ -442,6 +465,7 @@ async fn abandon(
     tokio::time::timeout_at(save_by, settings.store.abandon(tenant, id))
         .await
         .unwrap_or_else(|_| Err(Error::internal("giving up the idempotent run ran out of time")))
+        .map(|done| fenced(done, id, "giving up the run"))
 }
 
 /// The stored copy of a response: status, the headers to keep, body.
