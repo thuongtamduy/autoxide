@@ -620,10 +620,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
-- [ ] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
+- [x] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
       thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
       cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi); thêm test qua `Sender`
       cho dòng giao cũ thiếu `sandbox` (hiện chỉ test hàm `with_sandbox_flag`)
+      — xong 03/12/2026 (ee765d8a): `crates/app/src/e2e/sandbox_webhooks.rs` (khách thật / sandbox / URL chưa cho phép) và `dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender`; không lộ lỗi
 - [x] CodeQL: soát cảnh báo còn mở trên `main` — chủ dự án cho xem ngày 02/12/2026: không còn cảnh báo CodeQL nào (167
       đã đóng); còn 3 cảnh báo của OpenSSF Scorecard, không phải lỗi code: `Maintained` (repo mới hơn 90 ngày),
       `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
