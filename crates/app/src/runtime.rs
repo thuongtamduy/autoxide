@@ -40,7 +40,7 @@ impl Runtime {
     /// giữa module và kernel, không còn vòng tham chiếu), nhưng kết nối đóng ở nền, không ai chờ.
     pub async fn close(self) -> Result<(), String> {
         if let Some(registry) = self.modules.tenancy() {
-            registry.close_placements().await;
+            autoxide_host::tenancy::close_placements(&registry).await;
         }
         self.database.close().await.map_err(|error| format!("database: {error}"))
     }
@@ -74,7 +74,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         return Err(error.to_string());
     }
     // Sổ database: chế độ (`AUTOXIDE_TENANCY_MODE`) và các placement (bước 33).
-    let registry = autoxide_kernel::tenancy::DatabaseRegistry::new(
+    let registry = autoxide_host::tenancy::registry(
         database.clone(),
         config.database.clone(),
         config.tenancy.clone(),

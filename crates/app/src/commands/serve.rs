@@ -73,7 +73,7 @@ impl CreatedByThisRun {
     /// gì thì giữ nguyên. Còn một khe hở cỡ micro giây: tiến trình khác vừa mở tệp mà chưa kịp lấy khoá. Lỗi xoá
     /// bỏ qua: dọn là việc tốt thêm, không được che lỗi thật.
     async fn clean_up(&self) {
-        use autoxide_kernel::migration::MigrationLock;
+        use autoxide_host::migration::MigrationLock;
         let Some(file) = &self.file else { return };
         let wait = std::time::Duration::from_millis(500);
         let Ok(lock) = MigrationLock::acquire(&self.config, wait).await else { return };
@@ -284,7 +284,7 @@ where
             && registry.mode() == TenancyMode::Multi
         {
             // Lỗi khai báo migration đã bị chặn lúc khởi động (`RequireApplied`); ở đây chỉ ghi log.
-            match modules.placements(&registry) {
+            match autoxide_host::tenancy::placements(&modules, &registry) {
                 Ok(placements) => {
                     let mut stopped = background_stopped.clone();
                     background.spawn(placements.watch(PLACEMENT_CHECK_EVERY, async move {
@@ -367,7 +367,7 @@ where
     if matches!(outcome, Ok(Shutdown::Graceful))
         && let Some(registry) = modules.tenancy()
     {
-        registry.close_placements().await;
+        autoxide_host::tenancy::close_placements(&registry).await;
     }
     drop(modules);
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
@@ -483,7 +483,7 @@ mod tests {
     // Tiến trình khác (`migrate up`, `serve` khác) đang giữ khoá migration: không xoá gì, dù tệp chưa có bảng.
     #[tokio::test]
     async fn don_dep_nhuong_khi_khoa_migration_dang_bi_giu() {
-        use autoxide_kernel::migration::MigrationLock;
+        use autoxide_host::migration::MigrationLock;
         let root = scratch("locked");
         let file = root.join("data").join("e.sqlite");
         let config = config_for(&file);

@@ -24,12 +24,12 @@ async fn multi(
     assert_eq!(first.outcome, Outcome::Done, "{first:?}");
     let setup = settings_in(test.url(), dir, "multi");
     let database = Database::connect(&setup.config.database).await.unwrap();
-    let registry = DatabaseRegistry::new(
+    let registry = autoxide_host::tenancy::registry(
         database.clone(),
         setup.config.database.clone(),
         setup.config.tenancy.clone(),
     );
-    let placements = setup.modules.placements(&registry).unwrap();
+    let placements = autoxide_host::tenancy::placements(&setup.modules, &registry).unwrap();
     let mut urls: Vec<String> = Vec::new();
     for name in names {
         let url = match urls.first() {
@@ -37,7 +37,7 @@ async fn multi(
             _ => test.extra_database().await.unwrap(),
         };
         placements
-            .add(autoxide_kernel::tenancy::NewPlacement::new(
+            .add(autoxide_host::tenancy::NewPlacement::new(
                 *name,
                 autoxide_kernel::tenancy::PlacementKind::Shared,
                 url.parse().unwrap(),
@@ -374,15 +374,15 @@ async fn trap_with_failing_placement(test: &TestDatabase, dir: &std::path::Path)
     let database = Database::connect(&setup.config.database).await.unwrap();
     let migrator = setup.modules.migrator().unwrap();
     migrator.up(&database).await.unwrap();
-    let registry = DatabaseRegistry::new(
+    let registry = autoxide_host::tenancy::registry(
         database.clone(),
         setup.config.database.clone(),
         setup.config.tenancy.clone(),
     );
-    let placements = setup.modules.placements(&registry).unwrap();
+    let placements = autoxide_host::tenancy::placements(&setup.modules, &registry).unwrap();
     let url = test.extra_database().await.unwrap();
     placements
-        .add(autoxide_kernel::tenancy::NewPlacement::new(
+        .add(autoxide_host::tenancy::NewPlacement::new(
             "p1",
             autoxide_kernel::tenancy::PlacementKind::Shared,
             url.parse().unwrap(),

@@ -10,11 +10,12 @@
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::host::tenancy::Placements;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::storage::{
     ByteStream, S3Location, Storage, StorageLocation, StorageOpener, TenantStorage,
 };
-use autoxide_kernel::tenancy::{Placements, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{MemoryStorage, MemoryStorageOpener, TestApp, TestDatabase};
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -48,7 +49,7 @@ async fn world(test: &TestDatabase) -> World {
 
 impl World {
     fn placements(&self) -> Placements {
-        self.app.modules().placements(self.app.registry()).unwrap()
+        autoxide_kernel::host::tenancy::placements(self.app.modules(), self.app.registry()).unwrap()
     }
 
     fn moves(&self) -> Arc<TenantMoves> {

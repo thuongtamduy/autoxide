@@ -485,7 +485,7 @@ impl Modules {
     /// The migrator that runs the migrations of every module. Manages placements on `registry` (the
     /// `autoxide placement` command, `migrate --all`, the periodic check of `serve`): puts the program's root
     /// key into the registry (to open encrypted placement URLs) and uses the migrations of every module.
-    pub fn placements(
+    pub(crate) fn placements(
         &self,
         registry: &crate::tenancy::DatabaseRegistry,
     ) -> Result<crate::tenancy::Placements, MigrationError> {

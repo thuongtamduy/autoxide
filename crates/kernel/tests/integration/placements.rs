@@ -8,12 +8,13 @@
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::host::tenancy::{NewPlacement, Placements, SchemaState};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{
-    DatabaseRegistry, NewPlacement, NewTenant, PlacementKind, Placements, SchemaState,
-    TenancyConfig, TenancyMode, TenantAdmin, TenantId, ensure_serving,
+    DatabaseRegistry, NewTenant, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin, TenantId,
+    ensure_serving,
 };
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
@@ -90,13 +91,13 @@ async fn setup(test: &TestDatabase) -> Setup {
     let config = reader.finish(config.and_then(|config| configured.map(|()| config))).unwrap().0;
     let database = Database::connect(&config.database).await.unwrap();
     modules.migrator().unwrap().up(&database).await.unwrap();
-    let registry = DatabaseRegistry::new(
+    let registry = autoxide_kernel::host::tenancy::registry(
         database,
         config.database,
         TenancyConfig::with_mode(TenancyMode::Multi),
     );
     modules.start_in(&registry).unwrap();
-    let placements = modules.placements(&registry).unwrap();
+    let placements = autoxide_kernel::host::tenancy::placements(&modules, &registry).unwrap();
     let admin = modules.api::<TenantAdmin>().unwrap();
     Setup { modules, registry, placements, admin }
 }
@@ -462,15 +463,15 @@ async fn dong_pool_placement_tra_ket_noi() {
         let p1 = setup.registry.placement_database(id).await.unwrap();
         let select = Query::select().expr(Expr::val(1)).to_owned();
         p1.read().query_one(&select).await.unwrap();
-        assert_eq!(setup.registry.open_databases(), 1);
+        assert_eq!(autoxide_kernel::host::tenancy::open_databases(&setup.registry), 1);
         let postgres = url.starts_with("postgres");
         let name = url.rsplit('/').next().unwrap().split('?').next().unwrap().to_owned();
         if postgres {
             assert!(connections_to(setup.registry.control(), &name).await > 0);
         }
 
-        setup.registry.close_placements().await;
-        assert_eq!(setup.registry.open_databases(), 0);
+        autoxide_kernel::host::tenancy::close_placements(&setup.registry).await;
+        assert_eq!(autoxide_kernel::host::tenancy::open_databases(&setup.registry), 0);
         if postgres {
             // Tiến trình phục vụ của Postgres thoát ngay sau khi kết nối đóng, nhưng không đồng bộ với lời gọi đóng:
             // đếm lại tới khi về 0 (trước khi sửa, kết nối còn tới hết tiến trình test).
@@ -489,8 +490,8 @@ async fn dong_pool_placement_tra_ket_noi() {
         // Sổ vẫn dùng được: mở pool mới.
         let again = setup.registry.placement_database(id).await.unwrap();
         again.read().query_one(&select).await.unwrap();
-        assert_eq!(setup.registry.open_databases(), 1);
-        setup.registry.close_placements().await;
+        assert_eq!(autoxide_kernel::host::tenancy::open_databases(&setup.registry), 1);
+        autoxide_kernel::host::tenancy::close_placements(&setup.registry).await;
         setup.registry.control().clone().close().await.unwrap();
     })
     .await

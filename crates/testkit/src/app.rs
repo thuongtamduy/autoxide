@@ -49,12 +49,13 @@ use autoxide_kernel::access::{Authenticator, Grant, Principal};
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::host::tenancy::NewPlacement;
 use autoxide_kernel::http::{self, Extras};
 use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
 use autoxide_kernel::tenancy::{
-    DatabaseRegistry, NewPlacement, NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode,
-    TenantAdmin, TenantContext,
+    DatabaseRegistry, NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
+    TenantContext,
 };
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 use axum::Router;
@@ -232,6 +233,35 @@ impl TestApp {
             .ok_or_else(|| fail("skip_relocation_wait", "the kernel has no relocation service"))?;
         relocations.skip_settle();
         Ok(())
+    }
+
+    /// Records the country placement `name` stores its data in (`None`: not known), as `autoxide placement
+    /// country` does. Refused with `tenant_residency_violation` when a tenant on the placement must keep its data
+    /// in another country.
+    pub async fn set_placement_country(
+        &self,
+        name: &str,
+        country: Option<&str>,
+    ) -> Result<(), Error> {
+        self.placements()?.set_country(name, country).await
+    }
+
+    /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement
+    /// storage` does. Refused with `tenant_placement_storage_in_use` when tenants are on the placement, unless
+    /// `force` (the new storage already holds their files).
+    pub async fn set_placement_storage(
+        &self,
+        name: &str,
+        location: Option<autoxide_kernel::storage::StorageLocation>,
+        force: bool,
+    ) -> Result<(), Error> {
+        self.placements()?.set_storage(name, location, force).await.map(|_| ())
+    }
+
+    // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hai hàm trên.
+    fn placements(&self) -> Result<autoxide_kernel::host::tenancy::Placements, Error> {
+        autoxide_kernel::host::tenancy::placements(&self.modules, &self.registry)
+            .map_err(|error| Error::internal(error.to_string()))
     }
 
     /// The app's fake DNS resolver: a custom domain is verified by the TXT record set here
@@ -588,14 +618,19 @@ impl<'a> TestAppBuilder<'a> {
         // cả khoá gốc).
         let mut tenancy: TenancyConfig = config.tenancy.clone();
         tenancy.mode = if self.multi { TenancyMode::Multi } else { TenancyMode::Single };
-        let registry = DatabaseRegistry::new(database.clone(), config.database.clone(), tenancy);
+        let registry = autoxide_kernel::host::tenancy::registry(
+            database.clone(),
+            config.database.clone(),
+            tenancy,
+        );
         let dns = FakeDns::default();
         modules.use_dns(Arc::new(dns.clone()));
         modules.start_in(&registry).map_err(|e| fail("start", e))?;
 
         let mut users = self.users;
         if !self.tenants.is_empty() || !self.placements.is_empty() {
-            let placements = modules.placements(&registry).map_err(|e| fail("placements", e))?;
+            let placements = autoxide_kernel::host::tenancy::placements(&modules, &registry)
+                .map_err(|e| fail("placements", e))?;
             let dedicated = self.tenants.iter().filter(|(_, dedicated, _)| *dedicated);
             let names = dedicated.map(|(slug, ..)| slug).chain(&self.placements);
             for name in names {
