@@ -131,7 +131,7 @@ async fn setup(test: &TestDatabase, mode: TenancyMode) -> Setup {
         extras,
     )
     .router;
-    Setup { modules, admin, registry, app, seed }
+    Setup { modules, admin, registry, app: app.into_axum(), seed }
 }
 
 async fn call(

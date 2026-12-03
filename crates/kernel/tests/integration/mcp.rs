@@ -130,7 +130,7 @@ async fn router(test: &TestDatabase) -> axum::Router {
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router
+    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
 }
 
 /// Router của app và đường dẫn MCP (`url.at("/notes")`: endpoint riêng của một module). Client của
@@ -152,7 +152,11 @@ async fn serve(test: &TestDatabase) -> Endpoint {
 }
 
 async fn client(endpoint: &Endpoint, token: &str) -> McpClient {
-    McpClient::new(endpoint.router.clone(), &endpoint.path, Some(token))
+    McpClient::new(
+        autoxide_kernel::http::AppRouter::from_axum(endpoint.router.clone()),
+        &endpoint.path,
+        Some(token),
+    )
 }
 
 fn arguments(value: Value) -> serde_json::Map<String, Value> {
@@ -585,9 +589,14 @@ async fn client_ban_cu_bat_tay_va_dung_duoc_moi_phien_ban() {
     TestDatabase::run(async |test| {
         let url = serve(test).await;
         for version in ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] {
-            let legacy = McpClient::legacy(url.router.clone(), &url.path, Some("writer"), version)
-                .await
-                .unwrap();
+            let legacy = McpClient::legacy(
+                autoxide_kernel::http::AppRouter::from_axum(url.router.clone()),
+                &url.path,
+                Some("writer"),
+                version,
+            )
+            .await
+            .unwrap();
             // Máy chủ nhận đúng phiên bản client xin; client kiểm kết quả không mang trường của bản mới.
             assert_eq!(legacy.protocol_version(), version);
             let tools = legacy.list_all_tools().await.unwrap();

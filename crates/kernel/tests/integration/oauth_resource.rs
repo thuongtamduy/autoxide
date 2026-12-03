@@ -145,7 +145,9 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
             .authorization_server(Some(Arc::new(FakeServer)));
     }
     let notes = OpenApiRouter::new().routes(routes!(write_note));
-    http::build(&config, axum::Router::new().into(), vec![("notes", notes)], extras).router
+    http::build(&config, axum::Router::new().into(), vec![("notes", notes)], extras)
+        .router
+        .into_axum()
 }
 
 struct Answer {

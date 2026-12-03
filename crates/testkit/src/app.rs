@@ -241,8 +241,8 @@ impl TestApp {
     }
 
     /// The full router (every HTTP layer of the kernel), for sending requests yourself when the helpers are not enough.
-    pub fn router(&self) -> Router {
-        self.router.clone()
+    pub fn router(&self) -> autoxide_kernel::http::AppRouter {
+        autoxide_kernel::http::AppRouter::from_axum(self.router.clone())
     }
 
     /// The app's OpenAPI document.
@@ -328,7 +328,7 @@ impl TestApp {
     /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
     /// reach the endpoint (wrong token, locked tenant…) fails right here.
     pub async fn mcp_at(&self, token: &str, path: &str) -> Result<McpClient, TestAppError> {
-        let client = McpClient::new(self.router.clone(), path, Some(token));
+        let client = McpClient::new(self.router(), path, Some(token));
         client.discover().await.map_err(|e| fail("mcp", e))?;
         Ok(client)
     }
@@ -688,7 +688,7 @@ impl<'a> TestAppBuilder<'a> {
         }
         let contract = serde_json::to_value(&api.openapi).map_err(|e| fail("openapi", e))?;
         Ok(TestApp {
-            router: api.router,
+            router: api.router.into_axum(),
             openapi: api.openapi,
             contract,
             modules,
@@ -875,7 +875,7 @@ impl TestRequest<'_> {
             .map_err(|e| fail("response does not match docs/openapi.json", e))?;
         }
         Ok(TestResponse {
-            status: crate::http::StatusCode::from(status),
+            status: crate::http::StatusCode::of(status),
             headers,
             body: body.to_vec(),
         })
@@ -891,7 +891,7 @@ impl TestRequest<'_> {
             .body(self.body.unwrap_or_else(Body::empty))
             .map_err(|e| fail("request", e))?;
         let Ok(response) = self.app.router.clone().oneshot(request).await;
-        let status = crate::http::StatusCode::from(response.status());
+        let status = crate::http::StatusCode::of(response.status());
         Ok(TestStream { status, body: response.into_body().into_data_stream() })
     }
 }

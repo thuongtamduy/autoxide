@@ -153,7 +153,7 @@ async fn server(test: &TestDatabase) -> Server {
     let address = listener.local_addr().unwrap();
     let router = app.router();
     tokio::spawn(async move {
-        let service = router.into_make_service_with_connect_info::<SocketAddr>();
+        let service = router.into_axum().into_make_service_with_connect_info::<SocketAddr>();
         axum::serve(listener, service).await.unwrap();
     });
     Server { app, outbox, tokens, url: format!("ws://{address}/api/v1/kernel/events/ws") }

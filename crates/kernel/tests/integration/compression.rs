@@ -67,7 +67,7 @@ fn app(compression: bool) -> Router {
         .route("/part", axum::routing::get(part));
     let Api { router, .. } =
         http::build(&config, OpenApiRouter::new(), vec![("x", routes)], http::Extras::default());
-    router
+    router.into_axum()
 }
 
 async fn call(app: &Router, path: &str, encoding: &str) -> (Response, Vec<u8>) {

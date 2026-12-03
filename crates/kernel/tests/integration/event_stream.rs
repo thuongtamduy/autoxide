@@ -167,7 +167,8 @@ impl Server {
         if let Some(last) = last {
             request = request.header("last-event-id", last);
         }
-        let response = self.app.router().oneshot(request.body(Body::empty()).unwrap()).await;
+        let response =
+            self.app.router().into_axum().oneshot(request.body(Body::empty()).unwrap()).await;
         let response = response.unwrap();
         let status = response.status();
         // Stream không đọc hết được bằng `TestRequest::send`: ghi độ phủ tay.
@@ -290,7 +291,8 @@ async fn khong_nhan_event_khong_co_quyen() {
         let (status, _) = server.open("ada", "names=notes.*", Some("not-an-id")).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         let request = Request::get("/api/v1/kernel/events/stream?names=notes.*");
-        let response = server.app.router().oneshot(request.body(Body::empty()).unwrap()).await;
+        let response =
+            server.app.router().into_axum().oneshot(request.body(Body::empty()).unwrap()).await;
         // Không đăng nhập (chế độ nhiều khách: chưa biết khách nào): lỗi phía client, không có stream.
         assert!(response.unwrap().status().is_client_error());
     })

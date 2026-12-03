@@ -8,8 +8,8 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{ClientSection, Module};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde::Serialize;
 use serde_json::json;
 use utoipa::ToSchema;

@@ -374,3 +374,9 @@ vẫn chạy `./gate.sh` trên máy, xanh mới merge. Bản lớn (major) đế
 CHANGELOG của thư viện (skill `check-library-api`) trước khi merge. Lỗ hổng thư viện được
 `cargo deny check` trong gate bắt; đỏ thì nâng thư viện hoặc ghi ngoại lệ có lý do trong
 `deny.toml` và `docs/DECISIONS.md`.
+
+Trước mỗi bản phát hành (và khi Dependabot mở PR bản lớn) chạy `cargo xtask deps`: liệt kê thư viện của
+`[workspace.dependencies]` còn chậm một bản lớn, crate trùng phiên bản trong `Cargo.lock` (đánh dấu chỗ chính workspace
+ghim bản cũ: nâng phía mình là bớt một bản; còn lại chờ thư viện tầng dưới) và cảnh báo RUSTSEC đang bỏ qua ở
+`deny.toml`. `cargo xtask deps --try <crate>` dựng thử bản lớn mới trong một git worktree tạm và báo số lỗi theo file —
+ít lỗi thì nâng trên một nhánh; nhiều thì ghi một mục riêng vào `docs/ROADMAP.md`.

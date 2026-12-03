@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use autoxide_kernel::http::AppRouter;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -69,7 +70,7 @@ impl fmt::Display for McpClientError {
 impl std::error::Error for McpClientError {}
 
 fn broken(status: StatusCode, body: impl Into<String>) -> McpClientError {
-    McpClientError { status: status.into(), error: None, body: body.into() }
+    McpClientError { status: crate::http::StatusCode::of(status), error: None, body: body.into() }
 }
 
 /// MCP client attached to `path` (`/mcp`, `/mcp/<module>`) of a router.
@@ -98,9 +99,9 @@ impl fmt::Debug for McpClient {
 
 impl McpClient {
     /// New-version client (`2026-07-28`) for `path` of `router`, authenticating with `Bearer <token>`.
-    pub fn new(router: Router, path: &str, token: Option<&str>) -> Self {
+    pub fn new(router: AppRouter, path: &str, token: Option<&str>) -> Self {
         McpClient {
-            router,
+            router: router.into_axum(),
             path: path.to_owned(),
             token: token.map(str::to_owned),
             headers: Vec::new(),
@@ -115,7 +116,7 @@ impl McpClient {
     /// `notifications/initialized`), then every later request carries the header
     /// `MCP-Protocol-Version: <version the server chose>`.
     pub async fn legacy(
-        router: Router,
+        router: AppRouter,
         path: &str,
         token: Option<&str>,
         version: &str,
@@ -208,7 +209,7 @@ impl McpClient {
             serde_json::from_str(&text).map_err(|_| broken(status, format!("not JSON: {text}")))?;
         if let Some(error) = message.get("error") {
             return Err(McpClientError {
-                status: status.into(),
+                status: crate::http::StatusCode::of(status),
                 error: Some(error.clone()),
                 body: text,
             });

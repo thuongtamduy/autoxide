@@ -15,8 +15,8 @@
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Risk;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::Method;
 use serde_json::{Map, Value, json};
 
 // Danh sách còn đọc tham số trang TRƯỚC khi kiểm quyền (người không quyền gửi `limit=0` nhận 422 thay vì 403). Rỗng từ
@@ -198,12 +198,7 @@ pub(super) fn probe(document: &Value, method: &str, path: &str, operation: &Valu
                 (media.clone(), b"x".to_vec())
             })
         });
-    Probe {
-        method: Method::from_bytes(method.to_uppercase().as_bytes()).unwrap(),
-        uri,
-        headers,
-        body,
-    }
+    Probe { method: Method::from_name(&method.to_uppercase()).unwrap(), uri, headers, body }
 }
 
 pub(super) async fn send(app: &TestApp, probe: &Probe, token: Option<&str>) -> (u16, Value) {

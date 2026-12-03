@@ -3,7 +3,7 @@
 //! (cả SQLite và Postgres).
 
 use autoxide_testkit::TestDatabase;
-use axum::http::{Method, StatusCode};
+use autoxide_testkit::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::invoices::{Setup, call, setup};

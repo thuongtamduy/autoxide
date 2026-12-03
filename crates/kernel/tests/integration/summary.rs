@@ -12,8 +12,8 @@ use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
 

@@ -151,7 +151,7 @@ fn api_with(config: &HttpConfig) -> Api {
 }
 
 fn app() -> Router {
-    api_with(&default_config()).router
+    api_with(&default_config()).router.into_axum()
 }
 
 fn get(path: &str) -> Request<Body> {
@@ -362,7 +362,8 @@ async fn body_qua_lon_bi_tu_choi() {
         .header(header::CONTENT_LENGTH, large.len())
         .body(Body::from(large.clone()))
         .unwrap();
-    problem(send(api_with(&config).router, request).await, 413, "payload_too_large").await;
+    problem(send(api_with(&config).router.into_axum(), request).await, 413, "payload_too_large")
+        .await;
 
     // Không có `content-length` (gửi theo từng đoạn): bị chặn trong lúc đọc.
     let request = Request::builder()
@@ -370,7 +371,8 @@ async fn body_qua_lon_bi_tu_choi() {
         .uri("/api/v1/notes/echo")
         .body(Body::from(large))
         .unwrap();
-    problem(send(api_with(&config).router, request).await, 413, "payload_too_large").await;
+    problem(send(api_with(&config).router.into_axum(), request).await, 413, "payload_too_large")
+        .await;
 
     // Thân trong giới hạn thì qua.
     let request = Request::builder()
@@ -378,7 +380,7 @@ async fn body_qua_lon_bi_tu_choi() {
         .uri("/api/v1/notes/echo")
         .body(Body::from("small"))
         .unwrap();
-    assert_eq!(send(api_with(&config).router, request).await.status(), StatusCode::OK);
+    assert_eq!(send(api_with(&config).router.into_axum(), request).await.status(), StatusCode::OK);
 }
 
 /// Route được module khai giới hạn riêng nhận thân lớn hơn giới hạn chung; route khác
@@ -401,12 +403,15 @@ async fn route_khai_gioi_han_rieng() {
             .unwrap()
     };
 
-    assert_eq!(send(api.router.clone(), echo("x".repeat(2000))).await.status(), StatusCode::OK);
-    let response = send(api.router.clone(), echo("x".repeat(5000))).await;
+    assert_eq!(
+        send(api.router.clone().into_axum(), echo("x".repeat(2000))).await.status(),
+        StatusCode::OK
+    );
+    let response = send(api.router.clone().into_axum(), echo("x".repeat(5000))).await;
     let rejected = problem(response, 413, "payload_too_large").await;
     assert!(rejected.detail.contains("4096 bytes"), "{}", rejected.detail);
     let other = send(
-        api.router,
+        api.router.into_axum(),
         post_json("/api/v1/notes", &format!(r#"{{"title": "{}"}}"#, "x".repeat(2000))),
     );
     problem(other.await, 413, "payload_too_large").await;
@@ -418,7 +423,7 @@ async fn request_chay_qua_lau_bi_cat() {
     config.request_timeout = Duration::from_millis(50);
     let started = Instant::now();
 
-    let response = send(api_with(&config).router, get("/api/v1/notes/slow")).await;
+    let response = send(api_with(&config).router.into_axum(), get("/api/v1/notes/slow")).await;
 
     assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
     let problem = problem(response, 503, "request_timeout").await;
@@ -460,13 +465,16 @@ async fn cors_chi_cho_origin_da_cau_hinh() {
 
     let mut config = default_config();
     config.cors_origins = CorsOrigins::List(vec!["https://app.example.com".to_owned()]);
-    let response = send(api_with(&config).router, preflight("https://app.example.com")).await;
+    let response =
+        send(api_with(&config).router.into_axum(), preflight("https://app.example.com")).await;
     assert_eq!(allow_origin(&response).as_deref(), Some("https://app.example.com"));
-    let response = send(api_with(&config).router, preflight("https://evil.example.com")).await;
+    let response =
+        send(api_with(&config).router.into_axum(), preflight("https://evil.example.com")).await;
     assert_eq!(allow_origin(&response), None);
 
     config.cors_origins = CorsOrigins::Any;
-    let response = send(api_with(&config).router, preflight("https://anything.example.com")).await;
+    let response =
+        send(api_with(&config).router.into_axum(), preflight("https://anything.example.com")).await;
     assert_eq!(allow_origin(&response).as_deref(), Some("*"));
 
     // Trình duyệt gửi được `If-Match` và đọc được `ETag`, `Location`.
@@ -477,7 +485,7 @@ async fn cors_chi_cho_origin_da_cau_hinh() {
         .header(header::ORIGIN, "https://anything.example.com")
         .body(Body::empty())
         .unwrap();
-    let response = send(api_with(&config).router, request).await;
+    let response = send(api_with(&config).router.into_axum(), request).await;
     let exposed = response.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS].to_str().unwrap();
     for name in ["etag", "location", "retry-after", "ratelimit", "ratelimit-policy", "x-request-id"]
     {
@@ -502,7 +510,7 @@ async fn tat_may_chu_cho_request_dang_chay_xong() {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(http::serve(
         listener,
-        app(),
+        autoxide_kernel::http::AppRouter::from_axum(app()),
         async {
             let _ = stopped.await;
         },
@@ -530,7 +538,7 @@ async fn tat_may_chu_khong_cho_qua_thoi_gian_cho_phep() {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(http::serve(
         listener,
-        app(),
+        autoxide_kernel::http::AppRouter::from_axum(app()),
         async {
             let _ = stopped.await;
         },
@@ -552,7 +560,7 @@ async fn tat_may_chu_khong_cho_qua_thoi_gian_cho_phep() {
 async fn tai_lieu_openapi_duoc_phuc_vu_va_khop_voi_router() {
     let api = api_with(&default_config());
 
-    let response = send(api.router, get("/api/v1/openapi.json")).await;
+    let response = send(api.router.into_axum(), get("/api/v1/openapi.json")).await;
 
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
@@ -611,7 +619,7 @@ async fn trang_xem_tai_lieu_chi_co_khi_duoc_bat() {
 
     let mut config = default_config();
     config.api_docs = true;
-    let response = send(api_with(&config).router, get("/api/docs")).await;
+    let response = send(api_with(&config).router.into_axum(), get("/api/docs")).await;
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let html = String::from_utf8(bytes.to_vec()).unwrap();
@@ -915,14 +923,23 @@ async fn qua_gioi_han_thi_429_kem_retry_after() {
 
     // Header RateLimit (bản nháp IETF -12): chính sách `address` 2 request / 2 giây, còn lại giảm dần.
     for available in [1, 0] {
-        let response =
-            app.clone().oneshot(from_client("/api/v1/notes", [192, 0, 2, 1])).await.unwrap();
+        let response = app
+            .clone()
+            .into_axum()
+            .oneshot(from_client("/api/v1/notes", [192, 0, 2, 1]))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["ratelimit-policy"], "\"address\";q=2;w=2");
         let left = response.headers()["ratelimit"].to_str().unwrap().to_owned();
         assert!(left.starts_with(&format!("\"address\";a={available};w=")), "{left}");
     }
-    let limited = app.clone().oneshot(from_client("/api/v1/notes", [192, 0, 2, 1])).await.unwrap();
+    let limited = app
+        .clone()
+        .into_axum()
+        .oneshot(from_client("/api/v1/notes", [192, 0, 2, 1]))
+        .await
+        .unwrap();
 
     assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(limited.headers()[header::RETRY_AFTER], "1");
@@ -934,9 +951,9 @@ async fn qua_gioi_han_thi_429_kem_retry_after() {
     assert_eq!(limited.headers()[header::CONTENT_SECURITY_POLICY], http::API_CSP);
     problem(limited, 429, "rate_limited").await;
     // Client khác vẫn được phục vụ; health check không bị đếm.
-    let other = app.clone().oneshot(from_client("/api/v1/notes", [192, 0, 2, 2])).await;
+    let other = app.clone().into_axum().oneshot(from_client("/api/v1/notes", [192, 0, 2, 2])).await;
     assert_eq!(other.unwrap().status(), StatusCode::OK);
-    let health = app.clone().oneshot(from_client("/health/live", [192, 0, 2, 1])).await;
+    let health = app.clone().into_axum().oneshot(from_client("/health/live", [192, 0, 2, 1])).await;
     assert_ne!(health.unwrap().status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
@@ -958,14 +975,14 @@ async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
         request
     };
 
-    let response = app.clone().oneshot(visitor("203.0.113.9")).await.unwrap();
+    let response = app.clone().into_axum().oneshot(visitor("203.0.113.9")).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     assert_eq!(body, "Some(203.0.113.9) Some(\"test-agent\")");
     // Cùng máy website, khách khác: không bị đếm chung.
-    let other = app.clone().oneshot(visitor("203.0.113.10")).await.unwrap();
+    let other = app.clone().into_axum().oneshot(visitor("203.0.113.10")).await.unwrap();
     assert_eq!(other.status(), StatusCode::OK);
-    let again = app.clone().oneshot(visitor("203.0.113.9")).await.unwrap();
+    let again = app.clone().into_axum().oneshot(visitor("203.0.113.9")).await.unwrap();
     assert_eq!(again.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
@@ -995,13 +1012,14 @@ async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {
     };
 
     // Qua CDN rồi website: địa chỉ trình duyệt.
-    let via_cdn = app.clone().oneshot(call([10, 0, 0, 5], "6.6.6.6, 203.0.113.9, 192.0.2.200"));
+    let via_cdn =
+        app.clone().into_axum().oneshot(call([10, 0, 0, 5], "6.6.6.6, 203.0.113.9, 192.0.2.200"));
     assert_eq!(seen(via_cdn.await.unwrap()).await, "Some(203.0.113.9) Some(\"test-agent\")");
     // Gọi thẳng website, bỏ qua CDN: vẫn địa chỉ trình duyệt.
-    let direct = app.clone().oneshot(call([10, 0, 0, 5], "6.6.6.6, 203.0.113.9"));
+    let direct = app.clone().into_axum().oneshot(call([10, 0, 0, 5], "6.6.6.6, 203.0.113.9"));
     assert_eq!(seen(direct.await.unwrap()).await, "Some(203.0.113.9) Some(\"test-agent\")");
     // Gọi thẳng API từ ngoài dải: header giả bị bỏ qua.
-    let forged = app.clone().oneshot(call([198, 51, 100, 7], "203.0.113.9"));
+    let forged = app.clone().into_axum().oneshot(call([198, 51, 100, 7], "203.0.113.9"));
     assert_eq!(seen(forged.await.unwrap()).await, "Some(198.51.100.7) Some(\"test-agent\")");
 }
 
@@ -1013,8 +1031,12 @@ async fn tat_rate_limiting_thi_khong_gioi_han() {
     let app = api_with(&config).router;
 
     for _ in 0..5 {
-        let response =
-            app.clone().oneshot(from_client("/api/v1/notes", [192, 0, 2, 1])).await.unwrap();
+        let response = app
+            .clone()
+            .into_axum()
+            .oneshot(from_client("/api/v1/notes", [192, 0, 2, 1]))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert!(!response.headers().contains_key("ratelimit"));
     }
@@ -1030,6 +1052,7 @@ fn localized_app() -> Router {
     );
     http::build(&default_config(), OpenApiRouter::new(), vec![("notes", notes_routes())], extras)
         .router
+        .into_axum()
 }
 
 fn with_language(path: &str, language: Option<&str>) -> Request<Body> {
@@ -1080,11 +1103,11 @@ async fn endpoint_deprecated_co_header_va_danh_dau_trong_tai_lieu() {
         extras,
     );
 
-    let old = send(api.router.clone(), get("/api/v1/notes/7")).await;
+    let old = send(api.router.clone().into_axum(), get("/api/v1/notes/7")).await;
     assert_eq!(old.headers()["deprecation"], "@1793491200");
     assert_eq!(old.headers()["sunset"], "Sat, 01 May 2027 00:00:00 GMT");
     assert_eq!(old.headers()[header::LINK], "</api/v2/notes/{id}>; rel=\"successor-version\"");
-    let current = send(api.router.clone(), get("/api/v1/notes")).await;
+    let current = send(api.router.clone().into_axum(), get("/api/v1/notes")).await;
     assert!(!current.headers().contains_key("deprecation"));
 
     let document = serde_json::to_value(&api.openapi).unwrap();

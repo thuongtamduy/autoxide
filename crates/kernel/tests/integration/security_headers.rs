@@ -12,8 +12,9 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
 use autoxide_kernel::http::{API_CSP, DOCS_CSP};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
+use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
-use axum::http::{Method, header};
+use axum::http::header;
 use axum::response::IntoResponse;
 
 /// Return a file with its own, stricter policy.

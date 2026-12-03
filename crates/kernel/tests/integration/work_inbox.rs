@@ -13,8 +13,8 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 const DEMO_REVIEW: Permission = Permission::new("demo.review", "Review demo things.");
 const DEMO_SLOW: Permission = Permission::new("demo.slow", "See the slow source.");

@@ -30,7 +30,7 @@ async fn start(database: &TestDatabase) -> (Api, Database) {
 
 async fn get(api: &Api, path: &str) -> (StatusCode, String, serde_json::Value) {
     let request = Request::builder().uri(path).body(Body::empty()).unwrap();
-    let response = api.router.clone().oneshot(request).await.unwrap();
+    let response = api.router.clone().into_axum().oneshot(request).await.unwrap();
     let status = response.status();
     let content_type = response.headers()[header::CONTENT_TYPE].to_str().unwrap().to_owned();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();

@@ -59,6 +59,7 @@ fn app(authenticator: Option<Arc<dyn Authenticator>>) -> Router {
         http::Extras::default().authenticator(authenticator),
     )
     .router
+    .into_axum()
 }
 
 async fn call(app: Router, authorization: Option<&str>) -> (StatusCode, serde_json::Value) {

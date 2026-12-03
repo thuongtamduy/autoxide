@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use autoxide_kernel::doctor::{Check, Finding, Probe};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 /// Đếm số lần chạy để thấy kết quả được giữ một phút.
 struct Counted(Arc<AtomicUsize>, Finding);

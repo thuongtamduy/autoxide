@@ -2,8 +2,8 @@
 //! `Retry-After`; khách B không bị khách A làm nghẽn. Đếm trong bộ nhớ và đếm chung qua database.
 
 use autoxide_kernel::module::Manifest;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::json;
 
 async fn app(test: &TestDatabase, store: &str) -> TestApp {
