@@ -31,6 +31,9 @@ const MAX_RELATION_PAGES: usize = 10;
 const MAX_CALLS: usize = 50;
 const MAX_CONCURRENT_CALLS: usize = 4;
 const MAX_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+// Tổng byte thân REST một request GraphQL đọc về: thân đã parse được giữ tới khi trả lời xong (kể cả phần không ai
+// chọn), và một số nhỏ trong JSON chiếm 32 byte khi đã parse — 20 alias cùng đọc một bản ghi lớn giữ 20 bản cùng lúc.
+const MAX_BODY_BYTES_TOTAL: usize = 16 * 1024 * 1024;
 
 // Header của request GraphQL KHÔNG chép sang request nội bộ: thân, điều kiện, khoá và duyệt là của từng field;
 // nén để đọc thẳng JSON.
@@ -121,6 +124,7 @@ pub(crate) struct Caller {
     calls: AtomicUsize,
     permits: tokio::sync::Semaphore,
     output: AtomicUsize,
+    bodies: AtomicUsize,
 }
 
 /// Deadline of one internal REST call, read by the GraphQL sub-router's timeout layer.
@@ -168,6 +172,7 @@ impl Caller {
             calls: AtomicUsize::new(0),
             permits: tokio::sync::Semaphore::new(MAX_CONCURRENT_CALLS),
             output: AtomicUsize::new(0),
+            bodies: AtomicUsize::new(0),
         }
     }
 
@@ -230,6 +235,14 @@ pub(super) async fn call(
     let bytes = axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES)
         .await
         .map_err(|_| internal("the REST answer is too large for GraphQL"))?;
+    let read = caller.bodies.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
+    if read > MAX_BODY_BYTES_TOTAL {
+        return Err(coded(
+            "The REST answers behind this query are too large together; select fewer top-level fields or ask \
+             for smaller pages.",
+            "graphql_response_too_large",
+        ));
+    }
     let json: Json = if bytes.is_empty() {
         Json::Null
     } else {
