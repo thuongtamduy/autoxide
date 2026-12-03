@@ -879,8 +879,8 @@ Câu hỏi: ô tìm `q` của danh sách trong `support` (phiếu), `forms` (bà
 còn `LIKE '%…%'` trên cột dạng `fold` — có nên chuyển sang `SearchIndex` (bảng `kernel_search_docs` + chỉ mục trigram)?
 
 Đo `support` (`GET /tickets?q=`, đúng hàm `TicketService::list`, trang 20, mới trước): bài
-`modules/support/src/tests/bench_search.rs` (`BENCH_ROWS=5000 cargo test -p autoxide-support --lib do_tim_phieu --
---ignored --nocapture`, thêm `TEST_DATABASE_URL` cho Postgres). Tiêu đề 8 âm tiết lấy theo Zipf trên ~3 000 âm tiết
+`modules/support/src/tests/bench_search.rs` (`cargo test -p autoxide-support --lib do_tim_phieu --
+--ignored --nocapture`, cỡ ở hằng `ROWS`, thêm `TEST_DATABASE_URL` cho Postgres). Tiêu đề 8 âm tiết lấy theo Zipf trên ~3 000 âm tiết
 tiếng Việt (như bài đo của kernel), một khách, bản debug, sau `ANALYZE`, có khởi động, trung vị 9 lần. Máy cloud 4 vCPU,
 PostgreSQL 16 cùng máy.
 

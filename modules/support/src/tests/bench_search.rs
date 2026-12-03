@@ -1,4 +1,4 @@
-//! Đo ô tìm `q` của danh sách phiếu (chạy tay: `BENCH_ROWS=5000 cargo test -p autoxide-support --lib
+//! Đo ô tìm `q` của danh sách phiếu (chạy tay: `cargo test -p autoxide-support --lib
 //! do_tim_phieu -- --ignored --nocapture`, thêm `TEST_DATABASE_URL` để đo Postgres).
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
@@ -47,10 +47,13 @@ fn vocabulary(next: &mut impl FnMut() -> u64) -> Vec<String> {
     words
 }
 
+/// Số phiếu nạp (đã đo 5 000 và 50 000: sửa hằng số này).
+const ROWS: usize = 5000;
+
 #[tokio::test]
 #[ignore = "đo hiệu năng, chạy tay"]
 async fn do_tim_phieu() {
-    let rows: usize = std::env::var("BENCH_ROWS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000);
+    let rows = ROWS;
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let tenant = app.default_tenant();
