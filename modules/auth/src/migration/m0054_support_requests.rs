@@ -80,7 +80,7 @@ impl autoxide_kernel::migration::Migration for Migration {
             Alter::table("auth_support_grant").add_column(schema::text_null("permissions")),
         );
         plan.create_index(
-            Index::new("auth_support_grant_expiry_idx")
+            Index::new("auth_support_grant_expiry_sweep_idx")
                 .on("auth_support_grant", ["expiry_recorded", "expires_at"]),
         );
         // Nhận lại event duyệt không tạo lần cấp thứ hai.
@@ -92,7 +92,7 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn down(&self, plan: &mut Plan) {
         plan.drop_index("auth_support_grant_request_unique", "auth_support_grant");
-        plan.drop_index("auth_support_grant_expiry_idx", "auth_support_grant");
+        plan.drop_index("auth_support_grant_expiry_sweep_idx", "auth_support_grant");
         plan.alter_table(Alter::table("auth_support_grant").drop_column("permissions"));
         plan.alter_table(Alter::table("auth_support_grant").drop_column("expiry_recorded"));
         plan.alter_table(Alter::table("auth_support_grant").drop_column("withhold_notice"));
