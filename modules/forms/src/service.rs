@@ -70,24 +70,26 @@ impl FormsService {
         }
     }
 
-    /// Thời hạn giữ bài mặc định của khách `tenant` (form không tự đặt): `forms.retention_days` của
-    /// khách, thiếu thì `AUTOXIDE_FORMS_RETENTION_DAYS`.
-    pub(crate) async fn retention_days(&self, tenant: &TenantContext) -> Result<u32, Error> {
-        let setting = &crate::config::TENANT_RETENTION_DAYS;
-        let days = parsed_setting(
-            self.settings.as_ref(),
-            tenant,
-            setting,
-            crate::config::tenant_retention_days,
-        )
-        .await?;
-        Ok(days.unwrap_or(self.config.retention_days))
-    }
-
     /// Nơi lưu file xuất của khách `tenant` (khoá có tiền tố khách).
     pub(crate) fn store(&self, tenant: &TenantContext) -> TenantStorage {
         TenantStorage::new(self.storage.clone(), tenant)
     }
+}
+
+/// Thời hạn giữ bài mặc định của khách: cấu hình theo khách `forms.retention_days` (khi có `settings`), thiếu thì
+/// `AUTOXIDE_FORMS_RETENTION_DAYS`.
+pub(crate) async fn retention_days(
+    settings: Option<&dyn TenantSettings>,
+    config: &crate::config::FormsConfig,
+    tenant: &TenantContext,
+) -> Result<u32, Error> {
+    let Some(settings) = settings else {
+        return Ok(config.retention_days);
+    };
+    let setting = &crate::config::TENANT_RETENTION_DAYS;
+    let days =
+        parsed_setting(settings, tenant, setting, crate::config::tenant_retention_days).await?;
+    Ok(days.unwrap_or(config.retention_days))
 }
 
 /// Bây giờ, cắt tới micro giây để hai database trả cùng giá trị.

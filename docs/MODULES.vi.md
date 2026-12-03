@@ -151,7 +151,7 @@ Tắt một module **không bao giờ xoá gì**. Database đã có bảng của
 vẫn áp migration mới của module cho các bảng đó, và bật lại module là dùng tiếp từ đó.
 
 Trong lúc tắt, module vẫn tham gia dữ liệu cá nhân và vòng đời khách ("chế độ nghỉ") — không route,
-không tool MCP, không job, không nhận event khác, nhưng:
+không tool MCP, không job nào ngoài việc dọn theo thời hạn lưu, không nhận event khác, nhưng:
 
 - bản xuất dữ liệu của một người (`GET /api/v1/auth/me/export`, yêu cầu truy cập của chủ thể) có phần
   của nó, và xoá tài khoản thì xoá / ẩn danh dữ liệu của người đó trong nó, như khi bật;
@@ -160,12 +160,17 @@ không tool MCP, không job, không nhận event khác, nhưng:
   được áp cho bảng của nó ở cả hai database trước, và chỉ ở nơi nó đã có bảng);
 - `files` tắt vẫn đọc cấu hình của nó và mở kho, nên xoá tài khoản xoá cả nội dung file, và `conversations`
   xoá bản ghi âm qua kho đó và bộ nối thoại đang bật; không mở được kho thì việc xoá được thử lại (không báo
-  xong khi nội dung còn nằm lại).
+  xong khi nội dung còn nằm lại);
+- xoá hẳn một khách thì trước hết xoá thứ module giữ ngoài database và kho của khách: `conversations` xoá bản
+  ghi âm còn ở nhà cung cấp thoại qua bộ nối thoại đang bật; bộ nối đó tắt thì việc xoá dừng trước khi xoá gì
+  và khách vẫn ở trạng thái tạm khoá, bật bộ nối rồi chạy lại;
+- module có thể giữ việc dọn theo thời hạn lưu chạy cả khi tắt: `forms` vẫn xoá bài quá thời hạn giữ, dấu vết
+  IP hết hạn và bản xuất CSV quá hạn, theo lịch thường lệ và chỉ ở database có bảng của nó.
 
 Đây là nghĩa vụ của pháp luật bảo vệ dữ liệu cá nhân (Việt Nam: Luật 91/2025/QH15, Nghị định
 356/2025/NĐ-CP), nên không phụ thuộc bạn còn dùng module hay không. Những việc vẫn chưa làm khi tắt:
 
-- dọn dữ liệu của nó theo thời hạn lưu không chạy (job của module không chạy);
+- dọn dữ liệu của nó theo thời hạn lưu không chạy, trừ module giữ việc đó chạy (ở trên);
 - khách tạo trong lúc đó không có dữ liệu khởi đầu của module;
 - event module khác phát trong lúc đó không được giao bù về sau.
 

@@ -47,6 +47,9 @@ pub struct ClaimRequest<'a> {
     pub now: Timestamp,
     pub until: Timestamp,
     pub limit: u64,
+    /// Only jobs of these kinds (all kinds when `None`): a turned-off module runs only its retention jobs and
+    /// leaves its other queued jobs waiting for it to be turned on again.
+    pub kinds: Option<&'a [&'static str]>,
 }
 
 impl<'a> ClaimRequest<'a> {
@@ -58,7 +61,13 @@ impl<'a> ClaimRequest<'a> {
         until: Timestamp,
         limit: u64,
     ) -> Self {
-        ClaimRequest { table, tenant: None, worker, now, until, limit }
+        ClaimRequest { table, tenant: None, worker, now, until, limit, kinds: None }
+    }
+
+    /// Only jobs of these kinds.
+    pub const fn only_kinds(mut self, kinds: &'a [&'static str]) -> Self {
+        self.kinds = Some(kinds);
+        self
     }
 
     /// Only jobs of `tenant`.
@@ -133,8 +142,17 @@ pub(crate) fn pending(now: Timestamp) -> Condition {
         )
 }
 
+/// The condition "due" of [`pending`], limited to `kinds` when given.
+pub(crate) fn pending_of(now: Timestamp, kinds: Option<&[&'static str]>) -> Condition {
+    let condition = pending(now);
+    match kinds {
+        Some(kinds) => condition.add(Expr::col(Alias::new("kind")).is_in(kinds.iter().copied())),
+        None => condition,
+    }
+}
+
 fn candidates(request: &ClaimRequest<'_>) -> SelectStatement {
-    let mut condition = pending(request.now);
+    let mut condition = pending_of(request.now, request.kinds);
     if let Some(tenant) = request.tenant {
         condition = condition.add(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()));
     }

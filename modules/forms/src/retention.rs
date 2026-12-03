@@ -15,16 +15,19 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::storage::Storage;
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::throttle::Throttle;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::config::FormsConfig;
 use crate::entity::{export, form, submission};
 use crate::events::{self, Change};
 use crate::service::{FormsService, now};
@@ -58,7 +61,70 @@ impl JobHandler for Cleanup {
     }
 }
 
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, không có service — không ghi event (không ai giao event của module tắt), kho file đọc lúc chạy từ sổ
+/// database (kho của `files` đang bật hay `files` "nghỉ"), cấu hình theo khách và bộ chống spam của kernel nếu có.
+pub(crate) struct DormantCleanup {
+    pub config: FormsConfig,
+    pub databases: DatabaseRegistry,
+    pub guard: Option<Arc<SpamGuard>>,
+    pub settings: Option<Arc<dyn TenantSettings>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantCleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let sweep = Sweep {
+            config: &self.config,
+            settings: self.settings.as_deref(),
+            guard: self.guard.as_deref(),
+            outbox: None,
+            storage: self.databases.shared_storage(),
+        };
+        let all = job.all_tenants("forms retention sweep (module turned off)");
+        sweep.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+    }
+}
+
+/// Thứ việc dọn theo hạn cần: của service khi module bật, của phần "nghỉ" khi tắt.
+pub(crate) struct Sweep<'a> {
+    pub config: &'a FormsConfig,
+    /// Cấu hình theo khách (`forms.retention_days`); thiếu thì dùng mặc định của bản cài.
+    pub settings: Option<&'a dyn TenantSettings>,
+    /// Dọn nonce của bộ chống spam; thiếu thì bỏ qua (nonce không chứa dữ liệu cá nhân).
+    pub guard: Option<&'a SpamGuard>,
+    /// Ghi event `forms.submissions_expired`; module tắt thì không.
+    pub outbox: Option<&'a Outbox>,
+    /// Nơi lưu file xuất CSV. Thiếu mà còn file quá hạn thì báo lỗi (job thử lại), không xoá dòng khi file còn.
+    pub storage: Option<Arc<dyn Storage>>,
+}
+
 impl FormsService {
+    /// Bộ dọn theo hạn của module đang bật.
+    pub(crate) fn sweep(&self) -> Sweep<'_> {
+        Sweep {
+            config: &self.config,
+            settings: Some(self.settings.as_ref()),
+            guard: Some(&self.guard),
+            outbox: Some(&self.outbox),
+            storage: Some(self.storage.clone()),
+        }
+    }
+
+    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
+    pub(crate) async fn cleanup(
+        &self,
+        databases: &DatabaseRegistry,
+        database: &Database,
+        all: AllTenants<'_>,
+        now: Timestamp,
+    ) -> Result<Cleaned, Error> {
+        self.sweep().cleanup(databases, database, all, now).await
+    }
+}
+
+impl Sweep<'_> {
     /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
     /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
     pub(crate) async fn cleanup(
@@ -90,9 +156,17 @@ impl FormsService {
                 .into_iter()
                 .map(|(id,): (TenantKey,)| id.as_uuid()),
         );
+        // Một khách lỗi (vd thiếu kho file khi module tắt) không chặn các khách sau và phần quét cả database; báo lỗi
+        // đầu tiên ở cuối để job được thử lại.
+        let mut failed = None;
         for id in tenants {
             match databases.tenant(TenantId::from_uuid(id)).await {
-                Ok(tenant) => self.cleanup_tenant(&tenant, now, &mut cleaned).await?,
+                Ok(tenant) => {
+                    if let Err(error) = self.cleanup_tenant(&tenant, now, &mut cleaned).await {
+                        tracing::warn!(tenant_id = %id, code = error.code(), "forms cleanup failed for a tenant");
+                        failed.get_or_insert(error);
+                    }
+                }
                 // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
                 Err(error) => {
                     tracing::warn!(tenant_id = %id, error = %error, "forms cleanup skipped a tenant");
@@ -123,7 +197,9 @@ impl FormsService {
             .filter(!submission::Model::FORM_ID.in_sub(write.sub(form::Model::ID)))
             .exec()
             .await?;
-        self.guard.purge_nonces(&write, "forms").await?;
+        if let Some(guard) = self.guard {
+            guard.purge_nonces(&write, "forms").await?;
+        }
         write.commit().await?;
         Throttle::new("forms", 1, Duration::from_secs(3600))?
             .purge(database, now - autoxide_kernel::time::Duration::from_hours(24))
@@ -138,7 +214,10 @@ impl FormsService {
                 "forms cleanup"
             );
         }
-        Ok(cleaned)
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(cleaned),
+        }
     }
 
     /// Phần dọn của khách `tenant`: bài quá hạn giữ của từng form, bản xuất quá hạn.
@@ -168,8 +247,17 @@ impl FormsService {
                 cleaned.expired += self.expire(tenant, form, before, None, "retention").await?;
             }
         }
-        let expired = self.expired_exports(tenant, now).await?;
-        cleaned.exports += self.purge_exports(tenant, expired).await?;
+        let expired = crate::submissions::exports::expired_exports(tenant, now).await?;
+        if !expired.is_empty() {
+            let storage = self.storage.clone().ok_or_else(|| {
+                Error::internal(
+                    "module `forms` is turned off and no file storage is available (module `files` and \
+                     AUTOXIDE_FILES_*): expired CSV exports cannot be deleted yet",
+                )
+            })?;
+            cleaned.exports +=
+                crate::submissions::exports::purge_exports(&storage, tenant, expired).await?;
+        }
         Ok(())
     }
 
@@ -190,14 +278,16 @@ impl FormsService {
             condition = condition.with(submission::Model::STATUS.eq(status.as_str().to_owned()));
         }
         let count = transaction.delete::<submission::Model>().filter(condition).exec().await?;
-        if count > 0 {
+        if count > 0
+            && let Some(outbox) = self.outbox
+        {
             let change = Change {
                 before: Some(
                     json!({"org_id": form.org_id, "form_id": form.id, "form_key": form.key, "count": count, "reason": reason}),
                 ),
                 after: None,
             };
-            self.outbox
+            outbox
                 .record(
                     &transaction,
                     tenant,
@@ -209,5 +299,10 @@ impl FormsService {
         }
         transaction.commit().await?;
         Ok(count)
+    }
+
+    /// Thời hạn giữ bài mặc định của khách (`forms.retention_days`, thiếu thì `AUTOXIDE_FORMS_RETENTION_DAYS`).
+    async fn retention_days(&self, tenant: &TenantContext) -> Result<u32, Error> {
+        crate::service::retention_days(self.settings, self.config, tenant).await
     }
 }
