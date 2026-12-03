@@ -528,7 +528,9 @@ jobs:
   # Bản thử (`-rc.N`) đăng là pre-release: npm dist-tag `next`, PyPI/crates.io tự coi là pre-release.
   npm:
     needs: [verify, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    # Công tắc đăng gói: lần đăng ĐẦU TIÊN phải là bản 1.0 (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
+    # Biến repository PUBLISH_PACKAGES chưa đặt thành 'true' thì job bị bỏ qua (skipped, không đỏ).
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PACKAGES == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: npm
@@ -575,7 +577,9 @@ jobs:
 
   pypi:
     needs: [verify, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    # Công tắc đăng gói: lần đăng ĐẦU TIÊN phải là bản 1.0 (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
+    # Biến repository PUBLISH_PACKAGES chưa đặt thành 'true' thì job bị bỏ qua (skipped, không đỏ).
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PACKAGES == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: pypi
@@ -599,7 +603,9 @@ jobs:
 
   crates-io:
     needs: [verify, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    # Công tắc đăng gói: lần đăng ĐẦU TIÊN phải là bản 1.0 (đăng không hoàn tác được, tên gói giữ vĩnh viễn).
+    # Biến repository PUBLISH_PACKAGES chưa đặt thành 'true' thì job bị bỏ qua (skipped, không đỏ).
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PACKAGES == 'true' }}
     runs-on: ubuntu-24.04
     # Lần đầu 44 crate mới chạm giới hạn crate mới của crates.io (5 liền, rồi 1 mỗi 10 phút ≈ 390 phút): job chờ rồi thử
     # lại tới gần trần 6 giờ của GitHub; chưa xin nâng giới hạn thì chắc chắn phải chạy lại job một lần.
