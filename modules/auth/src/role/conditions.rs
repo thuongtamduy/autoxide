@@ -43,13 +43,24 @@ pub(crate) struct WorkingHours {
     /// Start, `HH:MM`, inclusive.
     #[schema(example = "08:00")]
     pub from: String,
-    /// End, `HH:MM`, exclusive; must be after `from` (a shift past midnight is two entries' worth of hours:
-    /// not supported, give the longer part).
+    /// End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+    /// not supported).
     #[schema(example = "18:00")]
     pub to: String,
     /// IANA time zone the hours are in.
     #[schema(example = "Asia/Ho_Chi_Minh")]
     pub time_zone: String,
+}
+
+/// `to` cho "hết ngày".
+const END_OF_DAY: &str = "24:00";
+
+/// Đọc `to`: `Some(None)` là hết ngày (`24:00`), `Some(Some(giờ))`, `None` khi sai dạng.
+fn end_of(raw: &str) -> Option<Option<TimeOfDay>> {
+    if raw.trim() == END_OF_DAY {
+        return Some(None);
+    }
+    TimeOfDay::parse_hm(raw).map(Some)
 }
 
 /// Địa chỉ và thời điểm của request đang xác thực.
@@ -110,7 +121,7 @@ impl Conditions {
             hours.days.sort_unstable();
             hours.days.dedup();
             let from = TimeOfDay::parse_hm(&hours.from);
-            let to = TimeOfDay::parse_hm(&hours.to);
+            let to = end_of(&hours.to);
             if from.is_none() {
                 problems.push(FieldError::new(
                     format!("{field}from"),
@@ -122,7 +133,7 @@ impl Conditions {
                 problems.push(FieldError::new(format!("{field}to"), "invalid", "must be `HH:MM`"));
             }
             if let (Some(from), Some(to)) = (from, to) {
-                if from >= to {
+                if to.is_some_and(|to| from >= to) {
                     problems.push(FieldError::new(
                         format!("{field}to"),
                         "invalid",
@@ -130,7 +141,7 @@ impl Conditions {
                     ));
                 }
                 hours.from = from.to_hm();
-                hours.to = to.to_hm();
+                hours.to = to.map_or_else(|| END_OF_DAY.to_owned(), TimeOfDay::to_hm);
             }
             if TimeZone::get(&hours.time_zone).is_none() {
                 problems.push(FieldError::new(
@@ -182,14 +193,14 @@ impl Conditions {
             let (Some(zone), Some(from), Some(to)) = (
                 TimeZone::get(&hours.time_zone),
                 TimeOfDay::parse_hm(&hours.from),
-                TimeOfDay::parse_hm(&hours.to),
+                end_of(&hours.to),
             ) else {
                 return false;
             };
             let local = facts.now.to_local(&zone);
             let day = u8::try_from(local.day_of_week().number_from_monday()).unwrap_or(0);
             let time = local.time();
-            if !hours.days.contains(&day) || time < from || time >= to {
+            if !hours.days.contains(&day) || time < from || to.is_some_and(|to| time >= to) {
                 return false;
             }
         }
@@ -241,6 +252,20 @@ mod tests {
         let stored = office.stored().unwrap();
         assert_eq!(Conditions::from_stored(Some(&stored)), Some(office));
         assert_eq!(Conditions::default().stored(), None);
+        // Tới hết ngày.
+        let late = Conditions {
+            allowed_ips: Vec::new(),
+            hours: Some(WorkingHours {
+                days: vec![3],
+                from: "20:00".to_owned(),
+                to: "24:00".to_owned(),
+                time_zone: "UTC".to_owned(),
+            }),
+        }
+        .checked("")
+        .unwrap();
+        assert!(late.hold(&at("2026-12-02T23:59:30Z", "203.0.113.7")));
+        assert!(!late.hold(&at("2026-12-03T00:00:30Z", "203.0.113.7")));
         // Cột hỏng: không bao giờ thoả.
         let broken = Conditions::from_stored(Some("{oops")).unwrap();
         assert!(!broken.hold(&at("2026-12-02T02:00:00Z", "203.0.113.7")));

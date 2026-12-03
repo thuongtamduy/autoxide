@@ -4675,8 +4675,8 @@ export type Conditions = {
     /** IANA time zone the hours are in. */
     time_zone: string;
     /**
-     * End, `HH:MM`, exclusive; must be after `from` (a shift past midnight is two entries' worth of hours:
-     * not supported, give the longer part).
+     * End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+     * not supported).
      */
     to: string;
   } | null;

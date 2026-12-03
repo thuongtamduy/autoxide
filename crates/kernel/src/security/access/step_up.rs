@@ -31,6 +31,9 @@ pub struct StepUp {
     pub require_multi_factor: bool,
     /// Permissions the tenant marked as sensitive, besides those whose `risk` is `destructive` or `money`.
     marked: Option<Arc<[String]>>,
+    /// `false`: the tenant switched re-confirmation off; the authentication facts are kept only so entering
+    /// another tenant can apply THAT tenant's policy.
+    enforced: bool,
 }
 
 impl StepUp {
@@ -42,7 +45,20 @@ impl StepUp {
             multi_factor: false,
             require_multi_factor: false,
             marked: None,
+            enforced: true,
         }
+    }
+
+    /// Keeps the authentication facts but asks nothing (the tenant switched re-confirmation off).
+    #[must_use]
+    pub fn not_enforced(mut self) -> Self {
+        self.enforced = false;
+        self
+    }
+
+    /// Whether re-confirmation is asked at all.
+    pub fn is_enforced(&self) -> bool {
+        self.enforced
     }
 
     /// The most recent authentication used a second factor or a passkey (`true`) or one factor.
@@ -108,7 +124,9 @@ impl Principal {
     /// A caller without [`StepUp`] attached (API key, job) is not asked,
     /// like [`require`](Self::require).
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
-        let Some(step_up) = &self.step_up else { return Ok(()) };
+        let Some(step_up) = self.step_up.as_ref().filter(|step_up| step_up.enforced) else {
+            return Ok(());
+        };
         let recent = step_up
             .authenticated_at
             .is_some_and(|at| Duration::from(Timestamp::now() - at) <= step_up.window);
@@ -117,29 +135,25 @@ impl Principal {
             return Ok(());
         }
         let seconds = step_up.window.as_secs().max(0);
-        let (message, acr_values) = if step_up.require_multi_factor {
-            (
-                "`{permission}` is a sensitive permission: confirm it is you again with a passkey or \
-                 an authenticator code (`POST /api/v1/auth/me/reauth`; this workspace does not accept \
-                 a password alone for it), then retry with the access token it returns. A \
-                 confirmation lasts {minutes} minutes.",
-                format!(", acr_values=\"{ACR_MULTI_FACTOR}\""),
-            )
+        // Một mã lỗi, một câu (khoá i18n): khác nhau chỉ ở danh sách cách xác nhận, là tên `method` của API.
+        let (methods, acr_values) = if step_up.require_multi_factor {
+            ("passkey, totp", format!(", acr_values=\"{ACR_MULTI_FACTOR}\""))
         } else {
-            (
-                "`{permission}` is a sensitive permission: confirm it is you again (passkey, \
-                 authenticator code or password) with `POST /api/v1/auth/me/reauth`, then retry \
-                 with the access token it returns. A confirmation lasts {minutes} minutes.",
-                String::new(),
-            )
+            ("passkey, totp, password, email_link, phone_code", String::new())
         };
-        Err(Error::unauthenticated("step_up_required", message)
-            .with_param("permission", permission.name())
-            .with_param("minutes", seconds / 60)
-            .with_challenge(format!(
-                "Bearer error=\"insufficient_user_authentication\", error_description=\"A recent \
-                 sign-in is required\"{acr_values}, max_age={seconds}"
-            )))
+        Err(Error::unauthenticated(
+            "step_up_required",
+            "`{permission}` is a sensitive permission: confirm it is you again with \
+             `POST /api/v1/auth/me/reauth` using one of the `method`s {methods}, then retry with the \
+             access token it returns. A confirmation lasts {minutes} minutes.",
+        )
+        .with_param("permission", permission.name())
+        .with_param("methods", methods)
+        .with_param("minutes", seconds / 60)
+        .with_challenge(format!(
+            "Bearer error=\"insufficient_user_authentication\", error_description=\"A recent \
+             sign-in is required\"{acr_values}, max_age={seconds}"
+        )))
     }
 }
 

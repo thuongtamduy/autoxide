@@ -22,7 +22,9 @@ pub(crate) const STEP_UP: TenantSetting = TenantSetting::new(
      sign-in or confirmation must have used a passkey or an authenticator code (RFC 9470 `acr` = \
      `mfa`). `false`: any valid session may do them.",
 )
-.checked(check_level);
+.checked(check_level)
+// Đổi chính sách step-up cũng đòi xác nhận lại (theo mức hiện tại): phiên cũ bị đánh cắp không tắt được nó trước.
+.needs_step_up();
 
 /// Cấu hình theo khách: permission khách tự đánh dấu là nhạy cảm (đòi xác nhận lại dù `risk` thấp).
 pub(crate) const STEP_UP_PERMISSIONS: TenantSetting = TenantSetting::new(
@@ -31,7 +33,8 @@ pub(crate) const STEP_UP_PERMISSIONS: TenantSetting = TenantSetting::new(
      `customers.export,auth.users.manage`): a signed-in user needs a recent confirmation for them, as \
      for deleting for good. Empty (default): only the built-in sensitive permissions.",
 )
-.checked(check_permissions);
+.checked(check_permissions)
+.needs_step_up();
 
 /// Mức đòi hỏi của khách.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +112,12 @@ impl StepUpPolicy {
         let level = parsed_setting(settings.as_ref(), tenant, &STEP_UP, parse_level).await?;
         let level = level.unwrap_or(Level::Recent);
         if level == Level::Off {
-            return Ok(principal);
+            // Giữ dữ kiện xác thực (không đòi gì): vào khách khác thì áp chính sách của khách đó.
+            return Ok(principal.with_step_up(
+                StepUp::new(authenticated_at, self.window)
+                    .with_multi_factor(multi_factor)
+                    .not_enforced(),
+            ));
         }
         let marked =
             parsed_setting(settings.as_ref(), tenant, &STEP_UP_PERMISSIONS, parse_permissions)

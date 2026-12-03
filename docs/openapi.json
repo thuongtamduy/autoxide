@@ -14625,7 +14625,7 @@
                     "x-autoxide-untrusted": true
                   },
                   "to": {
-                    "description": "End, `HH:MM`, exclusive; must be after `from` (a shift past midnight is two entries' worth of hours:\nnot supported, give the longer part).",
+                    "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
                     "example": "18:00",
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -128192,7 +128192,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it)."
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -212343,7 +212343,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -212457,7 +212457,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -216333,7 +216333,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -216476,7 +216476,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

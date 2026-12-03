@@ -290,7 +290,8 @@
   "field:must be `HH:MM`": "phải có dạng `HH:MM`",
   "field:must be `true`, `multi_factor` or `false`": "phải là `true`, `multi_factor` hoặc `false`",
   "field:must be after `from`": "phải sau `from`",
-  "field:must be an IANA time zone like `Asia/Ho_Chi_Minh`": "phải là múi giờ IANA, ví dụ `Asia/Ho_Chi_Minh`",
+  "field:must be an IANA time zone like `Asia/Ho_Chi_Minh`": "phải là múi giờ IANA, vd `Asia/Ho_Chi_Minh`",
   "field:must be at most {max} permission names like `customers.export`, comma-separated": "phải là tối đa {max} tên permission dạng `customers.export`, cách nhau bằng dấu phẩy",
-  "field:must list days from 1 (Monday) to 7 (Sunday)": "phải liệt kê các ngày từ 1 (thứ Hai) đến 7 (Chủ nhật)"
+  "field:must list days from 1 (Monday) to 7 (Sunday)": "phải liệt kê các ngày từ 1 (thứ Hai) đến 7 (Chủ nhật)",
+  "auth.own_conditions": "Bạn không thể đổi hay bỏ điều kiện trên membership của chính mình. Hãy nhờ một quản trị viên khác."
 }

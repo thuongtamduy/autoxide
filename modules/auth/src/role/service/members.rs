@@ -451,6 +451,29 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
+        // Không ai tự nới điều kiện của chính mình (bước 54 P5): nút đang có điều kiện mà lần gán mới đổi hay bỏ nó
+        // → từ chối. Thêm điều kiện cho mình (thu hẹp) thì được.
+        if actor.user_id() == user_id {
+            let root = root_of(tenant.id()).as_uuid();
+            let loosened = held.iter().any(|row| {
+                let org = row.org_id.unwrap_or(root);
+                let Some(before) = row.conditions.as_deref() else { return false };
+                let after = wanted
+                    .iter()
+                    .zip(&conditions_of)
+                    .find(|((wanted_org, _), _)| *wanted_org == org)
+                    .map(|(_, conditions)| conditions.as_deref());
+                matches!(after, Some(after) if after != Some(before))
+            });
+            if loosened {
+                transaction.rollback().await?;
+                return Err(Error::forbidden(
+                    "auth.own_conditions",
+                    "You cannot change or remove the conditions on your own memberships. Ask another \
+                     administrator.",
+                ));
+            }
+        }
         let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
@@ -795,8 +818,14 @@ pub(crate) async fn add_roles(
     Ok(())
 }
 
-/// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng).
-pub(crate) async fn root_roles(tenant: &TenantContext, user_id: Uuid) -> Result<Vec<Uuid>, Error> {
+/// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request
+/// đang xác thực): bỏ role mà điều kiện của membership (bước 54 P5) không thoả — không thì vào khách con là đường
+/// vòng qua điều kiện. `None` (liệt kê, không phải quyết định quyền): điều kiện coi như thoả.
+pub(crate) async fn root_roles(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    facts: Option<&crate::role::conditions::RequestFacts>,
+) -> Result<Vec<Uuid>, Error> {
     let root = root_of(tenant.id()).as_uuid();
     Ok(tenant
         .db()
@@ -807,6 +836,10 @@ pub(crate) async fn root_roles(tenant: &TenantContext, user_id: Uuid) -> Result<
         .all()
         .await?
         .into_iter()
+        .filter(|row| match (facts, Conditions::from_stored(row.conditions.as_deref())) {
+            (Some(facts), Some(conditions)) => conditions.hold(facts),
+            _ => true,
+        })
         .map(|row| row.role_id)
         .collect())
 }

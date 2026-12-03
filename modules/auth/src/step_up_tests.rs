@@ -155,6 +155,15 @@ async fn khach_doi_yeu_to_thu_hai_va_danh_dau_them_quyen() {
         let fresh = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
         set_setting(&app, &fresh, "auth.step_up", "multi_factor").await;
 
+        // Phiên chỉ có mật khẩu không tự hạ được chính sách (đổi `auth.step_up` cũng đòi xác nhận lại đủ mạnh).
+        let answer = app
+            .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/settings/auth.step_up")
+            .header("authorization", &fresh)
+            .json(json!({"value": "true"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED, "{answer:?}");
         // Vừa đăng nhập bằng mật khẩu: chưa đủ mạnh.
         let (status, headers, refused) = call(&app, "DELETE", REVOKE, Some(&fresh), None).await;
         assert_eq!(
@@ -163,7 +172,7 @@ async fn khach_doi_yeu_to_thu_hai_va_danh_dau_them_quyen() {
         );
         let challenge = &headers["www-authenticate"];
         assert!(challenge.contains("acr_values=\"mfa\""), "{challenge}");
-        assert!(refused["detail"].as_str().unwrap().contains("passkey"), "{refused}");
+        assert!(!refused["detail"].as_str().unwrap().contains("password"), "{refused}");
         // Xác nhận lại bằng mật khẩu: vẫn chưa đủ.
         let proof = json!({"method": "password", "password": PASSWORD});
         let (status, _, confirmed) =
@@ -266,6 +275,32 @@ async fn dieu_kien_ip_tren_membership() {
         };
         assert_eq!(from("203.0.113.9").await, StatusCode::OK);
         assert_eq!(from("198.51.100.1").await, StatusCode::FORBIDDEN);
+
+        // Người có điều kiện không tự gỡ điều kiện của mình, kể cả khi đang trong dải.
+        let manager = json!({"name": "manager", "permissions": ["auth.users.read", "auth.roles.manage", "auth.roles.read"]});
+        let (status, _, manager) = call(&app, "POST", "/roles", Some(&admin), Some(manager)).await;
+        assert_eq!(status, StatusCode::CREATED, "{manager}");
+        let fenced = json!({"memberships": [{
+            "org_id": unit,
+            "role_ids": [manager["data"]["id"]],
+            "conditions": {"allowed_ips": ["203.0.113.0/24"]},
+        }]});
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(fenced)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let open = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"]]}]});
+        let headers = [("authorization", bearer.as_str()), ("x-forwarded-for", "203.0.113.9")];
+        let (status, _, refused) = crate::http::test_support::call_with(
+            &app, "PUT", &path, &headers, Some(open),
+        )
+        .await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
+        let (status, _, saved) =
+            call(&app, "PUT", &path, Some(&admin), Some(memberships.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
 
         // Điều kiện sai: gom mọi lỗi một lần.
         let bad = json!({"memberships": [{

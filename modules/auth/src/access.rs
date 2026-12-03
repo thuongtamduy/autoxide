@@ -126,15 +126,22 @@ impl Authenticator for RequestAuthenticator {
         &self,
         principal: &Principal,
         target: &TenantContext,
+        hint: &TenantHint,
     ) -> Result<Option<Principal>, Error> {
+        let facts = RequestFacts::new(hint.client());
         // Người từ khách khác vào cũng bị rào của khách được vào.
-        let entered = match self.delegations.enter(principal, target).await? {
+        let entered = match self.delegations.enter(principal, target, &facts).await? {
             Some(entered) => Some(entered),
             None => self.support.enter(principal, target).await?,
         };
-        // Đòi hỏi xác nhận lại của phiên đi theo người vào khách khác.
+        // Lần xác thực của phiên đi theo người vào khách khác, nhưng chính sách step-up (bật / tắt, yếu tố thứ hai,
+        // permission đánh dấu) là của khách được vào, không phải của khách nhà.
         let entered = match (entered, principal.step_up()) {
-            (Some(entered), Some(step_up)) => Some(entered.with_step_up(step_up)),
+            (Some(entered), Some(step_up)) => Some(
+                self.step_up
+                    .apply(target, entered, step_up.authenticated_at, step_up.multi_factor)
+                    .await?,
+            ),
             (entered, _) => entered,
         };
         match entered {

@@ -221,7 +221,7 @@ async fn check(
             return Ok(principal);
         }
         // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ — bước 34).
-        if let Some(entered) = authenticator.enter(&principal, &target).await? {
+        if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(
                 user_id = %principal.user_id(),
                 tenant_id = %target.id(),
