@@ -135,12 +135,10 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
         - [x] Đợt 1–2: lớp `migration::{Migration, Plan, Table, Alter, Index, DataStep}` + gate `migration-legacy`;
               ~60 migration kernel / testkit chuyển sang `Plan`, ảnh chụp không đổi (effd950e); baseline 220 file
-        - [ ] Đợt 3: module, theo cụm — cụm A (14 module, 79b14db1) và cụm B (7 module, 44a95eb6) xong, baseline 158
-              file; còn: gate `raw-sql` bỏ qua file migration (đúng ngoại lệ trong DECISIONS); module có hàm phụ dựng bảng
-              riêng (content, notifications, orders, plans, inventory, promotions, shipping); bước dữ liệu (media m0005,
-              compliance, audit m0004/m0008 — chuỗi băm, kiểm độc lập); auth, comments, forms, newsletter, notes.
-              Công cụ chuyển máy móc: nhánh `claude/g2-converter` (`xtask/scratch/to_plan.py`)
-        - [ ] Đợt cuối: đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
+        - [x] Đợt 3: mọi module trừ `auth` chuyển sang `Plan` / `DataStep` (cụm A 79b14db1, B 44a95eb6, phần còn lại
+              39dc1247); ảnh chụp schema không đổi; chuỗi băm audit m0004 giống hệt bản cũ (kiểm độc lập, so dump
+              nhiều cỡ dữ liệu hai database); gate `raw-sql` bỏ qua file migration (445ff8a9)
+        - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
       - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,

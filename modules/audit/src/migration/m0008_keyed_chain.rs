@@ -3,50 +3,31 @@
 //! (`audit_chain.key_id`, `audit_chain.mac`). Dòng `v1` giữ nguyên. Ký đầu chuỗi có sẵn là việc của data upgrade
 //! `u0001_sign_chain_heads` chạy ngay sau.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan, schema};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0008_keyed_chain"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("audit_entry")
-                    .add_column(schema::uuid_null("chain_key_id"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("audit_entry").add_column(schema::uuid_null("chain_key_id")));
         // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
         for column in [
             schema::big_integer_null("v2_from"),
             schema::uuid_null("key_id"),
             schema::string_len_null("mac", 64),
         ] {
-            manager
-                .alter_table(
-                    Table::alter().table("audit_chain").add_column(column.to_owned()).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("audit_chain").add_column(column));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for column in ["mac", "key_id", "v2_from"] {
-            manager
-                .alter_table(Table::alter().table("audit_chain").drop_column(column).to_owned())
-                .await?;
+            plan.alter_table(Alter::table("audit_chain").drop_column(column));
         }
-        manager
-            .alter_table(Table::alter().table("audit_entry").drop_column("chain_key_id").to_owned())
-            .await
+        plan.alter_table(Alter::table("audit_entry").drop_column("chain_key_id"));
     }
 }

@@ -4,7 +4,6 @@
 # `Migration` + `Plan` (`autoxide_kernel::migration`) thì hạ số / xoá dòng. Không thêm dòng mới. Còn lại chỉ bộ chạy
 # của kernel (`crates/kernel/src/data/migration/`) thì đợt cuối gỡ đường cũ, cầu nối và file này (lộ trình G2).
 migration-legacy 1 crates/kernel/tests/integration/time.rs
-migration-legacy 3 modules/plans/src/migration.rs
 migration-legacy 2 crates/app/src/commands/serve.rs
 migration-legacy 2 crates/app/src/e2e/startup.rs
 migration-legacy 2 crates/kernel/src/data/migration/rollback/loss.rs
@@ -14,8 +13,6 @@ migration-legacy 2 crates/kernel/tests/integration/migration.rs
 migration-legacy 2 crates/kernel/tests/integration/migration_rollback.rs
 migration-legacy 2 crates/kernel/tests/integration/tenancy_adopt.rs
 migration-legacy 2 crates/testkit/tests/integration/template.rs
-migration-legacy 2 modules/audit/src/migration/m0004_add_hash_chain.rs
-migration-legacy 2 modules/audit/src/migration/m0008_keyed_chain.rs
 migration-legacy 2 modules/auth/src/migration/m0001_create_user.rs
 migration-legacy 2 modules/auth/src/migration/m0002_create_refresh_token.rs
 migration-legacy 2 modules/auth/src/migration/m0003_create_roles.rs
@@ -61,38 +58,12 @@ migration-legacy 2 modules/auth/src/migration/m0049_scim_owners.rs
 migration-legacy 2 modules/auth/src/migration/m0050_oauth_exchange.rs
 migration-legacy 2 modules/auth/src/migration/m0051_step_up_conditions.rs
 migration-legacy 2 modules/auth/src/migration/m0052_api_key_records.rs
-migration-legacy 2 modules/comments/src/migration/m0012_target_ids.rs
-migration-legacy 2 modules/compliance/src/migration/kyc_document_key.rs
-migration-legacy 2 modules/compliance/src/migration/kyc_seller_details.rs
-migration-legacy 2 modules/compliance/src/migration/list_indexes.rs
-migration-legacy 2 modules/compliance/src/migration/phone_challenge_block.rs
-migration-legacy 2 modules/compliance/src/migration/phone_otp_state.rs
-migration-legacy 2 modules/compliance/src/migration/subject_request_fulfil.rs
-migration-legacy 2 modules/content/src/migration/m0012_org.rs
-migration-legacy 2 modules/content/src/migration/m0014_redirect_search.rs
-migration-legacy 2 modules/customers/src/migration/m0013_wishlist_ids.rs
-migration-legacy 2 modules/media/src/migration/m0001_create_media.rs
-migration-legacy 2 modules/media/src/migration/m0007_variant_formats.rs
-migration-legacy 2 modules/media/src/migration/m0013_org.rs
-migration-legacy 2 modules/menus/src/migration/m0008_org.rs
-migration-legacy 2 modules/newsletter/src/migration/m0012_subscriber_sort.rs
-migration-legacy 2 modules/notes/src/migration/m0006_org.rs
-migration-legacy 2 modules/notifications/src/migration/m0011_template_ids.rs
-migration-legacy 2 modules/organizations/src/migration/m0008_list_indexes.rs
-migration-legacy 2 modules/shipping/src/migration/m0007_carrier_environment.rs
-migration-legacy 22 modules/compliance/src/migration.rs
 migration-legacy 3 modules/auth/src/migration/m0017_fold_user_search.rs
 migration-legacy 3 modules/auth/src/migration/m0029_org_scopes.rs
-migration-legacy 3 modules/comments/src/migration/m0008_name_key_lookalikes.rs
-migration-legacy 3 modules/content/src/migration/m0036_word_index.rs
-migration-legacy 3 modules/media/src/migration/m0005_fold_search_keys.rs
 migration-legacy 4 crates/app/src/commands/migrate.rs
 migration-legacy 4 crates/app/src/commands/upgrade/tests.rs
 migration-legacy 4 crates/kernel/src/data/migration.rs
 migration-legacy 4 crates/kernel/tests/integration/placements.rs
 migration-legacy 4 crates/kernel/tests/integration/stack.rs
-migration-legacy 4 modules/comments/src/migration/m0009_questions.rs
-migration-legacy 5 modules/notifications/src/migration/m0013_inbox_states.rs
 migration-legacy 7 crates/app/src/commands/rollback/tests.rs
 migration-legacy 7 crates/kernel/src/data/migration/manager.rs
-migration-legacy 7 modules/content/src/tests/word_index.rs

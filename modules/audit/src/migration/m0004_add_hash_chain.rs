@@ -5,89 +5,109 @@
 //! Migration này gọi cách băm ở `crate::chain` thay vì chép lại: cách băm `v1` là định dạng lưu
 //! trữ, không bao giờ được sửa (bản mới là `v2` riêng), nên migration không đổi theo code.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, Table, schema};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::ConnectionTrait;
 use uuid::Uuid;
 
 use crate::chain::{self, Link};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0004_add_hash_chain"
-    }
-}
-
 const INDEX: &str = "audit_entry_sequence_idx";
 /// Số dòng điền mỗi lượt đọc.
-const BATCH: u64 = 500;
+const BATCH: i64 = 500;
 
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0004_add_hash_chain"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
         for column in [
             schema::big_integer_null("sequence"),
             schema::string_len_null("payload_hash", 64),
             schema::string_len_null("chain_hash", 64),
         ] {
-            manager
-                .alter_table(
-                    Table::alter().table("audit_entry").add_column(column.to_owned()).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("audit_entry").add_column(column));
         }
-        manager
-            .create_table(
-                Table::create()
-                    .table("audit_chain")
-                    .col(schema::string_len("name", 32).primary_key())
-                    .col(schema::big_integer("sequence"))
-                    .col(schema::string_len("hash", 64))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_table(
+            Table::new("audit_chain")
+                .column(schema::string_len("name", 32).primary_key())
+                .column(schema::big_integer("sequence"))
+                .column(schema::string_len("hash", 64)),
+        );
+        plan.data(FillChain);
+        // Unique: hai dòng không thể cùng một vị trí trong chuỗi.
+        plan.create_index(Index::unique(INDEX).on("audit_entry", ["sequence"]));
+    }
 
-        let connection = manager.get_connection();
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index(INDEX, "audit_entry");
+        plan.drop_table("audit_chain");
+        for column in ["chain_hash", "payload_hash", "sequence"] {
+            plan.alter_table(Alter::table("audit_entry").drop_column(column));
+        }
+    }
+}
+
+/// Một dòng `audit_entry` theo schema của thời migration này (đọc theo vị trí cột trong câu `SELECT`).
+type Row = (
+    Uuid,
+    String,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Timestamp,
+    Timestamp,
+);
+
+const COLUMNS: &str = "id, module, action, actor_user_id, actor_api_key_id, actor_kind, subject, before, after, \
+                       details, occurred_at, recorded_at";
+
+/// Điền chuỗi `v1` cho các dòng có sẵn theo thứ tự ID (UUIDv7 = thứ tự xảy ra), từng lượt [`BATCH`] dòng, rồi ghi
+/// đầu chuỗi.
+struct FillChain;
+
+#[autoxide_kernel::async_trait]
+impl DataStep for FillChain {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let (mut sequence, mut previous) = (0i64, String::new());
         let mut after: Option<Uuid> = None;
         loop {
-            let mut select = Query::select()
-                .columns([
-                    "id",
-                    "module",
-                    "action",
-                    "actor_user_id",
-                    "actor_api_key_id",
-                    "actor_kind",
-                    "subject",
-                    "before",
-                    "after",
-                    "details",
-                    "occurred_at",
-                    "recorded_at",
-                ])
-                .from("audit_entry")
-                .order_by("id", Order::Asc)
-                .limit(BATCH)
-                .to_owned();
-            if let Some(last) = after {
-                select.and_where(Expr::col("id").gt(last));
-            }
-            let rows = connection.query_all(&select).await?;
-            for row in &rows {
-                let id: Uuid = row.try_get("", "id")?;
-                let module: String = row.try_get("", "module")?;
-                let action: String = row.try_get("", "action")?;
-                let actor_kind: Option<String> = row.try_get("", "actor_kind")?;
-                let subject: Option<String> = row.try_get("", "subject")?;
-                let before: Option<String> = row.try_get("", "before")?;
-                let data_after: Option<String> = row.try_get("", "after")?;
-                let details: Option<String> = row.try_get("", "details")?;
-                let occurred_at: Timestamp = row.try_get("", "occurred_at")?;
-                let recorded_at: Timestamp = row.try_get("", "recorded_at")?;
+            // Bảng chưa có `tenant_id` ở thời migration này: một chuỗi cho cả bảng.
+            let query = match after {
+                None => db.sql(&format!("SELECT {COLUMNS} FROM audit_entry ORDER BY id ASC LIMIT :batch")),
+                Some(last) => db
+                    .sql(&format!(
+                        "SELECT {COLUMNS} FROM audit_entry WHERE id > :after ORDER BY id ASC LIMIT :batch"
+                    ))
+                    .bind("after", last),
+            };
+            let rows = query.bind("batch", BATCH).all::<Row>().await?;
+            let count = rows.len();
+            for row in rows {
+                let (
+                    id,
+                    module,
+                    action,
+                    actor_user_id,
+                    actor_api_key_id,
+                    actor_kind,
+                    subject,
+                    before,
+                    data_after,
+                    details,
+                    occurred_at,
+                    recorded_at,
+                ) = row;
                 let payload_hash = chain::payload_hash(
                     before.as_deref(),
                     data_after.as_deref(),
@@ -101,8 +121,8 @@ impl MigrationTrait for Migration {
                         id,
                         module: &module,
                         action: &action,
-                        actor_user_id: row.try_get("", "actor_user_id")?,
-                        actor_api_key_id: row.try_get("", "actor_api_key_id")?,
+                        actor_user_id,
+                        actor_api_key_id,
                         actor_kind: actor_kind.as_deref(),
                         subject: subject.as_deref(),
                         occurred_at,
@@ -110,47 +130,29 @@ impl MigrationTrait for Migration {
                         payload_hash: &payload_hash,
                     },
                 );
-                let update = Query::update()
-                    .table("audit_entry")
-                    .value("sequence", sequence)
-                    .value("payload_hash", payload_hash)
-                    .value("chain_hash", hash.clone())
-                    .and_where(Expr::col("id").eq(id))
-                    .to_owned();
-                connection.execute(&update).await?;
+                db.sql(
+                    "UPDATE audit_entry SET sequence = :sequence, payload_hash = :payload_hash, \
+                     chain_hash = :chain_hash WHERE id = :id",
+                )
+                .bind("sequence", sequence)
+                .bind("payload_hash", payload_hash)
+                .bind("chain_hash", hash.clone())
+                .bind("id", id)
+                .execute()
+                .await?;
                 previous = hash;
                 after = Some(id);
             }
-            if (rows.len() as u64) < BATCH {
+            if i64::try_from(count).unwrap_or(i64::MAX) < BATCH {
                 break;
             }
         }
-        let mut head = Query::insert();
-        head.into_table("audit_chain").columns(["name", "sequence", "hash"]);
-        head.values([chain::HEAD.into(), sequence.into(), previous.into()])
-            .map_err(|error| DbErr::Custom(error.to_string()))?;
-        connection.execute(&head).await?;
-        // Unique: hai dòng không thể cùng một vị trí trong chuỗi.
-        manager
-            .create_index(
-                Index::create()
-                    .name(INDEX)
-                    .table("audit_entry")
-                    .col("sequence")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
-    }
-
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name(INDEX).table("audit_entry").to_owned()).await?;
-        manager.drop_table(Table::drop().table("audit_chain").to_owned()).await?;
-        for column in ["chain_hash", "payload_hash", "sequence"] {
-            manager
-                .alter_table(Table::alter().table("audit_entry").drop_column(column).to_owned())
-                .await?;
-        }
+        db.sql("INSERT INTO audit_chain (name, sequence, hash) VALUES (:name, :sequence, :hash)")
+            .bind("name", chain::HEAD.to_owned())
+            .bind("sequence", sequence)
+            .bind("hash", previous)
+            .execute()
+            .await?;
         Ok(())
     }
 }

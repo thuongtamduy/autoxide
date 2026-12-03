@@ -5,57 +5,35 @@
 //! - index `(tenant_id, status, id)` cho `sort=status`; `sort=email` dùng index unique
 //!   `(tenant_id, email)` có sẵn.
 
-use autoxide_kernel::migration::prelude::*;
-use sea_orm::{ConnectionTrait, DbBackend};
+use autoxide_kernel::config::DatabaseBackend;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0012_subscriber_sort"
-    }
-}
-
 const STATUS_INDEX: &str = "newsletter_subscribers_status_idx";
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        if manager.get_database_backend() == DbBackend::Postgres {
-            manager
-                .get_connection()
-                .execute_unprepared(
-                    "ALTER TABLE newsletter_subscribers \
-                     ALTER COLUMN email TYPE VARCHAR(320) COLLATE \"C\"",
-                )
-                .await?;
-        }
-        manager
-            .create_index(
-                Index::create()
-                    .name(STATUS_INDEX)
-                    .table("newsletter_subscribers")
-                    .col("tenant_id")
-                    .col("status")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0012_subscriber_sort"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(Index::drop().name(STATUS_INDEX).table("newsletter_subscribers").to_owned())
-            .await?;
-        if manager.get_database_backend() == DbBackend::Postgres {
-            manager
-                .get_connection()
-                .execute_unprepared(
-                    "ALTER TABLE newsletter_subscribers \
-                     ALTER COLUMN email TYPE VARCHAR(320) COLLATE \"default\"",
-                )
-                .await?;
-        }
-        Ok(())
+    fn up(&self, plan: &mut Plan) {
+        plan.sql_for(
+            DatabaseBackend::Postgres,
+            "ALTER TABLE newsletter_subscribers \
+             ALTER COLUMN email TYPE VARCHAR(320) COLLATE \"C\"",
+        );
+        plan.create_index(
+            Index::new(STATUS_INDEX).on("newsletter_subscribers", ["tenant_id", "status", "id"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index(STATUS_INDEX, "newsletter_subscribers");
+        plan.sql_for(
+            DatabaseBackend::Postgres,
+            "ALTER TABLE newsletter_subscribers \
+             ALTER COLUMN email TYPE VARCHAR(320) COLLATE \"default\"",
+        );
     }
 }

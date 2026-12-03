@@ -11,17 +11,13 @@
 //!   index duy nhất (`tenant_id`, `id`) giữ không trùng (kể cả khi tách khách chép mẫu sang khách mới).
 //! - Index trang (`tenant_id`, `kind`, `id`): danh sách theo loại rồi ID.
 
-use autoxide_kernel::migration::prelude::*;
-use sea_orm::{ConnectionTrait, DbBackend};
+use autoxide_kernel::config::DatabaseBackend;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, schema};
 use uuid::Uuid;
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0011_template_ids"
-    }
-}
 
 const TABLE: &str = "notifications_templates";
 const UNIQUE: &str = "notifications_templates_id_key";
@@ -29,87 +25,73 @@ const PAGE: &str = "notifications_templates_page";
 /// Số dòng mỗi lô khi điền ID.
 const BATCH: u64 = 500;
 
-fn index(name: &str, columns: &[&str], unique: bool) -> IndexCreateStatement {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(TABLE));
-    if unique {
-        index.unique();
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0011_template_ids"
     }
-    for column in columns {
-        index.col(Alias::new(*column));
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table(TABLE).add_column(schema::uuid_null("id")));
+        plan.data(FillIds);
+        if plan.backend() == DatabaseBackend::Postgres {
+            plan.alter_table(Alter::table(TABLE).modify_column(schema::uuid("id")));
+        }
+        plan.create_index(Index::unique(UNIQUE).on(TABLE, ["tenant_id", "id"]));
+        plan.create_index(Index::new(PAGE).on(TABLE, ["tenant_id", "kind", "id"]));
     }
-    index.to_owned()
+
+    fn down(&self, plan: &mut Plan) {
+        for name in [PAGE, UNIQUE] {
+            plan.drop_index(name, TABLE);
+        }
+        plan.alter_table(Alter::table(TABLE).drop_column("id"));
+    }
 }
 
+/// Cấp ID cho mọi câu thay thế có sẵn, từng lô [`BATCH`] dòng.
+struct FillIds;
+
 #[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(Table::alter().table(TABLE).add_column(schema::uuid_null("id")).to_owned())
-            .await?;
-        let connection = manager.get_connection();
+impl DataStep for FillIds {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let batch = i64::try_from(BATCH).unwrap_or(i64::MAX);
         loop {
             // Dòng chưa có ID; dòng đã điền ra khỏi điều kiện nên không cần OFFSET.
-            let select = Query::select()
-                .columns(["tenant_id", "kind", "channel", "locale"])
-                .from(TABLE)
-                .and_where(Expr::col("id").is_null())
-                .order_by("kind", Order::Asc)
-                .order_by("channel", Order::Asc)
-                .order_by("locale", Order::Asc)
-                .order_by("tenant_id", Order::Asc)
-                .limit(BATCH)
-                .to_owned();
-            let rows = connection.query_all(&select).await?;
+            // tenant-scope: migration điền cột mới cho mọi dòng của mọi khách.
+            let rows = db
+                .sql(
+                    "SELECT tenant_id, kind, channel, locale FROM notifications_templates WHERE id IS NULL \
+                     ORDER BY kind ASC, channel ASC, locale ASC, tenant_id ASC LIMIT :batch",
+                )
+                .bind("batch", batch)
+                .all::<(Uuid, String, String, String)>()
+                .await?;
             if rows.is_empty() {
-                break;
+                return Ok(());
             }
             // Lô phải tiến: không dòng nào được cập nhật thì vòng sẽ lặp mãi trên cùng các dòng — báo lỗi thay vì treo.
             let mut updated = 0;
-            for row in rows {
-                let tenant: Uuid = row.try_get("", "tenant_id")?;
-                let kind: String = row.try_get("", "kind")?;
-                let channel: String = row.try_get("", "channel")?;
-                let locale: String = row.try_get("", "locale")?;
-                let update = Query::update()
-                    .table(TABLE)
-                    .value("id", Uuid::now_v7())
-                    .and_where(Expr::col("tenant_id").eq(tenant))
-                    .and_where(Expr::col("kind").eq(kind))
-                    .and_where(Expr::col("channel").eq(channel))
-                    .and_where(Expr::col("locale").eq(locale))
-                    .to_owned();
-                updated += connection.execute(&update).await?.rows_affected();
+            for (owner, kind, channel, locale) in rows {
+                updated += db
+                    .sql(
+                        "UPDATE notifications_templates SET id = :id WHERE tenant_id = :owner \
+                         AND kind = :kind AND channel = :channel AND locale = :locale",
+                    )
+                    .bind("id", Uuid::now_v7())
+                    .bind("owner", owner)
+                    .bind("kind", kind)
+                    .bind("channel", channel)
+                    .bind("locale", locale)
+                    .execute()
+                    .await?;
             }
             if updated == 0 {
-                return Err(DbErr::Custom(
+                return Err(Error::internal(
                     "filling the new `id` column made no progress: a batch of rows without an id matched no \
-                     update"
-                        .to_owned(),
+                     update",
                 ));
             }
         }
-        if manager.get_database_backend() == DbBackend::Postgres {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(TABLE)
-                        .modify_column(ColumnDef::new("id").uuid().not_null())
-                        .to_owned(),
-                )
-                .await?;
-        }
-        manager.create_index(index(UNIQUE, &["tenant_id", "id"], true)).await?;
-        manager.create_index(index(PAGE, &["tenant_id", "kind", "id"], false)).await
-    }
-
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for name in [PAGE, UNIQUE] {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(TABLE)).to_owned())
-                .await?;
-        }
-        manager.alter_table(Table::alter().table(TABLE).drop_column("id").to_owned()).await
     }
 }
 
@@ -117,6 +99,8 @@ impl MigrationTrait for Migration {
 mod tests {
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
+    use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
+    use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_kernel::time::Timestamp;
     use autoxide_testkit::TestDatabase;

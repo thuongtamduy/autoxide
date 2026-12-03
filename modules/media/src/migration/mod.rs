@@ -9,6 +9,8 @@ mod m0008_alt_translations;
 mod m0010_add_decorative;
 mod m0013_org;
 mod m0014_alt_ai_assisted;
+#[cfg(test)]
+mod tests;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::tenancy::migration::TenantTable;

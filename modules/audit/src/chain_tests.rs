@@ -352,6 +352,116 @@ async fn migration_dien_chuoi_cho_du_lieu_cu() {
     .unwrap();
 }
 
+/// Chuỗi `v1` migration `m0004_add_hash_chain` điền cho dữ liệu cũ giống hệt chuỗi tính lại từ chính giá trị đã ghi
+/// (không đọc lại qua database): hơn một lô (500 dòng), đủ mọi trường của mắt xích (người làm, API key, loại người
+/// làm, đối tượng, trước / sau / chi tiết, có và không), đầu chuỗi ghi đúng số và mã cuối.
+#[tokio::test]
+async fn migration_dien_chuoi_giong_het_cach_bam_v1() {
+    TestDatabase::run(async |test| {
+        let (database, migrator) = connect(test).await;
+        migrator
+            .up_where(&database, &|module, name| {
+                module != "audit" || (name.starts_with('m') && name < "m0004")
+            })
+            .await
+            .unwrap();
+        // Chuỗi mong đợi tính theo thứ tự id; dòng chèn theo thứ tự xáo trộn (503 nguyên tố, 211 nguyên tố cùng nhau
+        // với nó: `n * 211 % 503` đi qua mọi chỉ số một lần), để migration phải duyệt theo id chứ không theo thứ tự ghi.
+        let ids: Vec<Uuid> = (0..503).map(|_| Uuid::now_v7()).collect();
+        let mut expected: Vec<(Uuid, String, String)> = Vec::new();
+        let mut rows = Vec::new();
+        let mut previous = String::new();
+        for index in 0..503i64 {
+            let id = ids[usize::try_from(index).unwrap()];
+            let some = |every: i64, value: String| (index % every != 0).then_some(value);
+            let user = (index % 3 == 0).then(Uuid::now_v7);
+            let key = (index % 5 == 0).then(Uuid::now_v7);
+            let kind = some(4, "user".to_owned());
+            let subject = some(6, format!("notes.note:{index}"));
+            let before = some(2, format!(r#"{{"title":"b{index}"}}"#));
+            let after = some(7, format!(r#"{{"title":"a{index}"}}"#));
+            let details = some(3, format!(r#"{{"n":{index}}}"#));
+            let occurred_at = Timestamp::from_unix_micros(1_700_000_000_000_000 + index * 1_234).unwrap();
+            let recorded_at = Timestamp::from_unix_micros(1_700_000_000_500_000 + index * 4_321).unwrap();
+            let action = format!("notes.action_{}", index % 9);
+            let payload = payload_hash(before.as_deref(), after.as_deref(), details.as_deref());
+            let hash = chain_hash(
+                &previous,
+                &Link {
+                    sequence: index + 1,
+                    id,
+                    module: "notes",
+                    action: &action,
+                    actor_user_id: user,
+                    actor_api_key_id: key,
+                    actor_kind: kind.as_deref(),
+                    subject: subject.as_deref(),
+                    occurred_at,
+                    recorded_at,
+                    payload_hash: &payload,
+                },
+            );
+            expected.push((id, payload, hash.clone()));
+            previous = hash;
+            rows.push((id, action, user, key, kind, subject, before, after, details, occurred_at, recorded_at));
+        }
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        for n in 0..rows.len() {
+            let (id, action, user, key, kind, subject, before, after, details, occurred_at, recorded_at) =
+                rows[n * 211 % rows.len()].clone();
+            tx.sql(
+                "INSERT INTO audit_entry (id, module, action, actor_user_id, actor_api_key_id, actor_kind, subject, \
+                 before, after, details, occurred_at, recorded_at) VALUES (:id, 'notes', :action, :user, :key, \
+                 :kind, :subject, :before, :after, :details, :occurred_at, :recorded_at)",
+            )
+            .bind("id", id)
+            .bind("action", action)
+            .bind("user", user)
+            .bind("key", key)
+            .bind("kind", kind)
+            .bind("subject", subject)
+            .bind("before", before)
+            .bind("after", after)
+            .bind("details", details)
+            .bind("occurred_at", occurred_at)
+            .bind("recorded_at", recorded_at)
+            .execute()
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        migrator
+            .up_where(&database, &|module, name| {
+                module != "audit" || (name.starts_with('m') && name < "m0005")
+            })
+            .await
+            .unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        let stored: Vec<(Uuid, i64, String, String)> = tx
+            .sql("SELECT id, sequence, payload_hash, chain_hash FROM audit_entry ORDER BY sequence")
+            .all()
+            .await
+            .unwrap();
+        let head: Vec<(String, i64, String)> =
+            tx.sql("SELECT name, sequence, hash FROM audit_chain").all().await.unwrap();
+        tx.rollback().await.unwrap();
+        let stored: Vec<(Uuid, String, String)> = stored
+            .into_iter()
+            .enumerate()
+            .map(|(at, (id, sequence, payload, hash))| {
+                assert_eq!(sequence, i64::try_from(at).unwrap() + 1);
+                (id, payload, hash)
+            })
+            .collect();
+        assert_eq!(stored, expected);
+        assert_eq!(head, [(HEAD.to_owned(), 503, previous)]);
+        migrator.up(&database).await.unwrap();
+        assert_eq!(verdict(&database).await, Verdict::Intact(503));
+    })
+    .await
+    .unwrap();
+}
+
 /// Bỏ id khoá của dòng `id`.
 async fn clear_key(database: &Database, id: Uuid) {
     let tx = all_tenants(database).begin_write().await.unwrap();
