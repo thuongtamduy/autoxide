@@ -49,8 +49,9 @@ pub(crate) struct SetPasswordRequest {
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct UserResponse {
     id: Uuid,
-    /// Normalized email: lower case, no surrounding spaces. Unique.
-    #[schema(example = "ada@example.com")]
+    /// Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+    /// masked (`a•••@example.com`) without `auth.read_personal`.
+    #[schema(example = "ada@example.com", extensions(("x-data-class" = json!("personal"))))]
     email: String,
     /// Display name.
     #[schema(example = "Ada Lovelace")]
@@ -86,10 +87,22 @@ pub(crate) struct UserRole {
 }
 
 impl UserResponse {
-    fn new(user: User, facts: AccountFacts, roles: Option<Vec<UserRole>>) -> Self {
+    fn new(
+        principal: &Principal,
+        user: User,
+        facts: AccountFacts,
+        roles: Option<Vec<UserRole>>,
+    ) -> Self {
+        // Che ở bước dựng câu trả lời dùng chung cho REST và tool MCP (bước 54 P8).
+        let own = user.id == principal.user_id();
+        let email = if own || principal.require(&crate::permissions::READ_PERSONAL).is_ok() {
+            user.email
+        } else {
+            autoxide_kernel::privacy::mask_email(&user.email)
+        };
         UserResponse {
             id: user.id,
-            email: user.email,
+            email,
             name: user.name,
             disabled_at: user.disabled_at,
             email_verified_at: user.email_verified_at,
@@ -109,6 +122,7 @@ pub(crate) async fn describe_page(
     users: &UserService,
     roles: &RoleService,
     tenant: &TenantContext,
+    principal: &Principal,
     page: Page<User>,
     with_roles: bool,
 ) -> Result<Page<UserResponse>, Error> {
@@ -122,7 +136,7 @@ pub(crate) async fn describe_page(
             let held = names.remove(&user.id).unwrap_or_default();
             held.into_iter().map(|(id, name)| UserRole { id, name }).collect()
         });
-        UserResponse::new(user, found, held)
+        UserResponse::new(principal, user, found, held)
     }))
 }
 
@@ -130,10 +144,20 @@ pub(crate) async fn describe_page(
 pub(crate) async fn describe(
     users: &UserService,
     tenant: &TenantContext,
+    principal: &Principal,
     user: User,
 ) -> Result<UserResponse, Error> {
     let facts = users.facts(tenant, &[user.id]).await?.remove(&user.id).unwrap_or_default();
-    Ok(UserResponse::new(user, facts, None))
+    Ok(UserResponse::new(principal, user, facts, None))
+}
+
+/// Tìm người dùng theo chữ khớp cả email, nên làm lộ email (bước 54 P8): đòi `auth.read_personal`. Một chỗ cho REST và
+/// tool MCP.
+pub(crate) fn require_search(principal: &Principal, search: Option<&str>) -> Result<(), Error> {
+    if search.is_some_and(|search| !search.trim().is_empty()) {
+        principal.require(&crate::permissions::READ_PERSONAL)?;
+    }
+    Ok(())
 }
 
 /// A new account.
@@ -257,11 +281,12 @@ async fn list_users(
 ) -> Result<Page<UserResponse>, Error> {
     principal.require(&USERS_READ)?;
     search.check()?;
+    require_search(&principal, search.search.as_deref())?;
     let status = search.status.map(UserStatus::from);
     let page = PageRequest::try_from(query)?;
     let page = state.users.list(&tenant, search.search.as_deref(), status, &page).await?;
     let with_roles = matches!(search.include, Some(UserInclude::Roles));
-    describe_page(&state.users, &state.roles, &tenant, page, with_roles).await
+    describe_page(&state.users, &state.roles, &tenant, &principal, page, with_roles).await
 }
 
 /// Create a user account.
@@ -296,7 +321,7 @@ async fn create_user(
     let user = state.users.create(&tenant, actor, input).await?;
     state.verifications.after_signup(&tenant, actor, &user, language).await;
     let path = format!("/auth/users/{}", user.id);
-    Ok(Created::new(path, describe(&state.users, &tenant, user).await?))
+    Ok(Created::new(path, describe(&state.users, &tenant, &principal, user).await?))
 }
 
 /// Get a user account.
@@ -328,7 +353,10 @@ async fn get_user(
         .await?
         .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
         .ok_or_else(|| crate::user::user_not_found(id))?;
-    Ok(Tagged { version: user.updated_at, data: describe(&state.users, &tenant, user).await? })
+    Ok(Tagged {
+        version: user.updated_at,
+        data: describe(&state.users, &tenant, &principal, user).await?,
+    })
 }
 
 /// Rename, disable or enable a user account.
@@ -367,7 +395,10 @@ async fn update_user(
     let user =
         state.users.update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?);
     let user = user.await?;
-    Ok(Tagged { version: user.updated_at, data: describe(&state.users, &tenant, user).await? })
+    Ok(Tagged {
+        version: user.updated_at,
+        data: describe(&state.users, &tenant, &principal, user).await?,
+    })
 }
 
 /// Delete a user account and everything it owns.

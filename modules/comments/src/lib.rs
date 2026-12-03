@@ -405,6 +405,6 @@ pub(crate) mod testing {
     }
 
     pub fn admin() -> Principal {
-        user(&["post", "read", "moderate", "manage", "export"])
+        user(&["post", "read", "moderate", "manage", "export", "read_personal"])
     }
 }

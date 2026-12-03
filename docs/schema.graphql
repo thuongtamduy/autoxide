@@ -5278,7 +5278,8 @@ type CommentBan {
 	"""
 	until: String
 	"""
-	User id, email address or `ip_fingerprint`.
+	User id, email address or `ip_fingerprint`. An email address is masked
+	(`a•••@example.com`) in lists without `comments.read_personal`.
 	"""
 	value: String
 }
@@ -5334,7 +5335,8 @@ A comment with everything moderators see.
 """
 type CommentDetail {
 	"""
-	Address given for reply mails (lower case).
+	Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+	`comments.read_personal`, except on your own comments.
 	"""
 	author_email: String
 	author_kind: String
@@ -59098,11 +59100,13 @@ type SubmissionResponse {
 	consent: JSON
 	created_at: String
 	"""
-	The answers, by field key.
+	The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+	with it, every read is recorded in the audit log (answers may hold sensitive data).
 	"""
 	data: JSON
 	"""
-	The sender's email address (lower case), when the form asks for one.
+	The sender's email address (lower case), when the form asks for one. Masked
+	(`a•••@example.com`) without `forms.read_personal`.
 	"""
 	email: String
 	form_id: ID
@@ -59281,7 +59285,7 @@ type SubscriberResponse {
 	blocked_reason: String
 	created_at: String
 	"""
-	In lower case.
+	In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
 	"""
 	email: String
 	id: ID
@@ -60091,6 +60095,9 @@ An address that gets no campaign mail.
 """
 type SuppressionResponse {
 	created_at: String
+	"""
+	Masked (`a•••@example.com`) without `newsletter.read_personal`.
+	"""
 	email: String
 	id: ID
 	"""
@@ -62490,7 +62497,8 @@ type UserResponse {
 	"""
 	disabled_at: String
 	"""
-	Normalized email: lower case, no surrounding spaces. Unique.
+	Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+	masked (`a•••@example.com`) without `auth.read_personal`.
 	"""
 	email: String
 	"""

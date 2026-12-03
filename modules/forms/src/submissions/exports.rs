@@ -137,6 +137,9 @@ impl FormsService {
         ids: &[Uuid],
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
+        // Bản CSV mang câu trả lời đầy đủ (dữ liệu nhạy cảm, bước 54 P8): cần cả `forms.read_personal`; event yêu cầu
+        // xuất là dấu vết audit của lần đọc này.
+        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, form_id).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng form tới hết transaction: hai yêu cầu cùng lúc cho một form xét lần lượt,

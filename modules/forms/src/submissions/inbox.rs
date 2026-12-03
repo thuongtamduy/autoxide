@@ -19,7 +19,7 @@ use crate::entity::{export, form, form_version, submission};
 use crate::events::{self, Change};
 use crate::forms::Form;
 use crate::forms::fields::{self, Field};
-use crate::permissions::{FORMS_EXPORT, FORMS_READ, FORMS_REVIEW};
+use crate::permissions::{FORMS_EXPORT, FORMS_READ, FORMS_READ_PERSONAL, FORMS_REVIEW};
 use crate::service::{FormsService, from_json, now, submission_not_found};
 
 /// Where a submission is in the inbox.
@@ -173,13 +173,35 @@ impl FormsService {
                 .filter(submission::Model::STATUS.ne(SubmissionStatus::Spam.as_str().to_owned())),
         };
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
+            // Tìm trong câu trả lời làm lộ câu trả lời (bước 54 P8): đòi `forms.read_personal`.
+            principal.require(&FORMS_READ_PERSONAL)?;
             // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
             select = select.filter(
                 submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)),
             );
         }
         let Page { data, pagination } = select.page(submission::Model::ID, page).await?;
-        Ok(Page { data: self.describe(tenant, data).await?, pagination })
+        let data = self.describe(tenant, data).await?;
+        Ok(Page { data: self.shown(tenant, principal, data).await?, pagination })
+    }
+
+    /// Bài gửi cho người xem `principal` (bước 54 P8) — ở service, nên REST và tool MCP như nhau: thiếu
+    /// `forms.read_personal` thì câu trả lời và email đã che; có thì lần đọc được ghi audit (dữ liệu nhạy cảm, Luật
+    /// 91/2025/QH15) trước khi trả.
+    pub(crate) async fn shown(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        found: Vec<Submission>,
+    ) -> Result<Vec<Submission>, Error> {
+        if principal.require(&FORMS_READ_PERSONAL).is_ok() {
+            let ids: Vec<Uuid> = found.iter().map(|submission| submission.row.id).collect();
+            self.sensitive
+                .record(tenant, principal, "forms", "forms.submission", &ids, &["data", "email"])
+                .await?;
+            return Ok(found);
+        }
+        Ok(found.into_iter().map(masked).collect())
     }
 
     /// Bài gửi `id`. Cần `forms.read`.
@@ -192,7 +214,10 @@ impl FormsService {
         principal.require(&FORMS_READ)?;
         let found = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_READ, &found).await?;
-        Ok(found)
+        self.shown(tenant, principal, vec![found])
+            .await?
+            .pop()
+            .ok_or_else(|| submission_not_found(id))
     }
 
     /// `permission` phủ form của bài gửi; không phủ → như không có bài (404).
@@ -248,7 +273,11 @@ impl FormsService {
             return Err(autoxide_kernel::version::changed());
         }
         if before.status() == status {
-            return Ok(before);
+            return self
+                .shown(tenant, principal, vec![before])
+                .await?
+                .pop()
+                .ok_or_else(|| submission_not_found(id));
         }
         let now = now();
         let mut row = before.row.clone();
@@ -295,7 +324,11 @@ impl FormsService {
                 .await?;
         }
         transaction.commit().await?;
-        Ok(Submission { row: after, ..before })
+        let after = Submission { row: after, ..before };
+        self.shown(tenant, principal, vec![after])
+            .await?
+            .pop()
+            .ok_or_else(|| submission_not_found(id))
     }
 
     /// Xoá bài gửi `id`. Cần `forms.review`.
@@ -630,4 +663,15 @@ fn checked_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
     autoxide_kernel::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
+}
+
+/// Bài gửi đã che: mỗi câu trả lời thành `•••` (giữ khoá trường), email thành `a•••@example.com`.
+fn masked(mut found: Submission) -> Submission {
+    use autoxide_kernel::privacy::{MASK, mask_email};
+    for value in found.data.values_mut() {
+        *value = Value::String(MASK.to_owned());
+    }
+    found.row.data = Value::Object(found.data.clone()).to_string();
+    found.row.email = found.row.email.as_deref().map(mask_email);
+    found
 }

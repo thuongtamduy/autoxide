@@ -3890,7 +3890,8 @@ class CommentBan(TypedDict):
     #: When it ends; `null`: never.
     until: NotRequired[str | None]
 
-    #: User id, email address or `ip_fingerprint`.
+    #: User id, email address or `ip_fingerprint`. An email address is masked
+    #: (`a•••@example.com`) in lists without `comments.read_personal`.
     value: str
 
 
@@ -3915,7 +3916,8 @@ class CommentDeleted(TypedDict):
 class CommentDetail(TypedDict):
     """A comment with everything moderators see."""
 
-    #: Address given for reply mails (lower case).
+    #: Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+    #: `comments.read_personal`, except on your own comments.
     author_email: NotRequired[str | None]
 
     author_kind: CommentAuthorKind
@@ -27018,10 +27020,12 @@ class SubmissionResponse(TypedDict):
 
     created_at: str
 
-    #: The answers, by field key.
+    #: The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+    #: with it, every read is recorded in the audit log (answers may hold sensitive data).
     data: dict[str, Any]
 
-    #: The sender's email address (lower case), when the form asks for one.
+    #: The sender's email address (lower case), when the form asks for one. Masked
+    #: (`a•••@example.com`) without `forms.read_personal`.
     email: NotRequired[str | None]
 
     form_id: str
@@ -27152,7 +27156,7 @@ class SubscriberResponse(TypedDict):
 
     created_at: str
 
-    #: In lower case.
+    #: In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
     email: str
 
     id: str
@@ -27944,6 +27948,7 @@ class SuppressionResponse(TypedDict):
 
     created_at: str
 
+    #: Masked (`a•••@example.com`) without `newsletter.read_personal`.
     email: str
 
     id: str
@@ -29902,7 +29907,8 @@ class UserResponse(TypedDict):
     #: cannot sign in or use its tokens.
     disabled_at: NotRequired[str | None]
 
-    #: Normalized email: lower case, no surrounding spaces. Unique.
+    #: Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+    #: masked (`a•••@example.com`) without `auth.read_personal`.
     email: str
 
     #: When the owner confirmed `email` through a verification mail; `null` while it

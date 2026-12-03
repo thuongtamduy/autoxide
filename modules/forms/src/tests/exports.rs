@@ -63,7 +63,7 @@ async fn xuat_qua_job_du_moi_bai() {
             }
             send(&tenant, &service, "contact", &visitor("203.0.113.9"), data).await.unwrap();
         }
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
 
         let view =
             service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
@@ -168,7 +168,7 @@ async fn xuat_cac_bai_da_chon() {
             )
             .await
             .unwrap();
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
 
         let file = async |status: Option<SubmissionStatus>, ids: &[Uuid]| {
             let view =
@@ -206,7 +206,7 @@ async fn hai_yeu_cau_dong_thoi_chi_mot_ben_duoc() {
         let (service, database, _) = exporting(test).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         let (first, second) = tokio::join!(
             service.request_export(&tenant, &exporter, form.row.id, None, &[]),
             service.request_export(&tenant, &exporter, form.row.id, None, &[]),
@@ -259,7 +259,7 @@ async fn noi_luu_loi_thi_ban_xuat_that_bai() {
         )
         .await
         .unwrap();
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         let view =
             service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
         storage.fail_writes(true);
@@ -280,7 +280,7 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
     TestDatabase::run(async |test| {
         let (service, database, storage) = exporting(test).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         let mut ids = Vec::new();
         for key in ["contact", "survey", "old"] {
             let form = service.create_form(&tenant, &admin(), contact(key)).await.unwrap();
@@ -386,7 +386,7 @@ async fn ban_xuat_cua_khach_khac_nam_rieng() {
         )
         .await
         .unwrap();
-        let exporter = user(&["export"]).in_tenant(other.id());
+        let exporter = user(&["export", "read_personal"]).in_tenant(other.id());
         let view = service.request_export(&other, &exporter, form.row.id, None, &[]).await.unwrap();
         FormsService::run_export(&service, &other, view.row.id, &[]).await.unwrap();
 
@@ -419,7 +419,7 @@ async fn ban_xuat_bi_xoa_giua_chung_thi_khong_event_va_xoa_file() {
         let (service, database, storage) = exporting(test).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         let view =
             service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
         // File đã ghi xong ở nơi lưu, rồi dòng xuất bị xoá trước khi job ghi kết quả.

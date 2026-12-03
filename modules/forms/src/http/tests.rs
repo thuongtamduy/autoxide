@@ -26,7 +26,11 @@ async fn app(test: &TestDatabase) -> TestApp {
         // Không chờ 3 giây giữa lấy token và gửi.
         .setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")
         .setting("AUTOXIDE_FORMS_MAX_SUBMISSION_BYTES", "2048")
-        .user("admin", 1, &["forms.read", "forms.manage", "forms.review", "forms.export"])
+        .user(
+            "admin",
+            1,
+            &["forms.read", "forms.manage", "forms.review", "forms.export", "forms.read_personal"],
+        )
         .user("reader", 2, &["forms.read"])
         .user("website", 3, &["forms.submit"])
         .user("member", 4, &[])
@@ -206,7 +210,20 @@ async fn vong_doi_qua_http() {
         assert_eq!(inbox.json()["data"].as_array().unwrap().len(), 2, "{}", inbox.json());
         let one = send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("reader"), &[], None).await;
         assert_eq!(one.json()["data"]["answers"][0]["label"]["vi"], "Tên");
-        assert_eq!(one.json()["data"]["email"], "ada@example.com");
+        // Thiếu `forms.read_personal` (bước 54 P8): câu trả lời và email đã che; có thì thấy đủ.
+        assert_eq!(one.json()["data"]["email"], "a•••@example.com");
+        assert_eq!(one.json()["data"]["answers"][0]["value"], "•••");
+        let full = send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("admin"), &[], None).await;
+        assert_eq!(full.json()["data"]["email"], "ada@example.com");
+        // Đọc câu trả lời đầy đủ (dữ liệu nhạy cảm) có dấu vết audit: ai, bản ghi nào, trường nào.
+        use autoxide_kernel::db::Queries as _;
+        let audited: Vec<(String, String)> = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql("SELECT name, payload FROM kernel_events WHERE name = 'kernel.sensitive_data_read'")
+            .all::<(String, String)>()
+            .await
+            .unwrap();
+        assert!(audited.iter().any(|(_, payload)| payload.contains(&submission.to_string())), "{audited:?}");
         let version = one.header("etag").to_owned();
         let mark = json!({"status": "read"});
         let missing = send(&app, "PATCH", &format!("/forms/submissions/{submission}"), Some("admin"), &[], Some(mark.clone())).await;
@@ -508,7 +525,7 @@ async fn so_bai_va_nhan_lua_chon() {
             &app,
             "GET",
             &format!("/forms/submissions/{submission}"),
-            Some("reader"),
+            Some("admin"),
             &[],
             None,
         )
@@ -547,7 +564,8 @@ async fn hai_khach_cung_key_form_khong_ro_ri() {
     TestDatabase::run(async |test| {
         let mailer: Arc<dyn Mailer> = Arc::new(FakeMailer::default());
         let storage: Arc<dyn Storage> = Arc::new(MemoryStorage::new());
-        let all = ["forms.read", "forms.manage", "forms.review", "forms.export"];
+        let all =
+            ["forms.read", "forms.manage", "forms.review", "forms.export", "forms.read_personal"];
         let app = TestApp::builder(test)
             .tenant("a")
             .tenant_dedicated("b")
@@ -620,7 +638,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
     TestDatabase::run(async |test| {
         let mailer: Arc<dyn Mailer> = Arc::new(FakeMailer::default());
         let storage: Arc<dyn Storage> = Arc::new(MemoryStorage::new());
-        let all = ["forms.read", "forms.manage", "forms.review", "forms.export"];
+        let all = ["forms.read", "forms.manage", "forms.review", "forms.export", "forms.read_personal"];
         let mut admin = all.to_vec();
         admin.push("kernel.settings.manage");
         let app = TestApp::builder(test)

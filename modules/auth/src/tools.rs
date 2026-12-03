@@ -502,9 +502,10 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
             "list_users",
             "List user accounts, newest first; `search` finds users by email or name. Follow \
              `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _: Principal, input: ListUsersInput| {
+            move |tenant: TenantContext, principal: Principal, input: ListUsersInput| {
                 let state = list.clone();
                 async move {
+                    crate::http::users::require_search(&principal, input.search.as_deref())?;
                     let page = PageInput::new(input.limit, input.cursor, input.order)
                         .with_count(input.count.unwrap_or(false));
                     let page = state
@@ -512,7 +513,8 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                         .list(&tenant, input.search.as_deref(), None, &page.page()?)
                         .await?;
                     let page =
-                        describe_page(&state.users, &state.roles, &tenant, page, false).await?;
+                        describe_page(&state.users, &state.roles, &tenant, &principal, page, false)
+                            .await?;
                     Ok::<Page<UserResponse>, Error>(page)
                 }
             },
@@ -537,7 +539,7 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                         .users
                         .update(&tenant, Actor::from(&principal), input.id, changes, None)
                         .await?;
-                    describe(&state.users, &tenant, user).await
+                    describe(&state.users, &tenant, &principal, user).await
                 }
             },
         )

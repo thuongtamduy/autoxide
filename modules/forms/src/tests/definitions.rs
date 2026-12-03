@@ -267,7 +267,7 @@ async fn form_theo_nut_va_nhanh() {
         write.commit().await.unwrap();
         let shop_b = Principal::with_grants(
             Uuid::now_v7(),
-            ["forms.read", "forms.manage", "forms.review", "forms.export"]
+            ["forms.read", "forms.manage", "forms.review", "forms.export", "forms.read_personal"]
                 .map(|name| (name.to_owned(), Grant::new(b, Scope::Subtree))),
         );
         let admin = admin();

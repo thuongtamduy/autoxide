@@ -7,10 +7,13 @@
 // thấy form của cửa hàng mình. Xuất / xoá theo email chạm mọi form nên cần độ sâu `tenant`.
 use autoxide_kernel::access::{Permission, Risk};
 
-pub(crate) const FORMS_READ: Permission =
-    Permission::new("forms.read", "Read forms and their submissions (personal data).")
-        .with_risk(Risk::SensitiveData)
-        .scoped();
+pub(crate) const FORMS_READ: Permission = Permission::new(
+    "forms.read",
+    "Read forms and their submissions (answers and sender emails masked without \
+         `forms.read_personal`).",
+)
+.with_risk(Risk::SensitiveData)
+.scoped();
 pub(crate) const FORMS_MANAGE: Permission = Permission::new(
     "forms.manage",
     "Create, change, open, close and delete forms. Setting `notify_emails` (the mails carry \
@@ -24,7 +27,8 @@ pub(crate) const FORMS_REVIEW: Permission = Permission::new(
 .scoped();
 pub(crate) const FORMS_EXPORT: Permission = Permission::new(
     "forms.export",
-    "Export submissions as CSV, and export or delete every submission of an email address.",
+    "Export submissions as CSV (also needs `forms.read_personal`), and export or delete every submission of an \
+     email address.",
 )
 .with_risk(Risk::SensitiveData)
 .scoped();
@@ -35,6 +39,14 @@ pub(crate) const FORMS_SUBMIT: Permission = Permission::new(
      server's own API key; still limited per account.",
 );
 
+// Câu trả lời và email người gửi (bước 54 P8): câu trả lời tự do có thể chứa dữ liệu nhạy cảm (giấy tờ, sức khoẻ),
+// nên xếp `sensitive` — thiếu quyền này thì trả về đã che; có thì mỗi lần đọc ghi audit.
+pub(crate) const FORMS_READ_PERSONAL: Permission = Permission::new(
+    "forms.read_personal",
+    "See submission answers and sender emails unmasked (every such read is recorded in the audit log).",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) fn all() -> Vec<Permission> {
-    vec![FORMS_READ, FORMS_MANAGE, FORMS_REVIEW, FORMS_EXPORT, FORMS_SUBMIT]
+    vec![FORMS_READ, FORMS_MANAGE, FORMS_REVIEW, FORMS_EXPORT, FORMS_SUBMIT, FORMS_READ_PERSONAL]
 }

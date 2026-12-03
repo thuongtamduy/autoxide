@@ -4852,9 +4852,10 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -6367,9 +6368,10 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -13664,11 +13666,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -13878,11 +13881,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14143,11 +14147,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14449,11 +14454,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14910,11 +14916,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -32135,15 +32142,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -32925,15 +32933,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -33217,15 +33226,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -51468,9 +51478,10 @@
                 "type": "string"
               },
               "email": {
-                "description": "In lower case.",
+                "description": "In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "id": {
                 "format": "uuid",

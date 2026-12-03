@@ -89,12 +89,15 @@ pub(crate) struct SubmissionResponse {
     /// Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
     /// commas); `null` unless `spam`.
     pub spam_reason: Option<String>,
-    /// The answers, by field key.
-    #[schema(value_type = Object)]
+    /// The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+    /// with it, every read is recorded in the audit log (answers may hold sensitive data).
+    #[schema(value_type = Object, extensions(("x-data-class" = json!("sensitive"))))]
     pub data: Map<String, Value>,
     /// The answers in the order of the form version, with their labels.
     pub answers: Vec<AnswerResponse>,
-    /// The sender's email address (lower case), when the form asks for one.
+    /// The sender's email address (lower case), when the form asks for one. Masked
+    /// (`a•••@example.com`) without `forms.read_personal`.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub email: Option<String>,
     /// Language the sender saw: `en` or `vi`.
     pub locale: Option<String>,

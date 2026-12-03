@@ -9,7 +9,8 @@ use autoxide_kernel::access::{Permission, Risk};
 
 pub(crate) const NEWSLETTER_READ: Permission = Permission::new(
     "newsletter.read",
-    "Read lists, subscribers (personal data), campaigns with their progress, and suppressions.",
+    "Read lists, subscribers, campaigns with their progress, and suppressions (email addresses masked \
+     without `newsletter.read_personal`).",
 )
 .with_risk(Risk::SensitiveData);
 pub(crate) const NEWSLETTER_MANAGE: Permission = Permission::new(
@@ -34,8 +35,16 @@ pub(crate) const NEWSLETTER_SUBSCRIBE: Permission = Permission::new(
      own API key; still limited per account.",
 );
 
+// Dữ liệu cá nhân của bản tin (bước 54 P8): thiếu quyền này thì email người đăng ký / bị chặn trả về đã che, và không
+// lọc / sắp theo email được (thứ tự hay kết quả lọc làm lộ giá trị).
+pub(crate) const NEWSLETTER_READ_PERSONAL: Permission = Permission::new(
+    "newsletter.read_personal",
+    "See subscriber and suppressed email addresses unmasked, and filter or sort by them.",
+);
+
 pub(crate) fn all() -> Vec<Permission> {
     vec![
+        NEWSLETTER_READ_PERSONAL,
         NEWSLETTER_READ,
         NEWSLETTER_MANAGE,
         NEWSLETTER_SEND,
