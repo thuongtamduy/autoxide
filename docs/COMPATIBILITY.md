@@ -105,9 +105,48 @@ published under a new name, and the old one keeps being published until the next
 
 ### Command line
 
-The `autoxide` commands and options that the documentation describes, their exit codes, and the
-output of `--json` options follow the same rules as configuration: added in minor releases, removed
-or changed only in a major release. Text printed for people may change.
+The contract is `docs/cli.json`, printed by `autoxide cli-manifest` and generated from the command
+definitions themselves: every command and subcommand, every option and positional argument (its name,
+short form, aliases, position, whether it is required or takes a value, the values it accepts, its
+default and the environment variable it reads) and the exit codes with their meaning. The output of
+`--json` options is part of the contract too.
+
+- Commands, options and exit codes follow the same rules as configuration: added in minor releases,
+  removed or changed only in a major release. A renamed option keeps its old name as an alias.
+- A minor release never adds a required argument to an existing command, never changes a default, the
+  position of an argument, or whether an option takes a value, and never stops accepting a value.
+- The exit codes are `0` (success), `1` (failed while running), `2` (invalid configuration or wrong
+  command line), plus `3` for `upgrade` (done except for some tenant databases) and `64` for `task`
+  (wrong task or argument). An exit code keeps its meaning.
+- Hidden commands and options, the `--help` text and any text printed for people may change.
+- `cargo xtask api-diff` compares `docs/cli.json` with the last release, as it does for the HTTP API:
+  before 1.0 it only reports breaks; from 1.0 a break fails the gate.
+
+### Backup and export files
+
+Files that Autoxide writes for you to keep: the backup directory of `autoxide backup` (and the
+scheduled backup job) and the data export of a tenant (`exports/<id>.jsonl`, downloaded through
+`/api/v1/tenant/exports`).
+
+- **Every file says its format version.** A backup has `"format": N` in `backup.json`; an export
+  starts with the header line `{"format": "autoxide-tenant-export", "version": N, "tenant_id": …,
+  "created_at": …}`.
+- **A newer release reads every older file.** Any 1.x restores a backup made by any earlier 1.y
+  (the restore brings its data forward with the migrations, as an upgrade does). A release that meets a
+  backup with a format number newer than it knows stops before touching the target database and names
+  the release that wrote it.
+- The format number goes up only when an existing reader could not read the file any more. Adding a
+  field to `backup.json` or to the export header does not change it; readers ignore fields they do not
+  know.
+- The **layout** is the contract: `backup.json`, `database.sqlite` and `files/` in a backup; the header
+  and one `{"table": …, "row": {…}}` line per row in an export (ids as UUID text, moments as RFC 3339,
+  days as `YYYY-MM-DD`, bytes as base64). The **tables and columns** inside are not: they follow the
+  rules of [Database and migrations](#database-and-migrations).
+- The tests keep this promise: a small sample backup and a sample export of every format are kept in
+  the repository (`crates/app/fixtures/`, `crates/kernel/fixtures/`), never edited once released, and
+  every release must read them.
+- A backup can be restored only with the release it was made from or a newer one; going back to an
+  older release goes through `autoxide rollback`, not through an old backup.
 
 ### Rust API for modules
 
@@ -225,7 +264,7 @@ These may change in any release, including patch releases where it fixes a bug:
 - Log lines: their format, messages and fields. Metric names and labels follow the changelog but
   are not frozen.
 - Human-readable text: error `message`s, translations, descriptions in OpenAPI and MCP, CLI output
-  without `--json`.
+  without `--json`, the `--help` text.
 - Database tables, columns and indexes (see above), the order of items where the API does not
   promise one, and performance figures.
 

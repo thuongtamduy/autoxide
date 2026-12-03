@@ -297,6 +297,7 @@ async fn xuat_toan_bo_du_lieu_mot_khach() {
         let text = content.text();
         let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
         assert_eq!(first["format"], "autoxide-tenant-export");
+        assert_eq!(first["version"], 1, "định dạng file xuất là hợp đồng: {first}");
         assert!(text.contains("marker-export"), "dữ liệu của khách có trong bản xuất");
         assert!(!text.contains("password_hash"), "cột bí mật không có");
         // Link tải không cần đăng nhập; link mới thay link cũ.

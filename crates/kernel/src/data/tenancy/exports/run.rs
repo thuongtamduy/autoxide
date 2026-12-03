@@ -242,12 +242,7 @@ impl TenantExports {
                 .await
                 .map_err(|error| Error::internal(error.to_string()))?;
         let (sender, receiver) = tokio::sync::mpsc::channel(8);
-        let header = serde_json::json!({
-            "format": "autoxide-tenant-export",
-            "version": 1,
-            "tenant_id": tenant,
-            "created_at": now(),
-        });
+        let header = super::format::header(tenant, now());
         let mut first = serde_json::to_vec(&header).map_err(Error::internal)?;
         first.push(b'\n');
         sender.send(Ok(bytes::Bytes::from(first))).await.map_err(Error::internal)?;

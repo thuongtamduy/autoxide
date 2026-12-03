@@ -1,4 +1,5 @@
-//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1).
+//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1), tool MCP
+//! (`docs/mcp-tools.json`) và dòng lệnh `autoxide` (`docs/cli.json`, [`cli`]).
 //!
 //! Công tắc theo phiên bản, cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
 //! `version` của workspace còn `0.x` thì phá vỡ chỉ được in ra (log, tóm tắt job CI, cảnh báo) và lệnh vẫn thành công;
@@ -28,8 +29,10 @@ use serde_json::Value;
 
 use crate::semver::Mode;
 
+mod cli;
 mod schema;
 mod tools;
+pub use cli::*;
 use schema::*;
 pub use tools::*;
 
@@ -374,6 +377,18 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
             report.findings.extend(diff_tools(&old, &new, today).findings);
         }
     }
+    match git(root, &["show", &format!("{base}:docs/cli.json")]) {
+        Err(_) => println!("api-diff: no command-line contract in {base}; nothing to compare"),
+        Ok(old_text) => {
+            let old: Value = serde_json::from_str(&old_text)
+                .map_err(|error| format!("docs/cli.json in {base} is not JSON: {error}"))?;
+            let new_text = std::fs::read_to_string(root.join("docs/cli.json"))
+                .map_err(|error| format!("cannot read docs/cli.json: {error}"))?;
+            let new: Value = serde_json::from_str(&new_text)
+                .map_err(|error| format!("docs/cli.json is not JSON: {error}"))?;
+            report.findings.extend(diff_cli(&old, &new).findings);
+        }
+    }
     let allowed = read_allowlist(root)?;
     let skipped = apply_allowlist(&mut report, &allowed, &base)?;
     for finding in report.findings.iter().filter(|finding| finding.level != Level::Breaking) {
@@ -385,7 +400,7 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
     }
     if breaking.is_empty() {
         println!(
-            "api-diff: no breaking change to /api/v1 or the MCP tools since {base}{}",
+            "api-diff: no breaking change to /api/v1, the MCP tools or the CLI since {base}{}",
             if skipped > 0 {
                 format!(" ({skipped} allowed in {ALLOW_FILE})")
             } else {
@@ -414,11 +429,11 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
 pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
     match mode {
         Mode::Report => format!(
-            "api-diff: {count} breaking change(s) to /api/v1 or the MCP tools since {base} \
+            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools or the CLI since {base} \
              (reported only: before 1.0 breaking changes are allowed)."
         ),
         Mode::Deny => format!(
-            "api-diff: {count} breaking change(s) to /api/v1 or the MCP tools since {base}. An intended \
+            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools or the CLI since {base}. An intended \
              break needs an entry in {ALLOW_FILE} with a short reason."
         ),
     }
@@ -427,7 +442,7 @@ pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
 /// Mục Markdown cho tóm tắt của job CI.
 pub fn summary(breaking: &[&Finding], base: &str) -> String {
     let mut text = format!(
-        "## Breaking changes to /api/v1 and the MCP tools since {base}\n\n\
+        "## Breaking changes to /api/v1, the MCP tools and the CLI since {base}\n\n\
          Before 1.0 this is a report, not a failure. \
          From 1.0 each one needs an entry in `{ALLOW_FILE}`.\n\n"
     );
