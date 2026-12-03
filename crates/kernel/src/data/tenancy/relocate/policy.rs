@@ -54,6 +54,9 @@ pub(crate) struct Policies {
     tables: HashMap<&'static str, TablePolicy>,
     sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
+    /// Job queues and outboxes of turned-off modules (dormant mode), with the job kinds that still run there (their
+    /// retention jobs): the drain step counts only those (see [`pending`](Self::pending)).
+    dormant_queues: HashMap<String, Vec<&'static str>>,
 }
 
 impl Policies {
@@ -90,6 +93,63 @@ impl Policies {
     /// registration order; a dormant module does not start, so it contributes none.
     pub(crate) fn add_switch_hooks(&mut self, hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>) {
         self.switch_hooks.extend(hooks);
+    }
+
+    /// Declares turned-off module `module` (dormant mode): of its job queue, only the job kinds in `kinds` (its
+    /// retention jobs) still run, and nobody delivers its outbox. Waiting for the rest would never end, so the drain
+    /// step leaves those rows where they are.
+    pub(crate) fn add_dormant(&mut self, module: &str, kinds: Vec<&'static str>) {
+        self.dormant_queues.insert(crate::job::table_name(module), kinds);
+        self.dormant_queues.insert(crate::event::table_name(module), Vec::new());
+    }
+
+    /// The rows of tenant `tenant` the drain step waits for in queue `table` of kind `kind`: jobs still to run and
+    /// events still to deliver. In a queue of a turned-off module, only its retention jobs (the only work that runs
+    /// there); its other jobs and its events stay at the source, untouched, until the module is turned on again.
+    pub(crate) fn pending(&self, table: &str, kind: TableKind, tenant: TenantId) -> Condition {
+        let condition = super::plan::pending(kind, tenant);
+        match self.dormant_queues.get(table) {
+            None => condition,
+            Some(kinds) if kind == TableKind::Jobs && !kinds.is_empty() => {
+                condition.add(Expr::col(Alias::new("kind")).is_in(kinds.iter().copied()))
+            }
+            // Không job nào ở đó chạy: điều kiện mâu thuẫn với `pending` (đã xong / đã giao), không dòng nào khớp.
+            Some(_) => condition.add(
+                Expr::col(Alias::new(match kind {
+                    TableKind::Jobs => "completed_at",
+                    _ => "delivered_at",
+                }))
+                .is_not_null(),
+            ),
+        }
+    }
+
+    /// The rows of tenant `tenant` in queue `table` (of kind `kind`) of a turned-off module that will never run
+    /// there: its jobs other than its retention jobs, and its undelivered events. `None`: not a queue of a
+    /// turned-off module. A split or merge marks them failed (dead-letter queue, with the reason) instead of leaving
+    /// them to run later under a tenant that no longer holds their data.
+    pub(crate) fn left_behind(
+        &self,
+        table: &str,
+        kind: TableKind,
+        tenant: TenantId,
+    ) -> Option<Condition> {
+        let kinds = self.dormant_queues.get(table)?;
+        // Dòng đang có người giữ (bản máy chủ khác còn bật module, lúc đổi cấu hình): để nó chạy xong.
+        let free = Condition::any()
+            .add(Expr::col(Alias::new("claimed_until")).is_null())
+            .add(Expr::col(Alias::new("claimed_until")).lte(crate::time::Timestamp::now()));
+        let condition =
+            tenant_is(tenant).add(Expr::col(Alias::new("failed_at")).is_null()).add(free);
+        Some(match kind {
+            TableKind::Jobs if kinds.is_empty() => {
+                condition.add(Expr::col(Alias::new("completed_at")).is_null())
+            }
+            TableKind::Jobs => condition
+                .add(Expr::col(Alias::new("completed_at")).is_null())
+                .add(Expr::col(Alias::new("kind")).is_not_in(kinds.iter().copied())),
+            _ => condition.add(Expr::col(Alias::new("delivered_at")).is_null()),
+        })
     }
 
     /// Switch-step hooks, every module.

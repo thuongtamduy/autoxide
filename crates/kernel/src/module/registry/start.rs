@@ -243,6 +243,16 @@ impl Modules {
         // Hook của bước chuyển cần service nên đóng góp trong `start`; module đang nghỉ không `start` nên không có.
         let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
         policies.add_switch_hooks(hooks);
+        // Hàng đợi của module tắt: chỉ job dọn theo hạn còn chạy ở đó; bước rút hàng đợi chỉ chờ những job đó.
+        for module in &self.dormant {
+            let kinds = self
+                .dormant_jobs
+                .iter()
+                .filter(|(owner, _)| *owner == module.name())
+                .map(|(_, job)| job.kind())
+                .collect();
+            policies.add_dormant(module.name(), kinds);
+        }
         let dormant = crate::module::dormant::migrators(&self.dormant, &self.keys, registry)?;
         // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.
         let mut erase_hooks = self.per_module::<dyn crate::tenancy::BeforeTenantErased>()?;

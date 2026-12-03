@@ -160,7 +160,8 @@ pub enum TablePolicy {
     Referenced { by_table: &'static str, by_column: &'static str, column: &'static str },
     /// Whole tenant, not by node.
     TenantWide { on_split: Split, on_merge: Merge },
-    /// A queue (outbox, job): the tenant's due part must finish running before copying; not copied.
+    /// A queue (outbox, job): the tenant's due part must finish running before copying; not copied. In a queue
+    /// of a turned-off module only its retention jobs run; its other pending work is marked failed instead.
     MustBeEmpty,
     /// A table handled at the same time by table `by` of the same module (e.g. the head of the audit hash chain).
     HandledBy { by: &'static str },
