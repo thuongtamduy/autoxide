@@ -29,6 +29,7 @@ use uuid::Uuid;
 mod any_of;
 mod authenticator;
 mod bound;
+mod catalog;
 mod decision;
 mod oauth;
 mod posting;
@@ -40,6 +41,7 @@ mod stopped;
 
 pub use crate::ops::shares::{KeyShares, Shares};
 pub use authenticator::Authenticator;
+pub use catalog::{DualControl, PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub use oauth::{AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows};
 pub use posting::{PostingVerification, PostingVerifier};
@@ -47,7 +49,7 @@ pub use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
 pub use step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
 
 use crate::error::Error;
-use crate::module::is_identifier;
+
 use crate::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantId, root_of};
 
 /// A permission declared by a module.
@@ -341,67 +343,6 @@ impl Permission {
     pub const fn risk(&self) -> Risk {
         self.risk
     }
-}
-
-/// All permissions of the program, in name order.
-#[derive(Debug, Clone, Default)]
-pub struct PermissionCatalog {
-    // `Arc`: danh mục dựng một lần lúc khởi động rồi chia cho nhiều module đọc.
-    permissions: Arc<Vec<Permission>>,
-}
-
-impl PermissionCatalog {
-    /// Validates and collects the permissions of modules (`(module name, its permissions)`).
-    /// Returns all problems at once if there are any.
-    pub fn new(modules: Vec<(&'static str, Vec<Permission>)>) -> Result<Self, Vec<String>> {
-        let mut problems = Vec::new();
-        let mut seen = BTreeSet::new();
-        let mut permissions = Vec::new();
-        for (module, declared) in modules {
-            for permission in declared {
-                problems.extend(name_problem(module, permission.name));
-                if permission.description.trim().is_empty() {
-                    problems.push(format!(
-                        "permission `{}` of module `{module}` has no description",
-                        permission.name
-                    ));
-                }
-                if !seen.insert(permission.name) {
-                    problems.push(format!("permission `{}` is declared twice", permission.name));
-                }
-                permissions.push(permission);
-            }
-        }
-        if !problems.is_empty() {
-            return Err(problems);
-        }
-        permissions.sort();
-        Ok(PermissionCatalog { permissions: Arc::new(permissions) })
-    }
-
-    /// Whether a permission named `name` exists.
-    pub fn contains(&self, name: &str) -> bool {
-        self.permissions.iter().any(|permission| permission.name == name)
-    }
-
-    /// All permissions, in name order.
-    pub fn iter(&self) -> impl Iterator<Item = &Permission> {
-        self.permissions.iter()
-    }
-}
-
-/// Problem with the permission name `name` declared by module `module`, if any.
-fn name_problem(module: &str, name: &str) -> Option<String> {
-    let mut segments = name.split('.');
-    let valid = segments.next() == Some(module)
-        && segments.clone().next().is_some()
-        && segments.all(is_identifier);
-    (!valid).then(|| {
-        format!(
-            "permission `{name}` of module `{module}` must be named `{module}.<action>`, with \
-             segments of lowercase letters, digits and `_` (e.g. `{module}.write`)"
-        )
-    })
 }
 
 /// The authenticated caller of the API: which user and which permissions they have.

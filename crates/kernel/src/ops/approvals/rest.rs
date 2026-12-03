@@ -342,5 +342,7 @@ pub(crate) fn routes(state: ApprovalsState) -> OpenApiRouter {
         .routes(routes!(get_approval))
         .routes(routes!(approve_request))
         .routes(routes!(reject_request))
+        .routes(routes!(super::dual::list_dual_control))
+        .routes(routes!(super::dual::set_threshold))
         .with_state(Arc::new(state))
 }

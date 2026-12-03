@@ -30,7 +30,9 @@ pub use crate::ops::{
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
 pub mod approvals {
-    pub use crate::ops::approvals::{ApprovalDecided, NewApproval, raise};
+    pub use crate::ops::approvals::{
+        ApprovalDecided, NewApproval, SecondPerson, SecondPersonCheck, raise, second_person,
+    };
 }
 
 /// The experimental part of the HTTP layer: answers whose shape another standard fixes.

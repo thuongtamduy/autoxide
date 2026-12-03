@@ -185,9 +185,9 @@ không tool MCP, không job nào ngoài việc dọn theo thời hạn lưu, kh�
   Nếu `autoxide serve` không xem được (lỗi database, hay không kết nối được database của một
   placement) thì cũng không khởi động: nêu dấu trừ cho mọi module không chọn để khởi động mà không
   cần xem.
-- `autoxide copy`, `autoxide backup` và `autoxide restore` từ chối chạy khi còn dữ
-  liệu như vậy, vì chúng chỉ xử lý module đang bật. Chạy chúng với module đó bật, hoặc với
-  `AUTOXIDE_MODULES=all`.
+- `autoxide copy`, `autoxide backup` (và backup theo lịch) và `autoxide restore` mang theo bảng của module
+  tắt ở mọi database nguồn có bảng đó, nên dữ liệu của nó không bị bỏ sót; restore áp migration của các module
+  đó vào database mới trước.
 
 Việc kiểm dữ liệu như vậy xem database chính và database của từng placement.
 

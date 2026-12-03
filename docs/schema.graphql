@@ -8519,6 +8519,18 @@ type ConfirmedList {
 }
 
 """
+Two permissions one person should not hold together.
+"""
+type ConflictResponse {
+	first: String
+	"""
+	Why one person should not hold both.
+	"""
+	reason: String
+	second: String
+}
+
+"""
 The result of testing a connection.
 """
 type ConnectionTest {
@@ -10842,6 +10854,57 @@ type DryStep {
 	dry run and read as missing).
 	"""
 	would_stop: Boolean
+}
+
+"""
+A dual-control command and its thresholds.
+"""
+type DualControlView {
+	"""
+	`true`: only amounts at or above the threshold of their currency need a second person (none set: one person
+	is enough). `false`: every run needs a second person.
+	"""
+	above_threshold: Boolean
+	"""
+	The permission of the second person.
+	"""
+	approver: String
+	"""
+	The command, e.g. `orders.refund`.
+	"""
+	command: String
+	"""
+	What it does.
+	"""
+	description: String
+	"""
+	Every threshold set, newest effective date first per currency (including ones taking effect later).
+	"""
+	thresholds: [ThresholdView]
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type DualControlViewConnection {
+	edges: [DualControlViewEdge!]!
+	nodes: [DualControlView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type DualControlViewEdge {
+	node: DualControlView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -26482,6 +26545,24 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: BulkRequestInput!
 	): BulkPreview
+	"""
+	Set the threshold of a dual-control command for a currency.
+	
+	Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
+	at `effective_from`; earlier values stay for the past. Emits nothing else: the change is kept with its author.
+	
+	REST: `PUT /api/v1/kernel/dual-control/thresholds`. Permission: `kernel.settings.manage`.
+	"""
+	kernel_set_dual_control_threshold(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: ThresholdRequestInput!
+	): DualControlView
 	"""
 	Change or add a reason.
 	
@@ -42155,7 +42236,8 @@ type Query {
 	"""
 	List role activations of the tenant.
 	
-	Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.
+	Requires `auth.users.read` over the whole tenant. Newest first unless `order=asc`; `user_id`
+	narrows to one user.
 	
 	REST: `GET /api/v1/auth/role-activations`. Permission: `auth.users.read`.
 	"""
@@ -49185,6 +49267,31 @@ type Query {
 		"""
 		count: Boolean
 	): CustomFieldViewConnection
+	"""
+	List the commands that need a second person, with their thresholds.
+	
+	Requires `kernel.settings.manage`. In command-name order (`order=desc` reverses it).
+	
+	REST: `GET /api/v1/kernel/dual-control`. Permission: `kernel.settings.manage`.
+	"""
+	kernel_list_dual_control(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): DualControlViewConnection
 	"""
 	List background jobs.
 	
@@ -56442,6 +56549,12 @@ type RoleResponse {
 	deleted.
 	"""
 	all_permissions: Boolean
+	"""
+	Only in the answer to saving the role: pairs of its permissions that one person should not
+	hold together (separation of duties, declared by modules). A warning — the role is saved —
+	also reported in access reviews.
+	"""
+	conflicts: [ConflictResponse]
 	created_at: String
 	"""
 	Permissions the role denies, sorted by name; they win over every grant of the user's
@@ -62097,6 +62210,41 @@ type ThemeVariantResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+A threshold to set.
+"""
+input ThresholdRequestInput {
+	"""
+	Amounts at or above this, in minor units, need a second person (0: every amount).
+	"""
+	amount_minor: Int64!
+	"""
+	A command declared with a threshold (see `GET /api/v1/kernel/dual-control`).
+	"""
+	command: String!
+	"""
+	ISO 4217 code.
+	"""
+	currency: String!
+	"""
+	From when (default: now). A later date schedules a change; the past is not rewritten.
+	"""
+	effective_from: String
+}
+
+"""
+A threshold from a date on.
+"""
+type ThresholdView {
+	"""
+	Amounts at or above this, in minor units, need a second person.
+	"""
+	amount_minor: Int64
+	created_by: ID
+	currency: String
+	effective_from: String
 }
 
 """

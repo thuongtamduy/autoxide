@@ -9,7 +9,6 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::plan::pending;
 use super::policy::{Mode, Resolved, Treatment};
 use super::prepare::Prepared;
 use super::run::{TenantRelocations, now};
@@ -156,6 +155,7 @@ impl TenantRelocations {
         let (source, _) = databases(&prepared)?;
         let (tables, _) = self.resolve(&prepared, &source, &source, true).await?;
         let started = options.frozen_at.unwrap_or_else(now);
+        let policies = self.setup.policies()?;
         loop {
             let mut waiting = 0;
             for (table, kind) in tables.queues() {
@@ -163,7 +163,7 @@ impl TenantRelocations {
                     .count_matching(
                         &source,
                         table,
-                        pending(kind, TenantId::from_uuid(row.source_tenant_id)),
+                        policies.pending(table, kind, TenantId::from_uuid(row.source_tenant_id)),
                     )
                     .await
                     .map_err(transfer)?;
@@ -176,6 +176,24 @@ impl TenantRelocations {
                 return self.fail(row, runner, &spec.kind, errors::drain_timeout(waiting)).await;
             }
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do (dead-letter
+        // queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi.
+        let source_tenant = TenantId::from_uuid(row.source_tenant_id);
+        for (table, kind) in tables.queues() {
+            if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
+                let update = sea_orm::sea_query::Query::update()
+                    .table(sea_orm::sea_query::Alias::new(table))
+                    .value(sea_orm::sea_query::Alias::new("failed_at"), now())
+                    .value(
+                        sea_orm::sea_query::Alias::new("last_error"),
+                        "the tenant was split or merged while this module was turned off; this work was \
+                         left behind and never ran",
+                    )
+                    .cond_where(condition)
+                    .to_owned();
+                sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
+            }
         }
         let transaction = self.control().begin_write().await?;
         self.set_status(

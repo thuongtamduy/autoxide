@@ -14,6 +14,8 @@ use autoxide_kernel::tenancy::{
 };
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
 
 use super::dormant::{Legacy, LegacyV2, add_note, count, install_legacy, placement};
@@ -236,6 +238,132 @@ async fn doi_khach_khi_module_nghi_lech_phien_ban() {
         assert_eq!(done.state, "done", "{done:?}");
         assert_eq!(count(&spare, a.id(), None).await, 1);
         assert_eq!(count(app.database(), a.id(), None).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Module `queued` có hàng đợi job; tắt, chỉ job dọn theo hạn `queued.sweep` còn chạy.
+struct Queued;
+
+struct Sweep;
+
+#[async_trait::async_trait]
+impl autoxide_kernel::job::JobHandler for Sweep {
+    async fn run(
+        &self,
+        _job: &autoxide_kernel::job::JobContext,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+}
+
+impl Module for Queued {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("queued", "").migrations(|| {
+            vec![
+                autoxide_kernel::job::jobs_migration("m0001_create_jobs", "queued"),
+                autoxide_kernel::event::outbox_migration("m0002_create_events", "queued"),
+                autoxide_kernel::tenancy::migration::adopt(
+                    "m0003_tenancy",
+                    vec![
+                        autoxide_kernel::event::tenant_table("queued"),
+                        autoxide_kernel::job::tenant_table("queued"),
+                    ],
+                ),
+            ]
+        })
+    }
+
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            "queued.sweep",
+            std::sync::Arc::new(Sweep),
+        ))
+    }
+}
+
+#[derive(serde::Serialize)]
+struct Export;
+
+impl autoxide_kernel::job::Job for Export {
+    const KIND: &'static str = "queued.export";
+}
+
+#[derive(serde::Serialize)]
+struct SweepJob;
+
+impl autoxide_kernel::job::Job for SweepJob {
+    const KIND: &'static str = "queued.sweep";
+}
+
+/// Job của module tắt mà không ai chạy (job cũ từ hồi module bật, như `forms.export`) không giữ bước rút hàng đợi
+/// của tách / gộp tới hết giờ: kế hoạch không đếm nó, lượt chạy thật xong, job đó nằm lại ở nguồn. Job dọn theo hạn
+/// của module (vẫn chạy khi tắt) thì vẫn được đếm.
+#[tokio::test]
+async fn job_cu_cua_module_nghi_khong_chan_buoc_rut_hang_doi() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Queued).await;
+        Modules::new(vec![Box::new(Queued)])
+            .unwrap()
+            .migrator()
+            .unwrap()
+            .up(app.database())
+            .await
+            .unwrap();
+        let (_, north) = org_tree(&app).await;
+        let a = app.tenant("a").await.unwrap();
+        let queue = autoxide_kernel::job::JobQueue::new("queued");
+        let transaction = a.db().begin_write().await.unwrap();
+        queue.enqueue(&transaction, &a, &Export, Default::default()).await.unwrap();
+        transaction.commit().await.unwrap();
+
+        let service = app.api::<TenantRelocations>().unwrap();
+        let plan = service.plan(&split(north), Language::En).await.unwrap();
+        let jobs = plan.tables.iter().find(|table| table.table == "queued_jobs");
+        assert_eq!(jobs.map(|table| table.rows), Some(0), "{plan:?}");
+        assert!(
+            plan.warnings.iter().any(|warning| warning.code == "relocation_dormant_queue"
+                && warning.table == "queued_jobs"),
+            "{plan:?}"
+        );
+
+        // Job dọn theo hạn đang chờ: được đếm (worker vẫn chạy nó khi module tắt).
+        let transaction = a.db().begin_write().await.unwrap();
+        let sweep =
+            queue.enqueue(&transaction, &a, &SweepJob, Default::default()).await.unwrap().unwrap();
+        transaction.commit().await.unwrap();
+        let plan = service.plan(&split(north), Language::En).await.unwrap();
+        let jobs = plan.tables.iter().find(|table| table.table == "queued_jobs");
+        assert_eq!(jobs.map(|table| table.rows), Some(1), "{plan:?}");
+        let delete = Query::delete()
+            .from_table(Alias::new("queued_jobs"))
+            .and_where(Expr::col(Alias::new("id")).eq(sweep))
+            .to_owned();
+        app.database().write().execute(&delete).await.unwrap();
+
+        run(&app, &service, &split(north)).await;
+        let left = Query::select()
+            .column(Alias::new("kind"))
+            .from(Alias::new("queued_jobs"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+            .to_owned();
+        let rows = app.database().write().query_all(&left).await.unwrap();
+        assert_eq!(rows.len(), 1, "the old job stays at the source");
+        // Không chạy về sau dưới khách nguồn (dữ liệu của nó có thể đã đi): thất bại, có lý do, vào dead-letter.
+        let failed = Query::select()
+            .column(Alias::new("last_error"))
+            .from(Alias::new("queued_jobs"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
+            .to_owned();
+        let rows = app.database().write().query_all(&failed).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        let reason: Option<String> = rows[0].try_get("", "last_error").unwrap();
+        assert!(reason.is_some_and(|reason| reason.contains("turned off")));
     })
     .await
     .unwrap();

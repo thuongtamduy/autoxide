@@ -192,9 +192,9 @@ So that data is not lost by accident:
   If `autoxide serve` cannot look (a database error, or the database of a placement cannot be
   reached), it does not start either: name every module that is not selected with a minus to
   start without looking.
-- `autoxide copy`, `autoxide backup` and `autoxide restore` refuse to run while
-  such data exists, because they only handle the modules that are on. Run them with the module
-  turned on, or with `AUTOXIDE_MODULES=all`.
+- `autoxide copy`, `autoxide backup` (and scheduled backups) and `autoxide restore` carry the tables of
+  turned-off modules along wherever the source database has them, so their data is never left out;
+  a restore applies those modules' migrations to the new database first.
 
 The check for such data looks at the main database and at the database of every placement.
 

@@ -2849,6 +2849,29 @@
       "name": "auth.create_role",
       "output_schema": {
         "$defs": {
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -2882,6 +2905,16 @@
               "all_permissions": {
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -3099,6 +3132,29 @@
       "name": "auth.get_role",
       "output_schema": {
         "$defs": {
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -3132,6 +3188,16 @@
               "all_permissions": {
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -3267,6 +3333,29 @@
       "name": "auth.get_user_roles",
       "output_schema": {
         "$defs": {
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "Pagination": {
             "description": "How to get the next page.",
             "properties": {
@@ -3331,6 +3420,16 @@
               "all_permissions": {
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -4605,6 +4704,29 @@
       "name": "auth.list_roles",
       "output_schema": {
         "$defs": {
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "Pagination": {
             "description": "How to get the next page.",
             "properties": {
@@ -4669,6 +4791,16 @@
               "all_permissions": {
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -5061,6 +5193,29 @@
       "name": "auth.replace_role",
       "output_schema": {
         "$defs": {
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -5094,6 +5249,16 @@
               "all_permissions": {
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -5765,6 +5930,29 @@
             },
             "type": "object"
           },
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -5796,6 +5984,16 @@
               "all_permissions": {
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -5973,6 +6171,29 @@
       "name": "auth.set_user_roles",
       "output_schema": {
         "$defs": {
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "purchasing.suppliers.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both.",
+                "type": "string"
+              },
+              "second": {
+                "example": "payments.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -6007,6 +6228,16 @@
                 "all_permissions": {
                   "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                   "type": "boolean"
+                },
+                "conflicts": {
+                  "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                  "items": {
+                    "$ref": "#/$defs/ConflictResponse"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "created_at": {
                   "format": "date-time",
