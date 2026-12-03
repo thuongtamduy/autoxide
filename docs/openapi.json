@@ -105372,7 +105372,7 @@
             ]
           },
           "business_lines": {
-            "description": "`goods`, `services`, `production_transport`, `other`.",
+            "description": "`goods`, `services`, `production_transport`, `other`, `digital_content`.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -105446,7 +105446,7 @@
             ]
           },
           "business_lines": {
-            "description": "`goods`, `services`, `production_transport`, `other`.",
+            "description": "`goods`, `services`, `production_transport`, `other`, `digital_content`.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -105793,7 +105793,7 @@
             "$ref": "#/components/schemas/Money"
           },
           "business_line": {
-            "description": "`goods`, `services`, `production_transport` or `other`.",
+            "description": "`goods`, `services`, `production_transport`, `other` or `digital_content`.",
             "example": "goods",
             "type": "string",
             "x-autoxide-untrusted": true

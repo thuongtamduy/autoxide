@@ -32904,7 +32904,7 @@ export type TaxPriceMode = "inclusive" | "exclusive";
 export type TaxProfile = {
   address?: Record<string, unknown> | null;
   annual_revenue?: Money | null;
-  /** `goods`, `services`, `production_transport`, `other`. */
+  /** `goods`, `services`, `production_transport`, `other`, `digital_content`. */
   business_lines: string[];
   jurisdiction: string;
   legal_name?: string | null;
@@ -32926,7 +32926,7 @@ export type TaxProfile = {
 export type TaxProfileRequest = {
   address?: AddressInput | null;
   annual_revenue?: Money | null;
-  /** `goods`, `services`, `production_transport`, `other`. */
+  /** `goods`, `services`, `production_transport`, `other`, `digital_content`. */
   business_lines?: string[];
   jurisdiction: string;
   /** Up to 200 characters. */
@@ -33025,7 +33025,7 @@ export type TaxTotal = {
 /** Tax a platform withholds. */
 export type TaxWithholdingInput = {
   amount: Money;
-  /** `goods`, `services`, `production_transport` or `other`. */
+  /** `goods`, `services`, `production_transport`, `other` or `digital_content`. */
   business_line: string;
   jurisdiction: string;
   /** Day of the payment. */
