@@ -3,33 +3,22 @@
 //! `content.entry_field` hiện một trường của mục đang xem. `NULL`: không có bố cục mẫu.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0031_type_detail_layout"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("content_types")
-                    .add_column(schema::text_null("detail_layout"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("content_types").add_column(schema::text_null("detail_layout")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("content_types").drop_column("detail_layout").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("content_types").drop_column("detail_layout"));
     }
 }

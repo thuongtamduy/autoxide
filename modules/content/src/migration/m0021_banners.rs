@@ -10,138 +10,99 @@
 //! database. Không enum của Postgres: chữ có kiểm ở service.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0021_banners"
     }
-}
 
-fn index(
-    table: &'static str,
-    name: &'static str,
-    columns: &[&'static str],
-) -> IndexCreateStatement {
-    let mut index = Index::create();
-    index.name(name).table(table);
-    for column in columns {
-        index.col(*column);
-    }
-    index.to_owned()
-}
-
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("content_placements")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("key", 64))
-                    .col(schema::string_len("name", 120))
-                    .col(schema::string_len("description", 500))
-                    .col(schema::integer("max_items"))
-                    // `site` (website của khách); `seller_store` để dành cho gian hàng.
-                    .col(schema::string_len("audience", 16))
-                    .col(schema::string_len("display", 16))
-                    .col(schema::text("display_settings"))
-                    .col(schema::string_len("accepts", 8))
-                    .col(schema::integer_null("ratio_w"))
-                    .col(schema::integer_null("ratio_h"))
-                    .col(schema::integer_null("mobile_ratio_w"))
-                    .col(schema::integer_null("mobile_ratio_h"))
-                    .col(schema::integer_null("min_width"))
-                    .col(schema::integer_null("min_height"))
-                    .col(schema::string_len("devices", 8))
-                    .col(schema::text("page_kinds"))
-                    // Khoá trong bộ vị trí chuẩn, khi dòng do bộ đó gieo.
-                    .col(schema::string_len_null("preset_key", 64))
-                    .col(schema::boolean("active"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                index("content_placements", "content_placements_key_unique", &["tenant_id", "key"])
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("content_banners")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("placement_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::string_len("locale", 35))
-                    .col(schema::string_len("kind", 8))
-                    .col(schema::string_len("title", 120))
-                    .col(schema::string_len("subtitle", 300))
-                    .col(schema::string_len("cta_label", 60))
-                    .col(schema::string_len_null("tone", 16))
-                    .col(schema::uuid_null("media_id"))
-                    .col(schema::uuid_null("mobile_media_id"))
-                    .col(schema::string_len("alt", 300))
-                    .col(schema::text("page_kinds"))
-                    .col(schema::text("page_targets"))
-                    // Link: `none`, `url` hay một loại của sổ đối tượng (vd `catalog.product`).
-                    .col(schema::string_len("link_kind", 64))
-                    .col(schema::string_len_null("link_url", 2048))
-                    .col(schema::string_len_null("link_id", 64))
-                    .col(schema::timestamp_with_time_zone_null("starts_at"))
-                    .col(schema::timestamp_with_time_zone_null("ends_at"))
-                    .col(schema::integer("position"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::boolean("ai_assisted"))
-                    .col(schema::uuid_null("created_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("content_placements")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("key", 64))
+                .column(schema::string_len("name", 120))
+                .column(schema::string_len("description", 500))
+                .column(schema::integer("max_items"))
+                // `site` (website của khách); `seller_store` để dành cho gian hàng.
+                .column(schema::string_len("audience", 16))
+                .column(schema::string_len("display", 16))
+                .column(schema::text("display_settings"))
+                .column(schema::string_len("accepts", 8))
+                .column(schema::integer_null("ratio_w"))
+                .column(schema::integer_null("ratio_h"))
+                .column(schema::integer_null("mobile_ratio_w"))
+                .column(schema::integer_null("mobile_ratio_h"))
+                .column(schema::integer_null("min_width"))
+                .column(schema::integer_null("min_height"))
+                .column(schema::string_len("devices", 8))
+                .column(schema::text("page_kinds"))
+                // Khoá trong bộ vị trí chuẩn, khi dòng do bộ đó gieo.
+                .column(schema::string_len_null("preset_key", 64))
+                .column(schema::boolean("active"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("content_placements_key_unique")
+                .on("content_placements", ["tenant_id", "key"]),
+        );
+        plan.create_table(
+            Table::new("content_banners")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("placement_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::string_len("locale", 35))
+                .column(schema::string_len("kind", 8))
+                .column(schema::string_len("title", 120))
+                .column(schema::string_len("subtitle", 300))
+                .column(schema::string_len("cta_label", 60))
+                .column(schema::string_len_null("tone", 16))
+                .column(schema::uuid_null("media_id"))
+                .column(schema::uuid_null("mobile_media_id"))
+                .column(schema::string_len("alt", 300))
+                .column(schema::text("page_kinds"))
+                .column(schema::text("page_targets"))
+                // Link: `none`, `url` hay một loại của sổ đối tượng (vd `catalog.product`).
+                .column(schema::string_len("link_kind", 64))
+                .column(schema::string_len_null("link_url", 2048))
+                .column(schema::string_len_null("link_id", 64))
+                .column(schema::timestamp_with_time_zone_null("starts_at"))
+                .column(schema::timestamp_with_time_zone_null("ends_at"))
+                .column(schema::integer("position"))
+                .column(schema::string_len("status", 16))
+                .column(schema::boolean("ai_assisted"))
+                .column(schema::uuid_null("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         // Đọc công khai và danh sách theo vị trí: banner của một vị trí theo trạng thái, thứ tự.
-        manager
-            .create_index(index(
-                "content_banners",
-                "content_banners_placement_idx",
-                &["tenant_id", "placement_id", "status", "position"],
-            ))
-            .await?;
+        plan.create_index(
+            Index::new("content_banners_placement_idx")
+                .on("content_banners", ["tenant_id", "placement_id", "status", "position"]),
+        );
         // Banner trỏ tới một đối tượng (vd ẩn khi chương trình khuyến mại kết thúc).
-        manager
-            .create_index(index(
-                "content_banners",
-                "content_banners_link_idx",
-                &["tenant_id", "link_kind", "link_id"],
-            ))
-            .await?;
+        plan.create_index(
+            Index::new("content_banners_link_idx")
+                .on("content_banners", ["tenant_id", "link_kind", "link_id"]),
+        );
         // Danh sách theo khách sắp theo `id` và tách khách theo nút.
-        manager
-            .create_index(index(
-                "content_banners",
-                "content_banners_list_idx",
-                &["tenant_id", "id"],
-            ))
-            .await?;
-        manager
-            .create_index(index(
-                "content_banners",
-                "content_banners_org_idx",
-                &["tenant_id", "org_id", "id"],
-            ))
-            .await
+        plan.create_index(
+            Index::new("content_banners_list_idx").on("content_banners", ["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::new("content_banners_org_idx")
+                .on("content_banners", ["tenant_id", "org_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("content_banners").to_owned()).await?;
-        manager.drop_table(Table::drop().table("content_placements").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("content_banners");
+        plan.drop_table("content_placements");
     }
 }

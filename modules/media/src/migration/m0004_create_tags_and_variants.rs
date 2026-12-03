@@ -1,105 +1,63 @@
 //! Nhãn (`media_tag`, `media_item_tag`) và ảnh thu nhỏ (`media_variant`).
 
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::DbBackend;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0004_create_tags_and_variants"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        let backend = manager.get_database_backend();
+    fn up(&self, plan: &mut Plan) {
+        let backend = plan.backend();
         // `name_key` so sánh theo byte trên cả hai database, như ở m0001.
         let mut name_key = schema::text("name_key");
-        if backend == DbBackend::Postgres {
+        if backend == autoxide_kernel::config::DatabaseBackend::Postgres {
             name_key = name_key.extra("COLLATE \"C\"");
         }
-        manager
-            .create_table(
-                Table::create()
-                    .table("media_tag")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("name", 50))
-                    .col(name_key)
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_table(
+            Table::new("media_tag")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("name", 50))
+                .column(name_key)
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         // Không có hai nhãn cùng tên (không phân biệt hoa thường); cũng để tìm và sắp theo tên.
-        manager
-            .create_index(
-                Index::create()
-                    .name("media_tag_name_unique")
-                    .table("media_tag")
-                    .col("name_key")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("media_item_tag")
-                    .col(schema::uuid("item_id"))
-                    .col(schema::uuid("tag_id"))
-                    .primary_key(Index::create().col("item_id").col("tag_id"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(Index::unique("media_tag_name_unique").on("media_tag", ["name_key"]));
+        plan.create_table(
+            Table::new("media_item_tag")
+                .column(schema::uuid("item_id"))
+                .column(schema::uuid("tag_id"))
+                .primary_key(["item_id", "tag_id"]),
+        );
         // Lọc item theo nhãn, đếm item của nhãn.
-        manager
-            .create_index(
-                Index::create()
-                    .name("media_item_tag_tag_idx")
-                    .table("media_item_tag")
-                    .col("tag_id")
-                    .col("item_id")
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("media_variant")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("item_id"))
-                    // Phiên bản nội dung gốc mà ảnh thu nhỏ này làm từ đó.
-                    .col(schema::uuid("version_id"))
-                    .col(schema::integer("width"))
-                    .col(schema::integer("height"))
-                    .col(schema::string_len("content_type", 255))
-                    .col(schema::big_integer("size"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("media_variant_unique")
-                    .table("media_variant")
-                    .col("item_id")
-                    .col("version_id")
-                    .col("width")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("media_item_tag_tag_idx").on("media_item_tag", ["tag_id", "item_id"]),
+        );
+        plan.create_table(
+            Table::new("media_variant")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("item_id"))
+                // Phiên bản nội dung gốc mà ảnh thu nhỏ này làm từ đó.
+                .column(schema::uuid("version_id"))
+                .column(schema::integer("width"))
+                .column(schema::integer("height"))
+                .column(schema::string_len("content_type", 255))
+                .column(schema::big_integer("size"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(
+            Index::unique("media_variant_unique")
+                .on("media_variant", ["item_id", "version_id", "width"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in ["media_variant", "media_item_tag", "media_tag"] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

@@ -3,63 +3,41 @@
 //! 30 ngày. Kiểm tra sức khoẻ website đọc bảng này để gợi ý chuyển hướng.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0034_not_found_paths"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("content_not_found_paths")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    // Website (nút) được hỏi; website của cả khách là nút gốc.
-                    .col(schema::uuid("org_id"))
-                    // SHA-256 (hex) của ngôn ngữ + đường dẫn: khoá ngắn cố định cho index unique.
-                    .col(schema::string_len("path_hash", 64))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::string_len("path", 512))
-                    // Ngày UTC `YYYY-MM-DD` (chuỗi: so sánh và gộp giống nhau trên cả hai database).
-                    .col(schema::string_len("day", 10))
-                    .col(schema::big_integer("hits"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("content_not_found_paths_unique")
-                    .table("content_not_found_paths")
-                    .col("tenant_id")
-                    .col("org_id")
-                    .col("path_hash")
-                    .col("day")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("content_not_found_paths_day_idx")
-                    .table("content_not_found_paths")
-                    .col("tenant_id")
-                    .col("org_id")
-                    .col("day")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("content_not_found_paths")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                // Website (nút) được hỏi; website của cả khách là nút gốc.
+                .column(schema::uuid("org_id"))
+                // SHA-256 (hex) của ngôn ngữ + đường dẫn: khoá ngắn cố định cho index unique.
+                .column(schema::string_len("path_hash", 64))
+                .column(schema::string_len("locale", 16))
+                .column(schema::string_len("path", 512))
+                // Ngày UTC `YYYY-MM-DD` (chuỗi: so sánh và gộp giống nhau trên cả hai database).
+                .column(schema::string_len("day", 10))
+                .column(schema::big_integer("hits")),
+        );
+        plan.create_index(
+            Index::unique("content_not_found_paths_unique")
+                .on("content_not_found_paths", ["tenant_id", "org_id", "path_hash", "day"]),
+        );
+        plan.create_index(
+            Index::new("content_not_found_paths_day_idx")
+                .on("content_not_found_paths", ["tenant_id", "org_id", "day"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("content_not_found_paths").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("content_not_found_paths");
     }
 }

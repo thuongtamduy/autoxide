@@ -3,62 +3,49 @@
 //! ai yêu cầu (ảnh chụp quyền), kết quả của từng kênh. Chạy bằng job: gọi mô hình ngoài transaction.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0033_campaign_drafts"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("content_campaign_drafts")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    // Website (nút) của trang đích và banner; `NULL`: nút của người yêu cầu.
-                    .col(schema::uuid_null("org_id"))
-                    // Chỉ giữ ID của chương trình (không foreign key xuyên module).
-                    .col(schema::uuid("promotion_id"))
-                    .col(schema::string_len("locale", 16))
-                    // JSON: các kênh `page`, `banner`, `newsletter`.
-                    .col(schema::text("channels"))
-                    .col(schema::text("instruction"))
-                    .col(schema::string_len_null("banner_placement", 64))
-                    .col(schema::uuid_null("newsletter_list_id"))
-                    // `queued`, `succeeded`, `partial`, `failed`.
-                    .col(schema::string_len("status", 10))
-                    .col(schema::integer("tries"))
-                    .col(schema::string_len_null("error_code", 64))
-                    // JSON: kết quả của từng kênh (bản nháp tạo ra, hay mã lỗi).
-                    .col(schema::text_null("results"))
-                    // Người yêu cầu (ảnh chụp quyền), để job tạo nháp với đúng quyền đó.
-                    .col(schema::text("principal"))
-                    .col(schema::uuid("requested_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("finished_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("content_campaign_drafts_requester_idx")
-                    .table("content_campaign_drafts")
-                    .col("tenant_id")
-                    .col("requested_by")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("content_campaign_drafts")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                // Website (nút) của trang đích và banner; `NULL`: nút của người yêu cầu.
+                .column(schema::uuid_null("org_id"))
+                // Chỉ giữ ID của chương trình (không foreign key xuyên module).
+                .column(schema::uuid("promotion_id"))
+                .column(schema::string_len("locale", 16))
+                // JSON: các kênh `page`, `banner`, `newsletter`.
+                .column(schema::text("channels"))
+                .column(schema::text("instruction"))
+                .column(schema::string_len_null("banner_placement", 64))
+                .column(schema::uuid_null("newsletter_list_id"))
+                // `queued`, `succeeded`, `partial`, `failed`.
+                .column(schema::string_len("status", 10))
+                .column(schema::integer("tries"))
+                .column(schema::string_len_null("error_code", 64))
+                // JSON: kết quả của từng kênh (bản nháp tạo ra, hay mã lỗi).
+                .column(schema::text_null("results"))
+                // Người yêu cầu (ảnh chụp quyền), để job tạo nháp với đúng quyền đó.
+                .column(schema::text("principal"))
+                .column(schema::uuid("requested_by"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("finished_at")),
+        );
+        plan.create_index(
+            Index::new("content_campaign_drafts_requester_idx")
+                .on("content_campaign_drafts", ["tenant_id", "requested_by", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("content_campaign_drafts").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("content_campaign_drafts");
     }
 }

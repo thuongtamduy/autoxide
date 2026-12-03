@@ -3,84 +3,60 @@
 //! `tenant_id` đứng đầu.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan, Table};
 
 use super::index;
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0016_advance"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("orders_lines")
-                    .add_column(schema::big_integer_null("advance_minor"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("orders_lines")
-                    .add_column(schema::timestamp_with_time_zone_null("preorder_commit_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("orders_advance_plans")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("order_id"))
-                    .col(schema::string_len("currency", 3))
-                    .col(schema::big_integer("advance_minor"))
-                    .col(schema::big_integer("upfront_minor"))
-                    .col(schema::big_integer("balance_minor"))
-                    // `payment_link` (cách duy nhất hiện có).
-                    .col(schema::string_len("balance_method", 16))
-                    .col(schema::text("terms"))
-                    .col(schema::string_len("terms_sha256", 64))
-                    // `awaiting_advance`, `advance_paid`, `balance_requested`, `balance_paid`,
-                    // `balance_overdue`, `cancelled`.
-                    .col(schema::string_len("status", 24))
-                    .col(schema::integer("balance_attempt").default(0))
-                    .col(schema::timestamp_with_time_zone_null("balance_requested_at"))
-                    .col(schema::timestamp_with_time_zone_null("balance_due_at"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("order_id"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.alter_table(
+            Alter::table("orders_lines").add_column(schema::big_integer_null("advance_minor")),
+        );
+        plan.alter_table(
+            Alter::table("orders_lines")
+                .add_column(schema::timestamp_with_time_zone_null("preorder_commit_at")),
+        );
+        plan.create_table(
+            Table::new("orders_advance_plans")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("order_id"))
+                .column(schema::string_len("currency", 3))
+                .column(schema::big_integer("advance_minor"))
+                .column(schema::big_integer("upfront_minor"))
+                .column(schema::big_integer("balance_minor"))
+                // `payment_link` (cách duy nhất hiện có).
+                .column(schema::string_len("balance_method", 16))
+                .column(schema::text("terms"))
+                .column(schema::string_len("terms_sha256", 64))
+                // `awaiting_advance`, `advance_paid`, `balance_requested`, `balance_paid`,
+                // `balance_overdue`, `cancelled`.
+                .column(schema::string_len("status", 24))
+                .column(schema::integer("balance_attempt").default(0))
+                .column(schema::timestamp_with_time_zone_null("balance_requested_at"))
+                .column(schema::timestamp_with_time_zone_null("balance_due_at"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "order_id"]),
+        );
         index(
-            manager,
+            plan,
             "orders_advance_plans",
             "orders_advance_plans_due_idx",
             &["tenant_id", "status", "balance_due_at"],
             false,
-        )
-        .await
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("orders_advance_plans").to_owned()).await?;
-        manager
-            .alter_table(
-                Table::alter().table("orders_lines").drop_column("preorder_commit_at").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("orders_lines").drop_column("advance_minor").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("orders_advance_plans");
+        plan.alter_table(Alter::table("orders_lines").drop_column("preorder_commit_at"));
+        plan.alter_table(Alter::table("orders_lines").drop_column("advance_minor"));
     }
 }
