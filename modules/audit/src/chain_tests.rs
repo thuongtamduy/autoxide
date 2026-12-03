@@ -365,11 +365,14 @@ async fn migration_dien_chuoi_giong_het_cach_bam_v1() {
             })
             .await
             .unwrap();
-        let mut expected: Vec<(Uuid, String)> = Vec::new();
+        // Chuỗi mong đợi tính theo thứ tự id; dòng chèn theo thứ tự xáo trộn (503 nguyên tố, 211 nguyên tố cùng nhau
+        // với nó: `n * 211 % 503` đi qua mọi chỉ số một lần), để migration phải duyệt theo id chứ không theo thứ tự ghi.
+        let ids: Vec<Uuid> = (0..503).map(|_| Uuid::now_v7()).collect();
+        let mut expected: Vec<(Uuid, String, String)> = Vec::new();
+        let mut rows = Vec::new();
         let mut previous = String::new();
-        let tx = all_tenants(&database).begin_write().await.unwrap();
         for index in 0..503i64 {
-            let id = Uuid::now_v7();
+            let id = ids[usize::try_from(index).unwrap()];
             let some = |every: i64, value: String| (index % every != 0).then_some(value);
             let user = (index % 3 == 0).then(Uuid::now_v7);
             let key = (index % 5 == 0).then(Uuid::now_v7);
@@ -380,27 +383,8 @@ async fn migration_dien_chuoi_giong_het_cach_bam_v1() {
             let details = some(3, format!(r#"{{"n":{index}}}"#));
             let occurred_at = Timestamp::from_unix_micros(1_700_000_000_000_000 + index * 1_234).unwrap();
             let recorded_at = Timestamp::from_unix_micros(1_700_000_000_500_000 + index * 4_321).unwrap();
-            tx.sql(
-                "INSERT INTO audit_entry (id, module, action, actor_user_id, actor_api_key_id, actor_kind, subject, \
-                 before, after, details, occurred_at, recorded_at) VALUES (:id, 'notes', :action, :user, :key, \
-                 :kind, :subject, :before, :after, :details, :occurred_at, :recorded_at)",
-            )
-            .bind("id", id)
-            .bind("action", format!("notes.action_{}", index % 9))
-            .bind("user", user)
-            .bind("key", key)
-            .bind("kind", kind.clone())
-            .bind("subject", subject.clone())
-            .bind("before", before.clone())
-            .bind("after", after.clone())
-            .bind("details", details.clone())
-            .bind("occurred_at", occurred_at)
-            .bind("recorded_at", recorded_at)
-            .execute()
-            .await
-            .unwrap();
-            let payload = payload_hash(before.as_deref(), after.as_deref(), details.as_deref());
             let action = format!("notes.action_{}", index % 9);
+            let payload = payload_hash(before.as_deref(), after.as_deref(), details.as_deref());
             let hash = chain_hash(
                 &previous,
                 &Link {
@@ -417,8 +401,33 @@ async fn migration_dien_chuoi_giong_het_cach_bam_v1() {
                     payload_hash: &payload,
                 },
             );
-            expected.push((id, hash.clone()));
+            expected.push((id, payload, hash.clone()));
             previous = hash;
+            rows.push((id, action, user, key, kind, subject, before, after, details, occurred_at, recorded_at));
+        }
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        for n in 0..rows.len() {
+            let (id, action, user, key, kind, subject, before, after, details, occurred_at, recorded_at) =
+                rows[n * 211 % rows.len()].clone();
+            tx.sql(
+                "INSERT INTO audit_entry (id, module, action, actor_user_id, actor_api_key_id, actor_kind, subject, \
+                 before, after, details, occurred_at, recorded_at) VALUES (:id, 'notes', :action, :user, :key, \
+                 :kind, :subject, :before, :after, :details, :occurred_at, :recorded_at)",
+            )
+            .bind("id", id)
+            .bind("action", action)
+            .bind("user", user)
+            .bind("key", key)
+            .bind("kind", kind)
+            .bind("subject", subject)
+            .bind("before", before)
+            .bind("after", after)
+            .bind("details", details)
+            .bind("occurred_at", occurred_at)
+            .bind("recorded_at", recorded_at)
+            .execute()
+            .await
+            .unwrap();
         }
         tx.commit().await.unwrap();
         migrator
@@ -428,20 +437,20 @@ async fn migration_dien_chuoi_giong_het_cach_bam_v1() {
             .await
             .unwrap();
         let tx = all_tenants(&database).begin_write().await.unwrap();
-        let stored: Vec<(Uuid, i64, String)> = tx
-            .sql("SELECT id, sequence, chain_hash FROM audit_entry ORDER BY sequence")
+        let stored: Vec<(Uuid, i64, String, String)> = tx
+            .sql("SELECT id, sequence, payload_hash, chain_hash FROM audit_entry ORDER BY sequence")
             .all()
             .await
             .unwrap();
         let head: Vec<(String, i64, String)> =
             tx.sql("SELECT name, sequence, hash FROM audit_chain").all().await.unwrap();
         tx.rollback().await.unwrap();
-        let stored: Vec<(Uuid, String)> = stored
+        let stored: Vec<(Uuid, String, String)> = stored
             .into_iter()
             .enumerate()
-            .map(|(at, (id, sequence, hash))| {
+            .map(|(at, (id, sequence, payload, hash))| {
                 assert_eq!(sequence, i64::try_from(at).unwrap() + 1);
-                (id, hash)
+                (id, payload, hash)
             })
             .collect();
         assert_eq!(stored, expected);
