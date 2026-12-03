@@ -271,13 +271,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       (`docs/error-codes.md`), `Idempotency-Key` bắt buộc với `POST` đã đăng nhập
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool — đã có 14 việc (`evals/agent/tasks/`), bộ khung `e2e::agent_eval` (mô hình
-      giả trong CI cả hai database) và `agent-eval.yml`; còn (chủ dự án, 03/12/2026: không có credit API, chỉ gói Claude
-      Team): chuyển bên chạy agent sang **chính Claude Code** — job dựng Autoxide, tạo key test, `claude mcp add` vào
-      `/mcp`, giao từng việc bằng `claude -p`, chấm bằng trạng thái database + nhật ký lượt chạy; token từ
-      `claude setup-token` ở secret `CLAUDE_CODE_OAUTH_TOKEN` (chỉ của chủ dự án, không chạy cho PR từ fork); hết hạn mức
-      gói thì lượt chạy là "bỏ qua", không đỏ; chạy vài lần mỗi tuần + bấm tay, không mỗi đêm. Gỡ đường gọi API trực tiếp
-      cũ trong cùng đợt (luật kernel sạch), giữ chế độ mô hình giả cho CI thường. Rồi chạy lượt đầu, chép kết quả vào
-      `docs/quality/agent-eval.json`
+      giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án tạo tổ chức API từ trang thanh toán gói Claude Team (gói kèm tín dụng API
+      hằng tháng), lấy API key vào secret `AGENT_EVAL_AI_API_KEY` + biến `AGENT_EVAL_AI_MODEL`, chạy lượt đầu, chép kết
+      quả vào `docs/quality/agent-eval.json` (không cần sửa code). Hướng phụ nếu không dùng được tín dụng API: chuyển bên
+      chạy agent sang chính Claude Code (`claude -p` + `claude mcp add` vào `/mcp`, token `claude setup-token` ở secret
+      `CLAUDE_CODE_OAUTH_TOKEN`, không chạy cho PR từ fork, hết hạn mức thì "bỏ qua"), gỡ đường gọi API cũ cùng đợt
 - [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
       `sdk-python`; wheel đính kèm bản phát hành)
 - [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
