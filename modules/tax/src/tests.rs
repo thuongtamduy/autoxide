@@ -199,6 +199,18 @@ async fn tach_thue_gia_da_gom_va_ttdb_roi_gtgt() {
         .await;
         let taxes: Vec<i64> = beer["lines"][0]["taxes"].as_array().unwrap().iter().map(amount).collect();
         assert_eq!(taxes, [65_000, 16_500]);
+        // Thuế suất TTĐB bia tăng theo năm (Luật 66/2025/QH15 Điều 8, gói `vn` bản 8): 70% năm 2027, 90% từ 2031.
+        for (tax_point, excise, vat) in [("2027-06-01", 70_000, 17_000), ("2031-02-01", 90_000, 19_000)] {
+            let later = quote(
+                &app,
+                "ops",
+                json!({"jurisdiction": "VN", "tax_point": tax_point, "price_mode": "exclusive", "currency": "VND",
+                       "lines": [line("beer", "excise.beer", 100_000)]}),
+            )
+            .await;
+            let taxes: Vec<i64> = later["lines"][0]["taxes"].as_array().unwrap().iter().map(amount).collect();
+            assert_eq!(taxes, [excise, vat], "{tax_point}");
+        }
     })
     .await
     .unwrap();

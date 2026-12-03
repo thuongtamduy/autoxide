@@ -249,10 +249,10 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
         let id = website(&app, "sales", "shop.example").await;
         let (_, before) =
             call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
-        assert_eq!(before["data"]["rule_version"], 3);
+        assert_eq!(before["data"]["rule_version"], 4);
         assert!(before["data"]["items"].as_array().unwrap().len() > 10);
         let pack = json!({"pack": {"jurisdiction": "vn", "rules": [{
-            "key": "moit.checklist.sales", "version": 4,
+            "key": "moit.checklist.sales", "version": 5,
             "effective_from": "2026-08-01T00:00:00Z", "effective_to": null,
             "body": {"registration": "notification", "status_when_done": "notified",
                 "logo": {"color": "blue", "link_hosts": ["online.gov.vn"], "image_hosts": ["online.gov.vn"]},
@@ -264,7 +264,7 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
         let (status, imported) = call(&app, "POST", "/rules", "staff", Some(pack)).await;
         assert_eq!(status, StatusCode::OK, "{imported}");
         let (_, after) = call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
-        assert_eq!(after["data"]["rule_version"], 4);
+        assert_eq!(after["data"]["rule_version"], 5);
         assert_eq!(after["data"]["items"].as_array().unwrap().len(), 1);
     })
     .await
@@ -284,7 +284,7 @@ async fn danh_sach_kiem_co_muc_nd_248() {
             let (_, checklist) =
                 call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
             let data = &checklist["data"];
-            assert_eq!(data["rule_version"], 3, "{kind}");
+            assert_eq!(data["rule_version"], 4, "{kind}");
             let items = statuses(data);
             for key in [
                 "disclosure.display_ranking",
@@ -414,8 +414,8 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{submitted}");
-        // Phiên bản quy tắc đang hiệu lực: v3 từ 01/7/2026 (NĐ 248/2026, thêm mục LG-1b).
-        assert_eq!(submitted["data"]["checklist_version"], 3);
+        // Phiên bản quy tắc đang hiệu lực: v4 từ 01/7/2026 (NĐ 248/2026, căn cứ theo bản Công báo).
+        assert_eq!(submitted["data"]["checklist_version"], 4);
         let real = "<a href='http://online.gov.vn/Home/WebDetails/12345'><img alt='' title='' \
                     src='http://online.gov.vn/Content/EndUser/LogoCCDVSaleNoti/logoSaleNoti.png'/></a>";
         let (status, notified) = call(

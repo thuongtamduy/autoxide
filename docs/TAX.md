@@ -7,7 +7,7 @@ withholding rates for platforms, and rules (such as when cash register invoices 
 in a tax data pack, not in the code. The server ships with a pack for Vietnam. Other modules (sales,
 invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 
-> Every rate and rule in the shipped pack carries its legal basis. Version 7 of the Vietnam pack was
+> Every rate and rule in the shipped pack carries its legal basis. Version 8 of the Vietnam pack was
 > reviewed by AI on 2026-12-03 against the texts in the Official Gazette (Công báo) and the consolidated
 > laws, as each legal basis says. It is not legal advice: you answer for the taxes you charge.
 
@@ -21,7 +21,7 @@ invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 | `vat.zero` | 0% | exports |
 | `vat.exempt` | not subject | shown as "not subject to VAT", not as 0% |
 | `vat.farm_produce_trade` | 5%; **not declared** when sold to an `enterprise` from 2026-01-01 | raw farm products an enterprise or cooperative buys and resells, except wood and bamboo shoots (see below) |
-| `excise.beer` | 65% special consumption tax, then 10% VAT on the price including it | sample |
+| `excise.beer` | special consumption tax by year — 65% in 2026, 70% in 2027, 75% in 2028, 80% in 2029, 85% in 2030, 90% from 2031 — then 10% VAT on the price including it | for the producer's or importer's sales, who pay this tax (Law 66/2025/QH15 Articles 4 and 8) |
 
 **Raw farm products resold between enterprises** (pack `vn` version 6, legal basis updated in version 7; Law
 149/2025/QH15 and Decree 359/2025/ND-CP, in force 2026-01-01; reviewed by AI on 2026-12-03 against the original

@@ -264,3 +264,99 @@ async fn last_updated_readiness(app: &autoxide_testkit::TestApp) -> String {
     let payload: serde_json::Value = serde_json::from_str(&rows[0].0).unwrap();
     payload["after"]["readiness"].as_str().unwrap_or_default().to_owned()
 }
+
+/// Gói `vn` theo ngày (rà 03/12/2026): mỗi mã không chồng ngày; Luật Đầu tư 143/2025 thêm thuốc lá điện tử từ
+/// 01/3/2026, Luật 24/2026 thêm khí N2O từ 01/01/2027; NQ 66.18/2026 bỏ giấy phép bán lẻ rượu từ 01/7/2026 và tạm bỏ giấy
+/// phép bán thuốc lá 20/5/2026–28/02/2027 (sau đó đòi lại).
+#[test]
+fn goi_vn_chia_theo_ngay_hieu_luc() {
+    let pack: Value =
+        serde_json::from_str(include_str!("../../data/vn/restrictions.json")).unwrap();
+    let rules = pack["rules"].as_array().unwrap();
+    // Bản đúng ngày `on` của mã `code` (ngày `YYYY-MM-DD` so theo chuỗi đúng thứ tự).
+    let at = |code: &str, on: &str| -> Vec<&Value> {
+        rules
+            .iter()
+            .filter(|rule| rule["code"] == code)
+            .filter(|rule| rule["effective_from"].as_str().unwrap() <= on)
+            .filter(|rule| rule["effective_to"].as_str().is_none_or(|to| to > on))
+            .collect()
+    };
+    for rule in rules {
+        let code = rule["code"].as_str().unwrap();
+        let from = rule["effective_from"].as_str().unwrap();
+        assert_eq!(at(code, from).len(), 1, "{code} chồng ngày ở {from}");
+        assert!(!rule["legal_basis"].as_str().unwrap().is_empty(), "{code}");
+    }
+    let documents = |code: &str, on: &str| -> Vec<String> {
+        let found = at(code, on);
+        assert_eq!(found.len(), 1, "{code} {on}");
+        found[0]["required_documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|document| document.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(at("e_cigarettes", "2026-03-01")[0]["level"], "prohibited");
+    assert!(at("nitrous_oxide", "2026-12-31").is_empty());
+    assert_eq!(at("nitrous_oxide", "2027-01-01")[0]["level"], "prohibited");
+    assert!(
+        at("firecrackers", "2026-03-01")[0]["legal_basis"].as_str().unwrap().contains("143/2025")
+    );
+    assert_eq!(documents("alcohol", "2026-06-30"), ["alcohol_retail_licence"]);
+    assert!(documents("alcohol", "2026-07-01").is_empty());
+    assert!(documents("alcohol", "2027-03-01").is_empty());
+    assert_eq!(documents("tobacco", "2026-05-19"), ["tobacco_retail_licence"]);
+    assert!(documents("tobacco", "2026-05-20").is_empty());
+    assert!(documents("tobacco", "2027-02-28").is_empty());
+    assert_eq!(documents("tobacco", "2027-03-01"), ["tobacco_retail_licence"]);
+    // Luật sửa Luật Phòng, chống tác hại của thuốc lá (hiệu lực 01/7/2027) cấm bán qua sàn thương mại điện tử.
+    assert_eq!(at("tobacco", "2027-07-01")[0]["level"], "prohibited");
+    assert_eq!(at("e_cigarettes", "2025-01-01")[0]["level"], "prohibited");
+    assert_eq!(at("antiques_export", "2026-03-01")[0]["level"], "prohibited");
+    assert_eq!(documents("medicines", "2026-07-01"), ["pharmacy_business_certificate"]);
+}
+
+/// Nạp gói: bản cũ của mã được đóng ngày (`effective_to`), bản mới thêm dòng; nạp lại không thêm gì.
+#[tokio::test]
+async fn nap_goi_dong_ban_cu_them_ban_moi() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        load_pack(&app).await;
+        load_pack(&app).await;
+        let (_, rules) = call(&app, "GET", "/restriction-rules?limit=100", "boss", None).await;
+        let rows = |code: &str| -> Vec<(String, Value)> {
+            rules["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|rule| rule["code"] == code)
+                .map(|rule| {
+                    (
+                        rule["effective_from"].as_str().unwrap().to_owned(),
+                        rule["effective_to"].clone(),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(
+            rows("tobacco"),
+            [
+                ("2013-08-15".to_owned(), json!("2026-05-20")),
+                ("2026-05-20".to_owned(), json!("2027-03-01")),
+                ("2027-03-01".to_owned(), json!("2027-07-01")),
+                ("2027-07-01".to_owned(), Value::Null),
+            ]
+        );
+        assert_eq!(
+            rows("e_cigarettes"),
+            [
+                ("2025-01-01".to_owned(), json!("2026-03-01")),
+                ("2026-03-01".to_owned(), Value::Null)
+            ]
+        );
+    })
+    .await
+    .unwrap();
+}
