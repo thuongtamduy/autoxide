@@ -815,7 +815,8 @@ fn receipt_input(input: ReceiptRequest) -> ReceiptInput {
 /// Receive goods into a warehouse, against a purchase order or directly.
 ///
 /// Requires `inventory.receive` covering the warehouse (and the plan feature
-/// `inventory.purchasing` when a supplier or purchase order is given). Each line updates the
+/// `inventory.purchasing` when a supplier or purchase order is given); naming a supplier directly
+/// also requires `inventory.purchasing.read` covering the supplier. Each line updates the
 /// average cost; a purchase order can be received in parts, never beyond what was ordered. With
 /// a supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the
 /// same `reference` and content again to get the receipt already made (`200`).
@@ -829,7 +830,7 @@ fn receipt_input(input: ReceiptRequest) -> ReceiptInput {
         (status = 200, description = "The receipt was made before with this `reference` and content.", body = Data<ReceiptResponse>),
         (status = 201, description = "The receipt.", body = Data<ReceiptResponse>, headers(("Location" = String, description = "Path of the receipt."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `inventory.receive` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`).", body = Problem),
+        (status = 403, description = "Missing `inventory.receive`, or `inventory.purchasing.read` when naming a supplier (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`).", body = Problem),
         (status = 404, description = "No such supplier, purchase order or variant (`inventory.supplier_not_found`, `inventory.purchase_order_not_found`, `inventory.variant_not_found`).", body = Problem),
         (status = 409, description = "More than ordered (`inventory.over_receipt`), the order is not open (`inventory.invalid_transition`), or a serial number is in stock already (`inventory.serial_unavailable`).", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), the cost currency differs from the stock (`inventory.currency_mismatch`) or from the purchase order (`inventory.purchase_order_currency_mismatch`) or the supplier (`inventory.supplier_currency_mismatch`), the unit holds no stock (`inventory.not_a_warehouse`), or the reference was used for other content (`reference_reused`).", body = Problem),
@@ -1038,7 +1039,8 @@ async fn list_supplier_returns(
 
 /// Return goods to a supplier.
 ///
-/// Requires `inventory.purchasing.manage` covering the warehouse. Takes only stock not reserved
+/// Requires `inventory.purchasing.manage` covering the warehouse and `inventory.purchasing.read`
+/// covering the supplier. Takes only stock not reserved
 /// for orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /
 /// Credit inventory). Send the same `reference` and content again to get the return already made
 /// (`200`).
@@ -1052,8 +1054,8 @@ async fn list_supplier_returns(
         (status = 200, description = "The return was made before with this `reference` and content.", body = Data<ReturnResponse>),
         (status = 201, description = "The return.", body = Data<ReturnResponse>, headers(("Location" = String, description = "Path of the return."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `inventory.purchasing.manage` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan lacks purchasing (`feature_not_enabled`).", body = Problem),
-        (status = 404, description = "No such supplier (`inventory.supplier_not_found`) or variant (`inventory.variant_not_found`).", body = Problem),
+        (status = 403, description = "Missing `inventory.purchasing.manage` or `inventory.purchasing.read` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan lacks purchasing (`feature_not_enabled`).", body = Problem),
+        (status = 404, description = "No such supplier (`inventory.supplier_not_found`), variant (`inventory.variant_not_found`), or goods receipt of the same warehouse and supplier (`inventory.receipt_not_found`).", body = Problem),
         (status = 409, description = "Not enough available stock (`inventory.insufficient_stock`), lot (`inventory.lot_unavailable`) or serial (`inventory.serial_unavailable`).", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), the costs are not in the supplier's currency (`inventory.supplier_currency_mismatch`), or the reference was used for other content (`reference_reused`).", body = Problem),
     )

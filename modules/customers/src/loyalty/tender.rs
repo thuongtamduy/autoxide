@@ -387,6 +387,7 @@ impl CustomersService {
             lines,
         )
         .await?;
+        let org_id = super::points::profile_org(&transaction, row.profile_id).await?;
         self.outbox
             .record(
                 &transaction,
@@ -394,7 +395,8 @@ impl CustomersService {
                 Actor::system(),
                 Some(subject(row.profile_id)),
                 &PointsRedeemed(Change::after(json!({
-                    "profile_id": row.profile_id, "points": row.points, "reference": reference,
+                    "profile_id": row.profile_id, "org_id": org_id, "points": row.points,
+                    "reference": reference,
                     "amount": Money::from_columns(row.amount_minor, &row.currency)?,
                 }))),
             )

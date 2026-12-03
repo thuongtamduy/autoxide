@@ -250,7 +250,7 @@ impl ConversationsService {
     ) -> Result<(), Error> {
         let event = events::MessageCreated(Change {
             before: None,
-            after: Some(message_snapshot(message)),
+            after: Some(message_snapshot(message, thread.org_id)),
             audience: audience(thread),
         });
         let subject = events::thread_subject(thread.id);
@@ -449,8 +449,8 @@ impl ConversationsService {
             .await?
             .ok_or_else(|| Error::internal("a recalled message disappeared"))?;
         let event = events::MessageRecalled(Change {
-            before: Some(message_snapshot(&before)),
-            after: Some(message_snapshot(&after)),
+            before: Some(message_snapshot(&before, thread.org_id)),
+            after: Some(message_snapshot(&after, thread.org_id)),
             audience: audience(&thread),
         });
         let subject = events::thread_subject(thread_id);
@@ -480,7 +480,7 @@ impl ConversationsService {
         let event = events::Typing(Change {
             before: None,
             after: Some(
-                json!({"thread_id": thread_id, "author_kind": kind.as_str(), "user_id": viewer.user_id()}),
+                json!({"thread_id": thread_id, "org_id": thread.org_id, "author_kind": kind.as_str(), "user_id": viewer.user_id()}),
             ),
             audience: audience(&thread),
         });

@@ -8,12 +8,14 @@ use serde_json::Value;
 pub(crate) const PACK_IMPORTED: EventInfo = EventInfo::new(
     "tax.pack_imported",
     "A tax data pack was imported (`code`, `version`, `rates`).",
-);
+)
+.about_tenant();
 
 pub(crate) const PROFILE_CHANGED: EventInfo = EventInfo::new(
     "tax.profile_changed",
     "The tax profile of an organization unit was set (`org_id`, `regime`, `created`).",
-);
+)
+.about_unit();
 
 #[derive(Debug, Serialize)]
 pub(crate) struct PackImported(pub Value);

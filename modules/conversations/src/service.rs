@@ -181,9 +181,11 @@ pub(crate) fn snapshot(thread: &Thread) -> Value {
 }
 
 /// Event về tin nhắn: không mang nội dung.
-pub(crate) fn message_snapshot(message: &Message) -> Value {
+/// `org_id`: đơn vị của cuộc trò chuyện chứa tin (bảng tin không giữ cột này).
+pub(crate) fn message_snapshot(message: &Message, org_id: Uuid) -> Value {
     json!({
         "id": message.id,
+        "org_id": org_id,
         "thread_id": message.thread_id,
         "author_kind": message.author_kind,
         "author_user_id": message.author_user_id,

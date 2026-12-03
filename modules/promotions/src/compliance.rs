@@ -597,7 +597,7 @@ impl PromotionsService {
                 actor,
                 crate::events::promotion_subject(id),
                 &crate::events::NoticeSubmitted(crate::events::Change::after(serde_json::json!({
-                    "id": id, "authority_code": authority, "status": status, "reference": row.reference,
+                    "id": id, "org_id": program.org_id, "authority_code": authority, "status": status, "reference": row.reference,
                 }))),
             )
             .await?;

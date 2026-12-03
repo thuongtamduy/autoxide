@@ -97,3 +97,52 @@ async fn luat_goi_tool_that_voi_quyen_nguoi_tao_va_audit_thay_lan_chay() {
     .await
     .unwrap();
 }
+
+/// P16: event của module có dữ liệu theo đơn vị nêu `org_id`, nên luật của một nút con chạy với event của nhánh
+/// mình (menu tạo qua REST của `menus` ở nút cháu) và không chạy với event của nút anh em. Module thật, cây tổ
+/// chức thật (`organizations`), cả SQLite và Postgres.
+#[tokio::test]
+async fn luat_cua_nut_con_chay_voi_event_theo_don_vi() {
+    TestDatabase::run(async |test| {
+        let (app, token, admin_id) = app(test).await;
+        let call = async |path: &str, body: Value| {
+            let answer = app.post(path).token(&token).json(body).send().await.unwrap();
+            assert_eq!(answer.status_code(), 201, "{path}: {}", answer.text());
+            answer.json()["data"]["id"].as_str().unwrap_or_default().to_owned()
+        };
+        let kind = json!({"code": "store", "name": "Store"});
+        call("/api/v1/organizations/unit-types", kind).await;
+        let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT).as_uuid();
+        let unit = |name: &str, parent: &str| json!({"parent_id": parent, "unit_type": "store", "name": name});
+        let north = call("/api/v1/organizations/units", unit("North", &root.to_string())).await;
+        let shop = call("/api/v1/organizations/units", unit("North shop", &north)).await;
+        let south = call("/api/v1/organizations/units", unit("South", &root.to_string())).await;
+        // Luật của nút `north`: mỗi menu mới đổi tên người dùng theo khoá menu (hành động có dấu vết thấy được).
+        let rule = json!({
+            "name": "On menu",
+            "org_id": north,
+            "trigger": {"type": "event", "event": "menus.menu_created"},
+            "actions": [{"tool": "auth.update_user", "arguments": {"id": admin_id, "name": "{{ event.after.key }}"}}]
+        });
+        let rule_id = call("/api/v1/automations/rules", rule).await;
+        for (key, org) in [("shop-menu", &shop), ("south-menu", &south)] {
+            call("/api/v1/menus", json!({"key": key, "org_id": org})).await;
+        }
+        settle(&app).await;
+        let runs = app
+            .get(&format!("/api/v1/automations/runs?rule_id={rule_id}"))
+            .token(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(runs.status_code(), 200, "{}", runs.text());
+        let body: Value = runs.json();
+        let runs = body["data"].as_array().unwrap();
+        assert_eq!(runs.len(), 1, "only the menu of the rule's branch: {body}");
+        assert_eq!(runs[0]["status"], "succeeded", "{body}");
+        let me = app.get("/api/v1/auth/me").token(&token).send().await.unwrap();
+        assert_eq!(me.json()["data"]["name"], "shop-menu", "{}", me.text());
+    })
+    .await
+    .unwrap();
+}

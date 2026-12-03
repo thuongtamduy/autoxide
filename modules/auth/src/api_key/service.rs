@@ -445,7 +445,7 @@ impl ApiKeyService {
         let row = find.one().await?.ok_or_else(|| api_key_not_found(id))?;
         let user_id = row.user_id;
         delete_key(&transaction, id).await?;
-        let before = json!({"user_id": user_id, "name": row.name, "prefix": row.prefix});
+        let before = json!({"user_id": user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
         let event = events::ApiKeyRevoked { before: Some(before), after: None };
         self.outbox
             .record(&transaction, tenant, Actor::from(caller), key_subject(id), &event)
@@ -732,7 +732,7 @@ pub(crate) async fn revoke_all_in(
     let rows = transaction.find::<KeyRow>().filter(KeyRow::USER_ID.eq(user_id)).all().await?;
     for row in &rows {
         delete_key(transaction, row.id).await?;
-        let before = json!({"user_id": user_id, "name": row.name, "prefix": row.prefix});
+        let before = json!({"user_id": user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
         let event = events::ApiKeyRevoked { before: Some(before), after: None };
         outbox.record(transaction, tenant, actor, key_subject(row.id), &event).await?;
     }

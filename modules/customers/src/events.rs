@@ -69,44 +69,56 @@ pub(crate) fn all() -> Vec<EventInfo> {
             PROFILE_CREATED,
             "A customer profile was created (first order, registration at the counter or the \
              buyer's first visit).",
-        ),
-        EventInfo::new(PROFILE_UPDATED, "A customer profile was changed."),
+        )
+        .about_unit(),
+        EventInfo::new(PROFILE_UPDATED, "A customer profile was changed.").about_unit(),
         EventInfo::new(
             PROFILE_LINKED,
             "A customer profile kept by phone number was linked to the buyer's account after the \
              buyer proved the number.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             CONTACT_REVEALED,
             "A staff member looked at the full phone number and email of a customer (audit).",
-        ),
-        EventInfo::new(GROUP_CHANGED, "A customer group was created, changed or deleted."),
+        )
+        .about_unit(),
+        EventInfo::new(GROUP_CHANGED, "A customer group was created, changed or deleted.")
+            .about_unit(),
         EventInfo::new(
             GROUP_MEMBERSHIP_CHANGED,
             "A customer joined or left customer groups (`after.joined`, `after.left`).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             POINTS_EARNED,
             "A customer earned loyalty points (a new lot with its own expiry).",
-        ),
-        EventInfo::new(POINTS_REDEEMED, "Loyalty points paid part of a confirmed order."),
-        EventInfo::new(POINTS_EXPIRED, "Unused loyalty points of a lot expired."),
+        )
+        .about_unit(),
+        EventInfo::new(POINTS_REDEEMED, "Loyalty points paid part of a confirmed order.")
+            .about_unit(),
+        EventInfo::new(POINTS_EXPIRED, "Unused loyalty points of a lot expired.").about_unit(),
         EventInfo::new(
             POINTS_ADJUSTED,
             "Loyalty points were added or removed by staff or taken back after a refund.",
-        ),
-        EventInfo::new(TIER_CHANGED, "A customer moved to another membership tier (or lost it)."),
+        )
+        .about_unit(),
+        EventInfo::new(TIER_CHANGED, "A customer moved to another membership tier (or lost it).")
+            .about_unit(),
         EventInfo::new(
             WISHLIST_ALERT_SENT,
             "A wishlist alert (back in stock or cheaper) was sent to a consenting buyer.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             CART_REMINDER_SENT,
             "An abandoned cart reminder was sent to a consenting buyer.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             REFERRAL_REWARDED,
             "A referred buyer's first order completed; both buyers were rewarded.",
-        ),
+        )
+        .about_unit(),
     ]
 }

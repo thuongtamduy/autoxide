@@ -439,7 +439,7 @@ impl ConversationsService {
         if let Some(message) = inserted {
             let event = events::MessageCreated(Change {
                 before: None,
-                after: Some(crate::service::message_snapshot(&message)),
+                after: Some(crate::service::message_snapshot(&message, thread.org_id)),
                 audience: audience(thread),
             });
             let subject = events::thread_subject(thread.id);

@@ -27,7 +27,7 @@ use uuid::Uuid;
 use crate::entity::published::PublishedRow;
 use crate::entity::schedule::ScheduleRow;
 use crate::entries::revisions::{self, Reason, Snapshot};
-use crate::entries::{Entry, Status, lock};
+use crate::entries::{Entry, Status, entry_org, lock};
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_PUBLISH, CONTENT_READ};
 use crate::publishing::paths;
@@ -196,7 +196,11 @@ impl ContentService {
         let job = RunSchedule { schedule_id: row.id };
         let options = EnqueueOptions::default().run_at(run_at);
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
-        let change = Change { before: None, after: Some(schedule_summary(&row)), published: None };
+        let change = Change {
+            before: None,
+            after: Some(schedule_summary(&row, current.org_id)),
+            published: None,
+        };
         self.outbox
             .record(
                 &transaction,
@@ -292,8 +296,8 @@ impl ContentService {
             ));
         };
         let change = Change {
-            before: Some(schedule_summary(&before)),
-            after: Some(schedule_summary(&after)),
+            before: Some(schedule_summary(&before, entry.org_id)),
+            after: Some(schedule_summary(&after, entry.org_id)),
             published: None,
         };
         self.outbox
@@ -343,9 +347,10 @@ impl ContentService {
                 if let Some(after) =
                     set_schedule_status(&transaction, id, "failed", Some(code)).await?
                 {
+                    let org_id = entry_org(&transaction, row.entry_id).await?;
                     let change = Change {
-                        before: Some(schedule_summary(&row)),
-                        after: Some(schedule_summary(&after)),
+                        before: Some(schedule_summary(&row, org_id)),
+                        after: Some(schedule_summary(&after, org_id)),
                         published: None,
                     };
                     self.outbox
@@ -525,6 +530,7 @@ impl ContentService {
         transaction: &TenantTx,
         actor: Actor,
         entry_id: Uuid,
+        org_id: Option<Uuid>,
         actions: &[Action],
     ) -> Result<u64, Error> {
         let pending = transaction
@@ -541,8 +547,8 @@ impl ContentService {
                 continue;
             };
             let change = Change {
-                before: Some(schedule_summary(&before)),
-                after: Some(schedule_summary(&after)),
+                before: Some(schedule_summary(&before, org_id)),
+                after: Some(schedule_summary(&after, org_id)),
                 published: None,
             };
             self.outbox
@@ -587,9 +593,10 @@ pub(crate) async fn cancel_schedules_by(
             continue;
         };
         if let Some(outbox) = outbox {
+            let org_id = entry_org(&transaction, before.entry_id).await?;
             let change = Change {
-                before: Some(schedule_summary(&before)),
-                after: Some(schedule_summary(&after)),
+                before: Some(schedule_summary(&before, org_id)),
+                after: Some(schedule_summary(&after, org_id)),
                 published: None,
             };
             outbox
@@ -633,9 +640,11 @@ fn differs(draft: &Entry, version: &Entry) -> bool {
     revisions::Snapshot::of(draft) != revisions::Snapshot::of(version)
 }
 
-fn schedule_summary(row: &Schedule) -> serde_json::Value {
+/// `org_id`: đơn vị của mục được đặt lịch (`null`: mục không thuộc đơn vị nào, hay đã bị xoá).
+fn schedule_summary(row: &Schedule, org_id: Option<Uuid>) -> serde_json::Value {
     json!({
         "schedule_id": row.id,
+        "org_id": org_id,
         "action": row.action,
         "run_at": row.run_at,
         "status": row.status,

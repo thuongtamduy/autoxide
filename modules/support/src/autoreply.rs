@@ -425,9 +425,10 @@ impl SupportService {
         let subject = events::ticket_subject(before.id);
         let event = events::AutoReplied(Change {
             before: None,
-            after: Some(
-                json!({"ticket_id": before.id, "source": source_kind, "macro_id": macro_id}),
-            ),
+            after: Some(json!({
+                "ticket_id": before.id, "org_id": after.org_id, "source": source_kind,
+                "macro_id": macro_id,
+            })),
         });
         self.parts
             .outbox
@@ -435,7 +436,7 @@ impl SupportService {
             .await?;
         let added = events::MessageAdded(Change {
             before: None,
-            after: Some(crate::tickets::message_snapshot(&reply)),
+            after: Some(crate::tickets::message_snapshot(&reply, after.org_id)),
         });
         self.parts.outbox.record(&transaction, tenant, Actor::system(), subject, &added).await?;
         let _ = after;

@@ -432,6 +432,8 @@ impl ShippingService {
                 "discrepancy_id": row.id,
                 "kind": row.kind,
                 "shipment_id": row.shipment_id,
+                // Đơn vị của vận đơn; báo cáo không khớp vận đơn nào → `null` (cả khách).
+                "org_id": shipment.map(|row| row.org_id),
                 "order_id": shipment.map(|row| row.order_id),
                 "expected": Money::from_columns(expected, currency).ok(),
                 "reported": Money::from_columns(reported, currency).ok(),
@@ -577,11 +579,22 @@ impl ShippingService {
             .filter(CodDiscrepancyRow::ID.eq(id))
             .exec()
             .await?;
+        // Đơn vị của vận đơn (bảng chênh lệch không giữ cột này); không có vận đơn → `null`.
+        let org_id = match row.shipment_id {
+            Some(shipment_id) => transaction
+                .find::<ShipmentRow>()
+                .filter(ShipmentRow::ID.eq(shipment_id))
+                .one()
+                .await?
+                .map(|shipment| shipment.org_id),
+            None => None,
+        };
         let change = crate::events::Change {
             before: None,
-            after: Some(
-                serde_json::json!({"discrepancy_id": id, "resolution_code": code, "shipment_id": row.shipment_id}),
-            ),
+            after: Some(serde_json::json!({
+                "discrepancy_id": id, "org_id": org_id, "resolution_code": code,
+                "shipment_id": row.shipment_id,
+            })),
         };
         self.outbox
             .record(

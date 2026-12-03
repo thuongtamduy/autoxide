@@ -432,7 +432,7 @@ impl CatalogService {
             .await?;
         let event = events::VariantCreated(Change {
             before: None,
-            after: Some(crate::variants::snapshot(&first)),
+            after: Some(crate::variants::snapshot(&first, row.org_id)),
         });
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(id), &event)

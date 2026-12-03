@@ -706,9 +706,10 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         duyệt hiểu) — không tìm ra lỗi
 
 - [ ] P16 — Nợ còn mở sau khi trả nợ bảo mật mức thấp của rà soát 2026-11 (#505, #508, #512):
-  - [ ] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
-        Đã bổ sung: `automations.run_failed`, `compliance.website_*`. Còn lại: mọi event có dữ liệu theo đơn vị
-        trừ hai mục trên
+  - [x] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
+        Xong (32598bc6): `EventInfo::about_unit()` / `about_tenant()`, Outbox từ chối event theo đơn vị thiếu `org_id`,
+        test chặn event chưa phân loại; mọi module đã thêm `org_id`; kiểm độc lập 2 lượt đã sửa
+    - [ ] Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
   - [x] L-11: `return_url` của xác minh danh tính (`compliance`, `POST /api/v1/compliance/kyc`) chưa qua danh sách
         địa chỉ hợp lệ như thanh toán (P-5) — phát hiện khi sửa P-5, để cho lượt rà soát luồng xác minh danh tính.
         Xong: kiểm chung ở kernel (`tenancy::check_return_url`), cấu hình `compliance.kyc.return_origins`
@@ -786,7 +787,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         evaluate.rs, `redemption.rs` `.sum()` không kiểm tràn); sandbox nhận `role_id` không có vẫn 201; giỏ lệch tiền tệ
         trả trước chỉ log warn mỗi lần xem (cần metric / giới hạn tần suất); index `inventory_supplier_returns`
         (tenant_id, supplier_id)
-  - [ ] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
+  - [x] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` — xong (32598bc6), cả trả hàng NCC (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
         của nhà cung cấp)
   - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
