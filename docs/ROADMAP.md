@@ -173,11 +173,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 - [x] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
       bản mới chạy song song sau migration mở rộng, lùi về bản trước — xong qua #689 (`cargo xtask upgrade-test --from
       previous|oldest`, job `upgrade` của `ci.yml`)
-- [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
+- [x] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
   - [x] Mục changelog `upgrade` ("Upgrade notes", in đầu tiên) và `Setting::renamed_from`
-  - [ ] Báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module mỗi bản
+  - [x] Báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module mỗi bản — dadbae46
 
 ### G4 — Chuẩn AI agent
 
@@ -228,7 +228,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`, `type` URI của `Problem`
       (`docs/error-codes.md`), `Idempotency-Key` bắt buộc với `POST` đã đăng nhập
-- [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
+- [ ] (Không chặn 1.0, chủ dự án 03/12) Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool — đã có 14 việc (`evals/agent/tasks/`), bộ khung `e2e::agent_eval` (mô hình
       giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án tạo tổ chức API từ trang thanh toán gói Claude Team (gói kèm tín dụng API
       hằng tháng), lấy API key vào secret `AGENT_EVAL_AI_API_KEY` + biến `AGENT_EVAL_AI_MODEL`, chạy lượt đầu, chép kết
@@ -264,7 +264,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
       `telemetry::trace_context_migration` ở mọi module)
-- [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
+- [ ] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
       định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
@@ -275,7 +275,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
 - [ ] Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
-- [ ] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
+- [x] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
       — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; số gốc đã đặt (02–03/12/2026)
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
@@ -301,7 +301,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
       Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
       thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
-- [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
+- [ ] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
@@ -309,7 +309,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G11 — Ứng dụng tham chiếu
 
-- [ ] Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
+- [ ] (Chờ chủ dự án tạo repo) Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
       thành việc của core — **chờ chủ dự án tạo repo**
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
@@ -340,6 +340,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G13 — Phát hành 1.0 (chủ dự án duyệt ngày 26/11/2026)
 
+- [ ] Dọn trước `1.0.0-rc.1` (chủ dự án 03/12; làm SAU khi mọi mục khác của điều kiện ra 1.0 xong): gỡ khỏi mã nguồn mọi thứ
+      đánh dấu không dùng nữa (legacy, deprecated, baseline tạm trong `xtask/`, cầu nối); rút gọn `docs/DECISIONS.md`, tài
+      liệu, lộ trình; lịch sử phát triển (`CHANGELOG.md` 0.x, `docs/roadmap/done.md`, `docs/research/`, báo cáo rà / dùng
+      thử) chỉ giữ bản tóm lược cho người dùng
+- [ ] Phát hành gói từ `release.yml`: npm `@autoxide/sdk`, crates.io (`autoxide-cli` và crate công khai), PyPI
+      `autoxide-sdk` — Trusted Publishing (OIDC) nếu được, không thì token trong GitHub secret; chủ dự án đã có tài khoản
+      npm, crates.io, PyPI (03/12)
+
 - [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
@@ -357,13 +365,17 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
           `docs/INVENTORY.md`)
   - [x] UT-2 (chặn): phân quyền khi quản lý API key qua MCP chưa đúng phạm vi (đã báo kín, công bố sau khi sửa); có test;
         chạm bảo mật nên qua kiểm độc lập — xong ở #572 (kiểm ở service, REST và MCP cùng luật, test hai database)
-  - [ ] UT-3: đường chạy bằng binary không Docker cho người mới: README trỏ tới DEPLOY.md mục B, hai secret ở bước
+  - [x] UT-3: đường chạy bằng binary không Docker cho người mới: README trỏ tới DEPLOY.md mục B, hai secret ở bước
         `.env`, `migrate up` trước `serve`, `AUTOXIDE_HTTP_ADDRESS`, mục "binary + PostgreSQL từ đầu", một ví dụ GET có
-        dữ liệu; `config` cảnh báo biến `AUTOXIDE_*` lạ; lỗi đọc `.env` nêu tên biến
-  - [ ] UT-4: thử luồng bán hàng khi chưa có tài khoản nhà cung cấp thật: cách chính thức hoàn tất thanh toán giả trong
+        dữ liệu; `config` cảnh báo biến `AUTOXIDE_*` lạ; lỗi đọc `.env` nêu tên biến — #593; 03/12 chạy lại trên SQLite và
+        Postgres, sửa lỗi `.env` khi giá trị sai vẫn không nêu tên biến (6da488e8)
+  - [x] UT-4: thử luồng bán hàng khi chưa có tài khoản nhà cung cấp thật: cách chính thức hoàn tất thanh toán giả trong
         sandbox, mục "thử không cần tài khoản thật" (chế độ multi, `tenant create`, header `Autoxide-Tenant`), dựng
         cửa hàng trong sandbox; `shop.md` và `PROMOTIONS.md` thêm bước còn thiếu (phí ship thủ công, hồ sơ thuế, dãy hoá
-        đơn, tạo mã, tỉnh thông báo, luật giá tham chiếu, Order-Token của khách vãng lai)
+        đơn, tạo mã, tỉnh thông báo, luật giá tham chiếu, Order-Token của khách vãng lai) — #594; 03/12 chạy lại trọn luồng
+        trên binary + SQLite, sửa Idempotency-Key thiếu và bước `return_origins` / giao tay / mã SMS (cadba44f)
+    - [ ] Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
+          `return_origins` xong phải gọi `payment-link` để tạo lại thanh toán — xét đổi thành lỗi 4xx rõ ràng (đổi hợp đồng)
   - [ ] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
         kiểm `tax_category`, giá trị lọc sai (`readiness`, `module`, `subject`) báo lỗi, `version` nhận cả hai dạng, thông
         báo `precondition_failed` riêng cho MCP, ẩn tool luôn lỗi với API key, cách idempotency của MCP ghi trong `mcp.md`,
@@ -376,7 +388,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
-  - [ ] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt,
+  - [x] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt, — #593
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
   - [x] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
@@ -780,7 +792,7 @@ Menu của website (thanh danh mục, bảng xổ lớn, chân trang) là module
 của mọi module qua sổ đối tượng. Không nhầm với sổ điều hướng (P1 của bước 51), là menu của trang quản trị. Phần
 chính làm trước bước 33 theo lệnh của chủ dự án; phần theo khách, theo website làm cùng bước 33, 34.
 
-- [ ] Gỡ menu cũ của `content` khi qua 2027-05-14: bốn endpoint, trait `LegacyMenus`, bảng `content_menus` và
+- [x] Gỡ menu cũ của `content` khi qua 2027-05-14: bốn endpoint, trait `LegacyMenus`, bảng `content_menus` và
       `content_menu_items` (migration mới), mục menu trong `docs/CONTENT.md`
 
 ## 54. Phân quyền chuẩn hàng đầu (chủ dự án giao ngày 13/11/2026) — làm trước 1.0

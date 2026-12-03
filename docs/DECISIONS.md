@@ -25,6 +25,12 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Pentest, rà pháp lý, dùng thử RC do phiên AI đóng vai, độc lập với phiên viết code, mỗi vòng một phiên mới, vòng cuối trên `1.0.0-rc.N`; tài liệu (`SECURITY.md`…) nói rõ đây không phải ý kiến pháp lý hay chứng nhận bảo mật. Lỗi mức cao báo kín cho phiên điều phối, công bố sau khi sửa; người ngoài báo lỗ hổng qua GitHub private vulnerability reporting, mốc công bố 90 ngày (chủ dự án).
 - Phạm vi 1.0 còn gồm G13 (RC, hỗ trợ dài hạn, tài liệu có phiên bản, nhiều máy chủ, mối đe doạ, mã hoá trường, RPO / RTO, giấy phép thư viện) và G14 (chính sách nền tảng, sổ tay vận hành, thử hỏng trong CI, công cụ chuyển 0.x → 1.0); ngoài đó không thêm (chủ dự án).
 - Lộ trình công khai, luật đóng góp, đường đề xuất thay đổi có bản tiếng Anh (chủ dự án).
+- Bước 54 (phân quyền nâng cao) bắt buộc trước 1.0. Phần "chưa rà" của P6 không chặn 1.0: tính năng đã có thì hỗ trợ chạy và dùng, chưa có thì coi như chưa bật (chủ dự án).
+- Không chặn 1.0: bộ test agent thật (`AGENT_EVAL_AI_API_KEY`), chạy thử bằng tài khoản thật của bộ nối nhà cung cấp (người dùng tự thêm tài khoản thử khi cần) (chủ dự án).
+- Cắt `1.0.0-rc.1` sau khi mọi mục của điều kiện ra 1.0 xong; vòng cuối pentest, rà pháp lý, dùng thử chạy trên RC (chủ dự án).
+- Pháp lý chưa có văn bản gốc / chuyên gia: agent tự quyết theo quy định hiện hành, giữ nhãn "do AI rà, cần đối chiếu văn bản gốc / người có chuyên môn pháp lý" trong tài liệu và dữ liệu (chủ dự án).
+- Trước `rc.1`: tối ưu lại toàn bộ — gỡ khỏi mã nguồn mọi thứ đã đánh dấu không dùng nữa (legacy, deprecated, baseline tạm, cầu nối), rút gọn `docs/DECISIONS.md`, tài liệu, lộ trình; lịch sử phát triển (`CHANGELOG.md` trước 1.0, `docs/roadmap/done.md`, báo cáo rà, nghiên cứu) chỉ giữ bản tóm lược cho người dùng (chủ dự án).
+- Phát hành gói: npm (`@autoxide/sdk`), crates.io (`autoxide-cli` và crate công khai), PyPI (`autoxide-sdk`) chạy từ `release.yml`; ưu tiên Trusted Publishing (OIDC, không secret), không được thì token trong GitHub secret, không bao giờ trong repo hay chat (chủ dự án).
 
 ### Agent và người mới
 - `.cursor/rules/autoxide.mdc` và `.github/copilot-instructions.md` trỏ `AGENTS.md`, kèm bảy luật chính.
@@ -247,7 +253,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Lô ghi `POST /api/v1/kernel/sync/batch` (1–100 lệnh, `idempotency_key` bắt buộc) chạy từng lệnh như request REST thật qua đúng handler và service.
 - Tải thẳng lên S3: `Storage::presign_upload` (ổ đĩa trả `None`) ký `content-type` + `x-amz-checksum-sha256`; lệnh xác nhận luôn đọc lại cả object, đo cỡ và băm, không tin nơi lưu. Khung chung `autoxide_kernel::upload` (bảng `<module>_uploads`); lượt `pending` quá hạn bị dọn mỗi giờ.
 
-### GraphQL (thiết kế, G7 chưa làm)
+### GraphQL (thiết kế, G7 làm trước 1.0)
 - GraphQL có trước 1.0, là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK (chủ dự án).
 - Schema chiếu từ OpenAPI lúc chạy bằng `async-graphql` (API `dynamic`, chỉ kernel khai): mỗi operation JSON thành một field (`GET` → `Query`, ghi → `Mutation`), tên giữ `snake_case`; field chạy chính handler REST trong tiến trình nên permission, rate limit, idempotency là của REST. Module không phải khai gì; `Manifest::graphql(…)` tuỳ chọn để khai quan hệ (nạp theo lô ≤ 100).
 - Relay connection trên `Page<T>`, chỉ đi tới. Lỗi mang `extensions.code` = `code` REST. Giới hạn độ sâu 10, độ phức tạp 1000, 20 field gốc, thân 64 KiB, không batch (`AUTOXIDE_GRAPHQL_*`); `docs/schema.graphql` sinh bằng `cargo xtask regen`. Không có subscriptions trước 1.0.
@@ -1003,7 +1009,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Tìm code bằng `grep` / `rg` theo tên; không dùng CodeGraph.
 
 ### Hợp đồng và tương thích từ 1.0
-- `docs/COMPATIBILITY.md`: không phá vỡ `/api/v1` — endpoint mới + deprecation sunset ≥ 6 tháng; mã lỗi không đổi / không dùng lại; biến cấu hình đổi tên giữ tên cũ (`Setting::renamed_from`) ≥ 1 minor và 6 tháng; migration đã phát hành không sửa; Rust API phá vỡ chỉ ở major, `#[deprecated]` trước ≥ 1 minor; event / webhook / tool chỉ thêm trường (chủ dự án).
+- `docs/COMPATIBILITY.md`: không phá vỡ `/api/v1` — endpoint mới + deprecation sunset ≥ 6 tháng; mã lỗi không đổi / không dùng lại; biến cấu hình đổi tên giữ tên cũ ≥ 1 minor và 6 tháng (cơ chế đọc tên cũ kèm cảnh báo làm lại trước 1.0, chủ dự án); migration đã phát hành không sửa; Rust API phá vỡ chỉ ở major, `#[deprecated]` trước ≥ 1 minor; event / webhook / tool chỉ thêm trường (chủ dự án).
 - Hỗ trợ dài hạn: minor mới nhất nhận mọi bản sửa; minor trước nhận vá bảo mật 3 tháng; minor cuối của major trước 6 tháng; vá ngược qua nhánh `release/X.Y`. Trước 1.0 chỉ minor mới nhất. Mục tiêu, không SLA.
 
 ### Môi trường phát triển
