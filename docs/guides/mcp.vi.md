@@ -62,9 +62,17 @@ Agent chỉ làm việc với một module thì nối thẳng tới endpoint ri�
 Giới hạn:
 
 - Request bằng API key dùng chung giới hạn của key (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`).
-- Mọi lệnh ghi vào audit log dưới tên key.
+- Mọi lệnh ghi vào audit log. Dòng audit mang `actor_api_key_id`, id của key (`GET /api/v1/auth/api-keys` liệt kê key kèm tên).
 - Kết quả AI là gợi ý và bản nháp để người duyệt; agent không tự đăng được gì.
 - Kết quả tool cùng hình dạng với REST: `{"data": …}`, hay một trang kèm `pagination`; lỗi mang cùng `code`.
+- Tool mà key không được dùng thì bị ẩn, và gọi nó trả `Unknown tool`, y như tool không tồn tại. Tool luôn lỗi với API key (`auth.create_api_key`, `auth.rotate_api_key`: cần phiên đăng nhập bằng mật khẩu) cũng bị ẩn với API key.
+- Sửa bản ghi có `version` (nội dung, bình luận, banner, menu…): gửi `version` đúng như tool trả về; cùng giá trị bỏ dấu ngoặc kép cũng được (`"1795…"` hay `"\"1795…\""`). Bản ghi đã đổi từ lúc đọc thì tool trả `precondition_failed`: đọc lại rồi gửi `version` mới.
+- Bộ lọc có giá trị máy chủ không biết (`readiness` của `catalog.list_products`, `module` hay `subject` của `audit.list_entries`) báo lỗi kèm giá trị chấp nhận, không trả danh sách rỗng.
+
+**Gọi lại lệnh ghi an toàn.** Có hai cơ chế, mỗi tool dùng một:
+
+- Tool có trường `reference` (`catalog.add_prices`, `inventory.adjust_stock`, `inventory.create_receipt`, `inventory.create_transfer`, `invoices.create_draft`, `orders.refund_order`, `ledger.post_entry` và các tool khác có `reference` ở đầu vào) chỉ ghi một lần cho mỗi reference: cùng `reference` và cùng nội dung trả kết quả lần đầu; cùng `reference` mà nội dung khác là lỗi `reference_reused`. Chọn reference ổn định theo sự việc nghiệp vụ (số đơn, số phiếu giao của nhà cung cấp), không phải chuỗi ngẫu nhiên mỗi lần thử.
+- Lệnh ghi khác an toàn khi gọi lại nhờ header HTTP `Idempotency-Key` trên request `tools/call`: cùng key và cùng lời gọi trả kết quả lần đầu (kèm header trả lời `Idempotent-Replayed: true`); cùng key mà lời gọi khác là lỗi tool với `code` `idempotency_key_reused` (`isError`) — mỗi lời gọi khác nhau dùng một key mới.
 
 Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schema đầu vào):
 
@@ -127,6 +135,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `catalog.import_status` | `catalog.import` | writes |
 | `catalog.list_categories` | `catalog.products.read` | read-only |
 | `catalog.list_collections` | `catalog.products.read` | read-only |
+| `catalog.list_price_lists` | `catalog.prices.read` | read-only |
 | `catalog.list_products` | `catalog.products.read` | read-only |
 | `catalog.resolve_price` | `catalog.prices.read` | read-only |
 | `catalog.save_collection` | `catalog.collections.manage` | writes |
@@ -319,6 +328,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `notifications.mark_inbox_read` | — | writes |
 | `notifications.preview_template` | `notifications.templates.read` or `notifications.templates.manage` | read-only |
 | `notifications.send_notification` | `notifications.send` | writes |
+| `notifications.update_inbox_item` | — | writes |
 | `notifications.update_template_draft` | `notifications.templates.manage` | writes |
 | `orders.decide_return` | `orders.returns.manage` | destructive |
 | `orders.get_order` | `orders.read` | read-only |
@@ -504,7 +514,7 @@ Khởi động lại Claude Desktop; các tool hiện dưới biểu tượng c�
 
 Chạy Cursor với `AUTOXIDE_AGENT_KEY=axk1_…` trong môi trường, rồi xem Settings → MCP: `autoxide` phải liệt kê các tool. Muốn trợ lý hẹp hơn thì nối vào đúng một module, vd `http://127.0.0.1:8080/mcp/inventory`.
 
-**3. Giao việc thật.** Bản cài mới chưa có sản phẩm hay tồn kho: thêm trước (qua trang xem API `/api/docs` sau khi đặt `AUTOXIDE_HTTP_API_DOCS=true`, hay giao diện của bạn). Rồi hỏi bằng lời thường; mô hình tự chọn tool, client hiện từng lần gọi trước hoặc sau khi chạy.
+**3. Giao việc thật.** Bản cài mới chưa có sản phẩm, bảng giá hay tồn kho: thêm trước — không có tool tạo khách, đơn hay bảng giá đầu tiên; dùng REST (`POST /api/v1/catalog/price-lists`, rồi `catalog.list_price_lists` cho thấy `id` để đưa vào `catalog.add_prices`) (qua trang xem API `/api/docs` sau khi đặt `AUTOXIDE_HTTP_API_DOCS=true`, hay giao diện của bạn). Rồi hỏi bằng lời thường; mô hình tự chọn tool, client hiện từng lần gọi trước hoặc sau khi chạy.
 
 | Bạn hỏi | Tool agent gọi | Kết quả |
 |---|---|---|
@@ -518,5 +528,5 @@ Chạy Cursor với `AUTOXIDE_AGENT_KEY=axk1_…` trong môi trường, rồi xe
 
 - Key quyết định: `tools/list` chỉ hiện tool mà permission của key cho phép, và tool không bao giờ làm được hơn REST với cùng permission. Trợ lý ở trên đọc và soạn nháp được; không đổi tồn kho, không hoàn tiền, không phát hành hoá đơn được.
 - Đơn hàng đến từ checkout, không từ tool: không có tool nào đặt hàng thay khách. Agent soạn bản nháp (hoá đơn, nội dung, trả lời) để người xác nhận.
-- Lệnh ghi gọi lại an toàn (idempotency) và mọi lệnh ghi nằm trong audit log dưới tên key (`/api/v1/audit`).
+- Lệnh ghi gọi lại an toàn (idempotency) và mọi lệnh ghi nằm trong audit log (`/api/v1/audit`), mỗi dòng mang id của key (`actor_api_key_id`).
 - Xong việc thì xoá key: `DELETE /api/v1/auth/api-keys/{id}`.

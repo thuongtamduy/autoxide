@@ -22,6 +22,8 @@
   "field:must be at most 400 characters long": "phải dài tối đa 400 ký tự",
   "field:must be between zero and the line amount, in the document currency": "phải từ 0 tới tiền của dòng, cùng loại tiền của chứng từ",
   "field:must be greater than zero": "phải lớn hơn 0",
+  "field:must be an ISO 4217 currency code, e.g. `VND`": "phải là mã tiền tệ ISO 4217, vd `VND`",
+  "field:must be a decimal number such as `150000` or `12.5`, without commas, spaces or exponent": "phải là số thập phân như `150000` hay `12.5`, không có dấu phẩy, khoảng trắng hay số mũ",
   "field:must be one of {values}": "phải là một trong {values}",
   "field:must have 1 to 1000 lines": "phải có 1 đến 1000 dòng",
   "field:must have 10 or 13 digits (10-3), or be a 12-digit personal id": "phải có 10 hoặc 13 chữ số (dạng 10-3), hoặc là số định danh cá nhân 12 chữ số",

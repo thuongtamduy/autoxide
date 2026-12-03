@@ -353,6 +353,8 @@ impl CatalogService {
             Some(org) => OrgId::from_uuid(org),
             None => default_org(tenant, principal, &PRODUCTS_WRITE)?,
         };
+        // Mã nhóm thuế phải có trong engine thuế ngay lúc tạo, không đợi tới lúc mở bán.
+        self.check_tax_category_known(tenant, org, &input.tax_category).await?;
         let key = reference(id);
         self.entitlements.reserve(tenant.id(), &PRODUCTS_LIMIT, 1, &key).await?;
         let created =
@@ -712,6 +714,7 @@ impl CatalogService {
         let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
         let mut row = before.clone();
         if let Some(code) = changes.tax_category {
+            self.check_tax_category_known(tenant, OrgId::from_uuid(before.org_id), &code).await?;
             row.tax_category = code;
         }
         if let Some(months) = changes.warranty_months {
@@ -982,7 +985,12 @@ impl CatalogService {
         if parse_kind(&product.kind) == ProductKind::Digital {
             crate::digital::require_assets(connection, product.id).await?;
         }
-        self.check_tax_category_known(tenant, product).await?;
+        self.check_tax_category_known(
+            tenant,
+            OrgId::from_uuid(product.org_id),
+            &product.tax_category,
+        )
+        .await?;
         // Tính lại tại chỗ (không tin cột dẫn xuất): báo đúng thuộc tính / giấy tờ còn thiếu.
         self.readiness_of(connection, product).await?.require()
     }
@@ -992,16 +1000,16 @@ impl CatalogService {
     async fn check_tax_category_known(
         &self,
         tenant: &TenantContext,
-        product: &ProductRow,
+        org: OrgId,
+        category: &str,
     ) -> Result<(), Error> {
         use autoxide_tax::api::{PriceMode, TaxQuoteRequest, TaxableLine};
         let Some(tax) = &self.tax else { return Ok(()) };
-        let org = OrgId::from_uuid(product.org_id);
         let Some(profile) = tax.profile(tenant, org).await? else { return Ok(()) };
         let currency = autoxide_kernel::money::Currency::VND;
         let line = TaxableLine::new(
             "catalog-check",
-            product.tax_category.clone(),
+            category,
             autoxide_kernel::money::Money::zero(currency),
         );
         let request = TaxQuoteRequest::new(
@@ -1018,7 +1026,7 @@ impl CatalogService {
                 "catalog.tax_category_unknown",
                 "The tax category `{code}` is not in the tax engine.",
             )
-            .with_param("code", &product.tax_category)),
+            .with_param("code", category)),
             // Thiếu thuế suất hay lỗi khác của engine không chặn việc mở bán ở đây: chứng từ sẽ
             // báo khi tính thuế thật.
             _ => Ok(()),

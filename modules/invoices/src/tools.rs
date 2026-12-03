@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::decimal::{DecimalString, Rounding};
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
@@ -26,9 +26,13 @@ use crate::service::InvoicesService;
 pub(crate) struct DocumentsInput {
     /// Only documents written by this unit.
     org_id: Option<Uuid>,
+    /// Only documents of this kind (e.g. `invoice`, `credit_note`).
     kind: Option<String>,
+    /// Only documents with this status (e.g. `draft`, `issued`).
     status: Option<String>,
+    /// Module of the record the document was made from, e.g. `orders`.
     source_module: Option<String>,
+    /// Id of the record the document was made from.
     source_id: Option<String>,
     /// Maximum number of documents, 1 to 200. Defaults to 50.
     limit: Option<u32>,
@@ -42,6 +46,7 @@ pub(crate) struct DocumentsInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DocumentId {
+    /// Id of the invoice document.
     document_id: Uuid,
 }
 
@@ -73,14 +78,27 @@ pub(crate) struct DraftInput {
     currency: String,
     /// `consumer` (default) or `business`.
     buyer_kind: Option<String>,
+    /// Name of the buyer (person or company).
     buyer_name: Option<String>,
+    /// Tax code of the buyer; needed for a company invoice.
     buyer_tax_code: Option<String>,
+    /// Postal address of the buyer.
     buyer_address: Option<String>,
+    /// Email address the invoice is sent to.
     buyer_email: Option<String>,
     #[schema(inline)]
+    /// The lines of the document; at least one.
     lines: Vec<LineInput>,
     /// Your id of the draft: the same reference and content returns the same draft.
     reference: String,
+}
+
+fn decimal_problem(field: String) -> FieldError {
+    FieldError::new(
+        field,
+        "decimal",
+        "must be a decimal number such as `150000` or `12.5`, without commas, spaces or exponent",
+    )
 }
 
 pub(crate) fn all(service: &Arc<InvoicesService>) -> Vec<Tool> {
@@ -126,18 +144,45 @@ pub(crate) fn all(service: &Arc<InvoicesService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: DraftInput| {
                 let service = create.clone();
                 async move {
-                    let currency = Currency::parse(&input.currency)?;
-                    let mut lines = Vec::with_capacity(input.lines.len());
-                    for item in input.lines {
-                        let price = Money::from_decimal(
-                            autoxide_kernel::decimal::parse(&item.unit_price)?,
-                            currency,
-                            Rounding::HalfUp,
-                        )?;
-                        let quantity = match item.quantity {
-                            Some(quantity) => autoxide_kernel::decimal::parse(&quantity)?,
-                            None => rust_decimal::Decimal::ONE,
+                    // Gom mọi lỗi của đầu vào một lượt (kind, tiền tệ, từng dòng), không dừng ở lỗi đầu tiên.
+                    let mut problems = Vec::new();
+                    if !crate::api::KINDS.contains(&input.kind.as_str()) {
+                        problems.push(
+                            FieldError::new("kind", "invalid", "must be one of {values}")
+                                .with_param("values", crate::api::KINDS.join(", ")),
+                        );
+                    }
+                    let currency = Currency::parse(&input.currency).ok();
+                    if currency.is_none() {
+                        problems.push(FieldError::new(
+                            "currency",
+                            "unknown",
+                            "must be an ISO 4217 currency code, e.g. `VND`",
+                        ));
+                    }
+                    let mut parsed = Vec::with_capacity(input.lines.len());
+                    for (index, item) in input.lines.into_iter().enumerate() {
+                        let price = autoxide_kernel::decimal::parse(&item.unit_price);
+                        if price.is_err() {
+                            problems.push(decimal_problem(format!("lines[{index}].unit_price")));
+                        }
+                        let quantity = match &item.quantity {
+                            Some(quantity) => autoxide_kernel::decimal::parse(quantity),
+                            None => Ok(rust_decimal::Decimal::ONE),
                         };
+                        if quantity.is_err() {
+                            problems.push(decimal_problem(format!("lines[{index}].quantity")));
+                        }
+                        if let (Ok(price), Ok(quantity)) = (price, quantity) {
+                            parsed.push((item, price, quantity));
+                        }
+                    }
+                    let Some(currency) = currency.filter(|_| problems.is_empty()) else {
+                        return Err(Error::validation(problems));
+                    };
+                    let mut lines = Vec::with_capacity(parsed.len());
+                    for (item, price, quantity) in parsed {
+                        let price = Money::from_decimal(price, currency, Rounding::HalfUp)?;
                         let mut line = NewDocumentLine::new(item.description, quantity, price);
                         line.quantity = Some(DecimalString(quantity));
                         line.unit = item.unit;
@@ -233,6 +278,7 @@ pub(crate) fn all(service: &Arc<InvoicesService>) -> Vec<Tool> {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PrintInput {
+    /// Id of the invoice document.
     document_id: Uuid,
     /// `en` (default) or `vi`.
     locale: Option<String>,
@@ -264,6 +310,7 @@ pub(crate) struct ExportInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportId {
+    /// Id of the export.
     export_id: Uuid,
 }
 

@@ -75,12 +75,21 @@ pub(crate) struct ProductsQuery {
 
 impl ProductsQuery {
     pub(crate) fn filter(self) -> Result<ProductFilter, Error> {
+        use autoxide_kernel::error::FieldError;
+        let mut problems = Vec::new();
         if self.q.as_deref().is_some_and(|q| q.chars().count() > 200) {
-            return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
-                "q",
-                "length",
-                "must be at most 200 characters",
-            )]));
+            problems.push(FieldError::new("q", "length", "must be at most 200 characters"));
+        }
+        // Giá trị lạ báo lỗi, không trả danh sách rỗng (cùng cách với `status`).
+        if self.readiness.as_deref().is_some_and(|value| !crate::readiness::ALL.contains(&value)) {
+            problems.push(FieldError::new(
+                "readiness",
+                "invalid",
+                "must be `ready`, `missing_attributes`, `missing_documents` or `restricted`",
+            ));
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
         }
         Ok(ProductFilter {
             status: self.status.map(Into::into),

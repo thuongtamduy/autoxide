@@ -191,11 +191,13 @@ pub(crate) struct SetUserRolesInput {
 pub(crate) struct UpdateOidcProviderInput {
     /// Id of the provider.
     id: Uuid,
+    /// Display name shown on the sign-in button.
     name: Option<String>,
     /// Issuer address; `null` resets it to the default of the kind.
     #[serde(default, deserialize_with = "crate::http::oidc::present")]
     #[schema(value_type = Option<String>, nullable)]
     issuer: Option<Option<String>>,
+    /// OAuth client id registered at the provider.
     client_id: Option<String>,
     /// A new client secret (write-only).
     client_secret: Option<String>,
@@ -207,13 +209,17 @@ pub(crate) struct UpdateOidcProviderInput {
     #[serde(default, deserialize_with = "crate::http::oidc::present")]
     #[schema(value_type = Option<Vec<String>>, nullable)]
     allowed_email_domains: Option<Option<Vec<String>>>,
+    /// `true` to let a first sign-in through this provider create an account.
     allow_signup: Option<bool>,
     #[serde(default, deserialize_with = "crate::http::oidc::present")]
     #[schema(value_type = Option<Uuid>, nullable)]
+    /// Organization a new account joins; send `null` to clear it.
     default_org_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "crate::http::oidc::present")]
     #[schema(value_type = Option<Uuid>, nullable)]
+    /// Role a new account gets; send `null` to clear it.
     default_role_id: Option<Option<Uuid>>,
+    /// `true` to allow signing in through this provider.
     enabled: Option<bool>,
 }
 
@@ -423,6 +429,7 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .for_any_signed_in()
+        .not_for_api_keys()
         .returns_secret(),
         Tool::new(
             "rotate_api_key",
@@ -440,6 +447,7 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .for_any_signed_in()
+        .not_for_api_keys()
         .returns_secret(),
         Tool::new(
             "revoke_api_key",

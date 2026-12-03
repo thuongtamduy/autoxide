@@ -104,7 +104,8 @@ pub(crate) struct EntryId {
 pub(crate) struct CreateDraftInput {
     /// `post` or `page`.
     kind: String,
-    /// Language, e.g. `vi`; omitted: the default language.
+    /// Language, e.g. `vi`; omitted: the tenant's default language (the `content.default_locale`
+    /// setting, `en` unless changed). The language of the title is not detected: send `vi` for a Vietnamese post.
     locale: Option<String>,
     /// Parent page (pages only).
     parent_id: Option<Uuid>,
@@ -273,7 +274,9 @@ pub(crate) struct TemplateDraftInput {
     /// profile of the unit.
     #[serde(default)]
     variables: Value,
+    /// Id of the parent content item, when the draft is nested.
     parent_id: Option<Uuid>,
+    /// Organization that owns the draft. Omit for the caller's default.
     org_id: Option<Uuid>,
 }
 

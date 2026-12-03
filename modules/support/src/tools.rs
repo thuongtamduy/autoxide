@@ -69,6 +69,7 @@ pub(crate) struct MessageInput {
 #[schema(as = UpdateSupportTicketInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateInput {
+    /// Id of the record to change.
     id: Uuid,
     /// `open`, `pending_agent`, `pending_customer`, `solved` or `closed`.
     status: Option<String>,
@@ -76,6 +77,7 @@ pub(crate) struct UpdateInput {
     resolution: Option<String>,
     /// `low`, `normal`, `high` or `urgent`.
     priority: Option<String>,
+    /// Category of the ticket.
     category: Option<String>,
     /// Assign to this user (yourself, or someone who answers tickets of the unit).
     assignee_user_id: Option<Uuid>,
@@ -88,6 +90,7 @@ pub(crate) struct UpdateInput {
 pub(crate) struct PreviewInput {
     /// The unit whose policy and approved answers apply.
     org_id: Uuid,
+    /// Text of a sample customer message to preview the reply for.
     text: String,
     /// `vi` (default) or `en`.
     locale: Option<String>,
@@ -98,6 +101,7 @@ pub(crate) struct PreviewInput {
 #[schema(as = LinkSupportTicketInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkInput {
+    /// Id of the record to change.
     id: Uuid,
     /// `<module>.<type>:<id>`.
     target: String,

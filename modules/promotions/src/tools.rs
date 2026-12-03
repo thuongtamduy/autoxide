@@ -29,9 +29,12 @@ use crate::service::PromotionsService;
 #[schema(as = PromotionsListInput)]
 pub(crate) struct ListInput {
     #[schema(inline)]
+    /// Filter by status.
     pub status: Option<Status>,
     #[schema(inline)]
+    /// Filter by kind.
     pub kind: Option<Kind>,
+    /// Only this organization (branch, store or warehouse). Omit for every organization the caller may see.
     pub org_id: Option<Uuid>,
     /// Words in the title.
     pub q: Option<String>,
@@ -57,12 +60,17 @@ pub(crate) struct PromotionId {
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsGenerateCodesInput)]
 pub(crate) struct GenerateCodesInput {
+    /// Id of the promotion the codes belong to.
     pub id: Uuid,
-    #[schema(inline)]
-    pub purpose: Purpose,
+    /// What the codes are for: `redeem` (coupons of a `code` promotion) or `claim` (codes of a `voucher` promotion).
+    pub purpose: String,
+    /// The exact code to create (one code). Omit to generate random codes.
     pub code: Option<String>,
+    /// How many random codes to generate. Defaults to 1.
     pub count: Option<u32>,
+    /// Text every generated code starts with.
     pub prefix: Option<String>,
+    /// Most times one code may be used; omit for no limit.
     pub usage_limit: Option<i64>,
 }
 
@@ -118,6 +126,7 @@ pub(crate) struct SimulateInput {
 pub(crate) struct GrantInput {
     /// Id of the `voucher` promotion.
     pub promotion_id: Uuid,
+    /// Id of the user who receives the voucher.
     pub user_id: Uuid,
     /// Why, 3 to 500 characters (kept in the audit log).
     pub reason: String,
@@ -130,8 +139,10 @@ pub(crate) struct GrantInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsVouchersOfUserInput)]
 pub(crate) struct VouchersOfUserInput {
+    /// Id of the user.
     pub user_id: Uuid,
     #[schema(inline)]
+    /// Filter by status.
     pub status: Option<VoucherStatus>,
 }
 
@@ -244,8 +255,18 @@ pub(crate) fn all(service: &Arc<PromotionsService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: GenerateCodesInput| {
                 let service = codes.clone();
                 async move {
+                    let Some(purpose) = Purpose::parse(&input.purpose) else {
+                        return Err(Error::validation(vec![
+                            autoxide_kernel::error::FieldError::new(
+                                "purpose",
+                                "invalid",
+                                "must be one of {values}",
+                            )
+                            .with_param("values", "redeem, claim"),
+                        ]));
+                    };
                     let body = NewCodes {
-                        purpose: input.purpose,
+                        purpose,
                         code: input.code,
                         count: input.count,
                         prefix: input.prefix,

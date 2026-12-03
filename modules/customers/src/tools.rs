@@ -76,6 +76,7 @@ pub(crate) struct UpsertGroupInput {
     id: Option<Uuid>,
     /// 1 to 100 characters, unique in the shop (required to create).
     name: Option<String>,
+    /// What the group is for.
     description: Option<String>,
     /// `manual` or `rule` (only when creating; default `manual`).
     kind: Option<String>,

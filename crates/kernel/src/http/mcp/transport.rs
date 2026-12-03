@@ -364,7 +364,7 @@ fn is_json(headers: &HeaderMap) -> bool {
     })
 }
 
-fn json_response(status: StatusCode, message: &Value) -> Response {
+pub(super) fn json_response(status: StatusCode, message: &Value) -> Response {
     let body = serde_json::to_vec(message).unwrap_or_else(|_| b"{}".to_vec());
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
