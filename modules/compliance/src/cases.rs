@@ -896,7 +896,13 @@ pub(crate) struct DeadlinesJob(pub Arc<ComplianceService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DeadlinesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.guard.purge_nonces(job.database.write(), "compliance").await?;
+        self.0
+            .guard
+            .purge_nonces(
+                &autoxide_kernel::db::executor_for_tests(job.database.write()),
+                "compliance",
+            )
+            .await?;
         self.0.remind_cases(&job.all_tenants("cases past a deadline")).await.map(|_| ())
     }
 }

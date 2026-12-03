@@ -411,7 +411,10 @@ impl FindState {
             let permitted = match decided.iter().find(|(known, _)| *known == permission) {
                 Some((_, permitted)) => *permitted,
                 None => {
-                    let permitted = principal.require_at(read, &permission, target).await.is_ok();
+                    let permitted = principal
+                        .require_at(&crate::db::Raw::of(read), &permission, target)
+                        .await
+                        .is_ok();
                     decided.push((permission, permitted));
                     permitted
                 }

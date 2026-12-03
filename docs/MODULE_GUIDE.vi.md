@@ -173,10 +173,11 @@ Mỗi migration là một file trong `src/migration/` và một dòng ở cuối
 Bản ghi khai bằng `#[derive(Record)]` và truy vấn qua `autoxide_kernel::db` (`src/entity.rs` và
 `src/service.rs` của `modules/notes`): đọc bằng `tenant.db().read()`, nhiều lệnh ghi đi cùng nhau
 thì `tenant.db().begin_write()`. Handle tự lọc mọi bản ghi cấp khách theo khách, nên quên lọc là
-không biên dịch được. Giữ transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong. Phần
-lớn module có sẵn còn dùng entity SeaORM và `Database::read()` / `write()` / `begin_write()`; đường
-đó còn tới khi chúng chuyển xong, nhưng module mới không dùng (nó kéo theo phụ thuộc vào thư viện
-kernel đã bọc; xem [Độ ổn định của hợp đồng module](#độ-ổn-định-của-hợp-đồng-module)).
+không biên dịch được. Giữ transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong. Mọi
+module dùng các handle này; kết nối thô của `Database` (`read()`, `write()`, `begin_write()`) thuộc
+kernel và ngoài kernel chỉ có khi bật feature `unstable`, cho SQL viết tay của binary (backup,
+doctor). Hàm kernel nhập vào transaction của module (`Outbox::record`, `Principal::require_at`,
+`OrgTree`…) nhận handle của `db` (trait `Executor`, niêm phong).
 
 Báo cáo tổng hợp không cần SQL viết tay: `find::<R>().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)`,
 rồi `having(sum(…).gt(0))`, `order_by_agg_desc(sum(…))` + `limit(n)` cho top N, `count_groups()` cho số nhóm,

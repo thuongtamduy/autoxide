@@ -227,7 +227,16 @@ async fn count(
 
 async fn delete_account(app: &TestApp, outbox: &Outbox, tenant: &TenantContext, user: Uuid) {
     let event = UserDeleted { before: json!({"id": user}) };
-    outbox.record(tenant.database().write(), tenant, Actor::system(), None, &event).await.unwrap();
+    outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(tenant.database().write()),
+            tenant,
+            Actor::system(),
+            None,
+            &event,
+        )
+        .await
+        .unwrap();
     app.modules().dispatcher().unwrap().run_once().await.unwrap();
 }
 
@@ -270,7 +279,16 @@ async fn module_nghi_van_xuat_va_xoa_du_lieu_ca_nhan() {
 
         // Event khác (không phải xoá tài khoản) không tới module tắt: `Unreachable` không bị gọi.
         let signed = SignedUp { id: Uuid::now_v7() };
-        outbox.record(a.database().write(), &a, Actor::system(), None, &signed).await.unwrap();
+        outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(a.database().write()),
+                &a,
+                Actor::system(),
+                None,
+                &signed,
+            )
+            .await
+            .unwrap();
         app.modules().dispatcher().unwrap().run_once().await.unwrap();
         assert!(
             !REACHED.load(std::sync::atomic::Ordering::SeqCst),

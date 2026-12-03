@@ -120,12 +120,36 @@ async fn luat_cua_nut_con_theo_cay_to_chuc() {
         let tenant = harness.tenant.id();
         let (north, north_shop, south) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let write = harness.tenant.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, tenant).await.unwrap();
-        OrgTree::insert(&write, tenant, OrgId::from_uuid(north), root, 8).await.unwrap();
-        OrgTree::insert(&write, tenant, OrgId::from_uuid(north_shop), OrgId::from_uuid(north), 8)
+        let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), tenant)
             .await
             .unwrap();
-        OrgTree::insert(&write, tenant, OrgId::from_uuid(south), root, 8).await.unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            tenant,
+            OrgId::from_uuid(north),
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            tenant,
+            OrgId::from_uuid(north_shop),
+            OrgId::from_uuid(north),
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            tenant,
+            OrgId::from_uuid(south),
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
 
         let rule = harness.rule(on_order(), json!(null), tag_action()).await;

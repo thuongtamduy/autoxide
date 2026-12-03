@@ -30,32 +30,94 @@ async fn don_vi_phai_co_trong_cay_cua_khach() {
 
         // Chưa dựng cây: nút gốc của khách vẫn là đơn vị hợp lệ; ID bịa thì không.
         let root = root_of(DEFAULT_TENANT);
-        assert_eq!(admin.check(read, &READ, at(root)).await.unwrap(), Decision::Allow);
-        assert_eq!(admin.check(read, &READ, at(org())).await.unwrap(), Decision::OutOfScope);
-        let error = admin.require_at(read, &READ, at(org())).await.unwrap_err();
+        assert_eq!(
+            admin
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(root))
+                .await
+                .unwrap(),
+            Decision::Allow
+        );
+        assert_eq!(
+            admin
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(org()))
+                .await
+                .unwrap(),
+            Decision::OutOfScope
+        );
+        let error = admin
+            .require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(org()))
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), "org_out_of_scope");
 
         // Dựng cây ở khách mặc định và ở một khách khác (cùng database).
         let other = TenantId::from_uuid(Uuid::now_v7());
         let (mine, theirs) = (org(), org());
         let write = database.begin_write().await.unwrap();
-        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, mine, root, 8).await.unwrap();
-        OrgTree::insert_root(&write, other).await.unwrap();
-        OrgTree::insert(&write, other, theirs, root_of(other), 8).await.unwrap();
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            mine,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), other)
+            .await
+            .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            other,
+            theirs,
+            root_of(other),
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
 
-        assert_eq!(admin.check(read, &READ, at(mine)).await.unwrap(), Decision::Allow);
-        // Nút của khách khác, và nút gốc của khách khác: ngoài phạm vi.
-        assert_eq!(admin.check(read, &READ, at(theirs)).await.unwrap(), Decision::OutOfScope);
         assert_eq!(
-            admin.check(read, &READ, at(root_of(other))).await.unwrap(),
+            admin
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(mine))
+                .await
+                .unwrap(),
+            Decision::Allow
+        );
+        // Nút của khách khác, và nút gốc của khách khác: ngoài phạm vi.
+        assert_eq!(
+            admin
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(theirs))
+                .await
+                .unwrap(),
+            Decision::OutOfScope
+        );
+        assert_eq!(
+            admin
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(root_of(other)))
+                .await
+                .unwrap(),
             Decision::OutOfScope
         );
         // Principal dựng ở khách mặc định dùng cho khách kia: ngoài phạm vi; gắn đúng khách thì qua.
         let there = admin.clone().in_tenant(other);
-        assert_eq!(there.check(read, &READ, at(theirs)).await.unwrap(), Decision::Allow);
-        assert_eq!(there.check(read, &READ, at(mine)).await.unwrap(), Decision::OutOfScope);
+        assert_eq!(
+            there
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(theirs))
+                .await
+                .unwrap(),
+            Decision::Allow
+        );
+        assert_eq!(
+            there
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(mine))
+                .await
+                .unwrap(),
+            Decision::OutOfScope
+        );
 
         // Grant `tenant` (không phải admin) cũng vậy.
         let user = Uuid::now_v7();
@@ -63,16 +125,43 @@ async fn don_vi_phai_co_trong_cay_cua_khach() {
             user,
             [(READ.name().to_owned(), Grant::new(root, Scope::Tenant))],
         );
-        assert_eq!(tenant_wide.check(read, &READ, at(mine)).await.unwrap(), Decision::Allow);
-        assert_eq!(tenant_wide.check(read, &READ, at(org())).await.unwrap(), Decision::OutOfScope);
+        assert_eq!(
+            tenant_wide
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(mine))
+                .await
+                .unwrap(),
+            Decision::Allow
+        );
+        assert_eq!(
+            tenant_wide
+                .check(&autoxide_kernel::db::executor_for_tests(read), &READ, at(org()))
+                .await
+                .unwrap(),
+            Decision::OutOfScope
+        );
 
         // `own` theo chủ bản ghi: bản ghi của mình ở nút có thì qua, ở nút bịa / nút khách khác thì không.
         let own =
             Principal::with_grants(user, [(READ.name().to_owned(), Grant::new(mine, Scope::Own))]);
         let owned = |org: OrgId| OrgTarget::new(org, Some(user));
-        assert_eq!(own.check(read, &READ, owned(root)).await.unwrap(), Decision::Allow);
-        assert_eq!(own.check(read, &READ, owned(org())).await.unwrap(), Decision::OutOfScope);
-        assert_eq!(own.check(read, &READ, owned(theirs)).await.unwrap(), Decision::OutOfScope);
+        assert_eq!(
+            own.check(&autoxide_kernel::db::executor_for_tests(read), &READ, owned(root))
+                .await
+                .unwrap(),
+            Decision::Allow
+        );
+        assert_eq!(
+            own.check(&autoxide_kernel::db::executor_for_tests(read), &READ, owned(org()))
+                .await
+                .unwrap(),
+            Decision::OutOfScope
+        );
+        assert_eq!(
+            own.check(&autoxide_kernel::db::executor_for_tests(read), &READ, owned(theirs))
+                .await
+                .unwrap(),
+            Decision::OutOfScope
+        );
     })
     .await
     .unwrap();
@@ -88,14 +177,31 @@ async fn don_vi_da_tra_duoc_nho_trong_request() {
         let database = app.database().clone();
         let unit = org();
         let write = database.begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, unit, root, 8).await.unwrap();
+        let root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            unit,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
 
         let admin = Principal::with_all_permissions(Uuid::now_v7());
         let same_request = admin.clone();
         let at = OrgTarget::new(unit, None);
-        assert_eq!(admin.check(database.read(), &READ, at).await.unwrap(), Decision::Allow);
+        assert_eq!(
+            admin
+                .check(&autoxide_kernel::db::executor_for_tests(database.read()), &READ, at)
+                .await
+                .unwrap(),
+            Decision::Allow
+        );
 
         let delete = Query::delete()
             .from_table(Alias::new("kernel_org_closure"))
@@ -105,14 +211,24 @@ async fn don_vi_da_tra_duoc_nho_trong_request() {
 
         for permission in [&READ, &Permission::new("demo.other", "Other.").scoped()] {
             assert_eq!(
-                same_request.check(database.read(), permission, at).await.unwrap(),
+                same_request
+                    .check(
+                        &autoxide_kernel::db::executor_for_tests(database.read()),
+                        permission,
+                        at
+                    )
+                    .await
+                    .unwrap(),
                 Decision::Allow,
                 "đã nhớ: không tra lại"
             );
         }
         let fresh = Principal::with_all_permissions(Uuid::now_v7());
         assert_eq!(
-            fresh.check(database.read(), &READ, at).await.unwrap(),
+            fresh
+                .check(&autoxide_kernel::db::executor_for_tests(database.read()), &READ, at)
+                .await
+                .unwrap(),
             Decision::OutOfScope,
             "principal mới tra lại cây"
         );

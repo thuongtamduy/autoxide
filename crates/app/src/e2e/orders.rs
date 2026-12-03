@@ -302,7 +302,7 @@ async fn go_needs_review_sau_han_thi_don_da_huy_va_tien_tu_hoan() {
         past(&app, "orders_orders", "payment_due_at", &order).await;
         autoxide_kernel::job::JobQueue::new("orders")
             .enqueue_database(
-                app.database().write(),
+                &autoxide_kernel::db::executor_for_tests(app.database().write()),
                 &ExpireUnpaidNow {},
                 autoxide_kernel::job::EnqueueOptions::default(),
             )

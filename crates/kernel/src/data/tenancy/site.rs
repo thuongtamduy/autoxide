@@ -51,7 +51,9 @@ impl Site {
         if org == root {
             return Ok(Site::whole(tenant));
         }
-        let lineage = OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?;
+        let lineage =
+            OrgTree::ancestors(&crate::db::Raw::of(tenant.database().read()), tenant.id(), org)
+                .await?;
         if lineage.is_empty() {
             return Err(site_not_found(org));
         }

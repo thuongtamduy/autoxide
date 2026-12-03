@@ -101,9 +101,13 @@ impl Tree<'_> {
         if let Some(known) = self.memo.get(&(unit, branch)) {
             return Ok(*known);
         }
-        let within =
-            OrgTree::is_within(self.tenant.database().read(), self.tenant.id(), unit, &[branch])
-                .await?;
+        let within = OrgTree::is_within(
+            &crate::db::Raw::of(self.tenant.database().read()),
+            self.tenant.id(),
+            unit,
+            &[branch],
+        )
+        .await?;
         self.memo.insert((unit, branch), within);
         Ok(within)
     }

@@ -358,7 +358,7 @@ impl TenantExports {
         .await?;
         self.jobs
             .enqueue_database(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 &ExportTenant { export_id: row.id },
                 EnqueueOptions { max_attempts: Some(EXPORT_ATTEMPTS), ..EnqueueOptions::default() },
             )
@@ -381,7 +381,15 @@ impl TenantExports {
     ) -> Result<(), Error> {
         let context = self.registry.tenant(tenant).await?;
         let subject = Some(format!("kernel.tenant_export:{export_id}"));
-        self.outbox.record(context.database().write(), &context, actor, subject, event).await
+        self.outbox
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                subject,
+                event,
+            )
+            .await
     }
 
     /// Cancels export `id` of tenant `tenant` while it is `pending` or `running`: a queued export never
@@ -447,7 +455,14 @@ impl TenantExports {
         let event = ExportCancelled { export_id: row.id };
         let event_id = cancel_event_id(row);
         self.outbox
-            .record_once(context.database().write(), &context, actor, subject, &event, event_id)
+            .record_once(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                subject,
+                &event,
+                event_id,
+            )
             .await
     }
 

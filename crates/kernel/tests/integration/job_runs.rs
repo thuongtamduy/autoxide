@@ -73,12 +73,17 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
             .default_tenant();
         let transaction = tenant.database().begin_write().await.unwrap();
         let id = jobs
-            .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default().max_attempts(1))
+            .enqueue(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &tenant,
+                &Boom,
+                EnqueueOptions::default().max_attempts(1),
+            )
             .await
             .unwrap()
             .unwrap();
         autoxide_kernel::job::runs::track(
-            &transaction,
+            &autoxide_kernel::db::executor_for_tests(&transaction),
             &tenant,
             "demo",
             id,
@@ -154,14 +159,19 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
         for index in 0..5u128 {
             let transaction = tenant.database().begin_write().await.unwrap();
             let id = jobs
-                .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default())
+                .enqueue(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &tenant,
+                    &Boom,
+                    EnqueueOptions::default(),
+                )
                 .await
                 .unwrap()
                 .unwrap();
             // Hai job đầu do `clerk` (user 2) yêu cầu, còn lại của người khác.
             let by = if index < 2 { 2 } else { 3 };
             autoxide_kernel::job::runs::track(
-                &transaction,
+                &autoxide_kernel::db::executor_for_tests(&transaction),
                 &tenant,
                 "demo",
                 id,

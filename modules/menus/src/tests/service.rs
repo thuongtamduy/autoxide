@@ -540,8 +540,19 @@ async fn ngon_ngu_cua_menu_theo_website() {
         service.orgs = Some(std::sync::Arc::new(SiteLanguages(shop, vec!["vi"])));
         let t = &harness.tenant;
         let write = harness.database.begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, shop, root, 8).await.unwrap();
+        let root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            shop,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         for locale in ["en", "vi"] {
             service

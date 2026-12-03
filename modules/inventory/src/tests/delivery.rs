@@ -561,7 +561,7 @@ async fn giao_hang_khong_cham_khach_khac() {
         let outbox_handle = outbox.lock().unwrap().clone().unwrap();
         let transaction = other.database().begin_write().await.unwrap();
         outbox_handle
-            .record(&transaction, &other, autoxide_kernel::event::Actor::system(), None, &delivered)
+            .record(&autoxide_kernel::db::executor_for_tests(&transaction), &other, autoxide_kernel::event::Actor::system(), None, &delivered)
             .await
             .unwrap();
         transaction.commit().await.unwrap();

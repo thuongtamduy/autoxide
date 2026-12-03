@@ -262,15 +262,44 @@ async fn ket_qua_loc_theo_pham_vi_nut() {
         let tenant = app.default_tenant();
         // Cây: gốc → A, B; A → A1.
         let transaction = tenant.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap();
+        let root = OrgTree::insert_root(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+        )
+        .await
+        .unwrap();
         let (a, b, a1) = (
             OrgId::from_uuid(Uuid::now_v7()),
             OrgId::from_uuid(Uuid::now_v7()),
             OrgId::from_uuid(Uuid::now_v7()),
         );
-        OrgTree::insert(&transaction, DEFAULT_TENANT, a, root, 8).await.unwrap();
-        OrgTree::insert(&transaction, DEFAULT_TENANT, b, root, 8).await.unwrap();
-        OrgTree::insert(&transaction, DEFAULT_TENANT, a1, a, 8).await.unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            a,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            b,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            a1,
+            a,
+            8,
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
         let mut ids = Vec::new();
         for (org, name) in [(a, "Hàng A"), (a1, "Hàng A1"), (b, "Hàng B")] {
@@ -334,7 +363,10 @@ async fn dong_bo_chiu_nhan_lai_event() {
         products.put(&tenant, product(id, root_of(DEFAULT_TENANT), "Dầu ăn", "Chai 1 lít"));
         // Module xếp việc đồng bộ trong transaction của thay đổi; worker chạy sau commit.
         let transaction = tenant.database().begin_write().await.unwrap();
-        index.enqueue(&transaction, &tenant, KIND, &[id]).await.unwrap();
+        index
+            .enqueue(&autoxide_kernel::db::executor_for_tests(&transaction), &tenant, KIND, &[id])
+            .await
+            .unwrap();
         transaction.commit().await.unwrap();
         let worker = app.modules().worker(4).unwrap();
         while worker.run_once().await.unwrap() > 0 {}

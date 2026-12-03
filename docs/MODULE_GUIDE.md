@@ -173,10 +173,11 @@ Records are declared with `#[derive(Record)]` and queried through `autoxide_kern
 (`src/entity.rs` and `src/service.rs` of `modules/notes`): `tenant.db().read()` for reads,
 `tenant.db().begin_write()` for writes that go together. The handle filters every tenant record by
 the tenant, so a forgotten filter cannot compile. Keep write transactions short: no network calls,
-no password hashing inside. Most existing modules still use SeaORM entities and
-`Database::read()` / `write()` / `begin_write()`; that path stays until they have moved, but a new
-module does not use it (it would depend on a library the kernel wraps; see
-[Stability of the module contract](#stability-of-the-module-contract)).
+no password hashing inside. Every module uses these handles; the raw connections of `Database`
+(`read()`, `write()`, `begin_write()`) belong to the kernel and exist outside it only with the
+`unstable` feature, for the binary's own hand-written SQL (backup, doctor). Kernel functions that
+join a module's transaction (`Outbox::record`, `Principal::require_at`, `OrgTree`…) take a handle of
+`db` (trait `Executor`, sealed).
 
 Reports aggregate without hand-written SQL: `find::<R>().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)`,
 then `having(sum(…).gt(0))`, `order_by_agg_desc(sum(…))` + `limit(n)` for a top N, `count_groups()` for the

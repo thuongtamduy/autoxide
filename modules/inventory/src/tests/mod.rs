@@ -184,10 +184,29 @@ pub(crate) async fn shop_with<'a>(
         .provide::<dyn OrgDirectory>(orgs.clone());
     let app = extra(builder, &tree).module(crate::module()).build().await.unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.chain, root, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.chain,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     for unit in [tree.a, tree.b, tree.store] {
-        OrgTree::insert(&write, DEFAULT_TENANT, unit, tree.chain, 8).await.unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            unit,
+            tree.chain,
+            8,
+        )
+        .await
+        .unwrap();
     }
     write.commit().await.unwrap();
     Shop { app, catalog, orgs, tree }
@@ -312,7 +331,16 @@ pub(crate) async fn emit<E: autoxide_kernel::event::Event>(
     let outbox = outbox.lock().unwrap().clone().unwrap();
     let tenant = app.default_tenant();
     let transaction = app.database().begin_write().await.unwrap();
-    outbox.record(&transaction, &tenant, Actor::system(), subject, event).await.unwrap();
+    outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            Actor::system(),
+            subject,
+            event,
+        )
+        .await
+        .unwrap();
     transaction.commit().await.unwrap();
 }
 

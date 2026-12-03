@@ -273,10 +273,18 @@ async fn seed(app: &TestApp) -> Seeded {
         OrgId::from_uuid(Uuid::now_v7()),
     );
     let write = a.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, a.id()).await.unwrap();
-    OrgTree::insert(&write, a.id(), north, root, 8).await.unwrap();
-    OrgTree::insert(&write, a.id(), north_shop, north, 8).await.unwrap();
-    OrgTree::insert(&write, a.id(), south, root, 8).await.unwrap();
+    let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), a.id())
+        .await
+        .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), a.id(), north, root, 8)
+        .await
+        .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), a.id(), north_shop, north, 8)
+        .await
+        .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), a.id(), south, root, 8)
+        .await
+        .unwrap();
     write.commit().await.unwrap();
     let db = a.database();
     let t = a.id().as_uuid();

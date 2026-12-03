@@ -130,7 +130,11 @@ impl Job for ExpireLotsNow {
 
 async fn expire_lots(app: &TestApp) {
     JobQueue::new("inventory")
-        .enqueue_database(app.database().write(), &ExpireLotsNow {}, EnqueueOptions::default())
+        .enqueue_database(
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &ExpireLotsNow {},
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     drain(app).await;

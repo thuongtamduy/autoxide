@@ -234,7 +234,7 @@ async fn hai_luot_gom_dong_thoi_chi_gui_mot_tin() {
         for _ in 0..2 {
             queue
                 .enqueue_database(
-                    shop.database().write(),
+                    &autoxide_kernel::db::executor_for_tests(shop.database().write()),
                     &super::WishlistAlertsNow {},
                     autoxide_kernel::job::EnqueueOptions::default(),
                 )

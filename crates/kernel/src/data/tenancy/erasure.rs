@@ -217,7 +217,7 @@ impl TenantAdmin {
         };
         self.outbox()
             .record(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 &platform,
                 actor,
                 Some(format!("kernel.tenant:{}", tenant_id.as_uuid())),

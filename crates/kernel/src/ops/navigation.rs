@@ -147,7 +147,10 @@ impl NavigationState {
                     if allowed {
                         break;
                     }
-                    allowed = principal.require_at(read, permission, target).await.is_ok();
+                    allowed = principal
+                        .require_at(&crate::db::Raw::of(read), permission, target)
+                        .await
+                        .is_ok();
                 }
                 if !allowed {
                     continue;

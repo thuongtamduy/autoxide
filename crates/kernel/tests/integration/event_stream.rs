@@ -146,7 +146,16 @@ impl Server {
     async fn record<E: Event>(&self, tenant: &TenantContext, actor: u128, event: &E) {
         let transaction = tenant.database().begin_write().await.unwrap();
         let actor = Actor::user(Uuid::from_u128(actor));
-        self.outbox.record(&transaction, tenant, actor, None, event).await.unwrap();
+        self.outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                tenant,
+                actor,
+                None,
+                event,
+            )
+            .await
+            .unwrap();
         transaction.commit().await.unwrap();
     }
 

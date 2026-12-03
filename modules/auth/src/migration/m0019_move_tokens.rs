@@ -191,7 +191,7 @@ mod tests {
             let tokens = OneTimeTokens::new("auth");
             let reset = tokens
                 .consume(
-                    database.write(),
+                    &autoxide_kernel::db::executor_for_tests(database.write()),
                     &autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
                     "password_reset",
                     "reset-live",
@@ -203,7 +203,7 @@ mod tests {
             assert!(
                 tokens
                     .consume(
-                        database.write(),
+                        &autoxide_kernel::db::executor_for_tests(database.write()),
                         &autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
                         "password_reset",
                         "reset-used"
@@ -214,7 +214,7 @@ mod tests {
             );
             let verify = tokens
                 .consume(
-                    database.write(),
+                    &autoxide_kernel::db::executor_for_tests(database.write()),
                     &autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
                     "email_verification",
                     "verify-live",

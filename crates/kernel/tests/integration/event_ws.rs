@@ -170,7 +170,16 @@ impl Server {
         let tenant = self.app.default_tenant();
         let transaction = tenant.database().begin_write().await.unwrap();
         let actor = Actor::user(Uuid::from_u128(0xada));
-        self.outbox.record(&transaction, &tenant, actor, None, event).await.unwrap();
+        self.outbox
+            .record(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &tenant,
+                actor,
+                None,
+                event,
+            )
+            .await
+            .unwrap();
         transaction.commit().await.unwrap();
     }
 

@@ -105,7 +105,12 @@ async fn enqueue(database: &Database, to: &str, options: EnqueueOptions) -> Opti
     let queue = JobQueue::new("reports");
     let tenant = TenantContext::default_on(database.clone());
     queue
-        .enqueue(database.write(), &tenant, &SendReport { to: to.to_owned() }, options)
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(database.write()),
+            &tenant,
+            &SendReport { to: to.to_owned() },
+            options,
+        )
         .await
         .unwrap()
 }
@@ -131,7 +136,7 @@ async fn job_trong_transaction_bi_huy_thi_khong_ton_tai() {
         let draft = SendReport { to: "draft".to_owned() };
         queue
             .enqueue(
-                &transaction,
+                &autoxide_kernel::db::executor_for_tests(&transaction),
                 &TenantContext::default_on(database.clone()),
                 &draft,
                 EnqueueOptions::default(),
@@ -198,7 +203,7 @@ async fn trung_khoa_giua_transaction_khong_hong_transaction() {
         assert!(
             queue
                 .enqueue(
-                    &transaction,
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
                     &TenantContext::default_on(database.clone()),
                     &again,
                     unique("a")
@@ -211,7 +216,7 @@ async fn trung_khoa_giua_transaction_khong_hong_transaction() {
         assert!(
             queue
                 .enqueue(
-                    &transaction,
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
                     &TenantContext::default_on(database.clone()),
                     &next,
                     unique("b")

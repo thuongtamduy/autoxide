@@ -133,9 +133,28 @@ pub(super) async fn harness(test: &TestDatabase) -> Harness {
         .await
         .unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, root, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.a,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        tree.b,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     let events = EventCatalog::new(vec![("shop", vec![ORDER_PAID])]).unwrap();
     let catalog = AnalyticsCatalog::new(

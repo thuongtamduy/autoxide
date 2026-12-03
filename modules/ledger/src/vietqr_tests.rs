@@ -245,7 +245,11 @@ async fn tien_den_muon_va_keo_bien_dong_theo_con_tro() {
         // Kiểu kéo: nguồn trả biến động, lịch đọc theo con trỏ.
         feed.push(FakeBankFeed::credit("T-1", ACCOUNT, vnd(80_000), &format!("ND {code}")));
         JobQueue::new("ledger")
-            .enqueue_database(app.database().write(), &PollNow {}, EnqueueOptions::default())
+            .enqueue_database(
+                &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                &PollNow {},
+                EnqueueOptions::default(),
+            )
             .await
             .unwrap();
         drain(&app).await;
@@ -256,7 +260,11 @@ async fn tien_den_muon_va_keo_bien_dong_theo_con_tro() {
         assert_eq!(open[0]["kind"], "late_payment");
         // Kéo lại: con trỏ đã qua, không ghi lần hai.
         JobQueue::new("ledger")
-            .enqueue_database(app.database().write(), &PollNow {}, EnqueueOptions::default())
+            .enqueue_database(
+                &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                &PollNow {},
+                EnqueueOptions::default(),
+            )
             .await
             .unwrap();
         drain(&app).await;

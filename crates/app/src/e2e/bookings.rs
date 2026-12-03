@@ -161,7 +161,7 @@ async fn coc_qua_ledger_huy_muon_hoan_theo_chinh_sach() {
         ok(&app, "POST", "/bookings/bookings", body, StatusCode::CREATED).await;
         for _ in 0..2 {
             autoxide_kernel::job::JobQueue::new("bookings")
-                .enqueue_database(app.database().write(), &RemindNow {}, autoxide_kernel::job::EnqueueOptions::default())
+                .enqueue_database(&autoxide_kernel::db::executor_for_tests(app.database().write()), &RemindNow {}, autoxide_kernel::job::EnqueueOptions::default())
                 .await
                 .unwrap();
             drain(&app).await;

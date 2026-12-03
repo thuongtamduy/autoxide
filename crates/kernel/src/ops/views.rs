@@ -433,7 +433,7 @@ async fn require_manage(
     }
     let target =
         OrgTarget::new(org_id.map_or(crate::tenancy::root_of(tenant.id()), OrgId::from_uuid), None);
-    principal.require_at(tenant.database().read(), &VIEWS_SHARE, target).await
+    principal.require_at(&crate::db::Raw::of(tenant.database().read()), &VIEWS_SHARE, target).await
 }
 
 /// List my saved views.
