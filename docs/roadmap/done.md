@@ -1008,9 +1008,14 @@ cả SQLite và Postgres.
       thêm danh sách, thêm quyền, thêm việc nền, thêm tool MCP)
 - [x] Rào chắn cho AI: `AGENTS.md` tiếng Anh, luật cho Cursor / Copilot ở gốc repo và trong module sinh ra, skill đi kèm;
       hướng dẫn xử lý các lỗi biên dịch thường gặp
-- [x] Mỗi vi phạm của `xtask check` / `check-module` có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
+- [x] Mỗi vi phạm của `xtask check` / `check-module` (nay `cargo autoxide check`) có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
       triển — `xtask/src/hints.rs` (test chặn luật thiếu dòng cách sửa), `cargo xtask doctor` (công cụ, toolchain ghim,
       PostgreSQL tuỳ chọn cho test, đĩa trống; ghi trong CONTRIBUTING)
+- [x] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
+      tải mã nguồn core — lệnh `cargo autoxide` (crate `crates/cli`, không phụ thuộc core): `new` sinh repo từ khuôn nhúng
+      (`template.bundle`, `cargo xtask regen` gói từ `examples/external-module`), `check` chạy luật module (thư viện dùng
+      chung với `xtask`, thay `check-module` / `new-module --external`); `./gate.sh --only example` dựng CLI, sinh repo,
+      `check`, lint + test SQLite (Postgres trên CI); cài bằng git tag tới khi đăng crates.io (`docs/RELEASING.md`)
 
 ### G7 — Chuẩn giao thức còn thiếu
 

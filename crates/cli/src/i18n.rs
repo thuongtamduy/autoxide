@@ -75,7 +75,7 @@ pub fn check_translations(workspace: &Workspace) -> Result<Vec<Violation>, Strin
 }
 
 /// Bản dịch tiếng Việt của crate; `None` nếu chưa có file.
-pub(crate) fn read_translations(
+pub fn read_translations(
     workspace: &Workspace,
     package: &Package,
 ) -> Result<Option<BTreeMap<String, String>>, String> {
@@ -280,7 +280,7 @@ fn call_arguments(text: &str, needle: &str, position: usize) -> Vec<(usize, Fiel
 }
 
 /// Các tham số của một lời gọi, từ ngay sau `(` tới `)` đóng nó (theo ngoặc và chuỗi).
-pub(crate) fn split_arguments(text: &str) -> Vec<String> {
+pub fn split_arguments(text: &str) -> Vec<String> {
     let mut arguments = Vec::new();
     let mut current = String::new();
     let mut depth = 0usize;
@@ -322,7 +322,7 @@ pub(crate) fn split_arguments(text: &str) -> Vec<String> {
 
 /// Giá trị của một chuỗi Rust thường `"…"` (bỏ escape, nối dòng bằng `\`); `None` nếu `text`
 /// không chỉ là một chuỗi như vậy.
-pub(crate) fn string_literal(text: &str) -> Option<String> {
+pub fn string_literal(text: &str) -> Option<String> {
     let inner = text.strip_prefix('"')?.strip_suffix('"')?;
     let mut value = String::new();
     let mut chars = inner.chars().peekable();
@@ -385,7 +385,7 @@ pub fn error_codes(text: &str) -> Vec<(usize, String)> {
 }
 
 /// `snake_case`, có thể có tiền tố module: `auth.email_taken`, `validation_failed`.
-pub(crate) fn is_code(text: &str) -> bool {
+pub fn is_code(text: &str) -> bool {
     !text.is_empty()
         && text.split('.').all(|part| {
             part.chars().next().is_some_and(|c| c.is_ascii_lowercase())
@@ -412,7 +412,7 @@ fn is_notification_template(before: &str) -> bool {
 }
 
 /// Văn bản `before` (ngay trước một chuỗi) kết thúc bằng một chỗ tạo lỗi.
-pub(crate) fn is_error_site(before: &str) -> bool {
+pub fn is_error_site(before: &str) -> bool {
     let tail: String =
         before.chars().rev().take(120).collect::<Vec<_>>().into_iter().rev().collect();
     let compact: String = tail.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -441,7 +441,7 @@ pub(crate) fn is_error_site(before: &str) -> bool {
 
 /// Bỏ dòng chú thích (`//`, `///`, `//!`) và mục ngay sau `#[cfg(test)]` (một khối
 /// `{ … }` hoặc một câu kết thúc bằng `;`). Thay bằng dòng trống để giữ số dòng.
-pub(crate) fn without_tests_and_comments(text: &str) -> String {
+pub fn without_tests_and_comments(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut output = Vec::with_capacity(lines.len());
     let mut index = 0;

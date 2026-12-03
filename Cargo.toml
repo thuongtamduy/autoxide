@@ -49,6 +49,7 @@ autoxide-kernel = { path = "crates/kernel", version = "=0.21.0" }
 autoxide-macros = { path = "crates/macros", version = "=0.21.0" }
 autoxide-host = { path = "crates/host", version = "=0.21.0" }
 autoxide-testkit = { path = "crates/testkit", version = "=0.21.0" }
+autoxide-cli = { path = "crates/cli", version = "=0.21.0" }
 autoxide-audit = { path = "modules/audit", version = "=0.21.0" }
 autoxide-auth = { path = "modules/auth", version = "=0.21.0" }
 autoxide-idempotency = { path = "modules/idempotency", version = "=0.21.0" }

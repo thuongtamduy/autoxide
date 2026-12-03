@@ -1,4 +1,4 @@
-//! Mỗi luật của `cargo xtask check` / `check-module` có một dòng "cách sửa", in ngay dưới vi phạm
+//! Mỗi luật của `cargo xtask check` / `cargo autoxide check` có một dòng "cách sửa", in ngay dưới vi phạm
 //! (bước 71, G6): người mới và AI agent thấy phải làm gì mà không phải đọc mã của xtask. Tra theo tên
 //! luật (phần trong `[ngoặc]` đầu dòng). Thêm luật mới thì thêm dòng ở đây — test dưới chặn quên.
 
@@ -89,6 +89,10 @@ const FIXES: &[(&str, &str)] = &[
         "Split the file by responsibility into child modules (move code only); a file already in xtask/file-length-baseline.txt must not grow.",
     ),
     (
+        "generated-file",
+        "Run `cargo xtask regen` and commit the files it rewrites; never edit a generated file by hand.",
+    ),
+    (
         "i18n",
         "Add the error code to the module's `locales/vi.json` (the code is the i18n key) and list it in `Module::translations`; a translation for a code that no longer exists is deleted from the file.",
     ),
@@ -98,7 +102,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "layout",
-        "Move the crate to crates/kernel, crates/host, crates/testkit, crates/app, modules/<name> or xtask.",
+        "Move the crate to crates/kernel, crates/host, crates/testkit, crates/app, crates/cli, modules/<name> or xtask.",
     ),
     ("license", "Add `license.workspace = true` to the crate's Cargo.toml."),
     (
@@ -248,8 +252,12 @@ mod tests {
     #[test]
     fn moi_luat_co_cach_sua() {
         let mut missing = Vec::new();
-        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut stack = vec![source];
+        // Luật nằm ở thư viện này và ở `xtask` của repo core (bản trên crates.io không có `xtask`).
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut stack: Vec<_> = [here.join("src"), here.join("../../xtask/src")]
+            .into_iter()
+            .filter(|dir| dir.exists())
+            .collect();
         while let Some(path) = stack.pop() {
             for entry in std::fs::read_dir(&path).unwrap().flatten() {
                 let path = entry.path();

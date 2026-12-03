@@ -1,10 +1,10 @@
-//! `cargo xtask check-module <thư mục>`: chạy các luật của `cargo xtask check` áp cho MỘT module trên
-//! một crate nằm NGOÀI workspace này — module ở repo riêng của người khác (bước 70 P2; điều kiện "luật chạy được trong repo của người viết module").
+//! `cargo autoxide check [<thư mục>]`: chạy các luật của
+//! `cargo xtask check` áp cho MỘT module trên một crate nằm NGOÀI workspace core — module ở repo riêng của người khác.
 //!
 //! Chỉ chạy luật đọc mã nguồn của chính module: bề mặt crate, route, handler không chạm database,
 //! lint không bị nới, cấu hình qua `ConfigReader`, câu SQL viết tay, bản dịch, `tenant_id` của
 //! entity, lọc theo khách, tool MCP theo phạm vi. Luật về bố cục workspace (license chung, vị trí
-//! crate, một chương trình test) là quy ước của repo này, không áp cho người ngoài. Luật nằm trong
+//! crate, một chương trình test) là quy ước của repo core, không áp cho người ngoài. Luật nằm trong
 //! cấu trúc database (sở hữu bảng, foreign key, index) do test của testkit kiểm, không ở đây.
 //!
 //! Các luật đều tính đường dẫn từ `<gốc workspace>/modules/<tên>`. Thay vì sửa từng luật, lệnh này
@@ -54,6 +54,35 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
         violation.message = violation.message.replace(&prefix, "");
     }
     Ok((module, violations))
+}
+
+/// Các crate module trong `dir`: chính `dir` nếu nó là crate module, không thì các thư mục con trực tiếp là crate
+/// module (gốc workspace sinh bởi `cargo autoxide new`: `<module>/`, `server/`). Crate module là crate có
+/// `src/lib.rs` khai tên module (`Manifest::new("…")`).
+pub fn find_modules(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let is_module = |dir: &Path| {
+        std::fs::read_to_string(dir.join("src/lib.rs"))
+            .is_ok_and(|text| module_name(&text).is_some())
+    };
+    if is_module(dir) {
+        return Ok(vec![dir.to_path_buf()]);
+    }
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && is_module(path))
+        .collect();
+    found.sort();
+    if found.is_empty() {
+        return Err(format!(
+            "no Autoxide module found in {}: run this in the folder made by `cargo autoxide new` \
+             (or give the folder of a module crate, the one whose src/lib.rs has `Manifest::new(\"…\")`)",
+            dir.display()
+        ));
+    }
+    Ok(found)
 }
 
 /// Tên module: chuỗi trả về của `fn name(&self)` trong `src/lib.rs` (cùng dòng hay dòng kế, như
@@ -108,7 +137,7 @@ fn link(target: &Path, link: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn link(_target: &Path, _link: &Path) -> Result<(), String> {
-    Err("check-module needs symbolic links; run it on Linux, macOS or WSL".to_owned())
+    Err("`cargo autoxide check` needs symbolic links; run it on Linux, macOS or WSL".to_owned())
 }
 
 #[cfg(test)]
@@ -185,5 +214,20 @@ mod tests {
             .collect();
         assert!(found.contains(&("module-surface", "src/lib.rs:11")), "{found:?}");
         assert!(found.iter().any(|(rule, _)| rule.starts_with("i18n")), "{found:?}");
+    }
+
+    #[test]
+    fn tim_crate_module_trong_repo_hay_chinh_no() {
+        let repo = crate_with(&[
+            ("bookmarks/src/lib.rs", LIB),
+            ("server/src/main.rs", "fn main() {}\n"),
+            ("hello/src/lib.rs", "fn m() -> Manifest { Manifest::new(\"hello\", \"Hi.\") }\n"),
+        ]);
+        let found = find_modules(&repo).unwrap();
+        assert_eq!(found, vec![repo.join("bookmarks"), repo.join("hello")]);
+        assert_eq!(find_modules(&repo.join("bookmarks")).unwrap(), vec![repo.join("bookmarks")]);
+        let error = find_modules(&repo.join("server")).unwrap_err();
+        let _ = std::fs::remove_dir_all(&repo);
+        assert!(error.contains("no Autoxide module found"), "{error}");
     }
 }

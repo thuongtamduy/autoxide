@@ -68,5 +68,5 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 ## Writing your own module
 
 Start from [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) and `cargo xtask new-module`. A module outside this
-repository: [`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md); `cargo xtask check-module <dir>`
-checks it with the same rules as above.
+repository: [`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md) — `cargo autoxide new <module>` creates
+it and `cargo autoxide check` checks it with the same rules as above (`crates/cli`, installed with `cargo install`).

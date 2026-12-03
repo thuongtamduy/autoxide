@@ -102,7 +102,24 @@ staying signed in, `ETag`, errors, uploads and public pages, with a whole `api.t
 Docker Compose, a volume for the data, secrets of your own: see the Quickstart in the
 [README](../README.md#quickstart). For PostgreSQL, several servers and HTTPS: [`DEPLOY.md`](DEPLOY.md).
 
-## 3. Working on Autoxide itself
+## 3. Your own module (`cargo autoxide new`)
+
+A feature of your own lives in a module, in a repository of your own — no copy of Autoxide needed. Install the
+`cargo autoxide` command once (Rust from [rustup.rs](https://rustup.rs); `vX.Y.Z` is the release you build on, see the
+release page), then create and test the module:
+
+```bash
+cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
+cargo autoxide new bookmarks     # module `bookmarks`, a server `acme` that runs it, tests, CI, README, AGENTS.md
+cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes a few minutes)
+cargo autoxide check             # the rules of the core, with how to fix each finding
+```
+
+`--entity <name>` names one record when it is not the module name without its final `s`, `--dir <folder>` picks the
+folder, `--db postgres` writes a PostgreSQL `DATABASE_URL` in `.env.example`. What each generated part does:
+[Writing a module in your own repository](guides/writing-a-module.md).
+
+## 4. Working on Autoxide itself
 
 Open the repository in a Codespace (on GitHub: Code → Codespaces → Create) or in a VS Code dev container
 (`.devcontainer/` is ready: the pinned Rust toolchain, the tools of the gate and a PostgreSQL for the tests, port 8080

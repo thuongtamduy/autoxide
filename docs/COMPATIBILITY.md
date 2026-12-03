@@ -137,7 +137,7 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
   (rare: `serde` 2) is the only library change that is a breaking change. The table is in
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
 - Until 1.0, modules are being moved onto those layers and the old paths still exist; `cargo xtask
-  check` (and `check-module` for a module in its own repository) stops a module from depending
+  check` (and `cargo autoxide check` for a module in its own repository) stops a module from depending
   directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
   released only once every module has moved.
 - The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it
