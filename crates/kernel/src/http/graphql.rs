@@ -96,7 +96,7 @@ pub(super) fn sub_router(
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
         .layer(middleware::from_fn(super::refuse_nul_in_url))
-        .layer(middleware::from_fn(field_deadline))
+        .layer(middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
         .layer(middleware::map_response(super::problem::normalize))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -113,23 +113,6 @@ pub(super) fn sub_router(
         }))
 }
 
-// Cắt field ở hạn chót của request GraphQL (`FieldDeadline`), như `enforce_timeout` của REST: 503 và đánh dấu kết
-// quả không rõ cho lớp idempotency.
-async fn field_deadline(request: Request, next: Next) -> Response {
-    let Some(crate::graphql::FieldDeadline(deadline)) = request.extensions().get().copied() else {
-        return next.run(request).await;
-    };
-    let limit = deadline.saturating_duration_since(tokio::time::Instant::now());
-    match tokio::time::timeout_at(deadline, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => {
-            let mut response = super::timed_out(limit).into_response();
-            response.extensions_mut().insert(super::idempotency::OutcomeUnknown);
-            response
-        }
-    }
-}
-
 /// Path of the GraphQL endpoint.
 pub const GRAPHQL_PATH: &str = "/api/v1/graphql";
 
@@ -137,6 +120,7 @@ pub const GRAPHQL_PATH: &str = "/api/v1/graphql";
 pub(super) struct GraphqlState {
     pub(super) config: GraphqlConfig,
     pub(super) request_timeout: Duration,
+    pub(super) translations: Arc<crate::i18n::Translations>,
     pub(super) schema: OnceLock<async_graphql::dynamic::Schema>,
     pub(super) router: OnceLock<Router>,
 }
@@ -262,10 +246,8 @@ async fn graphql(
             "The content type is not supported. Send JSON with `content-type: application/json`.",
         ));
     }
-    // Hạn chót của mọi field: từ lúc handler bắt đầu, chừa một khoảng (2 giây, hay 1/4 timeout khi timeout ngắn) để lớp
-    // idempotency kịp ghi "không rõ kết quả" và trả lời trước timeout của cả request.
-    let margin = Duration::from_secs(2).min(state.request_timeout / 4);
-    let deadline = tokio::time::Instant::now() + state.request_timeout.saturating_sub(margin);
+    // Hạn chót của mọi field: trước hạn của cả request một khoảng, để lớp idempotency kịp ghi "không rõ kết quả".
+    let deadline = super::timeout::inner_deadline(request.extensions(), state.request_timeout);
     let (mut parts, body) = request.into_parts();
     let limit = state.config.max_body_bytes;
     let bytes = axum::body::to_bytes(body, limit).await.map_err(|error| {
@@ -304,9 +286,19 @@ async fn graphql(
         return Err(Error::internal("the GraphQL schema is not built"));
     };
     // Trước khi parse: parser đệ quy theo độ lồng không giới hạn (tràn stack = cả tiến trình chết).
+    // Lỗi riêng của GraphQL dịch theo `code` như lỗi REST (lỗi trả bằng `Err` đi qua lớp ngôn ngữ của router).
+    let language = crate::i18n::Language::negotiate(
+        parts.headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()),
+    );
+    let refuse =
+        |error: Error| refused(&state.translations.message(&error, language), error.code());
     let nesting_cap = state.config.max_depth.saturating_mul(2).saturating_add(16).max(64);
     if crate::graphql::nesting(&input.query) > nesting_cap {
-        return Ok(refused("The query nests brackets too deeply.", "graphql_too_deep"));
+        return Ok(refuse(Error::new(
+            ErrorKind::BadRequest,
+            "graphql_too_deep",
+            "The query nests brackets too deeply.",
+        )));
     }
     let mut request = async_graphql::Request::new(input.query);
     if let Some(name) = &input.operation_name {
@@ -320,19 +312,24 @@ async fn graphql(
         if root_fields(document, input.operation_name.as_deref())
             .is_some_and(|count| count > state.config.max_root_fields)
         {
-            return Ok(refused(
-                &format!(
-                    "The query selects more than {} top-level fields; split it into several requests.",
-                    state.config.max_root_fields
-                ),
-                "graphql_too_many_fields",
+            return Ok(refuse(
+                Error::new(
+                    ErrorKind::BadRequest,
+                    "graphql_too_many_fields",
+                    "The query selects more than {max} top-level fields; split it into several requests.",
+                )
+                .with_param("max", state.config.max_root_fields),
             ));
         }
         // Trước bước kiểm hợp lệ của `async-graphql`, vốn mở từng fragment và nổ lũy thừa với "fragment bomb".
         if crate::graphql::expanded_size(document, state.config.max_complexity)
             > state.config.max_complexity
         {
-            return Ok(refused("Query is too complex.", "graphql_too_complex"));
+            return Ok(refuse(Error::new(
+                ErrorKind::BadRequest,
+                "graphql_too_complex",
+                "Query is too complex.",
+            )));
         }
     }
     // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
@@ -349,9 +346,11 @@ async fn graphql(
         &parts.extensions,
         parts.version,
         deadline,
+        state.request_timeout,
     ));
     let mut response = schema.execute(request.data(caller)).await;
     classify_errors(&mut response.errors);
+    crate::graphql::localize(&mut response.errors, &state.translations, language);
     let errors: Vec<GraphqlError> = response
         .errors
         .into_iter()
