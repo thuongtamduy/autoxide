@@ -52,4 +52,6 @@ pub(crate) struct UserRoleRow {
     pub created_at: Timestamp,
     /// Điều kiện theo ngữ cảnh (bước 54 P5): JSON của `role::conditions::Conditions`; `None`: luôn hiệu lực.
     pub conditions: Option<String>,
+    /// Đủ điều kiện (bước 54 P6): role chỉ có hiệu lực trong một lần kích hoạt còn hạn.
+    pub eligible: bool,
 }

@@ -245,6 +245,7 @@ impl RoleService {
                     org_id: Some(*org_id),
                     created_at: now,
                     conditions,
+                    eligible: false,
                 })
                 .exec()
                 .await?;

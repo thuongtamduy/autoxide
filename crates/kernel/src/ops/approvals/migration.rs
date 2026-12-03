@@ -34,6 +34,49 @@ impl MigrationTrait for AddApprovalRequester {
     }
 }
 
+/// Migration that adds `kind` and `reference` (requests a module raises, step 54) to `kernel_approval_requests`. SQLite
+/// takes one column per `ALTER TABLE`.
+pub(crate) struct AddApprovalKind;
+
+impl MigrationName for AddApprovalKind {
+    fn name(&self) -> &str {
+        "k0006_approval_kind"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddApprovalKind {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter()
+                    .table(Alias::new(TABLE))
+                    .add_column(schema::string_len_null("kind", 64))
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .alter_table(
+                Table::alter()
+                    .table(Alias::new(TABLE))
+                    .add_column(schema::string_len_null("reference", 128))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter().table(Alias::new(TABLE)).drop_column("reference").to_owned(),
+            )
+            .await?;
+        manager
+            .alter_table(Table::alter().table(Alias::new(TABLE)).drop_column("kind").to_owned())
+            .await
+    }
+}
+
 /// Migration that creates the table `kernel_approval_requests` (tenant level, every data database).
 pub(crate) struct CreateApprovalRequests;
 

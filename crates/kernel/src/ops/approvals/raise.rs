@@ -1,0 +1,97 @@
+//! Approval requests a module raises itself (step 54): activating an eligible role, a command that needs two people,
+//! a platform staff member asking to enter a tenant. The same table, list, work inbox and decision endpoints as the
+//! commands of AI agents; the module learns the outcome from the event `kernel.approval_decided` (its `kind` and
+//! `reference`). The person who asked never decides, and the person who decides confirms who they are (step-up).
+
+use super::*;
+
+/// A request a module raises.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct NewApproval {
+    /// The module's kind of request, `<module>.<name>`, e.g. `auth.role_activation`.
+    pub kind: &'static str,
+    /// The module's record the request is about (at most 128 characters), e.g. the id of the activation.
+    pub reference: String,
+    /// What is asked, for the person who decides (cut at 600 characters).
+    pub summary: String,
+    /// Who asks; they cannot decide it.
+    pub requested_by: Uuid,
+    /// Any of these permissions decides it (at least one).
+    pub permissions: Vec<String>,
+    /// How long it waits for a decision.
+    pub lifetime: crate::time::Duration,
+}
+
+impl NewApproval {
+    /// A request of `kind` about `reference`, asked by `requested_by`, decided by a holder of one of
+    /// `permissions`; it waits 24 hours.
+    pub fn new(
+        kind: &'static str,
+        reference: impl Into<String>,
+        summary: impl Into<String>,
+        requested_by: Uuid,
+        permissions: Vec<String>,
+    ) -> Self {
+        NewApproval {
+            kind,
+            reference: reference.into(),
+            summary: summary.into(),
+            requested_by,
+            permissions,
+            lifetime: crate::time::Duration::from_hours(LIFETIME_HOURS),
+        }
+    }
+}
+
+/// Records `approval` in the module's write transaction `connection` (with the change that needs it), returns the id
+/// of the request. Its status, decision and expiry are read like an agent's request (`GET /api/v1/kernel/approvals`).
+pub async fn raise<E: crate::db::Executor + ?Sized>(
+    connection: &E,
+    tenant: &TenantContext,
+    approval: NewApproval,
+) -> Result<Uuid, Error> {
+    if approval.permissions.is_empty() {
+        return Err(Error::internal(format!(
+            "approval kind `{}` names no permission that decides it",
+            approval.kind
+        )));
+    }
+    let connection = &crate::db::Via::of(connection);
+    let id = Uuid::now_v7();
+    let now = now();
+    let expires_at = now + approval.lifetime;
+    let insert = SqlQuery::insert()
+        .into_table(Alias::new(TABLE))
+        .columns([
+            "id",
+            "tenant_id",
+            "requested_by",
+            "summary",
+            "body_hash",
+            "permissions",
+            "status",
+            "kind",
+            "reference",
+            "expires_at",
+            "created_at",
+        ])
+        .values_panic([
+            id.into(),
+            tenant.id().as_uuid().into(),
+            approval.requested_by.into(),
+            approval.summary.chars().take(600).collect::<String>().into(),
+            // Không lệnh nào có băm rỗng: yêu cầu của module không bao giờ được "dùng" qua header của agent.
+            String::new().into(),
+            serde_json::to_string(&approval.permissions).map_err(Error::internal)?.into(),
+            "pending".into(),
+            approval.kind.into(),
+            approval.reference.chars().take(128).collect::<String>().into(),
+            expires_at.into(),
+            now.into(),
+        ])
+        .to_owned();
+    connection.execute(&insert).await?;
+    tracing::info!(approval_id = %id, kind = approval.kind, "approval requested");
+    Ok(id)
+}
