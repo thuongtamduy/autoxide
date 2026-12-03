@@ -8,6 +8,11 @@
 //!   (get the id with [`deleted_user`]). Events are redelivered until the receiver finishes, so the
 //!   receiver must tolerate receiving it again.
 
+mod fields;
+
+pub(crate) use fields::SENSITIVE_DATA_READ;
+pub use fields::{DataClass, MASK, SensitiveReads, mask_email, mask_phone, mask_text};
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 

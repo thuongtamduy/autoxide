@@ -4867,9 +4867,10 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -6405,9 +6406,10 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -13948,11 +13950,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14162,11 +14165,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14427,11 +14431,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14733,11 +14738,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -15194,11 +15200,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -31456,7 +31463,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a form (open unless `status` is `closed`); websites show it from `GET /api/v1/forms/public/{key}`. Every problem is reported at once. Setting `notify_emails` also needs the permission `forms.read` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
+      "description": "Create a form (open unless `status` is `closed`); websites show it from `GET /api/v1/forms/public/{key}`. Every problem is reported at once. Setting `notify_emails` also needs the permissions `forms.read` and `forms.read_personal` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new form. Same rules as `POST /api/v1/forms`.",
@@ -31505,7 +31512,7 @@
             "type": "string"
           },
           "notify_emails": {
-            "description": "Addresses mailed for each new submission (the mails carry the answers), up to 20.\nSetting them also needs the permission `forms.read`.",
+            "description": "Addresses mailed for each new submission (the mails carry the answers), up to 20.\nSetting them also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string"
             },
@@ -32439,15 +32446,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -33229,15 +33237,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -33521,15 +33530,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -33664,7 +33674,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a form: only the given fields change. Close it with `status: closed` (there is no delete tool: deleting a form also deletes its submissions). Pass the `etag` you read. Changing `notify_emails` also needs the permission `forms.read` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
+      "description": "Change a form: only the given fields change. Close it with `status: closed` (there is no delete tool: deleting a form also deletes its submissions). Pass the `etag` you read. Changing `notify_emails` also needs the permissions `forms.read` and `forms.read_personal` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a form. Omitted fields stay as they are; `null` clears the nullable ones.",
@@ -33731,7 +33741,7 @@
             ]
           },
           "notify_emails": {
-            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permission `forms.read`.",
+            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string"
             },
@@ -51834,9 +51844,10 @@
                 "type": "string"
               },
               "email": {
-                "description": "In lower case.",
+                "description": "In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "id": {
                 "format": "uuid",

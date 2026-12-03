@@ -55,6 +55,7 @@ mod mcp_tasks;
 mod me_pages;
 mod migration;
 mod migration_lock;
+mod migration_plan;
 mod migration_rollback;
 mod module;
 mod module_catalog;

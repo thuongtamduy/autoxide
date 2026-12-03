@@ -58,6 +58,8 @@ mod password;
 #[cfg(test)]
 mod password_change_tests;
 mod permissions;
+#[cfg(test)]
+mod personal_fields_tests;
 mod phone;
 #[cfg(test)]
 mod phone_tests;

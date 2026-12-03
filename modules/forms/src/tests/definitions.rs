@@ -212,7 +212,12 @@ async fn doi_noi_nhan_mail_bao_can_quyen_doc() {
         };
         service.update_form(&tenant, &manager, form.row.id, rename, None).await.unwrap();
 
-        let both = user(&["manage", "read"]);
+        // Thư báo mang câu trả lời đầy đủ (bước 54 P8): cần thêm `forms.read_personal`.
+        let without_personal = user(&["manage", "read"]);
+        let refused =
+            service.update_form(&tenant, &without_personal, form.row.id, redirect(), None).await;
+        assert_eq!(refused.unwrap_err().code(), "permission_denied");
+        let both = user(&["manage", "read", "read_personal"]);
         let changed =
             service.update_form(&tenant, &both, form.row.id, redirect(), None).await.unwrap();
         assert_eq!(changed.notify_emails, ["thief@example.com"]);
@@ -267,7 +272,7 @@ async fn form_theo_nut_va_nhanh() {
         write.commit().await.unwrap();
         let shop_b = Principal::with_grants(
             Uuid::now_v7(),
-            ["forms.read", "forms.manage", "forms.review", "forms.export"]
+            ["forms.read", "forms.manage", "forms.review", "forms.export", "forms.read_personal"]
                 .map(|name| (name.to_owned(), Grant::new(b, Scope::Subtree))),
         );
         let admin = admin();

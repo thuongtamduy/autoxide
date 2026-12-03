@@ -63,8 +63,8 @@ impl From<Membership> for SubscriptionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SubscriberResponse {
     pub id: Uuid,
-    /// In lower case.
-    #[schema(example = "ada@example.com")]
+    /// In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
+    #[schema(example = "ada@example.com", extensions(("x-data-class" = json!("personal"))))]
     pub email: String,
     pub name: Option<String>,
     /// Language of the confirmation mail.

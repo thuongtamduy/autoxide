@@ -904,9 +904,16 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [ ] Rủi ro còn lại: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); module tự lọc bằng `Principal::grants()` phải
         tự xét `has_record_fence`; chưa đo câu con OR trên SQLite; `ShareTarget` đọc `read()` (replica trễ → 404); xoá nút
         không dọn chia sẻ cho nút; chưa có endpoint liệt kê bản ghi của một key
-- [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
+- [x] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
       thiếu `<module>.read_personal`, đọc dữ liệu nhạy cảm có audit (Luật 91/2025) — áp cho `auth`,
       `comments`, `forms`, `newsletter`
+  — xong 03/12/2026 (bcfe0f7b4): `autoxide_kernel::privacy` (`DataClass`, che email / điện thoại / chữ, event
+  `kernel.sensitive_data_read`), `x-data-class` trong OpenAPI, che ở service (REST = MCP), lọc / sắp theo trường phân
+  loại đòi cùng quyền; kiểm độc lập 2 lần (2 critical + 5 important đã sửa)
+  - [ ] Rủi ro còn lại: chưa che tên hiển thị (có chỗ tên = email: lời mời, OIDC), email trong lời mời, `attributes`
+        người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, payload event / webhook / thông báo; ETag giống
+        nhau cho bản che / không che; `read_personal` không theo nút; audit mở `begin_write` mỗi lần đọc (chưa đo trên
+        SQLite); phiên cần step-up bị che lặng lẽ; `mask_phone` trùng hàm riêng của `orders`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
   - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo

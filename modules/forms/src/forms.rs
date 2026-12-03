@@ -161,7 +161,9 @@ impl FormsService {
         let mut candidate = Form::parse(blank)?;
         let sets_notify = input.notify_emails.as_ref().is_some_and(|emails| !emails.is_empty());
         if sets_notify {
+            // Thư báo mang câu trả lời đầy đủ tới hộp thư người nhận (bước 54 P8).
             principal.require(&FORMS_READ)?;
+            principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         }
         self.apply(&mut candidate, input, &mut problems)?;
         if !problems.is_empty() {
@@ -364,6 +366,7 @@ impl FormsService {
             problems.iter().any(|problem| problem.field.starts_with("notify_emails"));
         if notify_given && (candidate.notify_emails != before.notify_emails || notify_problem) {
             principal.require(&FORMS_READ)?;
+            principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));

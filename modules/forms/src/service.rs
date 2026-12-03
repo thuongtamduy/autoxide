@@ -35,6 +35,8 @@ pub(crate) struct FormsService {
     pub(crate) config: FormsConfig,
     /// Cấu hình theo khách của kernel (`forms.retention_days`).
     pub(crate) settings: Arc<dyn TenantSettings>,
+    /// Audit đọc dữ liệu nhạy cảm (bước 54 P8): câu trả lời của biểu mẫu.
+    pub(crate) sensitive: Arc<autoxide_kernel::privacy::SensitiveReads>,
 }
 
 /// Thứ service cần từ kernel và module khác.
@@ -48,6 +50,7 @@ pub(crate) struct Parts {
     pub jobs: JobQueue,
     pub public_url: Arc<PublicUrl>,
     pub settings: Arc<dyn TenantSettings>,
+    pub sensitive: Arc<autoxide_kernel::privacy::SensitiveReads>,
 }
 
 impl FormsService {
@@ -63,6 +66,7 @@ impl FormsService {
             public_url: parts.public_url,
             config,
             settings: parts.settings,
+            sensitive: parts.sensitive,
         }
     }
 

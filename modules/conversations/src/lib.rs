@@ -167,7 +167,8 @@ impl Module for ConversationsModule {
         let service = Arc::new(ConversationsService::new(parts, config));
         let databases: DatabaseRegistry = context.kernel()?;
         context.contribute::<dyn PersonalData>(service.clone())?;
-        context.contribute::<dyn autoxide_kernel::tenancy::BeforeTenantErased>(service.clone())?;
+        let copies = privacy::ProviderCopies { voice: service.parts.voice.clone() };
+        context.contribute::<dyn autoxide_kernel::tenancy::BeforeTenantErased>(Arc::new(copies))?;
         // Cuộc trò chuyện là một loại đối tượng: phiếu hỗ trợ chuyển từ chat trỏ về nó.
         context.resource_type("conversations.thread", Arc::new(resource::ThreadResolver))?;
         // Hộp việc (bước 51): yêu cầu gọi lại đang mở.
@@ -220,7 +221,8 @@ impl Module for ConversationsModule {
         let part =
             Arc::new(privacy::DormantPrivacy { tenancy: context.tenancy(), voice: voice.clone() });
         context.personal_data(part.clone())?;
-        context.before_tenant_erased(part.clone())?;
+        let copies = privacy::ProviderCopies { voice: part.voice.clone() };
+        context.before_tenant_erased(Arc::new(copies))?;
         context.on_user_deleted(part)?;
         // Dọn theo hạn vẫn chạy khi module tắt (cuộc trò chuyện quá hạn lưu, bản ghi âm quá hạn), theo lịch của
         // chính hai job đó trong `manifest` và chỉ ở database có bảng của `conversations`.

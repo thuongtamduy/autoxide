@@ -14,9 +14,12 @@ use crate::error::Error;
 use crate::tenancy::TenantContext;
 
 mod latest;
+mod migration;
 
 pub use latest::{AllTenantsLatest, GlobalLatest, Latest, TenantLatest};
 use latest::{latest_all, latest_refuses_writes};
+pub use migration::MigrationDb;
+pub(crate) use migration::backend_of;
 
 mod sealed {
     pub trait Sealed {}

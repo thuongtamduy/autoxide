@@ -28,7 +28,7 @@ async fn xuat_csv_chan_injection_va_tim_theo_chu() {
         .await
         .unwrap();
 
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         assert_eq!(
             service
                 .request_export(&tenant, &user(&["read"]), form.row.id, None, &[])
@@ -85,7 +85,7 @@ async fn xuat_va_xoa_theo_email() {
             .await
             .unwrap();
 
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         assert_eq!(
             service.submissions_of_email(&tenant, &admin(), "nope").await.unwrap_err().code(),
             "validation_failed"
@@ -279,7 +279,7 @@ async fn xoa_theo_email_gap_ca_cau_tra_loi_khac() {
         submit("ada@example.com", "carl@example.com", "me").await;
         submit("dan@example.com", "erin@example.com", "write to ada@example.com.org").await;
 
-        let exporter = user(&["export"]);
+        let exporter = user(&["export", "read_personal"]);
         assert_eq!(
             service
                 .submissions_of_email(&tenant, &exporter, "ada@example.com")

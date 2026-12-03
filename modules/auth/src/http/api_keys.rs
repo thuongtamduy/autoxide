@@ -39,8 +39,8 @@ pub(crate) struct ManagedApiKeyResponse {
     /// Display name of that user; `null` when the account no longer exists.
     #[schema(example = "Ada Lovelace")]
     user_name: Option<String>,
-    /// Email of that user; `null` like `user_name`.
-    #[schema(example = "ada@example.com")]
+    /// Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.
+    #[schema(example = "ada@example.com", extensions(("x-data-class" = json!("personal"))))]
     user_email: Option<String>,
 }
 
@@ -107,7 +107,8 @@ async fn list_all_api_keys(
         ManagedApiKeyResponse {
             user_id: key.user_id,
             user_name: owner.map(|user| user.name.clone()),
-            user_email: owner.map(|user| user.email.clone()),
+            user_email: owner
+                .map(|user| super::users::email_for(&principal, user.id, user.email.clone())),
             key: key.into(),
         }
     }))

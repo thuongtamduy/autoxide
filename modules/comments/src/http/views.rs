@@ -212,7 +212,9 @@ pub(crate) struct CommentDetail {
     pub author_name: Option<String>,
     /// Codes of what the author was on the target when writing (`seller`, `verified_buyer`…).
     pub badges: Vec<String>,
-    /// Address given for reply mails (lower case).
+    /// Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+    /// `comments.read_personal`, except on your own comments.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub author_email: Option<String>,
     pub email_verified: bool,
     pub body: String,
@@ -352,7 +354,9 @@ pub(crate) struct BanResponse {
     pub id: Uuid,
     /// `user`, `email` or `ip`.
     pub kind: String,
-    /// User id, email address or `ip_fingerprint`.
+    /// User id, email address or `ip_fingerprint`. An email address is masked
+    /// (`a•••@example.com`) in lists without `comments.read_personal`.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub value: String,
     pub reason: String,
     /// When it ends; `null`: never.

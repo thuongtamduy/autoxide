@@ -18,7 +18,9 @@ use uuid::Uuid;
 
 use crate::entity::{ban, comment, report, subscription};
 use crate::events::{self, Change};
-use crate::permissions::{COMMENTS_EXPORT, COMMENTS_MANAGE, COMMENTS_MODERATE, COMMENTS_READ};
+use crate::permissions::{
+    COMMENTS_EXPORT, COMMENTS_MANAGE, COMMENTS_MODERATE, COMMENTS_READ, COMMENTS_READ_PERSONAL,
+};
 use crate::posting::authoring::{Deletion, soft_delete, update_if_unchanged};
 use crate::service::{
     Comment, CommentsService, Status, comment_not_found, now, shift_counts, summary,
@@ -109,7 +111,11 @@ impl CommentsService {
             );
         }
         let Page { data, pagination } = select.page(comment::Model::ID, page).await?;
-        Ok(Page { data: self.named(tenant, data).await?, pagination })
+        let data = self.named(tenant, data).await?;
+        Ok(Page {
+            data: data.into_iter().map(|found| shown(principal, found)).collect(),
+            pagination,
+        })
     }
 
     /// Bình luận `id`, mọi trạng thái. Cần `comments.read`.
@@ -120,7 +126,7 @@ impl CommentsService {
         id: Uuid,
     ) -> Result<Comment, Error> {
         principal.require(&COMMENTS_READ)?;
-        self.find_named(tenant, id).await
+        Ok(shown(principal, self.find_named(tenant, id).await?))
     }
 
     /// Đổi trạng thái bình luận `id`: `published` (duyệt / khôi phục), `rejected`, `spam`,
@@ -153,7 +159,7 @@ impl CommentsService {
             return Err(crate::restriction::restricted());
         }
         if from == to {
-            return self.find_named(tenant, id).await;
+            return Ok(shown(principal, self.find_named(tenant, id).await?));
         }
         let now = now();
         let mut row = before.clone();
@@ -192,11 +198,8 @@ impl CommentsService {
         }
         transaction.commit().await?;
         tracing::info!(comment_id = %id, from = from.as_str(), to = to.as_str(), "comment moderated");
-        self.named(tenant, vec![after])
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| comment_not_found(id))
+        let found = self.named(tenant, vec![after]).await?.into_iter().next();
+        Ok(shown(principal, found.ok_or_else(|| comment_not_found(id))?))
     }
 
     /// Xoá hẳn bình luận `id` (bình luận gốc: cả luồng). Cần `comments.moderate`. Trả số bình
@@ -302,7 +305,18 @@ impl CommentsService {
                     .with(ban::Model::UNTIL.gt(Some(now()))),
             );
         }
-        select.page(ban::Model::ID, page).await
+        let Page { data, pagination } = select.page(ban::Model::ID, page).await?;
+        let personal = principal.require(&COMMENTS_READ_PERSONAL).is_ok();
+        let data = data
+            .into_iter()
+            .map(|mut row| {
+                if row.kind == "email" && !personal {
+                    row.value = autoxide_kernel::privacy::mask_email(&row.value);
+                }
+                row
+            })
+            .collect();
+        Ok(Page { data, pagination })
     }
 
     /// Cấm một người bình luận. Cần `comments.manage`.
@@ -515,4 +529,15 @@ fn checked_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
     autoxide_kernel::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
+}
+
+/// Bình luận cho người xem quản trị `principal` (bước 54 P8): thiếu `comments.read_personal` thì email người viết bị che
+/// — ở service, nên REST và tool MCP như nhau. Người viết luôn thấy email của chính mình.
+pub(crate) fn shown(principal: &Principal, mut found: Comment) -> Comment {
+    let own = found.row.user_id.is_some_and(|user| user == principal.user_id());
+    if !own && principal.require(&COMMENTS_READ_PERSONAL).is_err() {
+        found.row.author_email =
+            found.row.author_email.as_deref().map(autoxide_kernel::privacy::mask_email);
+    }
+    found
 }

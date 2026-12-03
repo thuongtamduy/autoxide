@@ -215,8 +215,7 @@ async fn xoa_khach_xoa_ban_ghi_o_nha_cung_cap_truoc() {
         };
 
         use autoxide_kernel::tenancy::BeforeTenantErased as _;
-        let blind =
-            crate::privacy::DormantPrivacy { tenancy: _app.registry().clone(), voice: Vec::new() };
+        let blind = crate::privacy::ProviderCopies { voice: Vec::new() };
         let error = blind.before_erase(&tenant).await.unwrap_err();
         assert_eq!(error.code(), "conversations.voice_provider_unavailable");
         assert_eq!(held(tenant.clone()).await.as_deref(), Some("rec-erase"));
