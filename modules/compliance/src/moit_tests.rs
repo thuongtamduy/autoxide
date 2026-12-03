@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId};
@@ -41,8 +42,8 @@ impl ResourceResolver for FakePages {
 struct FakeContent;
 
 impl Module for FakeContent {
-    fn name(&self) -> &'static str {
-        "content"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("content", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

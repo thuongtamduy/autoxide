@@ -83,6 +83,7 @@ mod tests {
     use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 
     use super::*;
+    use autoxide_kernel::module::Manifest;
 
     struct Reseal;
 
@@ -96,15 +97,17 @@ mod tests {
     struct Vault;
 
     impl Module for Vault {
-        fn name(&self) -> &'static str {
-            "vault"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("vault", "")
         }
 
-        fn tasks(&self) -> Vec<Task> {
-            vec![
-                Task::new(RESEAL_TASK, "Encrypt the secrets again.", Arc::new(Reseal)),
-                Task::new("other", "Something else.", Arc::new(Reseal)),
-            ]
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), Error> {
+            context.task(Task::new(RESEAL_TASK, "Encrypt the secrets again.", Arc::new(Reseal)))?;
+            context.task(Task::new("other", "Something else.", Arc::new(Reseal)))?;
+            Ok(())
         }
     }
 

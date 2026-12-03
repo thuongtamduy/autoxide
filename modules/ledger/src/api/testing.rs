@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
@@ -829,28 +829,23 @@ pub struct FakeLedgerModule {
 }
 
 impl Module for FakeLedgerModule {
-    fn name(&self) -> &'static str {
-        "ledger"
-    }
-
-    fn description(&self) -> &'static str {
-        "In-memory ledger for tests (feature `testing` of autoxide-ledger)."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_create_events", "ledger"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "ledger"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy_events",
-                vec![autoxide_kernel::event::tenant_table("ledger")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "ledger"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("ledger.payment_succeeded", "A payment was collected.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "ledger",
+            "In-memory ledger for tests (feature `testing` of autoxide-ledger).",
+        )
+        .migrations(|| {
+            vec![
+                autoxide_kernel::event::outbox_migration("m0001_create_events", "ledger"),
+                autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "ledger"),
+                autoxide_kernel::tenancy::migration::adopt(
+                    "m0003_tenancy_events",
+                    vec![autoxide_kernel::event::tenant_table("ledger")],
+                ),
+                autoxide_kernel::event::outbox_access_migration("k0001_event_access", "ledger"),
+            ]
+        })
+        .events([EventInfo::new("ledger.payment_succeeded", "A payment was collected.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

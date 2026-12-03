@@ -1,6 +1,7 @@
 //! Test của module `webhooks` trên database gate đang chọn (gate chạy cả SQLite và
 //! Postgres), với một máy nhận HTTP thật chạy trong test.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -447,12 +448,8 @@ async fn kiem_dia_chi_va_ten_event() {
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new(DEMO_EVENT, "Something happened.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").events([EventInfo::new(DEMO_EVENT, "Something happened.")])
     }
 }
 

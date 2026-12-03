@@ -15,6 +15,7 @@ mod store;
 use std::sync::Arc;
 
 use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit, Period};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -61,8 +62,8 @@ impl autoxide_kernel::entitlement::UsageCounter for RealCount {
 }
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").features([EXPORT]).limits([ITEMS, CALLS])
     }
 
     fn start(
@@ -70,14 +71,6 @@ impl Module for Demo {
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), autoxide_kernel::error::Error> {
         context.usage_counter(&ITEMS, Arc::new(RealCount(self.real.clone(), self.gate.clone())))
-    }
-
-    fn features(&self) -> Vec<Feature> {
-        vec![EXPORT]
-    }
-
-    fn limits(&self) -> Vec<Limit> {
-        vec![ITEMS, CALLS]
     }
 }
 
