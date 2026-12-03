@@ -182,7 +182,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 ### G4 — Chuẩn AI agent
 
 - [x] Chống chèn lệnh qua dữ liệu (prompt injection): kết quả tool và API đánh dấu phần nội dung do người dùng cuối nhập là
-      chưa tin cậy; hướng dẫn cho người viết agent — còn: kết quả task MCP (`tasks/get`) chưa đánh dấu
+      chưa tin cậy; hướng dẫn cho người viết agent; `tasks/get` cũng đánh dấu (1155142c)
 - [x] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
@@ -194,8 +194,8 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         lô, lô đã ghi giữ nguyên); gợi ý `idempotent` / `open_world` đã xong cho `orders`, `automations`, `bookings`,
         `conversations`, `ledger`, `plans` (`plans.update_plan` là `destructive`, lý do ở `docs/DECISIONS.md`).
         `notifications/progress` qua SSE: không làm (lý do ở `docs/DECISIONS.md`, mục task MCP)
-  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): event `kernel.tenant_export_requested` mất nếu ghi event lỗi sau khi lượt đã
-        tạo (xin lại trả lượt đang chạy mà không ghi bù — sửa như huỷ: id event cố định + `Outbox::record_once`); cờ
+  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập): ~~event `kernel.tenant_export_requested` mất~~ (xong c6a8c8c2: id cố định +
+        `record_once`, job ghi bù trước khi ghi file); cờ
         `gave_up` của dời khách không được đặt khi lượt thử cuối hết thời gian, panic hay tiến trình chết giữa lượt (worker
         đưa job vào dead-letter mà không gọi handler — cần móc "job hỏng hẳn" của job queue); chưa
         test huỷ đúng lúc lượt xuất đang ghi file (vòng kiểm 2 giây); để lại sau khi sửa "gọi lại không làm lại" ở module
@@ -454,11 +454,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         lúc xin (chủ key được nới quyền trong 24 giờ thì lệnh "mọi thứ tôi thấy" chạy rộng hơn lúc duyệt — cần
         `bounded_by` theo `requester` khi gửi lại); grant `own` so theo đơn vị, không theo chủ bản ghi; phủ phạm vi chưa
         nhận `subtree` ở gốc khách = cả khách, hay hợp nhiều grant hẹp phủ một grant rộng (từ chối thừa, phía an toàn);
-        kết quả task MCP (`tasks/get`) chưa mang `_meta` `autoxide/untrusted`; mỗi `POST` đã đăng nhập nay đi qua kho
+        ~~`tasks/get` thiếu `_meta`~~ (xong); mỗi `POST` đã đăng nhập nay đi qua kho
         idempotency (thêm hai lệnh ghi trên đường nóng — đo nếu cần)
-- [ ] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
+- [x] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
       nhau không báo khi gộp tài liệu (`crates/kernel/src/http/mod.rs` `webhooks.paths.extend`, `http/webhook.rs`
-      `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động
+      `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động — xong: chặn lúc khởi động cả chương trình (66727009)
+  - [ ] Lượt xuất dữ liệu khách: Postgres chưa có unique index / lock cho lượt chưa xong (hai lần xin đồng thời → hai
+        lượt); worker chết ở lượt thử cuối thì lượt kẹt `running` (cùng gốc móc "job hỏng hẳn" với `gave_up` dời khách);
+        event ghi bù lúc khách đang dời có thể rơi vào nguồn cũ
 - [x] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc (eb09551b)
   - [ ] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc
 - [x] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
