@@ -16,7 +16,8 @@ use std::process::ExitCode;
 use autoxide_kernel::database::Database;
 use std::time::Duration;
 
-use autoxide_kernel::migration::{DryRunLimits, MigrationLock, Migrator, RollbackPlan};
+use autoxide_host::migration::{DryRunLimits, RollbackPlan};
+use autoxide_kernel::migration::{MigrationLock, Migrator};
 use autoxide_kernel::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId, Placements};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};

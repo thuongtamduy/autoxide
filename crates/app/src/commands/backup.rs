@@ -15,17 +15,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use autoxide_host::transfer::{CopiedTable, copy_modules};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::storage::Storage;
-use autoxide_kernel::transfer::{CopiedTable, copy_modules};
 use serde_json::Value;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
-use autoxide_kernel::backup::{self, FILES_DIR, FORMAT, MANIFEST, private_dir, read_file};
+use autoxide_host::backup::{self, FILES_DIR, FORMAT, MANIFEST, private_dir, read_file};
 
 use super::backup_checks::{open_checked, placements_to_restore};
 
@@ -89,7 +89,7 @@ fn finish(outcome: Result<String, String>) -> ExitCode {
     }
 }
 
-/// Tạo bản backup trong `directory`; trả nội dung in ra. Lõi nằm ở `autoxide_kernel::backup`, dùng
+/// Tạo bản backup trong `directory`; trả nội dung in ra. Lõi nằm ở `autoxide_host::backup`, dùng
 /// chung với job backup theo lịch.
 pub(crate) async fn run_backup(
     settings: Settings,

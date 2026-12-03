@@ -6,8 +6,9 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::host::migration::{DryRunLimits, LostData};
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{DryRunLimits, LostData, Migrator, ModuleMigrations};
+use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 
