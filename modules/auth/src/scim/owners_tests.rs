@@ -594,3 +594,56 @@ async fn approval(services: &Services, path: &str) -> Value {
     };
     json!({"email": email})
 }
+
+/// Người đang có membership có điều kiện (bước 54 P5) không tự duyệt mình vào nhóm SCIM cấp role
+/// (`auth.own_conditions`).
+#[tokio::test]
+async fn nguoi_co_dieu_kien_khong_tu_cap_role_qua_scim() {
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let root = services.tenant.id().as_uuid();
+        let (_, _, me) = call(&app, "GET", "/me", Some(&admin), None).await;
+        let admin_id = me["data"]["id"].as_str().unwrap().to_owned();
+        // Một role thường để nhóm cấp; rồi đặt điều kiện (luôn thoả: cả tuần, cả ngày) lên membership của admin.
+        let reader = json!({"name": "reader", "permissions": ["auth.users.read"]});
+        let (status, _, reader) = call(&app, "POST", "/roles", Some(&admin), Some(reader)).await;
+        assert_eq!(status, StatusCode::CREATED, "{reader}");
+        let conditions = crate::role::conditions::Conditions {
+            allowed_ips: Vec::new(),
+            hours: Some(crate::role::conditions::WorkingHours {
+                days: vec![1, 2, 3, 4, 5, 6, 7],
+                from: "00:00".to_owned(),
+                to: "24:00".to_owned(),
+                time_zone: "UTC".to_owned(),
+            }),
+        };
+        let write = services.tenant.db().begin_write().await.unwrap();
+        write
+            .update::<crate::role::entity::UserRoleRow>()
+            .set(crate::role::entity::UserRoleRow::CONDITIONS, conditions.stored())
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Readers"});
+        let (status, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+        assert_eq!(status, StatusCode::CREATED, "{group}");
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let rule = json!({"group_id": group_id, "org_id": root, "role_id": reader["data"]["id"]});
+        let (status, _, mapped) =
+            call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::CREATED, "{mapped}");
+        let approve = format!("/scim/groups/{group_id}/members/{admin_id}/approve");
+        let (status, _, refused) =
+            call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await))
+                .await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}

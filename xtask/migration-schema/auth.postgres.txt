@@ -1226,6 +1226,45 @@
     index auth_oauth_grants_parent_idx (tenant_id, parent_grant_id, id)
     index auth_oauth_grants_user_idx (tenant_id, user_id, id)
 
+## m0051_step_up_conditions
+~ table auth_refresh_token
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column family_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column token_hash character varying(64) NOT NULL
+    column expires_at timestamp with time zone NOT NULL
+    column used_at timestamp with time zone NULL
+    column revoked_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column user_agent character varying(255) NULL
+    column session_started_at timestamp with time zone NULL
+    column sign_in_method character varying(32) NULL
+    column country character varying(2) NULL
+    column authenticated_at timestamp with time zone NULL
+    column authenticated_acr character varying(8) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_refresh_token_hash_unique (tenant_id, token_hash)
+    index auth_refresh_token_expires_sweep_idx (expires_at)
+    index auth_refresh_token_family_idx (tenant_id, family_id)
+    index auth_refresh_token_revoked_sweep_idx (revoked_at)
+    index auth_refresh_token_user_idx (tenant_id, user_id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+~ table auth_user_role
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column role_id uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column org_id uuid NULL
+    column conditions text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_role_unique (tenant_id, user_id, org_id, role_id)
+    index auth_user_role_org_idx (tenant_id, org_id)
+    index auth_user_role_role_idx (tenant_id, role_id)
+    FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid NOT NULL
