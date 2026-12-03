@@ -7,6 +7,8 @@ mod m0009_questions;
 mod m0010_add_format;
 mod m0012_target_ids;
 mod m0015_restriction;
+#[cfg(test)]
+mod tests;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::tenancy::migration::TenantTable;

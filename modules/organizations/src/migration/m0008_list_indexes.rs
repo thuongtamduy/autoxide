@@ -3,38 +3,28 @@
 //! `organizations_profile_public_idx` (`tenant_id`, `public`, `position`) là tiền tố của index mới: xoá
 //! (`down` tạo lại).
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0008_list_indexes"
-    }
-}
 
 const TABLE: &str = "organizations_profile";
 const ADDED: &str = "organizations_profile_public_page_idx";
 const REPLACED: &str = "organizations_profile_public_idx";
 
-fn create(name: &str, columns: &[&str]) -> IndexCreateStatement {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(TABLE));
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    index.to_owned()
-}
-
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.create_index(create(ADDED, &["tenant_id", "public", "position", "org_id"])).await?;
-        manager.drop_index(Index::drop().name(REPLACED).table(Alias::new(TABLE)).to_owned()).await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0008_list_indexes"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.create_index(create(REPLACED, &["tenant_id", "public", "position"])).await?;
-        manager.drop_index(Index::drop().name(ADDED).table(Alias::new(TABLE)).to_owned()).await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(
+            Index::new(ADDED).on(TABLE, ["tenant_id", "public", "position", "org_id"]),
+        );
+        plan.drop_index(REPLACED, TABLE);
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.create_index(Index::new(REPLACED).on(TABLE, ["tenant_id", "public", "position"]));
+        plan.drop_index(ADDED, TABLE);
     }
 }

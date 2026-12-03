@@ -4,47 +4,53 @@
 //! khi tạo. Cột để nullable vì SQLite không thêm được cột `NOT NULL` không có mặc định; index duy
 //! nhất giữ không trùng.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, schema};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0012_target_ids"
-    }
-}
 
 const TABLE: &str = "comments_targets";
 const INDEX: &str = "comments_targets_uid_key";
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table(TABLE).add_column(schema::uuid_null("uid")).to_owned(),
-            )
-            .await?;
-        let connection = manager.get_connection();
-        let select = Query::select().columns(["target_type", "target_id"]).from(TABLE).to_owned();
-        for row in connection.query_all(&select).await? {
-            let kind: String = row.try_get("", "target_type")?;
-            let id: String = row.try_get("", "target_id")?;
-            let update = Query::update()
-                .table(TABLE)
-                .value("uid", uuid::Uuid::now_v7())
-                .and_where(Expr::col("target_type").eq(kind))
-                .and_where(Expr::col("target_id").eq(id))
-                .to_owned();
-            connection.execute(&update).await?;
-        }
-        manager
-            .create_index(Index::create().name(INDEX).table(TABLE).col("uid").unique().to_owned())
-            .await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0012_target_ids"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name(INDEX).table(TABLE).to_owned()).await?;
-        manager.alter_table(Table::alter().table(TABLE).drop_column("uid").to_owned()).await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table(TABLE).add_column(schema::uuid_null("uid")));
+        plan.data(FillUids);
+        plan.create_index(Index::unique(INDEX).on(TABLE, ["uid"]));
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index(INDEX, TABLE);
+        plan.alter_table(Alter::table(TABLE).drop_column("uid"));
+    }
+}
+
+/// Mỗi đối tượng đã có một UUIDv7 riêng.
+struct FillUids;
+
+#[autoxide_kernel::async_trait]
+impl DataStep for FillUids {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // tenant-scope: migration điền cột mới cho mọi dòng của mọi khách.
+        let rows = db
+            .sql("SELECT target_type, target_id FROM comments_targets")
+            .all::<(String, String)>()
+            .await?;
+        for (kind, id) in rows {
+            db.sql(
+                "UPDATE comments_targets SET uid = :uid WHERE target_type = :kind AND target_id = :id",
+            )
+            .bind("uid", uuid::Uuid::now_v7())
+            .bind("kind", kind)
+            .bind("id", id)
+            .execute()
+            .await?;
+        }
+        Ok(())
     }
 }

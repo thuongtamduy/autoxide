@@ -2,60 +2,58 @@
 //! `media_tag.search_key` (nhãn giữ `name_key` chỉ viết thường để chặn trùng — "Anh" và
 //! "Ảnh" là hai nhãn khác nhau).
 
-use autoxide_kernel::migration::prelude::*;
-use sea_orm::ConnectionTrait;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{Alter, DataStep, Plan, schema};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0005_fold_search_keys"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("media_tag")
-                    .add_column(schema::text("search_key").default(""))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("media_tag").add_column(schema::text("search_key").default("")),
+        );
         // Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính lại.
         let fold = autoxide_kernel::search::fold;
-        rewrite(manager, "media_item", "name_key", fold).await?;
-        rewrite(manager, "media_tag", "search_key", fold).await
+        plan.data(Rewrite { table: "media_item", column: "name_key", compute: fold });
+        plan.data(Rewrite { table: "media_tag", column: "search_key", compute: fold });
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        rewrite(manager, "media_item", "name_key", autoxide_kernel::search::normalize).await?;
-        manager
-            .alter_table(Table::alter().table("media_tag").drop_column("search_key").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.data(Rewrite {
+            table: "media_item",
+            column: "name_key",
+            compute: autoxide_kernel::search::normalize,
+        });
+        plan.alter_table(Alter::table("media_tag").drop_column("search_key"));
     }
 }
 
 /// Đặt cột `column` của mọi dòng trong `table` thành `compute(name)`.
-async fn rewrite(
-    manager: &SchemaManager<'_>,
+struct Rewrite {
     table: &'static str,
     column: &'static str,
     compute: fn(&str) -> String,
-) -> Result<(), DbErr> {
-    let connection = manager.get_connection();
-    let select = Query::select().columns(["id", "name"]).from(table).to_owned();
-    for row in connection.query_all(&select).await? {
-        let id: uuid::Uuid = row.try_get("", "id")?;
-        let name: String = row.try_get("", "name")?;
-        let update = Query::update()
-            .table(table)
-            .value(column, compute(&name))
-            .and_where(Expr::col("id").eq(id))
-            .to_owned();
-        connection.execute(&update).await?;
+}
+
+#[autoxide_kernel::async_trait]
+impl DataStep for Rewrite {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let Self { table, column, compute } = self;
+        // tenant-scope: migration tính lại cột cho mọi dòng của mọi khách.
+        let rows =
+            db.sql(&format!("SELECT id, name FROM {table}")).all::<(uuid::Uuid, String)>().await?;
+        for (id, name) in rows {
+            db.sql(&format!("UPDATE {table} SET {column} = :value WHERE id = :id"))
+                .bind("value", compute(&name))
+                .bind("id", id)
+                .execute()
+                .await?;
+        }
+        Ok(())
     }
-    Ok(())
 }

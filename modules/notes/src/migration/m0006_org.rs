@@ -2,55 +2,26 @@
 //! (= ID của khách). Cột NULL được ở database, điền ngay ở đây và service luôn ghi.
 
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::{ConnectionTrait, Statement};
+use autoxide_kernel::migration::{Alter, Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0006_org"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("notes_note")
-                    .add_column(schema::uuid_null("org_id"))
-                    .to_owned(),
-            )
-            .await?;
-        let connection = manager.get_connection();
-        let backend = connection.get_database_backend();
-        connection
-            .execute_raw(Statement::from_string(
-                backend,
-                "UPDATE notes_note SET org_id = tenant_id".to_owned(),
-            ))
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("notes_note").add_column(schema::uuid_null("org_id")));
+        plan.sql("UPDATE notes_note SET org_id = tenant_id");
         // Danh sách theo nhánh: `org_id IN (nhánh)` rồi sắp theo `id`.
-        manager
-            .create_index(
-                Index::create()
-                    .name("notes_note_org_idx")
-                    .table("notes_note")
-                    .col("tenant_id")
-                    .col("org_id")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("notes_note_org_idx").on("notes_note", ["tenant_id", "org_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(Index::drop().name("notes_note_org_idx").table("notes_note").to_owned())
-            .await?;
-        manager
-            .alter_table(Table::alter().table("notes_note").drop_column("org_id").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("notes_note_org_idx", "notes_note");
+        plan.alter_table(Alter::table("notes_note").drop_column("org_id"));
     }
 }
