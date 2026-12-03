@@ -12929,10 +12929,11 @@ export type Data_ShippingCarrierAccount = {
     check_status: string;
     checked_at?: string | null;
     credential_fields: string[];
+    /** `production` or `sandbox`. */
+    environment: string;
     id: string;
     name: string;
     org_id: string;
-    sandbox: boolean;
     settings: unknown;
     updated_at: string;
     /**
@@ -18686,12 +18687,12 @@ export type NewShippingCarrierAccount = {
   credentials: {
     [key: string]: string;
   };
+  /** `production` (default) or `sandbox`: which carrier host the keys belong to. */
+  environment?: string | null;
   /** Your name for the account (1 to 200 characters). */
   name: string;
   /** Organization unit owning the account; defaults to where you work when that is one unit. */
   org_id?: string | null;
-  /** Test account of the carrier. */
-  sandbox?: boolean;
   /** Settings that are not secret (pickup warehouse at the carrier…). */
   settings?: unknown;
 };
@@ -26263,10 +26264,11 @@ export type Page_ShippingCarrierAccount = {
     check_status: string;
     checked_at?: string | null;
     credential_fields: string[];
+    /** `production` or `sandbox`. */
+    environment: string;
     id: string;
     name: string;
     org_id: string;
-    sandbox: boolean;
     settings: unknown;
     updated_at: string;
     /**
@@ -31304,10 +31306,11 @@ export type ShippingCarrierAccount = {
   check_status: string;
   checked_at?: string | null;
   credential_fields: string[];
+  /** `production` or `sandbox`. */
+  environment: string;
   id: string;
   name: string;
   org_id: string;
-  sandbox: boolean;
   settings: unknown;
   updated_at: string;
   /**
@@ -31324,8 +31327,9 @@ export type ShippingCarrierAccountChanges = {
   credentials?: {
     [key: string]: string;
   } | null;
+  /** `production` or `sandbox`. */
+  environment?: string | null;
   name?: string | null;
-  sandbox?: boolean | null;
   settings?: unknown;
 };
 

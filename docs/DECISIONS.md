@@ -220,6 +220,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Danh sách và pagination
 - Chỉ ba ngoại lệ của "mọi danh sách là `Page<T>`", đều là tra cứu theo khoá client gửi: `GET /api/v1/catalog/variants?code=`, `GET /api/v1/comments/public/counts`, `GET /api/v1/inventory/public/availability` (chủ dự án).
+- Một cách chia trang cho code mới: `Find::page` / `page_by` / `page_by_keyed` / `page_tiers` của lớp `db`. `fetch_page*` (SeaORM) chỉ còn cho phần control-plane của kernel chưa chuyển sang `Record`, không công bố ra ngoài kernel (module không gọi được); gỡ khi caller cuối chuyển.
 - Tham số: `limit` (1–200, mặc định 50), `cursor`, `order`, `count`; `next_cursor` `null` là trang cuối. Chỉ đếm khi `count=true`, chỉ ở trang đầu (`pagination.total`), không có ước lượng.
 - `SortChoicePageQuery`: thời gian mặc định `desc`, tên / vị trí / mã / kích thước mặc định `asc`; handler gọi `into_request(enum.default_order())`; mô tả `sort` nêu mặc định và thứ tự của từng giá trị.
 - `sort=created_at` keyset theo id khi `created_at` luôn đặt lúc sinh id; bảng có `created_at` đặt khác (nhập, dời khách) thì keyset theo `created_at`.
