@@ -395,7 +395,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 - [ ] Hoá đơn: chế độ giá (gồm / chưa thuế) theo từng dòng, dòng phí giao thuế cố định; `update_draft` khi khoá chỉ so
       `status`, không so `updated_at` → hai PATCH đồng thời ghi đè dòng của nhau (cần so `updated_at` hay `version`)
-- [ ] `ledger`: `bookings` và `plans` chưa gọi `Ledger::keep_late_payment`
+- [x] `ledger`: `bookings` và `plans` gọi `Ledger::keep_late_payment` — đã có từ #690 / #698 (`bookings/src/jobs.rs`, `plans/src/billing.rs`), test hai database; chưa có test đầu-cuối với `ledger` thật (dùng `FakeLedger`)
 - [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config` — xong ở #690
