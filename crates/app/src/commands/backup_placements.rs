@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use autoxide_host::backup::{self, BackupOf, BackupPlacement, FILES_DIR, private_dir};
+use autoxide_host::migration::rollback;
 use autoxide_host::transfer::{CopiedTable, copy_modules};
 use autoxide_kernel::migration::MigrationLock;
 use autoxide_kernel::storage::Storage;
@@ -275,7 +276,7 @@ impl Restore<'_> {
                 Ok(()) => Ok(done),
                 Err(error) => Err(describe(error)),
             },
-            Err(error) => match self.migrator.rollback(self.target, &|_, _| false).await {
+            Err(error) => match rollback(&self.migrator, self.target, &|_, _| false).await {
                 Ok(_) => Err(finish(
                     placements,
                     held,

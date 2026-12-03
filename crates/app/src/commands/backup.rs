@@ -626,7 +626,9 @@ mod tests {
             let eu1_database =
                 registry.placement_database(PlacementId::from_uuid(id)).await.unwrap();
             let migrator = settings.modules.migrator().unwrap().keyed_on(&database);
-            migrator.rollback(&eu1_database, &|_, _| false).await.unwrap();
+            autoxide_host::migration::rollback(&migrator, &eu1_database, &|_, _| false)
+                .await
+                .unwrap();
 
             let restore = |directory: PathBuf, name: &str| {
                 crate::commands::backup_placements::restore_placement(

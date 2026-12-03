@@ -14,6 +14,6 @@ pub use crate::data::{backup, transfer};
 pub mod migration {
     pub use crate::data::migration::pending::pending_error;
     pub use crate::data::migration::rollback::{
-        DryRunLimits, LostData, RollbackPlan, RollbackStep,
+        DryRunLimits, LostData, RollbackPlan, RollbackStep, rollback, rollback_plan,
     };
 }

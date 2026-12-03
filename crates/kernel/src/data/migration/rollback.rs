@@ -2,7 +2,7 @@
 //! other applied migration is reverted, newest first: modules in the reverse of their registration (dependency)
 //! order, and inside a module in the reverse of its run order.
 //!
-//! [`Migrator::rollback_plan`] is the dry run. It also measures the data the rollback would lose: it runs the schema
+//! [`rollback_plan`] is the dry run. It also measures the data the rollback would lose: it runs the schema
 //! `down`s where they change nothing — on SQLite on a copy of the database (`VACUUM INTO`), on Postgres inside a
 //! transaction that is rolled back, bounded by [`DryRunLimits`] (the DDL holds ACCESS EXCLUSIVE locks on the tables
 //! it changes until then) — and compares tables, columns and row counts before and after. Data upgrades are listed,
@@ -58,64 +58,64 @@ impl RollbackPlan {
     }
 }
 
+/// The dry run of a rollback of `database` to the applied migrations `keep(module, name)` says to keep.
+/// Changes nothing. Refuses when a module would keep a migration that runs after one it reverts (the
+/// target release cannot be reached by reverting the newest ones), or when a migration to revert declares
+/// itself irreversible ([`MigrationTrait::irreversible`](super::MigrationTrait::irreversible)).
+// Hàm tự do, không phải phương thức của `Migrator` (kiểu ổn định): gọi được chỉ bằng đường nội bộ
+// `autoxide_kernel::host::migration::rollback_plan`, nên luật `host-tier` bắt được bên ngoài nào gọi nó.
+pub async fn rollback_plan(
+    migrator: &Migrator,
+    database: &Database,
+    keep: &dyn Fn(&str, &str) -> bool,
+    limits: DryRunLimits,
+) -> Result<RollbackPlan, MigrationError> {
+    let steps = migrator.rollback_entries(database, keep).await?;
+    let plan_steps: Vec<RollbackStep> = steps
+        .iter()
+        .map(|(set, entry)| RollbackStep {
+            module: set.module,
+            name: entry.name().to_owned(),
+            upgrade: matches!(entry, Entry::Upgrade(_)),
+        })
+        .collect();
+    if plan_steps.is_empty() {
+        return Ok(RollbackPlan::default());
+    }
+    let (data_loss, unmeasured) =
+        loss::measure(database, &steps, limits).await.map_err(|error| {
+            MigrationError::new(format!("cannot measure the data the rollback removes: {error}"))
+        })?;
+    Ok(RollbackPlan { steps: plan_steps, data_loss, unmeasured })
+}
+
+/// Reverts what [`rollback_plan`] lists, one migration per transaction, newest first.
+/// Returns the migrations reverted. Stops on the first error: what is reverted stays reverted, running
+/// again continues.
+pub async fn rollback(
+    migrator: &Migrator,
+    database: &Database,
+    keep: &dyn Fn(&str, &str) -> bool,
+) -> Result<Vec<MigrationState>, MigrationError> {
+    let steps = migrator.rollback_entries(database, keep).await?;
+    let context = migrator.context(database);
+    let mut reverted = Vec::new();
+    for (set, entry) in steps {
+        let table = set.history_table();
+        entry
+            .run(set.module, &table, database, &context, super::Direction::Down)
+            .await
+            .map_err(|error| failure(set.module, "cannot revert migrations", &error))?;
+        reverted.push(MigrationState {
+            module: set.module,
+            name: entry.name().to_owned(),
+            applied: false,
+        });
+    }
+    Ok(reverted)
+}
+
 impl Migrator {
-    /// The dry run of a rollback of `database` to the applied migrations `keep(module, name)` says to keep.
-    /// Changes nothing. Refuses when a module would keep a migration that runs after one it reverts (the
-    /// target release cannot be reached by reverting the newest ones), or when a migration to revert declares
-    /// itself irreversible ([`MigrationTrait::irreversible`](super::MigrationTrait::irreversible)).
-    pub async fn rollback_plan(
-        &self,
-        database: &Database,
-        keep: &dyn Fn(&str, &str) -> bool,
-        limits: DryRunLimits,
-    ) -> Result<RollbackPlan, MigrationError> {
-        let steps = self.rollback_entries(database, keep).await?;
-        let plan_steps: Vec<RollbackStep> = steps
-            .iter()
-            .map(|(set, entry)| RollbackStep {
-                module: set.module,
-                name: entry.name().to_owned(),
-                upgrade: matches!(entry, Entry::Upgrade(_)),
-            })
-            .collect();
-        if plan_steps.is_empty() {
-            return Ok(RollbackPlan::default());
-        }
-        let (data_loss, unmeasured) =
-            loss::measure(database, &steps, limits).await.map_err(|error| {
-                MigrationError::new(format!(
-                    "cannot measure the data the rollback removes: {error}"
-                ))
-            })?;
-        Ok(RollbackPlan { steps: plan_steps, data_loss, unmeasured })
-    }
-
-    /// Reverts what [`rollback_plan`](Self::rollback_plan) lists, one migration per transaction, newest first.
-    /// Returns the migrations reverted. Stops on the first error: what is reverted stays reverted, running
-    /// again continues.
-    pub async fn rollback(
-        &self,
-        database: &Database,
-        keep: &dyn Fn(&str, &str) -> bool,
-    ) -> Result<Vec<MigrationState>, MigrationError> {
-        let steps = self.rollback_entries(database, keep).await?;
-        let context = self.context(database);
-        let mut reverted = Vec::new();
-        for (set, entry) in steps {
-            let table = set.history_table();
-            entry
-                .run(set.module, &table, database, &context, super::Direction::Down)
-                .await
-                .map_err(|error| failure(set.module, "cannot revert migrations", &error))?;
-            reverted.push(MigrationState {
-                module: set.module,
-                name: entry.name().to_owned(),
-                applied: false,
-            });
-        }
-        Ok(reverted)
-    }
-
     /// The entries to revert, newest first.
     async fn rollback_entries(
         &self,
