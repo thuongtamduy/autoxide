@@ -134,14 +134,18 @@ impl Authenticator for RequestAuthenticator {
             Some(entered) => Some(entered),
             None => self.support.enter(principal, target).await?,
         };
-        // Lần xác thực của phiên đi theo người vào khách khác, nhưng chính sách step-up (bật / tắt, yếu tố thứ hai,
-        // permission đánh dấu) là của khách được vào, không phải của khách nhà.
+        // Lần xác thực của phiên đi theo người vào khách khác; chính sách step-up là bản CHẶT HƠN của khách nhà và
+        // khách được vào — không bên nào hạ được mức bảo vệ bên kia đặt.
         let entered = match (entered, principal.step_up()) {
-            (Some(entered), Some(step_up)) => Some(
-                self.step_up
-                    .apply(target, entered, step_up.authenticated_at, step_up.multi_factor)
-                    .await?,
-            ),
+            (Some(entered), Some(home)) => {
+                let entered = self
+                    .step_up
+                    .apply(target, entered, home.authenticated_at, home.multi_factor)
+                    .await?;
+                let policy =
+                    entered.step_up().map_or_else(|| home.clone(), |there| there.strictest(&home));
+                Some(entered.with_step_up(policy))
+            }
             (entered, _) => entered,
         };
         match entered {

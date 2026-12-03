@@ -149,6 +149,13 @@ impl RoleService {
                 .collect();
             let give: Vec<(Uuid, Uuid)> =
                 role_ids.difference(&held).map(|role| (root, *role)).collect();
+            if authority.user_id() == user_id
+                && !give.is_empty()
+                && holds_conditions(&transaction, user_id).await?
+            {
+                transaction.rollback().await?;
+                return Err(own_conditions());
+            }
             let take: Vec<(Uuid, Uuid)> =
                 held.difference(&role_ids).map(|role| (root, *role)).collect();
             if let Err(error) =
@@ -451,27 +458,22 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Không ai tự nới điều kiện của chính mình (bước 54 P5): nút đang có điều kiện mà lần gán mới đổi hay bỏ nó
-        // → từ chối. Thêm điều kiện cho mình (thu hẹp) thì được.
-        if actor.user_id() == user_id {
+        // Không ai tự nới điều kiện của chính mình (bước 54 P5). Người đang giữ membership có điều kiện thì không tự
+        // cấp thêm role ở đâu cả (cấp ở nút khác không điều kiện là đường vòng) và không tự đổi điều kiện nào — kể cả
+        // thu hẹp: nhờ quản trị viên khác. Tự gỡ role vẫn được.
+        if actor.user_id() == user_id && held.iter().any(|row| row.conditions.is_some()) {
             let root = root_of(tenant.id()).as_uuid();
-            let loosened = held.iter().any(|row| {
-                let org = row.org_id.unwrap_or(root);
-                let Some(before) = row.conditions.as_deref() else { return false };
-                let after = wanted
-                    .iter()
-                    .zip(&conditions_of)
-                    .find(|((wanted_org, _), _)| *wanted_org == org)
-                    .map(|(_, conditions)| conditions.as_deref());
-                matches!(after, Some(after) if after != Some(before))
+            let changed = wanted.iter().zip(&conditions_of).any(|((org, roles), conditions)| {
+                let at_unit: Vec<&UserRoleRow> =
+                    held.iter().filter(|row| row.org_id.unwrap_or(root) == *org).collect();
+                let gives =
+                    roles.iter().any(|role| !at_unit.iter().any(|row| row.role_id == *role));
+                let before = at_unit.first().and_then(|row| row.conditions.clone());
+                gives || (!at_unit.is_empty() && before != *conditions)
             });
-            if loosened {
+            if changed {
                 transaction.rollback().await?;
-                return Err(Error::forbidden(
-                    "auth.own_conditions",
-                    "You cannot change or remove the conditions on your own memberships. Ask another \
-                     administrator.",
-                ));
+                return Err(own_conditions());
             }
         }
         let admins_before = count_active_admins(&transaction).await?;
@@ -761,6 +763,28 @@ pub(super) fn memberships_json(memberships: &[Membership]) -> serde_json::Value 
         })
         .collect();
     serde_json::Value::Object(map)
+}
+
+/// Lỗi khi người đang có membership có điều kiện tự cấp role hay tự đổi điều kiện của mình.
+pub(crate) fn own_conditions() -> Error {
+    Error::forbidden(
+        "auth.own_conditions",
+        "Your memberships have conditions (IP ranges, working hours), so you cannot give yourself roles \
+         or change those conditions. Ask another administrator.",
+    )
+}
+
+/// Người dùng `user_id` giữ ít nhất một membership có điều kiện.
+pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+) -> Result<bool, Error> {
+    connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .exists()
+        .await
 }
 
 /// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một

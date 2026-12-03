@@ -56,6 +56,23 @@ impl StepUp {
         self
     }
 
+    /// The stricter of two policies over the same authentication: asked when either asks, a second factor when
+    /// either wants one, the marked permissions of both. For a person entering another tenant: neither the home
+    /// tenant nor the entered one can lower what the other asks.
+    #[must_use]
+    pub fn strictest(mut self, other: &StepUp) -> Self {
+        self.enforced |= other.enforced;
+        self.require_multi_factor |= other.require_multi_factor;
+        let mut marked: Vec<String> = self.marked.as_deref().unwrap_or_default().to_vec();
+        for name in other.marked.as_deref().unwrap_or_default() {
+            if !marked.contains(name) {
+                marked.push(name.clone());
+            }
+        }
+        self.marked = (!marked.is_empty()).then(|| marked.into());
+        self
+    }
+
     /// Whether re-confirmation is asked at all.
     pub fn is_enforced(&self) -> bool {
         self.enforced
@@ -139,7 +156,7 @@ impl Principal {
         let (methods, acr_values) = if step_up.require_multi_factor {
             ("passkey, totp", format!(", acr_values=\"{ACR_MULTI_FACTOR}\""))
         } else {
-            ("passkey, totp, password, email_link, phone_code", String::new())
+            ("passkey, totp, password, phone_code", String::new())
         };
         Err(Error::unauthenticated(
             "step_up_required",
@@ -219,5 +236,22 @@ mod tests {
                 .require(&LIST)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn khach_tat_va_gop_hai_chinh_sach() {
+        let window = Duration::from_mins(15);
+        let principal = Principal::with_all_permissions(uuid::Uuid::now_v7());
+        // Khách tắt: giữ dữ kiện, không đòi.
+        let off = StepUp::new(None, window).not_enforced();
+        assert!(!off.is_enforced());
+        assert!(principal.clone().with_step_up(off.clone()).require(&DROP).is_ok());
+        // Gộp: chặt hơn thắng, danh sách đánh dấu hợp lại.
+        let strict = StepUp::new(None, window)
+            .requiring_multi_factor(true)
+            .with_marked(["demo.list".to_owned()]);
+        let both = off.strictest(&strict);
+        assert!(both.is_enforced() && both.require_multi_factor && both.is_marked("demo.list"));
+        assert!(principal.with_step_up(both).require(&DROP).is_err());
     }
 }

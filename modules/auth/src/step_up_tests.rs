@@ -298,6 +298,21 @@ async fn dieu_kien_ip_tren_membership() {
             (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
             "{refused}"
         );
+        // Giữ nguyên điều kiện nhưng tự cấp thêm role (ở đâu cũng vậy): cũng bị từ chối — đường vòng qua điều kiện.
+        let more = json!({"memberships": [{
+            "org_id": unit,
+            "role_ids": [manager["data"]["id"], role["data"]["id"]],
+            "conditions": {"allowed_ips": ["203.0.113.0/24"]},
+        }]});
+        let (status, _, refused) = crate::http::test_support::call_with(
+            &app, "PUT", &path, &headers, Some(more),
+        )
+        .await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
         let (status, _, saved) =
             call(&app, "PUT", &path, Some(&admin), Some(memberships.clone())).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
