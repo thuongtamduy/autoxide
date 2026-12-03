@@ -2,15 +2,9 @@
 //! unique của bản công khai (đường dẫn) và của bản nháp (slug cùng chỗ) thêm `org_id`; website giải
 //! đường dẫn theo nút gần nhất trên chuỗi website → gốc (`ContentService::resolve`).
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0013_site_paths"
-    }
-}
 
 /// (bảng, tên khoá unique, cột sau `org_id` ở bản mới).
 const UNIQUES: [(&str, &str, &[&str]); 2] = [
@@ -18,39 +12,26 @@ const UNIQUES: [(&str, &str, &[&str]); 2] = [
     ("content_entries", "content_entries_slug_unique", &["locale", "kind", "parent_key", "slug"]),
 ];
 
-fn unique(table: &str, name: &str, columns: &[&str]) -> IndexCreateStatement {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table)).unique();
-    for column in columns {
-        index.col(Alias::new(*column));
+/// Dựng lại từng khoá unique với `lead` đứng trước cột còn lại.
+fn rebuild(plan: &mut Plan, lead: &[&'static str]) {
+    for (table, name, rest) in UNIQUES {
+        plan.drop_index(name, table);
+        let columns: Vec<&str> = lead.iter().chain(rest.iter()).copied().collect();
+        plan.create_index(Index::unique(name).on(table, columns));
     }
-    index.to_owned()
 }
 
-fn drop_unique(table: &str, name: &str) -> IndexDropStatement {
-    Index::drop().name(name).table(Alias::new(table)).to_owned()
-}
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0013_site_paths"
+    }
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, rest) in UNIQUES {
-            manager.drop_index(drop_unique(table, name)).await?;
-            let columns: Vec<&str> =
-                ["tenant_id", "org_id"].into_iter().chain(rest.iter().copied()).collect();
-            manager.create_index(unique(table, name, &columns)).await?;
-        }
-        Ok(())
+    fn up(&self, plan: &mut Plan) {
+        rebuild(plan, &["tenant_id", "org_id"]);
     }
 
     // Lùi lại khi hai website đã cùng dùng một slug / đường dẫn thì vấp unique: đổi một bên trước.
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, rest) in UNIQUES {
-            manager.drop_index(drop_unique(table, name)).await?;
-            let columns: Vec<&str> =
-                ["tenant_id"].into_iter().chain(rest.iter().copied()).collect();
-            manager.create_index(unique(table, name, &columns)).await?;
-        }
-        Ok(())
+    fn down(&self, plan: &mut Plan) {
+        rebuild(plan, &["tenant_id"]);
     }
 }

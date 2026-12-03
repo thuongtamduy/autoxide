@@ -3,33 +3,24 @@
 //! cách. Chỉ thêm cột có mặc định: không phá bản đang chạy.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
 const TABLE: &str = "orders_line_taxes";
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0019_line_tax_not_declared"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(TABLE)
-                    .add_column(schema::boolean("not_declared").default(false))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table(TABLE).add_column(schema::boolean("not_declared").default(false)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(Table::alter().table(TABLE).drop_column("not_declared").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table(TABLE).drop_column("not_declared"));
     }
 }

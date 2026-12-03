@@ -36,6 +36,15 @@ fn fenced_key(a: OrgId) -> Principal {
         .with_record_fence([READ.to_owned(), WRITE.to_owned()])
 }
 
+/// Hạn của lần kích hoạt của `elevated` (cố định cho cả lần chạy test, đủ xa để chưa hết).
+fn elevated_until() -> autoxide_kernel::time::Timestamp {
+    static UNTIL: std::sync::OnceLock<autoxide_kernel::time::Timestamp> =
+        std::sync::OnceLock::new();
+    *UNTIL.get_or_init(|| {
+        autoxide_kernel::time::Timestamp::now() + autoxide_kernel::time::Duration::from_hours(1)
+    })
+}
+
 async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org() };
@@ -47,6 +56,31 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .principal(
             "member",
             member(3, tree.b, &[(READ, Scope::Own), (WRITE, Scope::Own)]).with_roles([ROLE]),
+        )
+        // Quyền tạm (bước 54): role đang kích hoạt tới `ELEVATED_UNTIL`; membership có điều kiện IP / giờ.
+        .principal(
+            "elevated",
+            member(6, tree.a, &full).with_roles([ROLE]).with_temporary_access(
+                Some(elevated_until()),
+                false,
+                [ROLE],
+                [tree.a.as_uuid()],
+            ),
+        )
+        // Đang kích hoạt role toàn quyền; membership cố định ở nút A và role `ROLE` (chờ MFA) không có hiệu lực lúc
+        // này nhưng vẫn là "của mình".
+        .principal(
+            "elevated_admin",
+            Principal::with_all_permissions(Uuid::from_u128(8)).with_temporary_access(
+                Some(elevated_until()),
+                false,
+                [ROLE],
+                [tree.a.as_uuid()],
+            ),
+        )
+        .principal(
+            "conditional",
+            member(7, tree.a, &full).with_temporary_access(None, true, [], [tree.a.as_uuid()]),
         )
         // Không có permission nào của `notes`: chia sẻ không cho thêm quyền.
         .principal("nobody", member(4, tree.b, &[]))
@@ -525,6 +559,46 @@ async fn chia_dong_thoi_mot_dong() {
         let uri = format!("/kernel/shares?object_kind=notes.note&object_id={note}");
         let (_, listed) = call(&app, "GET", &uri, "north", None).await;
         assert_eq!(listed["data"].as_array().unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Quyền tạm không tự kéo dài bằng chia sẻ cho chính mình (bước 54): đang kích hoạt role thì chia cho mình / role
+/// mình giữ hết hạn cùng lần kích hoạt; membership có điều kiện thì không chia cho mình / nút mình được. Chia cho
+/// người khác vẫn như thường.
+#[tokio::test]
+async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let until = serde_json::to_value(elevated_until()).unwrap();
+        for (kind, subject) in [("user", Uuid::from_u128(6)), ("role", ROLE)] {
+            let (status, shared) = share(&app, "elevated", &note, kind, subject, "viewer").await;
+            assert_eq!(status, StatusCode::CREATED, "{shared}");
+            assert_eq!(shared["data"]["expires_at"], until, "{kind}: {shared}");
+        }
+        for (kind, subject) in [("org", tree.a.as_uuid()), ("role", ROLE)] {
+            let (status, shared) =
+                share(&app, "elevated_admin", &note, kind, subject, "viewer").await;
+            // Role đã có chia sẻ (ở trên): chỉ đặt lại hạn.
+            assert!(status.is_success(), "{shared}");
+            assert_eq!(shared["data"]["expires_at"], until, "admin {kind}: {shared}");
+        }
+        let (status, other) =
+            share(&app, "elevated", &note, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED, "{other}");
+        assert!(other["data"]["expires_at"].is_null(), "{other}");
+
+        for (kind, subject) in [("user", Uuid::from_u128(7)), ("org", tree.a.as_uuid())] {
+            let (status, refused) =
+                share(&app, "conditional", &note, kind, subject, "viewer").await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{kind}: {refused}");
+            assert_eq!(refused["code"], "kernel.share_self_temporary");
+        }
+        let (status, other) =
+            share(&app, "conditional", &note, "user", Uuid::from_u128(3), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED, "{other}");
     })
     .await
     .unwrap();

@@ -4,39 +4,28 @@
 //! control-plane có cột khách cho phép null đặt tên khác. Không có index nào trên cột này. Trước 1.0: đổi tên thẳng
 //! (SQLite từ 3.25 và Postgres đều có `RENAME COLUMN`); `down` đổi lại.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0018_created_tenant"
-    }
-}
-
 const TABLES: [&str; 2] = ["plans_signup", "plans_provisioning"];
 
-async fn rename(manager: &SchemaManager<'_>, from: &str, to: &str) -> Result<(), DbErr> {
+fn rename(plan: &mut Plan, from: &str, to: &str) {
     for table in TABLES {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(Alias::new(table))
-                    .rename_column(Alias::new(from), Alias::new(to))
-                    .to_owned(),
-            )
-            .await?;
+        plan.alter_table(Alter::table(table).rename_column(from, to));
     }
-    Ok(())
 }
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        rename(manager, "tenant_id", "created_tenant_id").await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0018_created_tenant"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        rename(manager, "created_tenant_id", "tenant_id").await
+    fn up(&self, plan: &mut Plan) {
+        rename(plan, "tenant_id", "created_tenant_id");
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        rename(plan, "created_tenant_id", "tenant_id");
     }
 }

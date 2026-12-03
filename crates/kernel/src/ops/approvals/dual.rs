@@ -191,6 +191,40 @@ fn reference_of(principal: &Principal, check: &SecondPersonCheck) -> String {
 }
 
 // Ngưỡng đang có hiệu lực của `command` cho `currency` (đơn vị nhỏ nhất); `None`: chưa đặt.
+/// The lowest of the threshold in force now and every threshold set to take effect later, for `command` in `currency`;
+/// locks those rows (`FOR UPDATE`) in `transaction`.
+async fn lowest_threshold(
+    connection: &crate::db::Via<'_>,
+    tenant: &TenantContext,
+    command: &str,
+    currency: &str,
+) -> Result<Option<i64>, Error> {
+    let now = now();
+    let select = SqlQuery::select()
+        .columns([Alias::new("amount_minor"), Alias::new("effective_from")])
+        .from(Alias::new(THRESHOLDS))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("command")).eq(command))
+        .and_where(Expr::col(Alias::new("currency")).eq(currency))
+        .order_by(Alias::new("effective_from"), Order::Desc)
+        .order_by(Alias::new("created_at"), Order::Desc)
+        .order_by(Alias::new("id"), Order::Desc)
+        .lock(sea_orm::sea_query::LockType::Update)
+        .to_owned();
+    let mut lowest: Option<i64> = None;
+    let mut seen_current = false;
+    for row in connection.query_all(&select).await? {
+        let amount: i64 = row.try_get("", "amount_minor")?;
+        let from: Timestamp = row.try_get("", "effective_from")?;
+        // Hẹn sau: mọi bản. Đang hiệu lực: chỉ bản mới nhất (thứ tự như `current_threshold`).
+        if from > now || !seen_current {
+            seen_current |= from <= now;
+            lowest = Some(lowest.map_or(amount, |lowest| Ord::min(lowest, amount)));
+        }
+    }
+    Ok(lowest)
+}
+
 async fn current_threshold(
     connection: &crate::db::Via<'_>,
     tenant: &TenantContext,
@@ -390,13 +424,16 @@ pub(super) async fn set_threshold(
     if effective_from < now - SignedDuration::from_mins(1) {
         problems.push(FieldError::new("effective_from", "past", "must not be in the past"));
     }
-    // Nới (ngưỡng cao hơn hiện tại, hay đặt lần đầu khi chưa có) là bớt kiểm soát hai người: chỉ có hiệu lực sau ít
-    // nhất 24 giờ, để người khác kịp thấy (event, hộp việc) — một người không tự nâng ngưỡng rồi tự làm ngay.
+    // Nới (ngưỡng cao hơn ngưỡng đang hiệu lực, hay cao hơn một ngưỡng đã hẹn — xoá tác dụng của lần siết đang chờ)
+    // là bớt kiểm soát hai người: chỉ có hiệu lực sau ít nhất 24 giờ, để người khác kịp thấy (event, hộp việc) — một
+    // người không tự nâng ngưỡng rồi tự làm ngay. Đặt lần đầu (chưa có ngưỡng nào: lệnh chưa đòi người thứ hai) là siết.
+    // Đọc trong transaction ghi, khoá các ngưỡng của lệnh + tiền tệ: hai người đặt cùng lúc thì người sau thấy bản trước.
+    let transaction = tenant.database().begin_write().await?;
     if let Ok(currency) = &currency {
-        let read = tenant.db().read();
-        let via = crate::db::Via::of(&read);
-        let current = current_threshold(&via, &tenant, &input.command, currency.code()).await?;
-        let loosens = current.is_some_and(|current| input.amount_minor > current);
+        let raw = crate::db::Raw::of(&transaction);
+        let via = crate::db::Via::of(&raw);
+        let lowest = lowest_threshold(&via, &tenant, &input.command, currency.code()).await?;
+        let loosens = lowest.is_some_and(|lowest| input.amount_minor > lowest);
         if loosens && effective_from < now + SignedDuration::from_hours(LOOSEN_DELAY_HOURS) {
             problems.push(
                 FieldError::new(
@@ -434,7 +471,6 @@ pub(super) async fn set_threshold(
             now.into(),
         ])
         .to_owned();
-    let transaction = tenant.database().begin_write().await?;
     transaction.execute(&insert).await?;
     let event = ThresholdSet {
         command: input.command.clone(),

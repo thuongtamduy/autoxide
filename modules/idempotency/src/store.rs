@@ -120,10 +120,14 @@ impl IdempotencyStore for Store {
                 transaction.rollback().await?;
                 return Ok(Begin::InProgress);
             }
-            // Lần đầu đã quá hạn mà chưa xong (tiến trình chết): nhận lại quyền chạy, có
-            // điều kiện để chỉ một request nhận được.
+            // Lần đầu đã quá hạn mà chưa xong (tiến trình chết, hay database không tới được): nhận lại quyền chạy, có
+            // điều kiện để chỉ một request nhận được. Dòng mang `id` MỚI — `id` là của lần chạy (rào theo lần chạy):
+            // lần chạy cũ còn sống mà lưu hay bỏ muộn thì lọc theo `id` cũ, không trúng dòng nào, không đè kết quả
+            // của lần này. Không cần cột riêng: không bảng nào khác giữ `id` này.
+            let run = Uuid::now_v7();
             let taken = transaction
                 .update::<Row>()
+                .set(Row::ID, run)
                 .set(Row::LOCKED_UNTIL, locked_until)
                 .filter(Row::ID.eq(row.id))
                 .filter(Row::STATUS.is_null())
@@ -131,7 +135,7 @@ impl IdempotencyStore for Store {
                 .exec()
                 .await?;
             transaction.commit().await?;
-            return Ok(if taken == 1 { Begin::Started { id: row.id } } else { Begin::InProgress });
+            return Ok(if taken == 1 { Begin::Started { id: run } } else { Begin::InProgress });
         }
         Ok(Begin::InProgress)
     }
@@ -141,24 +145,34 @@ impl IdempotencyStore for Store {
         tenant: &TenantContext,
         id: Uuid,
         response: StoredResponse,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let headers = serde_json::to_string(&response.headers).map_err(Error::internal)?;
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        // Chỉ dòng còn thuộc lần chạy `id` và chưa có kết quả: lần chạy khác đã nhận lại thì dòng mang `id` khác.
+        let saved = transaction
             .update::<Row>()
             .set(Row::STATUS, Some(i32::from(response.status)))
             .set(Row::HEADERS, Some(headers))
             .set(Row::BODY, Some(response.body))
             .filter(Row::ID.eq(id))
+            .filter(Row::STATUS.is_null())
             .exec()
             .await?;
-        transaction.commit().await
+        transaction.commit().await?;
+        Ok(saved == 1)
     }
 
-    async fn abandon(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+    async fn abandon(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
-        transaction.delete::<Row>().filter(Row::ID.eq(id)).exec().await?;
-        transaction.commit().await
+        // Như `complete`: không xoá dòng của lần chạy khác, không xoá kết quả đã lưu.
+        let removed = transaction
+            .delete::<Row>()
+            .filter(Row::ID.eq(id))
+            .filter(Row::STATUS.is_null())
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(removed == 1)
     }
 }
 

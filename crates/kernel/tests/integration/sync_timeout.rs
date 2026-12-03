@@ -2,7 +2,6 @@
 //! idempotency nên kết quả "không rõ" được lưu và gửi lại cùng key không chạy lần hai; lệnh chưa bắt đầu thì không
 //! chạy, gửi lại thì chạy đúng một lần. Chạy trên cả SQLite và Postgres.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +14,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -95,11 +94,11 @@ impl Module for Lot {
     }
 }
 
-/// Nơi lưu idempotency key trong bộ nhớ, cùng giao kèo với module `idempotency`; `slow_save` làm lần lưu kết quả
-/// kế tiếp chậm (database bận).
+/// Nơi lưu idempotency key trong bộ nhớ của testkit, thêm hỏng giả: `slow_save` làm lần lưu kết quả kế tiếp chậm
+/// (database bận).
 #[derive(Default)]
 struct MemoryStore {
-    keys: Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>,
+    inner: MemoryIdempotencyStore,
     slow_save: Mutex<Option<std::time::Duration>>,
     /// Số lần lưu kết quả kế tiếp sẽ hỏng (database tạm lỗi).
     failing_saves: AtomicUsize,
@@ -109,30 +108,21 @@ struct MemoryStore {
 impl IdempotencyStore for MemoryStore {
     async fn begin(
         &self,
-        _: &TenantContext,
+        tenant: &TenantContext,
         scope: &str,
         key: &str,
-        _: &str,
-        _: Timestamp,
+        fingerprint: &str,
+        locked_until: Timestamp,
     ) -> Result<Begin, Error> {
-        let mut keys = self.keys.lock().unwrap();
-        match keys.get(&format!("{scope}|{key}")) {
-            Some((_, Some(stored))) => Ok(Begin::Replay(stored.clone())),
-            Some((_, None)) => Ok(Begin::InProgress),
-            None => {
-                let id = Uuid::now_v7();
-                keys.insert(format!("{scope}|{key}"), (id, None));
-                Ok(Begin::Started { id })
-            }
-        }
+        self.inner.begin(tenant, scope, key, fingerprint, locked_until).await
     }
 
     async fn complete(
         &self,
-        _: &TenantContext,
+        tenant: &TenantContext,
         id: Uuid,
         response: StoredResponse,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let failing = self.failing_saves.load(Ordering::SeqCst);
         if failing > 0 {
             self.failing_saves.store(failing - 1, Ordering::SeqCst);
@@ -142,17 +132,11 @@ impl IdempotencyStore for MemoryStore {
         if let Some(delay) = delay {
             tokio::time::sleep(delay).await;
         }
-        for value in self.keys.lock().unwrap().values_mut() {
-            if value.0 == id {
-                value.1 = Some(response.clone());
-            }
-        }
-        Ok(())
+        self.inner.complete(tenant, id, response).await
     }
 
-    async fn abandon(&self, _: &TenantContext, id: Uuid) -> Result<(), Error> {
-        self.keys.lock().unwrap().retain(|_, value| value.0 != id);
-        Ok(())
+    async fn abandon(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
+        self.inner.abandon(tenant, id).await
     }
 }
 
@@ -302,6 +286,12 @@ async fn client_bo_di_lenh_van_chay_xong_va_luu() {
                 }
             } => {}
         }
+        // Task của lệnh được theo dõi: tắt máy chủ chờ được nó lưu xong rồi mới đóng database.
+        assert_eq!(app.detached().running(), 1);
+        tokio::time::timeout(std::time::Duration::from_secs(10), app.detached().wait())
+            .await
+            .expect("the detached command never finished");
+        assert_eq!(app.detached().running(), 0);
         // Lệnh vẫn chạy xong và kết quả được lưu: gửi lại cùng key (409 khi còn đang chạy) tới khi nhận kết quả đã
         // lưu; lệnh không chạy lần hai.
         let mut again = None;

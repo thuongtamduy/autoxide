@@ -97,6 +97,15 @@ async fn kich_hoat_role_du_dieu_kien_roi_ket_thuc() {
         assert!(headers["location"].ends_with(active["data"]["id"].as_str().unwrap()));
         let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
         assert_eq!(status, StatusCode::OK);
+        // Quyền tạm mang hạn của lần kích hoạt: chia sẻ bản ghi cho chính mình không sống lâu hơn nó.
+        let ada_id = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
+        let (_, principal) = services.roles.user_principal(&tenant, ada_id).await.unwrap().unwrap();
+        let snapshot = serde_json::to_value(principal.snapshot()).unwrap();
+        assert_eq!(
+            snapshot["sharing"]["temporary_until"],
+            serde_json::to_value(&active["data"]["expires_at"]).unwrap(),
+            "{snapshot}"
+        );
         // Đang chạy thì không kích hoạt lần nữa.
         let (status, _, again) =
             call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&role_id, &tenant, 30))).await;

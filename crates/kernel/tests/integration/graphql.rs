@@ -1,19 +1,16 @@
 //! GraphQL (bước 71 G7): mỗi field chạy đúng handler REST — cùng permission, cùng khách, cùng idempotency, cùng
 //! giới hạn; lỗi mang `code` của REST; giới hạn kích thước / độ sâu / số field gốc; quan hệ nạp theo lô.
 
-use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::graphql::Relation;
 use autoxide_kernel::http::{Params, Query};
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
+use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest, page_of};
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
@@ -157,52 +154,6 @@ impl Module for Probe {
     }
 }
 
-/// Nơi lưu idempotency key trong bộ nhớ, cùng giao kèo với module `idempotency`.
-#[derive(Default)]
-struct MemoryStore(Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>);
-
-#[autoxide_kernel::async_trait]
-impl IdempotencyStore for MemoryStore {
-    async fn begin(
-        &self,
-        _: &TenantContext,
-        scope: &str,
-        key: &str,
-        _: &str,
-        _: Timestamp,
-    ) -> Result<Begin, Error> {
-        let mut keys = self.0.lock().unwrap();
-        match keys.get(&format!("{scope}|{key}")) {
-            Some((_, Some(stored))) => Ok(Begin::Replay(stored.clone())),
-            Some((_, None)) => Ok(Begin::InProgress),
-            None => {
-                let id = Uuid::now_v7();
-                keys.insert(format!("{scope}|{key}"), (id, None));
-                Ok(Begin::Started { id })
-            }
-        }
-    }
-
-    async fn complete(
-        &self,
-        _: &TenantContext,
-        id: Uuid,
-        response: StoredResponse,
-    ) -> Result<(), Error> {
-        for value in self.0.lock().unwrap().values_mut() {
-            if value.0 == id {
-                value.1 = Some(response.clone());
-            }
-        }
-        Ok(())
-    }
-
-    async fn abandon(&self, _: &TenantContext, id: Uuid) -> Result<(), Error> {
-        self.0.lock().unwrap().retain(|_, value| value.0 != id);
-        Ok(())
-    }
-}
-
 /// Gửi `query` (và `variables`) tới `/api/v1/graphql` với token `who` (rỗng: không đăng nhập).
 async fn graphql(app: &TestApp, who: &str, query: &str, variables: Value) -> Value {
     let mut request = app
@@ -230,7 +181,9 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
             .user_in("a", "admin_a", 1, &["kernel.tags.manage"])
             .user_in("a", "reader_a", 2, &[])
             .user_in("b", "admin_b", 3, &["kernel.tags.manage"])
-            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
             .build()
             .await
             .unwrap();
@@ -528,7 +481,9 @@ async fn agent_goi_lenh_can_duyet_qua_graphql_nhu_rest() {
         let app = TestApp::builder(test)
             .user("boss", 1, &["kernel.tags.manage"])
             .principal("robot", robot)
-            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
             .build()
             .await
             .unwrap();
@@ -587,7 +542,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .user("ann", 1, &[])
-            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(autoxide_testkit::MemoryIdempotencyStore::default()))
             .build()
             .await
             .unwrap();
@@ -696,7 +651,9 @@ async fn het_gio_giua_chung_luu_ket_qua_khong_ro_nhu_rest() {
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "4")
             .user("ann", 1, &["probe.read"])
-            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
             .module(Probe)
             .build()
             .await

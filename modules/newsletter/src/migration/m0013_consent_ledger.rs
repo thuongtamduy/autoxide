@@ -8,69 +8,35 @@
 //!   nhân hoá bằng bộ dựng mẫu của kernel.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0013_consent_ledger"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ thêm được một cột mỗi lệnh `ALTER TABLE`.
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("newsletter_subscriptions")
-                    .add_column(schema::string_len("ledger_state", 16).default(""))
-                    .to_owned(),
-            )
-            .await?;
+        plan.alter_table(
+            Alter::table("newsletter_subscriptions")
+                .add_column(schema::string_len("ledger_state", 16).default("")),
+        );
         // Lịch đồng bộ quét cả database (mọi khách) tìm đăng ký sổ chưa biết.
-        manager
-            .create_index(
-                Index::create()
-                    .name("newsletter_subscriptions_ledger_sweep_idx")
-                    .table("newsletter_subscriptions")
-                    .col("ledger_state")
-                    .col("status")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("newsletter_campaigns")
-                    .add_column(schema::string_len("format", 16).default("static"))
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("newsletter_subscriptions_ledger_sweep_idx")
+                .on("newsletter_subscriptions", ["ledger_state", "status"]),
+        );
+        plan.alter_table(
+            Alter::table("newsletter_campaigns")
+                .add_column(schema::string_len("format", 16).default("static")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("newsletter_campaigns").drop_column("format").to_owned(),
-            )
-            .await?;
-        manager
-            .drop_index(
-                Index::drop()
-                    .name("newsletter_subscriptions_ledger_sweep_idx")
-                    .table("newsletter_subscriptions")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("newsletter_subscriptions")
-                    .drop_column("ledger_state")
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("newsletter_campaigns").drop_column("format"));
+        plan.drop_index("newsletter_subscriptions_ledger_sweep_idx", "newsletter_subscriptions");
+        plan.alter_table(Alter::table("newsletter_subscriptions").drop_column("ledger_state"));
     }
 }

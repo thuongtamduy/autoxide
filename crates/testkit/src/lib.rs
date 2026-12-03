@@ -43,6 +43,7 @@ mod dns;
 mod einvoice;
 mod host_bridge;
 pub mod http;
+mod idempotency;
 mod identity;
 mod leak;
 mod mail;
@@ -73,6 +74,7 @@ pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
 #[cfg(feature = "unstable")]
 pub use einvoice::{FAKE_EINVOICE_PROVIDER, FakeEInvoiceProvider};
+pub use idempotency::MemoryIdempotencyStore;
 #[cfg(feature = "unstable")]
 pub use identity::FakeSmsSender;
 pub use identity::{FAKE_IDENTITY_PROVIDER, FakeIdentityVerifier};

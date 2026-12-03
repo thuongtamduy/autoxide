@@ -5,68 +5,52 @@
 //! SQLite như m0011 để lại) để các migration cũ hơn chạy `down` tiếp được; dữ liệu đã xoá thì không quay lại.
 
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::DbBackend;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0012_drop_old_templates"
-    }
-}
-
 const TABLE: &str = "notifications_templates";
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // migration-safety: bước thu hẹp cố ý — câu thay thế cũ đã thay bằng mẫu có nháp / xuất bản, trước 1.0 không
-        // giữ tương thích.
-        manager.drop_table(Table::drop().table(TABLE).to_owned()).await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0012_drop_old_templates"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
+        // migration-safety: bước thu hẹp cố ý — câu thay thế cũ đã thay bằng mẫu có nháp / xuất bản, trước 1.0 không
+        // giữ tương thích.
+        plan.drop_table(TABLE);
+    }
+
+    fn down(&self, plan: &mut Plan) {
         // m0011 chỉ đổi cột `id` sang NOT NULL trên Postgres (SQLite không đổi được mà không dựng lại bảng).
-        let id = if manager.get_database_backend() == DbBackend::Postgres {
+        let id = if plan.backend() == autoxide_kernel::config::DatabaseBackend::Postgres {
             schema::uuid("id")
         } else {
             schema::uuid_null("id")
         };
-        manager
-            .create_table(
-                Table::create()
-                    .table(TABLE)
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 100))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::string_len("title", 300))
-                    .col(schema::text("body"))
-                    .col(schema::string_len("short", 500))
-                    .col(schema::string_len_null("zns_template_id", 64))
-                    .col(schema::uuid_null("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .col(id)
-                    .primary_key(
-                        Index::create().col("tenant_id").col("kind").col("channel").col("locale"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 100))
+                .column(schema::string_len("channel", 16))
+                .column(schema::string_len("locale", 16))
+                .column(schema::string_len("title", 300))
+                .column(schema::text("body"))
+                .column(schema::string_len("short", 500))
+                .column(schema::string_len_null("zns_template_id", 64))
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .column(id)
+                .primary_key(["tenant_id", "kind", "channel", "locale"]),
+        );
         for (name, columns, unique) in [
             ("notifications_templates_id_key", &["tenant_id", "id"][..], true),
             ("notifications_templates_page", &["tenant_id", "kind", "id"][..], false),
         ] {
-            let mut index = Index::create();
-            index.name(name).table(Alias::new(TABLE));
-            if unique {
-                index.unique();
-            }
-            for column in columns {
-                index.col(Alias::new(*column));
-            }
-            manager.create_index(index.to_owned()).await?;
+            plan.create_index(
+                (if unique { Index::unique(name) } else { Index::new(name) }).on(TABLE, columns),
+            );
         }
-        Ok(())
     }
 }

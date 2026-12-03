@@ -3,6 +3,7 @@
 //! cả database (`…_sweep_idx`).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Plan, Table as PlanTable};
 
 mod m0010_list_indexes;
 mod m0011_template_ids;
@@ -52,265 +53,195 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     ]
 }
 
-async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
+fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: bool) {
+    plan.create_index(
+        (if unique {
+            autoxide_kernel::migration::Index::unique(name)
+        } else {
+            autoxide_kernel::migration::Index::new(name)
+        })
+        .on(table, columns),
+    );
 }
 
 struct CreateNotifications;
 
-impl MigrationName for CreateNotifications {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateNotifications {
+    fn name(&self) -> &'static str {
         "m0001_create_notifications"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateNotifications {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_messages")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 100))
-                    .col(schema::string_len("category", 16))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::uuid_null("user_id"))
-                    .col(schema::string_len_null("address", 320))
-                    .col(schema::string_len("purpose", 64))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::text("params"))
-                    .col(schema::string_len_null("link", 2000))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::string_len("skip_reason", 32))
-                    .col(schema::timestamp_with_time_zone_null("not_before"))
-                    .col(schema::integer("attempts"))
-                    .col(schema::string_len_null("provider_reference", 200))
-                    .col(schema::string_len_null("error_code", 64))
-                    .col(schema::string_len_null("unsubscribe_token_hash", 64))
-                    .col(schema::string_len("dedupe_key", 200))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("sent_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_messages")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 100))
+                .column(schema::string_len("category", 16))
+                .column(schema::string_len("channel", 16))
+                .column(schema::uuid_null("user_id"))
+                .column(schema::string_len_null("address", 320))
+                .column(schema::string_len("purpose", 64))
+                .column(schema::string_len("locale", 16))
+                .column(schema::text("params"))
+                .column(schema::string_len_null("link", 2000))
+                .column(schema::string_len("status", 16))
+                .column(schema::string_len("skip_reason", 32))
+                .column(schema::timestamp_with_time_zone_null("not_before"))
+                .column(schema::integer("attempts"))
+                .column(schema::string_len_null("provider_reference", 200))
+                .column(schema::string_len_null("error_code", 64))
+                .column(schema::string_len_null("unsubscribe_token_hash", 64))
+                .column(schema::string_len("dedupe_key", 200))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("sent_at")),
+        );
         let messages = "notifications_messages";
         index(
-            manager,
+            plan,
             messages,
             "notifications_messages_dedupe_idx",
             &["tenant_id", "dedupe_key", "channel"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             messages,
             "notifications_messages_user_idx",
             &["tenant_id", "user_id", "id"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             messages,
             "notifications_messages_status_idx",
             &["tenant_id", "status", "not_before"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             messages,
             "notifications_messages_unsubscribe_idx",
             &["tenant_id", "unsubscribe_token_hash"],
             false,
-        )
-        .await?;
-        index(
-            manager,
-            messages,
-            "notifications_messages_retention_sweep_idx",
-            &["created_at"],
-            false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_inbox")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::string_len("kind", 100))
-                    .col(schema::string_len("category", 16))
-                    .col(schema::string_len("title", 300))
-                    .col(schema::text("body"))
-                    .col(schema::string_len_null("link", 2000))
-                    .col(schema::timestamp_with_time_zone_null("read_at"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        index(plan, messages, "notifications_messages_retention_sweep_idx", &["created_at"], false);
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_inbox")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::string_len("kind", 100))
+                .column(schema::string_len("category", 16))
+                .column(schema::string_len("title", 300))
+                .column(schema::text("body"))
+                .column(schema::string_len_null("link", 2000))
+                .column(schema::timestamp_with_time_zone_null("read_at"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         let inbox = "notifications_inbox";
+        index(plan, inbox, "notifications_inbox_user_idx", &["tenant_id", "user_id", "id"], false);
         index(
-            manager,
-            inbox,
-            "notifications_inbox_user_idx",
-            &["tenant_id", "user_id", "id"],
-            false,
-        )
-        .await?;
-        index(
-            manager,
+            plan,
             inbox,
             "notifications_inbox_unread_idx",
             &["tenant_id", "user_id", "read_at"],
             false,
-        )
-        .await?;
-        index(manager, inbox, "notifications_inbox_retention_sweep_idx", &["created_at"], false)
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_preferences")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::string_len("target", 120))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::boolean("enabled"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(
-                        Index::create()
-                            .col("tenant_id")
-                            .col("user_id")
-                            .col("target")
-                            .col("channel"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_templates")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 100))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::string_len("title", 300))
-                    .col(schema::text("body"))
-                    .col(schema::string_len("short", 500))
-                    .col(schema::string_len_null("zns_template_id", 64))
-                    .col(schema::uuid_null("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(
-                        Index::create().col("tenant_id").col("kind").col("channel").col("locale"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_push_subscriptions")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::string_len("endpoint", 2000))
-                    .col(schema::string_len("endpoint_key", 64))
-                    .col(schema::string_len("p256dh", 200))
-                    .col(schema::text("auth_secret"))
-                    .col(schema::string_len_null("user_agent", 300))
-                    .col(schema::integer("failures"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("last_used_at"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        index(plan, inbox, "notifications_inbox_retention_sweep_idx", &["created_at"], false);
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_preferences")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::string_len("target", 120))
+                .column(schema::string_len("channel", 16))
+                .column(schema::boolean("enabled"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "user_id", "target", "channel"]),
+        );
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_templates")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 100))
+                .column(schema::string_len("channel", 16))
+                .column(schema::string_len("locale", 16))
+                .column(schema::string_len("title", 300))
+                .column(schema::text("body"))
+                .column(schema::string_len("short", 500))
+                .column(schema::string_len_null("zns_template_id", 64))
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "kind", "channel", "locale"]),
+        );
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_push_subscriptions")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::string_len("endpoint", 2000))
+                .column(schema::string_len("endpoint_key", 64))
+                .column(schema::string_len("p256dh", 200))
+                .column(schema::text("auth_secret"))
+                .column(schema::string_len_null("user_agent", 300))
+                .column(schema::integer("failures"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("last_used_at")),
+        );
         let subs = "notifications_push_subscriptions";
         index(
-            manager,
+            plan,
             subs,
             "notifications_push_subscriptions_endpoint_idx",
             &["tenant_id", "endpoint_key"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             subs,
             "notifications_push_subscriptions_user_idx",
             &["tenant_id", "user_id"],
             false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_device_tokens")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::string_len("platform", 16))
-                    .col(schema::text("token"))
-                    .col(schema::string_len("token_key", 64))
-                    .col(schema::string_len("app_id", 200))
-                    .col(schema::string_len_null("locale", 16))
-                    .col(schema::integer("failures"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("last_used_at"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_device_tokens")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::string_len("platform", 16))
+                .column(schema::text("token"))
+                .column(schema::string_len("token_key", 64))
+                .column(schema::string_len("app_id", 200))
+                .column(schema::string_len_null("locale", 16))
+                .column(schema::integer("failures"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("last_used_at")),
+        );
         let devices = "notifications_device_tokens";
         index(
-            manager,
+            plan,
             devices,
             "notifications_device_tokens_token_idx",
             &["tenant_id", "token_key"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             devices,
             "notifications_device_tokens_user_idx",
             &["tenant_id", "user_id"],
             false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_invitations")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::string_len("subject_key", 64))
-                    .col(schema::timestamp_with_time_zone("sent_at"))
-                    .primary_key(Index::create().col("tenant_id").col("channel").col("subject_key"))
-                    .to_owned(),
-            )
-            .await
+        );
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_invitations")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("channel", 16))
+                .column(schema::string_len("subject_key", 64))
+                .column(schema::timestamp_with_time_zone("sent_at"))
+                .primary_key(["tenant_id", "channel", "subject_key"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in [
             "notifications_invitations",
             "notifications_device_tokens",
@@ -320,9 +251,8 @@ impl MigrationTrait for CreateNotifications {
             "notifications_inbox",
             "notifications_messages",
         ] {
-            manager.drop_table(Table::drop().table(Alias::new(table)).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }
 
@@ -330,104 +260,84 @@ impl MigrationTrait for CreateNotifications {
 /// sau khi ghi), bản đang dùng, và thương hiệu của mail HTML.
 struct CreateTemplateVersions;
 
-impl MigrationName for CreateTemplateVersions {
-    fn name(&self) -> &str {
+/// Cột nội dung chung của bản nháp và bản đã xuất bản.
+fn template_content(table: PlanTable) -> PlanTable {
+    table
+        .column(schema::string_len("subject", 300))
+        .column(schema::text("body_text"))
+        .column(schema::text_null("body_html"))
+        .column(schema::string_len("short", 500))
+        .column(schema::string_len_null("zns_template_id", 64))
+}
+
+impl autoxide_kernel::migration::Migration for CreateTemplateVersions {
+    fn name(&self) -> &'static str {
         "m0009_create_template_versions"
     }
-}
 
-/// Cột nội dung chung của bản nháp và bản đã xuất bản.
-fn template_content(table: &mut TableCreateStatement) -> &mut TableCreateStatement {
-    table
-        .col(schema::string_len("subject", 300))
-        .col(schema::text("body_text"))
-        .col(schema::text_null("body_html"))
-        .col(schema::string_len("short", 500))
-        .col(schema::string_len_null("zns_template_id", 64))
-}
-
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateTemplateVersions {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        let mut drafts = Table::create();
-        drafts
-            .table("notifications_template_drafts")
-            .col(schema::uuid("tenant_id"))
-            .col(schema::string_len("kind", 100))
-            .col(schema::string_len("channel", 16))
-            .col(schema::string_len("locale", 16));
-        template_content(&mut drafts)
-            .col(schema::uuid_null("updated_by"))
-            .col(schema::timestamp_with_time_zone("updated_at"))
-            .primary_key(Index::create().col("tenant_id").col("kind").col("channel").col("locale"));
-        manager.create_table(drafts.to_owned()).await?;
-
-        let mut versions = Table::create();
-        versions
-            .table("notifications_template_versions")
-            .col(schema::pk_uuid("id"))
-            .col(schema::uuid("tenant_id"))
-            .col(schema::string_len("kind", 100))
-            .col(schema::string_len("channel", 16))
-            .col(schema::string_len("locale", 16))
-            .col(schema::integer("version"));
-        template_content(&mut versions)
-            .col(schema::uuid_null("published_by"))
-            .col(schema::timestamp_with_time_zone("published_at"));
-        manager.create_table(versions.to_owned()).await?;
+    fn up(&self, plan: &mut Plan) {
+        let drafts = PlanTable::new("notifications_template_drafts")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("kind", 100))
+            .column(schema::string_len("channel", 16))
+            .column(schema::string_len("locale", 16));
+        plan.create_table(
+            template_content(drafts)
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "kind", "channel", "locale"]),
+        );
+        let versions = PlanTable::new("notifications_template_versions")
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("kind", 100))
+            .column(schema::string_len("channel", 16))
+            .column(schema::string_len("locale", 16))
+            .column(schema::integer("version"));
+        plan.create_table(
+            template_content(versions)
+                .column(schema::uuid_null("published_by"))
+                .column(schema::timestamp_with_time_zone("published_at")),
+        );
         index(
-            manager,
+            plan,
             "notifications_template_versions",
             "notifications_template_versions_key_idx",
             &["tenant_id", "kind", "channel", "locale", "version"],
             true,
-        )
-        .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_template_live")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 100))
-                    .col(schema::string_len("channel", 16))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::integer("version"))
-                    .col(schema::uuid_null("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(
-                        Index::create().col("tenant_id").col("kind").col("channel").col("locale"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("notifications_branding")
-                    .col(schema::pk_uuid("tenant_id"))
-                    .col(schema::string_len_null("brand_name", 100))
-                    .col(schema::string_len_null("logo_url", 2000))
-                    .col(schema::string_len("primary_color", 7))
-                    .col(schema::string_len("background_color", 7))
-                    .col(schema::string_len_null("footer_text", 1000))
-                    .col(schema::uuid_null("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await
+        );
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_template_live")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 100))
+                .column(schema::string_len("channel", 16))
+                .column(schema::string_len("locale", 16))
+                .column(schema::integer("version"))
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "kind", "channel", "locale"]),
+        );
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("notifications_branding")
+                .column(schema::pk_uuid("tenant_id"))
+                .column(schema::string_len_null("brand_name", 100))
+                .column(schema::string_len_null("logo_url", 2000))
+                .column(schema::string_len("primary_color", 7))
+                .column(schema::string_len("background_color", 7))
+                .column(schema::string_len_null("footer_text", 1000))
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in [
             "notifications_branding",
             "notifications_template_live",
             "notifications_template_versions",
             "notifications_template_drafts",
         ] {
-            manager.drop_table(Table::drop().table(Alias::new(table)).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

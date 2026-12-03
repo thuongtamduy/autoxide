@@ -3,36 +3,23 @@
 //! B7). Lượt gửi có sẵn: `NULL` (không biết).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0009_delivery_unsubscribed"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("newsletter_deliveries")
-                    .add_column(schema::timestamp_with_time_zone_null("unsubscribed_at"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("newsletter_deliveries")
+                .add_column(schema::timestamp_with_time_zone_null("unsubscribed_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("newsletter_deliveries")
-                    .drop_column("unsubscribed_at")
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("newsletter_deliveries").drop_column("unsubscribed_at"));
     }
 }

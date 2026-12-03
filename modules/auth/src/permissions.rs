@@ -88,6 +88,26 @@ pub(crate) const SUPPORT_GRANT: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+pub(crate) const SUPPORT_REQUEST: Permission = Permission::new(
+    "auth.support.request",
+    "Platform tenant only: ask a tenant to let you into its data for support, for up to four \
+     hours; the tenant approves each request.",
+);
+
+pub(crate) const SUPPORT_ACCESS_APPROVE: Permission = Permission::new(
+    "auth.support_access.approve",
+    "Approve or reject a platform staff request to enter this tenant's data for support (held at \
+     the root unit).",
+)
+.with_risk(Risk::SensitiveData);
+
+pub(crate) const SUPPORT_ACCESS_MANAGE: Permission = Permission::new(
+    "auth.support_access.manage",
+    "Choose whether platform staff may enter this tenant's data for support: never, only after \
+     approving each request, or whenever the platform grants it (held at the root unit).",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) const DELEGATIONS_READ: Permission = Permission::new(
     "auth.delegations.read",
     "See the delegations of this tenant: given to child tenants, and received from parents.",
@@ -154,6 +174,9 @@ pub(crate) fn all() -> Vec<Permission> {
         SUPPORT_ACCESS_READ,
         SUPPORT_ACCESS_REVOKE,
         SUPPORT_GRANT,
+        SUPPORT_REQUEST,
+        SUPPORT_ACCESS_APPROVE,
+        SUPPORT_ACCESS_MANAGE,
         OIDC_READ,
         OIDC_MANAGE,
         SCIM_MANAGE,

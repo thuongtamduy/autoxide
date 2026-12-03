@@ -2,31 +2,23 @@
 //! Dòng có sẵn nhận `text`, nên hiển thị như trước.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0010_add_format"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("comments_comments")
-                    .add_column(schema::string_len("format", 16).default("text").to_owned())
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("comments_comments")
+                .add_column(schema::string_len("format", 16).default("text")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(Table::alter().table("comments_comments").drop_column("format").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("comments_comments").drop_column("format"));
     }
 }

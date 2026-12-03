@@ -2,45 +2,24 @@
 //! của cả khách (mọi form có sẵn); có giá trị là form của nút đó (cửa hàng, người bán).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0011_org"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("forms_forms")
-                    .add_column(schema::uuid_null("org_id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("forms_forms_org_idx")
-                    .table("forms_forms")
-                    .col("tenant_id")
-                    .col("org_id")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("forms_forms").add_column(schema::uuid_null("org_id")));
+        plan.create_index(
+            Index::new("forms_forms_org_idx").on("forms_forms", ["tenant_id", "org_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(Index::drop().name("forms_forms_org_idx").table("forms_forms").to_owned())
-            .await?;
-        manager
-            .alter_table(Table::alter().table("forms_forms").drop_column("org_id").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("forms_forms_org_idx", "forms_forms");
+        plan.alter_table(Alter::table("forms_forms").drop_column("org_id"));
     }
 }

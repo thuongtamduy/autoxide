@@ -23,6 +23,8 @@ pub struct NewApproval {
     pub lifetime: crate::time::Duration,
     // Phạm vi người duyệt phải với tới (ảnh chụp `Principal`, như của agent): `None` — có permission ở đâu cũng được.
     requester: Option<String>,
+    // Id đặt sẵn (vd id của bản ghi của module): ghi lại lần nữa thì `raise` không tạo yêu cầu thứ hai.
+    id: Option<Uuid>,
 }
 
 impl NewApproval {
@@ -43,7 +45,16 @@ impl NewApproval {
             permissions,
             lifetime: crate::time::Duration::from_hours(LIFETIME_HOURS),
             requester: None,
+            id: None,
         }
+    }
+
+    /// Uses `id` for the request (e.g. the id of the module's record), so raising it again — a job run twice — finds
+    /// the one already there instead of adding a second.
+    #[must_use]
+    pub fn with_id(mut self, id: Uuid) -> Self {
+        self.id = Some(id);
+        self
     }
 
     /// The person who decides must hold one of the permissions at least as widely as `reach` (e.g. the unit of the
@@ -69,7 +80,18 @@ pub async fn raise<E: crate::db::Executor + ?Sized>(
         )));
     }
     let connection = &crate::db::Via::of(connection);
-    let id = Uuid::now_v7();
+    let id = approval.id.unwrap_or_else(Uuid::now_v7);
+    if approval.id.is_some() {
+        let exists = SqlQuery::select()
+            .column(Alias::new("id"))
+            .from(Alias::new(TABLE))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        if connection.query_one(&exists).await?.is_some() {
+            return Ok(id);
+        }
+    }
     let now = now();
     let expires_at = now + approval.lifetime;
     let insert = SqlQuery::insert()
@@ -107,4 +129,24 @@ pub async fn raise<E: crate::db::Executor + ?Sized>(
     connection.execute(&insert).await?;
     tracing::info!(approval_id = %id, kind = approval.kind, "approval requested");
     Ok(id)
+}
+
+/// Withdraws the module's request `id` while it waits (the person who asked cancelled the module's record): from now
+/// on it reads as `expired` and can no longer be decided. Already decided: nothing changes.
+pub async fn withdraw<E: crate::db::Executor + ?Sized>(
+    connection: &E,
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<(), Error> {
+    let connection = &crate::db::Via::of(connection);
+    let update = SqlQuery::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("expires_at"), now())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("kind")).is_not_null())
+        .to_owned();
+    connection.execute(&update).await?;
+    Ok(())
 }

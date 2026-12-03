@@ -5,39 +5,29 @@
 //! cả bản nháp để đăng lại vẫn giữ ẩn. Dòng có sẵn: `NULL` (không ẩn).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0017_restriction"
-    }
-}
-
 const TABLES: [&str; 2] = ["content_entries", "content_published"];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for table in TABLES {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(table)
-                        .add_column(schema::timestamp_with_time_zone_null("restricted_at"))
-                        .to_owned(),
-                )
-                .await?;
-        }
-        Ok(())
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0017_restriction"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for table in TABLES.iter().rev() {
-            manager
-                .alter_table(Table::alter().table(*table).drop_column("restricted_at").to_owned())
-                .await?;
+    fn up(&self, plan: &mut Plan) {
+        for table in TABLES {
+            plan.alter_table(
+                Alter::table(table)
+                    .add_column(schema::timestamp_with_time_zone_null("restricted_at")),
+            );
         }
-        Ok(())
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        for table in TABLES.iter().rev() {
+            plan.alter_table(Alter::table(*table).drop_column("restricted_at"));
+        }
     }
 }

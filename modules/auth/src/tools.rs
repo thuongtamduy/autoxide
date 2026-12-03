@@ -616,9 +616,10 @@ mod tests {
                     services.database.clone(),
                 ),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth"),
-                orgs: None,
                 max_hours: 8,
                 catalog: services.roles.catalog().clone(),
+                jobs: autoxide_kernel::job::JobQueue::new("auth"),
+                roles: services.roles.clone(),
             }),
             invitations: Arc::new(crate::invitation::Invitations {
                 users: services.users.clone(),

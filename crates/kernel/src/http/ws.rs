@@ -482,6 +482,11 @@ impl Session {
 
     /// Sends this user's signal `signal` on `topic` to the other connections; updates the presence ledger.
     fn announce(&self, topic: &str, signal: &'static str) {
+        // Người vào chỉ đọc hay giữ kín với khách (bước 54): xem được, không phát "đang online / đang gõ" tới người của
+        // khách — đó cũng là một kiểu ghi, và lộ danh tính nhân sự.
+        if self.principal.is_read_only() || self.principal.is_concealed() {
+            return;
+        }
         let key = (self.tenant.id().as_uuid(), topic.to_owned());
         {
             let mut present = lock(&self.state.present);

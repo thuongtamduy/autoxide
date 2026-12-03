@@ -5,13 +5,11 @@
 
 use autoxide_kernel::time::SignedDuration;
 use autoxide_kernel::time::Timestamp;
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -28,7 +26,9 @@ async fn app(test: &TestDatabase) -> TestApp {
         .member("mia", 0x313, root, &[("notes.read", Scope::Tenant)])
         // Nơi lưu idempotency key (module `idempotency` cung cấp trong chương trình thật): lô gửi
         // lại không làm lại lệnh đã làm.
-        .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+        .provide::<dyn IdempotencyStore>(Arc::new(
+            autoxide_testkit::MemoryIdempotencyStore::default(),
+        ))
         .module(crate::module())
         .build()
         .await
@@ -361,52 +361,6 @@ async fn lo_ghi_chi_nhan_duong_dan_dong_bo_va_quyen_nhu_rest() {
     .unwrap();
 }
 
-/// Nơi lưu idempotency key trong bộ nhớ, cùng giao kèo với module `idempotency`.
-#[derive(Default)]
-struct MemoryStore(Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>);
-
-#[autoxide_kernel::async_trait]
-impl IdempotencyStore for MemoryStore {
-    async fn begin(
-        &self,
-        _: &TenantContext,
-        scope: &str,
-        key: &str,
-        _: &str,
-        _: Timestamp,
-    ) -> Result<Begin, Error> {
-        let mut keys = self.0.lock().unwrap();
-        match keys.get(&format!("{scope}|{key}")) {
-            Some((_, Some(stored))) => Ok(Begin::Replay(stored.clone())),
-            Some((_, None)) => Ok(Begin::InProgress),
-            None => {
-                let id = Uuid::now_v7();
-                keys.insert(format!("{scope}|{key}"), (id, None));
-                Ok(Begin::Started { id })
-            }
-        }
-    }
-
-    async fn complete(
-        &self,
-        _: &TenantContext,
-        id: Uuid,
-        response: StoredResponse,
-    ) -> Result<(), Error> {
-        for value in self.0.lock().unwrap().values_mut() {
-            if value.0 == id {
-                value.1 = Some(response.clone());
-            }
-        }
-        Ok(())
-    }
-
-    async fn abandon(&self, _: &TenantContext, id: Uuid) -> Result<(), Error> {
-        self.0.lock().unwrap().retain(|_, value| value.0 != id);
-        Ok(())
-    }
-}
-
 /// Giới hạn request theo khách: một lô ghi tính MỘT lượt, không một lượt cho mỗi lệnh,
 /// nên lô không bị 429 giữa chừng.
 #[tokio::test]
@@ -418,7 +372,9 @@ async fn lo_ghi_tinh_mot_luot_vao_khach() {
             .setting("AUTOXIDE_HTTP_RATE_LIMIT_TENANT_BURST", "2")
             .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "0")
             .member("ada", 0xada, root_of(DEFAULT_TENANT), &own)
-            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
             .module(crate::module())
             .build()
             .await

@@ -589,6 +589,22 @@ class Operations:
             self._call('delete', '/api/v1/auth/me/email', headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def auth_cancel_support_request(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> SupportRequestResponse:
+        """`POST /api/v1/auth/support-requests/{id}/cancel`: Cancel your support access request while it waits (platform).
+
+        Requires `auth.support.request`, in the platform tenant; only the staff member who asked. The tenant's
+        approval request stops waiting.
+        """
+        return cast(
+            'SupportRequestResponse',
+            self._call('post', '/api/v1/auth/support-requests/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_change_email(
         self,
         *,
@@ -1032,6 +1048,24 @@ class Operations:
             self._call('post', '/api/v1/auth/me/mfa/totp/disable', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_disclose_support_grant(
+        self,
+        id: str,
+        *,
+        tenant_id: str,
+        idempotency_key: str | None = None,
+    ) -> SupportGrantResponse:
+        """`POST /api/v1/auth/support-grants/{id}/disclose`: Disclose a support access grant kept from the tenant (platform).
+
+        Requires `auth.support.grant`, in the platform tenant. For a `legal_request` granted with
+        `withhold_notice`, once the authority's document no longer forbids telling the tenant: the tenant then sees
+        the grant and gets its event. A grant not kept from the tenant is returned unchanged.
+        """
+        return cast(
+            'SupportGrantResponse',
+            self._call('post', '/api/v1/auth/support-grants/{id}/disclose', path_params={'id': id}, query={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_end_my_role_activation(
         self,
         id: str,
@@ -1238,19 +1272,44 @@ class Operations:
             self._call('get', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}),
         )
 
+    def auth_get_support_access_mode(
+        self,
+    ) -> SupportModeResponse:
+        """`GET /api/v1/auth/support-access/mode`: Show how platform staff may enter this tenant's data.
+
+        Requires `auth.support_access.read`. `per_request` when the tenant never chose.
+        """
+        return cast(
+            'SupportModeResponse',
+            self._call('get', '/api/v1/auth/support-access/mode'),
+        )
+
     def auth_get_support_allowed(
         self,
         *,
         tenant_id: str,
     ) -> SupportAllowedResponse:
-        """`GET /api/v1/auth/support-grants/allowed`: Tell whether a tenant lets platform staff in for support (platform).
+        """`GET /api/v1/auth/support-grants/allowed`: Tell how a tenant lets platform staff in for support (platform).
 
-        Requires `auth.support.grant`, in the platform tenant. Read it before granting: a tenant that
-        turned the setting `auth.support_access` off accepts only `legal_request` grants.
+        Requires `auth.support.grant`, in the platform tenant. Read it before granting: `standing` accepts a
+        `support` grant, `per_request` only a request the tenant approves, `disabled` only `legal_request`.
         """
         return cast(
             'SupportAllowedResponse',
             self._call('get', '/api/v1/auth/support-grants/allowed', query={'tenant_id': tenant_id}),
+        )
+
+    def auth_get_support_request(
+        self,
+        id: str,
+    ) -> SupportRequestResponse:
+        """`GET /api/v1/auth/support-requests/{id}`: Show a support access request (platform).
+
+        Requires `auth.support.request`, in the platform tenant.
+        """
+        return cast(
+            'SupportRequestResponse',
+            self._call('get', '/api/v1/auth/support-requests/{id}', path_params={'id': id}),
         )
 
     def auth_get_user(
@@ -1827,6 +1886,26 @@ class Operations:
             self._call('get', '/api/v1/auth/support-grants', query={'tenant_id': tenant_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_list_support_requests(
+        self,
+        *,
+        tenant_id: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_SupportRequestResponse:
+        """`GET /api/v1/auth/support-requests`: List the support access requests (platform).
+
+        Requires `auth.support.request`, in the platform tenant. Newest first unless `order=asc`; paged with
+        `limit` / `cursor`.
+        """
+        return cast(
+            'Page_SupportRequestResponse',
+            self._call('get', '/api/v1/auth/support-requests', query={'tenant_id': tenant_id, 'status': status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def auth_list_user_passkeys(
         self,
         id: str,
@@ -2332,6 +2411,24 @@ class Operations:
         return cast(
             'RegistrationResponse',
             self._call('post', '/api/v1/auth/registrations', body=body, content_type='application/json'),
+        )
+
+    def auth_request_support_access(
+        self,
+        *,
+        body: SupportRequestInput,
+        idempotency_key: str | None = None,
+    ) -> SupportRequestResponse:
+        """`POST /api/v1/auth/support-requests`: Ask a tenant to let you into its data for support (platform).
+
+        Requires `auth.support.request`, in the platform tenant. The tenant gets an approval request
+        (`GET /api/v1/kernel/approvals` there); a person with `auth.support_access.approve` at its root decides
+        within 24 hours. Once approved you get a grant for exactly the role, scope and hours asked, and enter
+        with your own credentials and the header `Autoxide-Tenant: <tenant id>`.
+        """
+        return cast(
+            'SupportRequestResponse',
+            self._call('post', '/api/v1/auth/support-requests', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_resend_email_verification(
@@ -2858,6 +2955,23 @@ class Operations:
         return cast(
             'ActivationRuleResponse | dict[str, Any]',
             self._call('put', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_set_support_access_mode(
+        self,
+        *,
+        body: SupportModeRequest,
+        idempotency_key: str | None = None,
+    ) -> SupportModeResponse:
+        """`PUT /api/v1/auth/support-access/mode`: Choose how platform staff may enter this tenant's data.
+
+        Requires `auth.support_access.manage` at the root unit, by a person of this tenant signed in themselves
+        (not platform staff entering it), with a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`).
+        `disabled` also revokes at once every running `support` grant and cancels the pending requests.
+        """
+        return cast(
+            'SupportModeResponse',
+            self._call('put', '/api/v1/auth/support-access/mode', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_set_user_password(

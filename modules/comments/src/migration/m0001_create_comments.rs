@@ -4,255 +4,179 @@
 //! xoá dòng con cùng transaction, nên hai database xử như nhau.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0001_create_comments"
-    }
-}
-
-async fn index(
-    manager: &SchemaManager<'_>,
+fn index(
+    plan: &mut Plan,
     table: &'static str,
     name: &'static str,
     columns: &[&'static str],
     unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(table);
-    for column in columns {
-        index.col(*column);
-    }
-    if unique {
-        index.unique();
-    }
-    manager.create_index(index.to_owned()).await
+) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
 }
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("comments_comments")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("target_type", 100))
-                    .col(schema::string_len("target_id", 100))
-                    .col(schema::uuid("root_id"))
-                    .col(schema::uuid_null("parent_id"))
-                    .col(schema::uuid_null("reply_to_id"))
-                    .col(schema::integer("depth"))
-                    .col(schema::string_len("author_kind", 8))
-                    .col(schema::uuid_null("user_id"))
-                    .col(schema::string_len_null("author_name", 100))
-                    .col(schema::string_len_null("author_email", 320))
-                    .col(schema::boolean("email_verified"))
-                    .col(schema::text("body"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::string_len_null("hold_reason", 255))
-                    .col(schema::string_len_null("edit_token_hash", 64))
-                    .col(schema::timestamp_with_time_zone_null("edited_at"))
-                    .col(schema::timestamp_with_time_zone_null("published_at"))
-                    .col(schema::string_len_null("ip_fingerprint", 64))
-                    .col(schema::string_len_null("locale", 8))
-                    .col(schema::string_len("content_hash", 64))
-                    .col(schema::text("search_key"))
-                    .col(schema::integer("reply_count"))
-                    .col(schema::integer("report_count"))
-                    .col(schema::timestamp_with_time_zone_null("reports_held_at"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0001_create_comments"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("comments_comments")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("target_type", 100))
+                .column(schema::string_len("target_id", 100))
+                .column(schema::uuid("root_id"))
+                .column(schema::uuid_null("parent_id"))
+                .column(schema::uuid_null("reply_to_id"))
+                .column(schema::integer("depth"))
+                .column(schema::string_len("author_kind", 8))
+                .column(schema::uuid_null("user_id"))
+                .column(schema::string_len_null("author_name", 100))
+                .column(schema::string_len_null("author_email", 320))
+                .column(schema::boolean("email_verified"))
+                .column(schema::text("body"))
+                .column(schema::string_len("status", 16))
+                .column(schema::string_len_null("hold_reason", 255))
+                .column(schema::string_len_null("edit_token_hash", 64))
+                .column(schema::timestamp_with_time_zone_null("edited_at"))
+                .column(schema::timestamp_with_time_zone_null("published_at"))
+                .column(schema::string_len_null("ip_fingerprint", 64))
+                .column(schema::string_len_null("locale", 8))
+                .column(schema::string_len("content_hash", 64))
+                .column(schema::text("search_key"))
+                .column(schema::integer("reply_count"))
+                .column(schema::integer("report_count"))
+                .column(schema::timestamp_with_time_zone_null("reports_held_at"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         // Bình luận gốc của một đích (cursor theo ID, lọc trạng thái).
         index(
-            manager,
+            plan,
             "comments_comments",
             "comments_comments_thread_idx",
             &["target_type", "target_id", "depth", "status", "id"],
             false,
-        )
-        .await?;
+        );
         // Trả lời của một luồng.
         index(
-            manager,
+            plan,
             "comments_comments",
             "comments_comments_replies_idx",
             &["root_id", "status", "id"],
             false,
-        )
-        .await?;
+        );
         // Hàng chờ duyệt.
-        index(
-            manager,
-            "comments_comments",
-            "comments_comments_queue_idx",
-            &["status", "id"],
-            false,
-        )
-        .await?;
+        index(plan, "comments_comments", "comments_comments_queue_idx", &["status", "id"], false);
         // "Đã từng được duyệt" theo tài khoản; xoá theo tài khoản.
         index(
-            manager,
+            plan,
             "comments_comments",
             "comments_comments_user_idx",
             &["user_id", "status"],
             false,
-        )
-        .await?;
+        );
         // Xuất / xoá theo email.
-        index(
-            manager,
-            "comments_comments",
-            "comments_comments_email_idx",
-            &["author_email"],
-            false,
-        )
-        .await?;
+        index(plan, "comments_comments", "comments_comments_email_idx", &["author_email"], false);
         // Dò bài trùng.
         index(
-            manager,
+            plan,
             "comments_comments",
             "comments_comments_hash_idx",
             &["target_type", "target_id", "content_hash", "created_at"],
             false,
-        )
-        .await?;
+        );
         // Job dọn theo thời hạn.
         index(
-            manager,
+            plan,
             "comments_comments",
             "comments_comments_retention_idx",
             &["status", "created_at"],
             false,
-        )
-        .await?;
+        );
+        index(plan, "comments_comments", "comments_comments_created_idx", &["created_at"], false);
+        plan.create_table(
+            Table::new("comments_targets")
+                .column(schema::string_len("target_type", 100))
+                .column(schema::string_len("target_id", 100))
+                .column(schema::string_len("state", 16))
+                .column(schema::boolean("hidden"))
+                .column(schema::timestamp_with_time_zone_null("closes_at"))
+                .column(schema::integer("published_count"))
+                .column(schema::integer("pending_count"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["target_type", "target_id"]),
+        );
+        plan.create_table(
+            Table::new("comments_bans")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("kind", 8))
+                .column(schema::string_len("value", 320))
+                .column(schema::string_len("reason", 500))
+                .column(schema::timestamp_with_time_zone_null("until"))
+                .column(schema::uuid_null("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        index(plan, "comments_bans", "comments_bans_value_idx", &["kind", "value"], false);
+        index(plan, "comments_bans", "comments_bans_created_by_idx", &["created_by"], false);
+        plan.create_table(
+            Table::new("comments_reports")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("comment_id"))
+                .column(schema::string_len("reporter_key", 100))
+                .column(schema::uuid_null("reporter_user_id"))
+                .column(schema::string_len("reason", 16))
+                .column(schema::string_len_null("note", 500))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         index(
-            manager,
-            "comments_comments",
-            "comments_comments_created_idx",
-            &["created_at"],
-            false,
-        )
-        .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("comments_targets")
-                    .col(schema::string_len("target_type", 100))
-                    .col(schema::string_len("target_id", 100))
-                    .col(schema::string_len("state", 16))
-                    .col(schema::boolean("hidden"))
-                    .col(schema::timestamp_with_time_zone_null("closes_at"))
-                    .col(schema::integer("published_count"))
-                    .col(schema::integer("pending_count"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("target_type").col("target_id"))
-                    .to_owned(),
-            )
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("comments_bans")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("kind", 8))
-                    .col(schema::string_len("value", 320))
-                    .col(schema::string_len("reason", 500))
-                    .col(schema::timestamp_with_time_zone_null("until"))
-                    .col(schema::uuid_null("created_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        index(manager, "comments_bans", "comments_bans_value_idx", &["kind", "value"], false)
-            .await?;
-        index(manager, "comments_bans", "comments_bans_created_by_idx", &["created_by"], false)
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("comments_reports")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("comment_id"))
-                    .col(schema::string_len("reporter_key", 100))
-                    .col(schema::uuid_null("reporter_user_id"))
-                    .col(schema::string_len("reason", 16))
-                    .col(schema::string_len_null("note", 500))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        index(
-            manager,
+            plan,
             "comments_reports",
             "comments_reports_unique",
             &["comment_id", "reporter_key"],
             true,
-        )
-        .await?;
+        );
+        index(plan, "comments_reports", "comments_reports_user_idx", &["reporter_user_id"], false);
+        plan.create_table(
+            Table::new("comments_reply_subscriptions")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("comment_id"))
+                .column(schema::string_len("email", 320))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         index(
-            manager,
-            "comments_reports",
-            "comments_reports_user_idx",
-            &["reporter_user_id"],
-            false,
-        )
-        .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("comments_reply_subscriptions")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("comment_id"))
-                    .col(schema::string_len("email", 320))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        index(
-            manager,
+            plan,
             "comments_reply_subscriptions",
             "comments_reply_subscriptions_unique",
             &["comment_id", "email"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "comments_reply_subscriptions",
             "comments_reply_subscriptions_email_idx",
             &["email"],
             false,
-        )
-        .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("comments_profiles")
-                    .col(schema::uuid("user_id").primary_key())
-                    .col(schema::string_len("display_name", 100))
-                    .col(schema::string_len("name_key", 100))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        index(manager, "comments_profiles", "comments_profiles_name_unique", &["name_key"], true)
-            .await
+        );
+        plan.create_table(
+            Table::new("comments_profiles")
+                .column(schema::uuid("user_id").primary_key())
+                .column(schema::string_len("display_name", 100))
+                .column(schema::string_len("name_key", 100))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        index(plan, "comments_profiles", "comments_profiles_name_unique", &["name_key"], true);
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in [
             "comments_profiles",
             "comments_reply_subscriptions",
@@ -261,8 +185,7 @@ impl MigrationTrait for Migration {
             "comments_targets",
             "comments_comments",
         ] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

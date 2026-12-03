@@ -5,6 +5,7 @@ mod m0001_create_shipping;
 mod m0007_carrier_environment;
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -38,42 +39,28 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
 }
 
 /// Tạo index `name` trên `table`.
-pub(crate) async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
+pub(crate) fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: bool) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
 }
 
 /// Bảng có khoá chính `id` (UUIDv7 sinh trong ứng dụng) và `tenant_id`.
-pub(crate) fn table(name: &str) -> TableCreateStatement {
-    Table::create()
-        .table(Alias::new(name))
-        .col(schema::pk_uuid("id"))
-        .col(schema::uuid("tenant_id"))
-        .to_owned()
+pub(crate) fn table(name: &str) -> Table {
+    Table::new(name).column(schema::pk_uuid("id")).column(schema::uuid("tenant_id"))
 }
 
 /// Thêm các cột của một địa chỉ (`Address` của module `address`, cộng mã bưu chính cho địa chỉ
 /// nước ngoài). Tên tỉnh / xã chụp lúc ghi: danh mục đổi sau không đổi địa chỉ đã lưu.
-pub(crate) fn address_columns(table: &mut TableCreateStatement) {
+pub(crate) fn address_columns(
+    table: autoxide_kernel::migration::Table,
+) -> autoxide_kernel::migration::Table {
     table
-        .col(schema::string_len("country", 2))
-        .col(schema::string_len("province_code", 64))
-        .col(schema::string_len("province_name", 200))
-        .col(schema::string_len("commune_code", 64))
-        .col(schema::string_len("commune_name", 200))
-        .col(schema::string_len("line", 300))
-        .col(schema::string_len_null("postal_code", 20));
+        .column(schema::string_len("country", 2))
+        .column(schema::string_len("province_code", 64))
+        .column(schema::string_len("province_name", 200))
+        .column(schema::string_len("commune_code", 64))
+        .column(schema::string_len("commune_name", 200))
+        .column(schema::string_len("line", 300))
+        .column(schema::string_len_null("postal_code", 20))
 }
