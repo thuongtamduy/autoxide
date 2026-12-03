@@ -1,0 +1,455 @@
+//! Record shares (step 54 P3): one-step relations between a record and a person, a role, an organization unit or
+//! an API key, like sharing a file in Google Drive.
+//!
+//! - A module declares, for one kind of its records, the relations a share can carry and the permissions each
+//!   relation gives on that record ([`ShareKind`], e.g. `viewer` → `notes.read`; `editor` → `notes.read`,
+//!   `notes.write`), and registers it with `StartContext::shareable` together with a [`ShareTarget`] (how to find
+//!   the record's unit and owner).
+//! - A share widens **which records** a permission reaches; it never adds a permission. The receiver must hold
+//!   the permission somewhere (any depth, even `own`) — like Salesforce, where the profile gives the object
+//!   permission and sharing gives the records. So `permission_denied` stays the answer to a caller without the
+//!   permission, and a share cannot hand out a permission a role bans (deny wins) or the tenant's guardrail
+//!   forbids.
+//! - An API key created "for selected records only" ([`Principal::with_record_fence`]) reaches, for every kind
+//!   that declares shares, only the records shared with the key (subject `api_key`) — and only those its owner
+//!   still reaches. A key with a unit fence keeps that fence on shared records too.
+//! - One description of the rule for both paths: [`Principal::check_on`] for one record,
+//!   [`Principal::scope_on`] for a list (an indexed subquery on `kernel_shares`, the same on SQLite and Postgres).
+
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectStatement};
+use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{Decision, Grants, OrgTarget, Permission, Principal, org_out_of_scope};
+use crate::error::Error;
+use crate::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
+use crate::time::Timestamp;
+
+/// One relation a share can carry on a kind of record, with the permissions it gives on that record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareRelation {
+    name: &'static str,
+    permissions: &'static [Permission],
+}
+
+impl ShareRelation {
+    /// Relation `name` (lowercase letters and `_`, e.g. `viewer`) giving `permissions` on the shared record.
+    pub const fn new(name: &'static str, permissions: &'static [Permission]) -> Self {
+        ShareRelation { name, permissions }
+    }
+
+    /// The relation's name.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The permissions the relation gives on the shared record.
+    pub fn permissions(&self) -> &'static [Permission] {
+        self.permissions
+    }
+}
+
+/// A kind of record that can be shared: its name (`<module>.<kind>`, the same as in the object registry), the
+/// permission needed to manage its shares, and its relations.
+///
+/// ```
+/// use autoxide_kernel::access::{Permission, ShareKind, ShareRelation};
+///
+/// const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.");
+/// const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
+/// const NOTE_SHARES: ShareKind = ShareKind::new(
+///     "notes.note",
+///     NOTES_WRITE,
+///     &[
+///         ShareRelation::new("viewer", &[NOTES_READ]),
+///         ShareRelation::new("editor", &[NOTES_READ, NOTES_WRITE]),
+///     ],
+/// );
+/// assert_eq!(NOTE_SHARES.relation("editor").map(|relation| relation.permissions().len()), Some(2));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareKind {
+    name: &'static str,
+    manage: Permission,
+    relations: &'static [ShareRelation],
+}
+
+impl ShareKind {
+    /// Kind `name`; sharing a record needs `manage` on that record plus every permission of the relation given.
+    pub const fn new(
+        name: &'static str,
+        manage: Permission,
+        relations: &'static [ShareRelation],
+    ) -> Self {
+        ShareKind { name, manage, relations }
+    }
+
+    /// The kind's name, `<module>.<kind>`.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The permission needed (on the record) to list, grant and revoke its shares.
+    pub fn manage(&self) -> Permission {
+        self.manage
+    }
+
+    /// Every relation, in declaration order.
+    pub fn relations(&self) -> &'static [ShareRelation] {
+        self.relations
+    }
+
+    /// The relation named `name`.
+    pub fn relation(&self, name: &str) -> Option<&'static ShareRelation> {
+        self.relations.iter().find(|relation| relation.name == name)
+    }
+
+    /// Names of the relations that give `permission`.
+    pub(crate) fn relations_giving(&self, permission: &Permission) -> Vec<&'static str> {
+        self.relations
+            .iter()
+            .filter(|relation| relation.permissions.iter().any(|p| p.name() == permission.name()))
+            .map(|relation| relation.name)
+            .collect()
+    }
+}
+
+/// Finds the unit and owner of a shareable record, so the kernel can check that the person sharing it may.
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait ShareTarget: Send + Sync {
+    /// The unit and owner of record `id` of tenant `tenant`; `None` when it does not exist.
+    async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error>;
+}
+
+/// Who a share is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ShareSubject {
+    /// One person.
+    User(Uuid),
+    /// Everyone holding a role (a group: SCIM groups are roles).
+    Role(Uuid),
+    /// Everyone whose membership is at this organization unit (exactly that unit, not the units below it).
+    Org(OrgId),
+    /// One API key (choosing the records of a key created "for selected records only").
+    ApiKey(Uuid),
+}
+
+impl ShareSubject {
+    /// The value of the `subject_kind` column: `user`, `role`, `org`, `api_key`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ShareSubject::User(_) => "user",
+            ShareSubject::Role(_) => "role",
+            ShareSubject::Org(_) => "org",
+            ShareSubject::ApiKey(_) => "api_key",
+        }
+    }
+
+    /// The value of the `subject_id` column.
+    pub fn id(&self) -> Uuid {
+        match self {
+            ShareSubject::User(id) | ShareSubject::Role(id) | ShareSubject::ApiKey(id) => *id,
+            ShareSubject::Org(org) => org.as_uuid(),
+        }
+    }
+
+    /// The subject from its stored kind and id; `None` for an unknown kind.
+    pub fn parse(kind: &str, id: Uuid) -> Option<Self> {
+        Some(match kind {
+            "user" => ShareSubject::User(id),
+            "role" => ShareSubject::Role(id),
+            "org" => ShareSubject::Org(OrgId::from_uuid(id)),
+            "api_key" => ShareSubject::ApiKey(id),
+            _ => return None,
+        })
+    }
+}
+
+/// The part of a [`Principal`] shares look at, set by the authenticator.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Sharing {
+    /// Roles the caller holds (shares to a role).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    roles: Vec<Uuid>,
+    /// API key "for selected records only": reaches only records shared with the key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    record_fence: bool,
+    /// With `record_fence`: every permission of a shareable kind. The paths that do not look at shares (`check`,
+    /// `scope`, `require_at`…) refuse these, so a forgotten `*_on` call fails closed instead of opening the fence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fenced: Vec<String>,
+}
+
+impl Principal {
+    /// The roles the caller holds, so shares to a role apply (the authenticator sets them).
+    pub fn with_roles(mut self, roles: impl IntoIterator<Item = Uuid>) -> Self {
+        self.sharing.roles = roles.into_iter().collect();
+        self
+    }
+
+    /// The roles set by [`with_roles`](Self::with_roles).
+    pub fn roles(&self) -> &[Uuid] {
+        &self.sharing.roles
+    }
+
+    /// Marks an API key "for selected records only": on every kind that declares shares, the key reaches only
+    /// the records shared with it ([`ShareSubject::ApiKey`]), within what its owner reaches. `permissions` are the
+    /// permissions of every shareable kind (`Shares::shared_permissions`): through the paths that ignore shares
+    /// (`check`, `scope`, `require_at`…) the key gets none of their records — it fails closed.
+    pub fn with_record_fence(mut self, permissions: impl IntoIterator<Item = String>) -> Self {
+        self.sharing.record_fence = true;
+        self.sharing.fenced = permissions.into_iter().collect();
+        self
+    }
+
+    /// Whether `permission` is closed to the caller on the paths that ignore shares (an API key for selected
+    /// records, and `permission` belongs to a shareable kind).
+    pub(super) fn fenced_out(&self, permission: &Permission) -> bool {
+        self.has_record_fence() && self.sharing.fenced.iter().any(|name| name == permission.name())
+    }
+
+    /// Keeps the record fence of `limit` (a snapshot the caller is bounded by, e.g. an automation rule saved
+    /// through an API key for selected records).
+    pub(super) fn keep_record_fence_of(&mut self, limit: &Principal) {
+        if limit.sharing.record_fence {
+            self.sharing.record_fence = true;
+            for name in &limit.sharing.fenced {
+                if !self.sharing.fenced.contains(name) {
+                    self.sharing.fenced.push(name.clone());
+                }
+            }
+        }
+    }
+
+    /// Whether the caller is an API key "for selected records only".
+    pub fn has_record_fence(&self) -> bool {
+        self.sharing.record_fence && self.api_key_id().is_some()
+    }
+
+    /// Who the caller is for shares: themselves, their roles and the units of their memberships (the nodes of
+    /// their grants; every permission held means a membership at the root).
+    pub(crate) fn share_subjects(&self) -> Vec<ShareSubject> {
+        let mut subjects = vec![ShareSubject::User(self.user_id())];
+        subjects.extend(self.sharing.roles.iter().map(|role| ShareSubject::Role(*role)));
+        let mut units: Vec<OrgId> = match &self.grants {
+            Grants::All => vec![root_of(self.tenant_id())],
+            Grants::Only(map) => map.values().flatten().map(|grant| grant.org).collect(),
+        };
+        units.sort_by_key(OrgId::as_uuid);
+        units.dedup();
+        subjects.extend(units.into_iter().map(ShareSubject::Org));
+        subjects
+    }
+
+    /// The single decision for one shareable record `id` of kind `kind`, whose unit and owner are `target`: like
+    /// [`check`](Self::check), plus the shares of the record (and, for an API key for selected records, only
+    /// what is shared with the key).
+    pub async fn check_on<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        kind: &ShareKind,
+        id: Uuid,
+        target: OrgTarget,
+    ) -> Result<Decision, Error> {
+        let db = &crate::db::Via::of(db);
+        let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
+        self.fresh_for(permission)?;
+        let relations = kind.relations_giving(permission);
+        let tenant = self.tenant_id();
+        let mut allowed = reach.covers(db, target).await?;
+        if !allowed && !relations.is_empty() {
+            allowed = is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
+            if allowed && let Some(fence) = self.fence() {
+                allowed = OrgTree::is_within(db, tenant, target.org, &[fence]).await?;
+            }
+        }
+        if allowed && self.has_record_fence() {
+            let key = self.api_key_id().map(ShareSubject::ApiKey);
+            allowed = !relations.is_empty()
+                && is_shared(db, tenant, kind, id, &relations, key.as_slice()).await?;
+        }
+        Ok(if allowed { Decision::Allow } else { Decision::OutOfScope })
+    }
+
+    /// [`require_at`](Self::require_at) for a shareable record: `permission_denied` without the permission,
+    /// `org_out_of_scope` when neither the scope nor a share reaches the record. For a read the service answers
+    /// 404 instead (the record's existence is not revealed).
+    pub async fn require_on<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        kind: &ShareKind,
+        id: Uuid,
+        target: OrgTarget,
+    ) -> Result<(), Error> {
+        match self.check_on(db, permission, kind, id, target).await? {
+            Decision::Allow => Ok(()),
+            Decision::Missing => Err(self.refuse(permission)),
+            Decision::OutOfScope => Err(org_out_of_scope(target.org, permission)),
+        }
+    }
+
+    /// [`require_on`](Self::require_on), plus the record's unit and its ancestors must be active (otherwise
+    /// `org_frozen`). Call it INSIDE the module's write transaction.
+    pub async fn require_write_on<D: crate::db::Executor>(
+        &self,
+        transaction: &D,
+        permission: &Permission,
+        kind: &ShareKind,
+        id: Uuid,
+        target: OrgTarget,
+    ) -> Result<(), Error> {
+        let transaction = &crate::db::Via::of(transaction);
+        self.require_on(transaction, permission, kind, id, target).await?;
+        OrgTree::ensure_writable(transaction, self.tenant_id(), target.org).await
+    }
+
+    /// [`scope`](Self::scope) for a shareable kind: the rows of `R` that `permission` reaches through the
+    /// caller's scope OR a live share of the row (record ID column `id`), within the caller's unit fence; for an
+    /// API key for selected records, only rows shared with the key. The same rule as
+    /// [`check_on`](Self::check_on). `tenant` is the request's tenant: the subquery reads its shares only.
+    pub fn scope_on<R, T, U>(
+        &self,
+        tenant: &TenantContext,
+        permission: &Permission,
+        kind: &ShareKind,
+        id: crate::db::Col<R, Uuid>,
+        org: crate::db::Col<R, T>,
+        owner: Option<crate::db::Col<R, U>>,
+    ) -> Result<crate::db::Cond<R>, Error>
+    where
+        R: crate::db::Record,
+        T: crate::db::DbValue,
+        U: crate::db::DbValue,
+    {
+        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
+        self.fresh_for(permission)?;
+        let relations = kind.relations_giving(permission);
+        let now = Timestamp::now();
+        let base = crate::db::Cond::from_condition(
+            reach.condition_on(org.sq(), owner.map(crate::db::Col::sq)),
+        );
+        let mut condition = if reach.everywhere() || relations.is_empty() {
+            base
+        } else {
+            let shared = shared_ids(kind, &relations, &self.share_subjects(), now);
+            crate::db::Cond::all()
+                .with(crate::db::Cond::any().with(base).with(id.in_kernel_sub(shared, tenant)))
+        };
+        if let Some(fence) = self.fence() {
+            condition = condition.with(crate::db::Cond::from_condition(
+                OrgTree::subtree_condition_on(self.tenant_id(), &[fence], org.sq()),
+            ));
+        }
+        if self.has_record_fence() {
+            let key: Vec<ShareSubject> =
+                self.api_key_id().map(ShareSubject::ApiKey).into_iter().collect();
+            condition = if relations.is_empty() {
+                // Loại không có quan hệ nào cho permission này: key chỉ-bản-ghi-đã-chọn không thấy gì.
+                crate::db::Cond::any()
+            } else {
+                condition.with(id.in_kernel_sub(shared_ids(kind, &relations, &key, now), tenant))
+            };
+        }
+        Ok(condition)
+    }
+}
+
+/// Table of record shares (tenant level, in every data database).
+pub(crate) const TABLE: &str = "kernel_shares";
+
+// Điều kiện "chia sẻ còn hiệu lực cho một trong `subjects`, quan hệ trong `relations`, của loại `kind`" — một
+// nguồn cho câu con của danh sách và câu kiểm một bản ghi. Bộ lọc khách do bên gọi thêm.
+fn live_share(
+    kind: &ShareKind,
+    relations: &[&'static str],
+    subjects: &[ShareSubject],
+    now: Timestamp,
+) -> Condition {
+    let column = |name: &str| Expr::col((Alias::new(TABLE), Alias::new(name)));
+    let mut anyone = Condition::any();
+    for subject in subjects {
+        anyone = anyone.add(
+            Condition::all()
+                .add(column("subject_kind").eq(subject.kind()))
+                .add(column("subject_id").eq(subject.id())),
+        );
+    }
+    Condition::all()
+        .add(column("object_kind").eq(kind.name()))
+        .add(column("relation").is_in(relations.iter().copied()))
+        .add(Condition::any().add(column("expires_at").is_null()).add(column("expires_at").gt(now)))
+        .add(anyone)
+}
+
+/// `SELECT object_id FROM kernel_shares WHERE <live share>`, without the tenant filter (added by `in_kernel_sub`).
+fn shared_ids(
+    kind: &ShareKind,
+    relations: &[&'static str],
+    subjects: &[ShareSubject],
+    now: Timestamp,
+) -> SelectStatement {
+    Query::select()
+        .column((Alias::new(TABLE), Alias::new("object_id")))
+        .from(Alias::new(TABLE))
+        .cond_where(live_share(kind, relations, subjects, now))
+        .to_owned()
+}
+
+/// Whether record `id` has a live share for one of `subjects` with one of `relations`.
+async fn is_shared(
+    db: &crate::db::Via<'_>,
+    tenant: TenantId,
+    kind: &ShareKind,
+    id: Uuid,
+    relations: &[&'static str],
+    subjects: &[ShareSubject],
+) -> Result<bool, Error> {
+    if subjects.is_empty() {
+        return Ok(false);
+    }
+    let count = entity::Entity::find()
+        .filter(entity::Column::TenantId.eq(tenant.as_uuid()))
+        .filter(entity::Column::ObjectId.eq(id))
+        .filter(live_share(kind, relations, subjects, Timestamp::now()))
+        .count(db)
+        .await?;
+    Ok(count > 0)
+}
+
+pub(crate) mod entity {
+    //! Table `kernel_shares`.
+    use crate::time::Timestamp;
+    use sea_orm::entity::prelude::*;
+
+    #[sea_orm::model]
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "kernel_shares")]
+    #[non_exhaustive]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+        pub tenant_id: Uuid,
+        pub object_kind: String,
+        pub object_id: Uuid,
+        pub subject_kind: String,
+        pub subject_id: Uuid,
+        pub relation: String,
+        pub expires_at: Option<Timestamp>,
+        pub granted_by: Uuid,
+        pub created_at: Timestamp,
+    }
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+impl crate::tenancy::TenantScoped for entity::Entity {
+    fn tenant_column() -> Self::Column {
+        entity::Column::TenantId
+    }
+}

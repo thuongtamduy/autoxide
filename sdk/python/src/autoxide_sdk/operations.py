@@ -13740,6 +13740,29 @@ class Operations:
             self._call('post', '/api/v1/kernel/records/{kind}/{id}/notes', path_params={'kind': kind, 'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def kernel_create_share(
+        self,
+        *,
+        body: ShareInput,
+        idempotency_key: str | None = None,
+    ) -> Share | dict[str, Any]:
+        """`POST /api/v1/kernel/shares`: Share a record.
+
+        Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation
+        (e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on
+        the record and every permission the relation gives (you cannot share access you lack). The receivers must
+        still hold those permissions somewhere: a share widens which records a permission reaches, it never adds a
+        permission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.
+        Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
+        cannot share it on, renew their own share, or revoke others'.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'Share | dict[str, Any]',
+            self._call('post', '/api/v1/kernel/shares', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def kernel_create_tag(
         self,
         *,
@@ -13886,6 +13909,21 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/tenants/{id}/settings/{name}', path_params={'id': id, 'name': name}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def kernel_delete_share(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/kernel/shares/{id}`: Revoke a share.
+
+        Requires the kind's manage permission on the shared record. Takes effect on the next request.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/kernel/shares/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_tag(
@@ -14766,6 +14804,44 @@ class Operations:
         return cast(
             'Page_TenantSettingState',
             self._call('get', '/api/v1/kernel/tenants/{id}/settings', path_params={'id': id}, query={'group': group, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_share_kinds(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ShareKindInfo:
+        """`GET /api/v1/kernel/shares/kinds`: List the kinds of records that can be shared.
+
+        Requires signing in, no permission: every shareable kind with its relations and the permissions each
+        relation gives. By kind name; paged with `limit` / `cursor`.
+        """
+        return cast(
+            'Page_ShareKindInfo',
+            self._call('get', '/api/v1/kernel/shares/kinds', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_shares(
+        self,
+        *,
+        object_kind: str,
+        object_id: str,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Share:
+        """`GET /api/v1/kernel/shares`: List the shares of a record.
+
+        Requires the record kind's manage permission (see `GET /api/v1/kernel/shares/kinds`) on that record. Newest
+        first unless `order=asc`; paged with `limit` / `cursor`. Expired shares stay listed until revoked.
+        """
+        return cast(
+            'Page_Share',
+            self._call('get', '/api/v1/kernel/shares', query={'object_kind': object_kind, 'object_id': object_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_sync_resources(

@@ -269,6 +269,10 @@ impl Module for AuthModule {
         if let Ok(settings) = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>() {
             api_keys = api_keys.with_settings(settings);
         }
+        // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn" (bước 54 P4).
+        if let Ok(shares) = context.require::<autoxide_kernel::access::Shares>() {
+            api_keys = api_keys.with_shares(shares);
+        }
         let api_keys = Arc::new(api_keys);
         let resets = Arc::new(reset::PasswordResets {
             jobs: jobs.clone(),

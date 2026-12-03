@@ -368,6 +368,11 @@ export type ApiKeyResponse = {
    */
   prefix: string;
   /**
+   * `true`: the key reaches only the records chosen when it was created (on every kind of record
+   * that can be shared).
+   */
+  records_only: boolean;
+  /**
    * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
    * created from scratch.
    */
@@ -5063,6 +5068,21 @@ export type CreateApiKeyRequest = {
   /** A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password. */
   reauth_token?: string | null;
   /**
+   * Limit the key to these records, at most 100 (like a fine-grained token that picks
+   * repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+   * the key then reaches only the records listed here, with the relation given — and never more
+   * than you reach yourself. You must be able to share each record with that relation. Omit for a key
+   * not limited to records. The records stay with the key when it is rotated.
+   */
+  records?: {
+    /** Id of the record. */
+    id: string;
+    /** Kind of the record, e.g. `notes.note`. */
+    kind: string;
+    /** One of the kind's relations, e.g. `viewer`. */
+    relation: string;
+  }[];
+  /**
    * A code from your authenticator app, instead of the password (two-step sign-in must be
    * on). Wrong codes count towards the same limit as at sign-in.
    */
@@ -6057,6 +6077,11 @@ export type Data_ApiKeyResponse = {
      * their first 12 characters.
      */
     prefix: string;
+    /**
+     * `true`: the key reaches only the records chosen when it was created (on every kind of record
+     * that can be shared).
+     */
+    records_only: boolean;
     /**
      * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
      * created from scratch.
@@ -12846,6 +12871,29 @@ export type Data_SetupView = {
     incomplete: string[];
     steps: SetupStepView[];
     total: number;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_Share = {
+  /** A share of a record. */
+  data: {
+    created_at: string;
+    /** When the share ends; `null`: until revoked. */
+    expires_at?: string | null;
+    /** Who shared it. */
+    granted_by: string;
+    id: string;
+    /** Id of the shared record. */
+    object_id: string;
+    /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+    object_kind: string;
+    /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+    relation: string;
+    /** Id of the user, role, organization unit or API key. */
+    subject_id: string;
+    /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+    subject_kind: string;
   };
 };
 
@@ -20777,6 +20825,11 @@ export type Page_ApiKeyResponse = {
      */
     prefix: string;
     /**
+     * `true`: the key reaches only the records chosen when it was created (on every kind of record
+     * that can be shared).
+     */
+    records_only: boolean;
+    /**
      * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
      * created from scratch.
      */
@@ -26095,6 +26148,43 @@ export type Page_SettingResponse = {
 };
 
 /** One page of a list. */
+export type Page_Share = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** When the share ends; `null`: until revoked. */
+    expires_at?: string | null;
+    /** Who shared it. */
+    granted_by: string;
+    id: string;
+    /** Id of the shared record. */
+    object_id: string;
+    /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+    object_kind: string;
+    /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+    relation: string;
+    /** Id of the user, role, organization unit or API key. */
+    subject_id: string;
+    /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+    subject_kind: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_ShareKindInfo = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** `<module>.<kind>`, e.g. `notes.note`. */
+    kind: string;
+    /** The permission needed on a record to list, grant and revoke its shares. */
+    manage: string;
+    relations: RelationInfo[];
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SharedSectionResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -29977,6 +30067,17 @@ export type RejectRequest = {
   reason: string;
 };
 
+/** A relation a share of this kind can carry. */
+export type RelationInfo = {
+  /** The relation's name. */
+  name: string;
+  /**
+   * The permissions it gives on the shared record. The person receiving the share must still hold each
+   * permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+   */
+  permissions: string[];
+};
+
 /** The changes of one version. */
 export type Release = {
   /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
@@ -31098,6 +31199,54 @@ export type SetupView = {
 
 /** How urgent a piece of work is. */
 export type Severity = "blocking" | "attention" | "info";
+
+/** A share of a record. */
+export type Share = {
+  created_at: string;
+  /** When the share ends; `null`: until revoked. */
+  expires_at?: string | null;
+  /** Who shared it. */
+  granted_by: string;
+  id: string;
+  /** Id of the shared record. */
+  object_id: string;
+  /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+  object_kind: string;
+  /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+  relation: string;
+  /** Id of the user, role, organization unit or API key. */
+  subject_id: string;
+  /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+  subject_kind: string;
+};
+
+/** What to share. */
+export type ShareInput = {
+  /**
+   * When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+   * and relation sets the new expiry.
+   */
+  expires_at?: string | null;
+  /** Id of the record. */
+  object_id: string;
+  /** Kind of the record, from `GET /api/v1/kernel/shares/kinds`. */
+  object_kind: string;
+  /** One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record. */
+  relation: string;
+  /** Id of the user, role or organization unit. */
+  subject_id: string;
+  /** `user`, `role` or `org` (everyone whose membership is at that unit, not the units below it). */
+  subject_kind: string;
+};
+
+/** A kind of record that can be shared. */
+export type ShareKindInfo = {
+  /** `<module>.<kind>`, e.g. `notes.note`. */
+  kind: string;
+  /** The permission needed on a record to list, grant and revoke its shares. */
+  manage: string;
+  relations: RelationInfo[];
+};
 
 /** A shared section to create or replace. */
 export type SharedSectionRequest = {
@@ -46125,6 +46274,64 @@ export interface paths {
       responses: {
         200: Data_SetupView;
         401: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares": {
+    /** List the shares of a record. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { object_kind: string; object_id: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Share;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Share a record. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ShareInput;
+      responses: {
+        200: Data_Share;
+        201: Data_Share;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares/kinds": {
+    /** List the kinds of records that can be shared. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ShareKindInfo;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares/{id}": {
+    /** Revoke a share. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };

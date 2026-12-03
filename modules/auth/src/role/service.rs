@@ -576,6 +576,9 @@ impl RoleService {
         // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó (bước 66): không có
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
+        // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
+        let role = autoxide_kernel::access::ShareSubject::Role(id);
+        autoxide_kernel::access::Shares::forget_subject(&transaction, tenant, role).await?;
         let event = events::RoleDeleted { before: Some(before), after: None };
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;

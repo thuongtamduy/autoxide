@@ -110,6 +110,8 @@ pub(crate) struct KernelModule {
     key_store: Option<std::path::PathBuf>,
     /// Data keys of every tenant; available after `start`.
     data_keys: Option<crate::security::keys::DataKeys>,
+    /// Record shares (step 54 P3); available after `start`.
+    shares: Option<crate::access::Shares>,
 }
 
 impl KernelModule {
@@ -172,6 +174,7 @@ impl KernelModule {
             backlog,
             key_store: None,
             data_keys: None,
+            shares: None,
         }
     }
 
@@ -258,6 +261,8 @@ impl Module for KernelModule {
             crate::ops::records::RECORD_NOTE_ADDED,
             crate::ops::approvals::APPROVAL_DECIDED,
             crate::ops::tags::RECORD_TAGS_CHANGED,
+            crate::ops::shares::SHARE_GRANTED,
+            crate::ops::shares::SHARE_REVOKED,
             crate::tenancy::admin::TENANT_CREATED,
             crate::tenancy::admin::TENANT_UPDATED,
             crate::tenancy::domains::DOMAIN_ADDED,
@@ -373,6 +378,9 @@ impl Module for KernelModule {
         self.translations = context.translations().clone();
         self.entitlements = Some(context.entitlements());
         self.outbox = Some(context.outbox()?);
+        let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
+        context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
+        self.shares = Some(shares);
         // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
         self.stream = Some(hub.clone());
@@ -643,6 +651,8 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::search::database::AddSearchTextIndex),
         // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
         Box::new(crate::ops::approvals::AddApprovalRequester),
+        // Chia sẻ bản ghi có hạn, API key chọn bản ghi (bước 54 P3, P4): cấp khách hàng, mọi database dữ liệu.
+        Box::new(crate::ops::shares::CreateShares),
     ]
 }
 

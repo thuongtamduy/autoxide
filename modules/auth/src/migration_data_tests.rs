@@ -12,6 +12,7 @@ use crate::api_key::entity::KeyRow;
 
 fn key(tenant: &TenantContext, user_id: Uuid, expires_at: Option<Timestamp>) -> KeyRow {
     KeyRow {
+        records_only: false,
         id: Uuid::now_v7(),
         tenant_id: TenantKey::new(tenant.id()),
         user_id,

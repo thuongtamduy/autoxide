@@ -494,6 +494,10 @@ class ApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -6655,6 +6659,19 @@ class CopyVariantRequest(TypedDict):
     schedule: dict[str, Any]
 
 
+class CreateApiKeyRequestRecordsItem(TypedDict):
+    """A record an API key is limited to."""
+
+    #: Id of the record.
+    id: str
+
+    #: Kind of the record, e.g. `notes.note`.
+    kind: str
+
+    #: One of the kind's relations, e.g. `viewer`.
+    relation: str
+
+
 class CreateApiKeyRequest(TypedDict):
     """A key to create."""
 
@@ -6698,6 +6715,13 @@ class CreateApiKeyRequest(TypedDict):
 
     #: A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
     reauth_token: NotRequired[str | None]
+
+    #: Limit the key to these records, at most 100 (like a fine-grained token that picks
+    #: repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+    #: the key then reaches only the records listed here, with the relation given — and never more
+    #: than you reach yourself. You must be able to share each record with that relation. Omit for a key
+    #: not limited to records. The records stay with the key when it is rotated.
+    records: NotRequired[list[CreateApiKeyRequestRecordsItem]]
 
     #: A code from your authenticator app, instead of the password (two-step sign-in must be
     #: on). Wrong codes count towards the same limit as at sign-in.
@@ -7502,6 +7526,10 @@ class CreatedApiKeyResponse(TypedDict):
     #: key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
     #: their first 12 characters.
     prefix: str
+
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
 
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
@@ -10469,6 +10497,13 @@ class Data_SetupView(TypedDict):
 
     #: The setup checklist.
     data: SetupView
+
+
+class Data_Share(TypedDict):
+    """Envelope of a single result."""
+
+    #: A share of a record.
+    data: Share
 
 
 class Data_SharedSectionResponse(TypedDict):
@@ -15454,6 +15489,10 @@ class ManagedApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -20055,6 +20094,14 @@ Page_SettingResponse: TypeAlias = 'Page[SettingResponse]'
 
 
 # One page of a list.
+Page_Share: TypeAlias = 'Page[Share]'
+
+
+# One page of a list.
+Page_ShareKindInfo: TypeAlias = 'Page[ShareKindInfo]'
+
+
+# One page of a list.
 Page_SharedSectionResponse: TypeAlias = 'Page[SharedSectionResponse]'
 
 
@@ -23918,6 +23965,17 @@ class RejectRequest(TypedDict):
     reason: str
 
 
+class RelationInfo(TypedDict):
+    """A relation a share of this kind can carry."""
+
+    #: The relation's name.
+    name: str
+
+    #: The permissions it gives on the shared record. The person receiving the share must still hold each
+    #: permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+    permissions: list[str]
+
+
 class Release(TypedDict):
     """The changes of one version."""
 
@@ -25309,6 +25367,70 @@ class SetupView(TypedDict):
 
 # How urgent a piece of work is.
 Severity: TypeAlias = 'Literal["blocking", "attention", "info"]'
+
+
+class Share(TypedDict):
+    """A share of a record."""
+
+    created_at: str
+
+    #: When the share ends; `null`: until revoked.
+    expires_at: NotRequired[str | None]
+
+    #: Who shared it.
+    granted_by: str
+
+    id: str
+
+    #: Id of the shared record.
+    object_id: str
+
+    #: Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).
+    object_kind: str
+
+    #: The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.
+    relation: str
+
+    #: Id of the user, role, organization unit or API key.
+    subject_id: str
+
+    #: `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.
+    subject_kind: str
+
+
+class ShareInput(TypedDict):
+    """What to share."""
+
+    #: When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+    #: and relation sets the new expiry.
+    expires_at: NotRequired[str | None]
+
+    #: Id of the record.
+    object_id: str
+
+    #: Kind of the record, from `GET /api/v1/kernel/shares/kinds`.
+    object_kind: str
+
+    #: One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record.
+    relation: str
+
+    #: Id of the user, role or organization unit.
+    subject_id: str
+
+    #: `user`, `role` or `org` (everyone whose membership is at that unit, not the units below it).
+    subject_kind: str
+
+
+class ShareKindInfo(TypedDict):
+    """A kind of record that can be shared."""
+
+    #: `<module>.<kind>`, e.g. `notes.note`.
+    kind: str
+
+    #: The permission needed on a record to list, grant and revoke its shares.
+    manage: str
+
+    relations: list[RelationInfo]
 
 
 class SharedSectionRequest(TypedDict):

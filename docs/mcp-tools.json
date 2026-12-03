@@ -2161,6 +2161,37 @@
               "null"
             ]
           },
+          "records": {
+            "description": "Limit the key to these records, at most 100 (like a fine-grained token that picks\nrepositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),\nthe key then reaches only the records listed here, with the relation given — and never more\nthan you reach yourself. You must be able to share each record with that relation. Omit for a key\nnot limited to records. The records stay with the key when it is rotated.",
+            "items": {
+              "additionalProperties": false,
+              "description": "A record an API key is limited to.",
+              "properties": {
+                "id": {
+                  "description": "Id of the record.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "Kind of the record, e.g. `notes.note`.",
+                  "example": "notes.note",
+                  "type": "string"
+                },
+                "relation": {
+                  "description": "One of the kind's relations, e.g. `viewer`.",
+                  "example": "viewer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "relation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "totp_code": {
             "description": "A code from your authenticator app, instead of the password (two-step sign-in must be\non). Wrong codes count towards the same limit as at sign-in.",
             "example": "123456",
@@ -2261,6 +2292,10 @@
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string"
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -2284,7 +2319,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           }
@@ -3504,6 +3540,10 @@
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string"
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -3527,7 +3567,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           },
@@ -5430,6 +5471,10 @@
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string"
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -5453,7 +5498,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           }

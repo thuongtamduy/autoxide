@@ -1090,6 +1090,10 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "records_only": {
+            "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+            "type": "boolean"
+          },
           "rotated_from": {
             "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
             "format": "uuid",
@@ -1114,7 +1118,8 @@
           "allowed_ips",
           "status",
           "created_at",
-          "kind"
+          "kind",
+          "records_only"
         ],
         "type": "object"
       },
@@ -15718,6 +15723,39 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "records": {
+            "description": "Limit the key to these records, at most 100 (like a fine-grained token that picks\nrepositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),\nthe key then reaches only the records listed here, with the relation given — and never more\nthan you reach yourself. You must be able to share each record with that relation. Omit for a key\nnot limited to records. The records stay with the key when it is rotated.",
+            "items": {
+              "additionalProperties": false,
+              "description": "A record an API key is limited to.",
+              "properties": {
+                "id": {
+                  "description": "Id of the record.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "Kind of the record, e.g. `notes.note`.",
+                  "example": "notes.note",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "relation": {
+                  "description": "One of the kind's relations, e.g. `viewer`.",
+                  "example": "viewer",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "relation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "totp_code": {
             "description": "A code from your authenticator app, instead of the password (two-step sign-in must be\non). Wrong codes count towards the same limit as at sign-in.",
             "example": "123456",
@@ -18722,6 +18760,10 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -18746,7 +18788,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           }
@@ -40665,6 +40708,80 @@
               "total",
               "blocking_left",
               "incomplete"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_Share": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A share of a record.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the share ends; `null`: until revoked.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted_by": {
+                "description": "Who shared it.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "object_id": {
+                "description": "Id of the shared record.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "object_kind": {
+                "description": "Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).",
+                "example": "notes.note",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "relation": {
+                "description": "The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.",
+                "example": "viewer",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "subject_id": {
+                "description": "Id of the user, role, organization unit or API key.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_kind": {
+                "description": "`user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.",
+                "example": "user",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "object_kind",
+              "object_id",
+              "subject_kind",
+              "subject_id",
+              "relation",
+              "granted_by",
+              "created_at"
             ],
             "type": "object"
           }
@@ -65360,6 +65477,10 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "records_only": {
+                  "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                  "type": "boolean"
+                },
                 "rotated_from": {
                   "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                   "format": "uuid",
@@ -65384,7 +65505,8 @@
                 "allowed_ips",
                 "status",
                 "created_at",
-                "kind"
+                "kind",
+                "records_only"
               ],
               "type": "object"
             },
@@ -83750,6 +83872,134 @@
         ],
         "type": "object"
       },
+      "Page_Share": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A share of a record.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "expires_at": {
+                  "description": "When the share ends; `null`: until revoked.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "granted_by": {
+                  "description": "Who shared it.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "object_id": {
+                  "description": "Id of the shared record.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "object_kind": {
+                  "description": "Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).",
+                  "example": "notes.note",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "relation": {
+                  "description": "The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.",
+                  "example": "viewer",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "subject_id": {
+                  "description": "Id of the user, role, organization unit or API key.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "subject_kind": {
+                  "description": "`user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.",
+                  "example": "user",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "object_kind",
+                "object_id",
+                "subject_kind",
+                "subject_id",
+                "relation",
+                "granted_by",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_ShareKindInfo": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A kind of record that can be shared.",
+              "properties": {
+                "kind": {
+                  "description": "`<module>.<kind>`, e.g. `notes.note`.",
+                  "example": "notes.note",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "manage": {
+                  "description": "The permission needed on a record to list, grant and revoke its shares.",
+                  "example": "notes.write",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "relations": {
+                  "items": {
+                    "$ref": "#/components/schemas/RelationInfo"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "manage",
+                "relations"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_SharedSectionResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -96463,6 +96713,30 @@
         ],
         "type": "object"
       },
+      "RelationInfo": {
+        "description": "A relation a share of this kind can carry.",
+        "properties": {
+          "name": {
+            "description": "The relation's name.",
+            "example": "viewer",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "permissions": {
+            "description": "The permissions it gives on the shared record. The person receiving the share must still hold each\npermission somewhere (a share widens which records a permission reaches, it never adds a permission).",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object"
+      },
       "Release": {
         "description": "The changes of one version.",
         "properties": {
@@ -99506,6 +99780,150 @@
           "info"
         ],
         "type": "string"
+      },
+      "Share": {
+        "description": "A share of a record.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the share ends; `null`: until revoked.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granted_by": {
+            "description": "Who shared it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "object_id": {
+            "description": "Id of the shared record.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "object_kind": {
+            "description": "Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).",
+            "example": "notes.note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "relation": {
+            "description": "The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.",
+            "example": "viewer",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subject_id": {
+            "description": "Id of the user, role, organization unit or API key.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "subject_kind": {
+            "description": "`user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.",
+            "example": "user",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "object_kind",
+          "object_id",
+          "subject_kind",
+          "subject_id",
+          "relation",
+          "granted_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ShareInput": {
+        "additionalProperties": false,
+        "description": "What to share.",
+        "properties": {
+          "expires_at": {
+            "description": "When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject\nand relation sets the new expiry.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "object_id": {
+            "description": "Id of the record.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "object_kind": {
+            "description": "Kind of the record, from `GET /api/v1/kernel/shares/kinds`.",
+            "example": "notes.note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "relation": {
+            "description": "One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record.",
+            "example": "viewer",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subject_id": {
+            "description": "Id of the user, role or organization unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "subject_kind": {
+            "description": "`user`, `role` or `org` (everyone whose membership is at that unit, not the units below it).",
+            "example": "user",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "object_kind",
+          "object_id",
+          "subject_kind",
+          "subject_id",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "ShareKindInfo": {
+        "description": "A kind of record that can be shared.",
+        "properties": {
+          "kind": {
+            "description": "`<module>.<kind>`, e.g. `notes.note`.",
+            "example": "notes.note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "manage": {
+            "description": "The permission needed on a record to list, grant and revoke its shares.",
+            "example": "notes.write",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/RelationInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "manage",
+          "relations"
+        ],
+        "type": "object"
       },
       "SharedSectionRequest": {
         "additionalProperties": false,
@@ -212546,6 +212964,547 @@
           }
         ],
         "summary": "Get the setup checklist.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/shares": {
+      "get": {
+        "description": "Requires the record kind's manage permission (see `GET /api/v1/kernel/shares/kinds`) on that record. Newest\nfirst unless `order=asc`; paged with `limit` / `cursor`. Expired shares stay listed until revoked.",
+        "operationId": "kernel_list_shares",
+        "parameters": [
+          {
+            "description": "Kind of the record, e.g. `notes.note`.",
+            "in": "query",
+            "name": "object_kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id of the record.",
+            "in": "query",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Share"
+                }
+              }
+            },
+            "description": "One page of the record's shares."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You lack the kind's manage permission. Code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The kind cannot be shared, or there is no such record for you. Codes `kernel.share_kind_unknown`, `kernel.share_object_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the shares of a record.",
+        "tags": [
+          "kernel"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "Kind of the record, e.g. `notes.note`.",
+            "kind": "string",
+            "name": "object_kind",
+            "operator": "eq"
+          },
+          {
+            "description": "Id of the record.",
+            "kind": "uuid",
+            "name": "object_id",
+            "operator": "eq"
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "kernel.list_shares",
+        "x-permissions": []
+      },
+      "post": {
+        "description": "Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation\n(e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on\nthe record and every permission the relation gives (you cannot share access you lack). The receivers must\nstill hold those permissions somewhere: a share widens which records a permission reaches, it never adds a\npermission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.\nOnly someone who reaches the record through their own scope can share it: a person who reaches it through a share\ncannot share it on, renew their own share, or revoke others'.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "kernel_create_share",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Share"
+                }
+              }
+            },
+            "description": "Already shared with this subject and relation; the expiry is updated."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Share"
+                }
+              }
+            },
+            "description": "Shared.",
+            "headers": {
+              "Location": {
+                "description": "Path of the record's shares.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You lack the kind's manage permission (`permission_denied`) or a permission of the relation on this record (`kernel.share_escalation`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The kind cannot be shared, or there is no such record for you. Codes `kernel.share_kind_unknown`, `kernel.share_object_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Share a record.",
+        "tags": [
+          "kernel"
+        ],
+        "x-approval": "agent",
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/shares/kinds": {
+      "get": {
+        "description": "Requires signing in, no permission: every shareable kind with its relations and the permissions each\nrelation gives. By kind name; paged with `limit` / `cursor`.",
+        "operationId": "kernel_list_share_kinds",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ShareKindInfo"
+                }
+              }
+            },
+            "description": "One page of shareable kinds, by name."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the kinds of records that can be shared.",
+        "tags": [
+          "kernel"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "kernel.list_share_kinds",
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/shares/{id}": {
+      "delete": {
+        "description": "Requires the kind's manage permission on the shared record. Takes effect on the next request.",
+        "operationId": "kernel_delete_share",
+        "parameters": [
+          {
+            "description": "Id of the share.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You lack the kind's manage permission. Code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No share with this id that you can manage. Code `kernel.share_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Revoke a share.",
         "tags": [
           "kernel"
         ],
