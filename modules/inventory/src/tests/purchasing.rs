@@ -56,6 +56,19 @@ async fn nhap_hang_mot_phan_theo_po_va_ghi_so_cai_mot_lan() {
         assert_eq!((status, &ordered["data"]["status"]), (StatusCode::OK, &json!("ordered")));
         assert_eq!(level(&shop, shop.tree.a, tea).await["incoming"], 10);
 
+        // P17: giá nhập khác tiền của đơn mua (USD với đơn VND) bị từ chối, không đổi gì — kể cả khi kho
+        // chưa có tồn (kiểm giá vốn bình quân không bắt được).
+        let foreign = json!({"org_id": a, "purchase_order_id": id, "reference": "GRN-USD",
+            "lines": [{"variant_id": tea, "quantity": 4, "unit_cost": {"amount": "2", "currency": "USD"}}]});
+        let (status, problem) = call(&shop, "POST", "/receipts", "boss", Some(foreign)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "inventory.purchase_order_currency_mismatch");
+        assert!(problem["detail"].as_str().unwrap().contains("purchase order is in VND"), "{problem}");
+        let found = level(&shop, shop.tree.a, tea).await;
+        assert_eq!((found["on_hand"].as_i64(), found["incoming"].as_i64()), (Some(0), Some(10)));
+        let (_, po) = call(&shop, "GET", &format!("/purchase-orders/{id}"), "boss", None).await;
+        assert_eq!(po["data"]["status"], "ordered");
+
         // Nhận 4 rồi quá số còn lại.
         let receipt = |reference: &str, quantity: i64| {
             json!({"org_id": a, "purchase_order_id": id, "reference": reference,

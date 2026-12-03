@@ -47,6 +47,7 @@
   "inventory.back_in_stock.short": "{product} đã có hàng lại",
   "inventory.back_in_stock.title": "{product} đã có hàng lại",
   "inventory.count_not_found": "Không có phiếu kiểm kê `{id}` trong phạm vi của bạn.",
+  "inventory.purchase_order_currency_mismatch": "Giá nhập đang tính bằng {given}, nhưng đơn mua tính bằng {currency}; ghi mọi `lines[].unit_cost` bằng {currency}.",
   "inventory.currency_mismatch": "Giá vốn phải bằng {currency}, tiền tệ của hàng đang có trong kho này.",
   "inventory.hold_too_long": "Chỉ giữ hàng được tối đa {max} giờ.",
   "inventory.insufficient_stock": "Không đủ hàng cho {lines}. Hãy giảm số lượng hoặc chọn kho khác.",

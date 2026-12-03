@@ -162,6 +162,11 @@ impl OrdersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
+        // Tiền của ca là tiền của cửa hàng, không theo tiền client gửi (P17).
+        let currency = self.store_currency(tenant, org).await?;
+        if opening_cash.currency() != currency {
+            return Err(errors::shift_currency_mismatch(currency.code()));
+        }
         let at = now();
         let row = PosShift {
             id: Uuid::now_v7(),
@@ -171,7 +176,7 @@ impl OrdersService {
             open_key: Some(format!("{org}:{register}")),
             opened_by: principal.user_id(),
             opened_at: at,
-            currency: opening_cash.currency().code().to_owned(),
+            currency: currency.code().to_owned(),
             opening_cash_minor: opening_cash.minor(),
             closed_by: None,
             closed_at: None,

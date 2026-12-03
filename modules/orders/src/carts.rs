@@ -252,7 +252,12 @@ impl OrdersService {
             pricing::quote(&self.sources, tenant, &input, self.config.quote_ttl_minutes).await?;
         let payment_methods = self.payment_methods(tenant, &row, &quote).await?;
         let org = autoxide_kernel::tenancy::OrgId::from_uuid(row.org_id);
-        let advance = self.plan_for(tenant, org, &quote).await?;
+        // Điều khoản trả trước khác tiền tệ của giỏ: giỏ vẫn xem / sửa được (không công bố kế hoạch
+        // trả trước); lượt đặt báo `orders.advance_currency_mismatch` để cửa hàng sửa cài đặt.
+        let advance = match self.plan_for(tenant, org, &quote).await {
+            Err(error) if error.code() == "orders.advance_currency_mismatch" => None,
+            planned => planned?,
+        };
         let tender_limits = self.tender_limits(tenant, owner.buyer(), &quote).await?;
         Ok(CartView {
             payment_methods,

@@ -36,6 +36,22 @@ pub(crate) fn currency_mismatch(expected: &str) -> Error {
     .with_param("currency", expected.to_owned())
 }
 
+/// Phiếu nhập theo đơn mua có giá nhập khác tiền tệ của đơn mua (P17). Mọi dòng của phiếu đã buộc cùng
+/// một tiền tệ, nên một lỗi nói đủ cho mọi dòng.
+pub(crate) fn purchase_order_currency_mismatch(
+    expected: &str,
+    given: autoxide_kernel::money::Currency,
+) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "inventory.purchase_order_currency_mismatch",
+        "The unit costs are in {given}, but the purchase order is in {currency}; give every \
+         `lines[].unit_cost` in {currency}.",
+    )
+    .with_param("currency", expected.to_owned())
+    .with_param("given", given.code())
+}
+
 pub(crate) fn variant_not_found(id: Uuid) -> Error {
     Error::not_found("inventory.variant_not_found", "There is no product variant `{id}`.")
         .with_param("id", id)

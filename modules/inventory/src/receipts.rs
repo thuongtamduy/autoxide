@@ -338,6 +338,10 @@ impl InventoryService {
                 {
                     return Err(crate::transfers::invalid_transition(&po.status, po_status::RECEIVED));
                 }
+                // Giá nhập phải cùng tiền tệ với đơn mua (P17): công nợ và giá vốn ghi theo tiền của phiếu.
+                if po.currency != currency.code() {
+                    return Err(crate::errors::purchase_order_currency_mismatch(&po.currency, currency));
+                }
                 supplier_id = Some(po.supplier_id);
                 let lines = crate::purchasing::load_order(&transaction, po.clone()).await?.lines;
                 let mut received: HashMap<Uuid, i64> = HashMap::new();

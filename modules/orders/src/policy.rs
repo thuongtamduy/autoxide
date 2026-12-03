@@ -3,6 +3,7 @@
 //! bảng `orders_policies` của đặc tả bằng khuôn cài đặt kế thừa sẵn có.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::money::Currency;
 use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
 use serde_json::Value;
 
@@ -181,6 +182,9 @@ pub(crate) const PREORDER_ADVANCE: OrgSetting = OrgSetting::new(
 .with_schema(r#"{"type":"object"}"#)
 .checked(|value| crate::advance::Terms::parse(value).map(|_| value.clone()));
 
+/// Khoá cài đặt tiền tệ của nút, của module `organizations`.
+const STORE_CURRENCY: &str = "organizations.currency";
+
 /// Mã lý do dạng `snake_case` (chữ thường, số, `_`; tối đa 64 ký tự).
 pub(crate) fn is_code(code: &str) -> bool {
     code.len() <= 64
@@ -248,6 +252,25 @@ impl OrdersService {
             None => None,
         };
         Ok(found.or_else(|| setting.default_value()))
+    }
+
+    /// Tiền tệ của cửa hàng `org`: cài đặt `organizations.currency` (kế thừa theo cây; do module
+    /// `organizations` khai, đọc qua trait `OrgDirectory`), VND khi chưa đặt hay không có module đó — cùng
+    /// quy tắc với tiền hạch toán mặc định của sổ `ledger`. Ca POS lấy tiền tệ ở đây (P17).
+    pub(crate) async fn store_currency(
+        &self,
+        tenant: &TenantContext,
+        org: OrgId,
+    ) -> Result<Currency, Error> {
+        let found = match &self.orgs {
+            Some(orgs) => orgs
+                .setting(tenant, org, STORE_CURRENCY)
+                .await?
+                .and_then(|found| found.value)
+                .and_then(|value| value.as_str().map(str::to_owned)),
+            None => None,
+        };
+        found.map_or(Ok(Currency::VND), |code| Currency::parse(&code))
     }
 
     /// Chính sách hiệu lực của nút `org`.

@@ -636,3 +636,41 @@ async fn dong_ca_va_ban_cung_luc_tien_ky_vong_du_luot_ban() {
     .await
     .unwrap();
 }
+
+/// P17: tiền của ca là tiền của cửa hàng (`organizations.currency`, VND khi chưa đặt), không theo tiền
+/// đầu ca client gửi. Lệch → 422; cửa hàng đặt USD thì ca USD.
+#[tokio::test]
+async fn tien_te_cua_ca_la_tien_te_cua_cua_hang() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let shop = &world.shop;
+        let boss = Call::as_user(shop, "boss");
+        let open = |register: &str, cash: Value| {
+            json!({"org_id": shop.tree.a.as_uuid(), "register_code": register, "opening_cash": cash})
+        };
+        let usd = json!({"amount": "100", "currency": "USD"});
+        // Chưa đặt tiền tệ: VND. Tiền đầu ca USD (kể cả 0 USD) bị từ chối, không mở ca USD.
+        for cash in [usd.clone(), json!({"amount": "0", "currency": "USD"})] {
+            let (status, refused) = boss.send("POST", "/pos/shifts", Some(open("Q1", cash))).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["code"], "orders.shift_currency_mismatch");
+            assert!(refused["detail"].as_str().unwrap().contains("VND"), "{refused}");
+        }
+        let (status, opened) = boss.send("POST", "/pos/shifts", Some(open("Q1", vnd_json(0)))).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        assert_eq!(opened["data"]["opening_cash"]["currency"], "VND", "{opened}");
+
+        // Cửa hàng đặt USD: ca USD mở được, VND bị từ chối.
+        shop.orgs.set(shop.tree.a, "organizations.currency", json!("USD"));
+        let (status, refused) = boss.send("POST", "/pos/shifts", Some(open("Q2", vnd_json(0)))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["code"], "orders.shift_currency_mismatch");
+        assert!(refused["detail"].as_str().unwrap().contains("USD"), "{refused}");
+        let (status, opened) = boss.send("POST", "/pos/shifts", Some(open("Q2", usd))).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        assert_eq!(opened["data"]["opening_cash"]["currency"], "USD", "{opened}");
+        assert_eq!(minor(&opened["data"]["opening_cash"]), 10_000);
+    })
+    .await
+    .unwrap();
+}

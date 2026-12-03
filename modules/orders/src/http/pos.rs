@@ -99,7 +99,7 @@ pub(crate) struct OpenShiftRequest {
         (status = 401, description = "Not signed in; code `unauthenticated`.", body = Problem),
         (status = 403, description = "Missing `orders.pos.shift` at the store; code `permission_denied`.", body = Problem),
         (status = 409, description = "The register has an open shift; code `orders.shift_already_open`.", body = Problem),
-        (status = 422, description = "Invalid values (see `errors`).", body = Problem),
+        (status = 422, description = "`opening_cash` is not in the store currency, its setting `organizations.currency` or VND when not set (`orders.shift_currency_mismatch`), or invalid values (see `errors`).", body = Problem),
     )
 )]
 pub(crate) async fn open_shift(

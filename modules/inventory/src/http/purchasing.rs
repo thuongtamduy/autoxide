@@ -832,7 +832,7 @@ fn receipt_input(input: ReceiptRequest) -> ReceiptInput {
         (status = 403, description = "Missing `inventory.receive` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`).", body = Problem),
         (status = 404, description = "No such supplier, purchase order or variant (`inventory.supplier_not_found`, `inventory.purchase_order_not_found`, `inventory.variant_not_found`).", body = Problem),
         (status = 409, description = "More than ordered (`inventory.over_receipt`), the order is not open (`inventory.invalid_transition`), or a serial number is in stock already (`inventory.serial_unavailable`).", body = Problem),
-        (status = 422, description = "A value is invalid (see `errors`), the cost currency differs (`inventory.currency_mismatch`), the unit holds no stock (`inventory.not_a_warehouse`), or the reference was used for other content (`reference_reused`).", body = Problem),
+        (status = 422, description = "A value is invalid (see `errors`), the cost currency differs from the stock (`inventory.currency_mismatch`) or from the purchase order (`inventory.purchase_order_currency_mismatch`), the unit holds no stock (`inventory.not_a_warehouse`), or the reference was used for other content (`reference_reused`).", body = Problem),
     )
 )]
 async fn create_receipt(
