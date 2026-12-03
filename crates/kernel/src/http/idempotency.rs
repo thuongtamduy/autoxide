@@ -74,7 +74,9 @@ pub(super) async fn idempotency(
     let Some(key) = request.headers().get(&IDEMPOTENCY_KEY).cloned() else {
         return next.run(request).await;
     };
-    if !writes {
+    // `POST /api/v1/graphql` đọc cũng như ghi: khoá của từng lệnh ghi là đối số `idempotency_key` của field (SDK gắn
+    // header cho mọi `POST`; lưu cả response GraphQL thì gửi lại sau một lỗi tạm thời nhận 409).
+    if !writes || request.uri().path() == super::GRAPHQL_PATH {
         return next.run(request).await;
     }
     match run(&settings, key, request, next).await {

@@ -40,7 +40,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="api_docs_disabled"></a>`api_docs_disabled` | [404](#status-404) | The interactive API reference is turned off. Set AUTOXIDE_HTTP_API_DOCS=true and restart to turn it on; the OpenAPI document is always at /api/v1/openapi.json. | Trang tra cứu API tương tác đang tắt. Đặt AUTOXIDE_HTTP_API_DOCS=true rồi khởi động lại để bật; tài liệu OpenAPI luôn có ở /api/v1/openapi.json. |
 | <a id="approval_required"></a>`approval_required` | [403](#status-403) | Tool `{tool}` needs a person's approval when an agent calls it: call its REST endpoint instead, which answers 202 with an approval request. | Tool `{tool}` cần người duyệt khi agent gọi: hãy gọi endpoint REST tương ứng, nó trả 202 kèm yêu cầu duyệt. |
 | <a id="background_failed"></a>`background_failed` | [409](#status-409) | The background work of `{tool}` ended as `{state}`: {reason} | Việc chạy nền của `{tool}` kết thúc ở trạng thái `{state}`: {reason} |
-| <a id="bad_request"></a>`bad_request` | [400](#status-400) | The request body is missing.<br>{detail} | Request không xử lý được. Kiểm tra lại đường dẫn, tham số và thân request. |
+| <a id="bad_request"></a>`bad_request` | [400](#status-400) | The request body is missing.<br>{detail}<br>The request could not be processed. | Request không xử lý được. Kiểm tra lại đường dẫn, tham số và thân request. |
 | <a id="conflict"></a>`conflict` | [409](#status-409) | — | Request trái với trạng thái hiện tại của dữ liệu. |
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. | Câu truy vấn chạy quá thời gian cho phép nên đã bị dừng. Hãy thu hẹp điều kiện rồi thử lại. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. | Khoá của khách {tenant} không có trong kho khoá, hoặc kho khoá đang giữ một khoá khác. Hãy khôi phục kho khoá từ bản sao lưu; hệ thống không bao giờ tạo khoá mới thay vào. |
@@ -52,6 +52,8 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="feature_not_enabled"></a>`feature_not_enabled` | [403](#status-403) | Your current plan does not include the feature `{feature}`. | Gói hiện tại của bạn chưa có tính năng `{feature}`. |
 | <a id="forbidden"></a>`forbidden` | [403](#status-403) | — | Bạn không có quyền làm việc này. |
 | <a id="gateway_timeout"></a>`gateway_timeout` | [504](#status-504) | — | Máy chủ phía sau không trả lời kịp. Hãy thử lại sau. |
+| <a id="graphql_batch_unsupported"></a>`graphql_batch_unsupported` | [400](#status-400) | Batched GraphQL requests are not accepted: send one request (a JSON object) at a time, or select several fields in one query. | Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query. |
+| <a id="graphql_disabled"></a>`graphql_disabled` | [404](#status-404) | GraphQL is turned off on this server. Use the REST API (/api/v1/openapi.json), or set AUTOXIDE_GRAPHQL=true and restart. | GraphQL đang tắt trên máy chủ này. Hãy dùng REST API (/api/v1/openapi.json), hoặc đặt AUTOXIDE_GRAPHQL=true rồi khởi động lại. |
 | <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | — | Phần header của request quá lớn. |
 | <a id="http_error"></a>`http_error` | — | — | Request không xử lý được. |
 | <a id="idempotency_key_in_progress"></a>`idempotency_key_in_progress` | [409](#status-409) | A request with this `Idempotency-Key` is still running. Retry in a moment to get its result. | Một request mang `Idempotency-Key` này vẫn đang chạy. Hãy thử lại sau chốc lát để nhận kết quả của nó. |
@@ -67,7 +69,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="internal_error"></a>`internal_error` | [500](#status-500) | — | Đã có lỗi nội bộ. Hãy thử lại sau; nếu vẫn lỗi, hãy báo kèm request id. |
 | <a id="invalid_body"></a>`invalid_body` | [422](#status-422) | The request body is invalid: {detail} | Thân request không hợp lệ (thiếu trường, sai kiểu hoặc trường lạ): {detail} |
 | <a id="invalid_character"></a>`invalid_character` | [400](#status-400) | The request contains the NUL character (`\u0000` in JSON, `%00` in a URL), which no text field accepts. Remove it and send again. | Request có ký tự NUL (`\u0000` trong JSON, `%00` trong URL), mà không trường chữ nào nhận. Hãy bỏ nó rồi gửi lại. |
-| <a id="invalid_json"></a>`invalid_json` | [400](#status-400) | — | Thân request không phải JSON hợp lệ: {detail} |
+| <a id="invalid_json"></a>`invalid_json` | [400](#status-400) | The request body is not valid JSON: {detail} | Thân request không phải JSON hợp lệ: {detail} |
 | <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | — | Request có giá trị không hợp lệ. |
 | <a id="invalid_site"></a>`invalid_site` | [400](#status-400) | `site` must be the id (UUID) of an organization unit. | `site` phải là ID (UUID) của một nút tổ chức. |
 | <a id="job_module_not_found"></a>`job_module_not_found` | [404](#status-404) | Module `{module}` has no job queue. Modules with one: {modules}. | Module `{module}` không có job queue. Các module có job queue: {modules}. |
@@ -253,7 +255,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="too_many_requests"></a>`too_many_requests` | [429](#status-429) | — | Quá nhiều request. Hãy chờ rồi thử lại. |
 | <a id="unauthenticated"></a>`unauthenticated` | [401](#status-401) | Sign in to search this kind of record. | Bạn cần đăng nhập để làm việc này. |
 | <a id="unavailable"></a>`unavailable` | [503](#status-503) | — | Máy chủ tạm thời không xử lý được request. Hãy thử lại sau. |
-| <a id="unsupported_media_type"></a>`unsupported_media_type` | [415](#status-415) | — | Kiểu nội dung không được hỗ trợ. Gửi JSON với `content-type: application/json`. |
+| <a id="unsupported_media_type"></a>`unsupported_media_type` | [415](#status-415) | The content type is not supported. Send JSON with `content-type: application/json`. | Kiểu nội dung không được hỗ trợ. Gửi JSON với `content-type: application/json`. |
 | <a id="uri_too_long"></a>`uri_too_long` | [414](#status-414) | — | Đường dẫn của request quá dài. |
 | <a id="validation_failed"></a>`validation_failed` | [422](#status-422) | The request contains invalid values. See `errors` for each field. | Request có giá trị không hợp lệ. Xem `errors` để biết từng trường sai gì. |
 | <a id="voice.provider_unavailable"></a>`voice.provider_unavailable` | [503](#status-503) | The voice provider is not answering. Try again later. | Nhà cung cấp thoại tạm thời không phản hồi; hãy thử lại sau. |

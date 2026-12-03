@@ -397,7 +397,7 @@ async fn tim_lai_don_va_tra_trang_thai() {
         let body = json!({
             "org_id": org_of(&app, "one").await, "carrier_code": "ghn", "name": "GHN staging",
             "credentials": {"token": "staging-token"}, "settings": {"shop_id": "196560", "label_size": "80x80"},
-            "sandbox": true,
+            "environment": "sandbox",
         });
         let (status, created) = call(&app, "POST", "/carrier-accounts", "boss-one", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -406,7 +406,7 @@ async fn tim_lai_don_va_tra_trang_thai() {
         let account = autoxide_shipping::api::CarrierAccount::new(
             Uuid::now_v7(),
             "ghn",
-            true,
+            autoxide_shipping::api::Environment::Sandbox,
             json!({"shop_id": "196560", "label_size": "80x80"}),
             autoxide_shipping::api::CarrierCredentials::new(
                 [("token".to_owned(), "staging-token".to_owned())].into(),

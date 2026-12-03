@@ -86,7 +86,7 @@ mod properties {
         CarrierAccount::new(
             Default::default(),
             "ghn",
-            true,
+            autoxide_shipping::api::Environment::Sandbox,
             json!({ "shop_id": shop_id }),
             CarrierCredentials::default(),
         )

@@ -429,6 +429,26 @@ impl Modules {
         Ok(found)
     }
 
+    /// What the GraphQL endpoint is built from (step 71 G7): the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
+    /// module read and the relations every module declared. Call after [`start`](Self::start); pass it to
+    /// [`Extras::graphql`](crate::http::Extras::graphql).
+    pub fn graphql(&self) -> crate::graphql::GraphqlSetup {
+        crate::graphql::GraphqlSetup {
+            config: self
+                .api::<crate::graphql::GraphqlConfig>()
+                .map(|config| (*config).clone())
+                .unwrap_or_default(),
+            relations: self
+                .modules
+                .iter()
+                .flat_map(|module| {
+                    let name = module.name();
+                    module.manifest().graphql.into_iter().map(move |relation| (name, relation))
+                })
+                .collect(),
+        }
+    }
+
     /// Syncable record kinds of every module (step 69 P2): `(module name, declaration)`, in
     /// registration order.
     #[cfg(feature = "unstable")]
@@ -485,7 +505,7 @@ impl Modules {
     /// The migrator that runs the migrations of every module. Manages placements on `registry` (the
     /// `autoxide placement` command, `migrate --all`, the periodic check of `serve`): puts the program's root
     /// key into the registry (to open encrypted placement URLs) and uses the migrations of every module.
-    pub fn placements(
+    pub(crate) fn placements(
         &self,
         registry: &crate::tenancy::DatabaseRegistry,
     ) -> Result<crate::tenancy::Placements, MigrationError> {

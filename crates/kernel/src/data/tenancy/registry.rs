@@ -118,17 +118,76 @@ struct Pools {
     tick: u64,
 }
 
-/// A weak handle to a [`DatabaseRegistry`] (see [`DatabaseRegistry::watch`]).
+/// A weak handle to a [`DatabaseRegistry`] (see [`watch`]).
 //
 // `Weak`: con trỏ không tính vào số chủ sở hữu của `Arc`; khi chủ cuối cùng bỏ đi, vùng nhớ được giải phóng và
 // `Weak` chỉ còn biết "đã mất". Dùng nó để hỏi "còn ai giữ registry không" mà chính câu hỏi không giữ registry sống.
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct RegistryWatch(Weak<Inner>);
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl RegistryWatch {
     /// Something still holds the registry (a clone of it, or a service built on it).
     pub fn is_alive(&self) -> bool {
         self.0.strong_count() > 0
+    }
+}
+
+/// The registry according to `config`: `base` is the configuration of the control database (`DATABASE_URL`), used
+/// as the template when opening other placements. (A module that needs a registry of its own, in a test, uses
+/// [`DatabaseRegistry::single`].)
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub fn registry(
+    control: Database,
+    base: DatabaseConfig,
+    config: TenancyConfig,
+) -> DatabaseRegistry {
+    DatabaseRegistry::build(control, Some(base), config)
+}
+
+/// A handle that does not keep `registry` alive: tells whether anything still holds the registry (and with it every
+/// placement pool) once the program built on it was dropped. For leak checks in tests.
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub fn watch(registry: &DatabaseRegistry) -> RegistryWatch {
+    RegistryWatch(Arc::downgrade(&registry.0))
+}
+
+/// Number of placement pools currently open (the control database not counted).
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub fn open_databases(registry: &DatabaseRegistry) -> usize {
+    lock(&registry.0.pools).open.len()
+}
+
+/// Closes every placement pool this registry opened (the control database is the caller's to close) and
+/// waits for their connections to close. Call it when done with the registry, before closing the control
+/// database: dropping the program also frees the pools, but their connections then close in the background
+/// with nobody waiting, and a clone of a pool kept elsewhere keeps it open. The registry stays usable: a later
+/// [`placement_database`](DatabaseRegistry::placement_database) opens a new pool. Not for a server that is serving
+/// requests: a request holding a clone of a closed pool gets an error.
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub async fn close_placements(registry: &DatabaseRegistry) {
+    // Dọn sổ dưới khoá `opening`: lời gọi `placement_database` đang mở pool phải xong trước, nên không chèn được
+    // pool vào sổ vừa dọn (pool đó sẽ không bao giờ được đóng). Thả khoá TRƯỚC khi chờ đóng: đóng pool chờ mọi kết
+    // nối đang mượn trả về, mà bên đang mượn có thể đang chờ khoá này để mở placement khác. Lấy pool ra khỏi sổ (và
+    // xoá bộ nhớ đệm khách giữ bản clone của chúng) trong một khối riêng: không giữ `Mutex` thường qua `.await`.
+    let open: Vec<(PlacementId, Database)> = {
+        let _opening = registry.0.opening.lock().await;
+        let open = lock(&registry.0.pools)
+            .open
+            .drain()
+            .map(|(id, (_, database))| (id, database))
+            .collect();
+        lock(&registry.0.tenants).clear();
+        lock(&registry.0.slugs).clear();
+        open
+    };
+    // `close` của sqlx đóng pool cho MỌI bản clone (service nào còn giữ bản clone thì lần dùng sau báo "pool đã
+    // đóng"), nên kết nối được trả cho server Postgres ngay, không đợi tiến trình kết thúc.
+    for (id, database) in open {
+        if let Err(error) = database.close().await {
+            tracing::warn!(placement_id = %id, error = %error, "cannot close a placement pool");
+        }
     }
 }
 
@@ -147,12 +206,6 @@ impl DatabaseRegistry {
     /// Registry of `single` mode: every request is the default tenant on `control`.
     pub fn single(control: Database) -> Self {
         Self::build(control, None, TenancyConfig::default())
-    }
-
-    /// Registry according to `config`: `base` is the configuration of the control database
-    /// (`DATABASE_URL`), used as the template when opening other placements.
-    pub fn new(control: Database, base: DatabaseConfig, config: TenancyConfig) -> Self {
-        Self::build(control, Some(base), config)
     }
 
     fn build(control: Database, base: Option<DatabaseConfig>, config: TenancyConfig) -> Self {
@@ -184,12 +237,6 @@ impl DatabaseRegistry {
     /// Configuration of the control database (`DATABASE_URL`); `None` for a [`single`](Self::single) registry.
     pub(crate) fn control_config(&self) -> Option<&DatabaseConfig> {
         self.0.base.as_ref()
-    }
-
-    /// A handle that does not keep the registry alive: tells whether anything still holds the registry (and with
-    /// it every placement pool) once the program built on it was dropped. For leak checks in tests.
-    pub fn watch(&self) -> RegistryWatch {
-        RegistryWatch(Arc::downgrade(&self.0))
     }
 
     /// The control database (placement `main`): the control-plane tables and the default tenant's data.
@@ -396,13 +443,13 @@ impl DatabaseRegistry {
 
     /// The root key used to open encrypted placement URLs. Set once (the `kernel` module sets it at startup);
     /// later calls are ignored.
-    pub fn use_secret_key(&self, key: SecretKey) {
+    pub(crate) fn use_secret_key(&self, key: SecretKey) {
         let _ = self.0.secret.set(key);
     }
 
     /// The shared storage (`shared`, of the `files` module) and the opener for a placement's own storage
     /// (`opener`). Set once (`Modules::start_in` sets it after every module starts); later calls are ignored.
-    pub fn use_storage(
+    pub(crate) fn use_storage(
         &self,
         shared: Option<Arc<dyn Storage>>,
         opener: Option<Arc<dyn StorageOpener>>,
@@ -416,7 +463,7 @@ impl DatabaseRegistry {
     }
 
     /// Opens the value `sealed` (the `storage_sealed` column of placement `id`).
-    pub async fn storage_location(
+    pub(crate) async fn storage_location(
         &self,
         id: PlacementId,
         sealed: &str,
@@ -431,7 +478,7 @@ impl DatabaseRegistry {
     }
 
     /// The own file storage of placement `id` (re-reads the table); `None`: the placement uses the shared storage.
-    pub async fn placement_storage(
+    pub(crate) async fn placement_storage(
         &self,
         id: PlacementId,
     ) -> Result<Option<Arc<dyn Storage>>, Error> {
@@ -501,7 +548,7 @@ impl DatabaseRegistry {
     }
 
     /// Drops every tenant on placement `id` from the cache (after its `schema_state` or file storage changes).
-    pub fn invalidate_placement(&self, id: PlacementId) {
+    pub(crate) fn invalidate_placement(&self, id: PlacementId) {
         lock(&self.0.stores).remove(&id);
         let gone: Vec<TenantId> = lock(&self.0.tenants)
             .iter()
@@ -602,42 +649,6 @@ impl DatabaseRegistry {
             }
         }
         Ok(database)
-    }
-
-    /// Number of placement pools currently open (the control database not counted).
-    pub fn open_databases(&self) -> usize {
-        lock(&self.0.pools).open.len()
-    }
-
-    /// Closes every placement pool this registry opened (the control database is the caller's to close) and
-    /// waits for their connections to close. Call it when done with the registry, before closing the control
-    /// database: dropping the program also frees the pools, but their connections then close in the background
-    /// with nobody waiting, and a clone of a pool kept elsewhere keeps it open. The registry stays usable: a later
-    /// [`placement_database`](Self::placement_database) opens a new pool. Not for a server that is serving
-    /// requests: a request holding a clone of a closed pool gets an error.
-    pub async fn close_placements(&self) {
-        // Dọn sổ dưới khoá `opening`: lời gọi `placement_database` đang mở pool phải xong trước, nên không chèn được
-        // pool vào sổ vừa dọn (pool đó sẽ không bao giờ được đóng). Thả khoá TRƯỚC khi chờ đóng: đóng pool chờ mọi kết
-        // nối đang mượn trả về, mà bên đang mượn có thể đang chờ khoá này để mở placement khác. Lấy pool ra khỏi sổ (và
-        // xoá bộ nhớ đệm khách giữ bản clone của chúng) trong một khối riêng: không giữ `Mutex` thường qua `.await`.
-        let open: Vec<(PlacementId, Database)> = {
-            let _opening = self.0.opening.lock().await;
-            let open = lock(&self.0.pools)
-                .open
-                .drain()
-                .map(|(id, (_, database))| (id, database))
-                .collect();
-            lock(&self.0.tenants).clear();
-            lock(&self.0.slugs).clear();
-            open
-        };
-        // `close` của sqlx đóng pool cho MỌI bản clone (service nào còn giữ bản clone thì lần dùng sau báo "pool đã
-        // đóng"), nên kết nối được trả cho server Postgres ngay, không đợi tiến trình kết thúc.
-        for (id, database) in open {
-            if let Err(error) = database.close().await {
-                tracing::warn!(placement_id = %id, error = %error, "cannot close a placement pool");
-            }
-        }
     }
 
     fn touch(&self, id: PlacementId) -> Option<Database> {

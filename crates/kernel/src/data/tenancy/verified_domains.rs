@@ -215,7 +215,7 @@ mod tests {
             .await
             .unwrap();
         let tenancy = TenancyConfig { mode, ..TenancyConfig::default() };
-        DatabaseRegistry::new(database, config.database, tenancy)
+        crate::host::tenancy::registry(database, config.database, tenancy)
     }
 
     async fn add(registry: &DatabaseRegistry, domain: &str, tenant: Uuid, status: &str) {

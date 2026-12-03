@@ -27,6 +27,11 @@ ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
     RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo/registry/src=/cargo-registry"
 # cargo-auditable nhúng danh sách crate Rust đúng như lúc build vào binary (đoạn `.dep-v0`), để máy quét lỗ hổng
 # (cargo audit bin, Syft, Trivy) thấy crate trong binary đã strip (SBOM, docs/COMPATIBILITY.md).
+# `make`: jemalloc (bộ cấp phát của binary, `tikv-jemalloc-sys`) build bằng autoconf + make; image `-slim` có gcc
+# nhưng không có make, thiếu thì build.rs của nó báo "failed to execute command: No such file or directory".
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends make \
+    && rm -rf /var/lib/apt/lists/*
 RUN cargo install cargo-chef --locked --version 0.1.78 \
     && cargo install cargo-auditable --locked --version 0.7.7 \
     && cargo install cargo-about --locked --version 0.9.3 --features cli

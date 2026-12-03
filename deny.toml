@@ -48,6 +48,10 @@ allow = [
   "BSD-2-Clause",
 ]
 confidence-threshold = 0.9
+# Apache-2.0 kèm ngoại lệ LLVM (thoáng hơn Apache-2.0 trơn): chỉ `ar_archive_writer`, build-dependency của `psm`
+# — bộ nới stack mà `pest` (parser của `async-graphql`, GraphQL bước 71 G7) dùng để truy vấn lồng sâu không tràn
+# stack. Không vào binary.
+exceptions = [{ allow = ["Apache-2.0 WITH LLVM-exception"], crate = "ar_archive_writer" }]
 
 [bans]
 # Hai phiên bản của cùng một thư viện làm binary phình ra nhưng không sai; với

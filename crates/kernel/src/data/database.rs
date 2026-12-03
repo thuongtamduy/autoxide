@@ -498,7 +498,7 @@ fn probe_target(url: &str) -> Option<(String, u16)> {
 }
 
 /// A dedicated connection to the main database, outside the two pools: the migration lock on Postgres
-/// ([`MigrationLock`](crate::migration::MigrationLock)) keeps its transaction open for the whole migration
+/// (the migration lock of the binary) keeps its transaction open for the whole migration
 /// without taking a connection from the write pool.
 pub(crate) async fn dedicated_connection(
     config: &DatabaseConfig,
