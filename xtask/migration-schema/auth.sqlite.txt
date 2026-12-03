@@ -1254,6 +1254,30 @@
     FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
 
+## m0052_api_key_records
+~ table auth_api_key
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column name varchar(100) NOT NULL
+    column prefix varchar(16) NOT NULL
+    column key_hash varchar(64) NOT NULL
+    column expires_at timestamp_with_timezone_text NULL
+    column last_used_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column kind varchar(16) NOT NULL DEFAULT 'human'
+    column allowed_ips text NULL
+    column rotated_from uuid_text NULL
+    column status varchar(16) NOT NULL DEFAULT 'active'
+    column approved_by uuid_text NULL
+    column approved_at timestamp_with_timezone_text NULL
+    column records_only boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_api_key_hash_unique (tenant_id, key_hash)
+    index auth_api_key_user_idx (tenant_id, user_id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid_text NOT NULL

@@ -1658,12 +1658,14 @@ export type CatalogCreateProduct = {
   kind: "physical" | "digital" | "service" | "bundle";
   /** Language of `text`; becomes the default language of the product. */
   locale: string;
+  /** `true` when stock is tracked by lot (batch and expiry). */
   lot_tracked?: boolean;
   /**
    * The organization unit that owns the product; you need `catalog.products.write` there.
    * Omit when you work in one unit only (or for the whole tenant).
    */
   org_id?: string | null;
+  /** `true` when each unit has its own serial number. */
   serial_tracked?: boolean;
   /** Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`). */
   tax_category: string;
@@ -27911,6 +27913,7 @@ export type PlanRequest = {
   requires_kyc?: boolean;
   /** 0 to 3650; default 90. */
   retention_days?: number;
+  /** `true` to fill a new tenant on this plan with sample data. */
   sample_data?: boolean;
   /**
    * New tenants may choose this plan when they sign up by themselves (an active base plan;
@@ -49563,7 +49566,7 @@ export interface paths {
   "/api/v1/orders/carts/{id}": {
     /** Read a cart with its quote. */
     get: {
-      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: TaxBuyerKind }; };
+      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: "consumer" | "business" | "enterprise" }; };
       responses: {
         200: Data_OrdersCart;
         400: Problem;

@@ -4948,6 +4948,7 @@
             "x-autoxide-untrusted": true
           },
           "lot_tracked": {
+            "description": "`true` when stock is tracked by lot (batch and expiry).",
             "type": "boolean"
           },
           "org_id": {
@@ -4959,6 +4960,7 @@
             ]
           },
           "serial_tracked": {
+            "description": "`true` when each unit has its own serial number.",
             "type": "boolean"
           },
           "tax_category": {
@@ -62660,6 +62662,8 @@
         "description": "Company details for a VAT invoice.",
         "properties": {
           "address": {
+            "maxLength": 400,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -62667,11 +62671,11 @@
             "x-autoxide-untrusted": true
           },
           "email": {
+            "format": "email",
             "type": [
               "string",
               "null"
-            ],
-            "x-autoxide-untrusted": true
+            ]
           },
           "kind": {
             "description": "`business` (default with a tax code: a household business, state agency or other buyer not known to be an\nenterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit\ntax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in\nVietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout\nneeds `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).",
@@ -62684,6 +62688,8 @@
           },
           "name": {
             "description": "Company name, required with `tax_code`.",
+            "maxLength": 200,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -62693,6 +62699,8 @@
           "tax_code": {
             "description": "Tax code of the company (10 or 13 digits, or a 12-digit personal id); omit for a consumer\ninvoice.",
             "example": "0101234567",
+            "maxLength": 14,
+            "minLength": 10,
             "type": [
               "string",
               "null"
@@ -89453,6 +89461,7 @@
             "type": "integer"
           },
           "sample_data": {
+            "description": "`true` to fill a new tenant on this plan with sample data.",
             "type": "boolean"
           },
           "self_signup": {
@@ -240677,7 +240686,13 @@
             "name": "buyer_kind",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/TaxBuyerKind"
+              "description": "Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled\n`vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT\n\"not declared, not paid\" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that\ntreatment: a `business` buyer of unknown kind pays the full rate.",
+              "enum": [
+                "consumer",
+                "business",
+                "enterprise"
+              ],
+              "type": "string"
             }
           },
           {

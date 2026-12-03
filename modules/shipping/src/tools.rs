@@ -31,11 +31,13 @@ use crate::shipments::ShipmentFilter;
 pub(crate) struct QuoteInput {
     /// The selling store; methods of the units above it apply too.
     pub org_id: Uuid,
+    /// Organization the goods ship from. Omit for the default.
     pub origin_org_id: Option<Uuid>,
     /// Where to deliver; leave out for store pickup only.
     #[schema(inline)]
     pub destination: Option<PostalAddressRequest>,
     #[schema(inline)]
+    /// The items to ship: variant and quantity.
     pub items: Vec<ItemBody>,
     /// Order value after discounts, in minor units (e.g. `"250000"` dong), for free shipping.
     pub order_value: String,
@@ -50,9 +52,12 @@ pub(crate) struct QuoteInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingListShipmentsInput)]
 pub(crate) struct ListShipmentsInput {
+    /// Id of the order.
     pub order_id: Option<Uuid>,
     #[schema(inline)]
+    /// Filter by status.
     pub status: Option<ShipmentStatus>,
+    /// Only this organization (branch, store or warehouse). Omit for every organization the caller may see.
     pub org_id: Option<Uuid>,
     /// Tracking number of the carrier.
     pub tracking: Option<String>,
@@ -78,10 +83,12 @@ pub(crate) struct ShipmentId {
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingUpdateStatusInput)]
 pub(crate) struct UpdateStatusInput {
+    /// Id of the record to change.
     pub id: Uuid,
     #[schema(inline)]
     pub status: ShipmentStatus,
     #[serde(default)]
+    /// Free-text note recorded with the status change.
     pub note: String,
 }
 
@@ -92,7 +99,9 @@ pub(crate) struct UpdateStatusInput {
 pub(crate) struct ListDiscrepanciesInput {
     /// `open` or `resolved`.
     pub status: Option<String>,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
     pub limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
     pub cursor: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,

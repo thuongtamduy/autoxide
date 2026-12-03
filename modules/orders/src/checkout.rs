@@ -171,8 +171,9 @@ fn check_contact(contact: &Contact, problems: &mut Vec<FieldError>) {
             "give both `proxy_name` and `proxy_phone` of the person collecting, or neither",
         )),
     }
-    if contact.email.as_deref().is_some_and(|email| !email.contains('@') || email.len() > 320) {
-        problems.push(FieldError::new("contact.email", "format", "must be an email address"));
+    // Email liên hệ có thể lên hoá đơn (`buyer_of` lấy nó khi thiếu email xuất hoá đơn): cùng luật với `invoices`.
+    if let Some(email) = contact.email.as_deref() {
+        crate::invoice_request::check_email(email, "contact.email", problems);
     }
 }
 
@@ -224,7 +225,7 @@ impl OrdersService {
         price_input.payment_method = Some(input.payment_method.clone());
         // Thông tin xuất hoá đơn đưa lúc đặt quyết loại người mua tính thuế (giỏ phải xem với cùng `?buyer_kind=`).
         // Sai thì loại người mua khác đi, báo giá lệch: không so báo giá, báo lỗi của trường cùng mọi lỗi khác một lần —
-        // không phải `orders.quote_changed`.
+        // không phải `orders.quote_changed`. Cố ý: báo giá hết hạn / hàng hết chỉ hiện ở lượt gọi sau khi sửa xong.
         let mut problems = Vec::new();
         let invoice_request = InvoiceRequest::parse(input.invoice_request.as_ref(), &mut problems);
         let request_valid = problems.is_empty();

@@ -73,7 +73,9 @@ pub(crate) struct SaveCollectionInput {
     sort: Option<String>,
     /// A public picture (media item id).
     media_id: Option<Uuid>,
+    /// When the collection starts showing (RFC 3339, UTC). Omit to show at once.
     starts_at: Option<Timestamp>,
+    /// When the collection stops showing (RFC 3339, UTC). Omit for no end.
     ends_at: Option<Timestamp>,
     /// Texts by language (e.g. `{"vi": {"title": "…"}}`).
     #[serde(default)]

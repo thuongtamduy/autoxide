@@ -336,6 +336,12 @@ mod tests {
             let (_, by_subject) = get(&app, "/api/v1/audit?subject=auth.user:2", "auditor").await;
             assert_eq!(by_subject["data"][0]["actor_user_id"], json!(bob));
             assert_eq!(by_subject["data"][0]["actor_kind"], "user");
+            // Giá trị lọc lạ báo lỗi, không trả danh sách rỗng.
+            let (status, bad) = get(&app, "/api/v1/audit?subject=bad&module=nope", "auditor").await;
+            let fields: Vec<_> =
+                bad["errors"].as_array().unwrap().iter().map(|e| e["field"].clone()).collect();
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+            assert_eq!(fields, vec![json!("subject"), json!("module")]);
             let (_, users) = get(&app, "/api/v1/audit?actor_kind=user", "auditor").await;
             assert_eq!(users["data"].as_array().unwrap().len(), 3);
             let (_, system) = get(&app, "/api/v1/audit?actor_kind=system", "auditor").await;

@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use crate::api::PriceQuery;
 use crate::http::dto::{
-    CategoryResponse, CreateProductRequest, KindDto, ProductListItem, ProductResponse, StatusDto,
-    VariantRequest, VariantResponse,
+    CategoryResponse, CreateProductRequest, KindDto, PriceListResponse, ProductListItem,
+    ProductResponse, StatusDto, VariantRequest, VariantResponse,
 };
 use crate::http::pricing::{AddedPricesResponse, ResolvedPriceResponse};
 use crate::http::products::{ProductsQuery, UpdateVariantRequest};
@@ -36,11 +36,16 @@ use crate::service::CatalogService;
 #[schema(as = CatalogListProductsInput)]
 pub(crate) struct ListProductsInput {
     #[schema(inline)]
+    /// Only products with this status (`draft`, `active`, `inactive`, `archived`).
     pub status: Option<StatusDto>,
     #[schema(inline)]
+    /// Only products of this kind (`physical`, `digital`, `service`, `bundle`).
     pub kind: Option<KindDto>,
+    /// Only this organization (branch, store or warehouse). Omit for every organization the caller may see.
     pub org_id: Option<Uuid>,
+    /// Only products in this category.
     pub category_id: Option<Uuid>,
+    /// Only products with this readiness: `ready`, `missing_attributes`, `missing_documents` or `restricted`.
     pub readiness: Option<String>,
     /// Words in the name, SKU or short description.
     pub q: Option<String>,
@@ -66,14 +71,19 @@ pub(crate) struct ProductId {
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateProductInput)]
 pub(crate) struct UpdateProductInput {
+    /// Id of the product.
     pub id: Uuid,
+    /// Tax category code; must be one of `GET /api/v1/tax/categories`.
     pub tax_category: Option<String>,
     /// `null` removes the warranty.
     #[serde(default, deserialize_with = "crate::http::dto::present")]
     #[schema(value_type = Option<i32>, nullable)]
     pub warranty_months: Option<Option<i32>>,
+    /// `true` when stock is tracked by lot.
     pub lot_tracked: Option<bool>,
+    /// `true` when each unit has its own serial number.
     pub serial_tracked: Option<bool>,
+    /// Language of the default texts, e.g. `vi` or `en`.
     pub default_locale: Option<String>,
 }
 
@@ -82,6 +92,7 @@ pub(crate) struct UpdateProductInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogSetStatusInput)]
 pub(crate) struct SetStatusInput {
+    /// Id of the product.
     pub id: Uuid,
     #[schema(inline)]
     pub status: StatusDto,
@@ -109,10 +120,12 @@ pub(crate) struct UpsertVariantInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogAddPricesInput)]
 pub(crate) struct AddPricesInput {
+    /// Id of the price list to add prices to; list them with `catalog.list_price_lists`.
     pub price_list_id: Uuid,
     /// Your code for this change; the same reference and content again adds nothing.
     pub reference: String,
     #[schema(inline)]
+    /// The prices to add: one per variant and currency.
     pub prices: Vec<PriceItemInput>,
 }
 
@@ -149,10 +162,13 @@ fn minor(raw: &str, field: &str) -> Result<i64, Error> {
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogResolvePriceInput)]
 pub(crate) struct ResolvePriceInput {
+    /// Id of the product variant.
     pub variant_id: Uuid,
     /// The store selling.
     pub org_id: Uuid,
+    /// ISO 4217 currency code, e.g. `VND`.
     pub currency: String,
+    /// Code of the customer group whose price list applies. Omit for the default price.
     pub customer_group: Option<String>,
     /// Default: now.
     pub at: Option<Timestamp>,
@@ -170,7 +186,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
     // Mỗi tool giữ một bản `Arc` của service (clone `Arc` chỉ tăng bộ đếm tham chiếu).
     let s = || service.clone();
     let (list, get, create, update, status, delete) = (s(), s(), s(), s(), s(), s());
-    let (variant, categories, prices, resolve) = (s(), s(), s(), s());
+    let (variant, categories, prices, resolve, price_lists) = (s(), s(), s(), s(), s());
     let mut tools = vec![
         Tool::new(
             "list_products",
@@ -313,6 +329,25 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
             },
         )
         .requires(PRODUCTS_WRITE),
+        Tool::new(
+            "list_price_lists",
+            "List the price lists in your scope (id, unit, currency, audience, customer group): \
+             `catalog.add_prices` and `catalog.resolve_price` need a list's `id`. A new install has \
+             none; create the first one over REST (`POST /api/v1/catalog/price-lists`). Follow \
+             `pagination.next_cursor` for more.",
+            move |tenant: TenantContext, principal: Principal, input: PriceListsInput| {
+                let service = price_lists.clone();
+                async move {
+                    let page = PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false))
+                        .page()?;
+                    let found = service.list_price_lists(&tenant, &principal, &page).await?;
+                    Ok::<Page<PriceListResponse>, Error>(found.map(PriceListResponse::from))
+                }
+            },
+        )
+        .requires(PRICES_READ)
+        .read_only(),
         // mcp-principal: danh mục chung của khách, không gắn nút tổ chức; REST `GET /categories` cũng trả cả khách.
         Tool::new(
             "list_categories",
@@ -404,6 +439,21 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
     tools.extend(crate::collections::tools::all(service));
     tools.extend(crate::tools_assist::all(service));
     tools
+}
+
+/// One page of the price lists: the same as the query parameters of `GET /api/v1/catalog/price-lists`.
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = CatalogListPriceListsInput)]
+pub(crate) struct PriceListsInput {
+    /// Maximum number of price lists, 1 to 200. Defaults to 50.
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc`.
+    pub order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    pub count: Option<bool>,
 }
 
 /// One page of the categories: the same as the query parameters of `GET /api/v1/catalog/categories`.

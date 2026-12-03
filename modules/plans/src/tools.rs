@@ -89,24 +89,33 @@ pub(crate) struct UpdatePlanInput {
     /// Name shown to customers, 1 to 200 characters.
     name: String,
     #[serde(default)]
+    /// What the plan includes.
     description: String,
     /// `base` or `addon`.
     kind: String,
     /// `draft` or `active`.
     status: String,
     #[serde(default)]
+    /// `true` to make this the plan new tenants get.
     is_default: bool,
     #[serde(default)]
+    /// Length of the free trial in days; 0 for none.
     trial_days: i32,
+    /// Days after a missed renewal before the tenant is limited.
     grace_days: i32,
+    /// Days after the grace period before the tenant is suspended.
     suspend_days: i32,
+    /// Days data is kept after the tenant is closed.
     retention_days: i32,
+    /// Days before the period ends that the renewal notice is sent.
     renewal_lead_days: i32,
     /// `shared` or `dedicated`.
     placement: String,
     #[serde(default)]
+    /// `true` when a tenant must pass identity verification to use this plan.
     requires_kyc: bool,
     #[serde(default)]
+    /// `true` to fill a new tenant on this plan with sample data.
     sample_data: bool,
     /// New tenants may choose this plan when they sign up by themselves.
     #[serde(default)]
