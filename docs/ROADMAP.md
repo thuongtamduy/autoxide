@@ -116,58 +116,33 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G2 — Không để thư viện níu chân
 
+Đã xong (xem `docs/roadmap/done.md`, mục "G2"): lớp HTTP và `db` của kernel, 39 module chuyển xong, `Executor` niêm
+phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
+
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
-      utoipa (gate kiểm)
-      - [x] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
-            `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
-            `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
-            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật — xong: impl chung gỡ,
-            `Executor` niêm phong; kết nối thô của `Database` chỉ có khi bật `unstable` (`docs/DECISIONS.md`)
-      - [x] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
-            kernel luôn bật (testkit là thành viên) — code của binary gọi API chỉ công khai khi `testing` (vd
-            `TenantContext::database()`) qua gate, chỉ vỡ khi dựng `-p autoxide`. Thêm bước `cargo check -p autoxide`
-            (hay clippy) không bật `testing` vào gate — xong: `gate.sh` chạy thêm `cargo clippy -p autoxide`
-      - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
-            `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
-            `notes` không còn khai thư viện bọc ở `[dependencies]`
-      - [x] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
-            `autoxide_kernel::http::build` thôi trả `axum::Router` (phần `TestResponse` / `TestRequest` /
-            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`) — xong: `http::AppRouter` kín; `serve` nhận nó
-      - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
-            cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
-            `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
-- [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `cargo autoxide check` chặn phụ thuộc trực tiếp vào
-      thư viện đã có lớp
-      - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
-            `catalog` đã chuyển
-      - [x] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
-            xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
-            `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
-            bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
-            chặn thêm ký tự định dạng (Cf) ở `email::is_valid` — xong: `http::check::email` gọi
-            `email::is_valid` trên dạng chuẩn hoá; chặn ký tự vô hình / giả dạng, tên miền Unicode phải ở dạng chuẩn IDNA
-      - [x] Rủi ro nhỏ (kiểm độc lập G2 email): `auth` còn luật email HTML5 riêng (xong: `auth` dùng `email::is_valid`) (`html5_email`,
-            `modules/auth/src/user/service.rs`) — chuyển sang `email::is_valid` (đổi luật đăng ký tài khoản: cần kiểm
-            độc lập); tên miền IDN trông giống chữ Latin (Cyrillic `е`) vẫn hợp lệ — việc của nhà đăng ký tên miền;
-            dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`normalize` chưa đưa về một dạng), `İ`
-            trong tên miền thành `i̇`; phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong
-            chữ khác (U+0660, U+00B7)
-      - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
-            `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
-            trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
-            stream), `Headers` làm extractor, `version::none_match`, `response::Saved<T>` (201 khi tạo, 200 khi đã
-            có), testkit `TestRequest::chunks`, `RelocateTable::copy_into` / `clean_from` trên handle của `db` +
-            `RelocationContext::source_snapshot`, `db::Snapshot`, `ControlPlane::all_tenants_in`,
-            `TenantDb::write_with_retry`, `time::TimeUnit`. Xong cả cụm:
-            `idempotency`, `esms`, `einvoice_sepay`, `mail`, `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong
-            `TenantTx`), `sepay`, `momo`, `files`, `audit`
-      - Cụm 2: `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
-        `autoxide_testkit::control_plane`); `comments` xong (kèm `Find::page_tiers`/`page_keyed`, phép tính cột `i32`,
-        `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`); `forms` xong (kèm
-        `http::JsonSchema`); `media` xong (kèm khoảng byte, `inline`, `headers_only` cho `http::StreamedDownload`) —
-        cụm 2 xong
-- [ ] Nhịp và công cụ nâng thư viện: `cargo xtask upgrade` hỗ trợ bản lớn (chạy thử, báo chỗ vỡ), giảm crate trùng phiên
-      bản trong `Cargo.lock`, theo dõi hai cảnh báo RUSTSEC đang bỏ qua của `webauthn_rp`
+      utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
+      - [ ] Migration: `migration/manager.rs` (28), `migration/schema.rs` (50) — `SchemaManager` / bộ dựng bảng còn
+            là kiểu của sea-query; cần lớp migration riêng của kernel (`migration::{Plan, Table, …}` đã có cho module)
+      - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
+            `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
+            `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
+            kiểu tài liệu OpenAPI của kernel
+      - [ ] Kiểu của `http` / `axum`: `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
+            `body_limit.rs`, `deprecation.rs`, `request_id.rs`, `ops/telemetry.rs`; testkit `provider.rs` (`HeaderMap`,
+            `Method`, `HeaderName`) — cần `http::Headers` / `Method` của kernel dùng ở chữ ký
+      - [ ] SeaORM còn lại: `tenancy/scope.rs` (`TenantScoped`), `security/access/decision.rs` (`scope_condition`),
+            `job/claim.rs`; testkit `lib.rs` (`connect`, `backend`), `bench_seed.rs`, `ownership.rs`, `schema.rs`
+      - [ ] `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
+            còn dùng; `xtask/time-legacy-baseline.txt`)
+      - [ ] Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
+            chuyển sang handle của `db` rồi gỡ hàm đó
+- [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
+      `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
+      `tokio-tungstenite` 0.30 (`--try`: workspace biên dịch được ngay, còn chạy test) — mỗi cái thử bằng
+      `cargo xtask deps --try <crate>` rồi nâng trên một nhánh
+- Rủi ro nhỏ (kiểm độc lập G2 email): tên miền / phần trước `@` có chữ trông giống Latin (Cyrillic `е`) vẫn hợp lệ;
+  dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`email::normalize` chưa đưa về một dạng);
+  phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong chữ khác (U+0660, U+00B7)
 
 ### G3 — Nâng cấp một nút
 
