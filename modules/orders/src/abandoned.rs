@@ -99,33 +99,7 @@ impl OrdersService {
 
     /// Xoá một lô giỏ quá hạn trong `database` (mọi khách); trả số giỏ đã xoá.
     pub(crate) async fn purge_carts(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
-        // tenant-scope: job xoá giỏ quá hạn của mọi khách; mỗi giỏ xoá theo đúng `tenant_id` của nó.
-        let due: Vec<(TenantKey, Uuid)> = database
-            .read()
-            .find::<Cart>()
-            .filter(Cart::EXPIRES_AT.lt(crate::service::now()))
-            .select((Cart::TENANT_ID, Cart::ID))
-            .limit(BATCH * 5)
-            .all()
-            .await?;
-        let mut purged = 0;
-        for (tenant_id, id) in due {
-            let transaction = database.begin_write().await?;
-            transaction
-                .delete::<CartLine>()
-                .filter(CartLine::TENANT_ID.eq(tenant_id))
-                .filter(CartLine::CART_ID.eq(id))
-                .exec()
-                .await?;
-            purged += transaction
-                .delete::<Cart>()
-                .filter(Cart::TENANT_ID.eq(tenant_id))
-                .filter(Cart::ID.eq(id))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-        }
-        Ok(purged)
+        purge_carts(database).await
     }
 
     /// Một trang giỏ theo trạng thái trong phạm vi `orders.read` của nhân viên, mới trước.
@@ -147,4 +121,36 @@ impl OrdersService {
         }
         select.page(Cart::ID, page).await
     }
+}
+
+/// Xoá một lô giỏ quá hạn trong `database` (mọi khách); trả số giỏ đã xoá. Dùng chung cho module bật (service) và
+/// tắt (`jobs::DormantPurge`): giỏ của một người không được giữ quá hạn chỉ vì module tắt.
+pub(crate) async fn purge_carts(database: &AllTenants<'_>) -> Result<u64, Error> {
+    // tenant-scope: job xoá giỏ quá hạn của mọi khách; mỗi giỏ xoá theo đúng `tenant_id` của nó.
+    let due: Vec<(TenantKey, Uuid)> = database
+        .read()
+        .find::<Cart>()
+        .filter(Cart::EXPIRES_AT.lt(crate::service::now()))
+        .select((Cart::TENANT_ID, Cart::ID))
+        .limit(BATCH * 5)
+        .all()
+        .await?;
+    let mut purged = 0;
+    for (tenant_id, id) in due {
+        let transaction = database.begin_write().await?;
+        transaction
+            .delete::<CartLine>()
+            .filter(CartLine::TENANT_ID.eq(tenant_id))
+            .filter(CartLine::CART_ID.eq(id))
+            .exec()
+            .await?;
+        purged += transaction
+            .delete::<Cart>()
+            .filter(Cart::TENANT_ID.eq(tenant_id))
+            .filter(Cart::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+    }
+    Ok(purged)
 }

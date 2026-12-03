@@ -23,3 +23,5 @@ __pycache__/
 # Bản OpenAPI mới mà `check_openapi_snapshot` của testkit ghi cạnh bản chụp khi lệch: xem rồi thay, không commit.
 *.json.new
 *.txt.new
+# File mẫu của định dạng backup (hợp đồng, test giữ hợp đồng đọc lại nó).
+!/crates/app/fixtures/backup-*/database.sqlite

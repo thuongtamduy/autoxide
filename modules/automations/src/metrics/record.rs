@@ -161,26 +161,27 @@ impl Automations {
             .await?;
         transaction.commit().await
     }
+}
 
-    /// Dọn số liệu theo giờ và dấu event đã cộng quá hạn của `database`.
-    pub(crate) async fn prune_metrics(&self, database: &AllTenants<'_>) -> Result<(), Error> {
-        let now = now();
-        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
-        // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
-        // database) suốt lượt dọn.
-        let transaction = database.begin_write().await?;
-        transaction
-            .delete::<metric_hour::Model>()
-            .filter(metric_hour::Model::HOUR.lt(now - Duration::from_hours(24 * KEEP_DAYS)))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        let transaction = database.begin_write().await?;
-        transaction
-            .delete::<metric_seen::Model>()
-            .filter(metric_seen::Model::CREATED_AT.lt(now - Duration::from_hours(24 * SEEN_DAYS)))
-            .exec()
-            .await?;
-        transaction.commit().await
-    }
+/// Dọn số liệu theo giờ và dấu event đã cộng quá hạn của `database`. Không cần service: dùng chung cho module bật
+/// (`Automations::prune`) và tắt (`schedule::DormantPrune`).
+pub(crate) async fn prune_metrics(database: &AllTenants<'_>) -> Result<(), Error> {
+    let now = now();
+    // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
+    // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
+    // database) suốt lượt dọn.
+    let transaction = database.begin_write().await?;
+    transaction
+        .delete::<metric_hour::Model>()
+        .filter(metric_hour::Model::HOUR.lt(now - Duration::from_hours(24 * KEEP_DAYS)))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    let transaction = database.begin_write().await?;
+    transaction
+        .delete::<metric_seen::Model>()
+        .filter(metric_seen::Model::CREATED_AT.lt(now - Duration::from_hours(24 * SEEN_DAYS)))
+        .exec()
+        .await?;
+    transaction.commit().await
 }

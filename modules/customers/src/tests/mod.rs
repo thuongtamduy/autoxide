@@ -3,6 +3,7 @@
 //! event giống `orders::lifecycle::payload`), `OrderExtensions` giả giữ `BuyerGroups` được cắm vào,
 //! `AccountVerification` giả trả số đã xác thực.
 
+mod dormant;
 mod engagement;
 pub(crate) mod fake_shop;
 mod groups;

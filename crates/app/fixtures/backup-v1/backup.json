@@ -1,0 +1,453 @@
+{
+  "format": 1,
+  "autoxide": "0.21.0",
+  "created_at": "2026-12-03T19:40:52.946482Z",
+  "source": "sqlite",
+  "tables": [
+    {
+      "table": "kernel_secrets",
+      "rows": 0
+    },
+    {
+      "table": "kernel_placements",
+      "rows": 1
+    },
+    {
+      "table": "kernel_tenants",
+      "rows": 1
+    },
+    {
+      "table": "kernel_tenant_domains",
+      "rows": 0
+    },
+    {
+      "table": "kernel_user_flags",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_settings",
+      "rows": 0
+    },
+    {
+      "table": "kernel_events",
+      "rows": 0
+    },
+    {
+      "table": "kernel_jobs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_moves",
+      "rows": 0
+    },
+    {
+      "table": "kernel_org_units",
+      "rows": 0
+    },
+    {
+      "table": "kernel_org_closure",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_exports",
+      "rows": 0
+    },
+    {
+      "table": "kernel_sequences",
+      "rows": 0
+    },
+    {
+      "table": "kernel_migration_runs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_job_runs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_saved_views",
+      "rows": 0
+    },
+    {
+      "table": "kernel_work_states",
+      "rows": 0
+    },
+    {
+      "table": "kernel_record_notes",
+      "rows": 0
+    },
+    {
+      "table": "kernel_approval_requests",
+      "rows": 0
+    },
+    {
+      "table": "kernel_reason_codes",
+      "rows": 0
+    },
+    {
+      "table": "kernel_connection_status",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tags",
+      "rows": 0
+    },
+    {
+      "table": "kernel_record_tags",
+      "rows": 0
+    },
+    {
+      "table": "kernel_text_overrides",
+      "rows": 0
+    },
+    {
+      "table": "kernel_custom_fields",
+      "rows": 0
+    },
+    {
+      "table": "kernel_pins",
+      "rows": 0
+    },
+    {
+      "table": "kernel_request_log",
+      "rows": 0
+    },
+    {
+      "table": "kernel_throttle",
+      "rows": 0
+    },
+    {
+      "table": "kernel_search_docs",
+      "rows": 0
+    },
+    {
+      "table": "kernel_search_filters",
+      "rows": 0
+    },
+    {
+      "table": "kernel_relocations",
+      "rows": 0
+    },
+    {
+      "table": "kernel_backups",
+      "rows": 0
+    },
+    {
+      "table": "kernel_sandbox_messages",
+      "rows": 0
+    },
+    {
+      "table": "kernel_sandbox_links",
+      "rows": 0
+    },
+    {
+      "table": "kernel_event_deliveries",
+      "rows": 0
+    },
+    {
+      "table": "kernel_tenant_keys",
+      "rows": 0
+    },
+    {
+      "table": "kernel_data_keys",
+      "rows": 0
+    },
+    {
+      "table": "kernel_shares",
+      "rows": 0
+    },
+    {
+      "table": "kernel_dual_control_thresholds",
+      "rows": 0
+    },
+    {
+      "table": "kernel_dormant_seeds",
+      "rows": 0
+    },
+    {
+      "table": "mail_jobs",
+      "rows": 0
+    },
+    {
+      "table": "mail_events",
+      "rows": 0
+    },
+    {
+      "table": "mail_bounces",
+      "rows": 0
+    },
+    {
+      "table": "auth_events",
+      "rows": 1
+    },
+    {
+      "table": "auth_jobs",
+      "rows": 0
+    },
+    {
+      "table": "auth_throttle",
+      "rows": 0
+    },
+    {
+      "table": "auth_tokens",
+      "rows": 0
+    },
+    {
+      "table": "auth_user",
+      "rows": 1
+    },
+    {
+      "table": "auth_role",
+      "rows": 1
+    },
+    {
+      "table": "auth_api_key",
+      "rows": 0
+    },
+    {
+      "table": "auth_role_permission",
+      "rows": 0
+    },
+    {
+      "table": "auth_user_role",
+      "rows": 1
+    },
+    {
+      "table": "auth_api_key_permission",
+      "rows": 0
+    },
+    {
+      "table": "auth_refresh_token",
+      "rows": 0
+    },
+    {
+      "table": "auth_mfa_challenge",
+      "rows": 0
+    },
+    {
+      "table": "auth_totp",
+      "rows": 0
+    },
+    {
+      "table": "auth_recovery_code",
+      "rows": 0
+    },
+    {
+      "table": "auth_passkey",
+      "rows": 0
+    },
+    {
+      "table": "auth_passkey_ceremony",
+      "rows": 0
+    },
+    {
+      "table": "auth_delegation",
+      "rows": 0
+    },
+    {
+      "table": "auth_invitation",
+      "rows": 0
+    },
+    {
+      "table": "auth_support_grant",
+      "rows": 0
+    },
+    {
+      "table": "auth_oidc_provider",
+      "rows": 0
+    },
+    {
+      "table": "auth_identity",
+      "rows": 0
+    },
+    {
+      "table": "auth_tenant_guardrails",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_tokens",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_users",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_groups",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_group_members",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_group_mappings",
+      "rows": 0
+    },
+    {
+      "table": "auth_scim_grants",
+      "rows": 0
+    },
+    {
+      "table": "auth_oauth_clients",
+      "rows": 0
+    },
+    {
+      "table": "auth_oauth_grants",
+      "rows": 0
+    },
+    {
+      "table": "auth_oauth_tokens",
+      "rows": 0
+    },
+    {
+      "table": "auth_role_activation_rules",
+      "rows": 0
+    },
+    {
+      "table": "auth_role_activations",
+      "rows": 0
+    },
+    {
+      "table": "auth_emergency_accounts",
+      "rows": 0
+    },
+    {
+      "table": "idempotency_jobs",
+      "rows": 0
+    },
+    {
+      "table": "idempotency_record",
+      "rows": 0
+    }
+  ],
+  "files": 1,
+  "file_bytes": 22,
+  "migrations": [
+    "kernel/m0001_create_secrets",
+    "kernel/m0002_create_user_flags",
+    "kernel/m0003_create_tenancy",
+    "kernel/m0004_tenancy_user_flags",
+    "kernel/m0005_create_tenant_settings",
+    "kernel/m0006_create_events",
+    "kernel/m0007_add_event_actor",
+    "kernel/m0008_tenancy_events",
+    "kernel/m0009_create_jobs",
+    "kernel/m0010_tenancy_jobs",
+    "kernel/m0011_create_tenant_moves",
+    "kernel/m0012_domain_check_failures",
+    "kernel/m0013_tenant_read_only",
+    "kernel/m0014_create_org_tree",
+    "kernel/k0001_event_access",
+    "kernel/m0015_create_tenant_exports",
+    "kernel/m0016_create_sequences",
+    "kernel/m0017_create_migration_runs",
+    "kernel/m0018_create_job_runs",
+    "kernel/m0019_create_saved_views",
+    "kernel/m0020_job_run_files",
+    "kernel/m0021_data_residency",
+    "kernel/m0022_create_work_states",
+    "kernel/m0023_create_record_notes",
+    "kernel/m0024_create_approval_requests",
+    "kernel/m0025_create_reason_codes",
+    "kernel/m0026_create_connection_status",
+    "kernel/m0027_create_tags",
+    "kernel/m0028_create_text_overrides",
+    "kernel/m0029_create_custom_fields",
+    "kernel/m0030_create_pins",
+    "kernel/m0031_create_request_log",
+    "kernel/m0032_create_throttle",
+    "kernel/m0033_tenancy_throttle",
+    "kernel/m0034_create_search_docs",
+    "kernel/m0035_create_relocations",
+    "kernel/m0036_create_backups",
+    "kernel/m0037_tenant_sandbox",
+    "kernel/m0038_create_sandbox_tables",
+    "kernel/m0039_migration_run_active_key",
+    "kernel/m0040_domain_shared_claims",
+    "kernel/m0041_list_page_indexes",
+    "kernel/m0042_list_page_indexes_kernel",
+    "kernel/m0043_migration_run_kind",
+    "kernel/m0044_create_event_deliveries",
+    "kernel/m0045_upgrade_records",
+    "kernel/k0002_trace_context",
+    "kernel/m0046_tenant_move_gave_up",
+    "kernel/k0003_key_tables",
+    "kernel/k0004_search_text_index",
+    "kernel/k0005_approval_requester",
+    "kernel/k0006_create_shares",
+    "kernel/k0006_approval_kind",
+    "kernel/k0007_dual_control_thresholds",
+    "kernel/k0008_dormant_seeds",
+    "mail/m0001_create_jobs",
+    "mail/m0002_create_events",
+    "mail/m0003_add_event_actor",
+    "mail/m0004_tenancy_helpers",
+    "mail/k0001_event_access",
+    "mail/m0005_create_bounces",
+    "mail/k0002_trace_context",
+    "auth/m0001_create_user",
+    "auth/m0002_create_refresh_token",
+    "auth/m0003_create_roles",
+    "auth/m0004_create_login_throttle",
+    "auth/m0005_create_api_keys",
+    "auth/m0006_create_totp",
+    "auth/m0007_create_recovery_codes",
+    "auth/m0008_create_mfa_challenge",
+    "auth/m0009_create_events",
+    "auth/m0010_create_jobs",
+    "auth/m0011_create_password_reset",
+    "auth/m0012_add_email_verified",
+    "auth/m0013_create_email_verification",
+    "auth/m0014_create_passkeys",
+    "auth/m0015_add_session_details",
+    "auth/m0016_add_user_search",
+    "auth/m0017_fold_user_search",
+    "auth/m0018_move_login_throttle",
+    "auth/m0019_move_tokens",
+    "auth/m0020_add_event_actor",
+    "auth/m0021_add_cleanup_indexes",
+    "auth/m0022_tenancy_helpers",
+    "auth/m0023_add_last_sign_in",
+    "auth/m0024_session_sign_in",
+    "auth/m0025_passkey_aaguid",
+    "auth/m0026_tenancy",
+    "auth/m0027_widen_totp_secret",
+    "auth/u0001_seal_totp",
+    "auth/m0028_tenant_list_index",
+    "auth/m0029_org_scopes",
+    "auth/m0030_account",
+    "auth/m0031_realm",
+    "auth/m0032_delegations",
+    "auth/m0033_invitations",
+    "auth/m0034_support_grants",
+    "auth/m0035_api_key_kind",
+    "auth/k0001_event_access",
+    "auth/m0036_oidc",
+    "auth/m0037_role_denies",
+    "auth/m0038_api_key_networks",
+    "auth/m0039_api_key_rotation",
+    "auth/m0040_api_key_approval",
+    "auth/m0041_tenant_guardrails",
+    "auth/m0042_session_authenticated_at",
+    "auth/m0043_phone_accounts",
+    "auth/m0044_scim",
+    "auth/m0045_scim_groups",
+    "auth/m0046_oidc_configured_by",
+    "auth/m0047_list_page_indexes",
+    "auth/m0048_oauth",
+    "auth/m0049_scim_owners",
+    "auth/m0050_oauth_exchange",
+    "auth/m0051_step_up_conditions",
+    "auth/m0052_api_key_records",
+    "auth/m0053_role_activation",
+    "auth/k0002_trace_context",
+    "idempotency/m0001_create_record",
+    "idempotency/m0002_create_jobs",
+    "idempotency/m0003_tenancy_helpers",
+    "idempotency/m0004_tenancy",
+    "idempotency/k0001_trace_context"
+  ],
+  "placement": null,
+  "placements": []
+}

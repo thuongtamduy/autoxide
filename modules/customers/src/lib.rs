@@ -181,7 +181,19 @@ impl Module for CustomersModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::CustomerPrivacy))?;
-        context.on_user_deleted(Arc::new(privacy::CustomerPrivacy))
+        context.on_user_deleted(Arc::new(privacy::CustomerPrivacy))?;
+        // Lịch sử xem hàng quá hạn vẫn được dọn khi module tắt, theo lịch `customers.purge_recent_views`, chỉ ở
+        // database có bảng của `customers`.
+        let Some(config) = &self.config else {
+            tracing::warn!(
+                "turned-off module `customers` has no readable configuration: its recently-viewed clean-up does not run"
+            );
+            return Ok(());
+        };
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            engagement::PURGE_RECENT_VIEWS,
+            Arc::new(engagement::DormantPurgeRecentViewsJob(config.recent_views_days)),
+        ))
     }
 }
 

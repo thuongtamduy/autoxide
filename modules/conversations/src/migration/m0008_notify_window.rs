@@ -4,39 +4,30 @@
 //! Dòng cũ để trống: tin kế tiếp mở khung mới.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0008_notify_window"
-    }
-}
 
 const TABLE: &str = "conversations_threads";
 const COLUMNS: [&str; 2] = ["notify_customer_from", "notify_staff_from"];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // SQLite chỉ thêm được một cột mỗi lệnh ALTER.
-        for column in COLUMNS {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(TABLE)
-                        .add_column(schema::timestamp_with_time_zone_null(column))
-                        .to_owned(),
-                )
-                .await?;
-        }
-        Ok(())
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0008_notify_window"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
+        // SQLite chỉ thêm được một cột mỗi lệnh ALTER.
         for column in COLUMNS {
-            manager.alter_table(Table::alter().table(TABLE).drop_column(column).to_owned()).await?;
+            plan.alter_table(
+                Alter::table(TABLE).add_column(schema::timestamp_with_time_zone_null(column)),
+            );
         }
-        Ok(())
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        for column in COLUMNS {
+            plan.alter_table(Alter::table(TABLE).drop_column(column));
+        }
     }
 }

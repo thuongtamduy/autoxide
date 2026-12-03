@@ -19,16 +19,19 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::tokens::OneTimeTokens;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::config::CommentsConfig;
 use crate::entity::{comment, report, subscription, target};
 use crate::events::{self, Change};
 use crate::posting::authoring::{Deletion, soft_delete};
@@ -77,7 +80,65 @@ impl JobHandler for Cleanup {
     }
 }
 
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, không có service — không ghi event (không ai giao event của module tắt), bộ chống spam của kernel dùng
+/// nếu có (nonce không chứa dữ liệu cá nhân).
+pub(crate) struct DormantCleanup {
+    pub config: CommentsConfig,
+    pub databases: DatabaseRegistry,
+    pub guard: Option<Arc<SpamGuard>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantCleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let tokens = OneTimeTokens::new(MODULE);
+        let sweep = Sweep {
+            config: &self.config,
+            tokens: &tokens,
+            guard: self.guard.as_deref(),
+            outbox: None,
+        };
+        let all = job.all_tenants("comments retention sweep (module turned off)");
+        sweep.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+    }
+}
+
+/// Thứ việc dọn theo hạn cần: của service khi module bật, của phần "nghỉ" khi tắt.
+pub(crate) struct Sweep<'a> {
+    pub config: &'a CommentsConfig,
+    pub tokens: &'a OneTimeTokens,
+    /// Dọn nonce của bộ chống spam; thiếu thì bỏ qua.
+    pub guard: Option<&'a SpamGuard>,
+    /// Ghi event `comments.comments_expired`; module tắt thì không.
+    pub outbox: Option<&'a Outbox>,
+}
+
 impl CommentsService {
+    /// Bộ dọn theo hạn của module đang bật.
+    pub(crate) fn sweep(&self) -> Sweep<'_> {
+        Sweep {
+            config: &self.config,
+            tokens: &self.tokens,
+            guard: Some(&self.guard),
+            outbox: Some(&self.outbox),
+        }
+    }
+
+    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
+    pub(crate) async fn cleanup(
+        &self,
+        databases: &DatabaseRegistry,
+        database: &Database,
+        all: AllTenants<'_>,
+        now: Timestamp,
+    ) -> Result<Cleaned, Error> {
+        self.sweep().cleanup(databases, database, all, now).await
+    }
+}
+
+impl Sweep<'_> {
     /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
     /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
     pub(crate) async fn cleanup(
@@ -158,7 +219,9 @@ impl CommentsService {
             batch.commit().await?;
         }
         let write = all.begin_write().await?;
-        self.guard.purge_nonces(&write, MODULE).await?;
+        if let Some(guard) = self.guard {
+            guard.purge_nonces(&write, MODULE).await?;
+        }
         self.tokens.purge(&write, now).await?;
         write.commit().await?;
         Throttle::new(MODULE, 1, Duration::from_secs(3600))?
@@ -216,17 +279,19 @@ impl CommentsService {
                 ),
                 after: None,
             };
-            let transaction = tenant.db().begin_write().await?;
-            self.outbox
-                .record(
-                    &transaction,
-                    tenant,
-                    Actor::system(),
-                    None,
-                    &events::CommentsExpired(change),
-                )
-                .await?;
-            transaction.commit().await?;
+            if let Some(outbox) = self.outbox {
+                let transaction = tenant.db().begin_write().await?;
+                outbox
+                    .record(
+                        &transaction,
+                        tenant,
+                        Actor::system(),
+                        None,
+                        &events::CommentsExpired(change),
+                    )
+                    .await?;
+                transaction.commit().await?;
+            }
         }
         Ok(())
     }
@@ -256,15 +321,8 @@ impl CommentsService {
         };
         let done = if others > 0 {
             // `soft_delete` ghi có điều kiện trạng thái + `updated_at` (đổi rồi thì 412).
-            match soft_delete(
-                &self.tokens,
-                Some(&self.outbox),
-                &transaction,
-                tenant,
-                row,
-                Deletion::Erased,
-            )
-            .await
+            match soft_delete(self.tokens, self.outbox, &transaction, tenant, row, Deletion::Erased)
+                .await
             {
                 Ok(_) => Expired::Cleared,
                 Err(error) if error.kind() == ErrorKind::PreconditionFailed => {

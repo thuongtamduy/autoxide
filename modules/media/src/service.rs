@@ -666,51 +666,7 @@ impl MediaService {
         actor: Actor,
         item: &Item,
     ) -> Result<bool, Error> {
-        use crate::entity::{item_tag, variant};
-        let transaction = tenant.db().begin_write().await?;
-        let deleted = transaction
-            .delete::<Item>()
-            .filter(Item::ID.eq(item.id))
-            .filter(Item::TRASHED_AT.is_not_null())
-            .exec()
-            .await?;
-        if deleted == 0 {
-            transaction.rollback().await?;
-            return Ok(false);
-        }
-        transaction
-            .delete::<item_tag::Model>()
-            .filter(item_tag::Model::ITEM_ID.eq(item.id))
-            .exec()
-            .await?;
-        crate::images::alts::delete_alts(&transaction, item.id).await?;
-        let copies = transaction
-            .find::<variant::Model>()
-            .filter(variant::Model::ITEM_ID.eq(item.id))
-            .all()
-            .await?;
-        transaction
-            .delete::<variant::Model>()
-            .filter(variant::Model::ITEM_ID.eq(item.id))
-            .exec()
-            .await?;
-        let event = events::ItemPurged(Change { before: Some(snapshot(item)), after: None });
-        self.outbox
-            .record(&transaction, tenant, actor, events::item_subject(item.id), &event)
-            .await?;
-        transaction.commit().await?;
-        let keys =
-            std::iter::once(item.storage_key()).chain(copies.iter().map(|copy| copy.storage_key()));
-        let store = self.store(tenant);
-        for key in keys {
-            if let Err(error) = store.delete(&key).await {
-                // Job dọn mồ côi sẽ xoá sau.
-                tracing::warn!(media_item_id = %item.id, error = %error, "media item purged but its content remains");
-            }
-        }
-        tracing::info!(media_item_id = %item.id, "media item purged");
-        metrics::counter!("media_items_purged_total").increment(1);
-        Ok(true)
+        self.trash_sweep().purge_item(tenant, actor, item).await
     }
 
     /// Item có cùng nội dung (SHA-256) với `item`, ngoài thùng rác, trừ chính nó.

@@ -3,58 +3,45 @@
 //! không có cửa hàng (vùng, kho) không mang cột trống.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0006_profiles"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("organizations_profile")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::boolean("public").default(false))
-                    .col(schema::integer("position").default(0))
-                    .col(schema::string_len_null("display_name", 200))
-                    .col(schema::string_len_null("address_country", 2))
-                    .col(schema::string_len_null("address_province_code", 10))
-                    .col(schema::string_len_null("address_province_name", 200))
-                    .col(schema::string_len_null("address_commune_code", 10))
-                    .col(schema::string_len_null("address_commune_name", 200))
-                    .col(schema::string_len_null("address_line", 300))
-                    // JSON đã kiểm.
-                    .col(schema::text("opening_hours"))
-                    .col(schema::text("special_days"))
-                    .col(schema::boolean("pickup").default(false))
-                    .col(schema::uuid_null("cover_media_id"))
-                    .col(schema::uuid_null("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("org_id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("organizations_profile_public_idx")
-                    .table("organizations_profile")
-                    .col("tenant_id")
-                    .col("public")
-                    .col("position")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("organizations_profile")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::boolean("public").default(false))
+                .column(schema::integer("position").default(0))
+                .column(schema::string_len_null("display_name", 200))
+                .column(schema::string_len_null("address_country", 2))
+                .column(schema::string_len_null("address_province_code", 10))
+                .column(schema::string_len_null("address_province_name", 200))
+                .column(schema::string_len_null("address_commune_code", 10))
+                .column(schema::string_len_null("address_commune_name", 200))
+                .column(schema::string_len_null("address_line", 300))
+                // JSON đã kiểm.
+                .column(schema::text("opening_hours"))
+                .column(schema::text("special_days"))
+                .column(schema::boolean("pickup").default(false))
+                .column(schema::uuid_null("cover_media_id"))
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "org_id"]),
+        );
+        plan.create_index(
+            Index::new("organizations_profile_public_idx")
+                .on("organizations_profile", ["tenant_id", "public", "position"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("organizations_profile").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("organizations_profile");
     }
 }

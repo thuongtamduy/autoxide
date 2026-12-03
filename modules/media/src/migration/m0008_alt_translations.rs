@@ -3,33 +3,27 @@
 //! transaction. Chưa có `tenant_id`: bảng `media_item` chưa theo khách (bước 33 thêm cho cả hai).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0008_alt_translations"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("media_alt_translations")
-                    .col(schema::uuid("media_id"))
-                    .col(schema::string_len("locale", 35))
-                    .col(schema::text("alt"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("media_id").col("locale"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("media_alt_translations")
+                .column(schema::uuid("media_id"))
+                .column(schema::string_len("locale", 35))
+                .column(schema::text("alt"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["media_id", "locale"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("media_alt_translations").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("media_alt_translations");
     }
 }

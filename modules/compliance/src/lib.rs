@@ -55,6 +55,8 @@ mod websites;
 #[cfg(test)]
 mod cases_tests;
 #[cfg(test)]
+mod dormant_tests;
+#[cfg(test)]
 mod kyc_details_tests;
 #[cfg(test)]
 mod moit_tests;
@@ -90,11 +92,13 @@ use crate::service::ComplianceService;
 const RULES_REFRESH: &str = "compliance.rules_refresh";
 
 pub fn module() -> impl Module {
-    ComplianceModule { config: config::Config::default() }
+    ComplianceModule { config: config::Config::default(), configured: false }
 }
 
 struct ComplianceModule {
     config: config::Config,
+    /// `configure` đọc được cấu hình (module tắt mà cấu hình hỏng thì không dọn theo hạn mặc định).
+    configured: bool,
 }
 
 struct RulesRefreshJob(Arc<ComplianceService>);
@@ -144,6 +148,7 @@ impl Module for ComplianceModule {
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         self.config = config::read(reader)?;
+        self.configured = true;
         Ok(())
     }
 
@@ -215,7 +220,23 @@ impl Module for ComplianceModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::CompliancePersonalData))?;
-        context.on_user_deleted(Arc::new(privacy::UserDeletedListener))
+        context.on_user_deleted(Arc::new(privacy::UserDeletedListener))?;
+        if !self.configured {
+            tracing::warn!(
+                "turned-off module `compliance` has no readable configuration: its KYC clean-up does not run"
+            );
+            return Ok(());
+        }
+        // Callback KYC, mã xác thực điện thoại quá hạn lưu vẫn được xoá khi module tắt, theo lịch
+        // `compliance.kyc_expiry`, chỉ ở database có bảng của `compliance` (`kyc/jobs.rs`). Bằng chứng đồng ý cookie
+        // KHÔNG dọn khi tắt: thời hạn giữ của nó là quy tắc pháp lý theo vùng (`privacy.consent_proof_days`) đọc từ
+        // kho quy tắc của module — không có module thì không biết hạn đúng, xoá sớm hơn hạn phải giữ còn tệ hơn giữ lâu.
+        context.retention_job(JobRegistration::new(
+            kyc::KYC_EXPIRY,
+            Arc::new(kyc::DormantKycCleanup {
+                callback_retention_days: self.config.callback_retention_days,
+            }),
+        ))
     }
 }
 
