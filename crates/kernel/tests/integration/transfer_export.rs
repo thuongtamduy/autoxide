@@ -9,6 +9,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::host::transfer::{CopiedTable, TenantTables};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_testkit::TestDatabase;
@@ -19,33 +20,26 @@ use uuid::Uuid;
 
 struct CreateTable;
 
-impl MigrationName for CreateTable {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateTable {
+    fn name(&self) -> &'static str {
         "m0001_create_entry"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTable {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("keep_entry")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("name", 50))
-                    .col(schema::timestamp_with_time_zone("at"))
-                    .col(schema::date("day"))
-                    .col(schema::date_null("maybe_day"))
-                    .col(schema::string_len_null("token_hash", 100))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("keep_entry")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("name", 50))
+                .column(schema::timestamp_with_time_zone("at"))
+                .column(schema::date("day"))
+                .column(schema::date_null("maybe_day"))
+                .column(schema::string_len_null("token_hash", 100)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("keep_entry").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("keep_entry");
     }
 }
 

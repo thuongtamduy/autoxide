@@ -31,6 +31,7 @@ use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};
 use crate::error::{Error, FieldError};
 use crate::event::{Delivered, EventHandler};
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest, SortValue, fetch_page_by};
 use crate::privacy::{PersonalData, deleted_user};
 use crate::response::{Data, Problem};
@@ -469,42 +470,27 @@ pub(crate) fn routes(service: Arc<UserFlags>) -> OpenApiRouter {
 /// The table `kernel_user_flags`.
 pub(crate) struct CreateUserFlags;
 
-impl MigrationName for CreateUserFlags {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateUserFlags {
+    fn name(&self) -> &'static str {
         "m0002_create_user_flags"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateUserFlags {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_user_flags")
-                    .col(schema::uuid("id").primary_key())
-                    .col(schema::uuid("user_id"))
-                    .col(schema::string_len("key", 100))
-                    .col(schema::string_len("value", 200))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_user_flags_user_key")
-                    .table("kernel_user_flags")
-                    .col("user_id")
-                    .col("key")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_user_flags")
+                .column(schema::uuid("id").primary_key())
+                .column(schema::uuid("user_id"))
+                .column(schema::string_len("key", 100))
+                .column(schema::string_len("value", 200))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("kernel_user_flags_user_key").on("kernel_user_flags", ["user_id", "key"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("kernel_user_flags").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_user_flags");
     }
 }
 

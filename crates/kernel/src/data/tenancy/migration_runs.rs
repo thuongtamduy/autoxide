@@ -13,10 +13,8 @@ use crate::time::Timestamp;
 use std::sync::Arc;
 
 use crate::http::Validate;
-use crate::migration::prelude::{
-    DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
-};
 use crate::migration::schema;
+use crate::migration::{Alter, Index, Plan, Table};
 use axum::extract::{Path, Query, State};
 use sea_orm::entity::prelude::*;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
@@ -79,34 +77,27 @@ pub(crate) mod kind;
 /// The `kernel_migration_runs` table.
 pub(crate) struct CreateMigrationRuns;
 
-impl MigrationName for CreateMigrationRuns {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateMigrationRuns {
+    fn name(&self) -> &'static str {
         "m0017_create_migration_runs"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateMigrationRuns {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_migration_runs")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len_null("placement", 64))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::uuid_null("requested_by"))
-                    .col(schema::text("result"))
-                    .col(schema::text_null("error"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_migration_runs")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len_null("placement", 64))
+                .column(schema::string_len("status", 16))
+                .column(schema::uuid_null("requested_by"))
+                .column(schema::text("result"))
+                .column(schema::text_null("error"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("kernel_migration_runs").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_migration_runs");
     }
 }
 
@@ -126,51 +117,24 @@ const ACTIVE_INDEX: &str = "kernel_migration_runs_active_key_idx";
 /// two parallel migrate runs). Existing data: the newest unfinished run receives the key.
 pub(crate) struct AddMigrationRunActiveKey;
 
-impl MigrationName for AddMigrationRunActiveKey {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddMigrationRunActiveKey {
+    fn name(&self) -> &'static str {
         "m0039_migration_run_active_key"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddMigrationRunActiveKey {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_migration_runs")
-                    .add_column(schema::string_len_null("active_key", 16))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .get_connection()
-            .execute_unprepared(
-                "UPDATE kernel_migration_runs SET active_key = 'active' WHERE id = (SELECT id FROM \
-                 kernel_migration_runs WHERE status IN ('pending', 'running') ORDER BY id DESC LIMIT 1)",
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name(ACTIVE_INDEX)
-                    .table("kernel_migration_runs")
-                    .col("active_key")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("kernel_migration_runs")
+                .add_column(schema::string_len_null("active_key", 16)),
+        );
+        plan.sql("UPDATE kernel_migration_runs SET active_key = 'active' WHERE id = (SELECT id FROM \
+                 kernel_migration_runs WHERE status IN ('pending', 'running') ORDER BY id DESC LIMIT 1)");
+        plan.create_index(Index::unique(ACTIVE_INDEX).on("kernel_migration_runs", ["active_key"]));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(Index::drop().name(ACTIVE_INDEX).table("kernel_migration_runs").to_owned())
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("kernel_migration_runs").drop_column("active_key").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index(ACTIVE_INDEX, "kernel_migration_runs");
+        plan.alter_table(Alter::table("kernel_migration_runs").drop_column("active_key"));
     }
 }
 

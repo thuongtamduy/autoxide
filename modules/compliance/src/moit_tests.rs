@@ -249,10 +249,10 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
         let id = website(&app, "sales", "shop.example").await;
         let (_, before) =
             call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
-        assert_eq!(before["data"]["rule_version"], 3);
+        assert_eq!(before["data"]["rule_version"], 5);
         assert!(before["data"]["items"].as_array().unwrap().len() > 10);
         let pack = json!({"pack": {"jurisdiction": "vn", "rules": [{
-            "key": "moit.checklist.sales", "version": 4,
+            "key": "moit.checklist.sales", "version": 6,
             "effective_from": "2026-08-01T00:00:00Z", "effective_to": null,
             "body": {"registration": "notification", "status_when_done": "notified",
                 "logo": {"color": "blue", "link_hosts": ["online.gov.vn"], "image_hosts": ["online.gov.vn"]},
@@ -264,7 +264,7 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
         let (status, imported) = call(&app, "POST", "/rules", "staff", Some(pack)).await;
         assert_eq!(status, StatusCode::OK, "{imported}");
         let (_, after) = call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
-        assert_eq!(after["data"]["rule_version"], 4);
+        assert_eq!(after["data"]["rule_version"], 6);
         assert_eq!(after["data"]["items"].as_array().unwrap().len(), 1);
     })
     .await
@@ -284,21 +284,28 @@ async fn danh_sach_kiem_co_muc_nd_248() {
             let (_, checklist) =
                 call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
             let data = &checklist["data"];
-            assert_eq!(data["rule_version"], 3, "{kind}");
+            assert_eq!(data["rule_version"], 5, "{kind}");
             let items = statuses(data);
             for key in [
                 "disclosure.display_ranking",
                 "disclosure.loyalty_points",
+                "disclosure.price_terms",
+                "disclosure.livestream_rules",
+                "disclosure.service_delivery",
+                "disclosure.service_termination",
                 "report.annual",
                 "moit.transition_period",
             ] {
                 assert_eq!(items[key], "manual", "{kind} {key}");
             }
-            assert_eq!(
-                items.contains_key("report.monthly_large_platform"),
-                kind == "platform",
-                "{kind}"
-            );
+            // Điều 4 khoản 1 áp cho mọi nền tảng, kể cả website bán hàng: người đại diện lấy từ hồ sơ.
+            assert!(items.contains_key("owner.representative"), "{kind}");
+            // Phí người bán (Điều 8 khoản 2), báo cáo tháng và báo cáo gỡ bỏ 48 giờ (Điều 22 khoản 2, 3) chỉ ở sàn.
+            for key in
+                ["disclosure.seller_fees", "report.monthly_large_platform", "report.takedown_48h"]
+            {
+                assert_eq!(items.contains_key(key), kind == "platform", "{kind} {key}");
+            }
             let item = |key: &str| {
                 data["items"]
                     .as_array()
@@ -314,6 +321,18 @@ async fn danh_sach_kiem_co_muc_nd_248() {
             assert!(annual["legal_basis"].as_str().unwrap().contains("Điều 22"), "{annual}");
             assert!(annual["legal_basis"].as_str().unwrap().contains("Do AI rà"), "{annual}");
             assert_eq!(annual["needs_legal_review"], true);
+            let price = item("disclosure.price_terms");
+            assert!(price["legal_basis"].as_str().unwrap().contains("Điều 8 khoản 1"), "{price}");
+            assert!(price["legal_basis"].as_str().unwrap().contains("Do AI rà"), "{price}");
+            if kind == "platform" {
+                let fees = item("disclosure.seller_fees");
+                assert!(fees["hint"].as_str().unwrap().contains("20 days"), "{fees}");
+                let takedown = item("report.takedown_48h");
+                assert!(
+                    takedown["legal_basis"].as_str().unwrap().contains("Mẫu số 13"),
+                    "{takedown}"
+                );
+            }
             let transition = item("moit.transition_period");
             assert!(transition["hint"].as_str().unwrap().contains("30 June 2027"), "{transition}");
             assert!(transition["legal_basis"].as_str().unwrap().contains("Điều 53"));
@@ -414,8 +433,8 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{submitted}");
-        // Phiên bản quy tắc đang hiệu lực: v3 từ 01/7/2026 (NĐ 248/2026, thêm mục LG-1b).
-        assert_eq!(submitted["data"]["checklist_version"], 3);
+        // Phiên bản quy tắc đang hiệu lực: v5 từ 01/7/2026 (NĐ 248/2026, căn cứ theo bản Công báo).
+        assert_eq!(submitted["data"]["checklist_version"], 5);
         let real = "<a href='http://online.gov.vn/Home/WebDetails/12345'><img alt='' title='' \
                     src='http://online.gov.vn/Content/EndUser/LogoCCDVSaleNoti/logoSaleNoti.png'/></a>";
         let (status, notified) = call(

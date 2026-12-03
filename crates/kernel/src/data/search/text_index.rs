@@ -26,7 +26,9 @@ use sea_orm::sea_query::{
 };
 use sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr};
 
-use crate::migration::prelude::SchemaManager;
+use crate::db::{MigrationDb, Queries as _};
+use crate::error::Error;
+use crate::migration::{DataStep, Plan};
 
 /// A text column with a "contains" index: table and column names (fixed identifiers, never user data).
 #[derive(Clone, Copy, Debug)]
@@ -65,11 +67,12 @@ const MIN_CHARS: usize = 3;
 /// How one database indexes "contains" on a text column.
 #[async_trait::async_trait]
 pub(crate) trait TextIndex: Send + Sync {
-    /// Creates the index for `target` and fills it from the rows already there (migration `up`).
-    async fn create(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr>;
+    /// Records the steps that create the index for `target` and fill it from the rows already there (migration
+    /// `up`).
+    fn create(&self, plan: &mut Plan, target: TextColumn);
 
-    /// Removes what [`create`](Self::create) made (migration `down`).
-    async fn drop(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr>;
+    /// Records the steps that remove what [`create`](Self::create) made (migration `down`).
+    fn drop(&self, plan: &mut Plan, target: TextColumn);
 
     /// Prepares `query` (a select over `target.table`) for a search of the rows whose column contains `key`
     /// (already in the column's stored form). `scope` is the caller's tenant (and kind) condition on the same
@@ -186,55 +189,40 @@ struct Fts5;
 
 #[async_trait::async_trait]
 impl TextIndex for Fts5 {
-    async fn create(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr> {
+    fn create(&self, plan: &mut Plan, target: TextColumn) {
         let TextColumn { table, column, .. } = target;
         let fts = target.index_name();
-        let connection = manager.get_connection();
         // `content=''` + `contentless_delete=1`: chỉ giữ chỉ mục, xoá được theo `rowid` (SQLite ≥ 3.43).
-        connection
-            .execute_unprepared(&format!(
-                "CREATE VIRTUAL TABLE \"{fts}\" USING fts5(\"{column}\", content='', \
-                 contentless_delete=1, tokenize='trigram')"
-            ))
-            .await?;
-        connection
-            .execute_unprepared(&format!(
-                "INSERT INTO \"{fts}\"(rowid, \"{column}\") SELECT rowid, \"{column}\" FROM \"{table}\""
-            ))
-            .await?;
+        plan.sql(format!(
+            "CREATE VIRTUAL TABLE \"{fts}\" USING fts5(\"{column}\", content='', \
+             contentless_delete=1, tokenize='trigram')"
+        ));
+        plan.sql(format!(
+            "INSERT INTO \"{fts}\"(rowid, \"{column}\") SELECT rowid, \"{column}\" FROM \"{table}\""
+        ));
         // Trigger giữ chỉ mục khớp bảng nguồn với mọi đường ghi (index, xoá khách, tách / gộp, khôi phục):
         // không đường nào phải nhớ cập nhật bảng FTS.
-        let statements = [
-            format!(
-                "CREATE TRIGGER \"{fts}_insert\" AFTER INSERT ON \"{table}\" BEGIN \
-                 INSERT INTO \"{fts}\"(rowid, \"{column}\") VALUES (new.rowid, new.\"{column}\"); END"
-            ),
-            format!(
-                "CREATE TRIGGER \"{fts}_delete\" AFTER DELETE ON \"{table}\" BEGIN \
-                 DELETE FROM \"{fts}\" WHERE rowid = old.rowid; END"
-            ),
-            format!(
-                "CREATE TRIGGER \"{fts}_update\" AFTER UPDATE OF \"{column}\" ON \"{table}\" BEGIN \
-                 DELETE FROM \"{fts}\" WHERE rowid = old.rowid; \
-                 INSERT INTO \"{fts}\"(rowid, \"{column}\") VALUES (new.rowid, new.\"{column}\"); END"
-            ),
-        ];
-        for statement in statements {
-            connection.execute_unprepared(&statement).await?;
-        }
-        Ok(())
+        plan.sql(format!(
+            "CREATE TRIGGER \"{fts}_insert\" AFTER INSERT ON \"{table}\" BEGIN \
+             INSERT INTO \"{fts}\"(rowid, \"{column}\") VALUES (new.rowid, new.\"{column}\"); END"
+        ));
+        plan.sql(format!(
+            "CREATE TRIGGER \"{fts}_delete\" AFTER DELETE ON \"{table}\" BEGIN \
+             DELETE FROM \"{fts}\" WHERE rowid = old.rowid; END"
+        ));
+        plan.sql(format!(
+            "CREATE TRIGGER \"{fts}_update\" AFTER UPDATE OF \"{column}\" ON \"{table}\" BEGIN \
+             DELETE FROM \"{fts}\" WHERE rowid = old.rowid; \
+             INSERT INTO \"{fts}\"(rowid, \"{column}\") VALUES (new.rowid, new.\"{column}\"); END"
+        ));
     }
 
-    async fn drop(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr> {
+    fn drop(&self, plan: &mut Plan, target: TextColumn) {
         let fts = target.index_name();
-        let connection = manager.get_connection();
         for suffix in ["insert", "delete", "update"] {
-            connection
-                .execute_unprepared(&format!("DROP TRIGGER IF EXISTS \"{fts}_{suffix}\""))
-                .await?;
+            plan.sql(format!("DROP TRIGGER IF EXISTS \"{fts}_{suffix}\""));
         }
-        connection.execute_unprepared(&format!("DROP TABLE IF EXISTS \"{fts}\"")).await?;
-        Ok(())
+        plan.sql(format!("DROP TABLE IF EXISTS \"{fts}\""));
     }
 
     async fn narrow(
@@ -300,21 +288,9 @@ impl Trigram {
     /// Whether the operator class `gin_trgm_ops` can be used, installing `pg_trgm` when the role may. When it
     /// cannot (extension not shipped, no `CREATE` right on the database), the index is skipped with a warning:
     /// searches stay correct and scan as before.
-    async fn usable(manager: &SchemaManager<'_>) -> Result<bool, DbErr> {
-        let connection = manager.get_connection();
-        let backend = manager.get_database_backend();
-        let flag = async |sql: &str| -> Result<bool, DbErr> {
-            let row = connection
-                .query_one_raw(crate::database::statement(
-                    backend,
-                    sql,
-                    Vec::<sea_orm::Value>::new(),
-                ))
-                .await?;
-            Ok(match row {
-                Some(row) => row.try_get::<bool>("", "flag")?,
-                None => false,
-            })
+    async fn usable(db: &MigrationDb<'_>) -> Result<bool, Error> {
+        let flag = async |sql: &str| -> Result<bool, Error> {
+            Ok(db.sql(sql).all::<(bool,)>().await?.first().is_some_and(|(flag,)| *flag))
         };
         let visible = "SELECT EXISTS (SELECT 1 FROM pg_opclass WHERE opcname = 'gin_trgm_ops' \
                        AND pg_opclass_is_visible(oid)) AS flag";
@@ -327,7 +303,7 @@ impl Trigram {
                            AND has_database_privilege(current_database(), 'CREATE') \
                            AND has_schema_privilege(current_schema(), 'CREATE')) AS flag";
         if flag(can_install).await? {
-            connection.execute_unprepared("CREATE EXTENSION IF NOT EXISTS pg_trgm").await?;
+            db.sql("CREATE EXTENSION IF NOT EXISTS pg_trgm").execute().await?;
             if flag(visible).await? {
                 return Ok(true);
             }
@@ -336,12 +312,15 @@ impl Trigram {
     }
 }
 
+// Bước dữ liệu tạo index trigram: phải hỏi database (extension có dùng được không) lúc chạy.
+struct CreateTrigram(TextColumn);
+
 #[async_trait::async_trait]
-impl TextIndex for Trigram {
-    async fn create(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr> {
-        let TextColumn { table, column, .. } = target;
-        let name = target.index_name();
-        if !Self::usable(manager).await? {
+impl DataStep for CreateTrigram {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let TextColumn { table, column, .. } = self.0;
+        let name = self.0.index_name();
+        if !Trigram::usable(db).await? {
             tracing::warn!(
                 table,
                 column,
@@ -351,22 +330,24 @@ impl TextIndex for Trigram {
             );
             return Ok(());
         }
-        manager
-            .get_connection()
-            .execute_unprepared(&format!(
-                "CREATE INDEX IF NOT EXISTS \"{name}\" ON \"{table}\" USING gin (\"{column}\" gin_trgm_ops)"
-            ))
-            .await?;
+        db.sql(&format!(
+            "CREATE INDEX IF NOT EXISTS \"{name}\" ON \"{table}\" USING gin (\"{column}\" gin_trgm_ops)"
+        ))
+        .execute()
+        .await?;
         Ok(())
     }
+}
 
-    async fn drop(&self, manager: &SchemaManager<'_>, target: TextColumn) -> Result<(), DbErr> {
+#[async_trait::async_trait]
+impl TextIndex for Trigram {
+    fn create(&self, plan: &mut Plan, target: TextColumn) {
+        plan.data(CreateTrigram(target));
+    }
+
+    fn drop(&self, plan: &mut Plan, target: TextColumn) {
         // Không gỡ extension: thứ khác trong database có thể đang dùng.
-        manager
-            .get_connection()
-            .execute_unprepared(&format!("DROP INDEX IF EXISTS \"{}\"", target.index_name()))
-            .await?;
-        Ok(())
+        plan.sql(format!("DROP INDEX IF EXISTS \"{}\"", target.index_name()));
     }
 
     async fn narrow(

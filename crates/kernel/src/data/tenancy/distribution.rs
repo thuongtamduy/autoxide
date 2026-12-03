@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use crate::migration::prelude::*;
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Order, Query};
 use sea_orm::{ConnectionTrait, QueryResult};
 use serde::{Deserialize, Serialize};
@@ -613,85 +614,56 @@ struct DistributionMigration {
     module: &'static str,
 }
 
-impl MigrationName for DistributionMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for DistributionMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for DistributionMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let distributions = format!("{}_distributions", self.module);
         let targets = format!("{}_distribution_targets", self.module);
-        manager
-            .create_table(
-                Table::create()
-                    .table(col(&distributions))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("record_kind", 64))
-                    .col(schema::uuid("record_id"))
-                    .col(schema::big_integer("version"))
-                    // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
-                    .col(schema::text("payload"))
-                    .col(schema::uuid_null("created_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{distributions}_record_idx"))
-                    .table(col(&distributions))
-                    .unique()
-                    .col("tenant_id")
-                    .col("record_kind")
-                    .col("record_id")
-                    .col("version")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table(col(&targets))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("distribution_id"))
-                    .col(schema::uuid("target_tenant_id"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::uuid_null("applied_record_id"))
-                    .col(schema::string_len_null("outcome", 16))
-                    .col(schema::integer("attempts"))
-                    .col(schema::text_null("last_error"))
-                    .col(schema::timestamp_with_time_zone_null("applied_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{targets}_target_idx"))
-                    .table(col(&targets))
-                    .unique()
-                    .col("tenant_id")
-                    .col("distribution_id")
-                    .col("target_tenant_id")
-                    .to_owned(),
-            )
-            .await
+        plan.create_table(
+            Table::new(&distributions)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("record_kind", 64))
+                .column(schema::uuid("record_id"))
+                .column(schema::big_integer("version"))
+                // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
+                .column(schema::text("payload"))
+                .column(schema::uuid_null("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(
+            Index::unique(format!("{distributions}_record_idx"))
+                .on(&distributions, ["tenant_id", "record_kind", "record_id", "version"]),
+        );
+        plan.create_table(
+            Table::new(&targets)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("distribution_id"))
+                .column(schema::uuid("target_tenant_id"))
+                .column(schema::string_len("status", 16))
+                .column(schema::uuid_null("applied_record_id"))
+                .column(schema::string_len_null("outcome", 16))
+                .column(schema::integer("attempts"))
+                .column(schema::text_null("last_error"))
+                .column(schema::timestamp_with_time_zone_null("applied_at")),
+        );
+        plan.create_index(
+            Index::unique(format!("{targets}_target_idx"))
+                .on(&targets, ["tenant_id", "distribution_id", "target_tenant_id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in [
             format!("{}_distribution_targets", self.module),
             format!("{}_distributions", self.module),
         ] {
-            manager.drop_table(Table::drop().table(col(&table)).to_owned()).await?;
+            plan.drop_table(&table);
         }
-        Ok(())
     }
 }
 

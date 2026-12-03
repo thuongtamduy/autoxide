@@ -7,7 +7,7 @@ của sàn, và các quy tắc (vd khi nào phải dùng hoá đơn máy tính t
 không nằm trong code. Máy chủ có sẵn gói cho Việt Nam. Module khác (bán hàng, hoá đơn, sổ cái) tính
 thuế qua `autoxide_tax::api::TaxEngine`.
 
-> Mọi thuế suất và quy tắc trong gói đi kèm đều ghi căn cứ pháp lý. Gói Việt Nam bản 7 do AI rà ngày
+> Mọi thuế suất và quy tắc trong gói đi kèm đều ghi căn cứ pháp lý. Gói Việt Nam bản 8 do AI rà ngày
 > 03/12/2026 trên bản Công báo và văn bản hợp nhất luật, như căn cứ của từng dòng ghi. Đây không phải tư
 > vấn pháp lý: bạn chịu trách nhiệm về thuế mình thu.
 
@@ -21,7 +21,7 @@ thuế qua `autoxide_tax::api::TaxEngine`.
 | `vat.zero` | 0% | xuất khẩu |
 | `vat.exempt` | không chịu thuế | ghi "không chịu thuế GTGT", không phải 0% |
 | `vat.farm_produce_trade` | 5%; **không kê khai, tính nộp** khi bán cho `enterprise` từ 01/01/2026 | nông sản chưa chế biến doanh nghiệp, hợp tác xã mua vào bán ra, trừ gỗ, măng (xem dưới) |
-| `excise.beer` | thuế TTĐB 65%, rồi GTGT 10% trên giá đã có TTĐB | mẫu |
+| `excise.beer` | thuế TTĐB — 65% từ 01/7/2025 (Luật 27/2008/QH12 đã sửa đổi), rồi theo năm: 65% năm 2026, 70% năm 2027, 75% năm 2028, 80% năm 2029, 85% năm 2030, 90% từ 2031 — rồi GTGT 10% trên giá đã có TTĐB | cho hàng bán của người sản xuất, nhập khẩu, là người nộp thuế này (Luật 66/2025/QH15 Điều 4, 8) |
 
 **Nông sản thô bán giữa doanh nghiệp** (gói `vn` bản 6, căn cứ cập nhật ở bản 7; Luật 149/2025/QH15 và NĐ
 359/2025/NĐ-CP, hiệu lực 01/01/2026; do AI rà 03/12/2026 trên văn bản gốc). Doanh nghiệp, hợp tác xã, liên hiệp hợp

@@ -22,6 +22,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
 };
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{PlacementKind, TenantContext, TenantId};
@@ -78,32 +79,25 @@ impl EventHandler for Recorder {
 
 struct CreateItems;
 
-impl MigrationName for CreateItems {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateItems {
+    fn name(&self) -> &'static str {
         "m0001_create_items"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateItems {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_items")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::string_len("name", 100))
-                    .col(schema::big_integer("price_minor"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("shop_items")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::string_len("name", 100))
+                .column(schema::big_integer("price_minor"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("shop_items").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("shop_items");
     }
 }
 

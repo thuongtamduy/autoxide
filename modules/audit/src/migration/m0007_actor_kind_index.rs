@@ -1,35 +1,22 @@
 //! Index `audit_entry(tenant_id, actor_kind, id)` (bước 51 P12): lọc nhật ký theo loại bên
 //! làm (`?actor_kind=agent,service`) đi theo index.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0007_actor_kind_index"
-    }
-}
-
 const INDEX: &str = "audit_entry_actor_kind_idx";
 
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(
-                Index::create()
-                    .name(INDEX)
-                    .table("audit_entry")
-                    .col("tenant_id")
-                    .col("actor_kind")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0007_actor_kind_index"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name(INDEX).table("audit_entry").to_owned()).await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(Index::new(INDEX).on("audit_entry", ["tenant_id", "actor_kind", "id"]));
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index(INDEX, "audit_entry");
     }
 }
