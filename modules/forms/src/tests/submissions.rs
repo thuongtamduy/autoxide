@@ -391,13 +391,14 @@ async fn email_dai_ra_khi_viet_thuong_bi_kiem_theo_dang_luu() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
         let client = visitor("203.0.113.9");
-        let long = format!("{}@{}.example.com", "İ".repeat(30), "x".repeat(60));
+        // `Ⱥ` (2 byte) viết thường thành `ⱥ` (3 byte): 30 chữ vừa 64 byte khi gửi, quá khi lưu.
+        let long = format!("{}@{}.example.com", "\u{23A}".repeat(30), "x".repeat(60));
         let error =
             send(&tenant, &service, "contact", &client, answers("A", &long)).await.unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         assert_eq!(error.fields()[0].field, "data.email");
 
-        let fits = format!("{}@{}.example.com", "İ".repeat(20), "x".repeat(60));
+        let fits = format!("{}@{}.example.com", "\u{23A}".repeat(20), "x".repeat(60));
         let receipt =
             send(&tenant, &service, "contact", &client, answers("B", &fits)).await.unwrap();
         let stored = service.get_submission(&tenant, &admin(), receipt.id).await.unwrap();
