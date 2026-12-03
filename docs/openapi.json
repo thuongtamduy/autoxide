@@ -62646,6 +62646,8 @@
         "description": "Company details for a VAT invoice.",
         "properties": {
           "address": {
+            "maxLength": 400,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -62653,11 +62655,11 @@
             "x-autoxide-untrusted": true
           },
           "email": {
+            "format": "email",
             "type": [
               "string",
               "null"
-            ],
-            "x-autoxide-untrusted": true
+            ]
           },
           "kind": {
             "description": "`business` (default with a tax code: a household business, state agency or other buyer not known to be an\nenterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit\ntax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in\nVietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout\nneeds `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).",
@@ -62670,6 +62672,8 @@
           },
           "name": {
             "description": "Company name, required with `tax_code`.",
+            "maxLength": 200,
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -62679,6 +62683,8 @@
           "tax_code": {
             "description": "Tax code of the company (10 or 13 digits, or a 12-digit personal id); omit for a consumer\ninvoice.",
             "example": "0101234567",
+            "maxLength": 14,
+            "minLength": 10,
             "type": [
               "string",
               "null"
