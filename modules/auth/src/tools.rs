@@ -791,8 +791,11 @@ mod tests {
             // Kết quả có secret: response MCP mang `Cache-Control: no-store`.
             assert!(tools.iter().any(|tool| tool.name() == "create_api_key" && tool.is_secret()));
             let key_id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+            // Gọi bằng API key: tool ẩn hẳn (`not_for_api_keys`); gọi thẳng vẫn bị service từ chối như REST.
             let via_key = admin.clone().via_api_key(key_id);
-            let refused = call(&tools, &tenant, "create_api_key", via_key, input).await.unwrap_err();
+            let tool = tools.iter().find(|tool| tool.name() == "create_api_key").unwrap();
+            assert!(!tool.allows(&via_key));
+            let refused = tool.call(tenant.clone(), via_key, input).await.unwrap_err();
             assert_eq!(refused.code(), "auth.api_key_cannot_create_keys");
             let keys = call(&tools, &tenant, "list_api_keys", admin.clone(), json!({})).await.unwrap();
             assert!(keys["data"][0].get("key").is_none());
