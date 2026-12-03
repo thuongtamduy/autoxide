@@ -51,7 +51,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      (`gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge`) rồi làm tiếp, không ngồi chờ
      CI. `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh.
   4. Gộp xong thì đưa nhánh lô vào danh sách nhánh chủ dự án xoá.
-  Push `develop` không chạy CI; lỗi chỉ lộ ở PR lô, nên đừng để lô quá lâu không chốt.
+  Push `develop` không chạy CI; lỗi chỉ lộ ở PR lô, nên chốt lô 1–2 lần mỗi ngày hay sau một cụm việc lớn. Lô đỏ
+  không chặn phiên khác: các phiên vẫn gộp vào `develop` như thường, chỉ sửa lỗi của đợt đó rồi đưa lên nhánh lô
+  (chủ dự án).
 - CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.
   Thay đổi chạm migration, dạng dữ liệu hay phụ thuộc thì gắn `full-ci`.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
