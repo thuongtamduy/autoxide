@@ -851,8 +851,9 @@ Linear, GitHub, Odoo); mỗi mục chạy và có test trên cả hai database.
 - [ ] AI trong quản trị: lời thường thành bộ lọc đã kiểm theo schema (`ai/filters/parse`); trợ lý chạy
       tool MCP với quyền người gọi, mọi lệnh ghi là bản nháp hay yêu cầu duyệt, trả kèm tool đã gọi
       - [x] `POST /kernel/filters/parse`: lời thường thành bộ lọc đã kiểm theo schema. Còn: trợ lý.
-- [ ] Thông báo: lý do nhận, trạng thái xong / lưu, bộ lọc, cấu hình kênh theo loại event; ghim màn hình hay
-      dùng (`/me/pins`)
+- [x] Thông báo: lý do nhận, trạng thái xong / lưu, bộ lọc, cấu hình kênh theo loại event; ghim màn hình hay
+      dùng (`/me/pins`) — `reason`, `PATCH /me/inbox/{id}`, lọc `state`, saved view kernel, dọn tin xong 90 ngày (43ba69b1)
+      - [ ] Từ 1.0: backfill `reason` của m0013 chạy theo lô; thêm index (tenant, user, done, read_at, id) nếu đo chậm
       - [x] `/api/v1/me/pins`: ghim màn hình hay bản ghi, tối đa 20, xếp lại, dữ liệu cá nhân
 - [ ] Sức khoẻ người bán và sức khoẻ tuân thủ: chỉ số so với ngưỡng (ngưỡng là dữ liệu có ngày hiệu lực), vi
       phạm, hạn phải xử lý; huy hiệu người bán tin cậy tính từ số liệu thật, công bố tiêu chí
