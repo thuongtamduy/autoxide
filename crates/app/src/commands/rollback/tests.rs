@@ -16,14 +16,20 @@ const NEWEST: &str = "kernel/m0043_migration_run_kind";
 
 /// Chuỗi audit có khoá (bước 71 G16) phát hành cùng bảng khoá `kernel/k0003_key_tables`: lùi `k0003` mà `audit` còn
 /// `v2` là trạng thái không có ở bản phát hành thật nào, nên bản giả cũng đặt chúng cùng một bản.
-const RELEASED_WITH_KEYS: [&str; 2] = ["audit/m0008_keyed_chain", "audit/u0001_sign_chain_heads"];
+/// Migration đầu tiên của phần đó; mọi migration `audit` sau nó cũng thuộc cùng bản.
+const RELEASED_WITH_KEYS: &str = "audit/m0008_keyed_chain";
 
-/// Các migration kernel từ [`NEWEST`] trở đi, theo thứ tự chạy, cùng [`RELEASED_WITH_KEYS`].
+/// Các migration kernel từ [`NEWEST`] trở đi, theo thứ tự chạy, cùng các migration `audit` từ [`RELEASED_WITH_KEYS`].
 fn newest(names: &[String]) -> Vec<String> {
+    let audit: Vec<&String> = names
+        .iter()
+        .filter(|name| name.starts_with("audit/"))
+        .skip_while(|name| name.as_str() != RELEASED_WITH_KEYS)
+        .collect();
     names
         .iter()
         .skip_while(|name| name.as_str() != NEWEST)
-        .filter(|name| name.starts_with("kernel/") || RELEASED_WITH_KEYS.contains(&name.as_str()))
+        .filter(|name| name.starts_with("kernel/") || audit.contains(name))
         .cloned()
         .collect()
 }

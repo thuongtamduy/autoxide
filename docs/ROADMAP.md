@@ -453,7 +453,19 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         `kernel_tenant_keys`, `kernel_data_keys`, `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá
         khách huỷ tenant key)
   - [x] Chuỗi audit có khoá `audit-v2` (HMAC theo khách, đầu chuỗi có chữ ký, data upgrade ký đầu chuỗi có sẵn)
-  - [ ] Neo chuỗi audit ra ngoài: `AuditAnchor`, khoá ký Ed25519, job `audit.anchor`, `autoxide audit verify --anchors`
+  - [x] Neo chuỗi audit ra ngoài: `AuditAnchor` + `Checkpoint` (kernel, `unstable::security`), khoá ký Ed25519 (loại
+        `sign`), job `audit.anchor` mỗi 15 phút, nơi lưu thư mục `AUTOXIDE_AUDIT_ANCHOR_DIR`, doctor so checkpoint mới
+        nhất, task `audit.verify_anchors` so mọi checkpoint (thay lệnh `autoxide audit verify --anchors` của thiết kế)
+  - [ ] Rủi ro nhỏ của phần neo (kiểm độc lập 03/12): khôi phục database hợp lệ từ backup cũ hơn checkpoint mới nhất thì
+        doctor đỏ và job không ký tiếp — chưa có lệnh để người vận hành xác nhận lần khôi phục; khoá công khai nằm trong
+        checkpoint nên bên ngoài chưa ghim được khoá để tự kiểm; xoá khách hợp lệ dựa vào bia mộ trong sổ khách (chưa có
+        tombstone ký ở nơi lưu); doctor đọc nơi lưu checkpoint khi snapshot đang mở (pool đọc 1 kết nối thì có thể báo nhầm bản
+        sao cũ sau khi dời khách); nơi lưu thư mục cần ổ hỗ trợ `hard_link` (s3fs / một số ổ SMB thì publish lỗi, chỉ thấy
+        trong log và doctor báo trễ) và `latest()` đọc mọi file của khách mỗi lượt (~35 nghìn file / năm)
+  - [ ] Neo: lịch `audit.anchor` nằm trong chính database — kẻ ghi database chặn job (chèn trước dòng lịch) nhiều ngày,
+        rồi cắt chuỗi về đúng checkpoint cuối trước khi bỏ chặn: không để lại dấu (doctor chỉ đỏ nếu chạy trong lúc bị
+        chặn). Sửa: nhịp tim ký ở nơi lưu (mỗi lượt job, kể cả không có dòng mới) để `verify_anchors` thấy khoảng trống
+        thời gian, hay hẹn giờ trong tiến trình thay hàng đợi trong database
   - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
         `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
         §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module

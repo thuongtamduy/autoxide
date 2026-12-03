@@ -65,7 +65,7 @@ pub mod tenancy {
 /// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.
 pub mod security {
     pub use crate::security::keys::{
-        ACTIVE_TTL, DataKey, DataKeys, DataKeysOn, KeyCheck, KeyCount, KeyKind, KeyProvider,
-        LocalKeyProvider, TenantKeyState, WrapKey,
+        ACTIVE_TTL, AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyCheck, KeyCount,
+        KeyKind, KeyProvider, LocalKeyProvider, TenantKeyState, WrapKey,
     };
 }

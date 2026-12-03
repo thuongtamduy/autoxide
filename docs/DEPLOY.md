@@ -1147,9 +1147,17 @@ Two things use keys beyond `AUTOXIDE_SECRET_KEY` (the master key):
 - **The audit log is signed.** Each tenant's audit chain is keyed with an HMAC key of its own, kept in the table
   `kernel_data_keys` and wrapped with the installation key (derived from `AUTOXIDE_SECRET_KEY`). Someone who can write to
   the database cannot edit, delete or insert audit entries without
-  `autoxide doctor` (check `audit.chain`) reporting it. Nothing to configure. What it does **not** catch yet: an older
-  signed chain head put back (from a backup) with the entries after it deleted, or the whole database restored to an
-  older copy — keep backups out of reach of whoever runs the database.
+  `autoxide doctor` (check `audit.chain`) reporting it. Nothing to configure. On its own it does **not** catch an
+  older signed chain head put back (from a backup) with the entries after it deleted, or the whole database restored
+  to an older copy: for that, anchor the chain outside.
+- **Checkpoints outside the database.** Set `AUTOXIDE_AUDIT_ANCHOR_DIR` to a directory on storage that whoever can
+  write to the database cannot rewrite (another machine, a write-once mount). Every 15 minutes, for each tenant with
+  new entries, a checkpoint (sequence number and chain hash, no personal data) signed with the tenant's Ed25519 key is
+  written there, one file per checkpoint, never overwritten. `autoxide doctor` compares the chain with the newest
+  checkpoint and reports audit entries left without a checkpoint for more than 45 minutes (the job is not running or
+  was blocked); `autoxide task audit.verify_anchors` compares it with every checkpoint. A chain cut back or rebuilt
+  before a checkpoint is reported. Right after you turn checkpoints on, `doctor` reports older entries until the first
+  run of the job (within 15 minutes). A connector module can provide another store instead of the directory.
 - **Tenant keys** (for encrypting sensitive personal data field by field, rolled out module by module): one random key
   per tenant, kept in a **key store** — a directory outside the database and outside its backups, set with
   `AUTOXIDE_KEY_STORE` (an absolute path, `0700`, files `0600`). The database only records a check value of each key,
