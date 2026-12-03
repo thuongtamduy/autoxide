@@ -15,13 +15,16 @@ use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
-use super::lifecycle::{call, ok};
+use super::lifecycle::{call, ok, sql};
+use crate::api as autoxide_plans_api;
 
 /// Lời mời giả: ghi lại (khách, email, role); `fail` bật thì từ chối một lần.
 #[derive(Default)]
 pub(super) struct FakeInvitations {
     pub(super) sent: Mutex<Vec<(TenantId, String, Vec<String>)>>,
     fail: AtomicBool,
+    /// Test giữ khoá này thì lời mời chờ (giả một bước chạy rất lâu).
+    pause: tokio::sync::Mutex<()>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -31,6 +34,7 @@ impl Invitations for FakeInvitations {
         tenant: &TenantContext,
         invitation: NewInvitation,
     ) -> Result<InvitationSummary, Error> {
+        drop(self.pause.lock().await);
         if self.fail.swap(false, Ordering::SeqCst) {
             return Err(Error::unavailable(
                 "plans.invitations_unavailable",
@@ -324,6 +328,138 @@ async fn cap_phat_chay_hai_lan_cung_luc_mot_khach() {
         );
         drain(&setup.app).await;
         assert_eq!(setup.invitations.sent.lock().unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tiến trình chạy lượt chết giữa chừng (lệnh CLI bị tắt, máy chạy job sập): lượt kẹt `running` /
+/// `pending`. Còn mới thì không ai chạy chen; quá `STALE_AFTER` thì `retry` nhận lại, và job cũ còn
+/// trong hàng đợi cùng job mới chỉ một bên chạy.
+#[tokio::test]
+async fn cap_phat_bo_do_chay_tiep_bang_retry() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let app = &setup.app;
+        let pro = plan(app, "pro", json!({})).await;
+        // Lượt `running` mà job đã mất (tiến trình chết).
+        let created =
+            ok(app, Method::POST, "/plans/provisionings", "ops", Some(request("acme", &pro))).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        sql(app, "DELETE FROM plans_jobs").await;
+        sql(app, "UPDATE plans_provisioning SET status = 'running' WHERE slug = 'acme'").await;
+        let retry = format!("/plans/provisionings/{id}/retry");
+        let (status, fresh) = call(app, Method::POST, &retry, "ops", None).await;
+        assert_eq!(
+            (status, fresh["code"].as_str()),
+            (StatusCode::CONFLICT, Some("plans.provisioning_not_retryable")),
+            "đang chạy (mới ghi): không chạy chen"
+        );
+        backdate(app, "acme").await;
+        let reopened = ok(app, Method::POST, &retry, "ops", None).await;
+        assert_eq!(reopened["data"]["status"], "pending");
+        drain(app).await;
+        let done = ok(app, Method::GET, &format!("/plans/provisionings/{id}"), "ops", None).await;
+        assert_eq!(done["data"]["status"], "done", "{done}");
+
+        // Lượt `pending` lâu mà job cũ vẫn còn trong hàng đợi: `retry` xếp thêm job, hai job một lần chạy.
+        let created =
+            ok(app, Method::POST, "/plans/provisionings", "ops", Some(request("bravo", &pro)))
+                .await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        backdate(app, "bravo").await;
+        ok(app, Method::POST, &format!("/plans/provisionings/{id}/retry"), "ops", None).await;
+        drain(app).await;
+        let done = ok(app, Method::GET, &format!("/plans/provisionings/{id}"), "ops", None).await;
+        assert_eq!(done["data"]["status"], "done", "{done}");
+        assert_eq!(setup.invitations.sent.lock().unwrap().len(), 2, "mỗi khách một lời mời");
+    })
+    .await
+    .unwrap();
+}
+
+/// `autoxide tenant create --plan` chết giữa chừng: chạy lại cùng lệnh thì chạy tiếp lượt bỏ dở (còn
+/// mới thì trả như hiện có, không chạy chen).
+#[tokio::test]
+async fn cap_phat_cli_bo_do_chay_lai_lenh_thi_chay_tiep() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let app = &setup.app;
+        let pro: uuid::Uuid = plan(app, "pro", json!({})).await.parse().unwrap();
+        let provisioning = app.api::<dyn autoxide_plans_api::Provisioning>().unwrap();
+        let request = || {
+            autoxide_plans_api::ProvisionRequest::new("acme", "Acme Ltd", pro, "owner@acme.example")
+        };
+        // Lần chạy đầu hỏng ở bước mời, rồi giả như tiến trình chết khi đang chạy (kẹt `running`).
+        setup.invitations.fail.store(true, Ordering::SeqCst);
+        let _ = provisioning.provision(request()).await;
+        sql(
+            app,
+            "UPDATE plans_provisioning SET status = 'running', error_code = NULL, error = NULL",
+        )
+        .await;
+        let stuck = provisioning.provision(request()).await.unwrap();
+        assert_eq!(stuck.status, "running", "còn mới: trả như hiện có");
+        assert!(setup.invitations.sent.lock().unwrap().is_empty());
+        backdate(app, "acme").await;
+        let done = provisioning.provision(request()).await.unwrap();
+        assert_eq!((done.step.as_str(), done.status.as_str()), ("done", "done"));
+        assert_eq!(setup.invitations.sent.lock().unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lùi `updated_at` của lượt cấp phát khách `slug` quá `STALE_AFTER` (giả thời gian trôi).
+async fn backdate(app: &TestApp, slug: &str) {
+    let text = format!(
+        "UPDATE plans_provisioning SET updated_at = '2000-01-01T00:00:00Z' WHERE slug = '{slug}'"
+    );
+    sql(app, &text).await;
+}
+
+/// Lần chạy bị coi là bỏ dở mà thật ra còn sống (một bước chạy quá lâu), trong lúc lần chạy khác đã nhận lượt ở
+/// cùng bước: khi tỉnh lại nó không ghi đè lượt của lần chạy kia.
+#[tokio::test]
+async fn cap_phat_lan_chay_cu_tinh_lai_khong_ghi_de() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let app = &setup.app;
+        let pro: uuid::Uuid = plan(app, "pro", json!({})).await.parse().unwrap();
+        let provisioning = app.api::<dyn autoxide_plans_api::Provisioning>().unwrap();
+        let hold = setup.invitations.pause.lock().await;
+        let old = tokio::spawn(async move {
+            let request = autoxide_plans_api::ProvisionRequest::new(
+                "acme",
+                "Acme Ltd",
+                pro,
+                "owner@acme.example",
+            );
+            provisioning.provision(request).await
+        });
+        // Đợi lần chạy cũ tới bước mời (đang chờ).
+        let mut row = Value::Null;
+        for _ in 0..200 {
+            let list = ok(app, Method::GET, "/plans/provisionings", "ops", None).await;
+            row = list["data"][0].clone();
+            if row["step"] == "seeded" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(row["step"], "seeded", "{row}");
+        // Lần chạy khác vừa nhận lượt, cùng trạng thái và bước (giả bằng SQL: chỉ `updated_at` mới).
+        sql(
+            app,
+            "UPDATE plans_provisioning SET updated_at = '2001-01-01T00:00:00Z' WHERE slug = 'acme'",
+        )
+        .await;
+        drop(hold);
+        let finished = old.await.unwrap().unwrap();
+        assert_eq!((finished.step.as_str(), finished.status.as_str()), ("seeded", "running"));
+        let id = row["id"].as_str().unwrap();
+        let after = ok(app, Method::GET, &format!("/plans/provisionings/{id}"), "ops", None).await;
+        assert_eq!(after["data"]["steps"], row["steps"], "lần chạy cũ không ghi thêm bước");
     })
     .await
     .unwrap();

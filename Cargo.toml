@@ -132,7 +132,7 @@ utoipa-scalar = { version = "0.4", features = ["axum"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 validator = { version = "0.21", features = ["derive"] }
-# Tên miền Unicode → ASCII (UTS 46) khi kiểm email ở `auth` và `#[validate(email)]` của kernel; đã có trong cây phụ
+# Tên miền Unicode → ASCII (UTS 46) khi kiểm email ở `auth` và `email::is_valid` của kernel; đã có trong cây phụ
 # thuộc qua `url`.
 idna = "1.1"
 uuid = { version = "1.29", features = ["serde", "v7"] }

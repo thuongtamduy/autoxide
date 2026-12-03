@@ -162,11 +162,18 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       thư viện đã có lớp
       - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
             `catalog` đã chuyển
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
+      - [x] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
             xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
             `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
             bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
-            chặn thêm ký tự định dạng (Cf) ở `email::is_valid`
+            chặn thêm ký tự định dạng (Cf) ở `email::is_valid` — xong: `http::check::email` gọi
+            `email::is_valid` trên dạng chuẩn hoá; chặn ký tự vô hình / giả dạng, tên miền Unicode phải ở dạng chuẩn IDNA
+      - [ ] Rủi ro nhỏ (kiểm độc lập G2 email): `auth` còn luật email HTML5 riêng (`html5_email`,
+            `modules/auth/src/user/service.rs`) — chuyển sang `email::is_valid` (đổi luật đăng ký tài khoản: cần kiểm
+            độc lập); tên miền IDN trông giống chữ Latin (Cyrillic `е`) vẫn hợp lệ — việc của nhà đăng ký tên miền;
+            dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`normalize` chưa đưa về một dạng), `İ`
+            trong tên miền thành `i̇`; phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong
+            chữ khác (U+0660, U+00B7)
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
@@ -240,11 +247,22 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
         `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`), `bookings.cancel_booking`
         và `ledger.simulate_payment` gọi lại trả bản hiện có, `plans.change_subscription` gọi lại không đổi gì (bỏ
-        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id); lỗi tiền có từ trước
-        thấy khi kiểm `plans` (ngoài phạm vi "gọi lại", chưa sửa): kỳ tỉ lệ khi đổi giữa giá khác chu kỳ (tháng ↔ năm)
-        lấy `amount_minor` thô, không quy cùng chu kỳ — thu quá hay thu thiếu (mã kỳ tỉ lệ trùng giây đã sửa: thêm giá
-        đích); lượt cấp phát tạo bằng CLI (`tenant create`, không qua job) kẹt `pending` / `running` khi tiến trình chết
-        giữa chừng thì không đường nào chạy tiếp (`retry` chỉ nhận `failed`). Đã sửa: lọc trường nhạy cảm của elicitation tách
+        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id), kỳ tỉ lệ khi đổi giữa giá
+        khác chu kỳ (tháng ↔ năm) quy cùng thời gian, giá khác tiền tệ bị từ chối, lượt cấp phát bỏ dở (CLI chết giữa
+        chừng) chạy tiếp được bằng `retry` hay chạy lại lệnh, kỳ gia hạn lập sẵn theo giá cũ lập lại khi đổi gói; còn
+        lại (rủi ro nhỏ, có từ trước): tiến trình chết ngay sau khi kernel tạo khách mà chưa ghi bước thì lần chạy lại
+        gặp `tenant_slug_taken` (cần ID khách xác định từ lượt cấp phát), chết giữa lúc mời và lúc ghi bước — hay một
+        bước treo quá 1 giờ rồi bị mở lại — thì có thể gửi hai lời mời (lời mời của `auth` chưa nhận khoá chống trùng);
+        nhà vận hành huỷ (`void`) kỳ `renewal` chưa trả thì thuê bao `past_due` không còn
+        kỳ để trả (kẹt tới huỷ) còn thuê bao `active` được lập lại kỳ ở lượt `run_renewals` kế — cần chốt "huỷ kỳ
+        gia hạn = miễn kỳ đó" hay "lập lại" (cần cột lý do huỷ để phân biệt với huỷ khi đổi gói); kỳ `renewal` còn mở
+        bỏ lại khi thuê bao chuyển `canceled` (vẫn nhắc và nhận tiền); kỳ huỷ trong `run_renewals` / `renew` (lập lại
+        theo giá mới) không huỷ lượt thu đang chờ (tiền về thì hoàn); `void_period` chạy cùng lúc `change` / `mark_paid` thì báo
+        nhầm `plans.renewal_already_paid` (thử lại thì qua); trả kỳ gia hạn trước rồi trả kỳ bù sau khi kỳ gia hạn đó
+        cũng đã hết (khoá lâu hơn một kỳ) thì `renew` cho khoảng đã qua rồi đòi kỳ mới — khác thứ tự ngược lại (cho cả
+        kỳ từ lúc trả); `renew` áp gói hẹn khi kỳ kế đã trả (`active` → `active`) không ghi event đổi gói; nâng A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách); lượt cấp phát của khách tự đăng ký bỏ dở
+        không có job tự mở lại (chờ nhân sự `retry`); mốc kỳ ngày 29–31 trôi về 28 sau tháng 2 (`renew` cộng từ cuối kỳ
+        trước đã kẹp — cần lưu ngày mốc gốc). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [x] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
