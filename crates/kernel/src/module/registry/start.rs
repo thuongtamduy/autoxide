@@ -243,14 +243,30 @@ impl Modules {
         // Hook của bước chuyển cần service nên đóng góp trong `start`; module đang nghỉ không `start` nên không có.
         let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
         policies.add_switch_hooks(hooks);
+        // Hàng đợi của module tắt: chỉ job dọn theo hạn còn chạy ở đó; bước rút hàng đợi chỉ chờ những job đó.
+        for module in &self.dormant {
+            let kinds = self
+                .dormant_jobs
+                .iter()
+                .filter(|(owner, _)| *owner == module.name())
+                .map(|(_, job)| job.kind())
+                .collect();
+            policies.add_dormant(module.name(), kinds);
+        }
         let dormant = crate::module::dormant::migrators(&self.dormant, &self.keys, registry)?;
         // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.
         let mut erase_hooks = self.per_module::<dyn crate::tenancy::BeforeTenantErased>()?;
         erase_hooks.extend(dormant_started.erase_hooks);
+        let every_dormant: Vec<&str> = self.dormant.iter().map(|module| module.name()).collect();
+        let backup_migrator = self
+            .migrator_with(&every_dormant)
+            .map_err(|error| ModuleError(error.to_string()))?
+            .keyed_on(registry.control());
         self.moves.fill(crate::tenancy::moves::Setup {
             modules: self.names(),
             control_plane,
             migrator,
+            backup_migrator,
             placements,
             retained,
             policies,

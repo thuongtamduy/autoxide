@@ -360,9 +360,20 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         109 Đ7.3, NĐ 117 Đ5.2 — gói `vn` bản 7: `other` / `digital_content` 01/7/2025–30/6/2026 khấu trừ mức cao nhất
         5 + 2% (trước ra 0) (a52acb92)
   - [ ] Giảm GTGT 2% (NQ 204/2025) hết 31/12/2026: tra lại trước 01/01/2027, gia hạn thì nhập gói mới
-  - [ ] `modules/catalog/data/vn/restrictions.json` còn dẫn Luật Đầu tư 61/2020 và NĐ cũ; câu chú thích `compliance`
-        rules `vn` bản 3 còn dẫn NĐ 52/2013 (hết hiệu lực 01/7/2026); rà `excise.beer`; đọc lại bản gốc NĐ 252/2026,
-        NĐ 68/2026, NQ 204/2025
+  - [x] Căn cứ cũ (do AI rà 03/12, bản Công báo, kiểm độc lập; 17e2edbf): `restrictions.json` bản 2026-12-03 theo Luật
+        Đầu tư 143/2025 Đ6 (thêm cổ vật, bảo vật, thuốc lá điện tử, N2O từ 01/01/2027), rượu / thuốc lá theo NQ 66.18 và
+        Luật 24/2026; `compliance` rules `vn` bản 4 dẫn NĐ 248/2026, nộp hồ sơ qua Cổng DVC; gói thuế `vn` bản 8:
+        TTĐB bia 65→90% theo năm 2026–2031 (Luật 66/2025)
+  - [ ] Trước 01/3/2027: tra NQ 66.18 có kéo dài không (thuốc lá đòi lại giấy phép từ 01/3/2027; rượu sau mốc này suy từ
+        điều khoản chuyển tiếp)
+  - [ ] Luật sửa Luật PCTH thuốc lá (cấm bán trên nền tảng từ 01/7/2027) lên Công báo: nhập gói mới có số hiệu, ngoại
+        lệ hợp đồng điện tử B2B (gói hiện chọn mức chặt theo báo chí)
+  - [ ] Quy tắc `compliance` `vn` bản 5: thêm NĐ 248 Đ8 (chính sách giá, sàn báo trước 20 ngày khi đổi phí), Đ12
+        (livestream), Đ15–16 (dịch vụ), Đ22.3 (báo cáo gỡ bỏ 48 giờ), `owner.representative` cho checklist sales
+  - [ ] `load_restrictions` kiểm độ dài căn cứ (cột 300 ký tự) lúc nạp, trả lỗi rõ thay vì `internal_error` (Postgres)
+  - [ ] Gói thuế: giai đoạn 01/7–31/12/2025 thiếu dòng TTĐB bia (lỗi có từ trước)
+  - [ ] Đọc bản gốc còn thiếu: NQ 173/2024, NQ 15/2026, NQ 204/2025, NĐ 98/2020 (điều khoản xử phạt), Luật 44/2024 sửa
+        Luật Dược
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
@@ -664,11 +675,17 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         thoại đang bật
     - [x] Module tắt: dọn dữ liệu theo thời hạn lưu (2e044e10): `DormantContext::retention_job`, worker chỉ nhận đúng kind
           đó ở database có bảng; mới đăng ký cho `forms`
-    - [ ] Đăng ký `retention_job` cho các module còn lại có hạn lưu (`conversations` ghi âm, …)
-    - [ ] Rút hàng đợi khi tách / gộp / dời đếm cả job cũ của module tắt (cố ý nằm chờ) → khách còn job như
-          `forms.export` luôn hết giờ ở bước rút: lọc kind hay cho job đi theo khách
+    - [x] `conversations` tắt dọn theo hạn (`purge`, `purge_recordings`) (2432d2b3)
+    - [ ] Rà các module khác có hạn lưu mà chưa đăng ký `retention_job`
+    - [x] Rút hàng đợi khi tách / gộp chỉ đếm kind dọn theo hạn của module tắt; job / event còn lại của khách nguồn vào
+          dead-letter, kế hoạch cảnh báo `relocation_dormant_queue` (2432d2b3)
+    - [ ] Rủi ro thấp (P9b): bảng module tắt có dòng mà không có lịch sử migration bị copy / backup bỏ qua im lặng;
+          restore database chính lỗi giữa chừng không gỡ đích; tách đưa mọi việc tồn của module tắt vào dead-letter kể
+          cả phần ở lại (gộp có thể chuyển theo khách); thiếu test nhánh outbox của module tắt; điều kiện `expired`
+          OR / IS NULL có thể không dùng index
     - [ ] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt
-    - [ ] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (hiện từ chối khi còn dữ liệu)
+    - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
+          file của `files` nghỉ)
     - [x] `conversations` đang bật mà bộ nối nhà cung cấp thoại tắt: `erase_recording` bỏ qua xoá ở nhà cung cấp nhưng
           vẫn xoá `provider_recording_id` (bản ghi nằm lại không dấu vết) — làm như đường "nghỉ": báo lỗi, thử lại —
           báo 503 `conversations.voice_provider_unavailable` trước khi đụng tới gì, job dọn theo hạn bỏ qua dòng lỗi
@@ -904,17 +921,30 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [ ] Rủi ro còn lại: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); module tự lọc bằng `Principal::grants()` phải
         tự xét `has_record_fence`; chưa đo câu con OR trên SQLite; `ShareTarget` đọc `read()` (replica trễ → 404); xoá nút
         không dọn chia sẻ cho nút; chưa có endpoint liệt kê bản ghi của một key
-- [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
+- [x] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
       thiếu `<module>.read_personal`, đọc dữ liệu nhạy cảm có audit (Luật 91/2025) — áp cho `auth`,
       `comments`, `forms`, `newsletter`
+  — xong 03/12/2026 (bcfe0f7b4): `autoxide_kernel::privacy` (`DataClass`, che email / điện thoại / chữ, event
+  `kernel.sensitive_data_read`), `x-data-class` trong OpenAPI, che ở service (REST = MCP), lọc / sắp theo trường phân
+  loại đòi cùng quyền; kiểm độc lập 2 lần (2 critical + 5 important đã sửa)
+  - [ ] Rủi ro còn lại: chưa che tên hiển thị (có chỗ tên = email: lời mời, OIDC), email trong lời mời, `attributes`
+        người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, payload event / webhook / thông báo; ETag giống
+        nhau cho bản che / không che; `read_personal` không theo nút; audit mở `begin_write` mỗi lần đọc (chưa đo trên
+        SQLite); phiên cần step-up bị che lặng lẽ; `mask_phone` trùng hàm riêng của `orders`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
   - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
         role, `/me/role-activations`, duyệt qua yêu cầu duyệt của kernel (`unstable::approvals::raise`), job hết hạn,
-        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 2 vòng đã sửa (vòng 3 đang chạy)
-  - [ ] Lệnh hai người và cặp quyền xung đột qua `Manifest`, ngưỡng là dữ liệu (2b)
+        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 3 vòng đã sửa (e15fca742)
+  - [x] Lệnh hai người và cặp quyền xung đột qua `Manifest` (`conflicts`, `dual_control`), ngưỡng theo khách + lệnh +
+        tiền tệ có ngày hiệu lực (`kernel_dual_control_thresholds`, nâng ngưỡng hiệu lực sau ≥ 24 giờ),
+        `unstable::approvals::second_person` (e15fca742); chưa module nào dùng (`orders.refund` sẽ dùng)
+  - [ ] Lỗ: người đang kích hoạt role tự chia sẻ bản ghi cho mình / role mình giữ, không hạn → còn quyền sau khi hết
+        kích hoạt (đang sửa, phiên bước 54)
+  - [ ] Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
+        `Autoxide-Approval`); cảnh báo `conflicts` không trừ `denies`; `reason` chỉ tiếng Anh
   - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
-        luật không kết thúc lần kích hoạt đang chạy; `GET /role-activations` chỉ cần `auth.users.read` ở bất kỳ nút;
+        luật không kết thúc lần kích hoạt đang chạy; 
         huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",

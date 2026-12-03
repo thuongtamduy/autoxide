@@ -80,3 +80,37 @@ impl crate::migration::Migration for CreateApprovalRequests {
         plan.drop_table(TABLE);
     }
 }
+
+/// Migration that creates `kernel_dual_control_thresholds` (step 54 P7): per tenant, command and currency, the amount
+/// from which a second person must approve, from a date on (tenant level, every data database).
+pub(crate) struct CreateDualControlThresholds;
+
+const THRESHOLDS: &str = "kernel_dual_control_thresholds";
+
+impl crate::migration::Migration for CreateDualControlThresholds {
+    fn name(&self) -> &'static str {
+        "k0007_dual_control_thresholds"
+    }
+
+    fn up(&self, plan: &mut crate::migration::Plan) {
+        plan.create_table(
+            crate::migration::Table::new(THRESHOLDS)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("command", 128))
+                .column(schema::string_len("currency", 3))
+                .column(schema::big_integer("amount_minor"))
+                .column(schema::timestamp_with_time_zone("effective_from"))
+                .column(schema::uuid_null("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        )
+        .create_index(
+            crate::migration::Index::new("kernel_dual_control_thresholds_lookup_idx")
+                .on(THRESHOLDS, ["tenant_id", "command", "currency", "effective_from"]),
+        );
+    }
+
+    fn down(&self, plan: &mut crate::migration::Plan) {
+        plan.drop_table(THRESHOLDS);
+    }
+}

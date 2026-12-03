@@ -21,6 +21,8 @@ pub struct NewApproval {
     pub permissions: Vec<String>,
     /// How long it waits for a decision.
     pub lifetime: crate::time::Duration,
+    // Phạm vi người duyệt phải với tới (ảnh chụp `Principal`, như của agent): `None` — có permission ở đâu cũng được.
+    requester: Option<String>,
 }
 
 impl NewApproval {
@@ -40,7 +42,16 @@ impl NewApproval {
             requested_by,
             permissions,
             lifetime: crate::time::Duration::from_hours(LIFETIME_HOURS),
+            requester: None,
         }
+    }
+
+    /// The person who decides must hold one of the permissions at least as widely as `reach` (e.g. the unit of the
+    /// record the command acts on), not merely somewhere: a branch manager does not approve for another branch.
+    #[must_use]
+    pub fn reach(mut self, reach: &Principal) -> Self {
+        self.requester = serde_json::to_string(&reach.snapshot()).ok();
+        self
     }
 }
 
@@ -73,6 +84,7 @@ pub async fn raise<E: crate::db::Executor + ?Sized>(
             "status",
             "kind",
             "reference",
+            "requester",
             "expires_at",
             "created_at",
         ])
@@ -87,6 +99,7 @@ pub async fn raise<E: crate::db::Executor + ?Sized>(
             "pending".into(),
             approval.kind.into(),
             approval.reference.chars().take(128).collect::<String>().into(),
+            approval.requester.into(),
             expires_at.into(),
             now.into(),
         ])

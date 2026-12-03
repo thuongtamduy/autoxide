@@ -41,6 +41,7 @@ use crate::migration::prelude::*;
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
+mod dual;
 mod migration;
 mod raise;
 mod rest;
@@ -48,7 +49,13 @@ mod store;
 mod who;
 mod work;
 
-pub(crate) use migration::{AddApprovalKind, AddApprovalRequester, CreateApprovalRequests};
+pub(crate) use dual::THRESHOLD_SET;
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub use dual::{SecondPerson, SecondPersonCheck, second_person};
+pub(crate) use migration::{
+    AddApprovalKind, AddApprovalRequester, CreateApprovalRequests, CreateDualControlThresholds,
+};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use raise::{NewApproval, raise};
 pub(crate) use rest::{ApprovalsState, routes, tools};
 use store::*;
