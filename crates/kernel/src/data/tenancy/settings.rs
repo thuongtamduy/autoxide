@@ -45,6 +45,7 @@ use crate::access::{Permission, Principal, Risk};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::migration::prelude::*;
+use crate::migration::{Plan, Table};
 use crate::response::{Data, Problem};
 use crate::secret::SecretKey;
 
@@ -769,32 +770,25 @@ pub(crate) use tools::tools;
 /// The `kernel_tenant_settings` table (tenant level, has `tenant_id` from the start).
 pub(crate) struct CreateTenantSettings;
 
-impl MigrationName for CreateTenantSettings {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateTenantSettings {
+    fn name(&self) -> &'static str {
         "m0005_create_tenant_settings"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTenantSettings {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_tenant_settings")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("name", 100))
-                    .col(schema::text("value"))
-                    .col(schema::boolean("secret"))
-                    .col(schema::uuid_null("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("name"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_tenant_settings")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("name", 100))
+                .column(schema::text("value"))
+                .column(schema::boolean("secret"))
+                .column(schema::uuid_null("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "name"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("kernel_tenant_settings").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_tenant_settings");
     }
 }

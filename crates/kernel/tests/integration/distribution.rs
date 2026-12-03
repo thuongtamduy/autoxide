@@ -12,6 +12,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
@@ -29,42 +30,28 @@ const KIND: &str = "samples.distribute";
 /// Bảng của module mẫu: bản ghi nhận được giữ `reference` và `source_version` (cột của module).
 struct CreateItems;
 
-impl MigrationName for CreateItems {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateItems {
+    fn name(&self) -> &'static str {
         "m0001_items"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateItems {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("samples_items")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("name", 100))
-                    .col(schema::string_len("reference", 200))
-                    .col(schema::big_integer("source_version"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("samples_items_reference_idx")
-                    .table("samples_items")
-                    .unique()
-                    .col("tenant_id")
-                    .col("reference")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("samples_items")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("name", 100))
+                .column(schema::string_len("reference", 200))
+                .column(schema::big_integer("source_version")),
+        );
+        plan.create_index(
+            Index::unique("samples_items_reference_idx")
+                .on("samples_items", ["tenant_id", "reference"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("samples_items").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("samples_items");
     }
 }
 

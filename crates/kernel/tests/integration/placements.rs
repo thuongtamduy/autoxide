@@ -9,6 +9,7 @@ use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::host::tenancy::{NewPlacement, Placements, SchemaState};
+use autoxide_kernel::migration::Plan;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
@@ -24,22 +25,19 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 /// (như một placement có dữ liệu lạ làm migration chết giữa chừng).
 struct CreateItem;
 
-impl MigrationName for CreateItem {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateItem {
+    fn name(&self) -> &'static str {
         "m0001_create_item"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateItem {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(Table::create().table("shop_item").col(schema::pk_uuid("id")).to_owned())
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            autoxide_kernel::migration::Table::new("shop_item").column(schema::pk_uuid("id")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("shop_item").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("shop_item");
     }
 }
 

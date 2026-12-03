@@ -24,6 +24,7 @@ use super::index::Kinds;
 use super::text_index::{TextColumn, text_index};
 use crate::error::Error;
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, fetch_page_tiers};
 use crate::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
 
@@ -327,77 +328,49 @@ impl SearchBackend for DatabaseSearch {
 /// Migration that creates `kernel_search_docs` and `kernel_search_filters` (tenant level, every data database).
 pub(crate) struct CreateSearchDocs;
 
-impl MigrationName for CreateSearchDocs {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateSearchDocs {
+    fn name(&self) -> &'static str {
         "m0034_create_search_docs"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateSearchDocs {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_search_docs")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 64))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::text("primary_exact"))
-                    .col(schema::text("primary_fold"))
-                    .col(schema::text("exact_key"))
-                    .col(schema::text("fold_key"))
-                    .col(schema::text("fields"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("kind").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_search_docs_org_idx")
-                    .table("kernel_search_docs")
-                    .col("tenant_id")
-                    .col("kind")
-                    .col("org_id")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_search_filters")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 64))
-                    .col(schema::uuid("doc_id"))
-                    .col(schema::string_len("name", 64))
-                    .col(schema::string_len("value", 200))
-                    .primary_key(
-                        Index::create().col("tenant_id").col("kind").col("doc_id").col("name"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_search_filters_value_idx")
-                    .table("kernel_search_filters")
-                    .col("tenant_id")
-                    .col("kind")
-                    .col("name")
-                    .col("value")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_search_docs")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 64))
+                .column(schema::uuid("id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::string_len("locale", 16))
+                .column(schema::text("primary_exact"))
+                .column(schema::text("primary_fold"))
+                .column(schema::text("exact_key"))
+                .column(schema::text("fold_key"))
+                .column(schema::text("fields"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "kind", "id"]),
+        );
+        plan.create_index(
+            Index::new("kernel_search_docs_org_idx")
+                .on("kernel_search_docs", ["tenant_id", "kind", "org_id"]),
+        );
+        plan.create_table(
+            Table::new("kernel_search_filters")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 64))
+                .column(schema::uuid("doc_id"))
+                .column(schema::string_len("name", 64))
+                .column(schema::string_len("value", 200))
+                .primary_key(["tenant_id", "kind", "doc_id", "name"]),
+        );
+        plan.create_index(
+            Index::new("kernel_search_filters_value_idx")
+                .on("kernel_search_filters", ["tenant_id", "kind", "name", "value"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("kernel_search_filters").to_owned()).await?;
-        manager.drop_table(Table::drop().table("kernel_search_docs").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_search_filters");
+        plan.drop_table("kernel_search_docs");
     }
 }
 

@@ -3,6 +3,7 @@
 
 use crate::migration::prelude::{DbErr, MigrationName, MigrationTrait, SchemaManager, Table};
 use crate::migration::schema;
+use crate::migration::{Alter, Plan};
 
 /// Kind of a placement migration run.
 pub(crate) const PLACEMENTS: &str = "placements";
@@ -18,44 +19,25 @@ pub(crate) struct AddMigrationRunKind;
 /// `AUTOXIDE_BACKUP_KEEP` says) — step 71 G3.
 pub(crate) struct AddUpgradeRecords;
 
-impl MigrationName for AddUpgradeRecords {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddUpgradeRecords {
+    fn name(&self) -> &'static str {
         "m0045_upgrade_records"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddUpgradeRecords {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_migration_runs")
-                    .add_column(schema::string_len_null("backup", 1024))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_backups")
-                    .add_column(schema::timestamp_with_time_zone_null("pinned_until"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("kernel_migration_runs")
+                .add_column(schema::string_len_null("backup", 1024)),
+        );
+        plan.alter_table(
+            Alter::table("kernel_backups")
+                .add_column(schema::timestamp_with_time_zone_null("pinned_until")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("kernel_backups").drop_column("pinned_until").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("kernel_migration_runs").drop_column("backup").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_backups").drop_column("pinned_until"));
+        plan.alter_table(Alter::table("kernel_migration_runs").drop_column("backup"));
     }
 }
 

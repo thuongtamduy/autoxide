@@ -13,6 +13,7 @@ use crate::access::Permission;
 use crate::config::{ConfigReader, Invalid};
 use crate::error::Error;
 use crate::migration::prelude::*;
+use crate::migration::{Plan, Table};
 use crate::module::{Module, StartContext};
 use crate::module_catalog::{self, CatalogState, ModuleCatalog};
 use crate::public_url::PublicUrl;
@@ -681,29 +682,22 @@ pub(crate) const TENANTS_OPERATE: Permission = Permission::new(
 /// Table `kernel_secrets`: one row per key the program generates itself (name → value).
 struct CreateSecrets;
 
-impl MigrationName for CreateSecrets {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateSecrets {
+    fn name(&self) -> &'static str {
         "m0001_create_secrets"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateSecrets {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_secrets")
-                    .col(schema::string_len("name", 64).primary_key())
-                    .col(schema::text("value"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_secrets")
+                .column(schema::string_len("name", 64).primary_key())
+                .column(schema::text("value"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("kernel_secrets").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_secrets");
     }
 }
 
