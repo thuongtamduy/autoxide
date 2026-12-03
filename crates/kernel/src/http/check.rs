@@ -211,41 +211,12 @@ pub fn length_bound(bound: impl LengthBound) -> u64 {
     bound.to_u64()
 }
 
-/// `email`: the HTML5 rule (an address `<input type="email">` accepts), as before.
+/// `email`: the kernel's email rule ([`crate::email::is_valid`]): the one every module checks addresses with.
 pub fn email(value: &str) -> bool {
-    // Luật HTML5 (WHATWG "valid e-mail address"), y như bản của `validator` trước đây — test so từng ca với nó.
-    let Some((user, domain)) = value.rsplit_once('@') else { return false };
-    // RFC 5321 §4.5.3.1: phần trước `@` tối đa 64 ký tự, tên miền tối đa 255.
-    if user.chars().count() > 64 || domain.chars().count() > 255 {
-        return false;
-    }
-    let user_ok = !user.is_empty()
-        && user.chars().all(|c| c.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c));
-    if !user_ok {
-        return false;
-    }
-    // Tên miền Unicode (IDN): đổi sang dạng ASCII (UTS 46) rồi kiểm lại.
-    email_domain(domain) || idna::domain_to_ascii(domain).is_ok_and(|ascii| email_domain(&ascii))
-}
-
-// Tên miền của email: các nhãn 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`; hoặc dạng địa chỉ IP
-// trong ngoặc vuông (SMTP §4.1.3). Như mẫu regex của `validator`, dạng ngoặc vuông chỉ xét phần cuối: phần sau `[`
-// cuối cùng tới `]` ở cuối chuỗi.
-fn email_domain(domain: &str) -> bool {
-    let label_ok = |label: &str| {
-        (1..=63).contains(&label.len())
-            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-    };
-    if domain.split('.').all(label_ok) {
-        return true;
-    }
-    let Some(inner) = domain.strip_suffix(']') else { return false };
-    let Some((_, literal)) = inner.rsplit_once('[') else { return false };
-    !literal.is_empty()
-        && literal.bytes().all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
-        && literal.parse::<std::net::IpAddr>().is_ok()
+    // Một luật email cho cả kernel: trước đây `#[validate(email)]` theo luật HTML5 (của `validator`) và lệch với
+    // `email::is_valid` (nhận `a@b`, `a..b@x.vn`, từ chối `người@x.vn`). Giá trị chưa chuẩn hoá: chữ hoa vẫn hợp lệ,
+    // khoảng trắng hai đầu thì không (như trước).
+    crate::email::is_valid(value)
 }
 
 /// `url`: an absolute URL, as before.
@@ -265,44 +236,50 @@ mod tests {
         assert!(!length("abc", Some(1), Some(5), Some(2)));
     }
 
-    // Luật email / URL của kernel trả đúng như hàm của `validator` (luật cũ) trên mọi ca, kể cả ca lạ.
+    // `#[validate(email)]` dùng đúng luật của `email::is_valid` — so từng ca, kể cả ca luật HTML5 cũ trả khác.
     #[test]
-    fn email_va_url_nhu_validator() {
-        use validator::{ValidateEmail as _, ValidateUrl as _};
+    fn email_la_luat_chung_cua_kernel() {
         let long_user = format!("{}@example.com", "a".repeat(65));
         let long_label = format!("a@{}.com", "b".repeat(64));
-        let emails = [
-            "name@example.com",
-            "first.last+tag@sub.example.co",
-            "a@b",
-            "",
-            "@example.com",
-            "name@",
-            "name@@example.com",
-            "na me@example.com",
-            "name@exa mple.com",
-            "name@-example.com",
-            "name@example-.com",
-            "name@example..com",
-            "name@.example.com",
-            "tên@example.com",
-            "name@ví-dụ.vn",
-            "name@xn--v-d-0ua.vn",
-            "name@[127.0.0.1]",
-            "name@[::1]",
-            "name@[999.0.0.1]",
-            "name@foo[127.0.0.1]",
-            "name@[]",
-            "\u{202e}name@example.com",
-            "name\u{200d}@example.com",
-            "a!#$%&'*+/=?^_`{|}~-@example.com",
-            long_user.as_str(),
-            long_label.as_str(),
-            "name@example.com\n",
+        let cases: [(&str, bool); 27] = [
+            ("name@example.com", true),
+            ("first.last+tag@sub.example.co", true),
+            ("Name@Example.COM", true),
+            ("tên@example.com", true),
+            ("name@ví-dụ.vn", true),
+            ("name@xn--v-d-0ua.vn", true),
+            ("a!#$%&'*+/=?^_`{|}~-@example.com", true),
+            ("a@b", false),
+            ("", false),
+            ("@example.com", false),
+            ("name@", false),
+            ("name@@example.com", false),
+            ("na me@example.com", false),
+            ("name@exa mple.com", false),
+            ("name@-example.com", false),
+            ("name@example-.com", false),
+            ("name@example..com", false),
+            ("name@.example.com", false),
+            ("na..me@example.com", false),
+            ("name@[127.0.0.1]", false),
+            ("name@[::1]", false),
+            ("\u{202e}name@example.com", false),
+            ("name\u{200d}@example.com", false),
+            ("na\u{200b}me@example.com", false),
+            (long_user.as_str(), false),
+            (long_label.as_str(), false),
+            ("name@example.com\n", false),
         ];
-        for value in emails {
-            assert_eq!(email(value), value.validate_email(), "email {value:?}");
+        for (value, valid) in cases {
+            assert_eq!(email(value), valid, "email {value:?}");
+            assert_eq!(email(value), crate::email::is_valid(value), "email {value:?}");
         }
+    }
+
+    // Luật URL của kernel trả đúng như hàm của `validator` (luật cũ) trên mọi ca, kể cả ca lạ.
+    #[test]
+    fn url_nhu_validator() {
+        use validator::ValidateUrl as _;
         let urls = [
             "https://example.com/a?b=c",
             "http://",

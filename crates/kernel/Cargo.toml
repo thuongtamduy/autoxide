@@ -50,8 +50,6 @@ utoipa-axum.workspace = true
 utoipa-scalar.workspace = true
 url.workspace = true
 uuid.workspace = true
-# Tên miền Unicode → ASCII (UTS 46) khi kiểm `#[validate(email)]` (`http::check::email`).
-idna.workspace = true
 zeroize.workspace = true
 
 [features]
