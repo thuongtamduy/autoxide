@@ -258,5 +258,11 @@
   "orders.return_url_not_allowed": "return_url không phải địa chỉ của cửa hàng: dùng địa chỉ https trên tên miền đã xác minh, hoặc khai origin của nó ở cấu hình ledger.payments.return_origins.",
   "orders.return_url_invalid": "return_url phải là URL http(s) dài tối đa 2000 ký tự, vd https://shop.example.com/thank-you.",
   "orders.agent_cannot_refund": "Bước này trả tiền lại cho người mua, việc AI agent không tự làm được: hoàn tiền đơn bằng `POST /api/v1/orders/<order id>/refunds` (lệnh đó chờ người duyệt), hoặc nhờ một người làm bước này.",
-  "orders.agent_cannot_refund_return": "Bước `refund` của đổi trả trả tiền lại cho người mua, việc AI agent không làm được: nhờ một người có `orders.returns.manage` chạy bước này."
+  "orders.agent_cannot_refund_return": "Bước `refund` của đổi trả trả tiền lại cho người mua, việc AI agent không làm được: nhờ một người có `orders.returns.manage` chạy bước này.",
+  "field:is not a field of `invoice_request`": "không phải trường của `invoice_request`",
+  "field:must be 1 to 400 characters long": "phải dài từ 1 tới 400 ký tự",
+  "field:must be `business` or `enterprise`": "phải là `business` hoặc `enterprise`",
+  "field:must be `enterprise` with the enterprise's tax code: the order was priced for an enterprise buyer": "phải là `enterprise` kèm mã số thuế của doanh nghiệp: đơn đã được tính thuế cho người mua là doanh nghiệp",
+  "field:must be an object with `tax_code`, `name`, `address`, `email` and `kind`": "phải là object có `tax_code`, `name`, `address`, `email` và `kind`",
+  "field:must be the 10- or 13-digit tax code of an enterprise or cooperative for an `enterprise` buyer": "phải là mã số thuế 10 hoặc 13 chữ số của doanh nghiệp, hợp tác xã khi người mua là `enterprise`"
 }

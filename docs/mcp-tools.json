@@ -35452,7 +35452,7 @@
             ]
           },
           "buyer_kind": {
-            "description": "`consumer` (default) or `business`.",
+            "description": "`consumer` (default), `business` or `enterprise`.",
             "type": [
               "string",
               "null"
@@ -35568,7 +35568,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -35636,7 +35636,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -35662,6 +35662,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36092,7 +36096,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -36160,7 +36164,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -36186,6 +36190,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36559,7 +36567,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -36850,7 +36858,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -36876,6 +36884,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -37103,7 +37115,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -37171,7 +37183,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -37197,6 +37209,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -72075,6 +72091,10 @@
                 "description": "`true`: not subject to this tax (shown as such on the invoice, not as 0%).",
                 "type": "boolean"
               },
+              "not_declared": {
+                "description": "`true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale\n(Vietnam: raw farm products resold between enterprises from 2026-01-01; \"KKKNT\" on the invoice). The\namount is 0 and `rate_percent` is `\"0\"`; it is neither `exempt` nor a 0% rate.",
+                "type": "boolean"
+              },
               "rate_percent": {
                 "description": "Rate in percent as a decimal string, e.g. `\"8\"`; `\"0\"` for a per-unit or exempt tax.",
                 "example": "8",
@@ -72113,6 +72133,10 @@
                 "description": "Amount the tax is computed on."
               },
               "exempt": {
+                "type": "boolean"
+              },
+              "not_declared": {
+                "description": "Not declared, not paid (see [`TaxComponent::not_declared`]).",
                 "type": "boolean"
               },
               "rate_percent": {

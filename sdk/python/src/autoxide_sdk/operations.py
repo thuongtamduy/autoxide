@@ -19069,6 +19069,7 @@ class Operations:
         id: str,
         *,
         cart_token: str | None = None,
+        buyer_kind: TaxBuyerKind | None = None,
     ) -> OrdersCart:
         """`GET /api/v1/orders/carts/{id}`: Read a cart with its quote.
 
@@ -19079,7 +19080,7 @@ class Operations:
         """
         return cast(
             'OrdersCart',
-            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, headers={'Cart-Token': cart_token}),
+            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, query={'buyer_kind': buyer_kind}, headers={'Cart-Token': cart_token}),
         )
 
     def orders_get_orders_public_payment(
