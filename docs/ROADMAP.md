@@ -754,12 +754,15 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] PT-8: quyết định quyền theo đơn vị đòi đơn vị có trong cây của khách; `OrgTree::contains` / `ensure_exists`
 
   - [x] PT-10: push subscription chỉ nhận máy chủ công khai; hợp đồng `WebPushSender` đòi bộ gửi chỉ nối IP công khai
-  - [ ] **(Sau 1.0, 03/12)** Nợ của rà soát PT-5/6/8 (mức thấp, cần dữ liệu cực đoan do quản trị đặt hay chưa có đường khai thác):
-        `orders/invoicing.rs` giảm giá × số lượng, `promotions/compliance.rs` giá × bp với giá rất lớn — cần trần giá
-        chung của catalog; điều khoản trả trước (`orders/advance.rs`) không so tiền tệ với đơn; phiếu nhập kho theo đơn
-        mua không so tiền tệ với đơn mua; tiền tệ của ca POS lấy từ `opening_cash` thay vì tiền của cửa hàng;
-        sandbox nhận `role_id` không có mà vẫn 201 (kernel không biết role — nay chỉ không uỷ quyền, cần trait vai trò
-        để báo 422 lúc tạo)
+  - [x] Nợ PT-5/6/8: giá × bp của `promotions` tính i128; trả trước so tiền tệ với đơn (422, tính trước khi giữ chỗ);
+        phiếu nhập / đơn mua / trả hàng so tiền tệ với đơn mua và nhà cung cấp, khoá đổi tiền tệ nhà cung cấp đã có
+        chứng từ; tiền của ca POS = `organizations.currency` (kiểm độc lập 3 vòng; 88680930)
+  - [ ] **(Sau 1.0, 03/12)** Trần giá chung của `catalog`; `saturating_mul` còn ở `promotions/engine` (kinds.rs,
+        evaluate.rs, `redemption.rs` `.sum()` không kiểm tràn); sandbox nhận `role_id` không có vẫn 201; giỏ lệch tiền tệ
+        trả trước chỉ log warn mỗi lần xem (cần metric / giới hạn tần suất); index `inventory_supplier_returns`
+        (tenant_id, supplier_id)
+  - [ ] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
+        của nhà cung cấp)
   - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
         Đã chọn thiết kế, chưa làm.
