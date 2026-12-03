@@ -262,7 +262,7 @@ impl PlansService {
 }
 
 /// Giá đích khác tiền tệ với giá đang dùng.
-fn currency_mismatch(wanted: &str, current: &str) -> Error {
+pub(crate) fn currency_mismatch(wanted: &str, current: &str) -> Error {
     Error::conflict(
         "plans.currency_mismatch",
         "This price is in {wanted} but the subscription is billed in {current}: pick a price in {current}.",

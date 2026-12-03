@@ -238,19 +238,89 @@ async fn tra_ky_bu_sau_khi_het_ky_khong_duoc_ky_moi() {
         let body = json!({"provider_reference": "VCB-2"});
         let path = format!("/plans/billing-periods/{id}/mark-paid");
         ok(&app, Method::POST, &path, "ops", Some(body)).await;
+        // Còn nợ gia hạn: vẫn quá hạn (không ân hạn lại), giữ mốc, và có kỳ `renewal` đúng giá để trả.
         let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
         let end = sub["data"]["current_period_end"].as_str().map(|end| &end[..4]);
-        assert_eq!(end, Some("2000"), "{sub}");
-        tick(&app).await;
+        assert_eq!(
+            (sub["data"]["status"].as_str(), end),
+            (Some("past_due"), Some("2000")),
+            "{sub}"
+        );
+        let open: Vec<_> =
+            renewals(&app).await.into_iter().filter(|p| p["status"] == "open").collect();
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["amount"]["amount"], "300000");
+        // Trả kỳ gia hạn: đúng khoảng đã mua.
+        let id = open[0]["id"].as_str().unwrap();
+        let body = json!({"provider_reference": "VCB-3"});
+        let path = format!("/plans/billing-periods/{id}/mark-paid");
+        ok(&app, Method::POST, &path, "ops", Some(body)).await;
         let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
-        assert_eq!(sub["data"]["status"], "past_due", "{sub}");
-        let open: Vec<_> = renewals(&app)
+        assert_eq!(sub["data"]["status"], "active", "{sub}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhà vận hành gán giá khác cho thuê bao đã có: kỳ gia hạn lập sẵn theo giá cũ được lập lại; giá khác tiền tệ bị
+/// từ chối.
+#[tokio::test]
+async fn nha_van_hanh_gan_gia_moi_lap_lai_ky_gia_han() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &Arc::new(Outbox::default())).await;
+        let monthly = plan_every(&app, "pro", 100_000, "month", "VND").await;
+        let yearly = plan_every(&app, "max_year", 2_400_000, "year", "VND").await;
+        let usd = plan_every(&app, "max_usd", 2_000, "month", "USD").await;
+        assign(&app, &monthly, false).await;
+        let soon = autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(72);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{soon:?}'")).await;
+        tick(&app).await;
+        assign(&app, &yearly, false).await;
+        let after = renewals(&app).await;
+        let rows: Vec<_> = after
+            .iter()
+            .map(|p| (p["status"].as_str().unwrap(), p["amount"]["amount"].as_str().unwrap()))
+            .collect();
+        assert_eq!(rows, [("void", "100000"), ("open", "2400000")]);
+        let tenant = app.tenant("acme").await.unwrap().id();
+        let body = json!({"plan_id": usd.0, "price_id": usd.1, "trial": false});
+        let path = format!("/plans/tenants/{tenant}/subscription");
+        let (status, problem) = call(&app, Method::PUT, &path, "ops", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("plans.currency_mismatch")),
+            "{problem}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách đổi gói đúng lúc job lập kỳ gia hạn: luôn đúng một kỳ gia hạn chưa huỷ, theo giá áp cho kỳ kế.
+#[tokio::test]
+async fn doi_goi_dong_thoi_voi_lap_ky_gia_han() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &Arc::new(Outbox::default())).await;
+        let monthly = plan_every(&app, "pro", 100_000, "month", "VND").await;
+        let yearly = plan_every(&app, "max_year", 2_400_000, "year", "VND").await;
+        assign(&app, &monthly, false).await;
+        let soon = autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(72);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{soon:?}'")).await;
+        let body = json!({"plan_id": yearly.0, "price_id": yearly.1});
+        let path = "/plans/subscription/change";
+        let (_, changed) =
+            tokio::join!(tick(&app), ok(&app, Method::POST, path, "owner", Some(body)));
+        assert_eq!(changed["data"]["price_id"], json!(yearly.1));
+        tick(&app).await;
+        let live: Vec<_> = renewals(&app)
             .await
             .into_iter()
-            .filter(|p| p["status"] == "open")
+            .filter(|p| p["status"] != "void")
             .map(|p| p["amount"]["amount"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(open, ["300000"]);
+        assert_eq!(live, ["2400000"]);
     })
     .await
     .unwrap();
