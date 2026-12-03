@@ -377,7 +377,6 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
- "idna",
  "metrics",
  "p256",
  "proptest",
