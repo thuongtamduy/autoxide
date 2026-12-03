@@ -30,7 +30,10 @@ impl Principal {
 
     /// 403 `read_only_access` for a change (any method but `GET`, `HEAD`, `OPTIONS`) by a caller with read-only
     /// access: also endpoints that need only a permission to view (a note on a record, a saved view) refuse it.
-    pub(crate) fn ensure_may_write(&self, method: &axum::http::Method) -> Result<(), crate::error::Error> {
+    pub(crate) fn ensure_may_write(
+        &self,
+        method: &axum::http::Method,
+    ) -> Result<(), crate::error::Error> {
         use axum::http::Method;
         if !self.read_only || [Method::GET, Method::HEAD, Method::OPTIONS].contains(method) {
             return Ok(());
