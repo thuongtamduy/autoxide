@@ -9,7 +9,7 @@ use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use super::lifecycle::{Outbox, app, assign, call, ok};
+use super::lifecycle::{Outbox, app, assign, call, ok, sql, tick};
 
 /// Gói `code` có một giá `amount` `currency` mỗi `interval` (`month` / `year`).
 async fn plan_every(
@@ -19,7 +19,7 @@ async fn plan_every(
     interval: &str,
     currency: &str,
 ) -> (String, Option<String>) {
-    let body = json!({"code": code, "name": code, "status": "active", "trial_days": 0, "grace_days": 7, "suspend_days": 30, "retention_days": 90});
+    let body = json!({"code": code, "name": code, "status": "active", "trial_days": 0, "grace_days": 7, "suspend_days": 30, "retention_days": 90, "renewal_lead_days": 7});
     let plan = ok(app, Method::POST, "/plans/plans", "ops", Some(body)).await;
     let id = plan["data"]["id"].as_str().unwrap().to_owned();
     let price = json!({"kind": "recurring", "interval": interval, "amount": {"amount": amount.to_string(), "currency": currency}});
@@ -105,6 +105,77 @@ async fn doi_sang_gia_khac_tien_te_bi_tu_choi() {
         let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
         assert_eq!(sub["data"]["plan_id"], json!(vnd.0));
         assert!(prorations(&app).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+async fn renewals(app: &autoxide_testkit::TestApp) -> Vec<Value> {
+    let periods = ok(app, Method::GET, "/plans/billing-periods?order=asc", "owner", None).await;
+    periods["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|period| period["kind"] == "renewal")
+        .cloned()
+        .collect()
+}
+
+/// Kỳ gia hạn lập sẵn (trước hạn `renewal_lead_days`) theo giá cũ, rồi khách đổi gói: kỳ còn mở thì huỷ và lập lại
+/// theo giá mới; đã trả thì không đổi giá kỳ đó được; tới hạn, gia hạn theo kỳ đã trả của giá mới.
+#[tokio::test]
+async fn doi_goi_sau_khi_ky_gia_han_da_lap_thi_lap_lai_theo_gia_moi() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &Arc::new(Outbox::default())).await;
+        let monthly = plan_every(&app, "pro", 100_000, "month", "VND").await;
+        let yearly = plan_every(&app, "max_year", 2_400_000, "year", "VND").await;
+        assign(&app, &monthly, false).await;
+        let soon = autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(72);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{soon:?}'")).await;
+        tick(&app).await;
+        let before = renewals(&app).await;
+        assert_eq!(before.len(), 1, "{before:?}");
+        assert_eq!((before[0]["status"].as_str(), before[0]["amount"]["amount"].as_str()), (Some("open"), Some("100000")));
+
+        // Nâng lên giá năm: kỳ gia hạn cũ huỷ, kỳ mới theo giá năm (không phải 100 000 cho cả năm).
+        change(&app, &yearly).await;
+        let after = renewals(&app).await;
+        assert_eq!(after.len(), 2, "{after:?}");
+        assert_eq!(after[0]["status"], "void");
+        assert_eq!(
+            (after[1]["status"].as_str(), after[1]["amount"]["amount"].as_str()),
+            (Some("open"), Some("2400000"))
+        );
+        // Gọi lại cùng lệnh: không lập thêm.
+        change(&app, &yearly).await;
+        assert_eq!(renewals(&app).await.len(), 2);
+
+        // Trả kỳ gia hạn mới, rồi hạ gói: kỳ kế đã trả theo giá năm — từ chối, không đổi gì.
+        let id = after[1]["id"].as_str().unwrap();
+        let body = json!({"provider_reference": "VCB-1"});
+        ok(&app, Method::POST, &format!("/plans/billing-periods/{id}/mark-paid"), "ops", Some(body)).await;
+        let body = json!({"plan_id": monthly.0, "price_id": monthly.1});
+        let (status, problem) =
+            call(&app, Method::POST, "/plans/subscription/change", "owner", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("plans.renewal_already_paid")),
+            "{problem}"
+        );
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(sub["data"]["scheduled_plan_id"], Value::Null);
+
+        // Tới hạn: gia hạn bằng kỳ đã trả, theo giá năm.
+        sql(&app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'").await;
+        sql(&app, "UPDATE plans_billing_period SET period_start = '2000-01-01T00:00:00Z' WHERE kind = 'renewal'").await;
+        tick(&app).await;
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(
+            (sub["data"]["status"].as_str(), sub["data"]["price_id"].clone()),
+            (Some("active"), json!(yearly.1))
+        );
+        assert_eq!(sub["data"]["current_period_end"].as_str().map(|end| &end[..4]), Some("2001"), "{sub}");
     })
     .await
     .unwrap();

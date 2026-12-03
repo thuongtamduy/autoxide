@@ -256883,7 +256883,7 @@
     },
     "/api/v1/plans/subscription/change": {
       "post": {
-        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period at the difference of the\ntwo prices per second, each price spread over its own cycle — so moving between a monthly and a\nyearly price compares like with like — rounded down to the minor unit); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use. Sending the same change again (a retry after a lost answer) changes\nnothing more: no new charge, no new event.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `plans.billing.manage`. Both prices are priced over the current period by the calendar\n(whole cycles of the price plus the rest by the second: a yearly period holds 12 monthly cycles).\nA price costing at least as much applies at once (a `proration` billing period charges the\ndifference for the rest of the period, rounded down to the minor unit; the new cycle starts at\nthe next renewal); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use. Sending the same change again (a retry after a lost answer) changes\nnothing more: no new charge, no new event.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_change_own_subscription",
         "parameters": [
           {
@@ -256981,7 +256981,7 @@
                 }
               }
             },
-            "description": "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store, or the price is in another currency than the current one (`plans.currency_mismatch`)."
+            "description": "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store, or the price is in another currency than the current one (`plans.currency_mismatch`), or the next period is already paid at the current price (`plans.renewal_already_paid`): change once it has started."
           },
           "422": {
             "content": {

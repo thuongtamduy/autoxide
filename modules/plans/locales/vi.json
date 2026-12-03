@@ -55,6 +55,7 @@
   "plans.plan_code_taken": "Mã gói `{code}` đã dùng.",
   "plans.plan_in_use": "Gói đang có khách dùng: chỉ ngừng bán được, không xoá hay đổi loại được.",
   "plans.plan_not_active": "Gói `{code}` không còn bán.",
+  "plans.renewal_already_paid": "Kỳ kế, từ {start}, đã trả theo giá hiện tại: hãy đổi gói khi kỳ đó đã bắt đầu.",
   "plans.currency_mismatch": "Giá này tính bằng {wanted} nhưng thuê bao đang trả bằng {current}: hãy chọn giá bằng {current}.",
   "plans.plan_not_found": "Không có gói `{id}`.",
   "plans.platform_exempt": "Khách nền tảng không bao giờ bị gói giới hạn: không có thuê bao hay ghi đè.",

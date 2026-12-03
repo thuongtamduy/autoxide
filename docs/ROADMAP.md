@@ -241,7 +241,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         và `ledger.simulate_payment` gọi lại trả bản hiện có, `plans.change_subscription` gọi lại không đổi gì (bỏ
         `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id), kỳ tỉ lệ khi đổi giữa giá
         khác chu kỳ (tháng ↔ năm) quy cùng thời gian, giá khác tiền tệ bị từ chối, lượt cấp phát bỏ dở (CLI chết giữa
-        chừng) chạy tiếp được bằng `retry` hay chạy lại lệnh. Đã sửa: lọc trường nhạy cảm của elicitation tách
+        chừng) chạy tiếp được bằng `retry` hay chạy lại lệnh, kỳ gia hạn lập sẵn theo giá cũ lập lại khi đổi gói; còn
+        lại (rủi ro nhỏ, có từ trước): tiến trình chết ngay sau khi kernel tạo khách mà chưa ghi bước thì lần chạy lại
+        gặp `tenant_slug_taken` (cần ID khách xác định từ lượt cấp phát), chết giữa lúc mời và lúc ghi bước — hay một
+        bước treo quá 1 giờ rồi bị mở lại — thì có thể gửi hai lời mời (lời mời của `auth` chưa nhận khoá chống trùng);
+        `PUT /plans/tenants/{id}/subscription` của nhà vận hành vẫn gán được giá khác tiền tệ với kỳ đang mở; nâng
+        A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [x] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi

@@ -27,6 +27,7 @@ use crate::service::{
     price_not_found, saved_subscription, subscription_json, subscription_not_found,
 };
 
+mod proration;
 mod self_service;
 
 /// Câu `UPDATE` thuê bao đang dựng (`move_to` thêm cột theo từng bước của vòng đời).
@@ -83,6 +84,34 @@ async fn overdue(
         .await
 }
 
+/// Kỳ gia hạn chưa huỷ bắt đầu ở `current_period_end` của `sub` (lập sẵn trước hạn, hay lập lại sau khi
+/// đổi gói). So mốc theo giây trong Rust: không so bằng timestamp trong SQL (SQLite lưu chuỗi).
+async fn next_renewal(
+    connection: &AllTenantsTx,
+    sub: &subscription::Model,
+) -> Result<Option<billing_period::Model>, Error> {
+    let start = sub.current_period_end;
+    let rows = connection
+        .find::<billing_period::Model>()
+        .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
+        .filter(billing_period::Model::SUBSCRIPTION_ID.eq(sub.id))
+        .filter(billing_period::Model::KIND.eq("renewal".to_owned()))
+        .filter(billing_period::Model::STATUS.ne("void".to_owned()))
+        .filter(billing_period::Model::PERIOD_START.gte(start - Duration::from_secs(1)))
+        .all()
+        .await?;
+    Ok(rows.into_iter().find(|row| row.period_start.as_unix_seconds() == start.as_unix_seconds()))
+}
+
+/// Kỳ gia hạn kế đã trả theo giá cũ: không đổi giá áp cho kỳ đó được.
+fn renewal_already_paid(start: Timestamp) -> Error {
+    Error::conflict(
+        "plans.renewal_already_paid",
+        "The next period, from {start}, is already paid at the current price: change the plan once it has started.",
+    )
+    .with_param("start", start.to_string())
+}
+
 /// Dòng duy nhất một câu `UPDATE … RETURNING` trên kỳ `id` đang khoá trả về.
 fn saved_period(
     rows: Vec<billing_period::Model>,
@@ -130,68 +159,6 @@ pub(crate) struct ChangeInput {
 /// Mã tham chiếu của kỳ thanh toán: `plans:<subscription_id>:<period_start>:<kind>`.
 fn period_reference(subscription: Uuid, start: Timestamp, kind: &str) -> String {
     format!("plans:{subscription}:{}:{kind}", start.as_unix_seconds())
-}
-
-/// Giá theo tháng (để so nâng / hạ gói), bằng `i128` cho khỏi tràn.
-fn monthly(price: Option<&price::Model>) -> i128 {
-    price.map_or(0, |row| {
-        let months =
-            if row.interval == "year" { 12 } else { 1 } * i128::from(row.interval_count.max(1));
-        i128::from(row.amount_minor) / months
-    })
-}
-
-/// Giá quy về tốc độ: `amount` (đơn vị nhỏ nhất) cho mỗi `seconds` giây của một chu kỳ giá.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Rate {
-    amount: i64,
-    seconds: i64,
-}
-
-impl Rate {
-    /// Giá `price` (không có: 0) trên một chu kỳ của nó tính từ `start` theo lịch thật — tháng 28–31
-    /// ngày, năm 365 hay 366 ngày, `interval_count` tháng / năm — đúng như kỳ thuê bao được lập.
-    pub(crate) fn of(price: Option<&price::Model>, start: Timestamp) -> Result<Self, Error> {
-        let Some(row) = price else {
-            return Ok(Self { amount: 0, seconds: 1 });
-        };
-        let seconds = (period_end(start, Some(row))? - start).as_secs().max(1);
-        Ok(Self { amount: row.amount_minor, seconds })
-    }
-}
-
-/// Tiền bù khi nâng gói giữa kỳ: `left` giây còn lại của kỳ tính theo tốc độ giá mới trừ tốc độ giá cũ,
-/// `left × (mới / giây chu kỳ mới − cũ / giây chu kỳ cũ)`, làm tròn xuống đơn vị nhỏ nhất; không âm
-/// (không hoàn tiền). Hai giá cùng chu kỳ thì đúng bằng `(mới − cũ) × left / giây của kỳ` như trước;
-/// khác chu kỳ (tháng ↔ năm) thì quy cùng thời gian, không lấy số tiền thô của giá đích. Nhân trước
-/// chia sau bằng `i128` (không float); kết quả vượt `i64` thì báo lỗi, không cắt số.
-pub(crate) fn proration(old: Rate, new: Rate, left: i64) -> Result<i64, Error> {
-    let (old_seconds, new_seconds) = (i128::from(old.seconds), i128::from(new.seconds));
-    // ≤ 2^63 × 2^29 mỗi vế: không tràn `i128`.
-    let gain = i128::from(new.amount) * old_seconds - i128::from(old.amount) * new_seconds;
-    let left = i128::from(left.max(0));
-    if gain <= 0 || left == 0 {
-        return Ok(0);
-    }
-    let charge = gain
-        .checked_mul(left)
-        .map(|total| total / (old_seconds * new_seconds))
-        .and_then(|charge| i64::try_from(charge).ok());
-    charge.ok_or_else(|| Error::internal("the proration amount is out of range"))
-}
-
-/// Tiền bù khi đổi từ giá `old` sang `new` lúc `at`, trong kỳ thuê bao `[start, end)`: tốc độ mỗi giá
-/// đo trên chu kỳ của nó bắt đầu từ `start`, nhân số giây còn lại của kỳ (kẹp trong `[0, end − start]`).
-pub(crate) fn upgrade_charge(
-    old: Option<&price::Model>,
-    new: &price::Model,
-    start: Timestamp,
-    end: Timestamp,
-    at: Timestamp,
-) -> Result<i64, Error> {
-    let total = (end - start).as_secs().max(1);
-    let left = (end - at).as_secs().clamp(0, total);
-    proration(Rate::of(old, start)?, Rate::of(Some(new), start)?, left)
 }
 
 impl PlansService {
@@ -357,13 +324,7 @@ impl PlansService {
         let end = period_end(start, chosen.as_ref())?;
         let charged = chosen.as_ref().is_some_and(|row| row.amount_minor > 0);
         let paid = if charged {
-            let reference = period_reference(sub.id, start, "renewal");
-            let found = connection
-                .find::<billing_period::Model>()
-                .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
-                .filter(billing_period::Model::REFERENCE.eq(reference))
-                .one()
-                .await?;
+            let found = next_renewal(connection, &sub).await?;
             if found.is_none() {
                 let window = (start, end, start);
                 self.open_period(connection, &sub, "renewal", plan_id, chosen.as_ref(), window)
@@ -392,6 +353,78 @@ impl PlansService {
         .await
     }
 
+    /// Giá áp cho kỳ kế của `sub` vừa đổi sang (`plan_id`, `price`) mà kỳ gia hạn kế đã lập sẵn theo giá cũ: kỳ
+    /// còn mở thì huỷ (hoá đơn của nó do job huỷ / điều chỉnh giảm) và lập lại theo giá mới, trong cùng transaction;
+    /// đã trả thì từ chối (`plans.renewal_already_paid`). Trả id kỳ đã huỷ: bên gọi huỷ lượt thu còn chờ của nó sau
+    /// commit.
+    pub(crate) async fn rebill_renewal(
+        &self,
+        transaction: &AllTenantsTx,
+        sub: &subscription::Model,
+        plan_id: Uuid,
+        price: Option<&price::Model>,
+        at: Timestamp,
+    ) -> Result<Option<Uuid>, Error> {
+        let start = sub.current_period_end;
+        let Some(found) = next_renewal(transaction, sub).await? else {
+            return Ok(None);
+        };
+        if found.status != "open" {
+            return Err(renewal_already_paid(start));
+        }
+        if found.invoice_id.is_some() && self.invoices.is_none() {
+            return Err(crate::billing::invoicing_unavailable());
+        }
+        // Có điều kiện `open`: lần thu tiền đến cùng lúc đã trả kỳ thì không huỷ kỳ đã trả.
+        let voided = transaction
+            .update::<billing_period::Model>()
+            .set(billing_period::Model::STATUS, "void".to_owned())
+            .set(billing_period::Model::UPDATED_AT, at)
+            .filter(billing_period::Model::ID.eq(found.id))
+            .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
+            .filter(billing_period::Model::STATUS.eq("open".to_owned()))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| renewal_already_paid(start))?;
+        let tenant = sub.tenant_id.as_uuid();
+        let event = events::BillingPeriodVoided(
+            json!({ "tenant_id": tenant, "reference": voided.reference }),
+        );
+        self.record_event(transaction, Actor::system(), tenant, &event).await?;
+        if voided.invoice_id.is_some() {
+            self.enqueue_void_invoice(transaction, voided.id).await?;
+        }
+        if let Some(price) = price.filter(|row| row.amount_minor > 0) {
+            let period = NewPeriod {
+                kind: "renewal",
+                plan_id,
+                price_id: Some(price.id),
+                amount: price.amount_minor,
+                currency: &price.amount_currency,
+                start,
+                end: period_end(start, Some(price))?,
+                due: start,
+                reissued: Some(at),
+            };
+            self.insert_period(transaction, sub, period).await?;
+        }
+        Ok(Some(voided.id))
+    }
+
+    /// Huỷ lượt thu còn chờ của kỳ `id` vừa huỷ (sau commit, không trong transaction): tiền vẫn về sau đó là tiền
+    /// về muộn — `ledger` mở mục `late_payment` và `plans` hoàn khoản không được tính. Lỗi chỉ ghi log.
+    pub(crate) async fn cancel_period_payments(&self, id: Uuid) {
+        if let Some(ledger) = &self.ledger
+            && let Err(error) = ledger
+                .cancel_payments(&self.operator(), "plans", &id.to_string(), "period_voided")
+                .await
+        {
+            tracing::warn!(billing_period_id = %id, code = error.code(), "pending payments of a voided period not cancelled");
+        }
+    }
+
     /// Mở kỳ thanh toán theo giá `chosen` (không có giá: không mở).
     async fn open_period(
         &self,
@@ -414,6 +447,7 @@ impl PlansService {
             start,
             end,
             due,
+            reissued: None,
         };
         self.insert_period(connection, sub, period).await
     }
@@ -425,7 +459,8 @@ impl PlansService {
         sub: &subscription::Model,
         period: NewPeriod<'_>,
     ) -> Result<(), Error> {
-        let NewPeriod { kind, plan_id, price_id, amount, currency, start, end, due } = period;
+        let NewPeriod { kind, plan_id, price_id, amount, currency, start, end, due, reissued } =
+            period;
         let at = now();
         let mut reference = period_reference(sub.id, start, kind);
         // Kỳ tỉ lệ: thêm giá đích — hai lần nâng thật trong cùng một giây (lên hai giá khác nhau) là hai kỳ, không gộp
@@ -434,6 +469,9 @@ impl PlansService {
             && let Some(price) = price_id
         {
             reference = format!("{reference}:{price}");
+        }
+        if let (Some(changed), Some(price)) = (reissued, price_id) {
+            reference = format!("{reference}:{price}:{}", changed.as_unix_seconds());
         }
         let period_id = Uuid::now_v7();
         let row = billing_period::Model {
@@ -749,8 +787,15 @@ impl PlansService {
             && ["past_due", "suspended"].contains(&sub.status.as_str())
         {
             let price = price_of(&transaction, sub.price_id).await?;
-            let (start, end) =
-                if window.1 > at { window } else { (at, period_end(at, price.as_ref())?) };
+            // Kỳ tỉ lệ chỉ phủ phần còn lại của kỳ đang chạy: trả nó không dời mốc kỳ (dời thì kỳ không còn là
+            // một chu kỳ trọn, lần đổi gói sau đo sai).
+            let (start, end) = if paid.kind == "proration" && sub.current_period_end > at {
+                (sub.current_period_start, sub.current_period_end)
+            } else if window.1 > at {
+                window
+            } else {
+                (at, period_end(at, price.as_ref())?)
+            };
             // Khách khác còn kỳ chưa trả tới hạn thì vẫn quá hạn.
             let still_due = overdue(&transaction, sub.id, at).await?;
             if !still_due {
@@ -858,16 +903,8 @@ impl PlansService {
             self.enqueue_void_invoice(&transaction, id).await?;
         }
         transaction.commit().await?;
-        // Lượt thu còn chờ của kỳ (link còn hạn) thôi là "đang chờ": tiền vẫn về sau đó là tiền về muộn — `ledger` mở
-        // mục `late_payment` và `plans` hoàn khoản không được tính. Sau commit, không
-        // trong transaction; lỗi chỉ ghi log: đường hoàn ở trên vẫn bắt được tiền về.
-        if let Some(ledger) = &self.ledger
-            && let Err(error) = ledger
-                .cancel_payments(&self.operator(), "plans", &id.to_string(), "period_voided")
-                .await
-        {
-            tracing::warn!(billing_period_id = %id, code = error.code(), "pending payments of a voided period not cancelled");
-        }
+        // Lượt thu còn chờ của kỳ (link còn hạn) thôi là "đang chờ"; đường hoàn ở trên vẫn bắt được tiền về.
+        self.cancel_period_payments(id).await;
         // Hoá đơn của kỳ do job xử lý (huỷ hay điều chỉnh giảm, có thể gọi nhà cung cấp; lỗi thì thử lại): API
         // trả kỳ đã huỷ, không chờ.
         Ok(voided)
@@ -970,6 +1007,8 @@ struct NewPeriod<'a> {
     start: Timestamp,
     end: Timestamp,
     due: Timestamp,
+    /// Kỳ gia hạn lập lại sau khi đổi gói lúc này (kỳ cũ đã huỷ giữ mã gốc): mã thêm giá và mốc đổi.
+    reissued: Option<Timestamp>,
 }
 
 pub(crate) fn billing_period_not_found(id: Uuid) -> Error {
@@ -1010,86 +1049,4 @@ pub(crate) fn billing_period_not_payable() -> Error {
         "plans.billing_period_not_payable",
         "This billing period is already paid or void.",
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nang_goi_lap_ky_tinh_ti_le_lam_tron_xuong() {
-        let start = Timestamp::from_utc(2026, 1, 1, 0, 0, 0).unwrap();
-        let end = Timestamp::from_utc(2026, 1, 31, 0, 0, 0).unwrap();
-        let total = (end - start).as_secs();
-        let rate = |amount| Rate { amount, seconds: total };
-        // Nửa kỳ còn lại, chênh 100 001 → 50 000 (làm tròn xuống, không 50 000,5).
-        assert_eq!(proration(rate(100_000), rate(200_001), total / 2).unwrap(), 50_000);
-        // Hết kỳ: 0; trọn kỳ: cả phần chênh; hạ giá: 0 (không hoàn tiền).
-        assert_eq!(proration(rate(1), rate(2), 0).unwrap(), 0);
-        assert_eq!(proration(rate(0), rate(300), total).unwrap(), 300);
-        assert_eq!(proration(rate(500), rate(100), total / 2).unwrap(), 0);
-        // Số lớn không tràn (i128); vượt `i64` thì lỗi, không cắt.
-        assert_eq!(proration(rate(0), rate(i64::MAX), total).unwrap(), i64::MAX);
-        assert!(proration(rate(0), rate(i64::MAX), total + 1).is_err());
-    }
-
-    fn price(interval: &str, interval_count: i32, amount_minor: i64) -> price::Model {
-        price::Model {
-            id: Uuid::nil(),
-            plan_id: Uuid::nil(),
-            kind: "recurring".to_owned(),
-            interval: interval.to_owned(),
-            interval_count,
-            amount_minor,
-            amount_currency: "VND".to_owned(),
-            limit_key: None,
-            included: 0,
-            tax_category: None,
-            active: true,
-            created_at: Timestamp::from_utc(2026, 1, 1, 0, 0, 0).unwrap(),
-        }
-    }
-
-    #[test]
-    fn doi_gia_khac_chu_ky_quy_cung_thoi_gian() {
-        let days = |count: i64| Duration::from_hours(24 * count);
-        // Kỳ tháng 1 (31 ngày), tháng 100 000 → năm 1 300 000 (năm 2026: 365 ngày).
-        let start = Timestamp::from_utc(2026, 1, 1, 0, 0, 0).unwrap();
-        let end = Timestamp::from_utc(2026, 2, 1, 0, 0, 0).unwrap();
-        let (month, year) = (price("month", 1, 100_000), price("year", 1, 1_300_000));
-        let charge = |old: &price::Model, new: &price::Model, at| {
-            upgrade_charge(Some(old), new, start, end, at).unwrap()
-        };
-        // Đầu kỳ: 1 300 000 × 31/365 − 100 000 = 10 410,9… → 10 410 (không phải 1 200 000).
-        assert_eq!(charge(&month, &year, start), 10_410);
-        // Giữa kỳ (còn 15 ngày): 15 × (1 300 000/365 − 100 000/31) = 5 037,5… → 5 037.
-        assert_eq!(charge(&month, &year, start + days(16)), 5_037);
-        // Cuối kỳ: 0.
-        assert_eq!(charge(&month, &year, end), 0);
-        // Năm rẻ hơn tính theo ngày: không thu, không hoàn.
-        assert_eq!(charge(&month, &price("year", 1, 1_000_000), start), 0);
-
-        // Kỳ năm 2028 (nhuận, 366 ngày), năm 1 200 000 → tháng 120 000, đổi ngày 31/1 (còn 335 ngày):
-        // 335 × 86 400 × (120 000 / (31 × 86 400) − 1 200 000 / (366 × 86 400)) = 198 413,5… → 198 413.
-        let start = Timestamp::from_utc(2028, 1, 1, 0, 0, 0).unwrap();
-        let end = Timestamp::from_utc(2029, 1, 1, 0, 0, 0).unwrap();
-        let (year, month) = (price("year", 1, 1_200_000), price("month", 1, 120_000));
-        let at = start + days(31);
-        assert_eq!(upgrade_charge(Some(&year), &month, start, end, at).unwrap(), 198_413);
-
-        // Cùng chu kỳ tháng 2 (28 ngày): đúng như công thức cũ `(mới − cũ) × còn lại / kỳ`.
-        let start = Timestamp::from_utc(2026, 2, 1, 0, 0, 0).unwrap();
-        let end = Timestamp::from_utc(2026, 3, 1, 0, 0, 0).unwrap();
-        let at = start + days(7);
-        let (old, new) = (price("month", 1, 300_000), price("month", 1, 900_000));
-        assert_eq!(upgrade_charge(Some(&old), &new, start, end, at).unwrap(), 450_000);
-        // Từ gói không giá: cả giá mới cho phần còn lại.
-        assert_eq!(upgrade_charge(None, &new, start, end, at).unwrap(), 675_000);
-        // Ba tháng một kỳ ↔ tháng: quy cùng thời gian (kỳ quý từ 1/2: 89 ngày).
-        let end = Timestamp::from_utc(2026, 5, 1, 0, 0, 0).unwrap();
-        let quarter = price("month", 3, 270_000);
-        let monthly = price("month", 1, 100_000);
-        // 89 × (100 000/28 − 270 000/89) = 47 857,1… → 47 857.
-        assert_eq!(upgrade_charge(Some(&quarter), &monthly, start, end, start).unwrap(), 47_857);
-    }
 }

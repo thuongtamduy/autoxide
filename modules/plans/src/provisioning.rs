@@ -451,8 +451,8 @@ impl PlansService {
                     let mut steps: Vec<serde_json::Value> =
                         serde_json::from_str(&row.steps).unwrap_or_default();
                     steps.push(json!({"step": step, "at": at}));
-                    row = self
-                        .update_provisioning(row, |active| {
+                    let saved = self
+                        .update_provisioning(&row, |active| {
                             let active = active.set(entity::Model::STEP, step.to_owned()).set(
                                 entity::Model::STEPS,
                                 serde_json::Value::from(steps).to_string(),
@@ -465,37 +465,49 @@ impl PlansService {
                             }
                         })
                         .await?;
+                    // Lần chạy khác đã nhận lượt (mở lại sau khi lượt này bị coi là bỏ dở): dừng, không làm tiếp.
+                    let Some(saved) = saved else { return self.provisioning(id).await };
+                    row = saved;
                 }
                 Err(error) => {
                     tracing::warn!(provisioning_id = %id, step, error = %error, "tenant provisioning failed");
                     let failed = step_failed(step, &error);
                     let message: String = error.message().chars().take(2000).collect();
-                    self.update_provisioning(row, |active| {
-                        active
-                            .set(entity::Model::STATUS, "failed".to_owned())
-                            .set(entity::Model::ERROR_CODE, Some(error.code().to_owned()))
-                            .set(entity::Model::ERROR, Some(message))
-                    })
-                    .await?;
-                    return Err(failed);
+                    let saved = self
+                        .update_provisioning(&row, |active| {
+                            active
+                                .set(entity::Model::STATUS, "failed".to_owned())
+                                .set(entity::Model::ERROR_CODE, Some(error.code().to_owned()))
+                                .set(entity::Model::ERROR, Some(message))
+                        })
+                        .await?;
+                    return match saved {
+                        Some(_) => Err(failed),
+                        None => self.provisioning(id).await,
+                    };
                 }
             }
         }
-        let row = self
-            .update_provisioning(row, |active| active.set(entity::Model::STATUS, "done".to_owned()))
+        let saved = self
+            .update_provisioning(&row, |active| {
+                active.set(entity::Model::STATUS, "done".to_owned())
+            })
             .await?;
+        let Some(row) = saved else { return self.provisioning(id).await };
         tracing::info!(provisioning_id = %id, tenant_id = ?row.created_tenant_id, "tenant provisioned");
         // Lượt của một khách tự đăng ký: đăng ký xong.
         self.complete_signup(&row).await?;
         Ok(row)
     }
 
-    /// Ghi các cột `edit` đặt cùng `updated_at` của lượt `row`, trong transaction ghi ngắn (trước đây autocommit).
+    /// Ghi các cột `edit` đặt cùng `updated_at` của lượt `row`, trong transaction ghi ngắn — chỉ khi lượt vẫn là
+    /// của lần chạy này (`running`, đúng bước đang giữ). `None`: lần chạy khác đã nhận lượt (lượt bị coi là bỏ dở
+    /// rồi mở lại) hay lượt đã xong; lần chạy này dừng, không ghi đè.
     async fn update_provisioning<F>(
         &self,
-        row: entity::Model,
+        row: &entity::Model,
         edit: F,
-    ) -> Result<entity::Model, Error>
+    ) -> Result<Option<entity::Model>, Error>
     where
         F: for<'t> FnOnce(ProvisioningUpdate<'t>) -> ProvisioningUpdate<'t>,
     {
@@ -503,11 +515,12 @@ impl PlansService {
         let saved = edit(transaction.update::<entity::Model>())
             .set(entity::Model::UPDATED_AT, now())
             .filter(entity::Model::ID.eq(row.id))
+            .filter(entity::Model::STATUS.eq("running".to_owned()))
+            .filter(entity::Model::STEP.eq(row.step.clone()))
             .returning()
             .await?
             .into_iter()
-            .next()
-            .ok_or_else(|| provisioning_not_found(row.id))?;
+            .next();
         transaction.commit().await?;
         Ok(saved)
     }

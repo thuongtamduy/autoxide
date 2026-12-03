@@ -20769,10 +20769,11 @@ class Operations:
     ) -> PlanSubscription | dict[str, Any]:
         """`POST /api/v1/plans/subscription/change`: Move your tenant to another plan.
 
-        Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
-        (a `proration` billing period charges the rest of the current period at the difference of the
-        two prices per second, each price spread over its own cycle — so moving between a monthly and a
-        yearly price compares like with like — rounded down to the minor unit); a cheaper one applies
+        Requires `plans.billing.manage`. Both prices are priced over the current period by the calendar
+        (whole cycles of the price plus the rest by the second: a yearly period holds 12 monthly cycles).
+        A price costing at least as much applies at once (a `proration` billing period charges the
+        difference for the rest of the period, rounded down to the minor unit; the new cycle starts at
+        the next renewal); a cheaper one applies
         when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
         it only stops new use. Sending the same change again (a retry after a lost answer) changes
         nothing more: no new charge, no new event.

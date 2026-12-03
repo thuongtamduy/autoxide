@@ -1,12 +1,13 @@
 //! Khách tự đổi gói, huỷ, tiếp tục thuê bao (tách khỏi `lifecycle.rs` theo trách nhiệm; chỉ di chuyển code).
 
+use super::proration::PriceChange;
 use super::*;
 
 impl PlansService {
     // ---- Khách tự đổi / huỷ / tiếp tục --------------------------------------------------------
 
-    /// Khách đổi gói: nâng (giá theo tháng không thấp hơn) có hiệu lực ngay, kèm kỳ tỉ lệ cho phần
-    /// còn lại của kỳ; hạ thì hẹn tới hết kỳ (không hoàn tiền).
+    /// Khách đổi gói: nâng (giá mới cho cả kỳ đang chạy không thấp hơn, xem `proration.rs`) có hiệu lực
+    /// ngay, kèm kỳ tỉ lệ cho phần còn lại của kỳ; hạ thì hẹn tới hết kỳ (không hoàn tiền).
     pub(crate) async fn change(
         &self,
         actor: Actor,
@@ -38,7 +39,14 @@ impl PlansService {
             return Err(currency_mismatch(&new.amount_currency, &old.amount_currency));
         }
         let before = subscription_json(&sub);
-        let upgrade = monthly(new_price.as_ref()) >= monthly(old_price.as_ref());
+        // So hai giá trên chính kỳ đang chạy (lịch thật) — cùng thước đo với tiền bù bên dưới.
+        let change = PriceChange::measure(
+            old_price.as_ref(),
+            new_price.as_ref(),
+            sub.current_period_start,
+            sub.current_period_end,
+        )?;
+        let upgrade = change.is_upgrade();
         let email = input
             .billing_email
             .map(|email| email.trim().to_owned())
@@ -103,18 +111,22 @@ impl PlansService {
                 .returning()
                 .await?,
         )?;
+        // Giá áp cho kỳ kế đổi (nâng: giá mới ngay; hạ: giá hẹn) mà kỳ gia hạn kế đã lập theo giá cũ: lập lại.
+        let next_before = (
+            sub.scheduled_plan_id.unwrap_or(sub.plan_id),
+            if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id },
+        );
+        let voided = if next_before == (chosen.id, new_price_id) {
+            None
+        } else {
+            self.rebill_renewal(&transaction, &after, chosen.id, new_price.as_ref(), at).await?
+        };
         // Nâng gói giữa kỳ đang tính tiền: kỳ tỉ lệ cho phần còn lại.
         if upgrade
             && sub.status == "active"
             && let Some(price) = &new_price
         {
-            let amount = upgrade_charge(
-                old_price.as_ref(),
-                price,
-                sub.current_period_start,
-                sub.current_period_end,
-                at,
-            )?;
+            let amount = change.charge_at(at)?;
             if amount > 0 {
                 let period = NewPeriod {
                     kind: "proration",
@@ -125,6 +137,7 @@ impl PlansService {
                     start: at,
                     end: sub.current_period_end,
                     due: at,
+                    reissued: None,
                 };
                 self.insert_period(&transaction, &after, period).await?;
             }
@@ -162,6 +175,9 @@ impl PlansService {
         self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);
+        if let Some(period) = voided {
+            self.cancel_period_payments(period).await;
+        }
         Ok(())
     }
 
@@ -236,6 +252,7 @@ impl PlansService {
                         start: at,
                         end,
                         due: at,
+                        reissued: None,
                     };
                     self.insert_period(&transaction, &after, period).await?;
                 }

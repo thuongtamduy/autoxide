@@ -127,10 +127,13 @@ Changes take effect at once on the server that made them and within
   `429 quota_exhausted` (only when the plan sets a maximum).
 - With `plans.billing.read` / `plans.billing.manage`: `GET /subscription`, `GET /usage`,
   `GET /billing-periods`, `POST /subscription/change` (an upgrade applies at once and bills the
-  rest of the period at the price difference per second, each price spread over its own cycle — from
-  100 000 VND a month to 2 400 000 VND a year at the start of a 31-day month bills
-  2 400 000 × 31 / 365 − 100 000 = 103 835, rounded down; the yearly cycle starts at the next renewal;
-  a price in another currency is refused with `plans.currency_mismatch`; a downgrade applies when the period ends; sending the same change again changes
+  rest of the period: both prices are priced over the current period by the calendar, and the
+  difference is charged for the time left, rounded down — from 100 000 VND a month to 2 400 000 VND a
+  year at the start of a 31-day month bills 2 400 000 × 31 / 365 − 100 000 = 103 835; from
+  1 200 000 VND a year to 150 000 VND a month at the start of the year bills 12 × 150 000 − 1 200 000 =
+  600 000; the new cycle starts at the next renewal, and a renewal period already opened at the old
+  price is voided and opened again at the new one (once paid, `plans.renewal_already_paid`: change
+  after it starts); a price in another currency is refused with `plans.currency_mismatch`; a downgrade applies when the period ends; sending the same change again changes
   nothing more), `POST /subscription/cancel`,
   `POST /subscription/resume`.
 

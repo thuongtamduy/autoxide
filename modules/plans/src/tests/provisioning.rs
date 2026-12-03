@@ -22,6 +22,8 @@ use crate::api as autoxide_plans_api;
 pub(super) struct FakeInvitations {
     pub(super) sent: Mutex<Vec<(TenantId, String, Vec<String>)>>,
     fail: AtomicBool,
+    /// Test giữ khoá này thì lời mời chờ (giả một bước chạy rất lâu).
+    pause: tokio::sync::Mutex<()>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -31,6 +33,7 @@ impl Invitations for FakeInvitations {
         tenant: &TenantContext,
         invitation: NewInvitation,
     ) -> Result<InvitationSummary, Error> {
+        drop(self.pause.lock().await);
         if self.fail.swap(false, Ordering::SeqCst) {
             return Err(Error::unavailable(
                 "plans.invitations_unavailable",
@@ -409,4 +412,51 @@ async fn backdate(app: &TestApp, slug: &str) {
         "UPDATE plans_provisioning SET updated_at = '2000-01-01T00:00:00Z' WHERE slug = '{slug}'"
     );
     sql(app, &text).await;
+}
+
+/// Lần chạy bị coi là bỏ dở mà thật ra còn sống (một bước chạy quá lâu), trong lúc lần chạy khác đã nhận và làm
+/// xong lượt: khi tỉnh lại nó không ghi đè lượt của lần chạy kia.
+#[tokio::test]
+async fn cap_phat_lan_chay_cu_tinh_lai_khong_ghi_de() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let app = &setup.app;
+        let pro: uuid::Uuid = plan(app, "pro", json!({})).await.parse().unwrap();
+        let provisioning = app.api::<dyn autoxide_plans_api::Provisioning>().unwrap();
+        let hold = setup.invitations.pause.lock().await;
+        let old = tokio::spawn(async move {
+            let request = autoxide_plans_api::ProvisionRequest::new(
+                "acme",
+                "Acme Ltd",
+                pro,
+                "owner@acme.example",
+            );
+            provisioning.provision(request).await
+        });
+        // Đợi lần chạy cũ tới bước mời (đang chờ).
+        let mut row = Value::Null;
+        for _ in 0..200 {
+            let list = ok(app, Method::GET, "/plans/provisionings", "ops", None).await;
+            row = list["data"][0].clone();
+            if row["step"] == "seeded" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(row["step"], "seeded", "{row}");
+        // Lần chạy khác đã nhận và làm xong lượt (giả bằng SQL).
+        sql(
+            app,
+            "UPDATE plans_provisioning SET status = 'done', step = 'done' WHERE slug = 'acme'",
+        )
+        .await;
+        drop(hold);
+        let finished = old.await.unwrap().unwrap();
+        assert_eq!(finished.status, "done");
+        let id = row["id"].as_str().unwrap();
+        let after = ok(app, Method::GET, &format!("/plans/provisionings/{id}"), "ops", None).await;
+        assert_eq!(after["data"]["steps"], row["steps"], "lần chạy cũ không ghi thêm bước");
+    })
+    .await
+    .unwrap();
 }
