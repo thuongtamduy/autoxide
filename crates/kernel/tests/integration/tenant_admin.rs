@@ -116,8 +116,11 @@ async fn setup(test: &TestDatabase, mode: TenancyMode) -> Setup {
             .0;
     let database = Database::connect(&config.database).await.unwrap();
     modules.migrator().unwrap().up(&database).await.unwrap();
-    let registry =
-        DatabaseRegistry::new(database.clone(), config.database, TenancyConfig::with_mode(mode));
+    let registry = autoxide_kernel::host::tenancy::registry(
+        database.clone(),
+        config.database,
+        TenancyConfig::with_mode(mode),
+    );
     modules.start_in(&registry).unwrap();
     let admin = modules.api::<TenantAdmin>().unwrap();
     let extras = http::Extras::default()

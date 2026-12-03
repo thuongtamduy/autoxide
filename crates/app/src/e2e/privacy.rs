@@ -156,7 +156,7 @@ async fn khach_luu_tai_viet_nam_khong_doi_sang_placement_nuoc_khac() {
         let dir = std::env::temp_dir().join(format!("autoxide-residency-{}", Uuid::now_v7()));
         let app = app(test, &dir).await;
         let acme = app.tenant("acme").await.unwrap();
-        let placements = app.modules().placements(app.registry()).unwrap();
+        let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
         placements.set_country("main", Some("VN")).await.unwrap();
         placements.set_country("abroad", Some("SG")).await.unwrap();
         let body = json!({"tenant_id": acme.id().as_uuid(), "data_residency": "VN"});

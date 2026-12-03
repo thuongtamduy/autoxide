@@ -233,7 +233,8 @@ async fn multi_ket_qua_xac_thuc_cat_lai_van_kiem_khach() {
             calls: AtomicUsize::new(0),
         });
         let config = TenancyConfig::with_mode(TenancyMode::Multi);
-        let app = app(DatabaseRegistry::new(database, base, config), counting.clone());
+        let app =
+            app(autoxide_kernel::host::tenancy::registry(database, base, config), counting.clone());
 
         // Credential của khách A trỏ sang khách B: từ chối như khi không có khoá, không lưu gì.
         for key in ["m1", "m1"] {

@@ -170,23 +170,22 @@ async fn migrate_luc_khoi_dong_nang_ca_placement() {
         settings(url, &[])
     }
 
+    use autoxide_host::tenancy::{NewPlacement, SchemaState};
     use autoxide_kernel::migration::prelude::{SchemaManager, Table};
     use autoxide_kernel::migration::schema;
-    use autoxide_kernel::tenancy::{
-        DatabaseRegistry, NewPlacement, PlacementKind, SchemaState, TenancyConfig, TenancyMode,
-    };
+    use autoxide_kernel::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
 
     TestDatabase::run(async |test| {
         start_and_stop(settings(test.url(), &[])).await.unwrap();
         let settings = settings(test.url(), &[]);
         let database =
             autoxide_kernel::database::Database::connect(&settings.config.database).await.unwrap();
-        let registry = DatabaseRegistry::new(
+        let registry = autoxide_host::tenancy::registry(
             database.clone(),
             settings.config.database.clone(),
             TenancyConfig::with_mode(TenancyMode::Multi),
         );
-        let placements = settings.modules.placements(&registry).unwrap();
+        let placements = autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
         let broken = test.extra_database().await.unwrap();
         let good = test.extra_database().await.unwrap();
         // Theo tên: `a-broken` chạy trước `b-good`.

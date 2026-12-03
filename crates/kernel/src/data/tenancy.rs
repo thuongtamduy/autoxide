@@ -38,8 +38,9 @@ pub(crate) mod moves;
 pub(crate) mod org_settings;
 pub(crate) mod org_tree;
 mod placement_health;
-mod placements;
-mod registry;
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
+pub(crate) mod placements;
+pub(crate) mod registry;
 pub mod relocate;
 pub(crate) mod request;
 pub(crate) mod residency;
@@ -76,7 +77,9 @@ pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_
 pub use erasure::{TENANTS_DELETE, TenantErasure};
 pub use exports::{DATA_EXPORT, TenantExport, TenantExportLink, TenantExports};
 pub(crate) use link_token::{OptionalTenant, link_token, resolve_link_token};
-pub use migration_runs::PlacementMigrationQueue;
+// Hạng nội bộ (mở ra ngoài ở `crate::host::tenancy`, chỉ binary dùng): quản lý placement, migration và nâng cấp của
+// chúng. Trong kernel vẫn viết `crate::tenancy::Placements`…
+pub(crate) use migration_runs::PlacementMigrationQueue;
 
 /// The `kernel.placements` check of `autoxide doctor`.
 pub(crate) fn placement_health(
@@ -89,13 +92,9 @@ pub(crate) use moves::{TENANTS_MOVE, TenantMoves};
 pub use moves::TenantTableRows;
 pub use org_settings::{OrgSetting, OrgSettingCatalog, OrgSettingCheck};
 pub use org_tree::{OrgTree, nearest, root_immutable, root_of};
-pub use placements::{
-    EarlierUpgrade, MigrationReport, NewPlacement, PlacementCheck, PlacementFailure,
-    PlacementMigrations, Placements, SchemaState, UpgradeRun,
-};
+pub(crate) use placements::{Placements, SchemaState};
 pub use registry::{
     ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_READ_URL, PLACEMENT_STORAGE, PLACEMENT_URL,
-    RegistryWatch,
 };
 pub use relocate::{
     Merge, RELOCATIONS_REQUEST, RelocateTable, Relocation, RelocationBlocker, RelocationConflict,

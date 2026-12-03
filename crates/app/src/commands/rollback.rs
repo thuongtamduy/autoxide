@@ -16,9 +16,11 @@ use std::process::ExitCode;
 use autoxide_kernel::database::Database;
 use std::time::Duration;
 
+use autoxide_host::migration::MigrationLock;
 use autoxide_host::migration::{DryRunLimits, RollbackPlan, rollback, rollback_plan};
-use autoxide_kernel::migration::{MigrationLock, Migrator};
-use autoxide_kernel::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId, Placements};
+use autoxide_host::tenancy::Placements;
+use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::releases::{MigrationReleases, compare};
@@ -71,12 +73,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         let database = Database::connect(&settings.config.database)
             .await
             .map_err(|error| error.to_string())?;
-        let registry = DatabaseRegistry::new(
+        let registry = autoxide_host::tenancy::registry(
             database.clone(),
             settings.config.database.clone(),
             settings.config.tenancy.clone(),
         );
-        let outcome = match settings.modules.placements(&registry) {
+        let outcome = match autoxide_host::tenancy::placements(&settings.modules, &registry) {
             Ok(placements) => {
                 let migrator = migrator.keyed_on(&database);
                 let context = Context {
