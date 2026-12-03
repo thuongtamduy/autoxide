@@ -8,20 +8,17 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::access::{Authenticator, Principal};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{
     DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext,
     TenantHint, TenantId,
 };
-use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use axum::Router;
 use axum::body::Body;
@@ -65,56 +62,6 @@ impl Authenticator for Counting {
     }
 }
 
-/// Kho idempotency trong bộ nhớ: (phạm vi, khoá) → kết quả đã lưu.
-#[derive(Default)]
-struct Memory(
-    Mutex<HashMap<(String, String), Option<StoredResponse>>>,
-    Mutex<HashMap<Uuid, (String, String)>>,
-);
-
-#[async_trait::async_trait]
-impl IdempotencyStore for Memory {
-    async fn begin(
-        &self,
-        _: &TenantContext,
-        scope: &str,
-        key: &str,
-        _: &str,
-        _: Timestamp,
-    ) -> Result<Begin, Error> {
-        let mut rows = self.0.lock().unwrap();
-        let slot = (scope.to_owned(), key.to_owned());
-        match rows.get(&slot) {
-            Some(Some(stored)) => Ok(Begin::Replay(stored.clone())),
-            Some(None) => Ok(Begin::InProgress),
-            None => {
-                rows.insert(slot.clone(), None);
-                let id = Uuid::now_v7();
-                self.1.lock().unwrap().insert(id, slot);
-                Ok(Begin::Started { id })
-            }
-        }
-    }
-
-    async fn complete(
-        &self,
-        _: &TenantContext,
-        id: Uuid,
-        response: StoredResponse,
-    ) -> Result<(), Error> {
-        let slot = self.1.lock().unwrap().remove(&id).unwrap();
-        self.0.lock().unwrap().insert(slot, Some(response));
-        Ok(())
-    }
-
-    async fn abandon(&self, _: &TenantContext, id: Uuid) -> Result<(), Error> {
-        if let Some(slot) = self.1.lock().unwrap().remove(&id) {
-            self.0.lock().unwrap().remove(&slot);
-        }
-        Ok(())
-    }
-}
-
 /// Tạo một ghi chú: trả khách của request.
 #[utoipa::path(post, path = "/", responses((status = 200, description = "Created.")))]
 async fn create(tenant: TenantContext, principal: Principal) -> Result<Data<Value>, Error> {
@@ -154,7 +101,7 @@ fn app_with(
         vec![("notes", routes)],
         http::Extras::default()
             .authenticator(Some(authenticator))
-            .idempotency(Some(Arc::new(Memory::default())))
+            .idempotency(Some(Arc::new(autoxide_testkit::MemoryIdempotencyStore::default())))
             .tenancy(registry),
     )
     .router

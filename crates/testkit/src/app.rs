@@ -94,6 +94,8 @@ fn fail(step: &str, error: impl fmt::Display) -> TestAppError {
 /// A prebuilt application for one test. Obtained through [`TestApp::builder`].
 pub struct TestApp {
     router: Router,
+    /// The tasks requests left running (see [`TestApp::detached`]).
+    detached: autoxide_kernel::http::DetachedTasks,
     openapi: OpenApi,
     /// `openapi` as JSON, for the contract-based response checker.
     contract: Value,
@@ -273,6 +275,12 @@ impl TestApp {
     /// The full router (every HTTP layer of the kernel), for sending requests yourself when the helpers are not enough.
     pub fn router(&self) -> autoxide_kernel::http::AppRouter {
         autoxide_kernel::http::AppRouter::from_axum(self.router.clone())
+    }
+
+    /// The tasks requests left running after they returned (an idempotent command whose client disconnected), which
+    /// the server waits for on shutdown.
+    pub fn detached(&self) -> &autoxide_kernel::http::DetachedTasks {
+        &self.detached
     }
 
     /// The app's OpenAPI document.
@@ -720,6 +728,7 @@ impl<'a> TestAppBuilder<'a> {
         }
         let contract = serde_json::to_value(&api.openapi).map_err(|e| fail("openapi", e))?;
         Ok(TestApp {
+            detached: api.detached,
             router: api.router.into_axum(),
             openapi: api.openapi,
             contract,
