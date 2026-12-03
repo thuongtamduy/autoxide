@@ -2,6 +2,7 @@
 //! vào, gọi service và trả envelope; mọi logic nằm ở service.
 
 mod account;
+mod activations;
 pub(crate) mod api_key_rotation;
 pub(crate) mod api_keys;
 mod customers;
@@ -91,6 +92,7 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(api_keys::routes())
         .merge(api_key_rotation::routes())
         .merge(guardrails::routes())
+        .merge(activations::routes())
         .merge(mfa::routes())
         .merge(reset::routes())
         .merge(email::routes())

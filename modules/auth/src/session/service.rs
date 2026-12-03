@@ -514,6 +514,15 @@ impl SessionService {
         let event = events::SignedIn { before: None, after: Some(json!({"method": method})) };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
+        // Tài khoản khẩn cấp (bước 54 P6): mỗi lần đăng nhập có event riêng để báo mọi quản trị viên.
+        crate::role::emergency::record_emergency_sign_in(
+            &transaction,
+            tenant,
+            &self.outbox,
+            user_id,
+            method,
+        )
+        .await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, "signed in");
         let session = Stamp { id: family_id, authenticated_at: now, multi_factor };

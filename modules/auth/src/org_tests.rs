@@ -579,6 +579,7 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
             org_id,
             created_at: autoxide_kernel::time::Timestamp::now(),
             conditions: None,
+            eligible: false,
         };
         // Ann: hai dòng NULL cùng role (unique không chặn NULL). Bob: một dòng NULL và một dòng ở nút gốc.
         let transaction = tenant.db().begin_write().await.unwrap();

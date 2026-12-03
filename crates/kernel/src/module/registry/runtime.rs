@@ -277,6 +277,47 @@ impl Modules {
                 schedules.push(schedule);
             }
         }
+        // Module tắt (chế độ "nghỉ"): chỉ job dọn theo hạn nó đăng ký trong `dormant`, với lịch của chính job đó.
+        let mut dormant = Vec::new();
+        for module in &self.dormant {
+            let name = module.name();
+            let registrations: Vec<_> = self
+                .dormant_jobs
+                .iter()
+                .filter(|(owner, _)| *owner == name)
+                .map(|(_, job)| job.clone())
+                .collect();
+            if registrations.is_empty() {
+                continue;
+            }
+            let kinds: BTreeSet<&'static str> =
+                registrations.iter().map(|job| job.kind()).collect();
+            dormant.push((name, kinds.iter().copied().collect::<Vec<_>>()));
+            for registration in registrations {
+                if let Some(limit) = registration.time_limit() {
+                    timeouts.insert(registration.kind(), limit);
+                }
+                if handlers.insert(registration.kind(), registration.handler()).is_some() {
+                    problems.push(format!("job kind `{}` has two handlers", registration.kind()));
+                }
+            }
+            let own: Vec<_> = module
+                .manifest()
+                .schedules
+                .into_iter()
+                .filter(|schedule| kinds.contains(schedule.kind))
+                .collect();
+            // Job dọn theo hạn không có lịch thì không bao giờ chạy: báo lỗi khởi động thay vì im lặng.
+            for kind in &kinds {
+                if !own.iter().any(|schedule| schedule.kind == *kind) {
+                    problems.push(format!(
+                        "turned-off module `{name}` registers the retention job `{kind}` but declares no \
+                         schedule for it (`Manifest::schedules`)"
+                    ));
+                }
+            }
+            schedules.extend(own);
+        }
         let mut names = BTreeSet::new();
         for schedule in &schedules {
             if !handlers.contains_key(schedule.kind) {
@@ -295,6 +336,7 @@ impl Modules {
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
             .with_sync(crate::sync::logs(&self.modules, self.sync_keep))
             .with_timeouts(timeouts)
+            .with_dormant(dormant)
             .with_entitlements(self.entitlements.clone()))
     }
 

@@ -74,7 +74,7 @@ pub use config::{TenancyConfig, WorkerPlacements};
 pub use current::CurrentTenant;
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`); ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.
 pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
-pub use erasure::{TENANTS_DELETE, TenantErasure};
+pub use erasure::{BeforeTenantErased, TENANTS_DELETE, TenantErasure};
 pub use exports::{DATA_EXPORT, TenantExport, TenantExportLink, TenantExports};
 pub(crate) use link_token::{OptionalTenant, link_token, resolve_link_token};
 // Hạng nội bộ (mở ra ngoài ở `crate::host::tenancy`, chỉ binary dùng): quản lý placement, migration và nâng cấp của

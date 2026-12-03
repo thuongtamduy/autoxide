@@ -4,8 +4,9 @@ use super::*;
 use crate::role::conditions::{Conditions, RequestFacts};
 
 impl RoleService {
-    /// Bên gọi là người dùng `user_id`: permission của họ là hợp các permission của
-    /// mọi role của họ. Hai câu truy vấn, không phụ thuộc số role. Bên gọi thuộc khách `tenant`.
+    /// Quyền TIỀM NĂNG của người dùng `user_id`: hợp các permission của mọi role của họ, role chỉ đủ điều kiện
+    /// (bước 54 P6) tính như đang có, điều kiện membership coi như thoả. Chỉ dùng cho người BỊ tác động (so "bao
+    /// trùm"); quyền của người đang gọi là `user_principal…`. Bên gọi thuộc khách `tenant`.
     pub(crate) async fn principal(
         &self,
         tenant: &TenantContext,
@@ -30,16 +31,27 @@ impl RoleService {
                 RolePermissionRow::EFFECT.left_joined(),
                 UserRoleRow::CONDITIONS,
                 UserRoleRow::ROLE_ID,
+                UserRoleRow::ELIGIBLE,
             ))
             .all()
             .await?;
         let rows: Vec<GrantRow> = rows
             .into_iter()
-            .map(|(all, mfa, org, permission, scope, effect, conditions, role)| {
-                (Some(all), Some(mfa), org, permission, scope, effect, conditions, Some(role))
+            .map(|(all, mfa, org, permission, scope, effect, conditions, role, eligible)| {
+                GrantRow {
+                    all_permissions: Some(all),
+                    requires_mfa: Some(mfa),
+                    org,
+                    permission,
+                    scope,
+                    effect,
+                    conditions,
+                    role: Some(role),
+                    eligible: Some(eligible),
+                }
             })
             .collect();
-        principal_from_rows(tenant, user_id, &rows, &self.catalog, None).await
+        principal_from_rows(tenant, user_id, &rows, &self.catalog, None, Potential::Yes).await
     }
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
@@ -127,6 +139,7 @@ impl RoleService {
                 UserRoleRow::CONDITIONS.left_joined(),
                 live_flag,
                 UserRoleRow::ROLE_ID.left_joined(),
+                UserRoleRow::ELIGIBLE.left_joined(),
             ))
             .all()
             .await?;
@@ -137,11 +150,25 @@ impl RoleService {
         let live = rows.first().is_some_and(|(_, extra)| extra.7.is_some());
         let rows: Vec<GrantRow> = rows
             .into_iter()
-            .map(|(_, (all, mfa, org, permission, scope, effect, conditions, _, role))| {
-                (all, mfa, org, permission, scope, effect, conditions, role)
-            })
+            .map(
+                |(_, (all, mfa, org, permission, scope, effect, conditions, _, role, eligible))| {
+                    GrantRow {
+                        all_permissions: all,
+                        requires_mfa: mfa,
+                        org,
+                        permission,
+                        scope,
+                        effect,
+                        conditions,
+                        role,
+                        eligible,
+                    }
+                },
+            )
             .collect();
-        let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog, facts).await?;
+        let principal =
+            principal_from_rows(tenant, user_id, &rows, &self.catalog, facts, Potential::No)
+                .await?;
         Ok(Some((user, principal, live)))
     }
 
@@ -239,18 +266,30 @@ pub(crate) async fn role_grants(
 
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
 /// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
-/// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện), rồi ID role (`None`
-/// khi người dùng không có role nào).
-pub(super) type GrantRow = (
-    Option<bool>,
-    Option<bool>,
-    Option<Uuid>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<Uuid>,
-);
+/// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện).
+/// Tính role chỉ đủ điều kiện (bước 54 P6) thế nào.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Potential {
+    /// Như đang có: quyền TIỀM NĂNG của người đó — khi so "người làm có bao trùm người bị tác động không" (khoá,
+    /// gỡ MFA, đổi email, gộp tài khoản OIDC): người chỉ đủ điều kiện cho `admin` vẫn là admin tiềm năng, chiếm tài
+    /// khoản đó rồi kích hoạt là leo thang.
+    Yes,
+    /// Chỉ khi đang kích hoạt: quyền dùng được lúc này.
+    No,
+}
+
+pub(super) struct GrantRow {
+    pub all_permissions: Option<bool>,
+    pub requires_mfa: Option<bool>,
+    pub org: Option<Uuid>,
+    pub permission: Option<String>,
+    pub scope: Option<String>,
+    pub effect: Option<String>,
+    pub conditions: Option<String>,
+    /// Role của membership; với `eligible` (bước 54 P6): chỉ có hiệu lực trong lần kích hoạt còn hạn.
+    pub role: Option<Uuid>,
+    pub eligible: Option<bool>,
+}
 
 /// Quyền của người dùng `user_id` từ các dòng (role, permission) của [`RoleService::principal`]
 /// hay [`RoleService::user_principal`]. Dòng không có role (`all_permissions` NULL, do LEFT JOIN)
@@ -266,53 +305,76 @@ pub(super) async fn principal_from_rows(
     rows: &[GrantRow],
     catalog: &PermissionCatalog,
     facts: Option<&RequestFacts>,
+    potential: Potential,
 ) -> Result<Principal, Error> {
     // Role bắt buộc MFA: chỉ khi có role như vậy mới tra MFA của tài khoản — đường
     // nóng của mọi người khác giữ một câu.
     let mut has_mfa = None;
-    for (_, requires_mfa, ..) in rows {
-        if *requires_mfa == Some(true) {
-            has_mfa = Some(has_second_factor(tenant, user_id).await?);
-            break;
-        }
+    if potential == Potential::No && rows.iter().any(|row| row.requires_mfa == Some(true)) {
+        has_mfa = Some(has_second_factor(tenant, user_id).await?);
     }
+    // Membership đủ điều kiện (bước 54 P6): chỉ khi có mới đọc lần kích hoạt đang có hiệu lực — đường nóng của
+    // người khác giữ một câu.
+    let active = if potential == Potential::No && rows.iter().any(|row| row.eligible == Some(true))
+    {
+        super::activation::active_pairs(tenant, user_id).await?
+    } else {
+        std::collections::HashSet::new()
+    };
     let root = root_of(tenant.id());
     let mut grants = Vec::with_capacity(rows.len());
     let mut denied = Vec::new();
     let mut everything = false;
     // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54): chỉ membership đang có hiệu lực — role đòi MFA mà
-    // chưa bật MFA, hay điều kiện IP / khung giờ không thoả, thì không tính, như permission của nó.
+    // chưa bật MFA, điều kiện IP / khung giờ không thoả, role đủ điều kiện chưa kích hoạt thì không tính, như
+    // permission của nó.
     let mut roles: Vec<Uuid> = Vec::new();
-    for (all_permissions, requires_mfa, org_id, permission, scope, effect, conditions, role) in rows
-    {
-        let Some(all_permissions) = *all_permissions else {
+    for row in rows {
+        let Some(all_permissions) = row.all_permissions else {
             continue;
         };
-        let conditions_hold = match (facts, Conditions::from_stored(conditions.as_deref())) {
+        let conditions_hold = match (facts, Conditions::from_stored(row.conditions.as_deref())) {
             (Some(facts), Some(conditions)) => conditions.hold(facts),
             _ => true,
         };
-        if let Some(role) = role
-            && !(*requires_mfa == Some(true) && has_mfa == Some(false))
+        let mfa_blocked =
+            potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false);
+        let unit = row.org.unwrap_or_else(|| root.as_uuid());
+        let dormant = potential == Potential::No
+            && row.eligible == Some(true)
+            && !row.role.is_some_and(|role| active.contains(&(role, unit)));
+        if let Some(role) = row.role
+            && !mfa_blocked
             && conditions_hold
-            && !roles.contains(role)
+            && !dormant
+            && !roles.contains(&role)
         {
-            roles.push(*role);
+            roles.push(role);
         }
-        let permission = permission.clone();
-        if effect.as_deref() == Some(DENY) {
+        let permission = row.permission.clone();
+        // Cấm luôn áp, kể cả role đủ điều kiện chưa kích hoạt.
+        if row.effect.as_deref() == Some(DENY) {
             denied.extend(permission);
             continue;
         }
-        if *requires_mfa == Some(true) && has_mfa == Some(false) {
+        // Quyền tiềm năng tính cả role đang chờ MFA: chiếm tài khoản rồi bật MFA là có role đó.
+        if potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false) {
             continue;
         }
         if let (Some(facts), Some(conditions)) =
-            (facts, Conditions::from_stored(conditions.as_deref()))
+            (facts, Conditions::from_stored(row.conditions.as_deref()))
             && !conditions.hold(facts)
         {
             continue;
         }
+        let org_id = row.org.unwrap_or_else(|| root.as_uuid());
+        if potential == Potential::No
+            && row.eligible == Some(true)
+            && !row.role.is_some_and(|role| active.contains(&(role, org_id)))
+        {
+            continue;
+        }
+        let (org_id, scope) = (Some(org_id), &row.scope);
         // Role `admin` chỉ gán được ở nút gốc (`set_memberships` chặn chỗ khác).
         if all_permissions {
             everything = true;

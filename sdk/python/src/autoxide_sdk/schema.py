@@ -67,6 +67,86 @@ class ActionInfo(TypedDict):
     tool: str
 
 
+class ActivateRequest(TypedDict):
+    """An eligible role to activate."""
+
+    #: For how long, at most the role's `max_minutes`.
+    minutes: int
+
+    #: The unit of that eligible membership.
+    org_id: str
+
+    #: Why you need it now, 10 to 500 characters (kept for audit).
+    reason: str
+
+    #: A role you are eligible for (see `eligible_role_ids` in `GET /api/v1/auth/me/memberships`).
+    role_id: str
+
+
+class ActivationResponse(TypedDict):
+    """One activation of an eligible role."""
+
+    #: The approval request, when the role needs approval.
+    approval_id: NotRequired[str | None]
+
+    created_at: str
+
+    #: Who approved or rejected it.
+    decided_by: NotRequired[str | None]
+
+    ended_at: NotRequired[str | None]
+
+    expires_at: NotRequired[str | None]
+
+    id: str
+
+    #: How long it lasts once in effect.
+    minutes: int
+
+    #: The unit of the eligible membership.
+    org_id: str
+
+    #: Why it was activated.
+    reason: str
+
+    role_id: str
+
+    starts_at: NotRequired[str | None]
+
+    #: `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+    #: `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+    status: str
+
+    user_id: str
+
+
+class ActivationRuleRequest(TypedDict):
+    """How an eligible role is activated."""
+
+    #: The longest one activation may last, in minutes (1 to 1440).
+    max_minutes: int
+
+    #: `true`: an activation waits for another person's approval.
+    requires_approval: NotRequired[bool]
+
+
+class ActivationRuleResponse(TypedDict):
+    """How an eligible role is activated."""
+
+    #: The longest one activation may last, in minutes.
+    max_minutes: int
+
+    #: `true`: an activation waits until another person holding `auth.roles.manage` approves it
+    #: (`POST /api/v1/kernel/approvals/{id}/approve`).
+    requires_approval: bool
+
+    role_id: str
+
+    updated_at: str
+
+    updated_by: NotRequired[str | None]
+
+
 class ActivityItem(TypedDict):
     """One line of a record's activity: a note, or an event recorded about it."""
 
@@ -551,7 +631,7 @@ class ApplyTagResult(TypedDict):
 
 
 class ApprovalRequest(TypedDict):
-    """A command an AI agent asked to run, waiting for a person."""
+    """A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person."""
 
     api_key_id: NotRequired[str | None]
 
@@ -565,11 +645,17 @@ class ApprovalRequest(TypedDict):
 
     id: str
 
+    #: What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
+    kind: NotRequired[str | None]
+
     #: Any of these permissions may approve it.
     permissions: list[str]
 
     #: Why it was rejected.
     reason: NotRequired[str | None]
+
+    #: The module's record the request is about (e.g. the id of the role activation), with `kind`.
+    reference: NotRequired[str | None]
 
     #: The user whose agent key asked.
     requested_by: str
@@ -577,7 +663,7 @@ class ApprovalRequest(TypedDict):
     #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
     status: str
 
-    #: The command, e.g. `DELETE /api/v1/content/entries/0190…`.
+    #: The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
     summary: str
 
     #: Where to look at it and decide.
@@ -7993,6 +8079,20 @@ class Data_AcceptedResponse(TypedDict):
     data: AcceptedResponse
 
 
+class Data_ActivationResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: One activation of an eligible role.
+    data: ActivationResponse
+
+
+class Data_ActivationRuleResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: How an eligible role is activated.
+    data: ActivationRuleResponse
+
+
 class Data_AddedResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -8073,7 +8173,7 @@ class Data_ApplyTagResult(TypedDict):
 class Data_ApprovalRequest(TypedDict):
     """Envelope of a single result."""
 
-    #: A command an AI agent asked to run, waiting for a person.
+    #: A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
     data: ApprovalRequest
 
 
@@ -11594,6 +11694,16 @@ class EmailDataResponse(TypedDict):
 
     #: Every submission with this address, oldest first, any status.
     submissions: list[SubmissionResponse]
+
+
+class EmergencyAccountResponse(TypedDict):
+    """An account marked as an emergency (break-glass) account."""
+
+    created_at: str
+
+    created_by: NotRequired[str | None]
+
+    user_id: str
 
 
 class EndedSessionsResponse(TypedDict):
@@ -15780,6 +15890,12 @@ class MembershipRequest(TypedDict):
 
     conditions: NotRequired[Conditions | None]
 
+    #: Roles of `role_ids` the user is only eligible for: they take effect only while the user
+    #: activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
+    #: and, when the role says so, after another person approves. Each must have an activation
+    #: rule (`PUT /api/v1/auth/roles/{id}/activation`).
+    eligible_role_ids: NotRequired[list[str]]
+
     #: The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
     org_id: str
 
@@ -15791,6 +15907,9 @@ class MembershipResponse(TypedDict):
     """The roles a user has in one organization unit."""
 
     conditions: NotRequired[Conditions | None]
+
+    #: Roles here the user is only eligible for: in effect only while activated.
+    eligible_role_ids: list[str]
 
     #: The unit; the root unit has the id of the tenant.
     org_id: str
@@ -19370,6 +19489,10 @@ class PageTemplateResponse(TypedDict):
 
 
 # One page of a list.
+Page_ActivationResponse: TypeAlias = 'Page[ActivationResponse]'
+
+
+# One page of a list.
 Page_ActivityItem: TypeAlias = 'Page[ActivityItem]'
 
 
@@ -19675,6 +19798,10 @@ Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 # One page of a list.
 Page_DeliveryResponse: TypeAlias = 'Page[DeliveryResponse]'
+
+
+# One page of a list.
+Page_EmergencyAccountResponse: TypeAlias = 'Page[EmergencyAccountResponse]'
 
 
 # One page of a list.

@@ -167,13 +167,31 @@ impl Module for FormsModule {
     }
 
     // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất form người dùng tạo và bỏ `created_by` khi tài
-    // khoản bị xoá — cùng hàm với lúc bật, không cần service (xem `privacy.rs`).
+    // khoản bị xoá — cùng hàm với lúc bật, không cần service (xem `privacy.rs`) — và vẫn dọn theo hạn.
     fn dormant(
         &self,
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
+        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))?;
+        // Dọn theo hạn vẫn chạy khi module tắt (bài quá hạn, dấu vết IP, file CSV xuất theo `expires_at`), theo lịch
+        // `forms.cleanup` và chỉ ở database có bảng của `forms` (`retention.rs`).
+        if let Some(config) = &self.config {
+            context.retention_job(JobRegistration::new(
+                retention::CLEANUP,
+                Arc::new(retention::DormantCleanup {
+                    config: config.clone(),
+                    databases: context.tenancy(),
+                    guard: context.api::<autoxide_kernel::antispam::SpamGuard>(),
+                    settings: context.api::<dyn autoxide_kernel::tenancy::TenantSettings>(),
+                }),
+            ))?;
+        } else {
+            tracing::warn!(
+                "turned-off module `forms` has no readable configuration: its retention clean-up does not run"
+            );
+        }
+        Ok(())
     }
 }
 

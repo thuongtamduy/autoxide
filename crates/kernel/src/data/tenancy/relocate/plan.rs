@@ -149,6 +149,44 @@ pub(crate) async fn report(
     Ok(report)
 }
 
+/// Rows of the `resolved` tables of turned-off modules that have tables only at the source (dry run, dormant
+/// mode): counted at `source` only — the target has no table yet, so nothing exists there and nothing can
+/// conflict; a real run creates the tables at the target first.
+pub(crate) async fn source_only(
+    tables: &TenantTables,
+    resolved: &[Resolved],
+    source: &Database,
+    tenant: TenantId,
+) -> Result<Vec<RelocationTable>, Error> {
+    let mut found = Vec::new();
+    for table in resolved {
+        let name = table.table.as_str();
+        let (action, condition) = match &table.treatment {
+            Treatment::Select { mode, condition } => {
+                (if *mode == Mode::Move { "move" } else { "copy" }, Some(condition.clone()))
+            }
+            Treatment::Leave => ("stay", Some(tenant_is(tenant))),
+            Treatment::Drain => ("drain", Some(pending(tables.kind(name), tenant))),
+            // Module tắt không đóng góp bộ xử lý riêng (`policy.rs`); có thì không đếm được ở đây.
+            Treatment::Handled | Treatment::Custom(_) => ("custom", None),
+        };
+        let rows = match condition {
+            Some(condition) => {
+                tables.count_matching(source, name, condition).await.map_err(transfer)?
+            }
+            None => 0,
+        };
+        found.push(RelocationTable {
+            table: name.to_owned(),
+            policy: table.policy.to_owned(),
+            action: action.to_owned(),
+            rows,
+            existing: 0,
+        });
+    }
+    Ok(found)
+}
+
 /// References that cross the boundary by `child`'s foreign key: a row going whose parent is not at the target,
 /// or a row staying whose parent is deleted at the source.
 async fn reference_conflicts(

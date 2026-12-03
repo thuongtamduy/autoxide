@@ -78,6 +78,22 @@ impl EventHandler for DormantPrivacy {
     }
 }
 
+/// Khách sắp bị xoá vĩnh viễn: xoá bản ghi âm còn ở nhà cung cấp thoại (`voice/recordings.rs`).
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::tenancy::BeforeTenantErased for ConversationsService {
+    async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
+        crate::voice::recordings::erase_provider_copies(&self.parts.voice, tenant).await.map(|_| ())
+    }
+}
+
+/// Như trên khi module đang tắt: bộ nối thoại của module đang bật.
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::tenancy::BeforeTenantErased for DormantPrivacy {
+    async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
+        crate::voice::recordings::erase_provider_copies(&self.voice, tenant).await.map(|_| ())
+    }
+}
+
 /// Các cuộc trò chuyện của người `user_id` và tin người đó viết.
 async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
     let reader = tenant.db().read();

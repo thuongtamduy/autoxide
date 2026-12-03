@@ -41,6 +41,66 @@ export type ActionInfo = {
   tool: string;
 };
 
+/** An eligible role to activate. */
+export type ActivateRequest = {
+  /** For how long, at most the role's `max_minutes`. */
+  minutes: number;
+  /** The unit of that eligible membership. */
+  org_id: string;
+  /** Why you need it now, 10 to 500 characters (kept for audit). */
+  reason: string;
+  /** A role you are eligible for (see `eligible_role_ids` in `GET /api/v1/auth/me/memberships`). */
+  role_id: string;
+};
+
+/** One activation of an eligible role. */
+export type ActivationResponse = {
+  /** The approval request, when the role needs approval. */
+  approval_id?: string | null;
+  created_at: string;
+  /** Who approved or rejected it. */
+  decided_by?: string | null;
+  ended_at?: string | null;
+  expires_at?: string | null;
+  id: string;
+  /** How long it lasts once in effect. */
+  minutes: number;
+  /** The unit of the eligible membership. */
+  org_id: string;
+  /** Why it was activated. */
+  reason: string;
+  role_id: string;
+  starts_at?: string | null;
+  /**
+   * `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+   * `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+   */
+  status: string;
+  user_id: string;
+};
+
+/** How an eligible role is activated. */
+export type ActivationRuleRequest = {
+  /** The longest one activation may last, in minutes (1 to 1440). */
+  max_minutes: number;
+  /** `true`: an activation waits for another person's approval. */
+  requires_approval?: boolean;
+};
+
+/** How an eligible role is activated. */
+export type ActivationRuleResponse = {
+  /** The longest one activation may last, in minutes. */
+  max_minutes: number;
+  /**
+   * `true`: an activation waits until another person holding `auth.roles.manage` approves it
+   * (`POST /api/v1/kernel/approvals/{id}/approve`).
+   */
+  requires_approval: boolean;
+  role_id: string;
+  updated_at: string;
+  updated_by?: string | null;
+};
+
 /** One line of a record's activity: a note, or an event recorded about it. */
 export type ActivityItem = {
   /** With `event`: its name, e.g. `content.entry_published`. */
@@ -420,7 +480,7 @@ export type ApplyTagResult = {
   skipped: string[];
 };
 
-/** A command an AI agent asked to run, waiting for a person. */
+/** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
 export type ApprovalRequest = {
   api_key_id?: string | null;
   created_at: string;
@@ -428,15 +488,19 @@ export type ApprovalRequest = {
   decided_by?: string | null;
   expires_at: string;
   id: string;
+  /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
+  kind?: string | null;
   /** Any of these permissions may approve it. */
   permissions: string[];
   /** Why it was rejected. */
   reason?: string | null;
+  /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
+  reference?: string | null;
   /** The user whose agent key asked. */
   requested_by: string;
   /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
   status: string;
-  /** The command, e.g. `DELETE /api/v1/content/entries/0190…`. */
+  /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
   summary: string;
   /** Where to look at it and decide. */
   url: string;
@@ -5924,6 +5988,52 @@ export type Data_AcceptedResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ActivationResponse = {
+  /** One activation of an eligible role. */
+  data: {
+    /** The approval request, when the role needs approval. */
+    approval_id?: string | null;
+    created_at: string;
+    /** Who approved or rejected it. */
+    decided_by?: string | null;
+    ended_at?: string | null;
+    expires_at?: string | null;
+    id: string;
+    /** How long it lasts once in effect. */
+    minutes: number;
+    /** The unit of the eligible membership. */
+    org_id: string;
+    /** Why it was activated. */
+    reason: string;
+    role_id: string;
+    starts_at?: string | null;
+    /**
+     * `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+     * `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+     */
+    status: string;
+    user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ActivationRuleResponse = {
+  /** How an eligible role is activated. */
+  data: {
+    /** The longest one activation may last, in minutes. */
+    max_minutes: number;
+    /**
+     * `true`: an activation waits until another person holding `auth.roles.manage` approves it
+     * (`POST /api/v1/kernel/approvals/{id}/approve`).
+     */
+    requires_approval: boolean;
+    role_id: string;
+    updated_at: string;
+    updated_by?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_AddedResponse = {
   /** Result of adding units to a group. */
   data: {
@@ -6148,7 +6258,7 @@ export type Data_ApplyTagResult = {
 
 /** Envelope of a single result. */
 export type Data_ApprovalRequest = {
-  /** A command an AI agent asked to run, waiting for a person. */
+  /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
   data: {
     api_key_id?: string | null;
     created_at: string;
@@ -6156,15 +6266,19 @@ export type Data_ApprovalRequest = {
     decided_by?: string | null;
     expires_at: string;
     id: string;
+    /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
+    kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
     /** Why it was rejected. */
     reason?: string | null;
+    /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
+    reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
     /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`. */
+    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -14600,6 +14714,8 @@ export type Data_Vec_LedgerExchangeRate = {
 export type Data_Vec_MembershipResponse = {
   data: {
     conditions?: Conditions | null;
+    /** Roles here the user is only eligible for: in effect only while activated. */
+    eligible_role_ids: string[];
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -15157,6 +15273,13 @@ export type EmailDataResponse = {
   email: string;
   /** Every submission with this address, oldest first, any status. */
   submissions: SubmissionResponse[];
+};
+
+/** An account marked as an emergency (break-glass) account. */
+export type EmergencyAccountResponse = {
+  created_at: string;
+  created_by?: string | null;
+  user_id: string;
 };
 
 /** How many sessions were ended. */
@@ -18158,6 +18281,13 @@ export type MemberCountResponse = {
 /** The roles to give in one unit. */
 export type MembershipRequest = {
   conditions?: Conditions | null;
+  /**
+   * Roles of `role_ids` the user is only eligible for: they take effect only while the user
+   * activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
+   * and, when the role says so, after another person approves. Each must have an activation
+   * rule (`PUT /api/v1/auth/roles/{id}/activation`).
+   */
+  eligible_role_ids?: string[];
   /** The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root. */
   org_id: string;
   /** Ids of the roles in this unit. */
@@ -18167,6 +18297,8 @@ export type MembershipRequest = {
 /** The roles a user has in one organization unit. */
 export type MembershipResponse = {
   conditions?: Conditions | null;
+  /** Roles here the user is only eligible for: in effect only while activated. */
+  eligible_role_ids: string[];
   /** The unit; the root unit has the id of the tenant. */
   org_id: string;
   /**
@@ -20825,6 +20957,36 @@ export type PageTemplateResponse = {
 };
 
 /** One page of a list. */
+export type Page_ActivationResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** The approval request, when the role needs approval. */
+    approval_id?: string | null;
+    created_at: string;
+    /** Who approved or rejected it. */
+    decided_by?: string | null;
+    ended_at?: string | null;
+    expires_at?: string | null;
+    id: string;
+    /** How long it lasts once in effect. */
+    minutes: number;
+    /** The unit of the eligible membership. */
+    org_id: string;
+    /** Why it was activated. */
+    reason: string;
+    role_id: string;
+    starts_at?: string | null;
+    /**
+     * `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+     * `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+     */
+    status: string;
+    user_id: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_ActivityItem = {
   /** The items of this page, in the requested order. */
   data: {
@@ -20990,15 +21152,19 @@ export type Page_ApprovalRequest = {
     decided_by?: string | null;
     expires_at: string;
     id: string;
+    /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
+    kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
     /** Why it was rejected. */
     reason?: string | null;
+    /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
+    reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
     /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`. */
+    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -22844,6 +23010,17 @@ export type Page_DeliveryResponse = {
 };
 
 /** One page of a list. */
+export type Page_EmergencyAccountResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by?: string | null;
+    user_id: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_EndpointResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -24230,6 +24407,8 @@ export type Page_MembershipResponse = {
   /** The items of this page, in the requested order. */
   data: {
     conditions?: Conditions | null;
+    /** Roles here the user is only eligible for: in effect only while activated. */
+    eligible_role_ids: string[];
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -35219,6 +35398,20 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/emergency-accounts": {
+    /** List the emergency (break-glass) accounts. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_EmergencyAccountResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/guardrails": {
     /** List the guardrails this tenant set for tenants below it. */
     get: {
@@ -35820,6 +36013,57 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/me/role-activations": {
+    /** List your role activations. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ActivationResponse;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Activate a role you are eligible for. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ActivateRequest;
+      responses: {
+        201: Data_ActivationResponse;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/me/role-activations/{id}": {
+    /** Get one of your role activations. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ActivationResponse;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** End one of your role activations early. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ActivationResponse;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/me/sessions": {
     /** List your signed-in sessions. */
     get: {
@@ -36264,6 +36508,20 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/role-activations": {
+    /** List role activations of the tenant. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { user_id?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ActivationResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/roles": {
     /** List roles. */
     get: {
@@ -36346,6 +36604,48 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/roles/{id}/activation": {
+    /** See how a role is activated. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ActivationRuleResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Let a role be activated just in time. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: ActivationRuleRequest;
+      responses: {
+        200: Data_ActivationRuleResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Stop a role from being activated. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -36840,6 +37140,35 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/emergency": {
+    /** Mark an account as an emergency (break-glass) account. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove the emergency mark of an account. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -46766,6 +47095,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

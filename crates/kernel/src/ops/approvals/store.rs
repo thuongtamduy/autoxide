@@ -2,13 +2,18 @@
 
 use super::*;
 
-/// A command an AI agent asked to run, waiting for a person.
+/// A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[schema(as = ApprovalRequest)]
 pub(crate) struct ApprovalView {
     pub id: Uuid,
-    /// The command, e.g. `DELETE /api/v1/content/entries/0190…`.
+    /// The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
     pub summary: String,
+    /// What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
+    #[schema(example = json!(null))]
+    pub kind: Option<String>,
+    /// The module's record the request is about (e.g. the id of the role activation), with `kind`.
+    pub reference: Option<String>,
     /// The user whose agent key asked.
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
@@ -27,7 +32,9 @@ pub(crate) struct ApprovalView {
     pub url: String,
 }
 
-pub(super) const COLUMNS: [&str; 11] = [
+pub(super) const COLUMNS: [&str; 13] = [
+    "kind",
+    "reference",
     "id",
     "summary",
     "requested_by",
@@ -52,6 +59,8 @@ pub(super) fn view(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
     Ok(ApprovalView {
         id,
         summary: row.try_get("", "summary")?,
+        kind: row.try_get("", "kind")?,
+        reference: row.try_get("", "reference")?,
         requested_by: row.try_get("", "requested_by")?,
         api_key_id: row.try_get("", "api_key_id")?,
         status,

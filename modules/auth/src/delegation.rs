@@ -351,6 +351,8 @@ async fn root_roles(
         .find::<crate::role::entity::UserRoleRow>()
         .filter(crate::role::entity::UserRoleRow::USER_ID.eq(user_id))
         .filter(crate::role::entity::UserRoleRow::ORG_ID.eq(Some(root)))
+        // Role chỉ đủ điều kiện (bước 54 P6) không mở uỷ quyền: kích hoạt chỉ có hiệu lực ở khách nhà.
+        .filter(crate::role::entity::UserRoleRow::ELIGIBLE.eq(false))
         .all()
         .await?
         .into_iter()

@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 /// Module `legacy` có trong chương trình nhưng đang tắt, với một bảng ghi chú theo người dùng từ hồi nó
 /// còn chạy.
-struct Legacy;
+pub(super) struct Legacy;
 
 struct CreateLegacyNotes;
 
@@ -80,6 +80,23 @@ impl EventHandler for LegacyPrivacy {
     }
 }
 
+/// Người dùng có ghi chú "chặn": hook trước khi xoá khách báo lỗi (như bản ghi còn ở nhà cung cấp mà bộ nối tắt).
+const BLOCKER: Uuid = Uuid::from_u128(0xB10C);
+
+#[async_trait::async_trait]
+impl autoxide_kernel::tenancy::BeforeTenantErased for LegacyPrivacy {
+    async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
+        // Đọc bảng của module: database chưa có bảng thì lỗi — kernel không được gọi hook ở đó.
+        if notes(tenant, BLOCKER).await > 0 {
+            return Err(Error::unavailable(
+                "legacy.outside_copy",
+                "A copy is still kept outside; try again later.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Module for Legacy {
     fn manifest(&self) -> Manifest {
         Manifest::new("legacy", "").migrations(|| vec![Box::new(CreateLegacyNotes)])
@@ -87,6 +104,7 @@ impl Module for Legacy {
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {
         context.personal_data(Arc::new(LegacyPrivacy))?;
+        context.before_tenant_erased(Arc::new(LegacyPrivacy))?;
         context.on_user_deleted(Arc::new(LegacyPrivacy))
     }
 
@@ -184,12 +202,12 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
 }
 
 /// Bảng của `legacy` ở database chính, như hồi nó còn chạy.
-async fn install_legacy(app: &TestApp) {
+pub(super) async fn install_legacy(app: &TestApp) {
     let legacy = Modules::new(vec![Box::new(Legacy)]).unwrap().migrator().unwrap();
     legacy.up(app.database()).await.unwrap();
 }
 
-async fn add_note(tenant: &TenantContext, user: Uuid) {
+pub(super) async fn add_note(tenant: &TenantContext, user: Uuid) {
     let insert = Query::insert()
         .into_table(Alias::new("legacy_notes"))
         .columns(["tenant_id", "id", "user_id"].map(Alias::new))
@@ -202,7 +220,33 @@ async fn notes(tenant: &TenantContext, user: Uuid) -> i64 {
     count(tenant.database(), tenant.id(), Some(user)).await
 }
 
-async fn count(
+/// Khoá rồi xoá hẳn khách `id` qua REST; trả mã HTTP và thân trả lời của lượt xoá.
+async fn suspend_and_erase(app: &TestApp, id: Uuid, slug: &str) -> (u16, Value) {
+    let suspend = json!({"status": "suspended", "reason": "Closing"});
+    let answer = app
+        .patch(&format!("/api/v1/kernel/tenants/{id}"))
+        .token("platform")
+        .json(suspend)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status_code(), 200, "{}", answer.json());
+    erase(app, id, slug).await
+}
+
+async fn erase(app: &TestApp, id: Uuid, slug: &str) -> (u16, Value) {
+    let body = json!({"confirm": slug, "reason": "Asked to close the account"});
+    let answer = app
+        .post(&format!("/api/v1/kernel/tenants/{id}/erase"))
+        .token("platform")
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    (answer.status_code().as_u16(), answer.json())
+}
+
+pub(super) async fn count(
     database: &autoxide_kernel::database::Database,
     tenant: TenantId,
     user: Option<Uuid>,
@@ -356,6 +400,10 @@ async fn doi_khach_mang_theo_bang_cua_module_nghi() {
         assert!(plan.ready, "{plan:?}");
         let legacy = plan.tables.iter().find(|table| table.table == "legacy_notes");
         assert_eq!(legacy.map(|table| table.rows), Some(2), "{plan:?}");
+        // Kế hoạch (dry run) không đổi schema: đích chưa có bảng của module tắt thì vẫn chưa có.
+        let target = placement(&app, "spare").await;
+        let tables = autoxide_testkit::schema_snapshot(target.write()).await.unwrap();
+        assert!(!tables.table_names().contains(&"legacy_notes"), "a dry run creates no table");
 
         let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
         app.skip_move_wait().await.unwrap();
@@ -373,7 +421,7 @@ async fn doi_khach_mang_theo_bang_cua_module_nghi() {
 }
 
 /// Database của placement `name`.
-async fn placement(app: &TestApp, name: &str) -> autoxide_kernel::database::Database {
+pub(super) async fn placement(app: &TestApp, name: &str) -> autoxide_kernel::database::Database {
     let select = Query::select()
         .column(Alias::new("id"))
         .from(Alias::new("kernel_placements"))
@@ -417,7 +465,7 @@ async fn doi_khach_toi_noi_da_co_bang_cua_module_nghi() {
 }
 
 /// `legacy` bản mới: thêm cột `title`.
-struct LegacyV2;
+pub(super) struct LegacyV2;
 
 struct AddTitle;
 
@@ -527,6 +575,42 @@ async fn go_han_module_nghi_bang_migrate_down() {
         );
         let (dormant, _) = app.modules().dormant_everywhere().await.unwrap();
         assert!(dormant.is_empty(), "{dormant:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hook trước khi xoá khách của module tắt (`DormantContext::before_tenant_erased`): chạy khi database của khách
+/// có bảng của module, lỗi thì dừng TRƯỚC khi xoá gì (khách vẫn `suspended`, xoá lại chạy lại hook); database chưa
+/// từng có bảng của module thì không gọi.
+#[tokio::test]
+async fn xoa_khach_chay_hook_cua_module_nghi_truoc() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        // Chưa cài `legacy`: hook (đọc bảng của nó) không được gọi, xoá khách xong bình thường.
+        let b = app.tenant("b").await.unwrap();
+        let (status, body) = suspend_and_erase(&app, b.id().as_uuid(), "b").await;
+        assert_eq!(status, 200, "{body}");
+
+        install_legacy(&app).await;
+        let a = app.tenant("a").await.unwrap();
+        add_note(&a, BLOCKER).await;
+        add_note(&a, Uuid::now_v7()).await;
+        let id = a.id().as_uuid();
+        let (status, body) = suspend_and_erase(&app, id, "a").await;
+        assert_eq!(status, 503, "{body}");
+        assert_eq!(body["code"], "legacy.outside_copy", "{body}");
+        assert_eq!(count(app.database(), a.id(), None).await, 2, "nothing is deleted");
+
+        // Thứ ở ngoài đã dọn: xoá lại chạy lại hook rồi xoá hết.
+        let delete = Query::delete()
+            .from_table(Alias::new("legacy_notes"))
+            .and_where(Expr::col(Alias::new("user_id")).eq(BLOCKER))
+            .to_owned();
+        app.database().write().execute(&delete).await.unwrap();
+        let (status, body) = erase(&app, id, "a").await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(count(app.database(), a.id(), None).await, 0);
     })
     .await
     .unwrap();
