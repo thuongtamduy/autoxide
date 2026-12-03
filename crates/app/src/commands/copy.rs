@@ -58,7 +58,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     }
 }
 
-async fn copy(settings: Settings, target: DatabaseConfig) -> Result<String, String> {
+pub(crate) async fn copy(settings: Settings, target: DatabaseConfig) -> Result<String, String> {
     let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
     let source = Database::connect(&settings.config.database).await.map_err(|e| e.to_string())?;
     let pending = migrator.pending(&source).await.map_err(|error| error.to_string())?;
@@ -70,14 +70,14 @@ async fn copy(settings: Settings, target: DatabaseConfig) -> Result<String, Stri
             pending.len()
         ));
     }
-    // Chỉ bảng của module đang bật được chép: còn dữ liệu của module đang tắt thì dừng, không để
-    // nó ở lại trong im lặng (bước 70 P1).
-    if let Err(error) =
-        crate::modules::refuse_dormant_data(&settings.modules, &source, "copy").await
-    {
-        let _ = source.close().await;
-        return Err(error);
-    }
+    // Module tắt có bảng ở nguồn (chế độ "nghỉ"): bảng của nó đi theo bản chép, không bỏ lại dữ liệu.
+    let dormant = match settings.modules.dormant_installed(&source).await {
+        Ok(dormant) => dormant,
+        Err(error) => {
+            let _ = source.close().await;
+            return Err(format!("source database: {error}"));
+        }
+    };
     let target = match Database::connect(&target).await {
         Ok(target) => target,
         Err(error) => {
@@ -93,9 +93,12 @@ async fn copy(settings: Settings, target: DatabaseConfig) -> Result<String, Stri
                         empty database"
                 .to_owned());
         }
-        // Đích nhận cùng schema với nguồn: mọi migration của mọi module.
-        migrator.up(&target).await.map_err(|error| error.to_string())?;
-        let names = settings.modules.names();
+        // Đích nhận cùng schema với nguồn: mọi migration của mọi module, cả module tắt mà nguồn có bảng.
+        let with_dormant =
+            settings.modules.migrator_with(&dormant).map_err(|error| error.to_string())?;
+        with_dormant.up(&target).await.map_err(|error| error.to_string())?;
+        let mut names = settings.modules.names();
+        names.extend(dormant.iter().copied());
         copy_modules(&source, &target, &names).await.map_err(|error| error.to_string())
     }
     .await;

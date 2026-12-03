@@ -1087,3 +1087,16 @@
     UNIQUE index (auto) (id)
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)
+
+## k0007_dual_control_thresholds
++ table kernel_dual_control_thresholds
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column command character varying(128) NOT NULL
+    column currency character varying(3) NOT NULL
+    column amount_minor bigint NOT NULL
+    column effective_from timestamp with time zone NOT NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    index kernel_dual_control_thresholds_lookup_idx (tenant_id, command, currency, effective_from)

@@ -9,6 +9,7 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::tenancy::{
     MAIN_PLACEMENT, ScopeExt, TenantContext, TenantId, TenantScoped, TenantStatus,
 };
@@ -83,41 +84,30 @@ impl TenantScoped for note::Entity {
 
 struct CreateDemo;
 
-impl MigrationName for CreateDemo {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateDemo {
+    fn name(&self) -> &'static str {
         "m0001_create_demo"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateDemo {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("demo_note")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("title", 50))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("demo_tag")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("note_id"))
-                    .col(schema::string_len("name", 50))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("demo_note")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("title", 50)),
+        );
+        plan.create_table(
+            Table::new("demo_tag")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("note_id"))
+                .column(schema::string_len("name", 50)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("demo_tag").to_owned()).await?;
-        manager.drop_table(Table::drop().table("demo_note").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("demo_tag");
+        plan.drop_table("demo_note");
     }
 }
 

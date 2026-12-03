@@ -17,7 +17,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::calls::{Call, call_not_found};
-use crate::entity::{call, callback};
+use crate::entity::{call, callback, thread};
 use crate::events::{self, Change};
 use crate::permissions::{RECORDINGS_READ, VOICE_MANAGE};
 use crate::service::{ConversationsService, now};
@@ -54,40 +54,124 @@ pub(crate) struct Purger(pub Arc<ConversationsService>, pub DatabaseRegistry);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Purger {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let at = now();
-        // tenant-scope: lịch chạy một lần cho cả database, tìm khách có bản ghi quá hạn; mỗi khách sau đó xử lý qua
-        // `TenantContext` của đúng khách.
-        let tenants: Vec<(TenantKey,)> = job
-            .all_tenants("tenants with expired call recordings")
-            .read()
-            .find::<Call>()
-            .filter(call::Model::RECORDING_EXPIRES_AT.lt(Some(at)))
-            .select((call::Model::TENANT_ID,))
-            .group_by(call::Model::TENANT_ID)
-            .all()
-            .await?;
-        // Một khách lỗi (vd bộ nối nhà cung cấp đang tắt) không chặn các khách sau trên cùng database; báo lỗi đầu
-        // tiên ở cuối để job được thử lại.
-        let mut failed = None;
-        for (id,) in tenants {
-            let id = id.as_uuid();
-            let tenant = match self.1.tenant(TenantId::from_uuid(id)).await {
-                Ok(tenant) => tenant,
-                Err(error) => {
-                    tracing::warn!(tenant_id = %id, code = error.code(), "recording purge skipped a tenant");
-                    continue;
-                }
-            };
-            if let Err(error) = self.0.purge_recordings(&tenant, at).await {
-                tracing::warn!(tenant_id = %id, code = error.code(), "recording purge failed for a tenant");
+        let days = Some(self.0.config.recording_retention_days);
+        purge_expired(&RecordingEraser::Service(&self.0), &self.1, job, days).await
+    }
+}
+
+/// Job `conversations.purge_recordings` khi module đang tắt (chế độ nghỉ, bước 70 P9;
+/// `DormantContext::retention_job`): cùng việc với lúc bật, xoá bằng kho dùng chung (đọc lúc chạy) và bộ nối thoại
+/// của module đang bật; không ghi event.
+pub(crate) struct DormantPurger {
+    pub tenancy: DatabaseRegistry,
+    pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
+    /// `AUTOXIDE_CONVERSATIONS_RECORDING_RETENTION_DAYS` (thiếu cấu hình: chỉ bản ghi đã có hạn lưu).
+    pub retention_days: Option<u32>,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantPurger {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let eraser =
+            RecordingEraser::Dormant { storage: self.tenancy.shared_storage(), voice: &self.voice };
+        purge_expired(&eraser, &self.tenancy, job, self.retention_days).await
+    }
+}
+
+/// Xoá bản ghi quá hạn của mọi khách trên database của `job`.
+async fn purge_expired(
+    eraser: &RecordingEraser<'_>,
+    registry: &DatabaseRegistry,
+    job: &JobContext,
+    retention_days: Option<u32>,
+) -> Result<(), Error> {
+    let at = now();
+    // tenant-scope: lịch chạy một lần cho cả database, tìm khách có bản ghi quá hạn; mỗi khách sau đó xử lý qua
+    // `TenantContext` của đúng khách.
+    let tenants: Vec<(TenantKey,)> = job
+        .all_tenants("tenants with expired call recordings")
+        .read()
+        .find::<Call>()
+        .filter(expired(at, retention_days))
+        .select((call::Model::TENANT_ID,))
+        .group_by(call::Model::TENANT_ID)
+        .all()
+        .await?;
+    // Một khách lỗi (vd bộ nối nhà cung cấp đang tắt) không chặn các khách sau trên cùng database; báo lỗi đầu
+    // tiên ở cuối để job được thử lại.
+    let mut failed = None;
+    for (id,) in tenants {
+        let id = id.as_uuid();
+        let tenant = match registry.tenant(TenantId::from_uuid(id)).await {
+            Ok(tenant) => tenant,
+            Err(error) => {
+                tracing::warn!(tenant_id = %id, code = error.code(), "recording purge skipped a tenant");
+                continue;
+            }
+        };
+        if let Err(error) = purge_recordings(eraser, &tenant, at, retention_days).await {
+            tracing::warn!(tenant_id = %id, code = error.code(), "recording purge failed for a tenant");
+            failed.get_or_insert(error);
+        }
+    }
+    match failed {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+/// Bản ghi quá hạn lưu lúc `at`: hạn đã ghi (`recording_expires_at`) đã qua; hay còn ở nhà cung cấp mà chưa có hạn
+/// (job tải về chưa chạy — module tắt giữa chừng, hay job chết) và cuộc gọi kết thúc quá `retention_days` ngày.
+fn expired(at: Timestamp, retention_days: Option<u32>) -> Cond<Call> {
+    let due = Cond::any().with(call::Model::RECORDING_EXPIRES_AT.lt(Some(at)));
+    match retention_days {
+        Some(days) => due.with(
+            Cond::all()
+                .with(call::Model::RECORDING_EXPIRES_AT.is_null())
+                .with(call::Model::PROVIDER_RECORDING_ID.is_not_null())
+                .with(
+                    call::Model::ENDED_AT.lt(Some(at - Duration::from_hours(24 * i64::from(days)))),
+                ),
+        ),
+        None => due,
+    }
+}
+
+/// Xoá mọi bản ghi quá hạn lưu của khách `tenant`; trả số đã xoá.
+async fn purge_recordings(
+    eraser: &RecordingEraser<'_>,
+    tenant: &TenantContext,
+    at: Timestamp,
+    retention_days: Option<u32>,
+) -> Result<u64, Error> {
+    let expired =
+        tenant.db().read().find::<Call>().filter(expired(at, retention_days)).all().await?;
+    // Một bản ghi không xoá được (vd bộ nối nhà cung cấp đang tắt) không chặn các bản ghi khác; báo lỗi đầu tiên
+    // ở cuối để job được thử lại.
+    let mut count = 0;
+    let mut failed = None;
+    for row in expired {
+        match eraser.purge(tenant, &row).await {
+            Ok(true) => count += 1,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(call_id = %row.id, code = error.code(), "call recording purge failed");
                 failed.get_or_insert(error);
             }
         }
-        match failed {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
     }
+    match failed {
+        Some(error) => Err(error),
+        None => Ok(count),
+    }
+}
+
+/// Không có nơi lưu file (module `files` và `AUTOXIDE_FILES_*`): không lưu, không xoá được bản ghi trong kho.
+fn storage_unavailable() -> Error {
+    Error::unavailable(
+        "conversations.storage_unavailable",
+        "Call recordings cannot be stored: module `files` is not installed.",
+    )
 }
 
 fn key_of(call_id: Uuid) -> String {
@@ -96,12 +180,7 @@ fn key_of(call_id: Uuid) -> String {
 
 impl ConversationsService {
     fn store(&self, tenant: &TenantContext) -> Result<TenantStorage, Error> {
-        let storage = self.parts.storage.clone().ok_or_else(|| {
-            Error::unavailable(
-                "conversations.storage_unavailable",
-                "Call recordings cannot be stored: module `files` is not installed.",
-            )
-        })?;
+        let storage = self.parts.storage.clone().ok_or_else(storage_unavailable)?;
         Ok(TenantStorage::new(storage, tenant))
     }
 
@@ -189,7 +268,16 @@ impl ConversationsService {
     ) -> Result<Call, Error> {
         let row = self.scoped_call(tenant, principal, call_id, &VOICE_MANAGE).await?;
         self.erase_recording(tenant, Actor::from(principal), &row, "request").await?;
-        self.call(tenant, call_id).await
+        // Cuộc trò chuyện đã bị xoá theo hạn lưu thì dòng đi cùng bản ghi (`clear_recording`): trả dòng đã xoá dấu vết.
+        match self.call(tenant, call_id).await {
+            Ok(call) => Ok(call),
+            Err(_) => Ok(Call {
+                recording_ref: None,
+                provider_recording_id: None,
+                recording_expires_at: None,
+                ..row
+            }),
+        }
     }
 
     async fn scoped_call(
@@ -250,37 +338,15 @@ impl ConversationsService {
         Ok(true)
     }
 
-    /// Xoá mọi bản ghi quá hạn lưu của khách `tenant`; trả số đã xoá.
+    /// Xoá mọi bản ghi quá hạn lưu của khách `tenant`; trả số đã xoá (test gọi thẳng, job đi qua `purge_expired`).
+    #[cfg(test)]
     pub(crate) async fn purge_recordings(
         &self,
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let expired = tenant
-            .db()
-            .read()
-            .find::<Call>()
-            .filter(call::Model::RECORDING_EXPIRES_AT.lt(Some(at)))
-            .all()
-            .await?;
-        // Một bản ghi không xoá được (vd bộ nối nhà cung cấp đang tắt) không chặn các bản ghi khác; báo lỗi đầu tiên
-        // ở cuối để job được thử lại.
-        let mut count = 0;
-        let mut failed = None;
-        for row in expired {
-            match self.erase_recording(tenant, Actor::system(), &row, "retention").await {
-                Ok(true) => count += 1,
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(call_id = %row.id, code = error.code(), "call recording purge failed");
-                    failed.get_or_insert(error);
-                }
-            }
-        }
-        match failed {
-            Some(error) => Err(error),
-            None => Ok(count),
-        }
+        let days = Some(self.config.recording_retention_days);
+        purge_recordings(&RecordingEraser::Service(self), tenant, at, days).await
     }
 }
 
@@ -326,42 +392,68 @@ impl RecordingEraser<'_> {
                 service.erase_recording(tenant, Actor::system(), row, "account_deleted").await?;
             }
             RecordingEraser::Dormant { storage, voice } => {
-                // Thiếu kho thì báo lỗi: event xoá tài khoản được thử lại, không báo xong khi bản sao trong kho còn
-                // nằm lại mà không ai dọn (module tắt thì job dọn theo hạn cũng không chạy).
-                let storage = match row.recording_ref {
-                    Some(_) => {
-                        let storage = storage.clone().ok_or_else(|| {
-                            Error::internal(
-                                "module `conversations` is turned off and no file storage is available \
-                                 (module `files` and AUTOXIDE_FILES_*): a call recording of a deleted \
-                                 account cannot be deleted yet",
-                            )
-                        })?;
-                        Some(TenantStorage::new(storage, tenant))
-                    }
-                    None => None,
-                };
-                let provider = match &row.provider_recording_id {
-                    Some(id) => match voice.iter().find(|found| found.provider() == row.provider) {
-                        Some(provider) => Some((id, provider)),
-                        None => return defer_provider_copy(tenant, storage, row).await,
-                    },
-                    None => None,
-                };
-                if let (Some(key), Some(storage)) = (&row.recording_ref, &storage) {
-                    storage.delete(key).await?;
-                }
-                if let Some((id, provider)) = provider {
-                    provider.delete_recording(tenant.id(), id).await?;
-                }
-                // Không ghi event `recording_deleted`: không ai giao event của module đang tắt.
-                let transaction = tenant.db().begin_write().await?;
-                clear_recording(&transaction, row.id).await?;
-                transaction.commit().await?;
+                erase_dormant(storage, voice, tenant, row, true).await?;
             }
         }
         Ok(())
     }
+
+    /// Xoá bản ghi của `row` đã quá hạn lưu (job dọn theo hạn); trả `false` khi không còn gì để xoá. Bộ nối của nhà
+    /// cung cấp giữ bản ghi không bật thì báo lỗi trước khi đụng tới gì: job thử lại tới khi bộ nối bật lại.
+    pub(crate) async fn purge(&self, tenant: &TenantContext, row: &Call) -> Result<bool, Error> {
+        match self {
+            RecordingEraser::Service(service) => {
+                service.erase_recording(tenant, Actor::system(), row, "retention").await
+            }
+            RecordingEraser::Dormant { storage, voice } => {
+                erase_dormant(storage, voice, tenant, row, false).await
+            }
+        }
+    }
+}
+
+/// Xoá bản ghi của `row` khi module đang tắt: kho dùng chung và bộ nối thoại của module đang bật; trả `false` khi
+/// không còn gì để xoá. Thiếu kho mà còn bản sao thì báo lỗi (event hay job được thử lại, không báo xong khi bản
+/// sao còn nằm lại). Thiếu bộ nối của nhà cung cấp: `defer` (xoá tài khoản) thì để job dọn theo hạn xoá nốt
+/// (`defer_provider_copy`), không thì báo lỗi trước khi đụng tới gì. Không ghi event `recording_deleted`: không ai
+/// giao event của module đang tắt.
+async fn erase_dormant(
+    storage: &Option<Arc<dyn Storage>>,
+    voice: &[Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>],
+    tenant: &TenantContext,
+    row: &Call,
+    defer: bool,
+) -> Result<bool, Error> {
+    if row.recording_ref.is_none() && row.provider_recording_id.is_none() {
+        return Ok(false);
+    }
+    let storage = match row.recording_ref {
+        Some(_) => {
+            let storage = storage.clone().ok_or_else(storage_unavailable)?;
+            Some(TenantStorage::new(storage, tenant))
+        }
+        None => None,
+    };
+    let provider = match &row.provider_recording_id {
+        Some(id) => match voice.iter().find(|found| found.provider() == row.provider) {
+            Some(provider) => Some((id, provider)),
+            None if defer => {
+                return defer_provider_copy(tenant, storage, row).await.map(|()| false);
+            }
+            None => return Err(provider_unavailable(&row.provider)),
+        },
+        None => None,
+    };
+    if let (Some(key), Some(storage)) = (&row.recording_ref, &storage) {
+        storage.delete(key).await?;
+    }
+    if let Some((id, provider)) = provider {
+        provider.delete_recording(tenant.id(), id).await?;
+    }
+    let transaction = tenant.db().begin_write().await?;
+    clear_recording(&transaction, row.id).await?;
+    transaction.commit().await?;
+    Ok(true)
 }
 
 /// Tài khoản bị xoá mà bộ nối của nhà cung cấp giữ bản ghi của `row` không bật: xoá bản sao trong nơi lưu (nội
@@ -462,6 +554,14 @@ async fn clear_recording(
         .set(call::Model::RECORDING_EXPIRES_AT, None)
         .set(call::Model::UPDATED_AT, now())
         .filter(call::Model::ID.eq(id))
+        .exec()
+        .await?;
+    // Cuộc trò chuyện của cuộc gọi đã bị xoá theo hạn lưu (`privacy::purge` để dòng lại chờ xoá bản ghi): dòng đi theo.
+    let threads = transaction.sub(thread::Model::ID);
+    transaction
+        .delete::<Call>()
+        .filter(call::Model::ID.eq(id))
+        .filter(!call::Model::THREAD_ID.in_sub(threads))
         .exec()
         .await?;
     Ok(())

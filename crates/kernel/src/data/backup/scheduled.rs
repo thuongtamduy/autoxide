@@ -16,10 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::migration::prelude::{
-    DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
-};
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use sea_orm::{ConnectionTrait, SqlErr};
 use uuid::Uuid;
@@ -106,60 +104,37 @@ impl BackupConfig {
 /// The `kernel_backups` table (control plane).
 pub(crate) struct CreateBackups;
 
-impl MigrationName for CreateBackups {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateBackups {
+    fn name(&self) -> &'static str {
         "m0036_create_backups"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateBackups {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(TABLE)
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("database_key", 64))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::string_len_null("active_key", 80))
-                    .col(schema::string_len("storage_prefix", 255))
-                    .col(schema::timestamp_with_time_zone("started_at"))
-                    .col(schema::timestamp_with_time_zone("heartbeat_at"))
-                    .col(schema::timestamp_with_time_zone_null("finished_at"))
-                    .col(schema::big_integer_null("size_bytes"))
-                    .col(schema::big_integer_null("rows"))
-                    .col(schema::big_integer_null("files"))
-                    .col(schema::integer_null("tables"))
-                    .col(schema::string_len("autoxide_version", 32))
-                    .col(schema::text_null("error"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_backups_active_key")
-                    .table(TABLE)
-                    .col("active_key")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_backups_database_started")
-                    .table(TABLE)
-                    .col("database_key")
-                    .col("started_at")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("database_key", 64))
+                .column(schema::string_len("status", 16))
+                .column(schema::string_len_null("active_key", 80))
+                .column(schema::string_len("storage_prefix", 255))
+                .column(schema::timestamp_with_time_zone("started_at"))
+                .column(schema::timestamp_with_time_zone("heartbeat_at"))
+                .column(schema::timestamp_with_time_zone_null("finished_at"))
+                .column(schema::big_integer_null("size_bytes"))
+                .column(schema::big_integer_null("rows"))
+                .column(schema::big_integer_null("files"))
+                .column(schema::integer_null("tables"))
+                .column(schema::string_len("autoxide_version", 32))
+                .column(schema::text_null("error")),
+        );
+        plan.create_index(Index::unique("kernel_backups_active_key").on(TABLE, ["active_key"]));
+        plan.create_index(
+            Index::new("kernel_backups_database_started").on(TABLE, ["database_key", "started_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(TABLE).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }
 
@@ -211,9 +186,10 @@ impl ScheduledBackups {
                  AUTOXIDE_BACKUP_INTERVAL_HOURS=0",
             )
         })?;
-        let (modules, _) = self.setup.tables()?;
-        let placements = self.setup.placements()?;
-        let migrator = placements.migrator();
+        // Cả module tắt (chế độ "nghỉ"): bản sao chỉ nhận migration đã áp ở nguồn, nên bảng của module tắt đi theo
+        // ở database đã có bảng đó, và không sinh ra ở database chưa từng chạy nó — như `autoxide backup`.
+        let (modules, _) = self.setup.tenant_tables()?;
+        let migrator = self.setup.backup_migrator()?;
         let control = self.registry.control().clone();
         let mut outcomes = Vec::new();
         for (_, name, database) in self.registry.databases().await? {

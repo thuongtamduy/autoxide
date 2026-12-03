@@ -31,6 +31,7 @@ use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
 use crate::i18n::Language;
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::pagination::{
     NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, fetch_statement_page,
     merge_id_pages, page_of, try_map_page, with_filter_problems,
@@ -705,45 +706,30 @@ pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
 /// Migration that creates the table `kernel_record_notes` (tenant level, every data database).
 pub(crate) struct CreateRecordNotes;
 
-impl MigrationName for CreateRecordNotes {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateRecordNotes {
+    fn name(&self) -> &'static str {
         "m0023_create_record_notes"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateRecordNotes {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("kind", 128))
-                    .col(schema::string_len("record_id", 200))
-                    .col(schema::uuid("author_id"))
-                    .col(schema::text("body"))
-                    .col(schema::text("mentions"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_record_notes_record_idx")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("kind"))
-                    .col(Alias::new("record_id"))
-                    .col(Alias::new("id"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("kind", 128))
+                .column(schema::string_len("record_id", 200))
+                .column(schema::uuid("author_id"))
+                .column(schema::text("body"))
+                .column(schema::text("mentions"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(
+            Index::new("kernel_record_notes_record_idx")
+                .on(TABLE, ["tenant_id", "kind", "record_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }

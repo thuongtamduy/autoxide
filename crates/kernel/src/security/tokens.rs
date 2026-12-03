@@ -12,10 +12,9 @@
 //!   [`OneTimeTokens::recent`] before issuing a new token.
 //! - Per tenant (step 33): a token carries its tenant; using a token in another tenant is like an unknown token.
 
-use crate::migration::prelude::{
-    DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
-};
+use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
@@ -375,58 +374,34 @@ struct TokensMigration {
     module: &'static str,
 }
 
-impl MigrationName for TokensMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for TokensMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for TokensMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = table_name(self.module);
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(&table))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("purpose", 64))
-                    .col(schema::string_len("subject", 255))
-                    .col(schema::text_null("data"))
-                    // SHA-256 (base64url) của token; token thật không được lưu.
-                    .col(schema::string_len("token_hash", 64).unique_key())
-                    .col(schema::timestamp_with_time_zone("expires_at"))
-                    .col(schema::timestamp_with_time_zone_null("used_at"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{table}_subject_idx"))
-                    .table(Alias::new(&table))
-                    .col("purpose")
-                    .col("subject")
-                    .col("created_at")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{table}_expires_idx"))
-                    .table(Alias::new(&table))
-                    .col("expires_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_table(
+            Table::new(&table)
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("purpose", 64))
+                .column(schema::string_len("subject", 255))
+                .column(schema::text_null("data"))
+                // SHA-256 (base64url) của token; token thật không được lưu.
+                .column(schema::string_len("token_hash", 64).unique_key())
+                .column(schema::timestamp_with_time_zone("expires_at"))
+                .column(schema::timestamp_with_time_zone_null("used_at"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(
+            Index::new(format!("{table}_subject_idx"))
+                .on(&table, ["purpose", "subject", "created_at"]),
+        );
+        plan.create_index(Index::new(format!("{table}_expires_idx")).on(&table, ["expires_at"]));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_table(Table::drop().table(Alias::new(table_name(self.module))).to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(table_name(self.module));
     }
 }
 

@@ -312,5 +312,7 @@
   "text:An activation of an eligible role ended (`after.status`: `ended` by the user, `expired`, `rejected`, `cancelled`).": "Một lần kích hoạt role đủ điều kiện đã kết thúc (`after.status`: `ended` do người dùng, `expired`, `rejected`, `cancelled`).",
   "text:An account was marked as an emergency (break-glass) account, or the mark was removed (`after.emergency`).": "Một tài khoản được đánh dấu là tài khoản khẩn cấp (break-glass), hoặc bị bỏ dấu (`after.emergency`).",
   "text:An emergency (break-glass) account signed in: every administrator should be told and check why.": "Một tài khoản khẩn cấp (break-glass) vừa đăng nhập: mọi quản trị viên cần được báo và kiểm tra lý do.",
-  "text:See other users' email addresses unmasked, and search users by text (which matches emails).": "Xem email của người dùng khác không bị che, và tìm người dùng theo chữ (chữ tìm khớp cả email)."
+  "text:See other users' email addresses unmasked, and search users by text (which matches emails).": "Xem email của người dùng khác không bị che, và tìm người dùng theo chữ (chữ tìm khớp cả email).",
+  "text:Create suppliers for buying.": "Tạo nhà cung cấp cho mua hàng.",
+  "text:Approve payments to suppliers for buying.": "Duyệt thanh toán cho nhà cung cấp."
 }

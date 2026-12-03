@@ -19,10 +19,9 @@
 use crate::time::Timestamp;
 use std::sync::Arc;
 
-use crate::migration::prelude::{
-    DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
-};
+use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use futures_util::StreamExt as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query, SelectStatement};
 use sea_orm::{ConnectionTrait, QueryResult};
@@ -479,56 +478,42 @@ struct UploadsMigration {
     module: &'static str,
 }
 
-impl MigrationName for UploadsMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for UploadsMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for UploadsMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = table_name(self.module);
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(&table))
-                    // `tenant_id` đứng đầu khoá chính: mọi truy vấn của một khách đi theo index (bước 33).
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid_null("org_id"))
-                    .col(schema::uuid("owner_id"))
-                    .col(schema::string_len("storage_key", 512))
-                    .col(schema::string_len("name", 255))
-                    .col(schema::string_len("content_type", 255))
-                    .col(schema::big_integer("size"))
-                    .col(schema::string_len("sha256", 64))
-                    // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
-                    .col(schema::text("details"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("expires_at"))
-                    .col(schema::timestamp_with_time_zone_null("completed_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_table(
+            Table::new(&table)
+                // `tenant_id` đứng đầu khoá chính: mọi truy vấn của một khách đi theo index (bước 33).
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::uuid_null("org_id"))
+                .column(schema::uuid("owner_id"))
+                .column(schema::string_len("storage_key", 512))
+                .column(schema::string_len("name", 255))
+                .column(schema::string_len("content_type", 255))
+                .column(schema::big_integer("size"))
+                .column(schema::string_len("sha256", 64))
+                // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
+                .column(schema::text("details"))
+                .column(schema::string_len("status", 16))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("expires_at"))
+                .column(schema::timestamp_with_time_zone_null("completed_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
         // Job dọn quét mọi khách: lượt `pending` hết hạn, lượt `completed` cũ.
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{table}_sweep_idx"))
-                    .table(Alias::new(&table))
-                    .col("status")
-                    .col("expires_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new(format!("{table}_sweep_idx")).on(&table, ["status", "expires_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         let table = table_name(self.module);
-        manager.drop_table(Table::drop().table(Alias::new(&table)).to_owned()).await
+        plan.drop_table(&table);
     }
 }
 

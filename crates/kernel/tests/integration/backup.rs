@@ -13,6 +13,7 @@ use autoxide_kernel::host::backup::{
 };
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -21,28 +22,21 @@ use uuid::Uuid;
 
 struct CreateItems;
 
-impl MigrationName for CreateItems {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateItems {
+    fn name(&self) -> &'static str {
         "m0001_create_items"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateItems {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_item")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("name", 100))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("shop_item")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("name", 100)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("shop_item").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("shop_item");
     }
 }
 

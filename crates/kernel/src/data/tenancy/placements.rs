@@ -126,13 +126,6 @@ impl std::fmt::Debug for Placements {
     }
 }
 
-impl Placements {
-    /// Migrator of every module (scheduled backup, step 39).
-    pub(crate) fn migrator(&self) -> &Migrator {
-        &self.migrator
-    }
-}
-
 fn now() -> Timestamp {
     Timestamp::now()
 }

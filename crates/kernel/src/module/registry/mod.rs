@@ -203,6 +203,18 @@ impl Modules {
             problems.extend(errors);
             PermissionCatalog::default()
         });
+        // Luật tách nhiệm vụ (bước 54 P7): kiểm sau danh mục, vì cặp xung đột trỏ tới permission của module khác.
+        let duties = modules
+            .iter()
+            .map(|module| {
+                let manifest = module.manifest();
+                (module.name(), manifest.conflicts, manifest.dual_control)
+            })
+            .collect();
+        let permissions = permissions.clone().with_duties(duties).unwrap_or_else(|errors| {
+            problems.extend(errors);
+            permissions
+        });
         let declared =
             modules.iter().map(|module| (module.name(), module.manifest().events)).collect();
         let events = EventCatalog::new(declared).unwrap_or_else(|errors| {

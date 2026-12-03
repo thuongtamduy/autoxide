@@ -3,15 +3,9 @@
 //! page starts. `GET /me/flags` needs none: it pages by key on the unique index `(tenant_id, user_id, key)`.
 //! No older index is a prefix of a new one, so none is dropped.
 
-use crate::migration::prelude::*;
+use crate::migration::{Index, Plan};
 
 pub(crate) struct AddListIndexes;
-
-impl MigrationName for AddListIndexes {
-    fn name(&self) -> &str {
-        "m0041_list_page_indexes"
-    }
-}
 
 /// `(table, index name, columns)` added.
 const ADDED: [(&str, &str, &[&str]); 3] = [
@@ -26,27 +20,21 @@ const ADDED: [(&str, &str, &[&str]); 3] = [
     ),
 ];
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddListIndexes {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, columns) in ADDED {
-            let mut index = Index::create();
-            index.name(name).table(Alias::new(table));
-            for column in columns {
-                index.col(Alias::new(*column));
-            }
-            manager.create_index(index.to_owned()).await?;
-        }
-        Ok(())
+impl crate::migration::Migration for AddListIndexes {
+    fn name(&self) -> &'static str {
+        "m0041_list_page_indexes"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, _) in ADDED {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned())
-                .await?;
+    fn up(&self, plan: &mut Plan) {
+        for (table, name, columns) in ADDED {
+            plan.create_index((Index::new(name)).on(table, columns));
         }
-        Ok(())
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        for (table, name, _) in ADDED {
+            plan.drop_index(name, table);
+        }
     }
 }
 
@@ -55,12 +43,6 @@ impl MigrationTrait for AddListIndexes {
 /// or without `target`, and `GET /approvals?status=…`. No older index is a prefix of a new one, so none is
 /// dropped.
 pub(crate) struct AddListIndexesKernel;
-
-impl MigrationName for AddListIndexesKernel {
-    fn name(&self) -> &str {
-        "m0042_list_page_indexes_kernel"
-    }
-}
 
 /// `(table, index name, columns)` added.
 const KERNEL_ADDED: [(&str, &str, &[&str]); 5] = [
@@ -80,26 +62,20 @@ const KERNEL_ADDED: [(&str, &str, &[&str]); 5] = [
     ),
 ];
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddListIndexesKernel {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, columns) in KERNEL_ADDED {
-            let mut index = Index::create();
-            index.name(name).table(Alias::new(table));
-            for column in columns {
-                index.col(Alias::new(*column));
-            }
-            manager.create_index(index.to_owned()).await?;
-        }
-        Ok(())
+impl crate::migration::Migration for AddListIndexesKernel {
+    fn name(&self) -> &'static str {
+        "m0042_list_page_indexes_kernel"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, _) in KERNEL_ADDED {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned())
-                .await?;
+    fn up(&self, plan: &mut Plan) {
+        for (table, name, columns) in KERNEL_ADDED {
+            plan.create_index((Index::new(name)).on(table, columns));
         }
-        Ok(())
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        for (table, name, _) in KERNEL_ADDED {
+            plan.drop_index(name, table);
+        }
     }
 }

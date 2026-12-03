@@ -107,33 +107,27 @@ fn check_scope(scope: &str) -> Result<(), Error> {
 pub(crate) struct CreateSequences;
 
 mod migration {
-    use crate::migration::prelude::*;
+    use crate::migration::schema;
+    use crate::migration::{Plan, Table};
 
-    impl MigrationName for super::CreateSequences {
-        fn name(&self) -> &str {
+    impl crate::migration::Migration for super::CreateSequences {
+        fn name(&self) -> &'static str {
             "m0016_create_sequences"
         }
-    }
 
-    #[async_trait::async_trait]
-    impl MigrationTrait for super::CreateSequences {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager
-                .create_table(
-                    Table::create()
-                        .table(super::TABLE)
-                        .col(schema::uuid("tenant_id"))
-                        .col(schema::string_len("scope", 200))
-                        .col(schema::big_integer("last_value"))
-                        .col(schema::timestamp_with_time_zone("updated_at"))
-                        .primary_key(Index::create().col("tenant_id").col("scope"))
-                        .to_owned(),
-                )
-                .await
+        fn up(&self, plan: &mut Plan) {
+            plan.create_table(
+                Table::new(super::TABLE)
+                    .column(schema::uuid("tenant_id"))
+                    .column(schema::string_len("scope", 200))
+                    .column(schema::big_integer("last_value"))
+                    .column(schema::timestamp_with_time_zone("updated_at"))
+                    .primary_key(["tenant_id", "scope"]),
+            );
         }
 
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table(super::TABLE).to_owned()).await
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table(super::TABLE);
         }
     }
 }

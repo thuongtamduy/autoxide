@@ -2,6 +2,7 @@
 
 use crate::migration::prelude::*;
 use crate::migration::schema;
+use crate::migration::{Alter, Index, Plan, Table};
 
 /// Migration that creates the `<module>_events` table. A module that emits events adds it to its own list
 /// of migrations, at a fixed position like every other migration:
@@ -23,55 +24,41 @@ struct OutboxMigration {
     module: &'static str,
 }
 
-impl MigrationName for OutboxMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for OutboxMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for OutboxMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(&table))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("name", 128))
-                    .col(schema::uuid_null("actor_user_id"))
-                    .col(schema::uuid_null("actor_api_key_id"))
-                    .col(schema::string_len_null("subject", 200))
-                    // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
-                    .col(schema::text("payload"))
-                    .col(schema::timestamp_with_time_zone("occurred_at"))
-                    // Phần giao event.
-                    .col(schema::integer("attempts"))
-                    .col(schema::timestamp_with_time_zone("next_attempt_at"))
-                    .col(schema::timestamp_with_time_zone_null("claimed_until"))
-                    .col(schema::timestamp_with_time_zone_null("delivered_at"))
-                    .col(schema::timestamp_with_time_zone_null("failed_at"))
-                    .col(schema::text_null("last_error"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_table(
+            Table::new(&table)
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("name", 128))
+                .column(schema::uuid_null("actor_user_id"))
+                .column(schema::uuid_null("actor_api_key_id"))
+                .column(schema::string_len_null("subject", 200))
+                // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
+                .column(schema::text("payload"))
+                .column(schema::timestamp_with_time_zone("occurred_at"))
+                // Phần giao event.
+                .column(schema::integer("attempts"))
+                .column(schema::timestamp_with_time_zone("next_attempt_at"))
+                .column(schema::timestamp_with_time_zone_null("claimed_until"))
+                .column(schema::timestamp_with_time_zone_null("delivered_at"))
+                .column(schema::timestamp_with_time_zone_null("failed_at"))
+                .column(schema::text_null("last_error")),
+        );
         // Bộ phát tìm event chưa giao theo thời điểm được thử lại.
-        manager
-            .create_index(
-                Index::create()
-                    .name(format!("{table}_pending_idx"))
-                    .table(Alias::new(&table))
-                    .col("delivered_at")
-                    .col("failed_at")
-                    .col("next_attempt_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new(format!("{table}_pending_idx"))
+                .on(&table, ["delivered_at", "failed_at", "next_attempt_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
-        manager.drop_table(Table::drop().table(Alias::new(&table)).to_owned()).await
+        plan.drop_table(&table);
     }
 }
 
@@ -89,33 +76,21 @@ struct ActorKindMigration {
     module: &'static str,
 }
 
-impl MigrationName for ActorKindMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for ActorKindMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for ActorKindMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(Alias::new(&table))
-                    .add_column(schema::string_len_null("actor_kind", 16))
-                    .to_owned(),
-            )
-            .await
+        plan.alter_table(
+            Alter::table(&table).add_column(schema::string_len_null("actor_kind", 16)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
-        manager
-            .alter_table(
-                Table::alter().table(Alias::new(&table)).drop_column("actor_kind").to_owned(),
-            )
-            .await
+        plan.alter_table(Alter::table(&table).drop_column("actor_kind"));
     }
 }
 
@@ -155,35 +130,24 @@ struct AccessMigration {
     module: &'static str,
 }
 
-impl MigrationName for AccessMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AccessMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AccessMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
         for column in
             [schema::string_len_null("actor_access", 16), schema::uuid_null("actor_access_id")]
         {
-            manager
-                .alter_table(Table::alter().table(Alias::new(&table)).add_column(column).to_owned())
-                .await?;
+            plan.alter_table(Alter::table(&table).add_column(column));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
         for column in ["actor_access", "actor_access_id"] {
-            manager
-                .alter_table(
-                    Table::alter().table(Alias::new(&table)).drop_column(column).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table(&table).drop_column(column));
         }
-        Ok(())
     }
 }

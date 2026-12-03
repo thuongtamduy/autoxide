@@ -9,6 +9,7 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::host::transfer::{CopiedTable, copy_modules};
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{ForeignKey, Plan, Table};
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
@@ -19,55 +20,43 @@ use uuid::Uuid;
 
 struct CreateTables;
 
-impl MigrationName for CreateTables {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateTables {
+    fn name(&self) -> &'static str {
         "m0001_create_tables"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTables {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Bảng con tạo SAU bảng cha (như migration thật): chép theo thứ tự tạo thì
         // foreign key luôn thoả.
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_item")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("name", 100))
-                    .col(schema::text_null("note"))
-                    .col(schema::integer("quantity"))
-                    .col(schema::big_integer("price_minor"))
-                    .col(schema::boolean("active"))
-                    .col(schema::blob_null("thumbnail"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("deleted_at"))
-                    .col(schema::uuid_null("owner_id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("shop_tag")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("item_id"))
-                    .col(schema::string("label"))
-                    .foreign_key(
-                        ForeignKey::create()
-                            .name("shop_tag_item_fk")
-                            .from("shop_tag", "item_id")
-                            .to("shop_item", "id"),
-                    )
-                    .to_owned(),
-            )
-            .await
+        plan.create_table(
+            Table::new("shop_item")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("name", 100))
+                .column(schema::text_null("note"))
+                .column(schema::integer("quantity"))
+                .column(schema::big_integer("price_minor"))
+                .column(schema::boolean("active"))
+                .column(schema::blob_null("thumbnail"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("deleted_at"))
+                .column(schema::uuid_null("owner_id")),
+        );
+        plan.create_table(
+            Table::new("shop_tag")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("item_id"))
+                .column(schema::string("label"))
+                .foreign_key(
+                    ForeignKey::new("shop_tag_item_fk")
+                        .from("shop_tag", ["item_id"])
+                        .to("shop_item", ["id"]),
+                ),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("shop_tag").to_owned()).await?;
-        manager.drop_table(Table::drop().table("shop_item").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("shop_tag");
+        plan.drop_table("shop_item");
     }
 }
 

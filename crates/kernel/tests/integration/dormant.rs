@@ -12,6 +12,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventHandler, EventInfo, Outbox};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{DormantContext, Module, Modules, StartContext};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
@@ -29,30 +30,23 @@ pub(super) struct Legacy;
 
 struct CreateLegacyNotes;
 
-impl MigrationName for CreateLegacyNotes {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateLegacyNotes {
+    fn name(&self) -> &'static str {
         "m0001_create_legacy_notes"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateLegacyNotes {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("legacy_notes")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid("user_id"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("legacy_notes")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::uuid("user_id"))
+                .primary_key(["tenant_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("legacy_notes").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("legacy_notes");
     }
 }
 
@@ -469,29 +463,19 @@ pub(super) struct LegacyV2;
 
 struct AddTitle;
 
-impl MigrationName for AddTitle {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for AddTitle {
+    fn name(&self) -> &'static str {
         "m0002_add_title"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddTitle {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("legacy_notes")
-                    .add_column(schema::string_len_null("title", 100))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("legacy_notes").add_column(schema::string_len_null("title", 100)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(Table::alter().table("legacy_notes").drop_column("title").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("legacy_notes").drop_column("title"));
     }
 }
 
