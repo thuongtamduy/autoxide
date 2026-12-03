@@ -182,7 +182,7 @@ pub struct WithholdingRequest {
     pub payer_kind: String,
     /// The payee's regime (`household`…); businesses declare themselves (nothing withheld).
     pub payee_regime: String,
-    /// `goods`, `services`, `production_transport` or `other`.
+    /// `goods`, `services`, `production_transport`, `other` or `digital_content`.
     pub business_line: String,
     pub amount: Money,
 }
@@ -232,7 +232,7 @@ pub struct TaxProfile {
     /// business) or `exempt`.
     #[schema(example = "vat_credit")]
     pub regime: String,
-    /// `goods`, `services`, `production_transport`, `other`.
+    /// `goods`, `services`, `production_transport`, `other`, `digital_content`.
     pub business_lines: Vec<String>,
     /// Estimated revenue a year, for thresholds (cash register invoices).
     pub annual_revenue: Option<Money>,

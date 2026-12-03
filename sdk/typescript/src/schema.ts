@@ -10560,11 +10560,22 @@ export type Data_NotificationInboxItem = {
     body: string;
     category: string;
     created_at: string;
+    /** `true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved. */
+    done: boolean;
+    /** When you marked it done. */
+    done_at?: string | null;
     id: string;
     kind: string;
     link?: string | null;
     /** When you read it; `null`: unread. */
     read_at?: string | null;
+    /**
+     * Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,
+     * `subscribed`, `role` (because of your role) or `manual` (sent by hand).
+     */
+    reason: string;
+    /** `true`: you saved it; it is kept until you unsave it. */
+    saved: boolean;
     title: string;
   };
 };
@@ -10599,6 +10610,8 @@ export type Data_NotificationMessage = {
     /** Deferred until then. */
     not_before?: string | null;
     provider_reference?: string | null;
+    /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
+    reason: string;
     sent_at?: string | null;
     /** Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise. */
     skip_reason: string;
@@ -18928,12 +18941,34 @@ export type NotificationInboxItem = {
   body: string;
   category: string;
   created_at: string;
+  /** `true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved. */
+  done: boolean;
+  /** When you marked it done. */
+  done_at?: string | null;
   id: string;
   kind: string;
   link?: string | null;
   /** When you read it; `null`: unread. */
   read_at?: string | null;
+  /**
+   * Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,
+   * `subscribed`, `role` (because of your role) or `manual` (sent by hand).
+   */
+  reason: string;
+  /** `true`: you saved it; it is kept until you unsave it. */
+  saved: boolean;
   title: string;
+};
+
+/** New state of one of your notifications (send at least one field). */
+export type NotificationInboxItemUpdate = {
+  /**
+   * `true`: done (also marks it read; it leaves the main inbox and is deleted 90 days later unless
+   * saved). `false`: back to the main inbox.
+   */
+  done?: boolean | null;
+  /** `true`: keep it until you unsave it. `false`: unsave. */
+  saved?: boolean | null;
 };
 
 /** A notification kind declared by a module. */
@@ -18983,6 +19018,8 @@ export type NotificationMessage = {
   /** Deferred until then. */
   not_before?: string | null;
   provider_reference?: string | null;
+  /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
+  reason: string;
   sent_at?: string | null;
   /** Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise. */
   skip_reason: string;
@@ -24286,11 +24323,22 @@ export type Page_NotificationInboxItem = {
     body: string;
     category: string;
     created_at: string;
+    /** `true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved. */
+    done: boolean;
+    /** When you marked it done. */
+    done_at?: string | null;
     id: string;
     kind: string;
     link?: string | null;
     /** When you read it; `null`: unread. */
     read_at?: string | null;
+    /**
+     * Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,
+     * `subscribed`, `role` (because of your role) or `manual` (sent by hand).
+     */
+    reason: string;
+    /** `true`: you saved it; it is kept until you unsave it. */
+    saved: boolean;
     title: string;
   }[];
   pagination: Pagination;
@@ -24345,6 +24393,8 @@ export type Page_NotificationMessage = {
     /** Deferred until then. */
     not_before?: string | null;
     provider_reference?: string | null;
+    /** Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`). */
+    reason: string;
     sent_at?: string | null;
     /** Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise. */
     skip_reason: string;
@@ -32903,7 +32953,7 @@ export type TaxPriceMode = "inclusive" | "exclusive";
 export type TaxProfile = {
   address?: Record<string, unknown> | null;
   annual_revenue?: Money | null;
-  /** `goods`, `services`, `production_transport`, `other`. */
+  /** `goods`, `services`, `production_transport`, `other`, `digital_content`. */
   business_lines: string[];
   jurisdiction: string;
   legal_name?: string | null;
@@ -32925,7 +32975,7 @@ export type TaxProfile = {
 export type TaxProfileRequest = {
   address?: AddressInput | null;
   annual_revenue?: Money | null;
-  /** `goods`, `services`, `production_transport`, `other`. */
+  /** `goods`, `services`, `production_transport`, `other`, `digital_content`. */
   business_lines?: string[];
   jurisdiction: string;
   /** Up to 200 characters. */
@@ -33024,7 +33074,7 @@ export type TaxTotal = {
 /** Tax a platform withholds. */
 export type TaxWithholdingInput = {
   amount: Money;
-  /** `goods`, `services`, `production_transport` or `other`. */
+  /** `goods`, `services`, `production_transport`, `other` or `digital_content`. */
   business_line: string;
   jurisdiction: string;
   /** Day of the payment. */
@@ -48799,7 +48849,7 @@ export interface paths {
   "/api/v1/notifications/me/inbox": {
     /** List your in-app notifications. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { unread?: boolean; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { state?: "inbox" | "done" | "saved" | "all"; unread?: boolean; kind?: string; category?: "security" | "transactional" | "marketing"; reason?: "security" | "activity" | "assigned" | "mentioned" | "subscribed" | "role" | "manual"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_NotificationInboxItem;
         401: Problem;
@@ -48828,6 +48878,21 @@ export interface paths {
       responses: {
         200: Data_NotificationUnreadCount;
         401: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/notifications/me/inbox/{id}": {
+    /** Mark one of your notifications done or saved. */
+    patch: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: NotificationInboxItemUpdate;
+      responses: {
+        200: Data_NotificationInboxItem;
+        401: Problem;
+        404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

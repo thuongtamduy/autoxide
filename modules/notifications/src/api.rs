@@ -53,6 +53,60 @@ impl Category {
     }
 }
 
+/// Why the person received a notification (shown in the inbox, used to filter it).
+///
+/// The sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the
+/// recipient: `security` for security kinds, `subscribed` for advertising, `role` for
+/// [`Recipient::TenantAdmins`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = NotificationReason)]
+#[non_exhaustive]
+pub enum Reason {
+    /// About the security of your account.
+    Security,
+    /// About something you did or asked for (an order, a booking, an invoice).
+    Activity,
+    /// Something was assigned to you.
+    Assigned,
+    /// Someone mentioned you.
+    Mentioned,
+    /// You subscribed or consented to receive it.
+    Subscribed,
+    /// Sent to you because of your role (e.g. every administrator of the tenant).
+    Role,
+    /// Sent by hand by someone allowed to send notifications.
+    Manual,
+}
+
+impl Reason {
+    pub const ALL: [Reason; 7] = [
+        Reason::Security,
+        Reason::Activity,
+        Reason::Assigned,
+        Reason::Mentioned,
+        Reason::Subscribed,
+        Reason::Role,
+        Reason::Manual,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reason::Security => "security",
+            Reason::Activity => "activity",
+            Reason::Assigned => "assigned",
+            Reason::Mentioned => "mentioned",
+            Reason::Subscribed => "subscribed",
+            Reason::Role => "role",
+            Reason::Manual => "manual",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Reason::ALL.into_iter().find(|reason| reason.as_str() == raw)
+    }
+}
+
 /// Where a notification goes.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Schema,
@@ -250,6 +304,8 @@ pub struct Notification {
     pub locale: Option<String>,
     /// Required: calling again with the same key does not create a second message (e.g. the ID of the event that caused it).
     pub dedupe_key: String,
+    /// Why the recipient gets it; `None`: derived from the kind and the recipient (see [`Reason`]).
+    pub reason: Option<Reason>,
 }
 
 impl Notification {
@@ -266,7 +322,14 @@ impl Notification {
             link: None,
             locale: None,
             dedupe_key: dedupe_key.into(),
+            reason: None,
         }
+    }
+
+    /// Sets why the recipient gets it, e.g. `Reason::Assigned`.
+    pub fn reason(mut self, reason: Reason) -> Self {
+        self.reason = Some(reason);
+        self
     }
 
     pub fn link(mut self, link: impl Into<String>) -> Self {

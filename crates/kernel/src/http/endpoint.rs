@@ -179,11 +179,17 @@ pub trait Endpoint {
 /// handlers take with [`State`](super::State); [`with_state`](Self::with_state) gives it.
 // `Clone`: kernel giữ bản đăng ký trong `start` và trả lại mỗi lần được hỏi (`module/started.rs`).
 #[derive(Clone)]
-pub struct Routes<S = ()>(OpenApiRouter<S>);
+pub struct Routes<S = ()> {
+    router: OpenApiRouter<S>,
+    // Tên webhook khai hơn một lần trong chính bộ route này (`webhook` gọi hai lần, hay `merge` / `nest` hai bộ cùng
+    // khai một tên): tài liệu chỉ giữ được một bản, nên kernel báo lỗi lúc khởi động (`webhook_collisions`). Builder
+    // không trả `Result`, nên ghi lại ở đây thay vì báo ngay.
+    repeated_webhooks: Vec<String>,
+}
 
 impl<S: Clone + Send + Sync + 'static> Default for Routes<S> {
     fn default() -> Self {
-        Routes(OpenApiRouter::new())
+        Routes { router: OpenApiRouter::new(), repeated_webhooks: Vec::new() }
     }
 }
 
@@ -198,33 +204,37 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         // axum gộp các method của cùng một path; utoipa gộp operation của cùng một path: thêm từng endpoint một là đủ.
         let mut paths = Paths::new();
         paths.add_path_operation(&doc.path, doc.methods, doc.operation);
-        Routes(self.0.routes((doc.schemas, paths, router)))
+        Routes { router: self.router.routes((doc.schemas, paths, router)), ..self }
     }
 
     /// Routes the kernel built with `utoipa` directly (its own routes predate `#[endpoint]`).
     pub(crate) fn from_router(router: OpenApiRouter<S>) -> Self {
-        Routes(router)
+        Routes { router, repeated_webhooks: Vec::new() }
     }
 
     /// Adds the routes of `other` (same state type), webhooks included.
     pub fn merge(self, mut other: Routes<S>) -> Self {
         // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
-        let webhooks = other.0.get_openapi_mut().webhooks.take();
-        let mut merged = self.0.merge(other.0);
-        if let Some(webhooks) = webhooks {
-            merged.get_openapi_mut().webhooks.get_or_insert_default().paths.extend(webhooks.paths);
-        }
-        Routes(merged)
+        let webhooks = other.router.get_openapi_mut().webhooks.take();
+        let mut repeated = self.repeated_webhooks;
+        repeated.append(&mut other.repeated_webhooks);
+        let mut router = self.router.merge(other.router);
+        add_webhooks(&mut router, webhooks, &mut repeated);
+        Routes { router, repeated_webhooks: repeated }
     }
 
     /// Adds the routes of `other` under `path` (for example `/{id}/comments`). An operation of `other` on a path `self`
     /// already has joins that path's other operations (same path and method: axum refuses it while building).
     pub fn nest(self, path: &str, other: Routes<S>) -> Self {
+        let mut repeated = self.repeated_webhooks;
+        repeated.extend(other.repeated_webhooks);
         // `OpenApiRouter::nest` của utoipa-axum THAY cả mục path đã có trong tài liệu, trong khi axum GỘP method của
         // cùng path: tài liệu (mà permission gate, lint và phép kiểm trùng route dựa vào) sẽ thiếu operation đang chạy.
         // Nên: phần axum để axum lồng, phần tài liệu tự ghép tiền tố rồi gộp từng operation.
-        let (router, mut nested) = other.0.split_for_parts();
-        let mut routes = self.0.nest(path, OpenApiRouter::from(router));
+        let (router, mut nested) = other.router.split_for_parts();
+        let mut routes = self.router.nest(path, OpenApiRouter::from(router));
+        // Webhook không có path nên không mang tiền tố; `OpenApi::merge` của utoipa bỏ chúng, nên gộp riêng.
+        add_webhooks(&mut routes, nested.webhooks.take(), &mut repeated);
         let paths = std::mem::take(&mut nested.paths.paths);
         let mut prefixed = Paths::new();
         for (child, item) in paths {
@@ -234,13 +244,18 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         document.paths.merge(prefixed);
         // Schema (components) của nhánh con: `OpenApi::merge` thêm cái chưa có, không đụng path (đã gộp ở trên).
         document.merge(nested);
-        Routes(routes)
+        Routes { router: routes, repeated_webhooks: repeated }
     }
 
     /// Declares a request this module sends out (a webhook) with body type `T` (a type with `#[derive(Schema)]`): it
     /// appears in the OpenAPI document's `webhooks` section.
     pub fn webhook<T: utoipa::ToSchema>(mut self, webhook: super::Webhook) -> Self {
-        webhook.document::<T>(self.0.get_openapi_mut());
+        let document = self.router.get_openapi_mut();
+        if document.webhooks.as_ref().is_some_and(|known| known.paths.contains_key(webhook.name()))
+        {
+            self.repeated_webhooks.push(webhook.name().to_owned());
+        }
+        webhook.document::<T>(document);
         self
     }
 
@@ -249,7 +264,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     /// marked.
     #[must_use]
     pub fn allowed_while_read_only(self) -> Self {
-        Routes(self.0.layer(crate::tenancy::allowed_while_read_only()))
+        Routes { router: self.router.layer(crate::tenancy::allowed_while_read_only()), ..self }
     }
 
     /// Every response of the routes added so far — errors included — carries `Cache-Control: no-store`: no proxy,
@@ -258,12 +273,15 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     /// after this call are not marked.
     #[must_use]
     pub fn no_store(self) -> Self {
-        Routes(self.0.layer(axum::middleware::map_response(no_store_response)))
+        Routes {
+            router: self.router.layer(axum::middleware::map_response(no_store_response)),
+            ..self
+        }
     }
 
     /// Gives the handlers their state (`State<T>`, where `T` is `state`'s type).
     pub fn with_state<S2: Clone + Send + Sync + 'static>(self, state: S) -> Routes<S2> {
-        Routes(self.0.with_state(state))
+        Routes { router: self.router.with_state(state), repeated_webhooks: self.repeated_webhooks }
     }
 }
 
@@ -331,6 +349,23 @@ pub(crate) fn route_collisions<S: Clone + Send + Sync + 'static>(
     collisions
 }
 
+/// Puts `webhooks` into the document of `router`; a name the document already has is added to `repeated` (the later
+/// one replaces it, which the kernel then refuses at startup).
+fn add_webhooks<S: Clone + Send + Sync + 'static>(
+    router: &mut OpenApiRouter<S>,
+    webhooks: Option<Paths>,
+    repeated: &mut Vec<String>,
+) {
+    let Some(webhooks) = webhooks else { return };
+    let known = router.get_openapi_mut().webhooks.get_or_insert_default();
+    for (name, item) in webhooks.paths {
+        if known.paths.contains_key(&name) {
+            repeated.push(name.clone());
+        }
+        known.paths.insert(name, item);
+    }
+}
+
 async fn no_store_response(mut response: axum::response::Response) -> axum::response::Response {
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
@@ -340,13 +375,42 @@ async fn no_store_response(mut response: axum::response::Response) -> axum::resp
 }
 
 impl Routes {
+    /// Webhook names declared more than once across `modules` (module name, its routes): inside one module's routes, or
+    /// by two modules. The document has one `webhooks` section for the whole program, so one declaration would silently
+    /// replace the other; the kernel refuses to start instead.
+    pub(crate) fn webhook_collisions<'a>(
+        modules: impl IntoIterator<Item = (&'a str, &'a Routes)>,
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut owners: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
+        for (module, routes) in modules {
+            let repeated: std::collections::BTreeSet<&String> =
+                routes.repeated_webhooks.iter().collect();
+            for name in repeated {
+                problems.push(format!("webhook `{name}` is declared twice by module `{module}`"));
+            }
+            let Some(webhooks) = &routes.router.get_openapi().webhooks else { continue };
+            for name in webhooks.paths.keys() {
+                match owners.get(name.as_str()) {
+                    Some(first) => problems.push(format!(
+                        "webhook `{name}` is declared by modules `{first}` and `{module}`"
+                    )),
+                    None => {
+                        owners.insert(name, module);
+                    }
+                }
+            }
+        }
+        problems
+    }
+
     // Cho kernel ghép vào router của module (chỗ duy nhất kiểu của utoipa-axum lộ ra, trong crate).
     pub(crate) fn into_router(self) -> OpenApiRouter {
-        self.0
+        self.router
     }
 
     pub(crate) fn as_router(&self) -> &OpenApiRouter {
-        &self.0
+        &self.router
     }
 }
 

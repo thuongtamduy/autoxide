@@ -17,8 +17,10 @@ mod delivery;
 mod entity;
 mod events;
 mod http_admin;
+mod http_inbox;
 mod http_me;
 mod http_templates;
+mod inbox;
 mod kernel_events;
 mod layout;
 mod me;
@@ -28,11 +30,13 @@ mod permissions;
 mod platform;
 mod privacy;
 mod provider;
+mod purge;
 mod registry;
 mod sandbox;
 mod service;
 mod templates;
 mod tools;
+mod tools_inbox;
 
 #[cfg(test)]
 mod tests;
@@ -88,7 +92,7 @@ impl Module for NotificationsModule {
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
-        .schedules([Schedule::new(delivery::PURGE, delivery::PURGE, Duration::from_secs(86_400))])
+        .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -157,6 +161,7 @@ impl Module for NotificationsModule {
         )?;
         context.routes(
             http_me::routes(service.clone())
+                .merge(http_inbox::routes(service.clone()))
                 .merge(http_templates::routes(service.clone()))
                 .merge(http_admin::routes(service.clone())),
         )?;
@@ -165,10 +170,8 @@ impl Module for NotificationsModule {
             Deliver::KIND,
             Arc::new(delivery::DeliverJob(service.clone())),
         ))?;
-        context.job(JobRegistration::new(
-            delivery::PURGE,
-            Arc::new(delivery::PurgeJob(service.clone())),
-        ))?;
+        context
+            .job(JobRegistration::new(purge::PURGE, Arc::new(purge::PurgeJob(service.clone()))))?;
         context.job(JobRegistration::new(
             platform::PlatformNoticeJob::KIND,
             Arc::new(platform::PlatformNoticeRunner(service.clone())),
@@ -223,7 +226,8 @@ impl NotificationsModule {
             .setting(config::RETENTION_DAYS.name),
             RetentionPolicy::new(
                 "notifications.inbox",
-                "Notifications in the in-app inbox.",
+                "Notifications in the in-app inbox; ones marked done are deleted 90 days after, ones the person \
+                 saved are kept until unsaved or the account is deleted.",
                 DataCategory::Basic,
                 days(self.config.inbox_retention_days),
             )

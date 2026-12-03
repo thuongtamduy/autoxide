@@ -20,10 +20,10 @@ repository = "https://github.com/thuongtamduy/autoxide"
 readme = "README.md"
 keywords = ["backend", "rest", "openapi", "mcp", "multi-tenant"]
 categories = ["web-programming::http-server"]
-# Sẵn sàng cho crates.io nhưng CHƯA đăng: đăng là việc không hoàn tác được,
-# chủ dự án quyết. Khi đăng, đổi thành `true` (xtask tự khai `publish = false`; module mẫu `notes` bị loại bằng `--exclude`), theo
-# docs/RELEASING.md mục "Đăng lên crates.io". `cargo xtask publish-check` đóng gói và build thử từng crate.
-publish = false
+# Đăng lên crates.io từ `release.yml` (job `crates-io`, chủ dự án chốt 03/12). Crate không đăng tự khai
+# `publish = false` (`xtask`, module mẫu `notes`; luật `publish-ready` của `cargo xtask check` kiểm). Quy trình:
+# docs/RELEASING.md mục "Đăng gói". `cargo xtask publish-check` đóng gói và build thử từng crate.
+publish = true
 
 # Luật code trong CLAUDE.md, do trình biên dịch và clippy thực thi.
 # Mỗi crate phải có `[lints] workspace = true` (xtask kiểm).

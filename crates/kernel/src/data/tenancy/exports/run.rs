@@ -1,0 +1,317 @@
+//! Running an export: the `kernel.export_tenant` job makes sure `kernel.tenant_export_requested` is recorded, writes
+//! the file, stops when the export is cancelled, ends the run.
+
+use super::*;
+
+// Event giao xong bị xoá sau 7 ngày (`KEEP_DELIVERED` của bộ phát): id cố định chỉ chặn được bản trùng trong
+// khoảng đó, nên job chỉ ghi bù trong 6 ngày sau lúc xin; lâu hơn thì lượt thất bại thay vì xuất mà thiếu event.
+const REQUESTED_EVENT_WINDOW: SignedDuration = SignedDuration::from_hours(24 * 6);
+
+/// An [`Actor`] as job payload: the whole actor (access path, API key, kind), not only the user, so the event the
+/// job writes shows the same "who, by which path" as the request would have.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Requester {
+    user_id: Option<Uuid>,
+    api_key_id: Option<Uuid>,
+    public: bool,
+    access: crate::access::AccessPath,
+    kind: Option<crate::access::ActorKind>,
+}
+
+impl From<Actor> for Requester {
+    fn from(actor: Actor) -> Self {
+        Requester {
+            user_id: actor.user_id,
+            api_key_id: actor.api_key_id,
+            public: actor.public,
+            access: actor.access,
+            kind: actor.kind,
+        }
+    }
+}
+
+impl From<Requester> for Actor {
+    fn from(requester: Requester) -> Self {
+        Actor {
+            user_id: requester.user_id,
+            api_key_id: requester.api_key_id,
+            public: requester.public,
+            access: requester.access,
+            kind: requester.kind,
+        }
+    }
+}
+
+impl Job for ExportTenant {
+    const KIND: &'static str = EXPORT_TENANT;
+}
+
+impl TenantExports {
+    /// Whether export `id` was cancelled (read errors count as "not cancelled": the next check retries).
+    async fn was_cancelled(&self, id: Uuid) -> bool {
+        matches!(
+            Entity::find_by_id(id).one(self.control().write()).await,
+            Ok(Some(row)) if row.status == "cancelled"
+        )
+    }
+
+    /// Ends running export `id` with `edit`, unless it was cancelled meanwhile (`false`).
+    async fn finish_running(
+        &self,
+        id: Uuid,
+        edit: impl FnOnce(sea_orm::UpdateMany<Entity>) -> sea_orm::UpdateMany<Entity>,
+    ) -> Result<bool, Error> {
+        let changed = edit(Entity::update_many())
+            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .filter(Column::Id.eq(id))
+            .filter(Column::Status.eq("running"))
+            .exec(self.control().write())
+            .await?;
+        Ok(changed.rows_affected > 0)
+    }
+
+    /// Deletes the (partial) file of a cancelled export; a failure is only logged.
+    async fn discard_file(&self, tenant: TenantId, id: Uuid) {
+        let deleted = match self.registry.tenant(tenant).await {
+            Ok(context) => match self.store(&context) {
+                Ok(store) => store.delete(&key(id)).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
+        if let Err(error) = deleted {
+            tracing::warn!(export_id = %id, error = %error, "file of a cancelled export not deleted");
+        }
+    }
+
+    /// Runs export `id` (job run `attempt`, from 1): writes the file to the tenant's store, then `ready`. A failed
+    /// run keeps the export `running` with its `error` and lets the job retry; the last run marks it `failed`.
+    async fn run(&self, id: Uuid, attempt: i32, requester: Option<Actor>) -> Result<(), Error> {
+        let Some(row) = Entity::find_by_id(id).one(self.control().write()).await? else {
+            return Ok(());
+        };
+        let tenant = TenantId::from_uuid(row.tenant_id);
+        // Job xếp trước khi payload có người xin (`None`): lần xin đã ghi event rồi.
+        if let Some(requester) = requester
+            && !self.ensure_requested_event(tenant, requester, &row, attempt).await?
+        {
+            return Ok(());
+        }
+        if row.status == "cancelled" {
+            // Lần chạy trước có thể đã ghi xong file rồi worker dừng: xoá lại (xoá thứ không có cũng không sao).
+            self.discard_file(tenant, id).await;
+            return Ok(());
+        }
+        if !["pending", "running"].contains(&row.status.as_str()) {
+            return Ok(());
+        }
+        let started = Entity::update_many()
+            .col_expr(Column::Status, Expr::value("running"))
+            .col_expr(Column::UpdatedAt, Expr::value(now()))
+            .filter(Column::Id.eq(id))
+            .filter(Column::Status.is_in(["pending", "running"]))
+            .exec(self.control().write())
+            .await?;
+        if started.rows_affected == 0 {
+            // Bị huỷ giữa lúc đọc và lúc bắt đầu.
+            return Ok(());
+        }
+        // `select!`: ghi file và vòng kiểm "đã bị huỷ chưa" chạy song song; huỷ thì bỏ (drop) việc ghi.
+        let cancelled = async {
+            loop {
+                tokio::time::sleep(CANCEL_POLL).await;
+                if self.was_cancelled(id).await {
+                    return;
+                }
+            }
+        };
+        let written = tokio::select! {
+            written = self.write_file(tenant, id) => Some(written),
+            () = cancelled => None,
+        };
+        let Some(written) = written else {
+            self.discard_file(tenant, id).await;
+            tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export stopped: cancelled");
+            return Ok(());
+        };
+        match written {
+            Ok((tables, size)) => {
+                let expires = now() + self.retention;
+                let tables = serde_json::to_string(&tables).map_err(Error::internal)?;
+                let ready = self
+                    .finish_running(id, |update| {
+                        update
+                            .col_expr(Column::Status, Expr::value("ready"))
+                            .col_expr(Column::Tables, Expr::value(tables))
+                            .col_expr(Column::Size, Expr::value(Some(size)))
+                            .col_expr(Column::ExpiresAt, Expr::value(Some(expires)))
+                            .col_expr(Column::Error, Expr::value(Option::<String>::None))
+                    })
+                    .await?;
+                if !ready {
+                    // Không còn `running`: bị huỷ thì xoá file; còn lại là một lần chạy khác của cùng job đã
+                    // kết thúc lượt này (file của nó là file thật, không được xoá).
+                    if self.was_cancelled(id).await {
+                        self.discard_file(tenant, id).await;
+                    }
+                    return Ok(());
+                }
+                tracing::info!(tenant_id = %tenant, export_id = %id, size, "tenant export ready");
+                Ok(())
+            }
+            Err(error) => {
+                let message: String = error.to_string().chars().take(2000).collect();
+                // Còn lượt thử: giữ `running` (lần chạy lại tiếp tục được), chỉ ghi lỗi để người xem thấy. Trước
+                // đây đặt `failed` ngay, nên lần chạy lại của job thấy `failed` và không làm gì dù còn 2 lượt.
+                let last = attempt >= EXPORT_ATTEMPTS;
+                let still_running = self
+                    .finish_running(id, |update| {
+                        let update = update.col_expr(Column::Error, Expr::value(Some(message)));
+                        if last {
+                            update.col_expr(Column::Status, Expr::value("failed"))
+                        } else {
+                            update
+                        }
+                    })
+                    .await?;
+                // Đã bị huỷ: không phải lỗi, không chạy lại.
+                if still_running { Err(error) } else { Ok(()) }
+            }
+        }
+    }
+
+    /// Makes sure `kernel.tenant_export_requested` of unfinished export `row` exists before any file is written (the
+    /// request may have failed to write it): `false` when the run must stop (marked `failed`). A run whose event can
+    /// no longer be written once (past [`REQUESTED_EVENT_WINDOW`]) fails instead of exporting without it; an event
+    /// that cannot be written now fails this attempt (the job retries) and, on the last one, the run.
+    async fn ensure_requested_event(
+        &self,
+        tenant: TenantId,
+        requester: Actor,
+        row: &Model,
+        attempt: i32,
+    ) -> Result<bool, Error> {
+        if !["pending", "running"].contains(&row.status.as_str()) {
+            return Ok(true);
+        }
+        if row.created_at < now() - REQUESTED_EVENT_WINDOW {
+            let message = "the run waited more than 6 days to start, too late to make sure its audit event is \
+                           recorded; request a new export";
+            self.fail_unfinished(row.id, message.to_owned(), true).await?;
+            return Ok(false);
+        }
+        if let Err(error) = self.record_requested(tenant, requester, row).await {
+            let message: String = format!("the audit event could not be recorded: {error}")
+                .chars()
+                .take(2000)
+                .collect();
+            self.fail_unfinished(row.id, message, attempt >= EXPORT_ATTEMPTS).await?;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    /// Sets `error` of unfinished export `id`, and `failed` when `last`.
+    async fn fail_unfinished(&self, id: Uuid, message: String, last: bool) -> Result<(), Error> {
+        let mut update = Entity::update_many()
+            .col_expr(Column::Error, Expr::value(Some(message)))
+            .col_expr(Column::UpdatedAt, Expr::value(now()));
+        if last {
+            update = update.col_expr(Column::Status, Expr::value("failed"));
+        }
+        update
+            .filter(Column::Id.eq(id))
+            .filter(Column::Status.is_in(["pending", "running"]))
+            .exec(self.control().write())
+            .await?;
+        Ok(())
+    }
+
+    /// Writes the JSON Lines file of tenant `tenant`; returns the row count per table and the file size.
+    async fn write_file(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+    ) -> Result<(Vec<super::super::moves::TenantTableRows>, i64), Error> {
+        let context = self.registry.tenant(tenant).await?;
+        let store = self.store(&context)?;
+        let (modules, control_plane) = self.setup.tenant_tables()?;
+        let database = context.database().clone();
+        let tables =
+            crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
+                .await
+                .map_err(|error| Error::internal(error.to_string()))?;
+        let (sender, receiver) = tokio::sync::mpsc::channel(8);
+        let header = serde_json::json!({
+            "format": "autoxide-tenant-export",
+            "version": 1,
+            "tenant_id": tenant,
+            "created_at": now(),
+        });
+        let mut first = serde_json::to_vec(&header).map_err(Error::internal)?;
+        first.push(b'\n');
+        sender.send(Ok(bytes::Bytes::from(first))).await.map_err(Error::internal)?;
+        // `unfold`: biến đầu nhận của kênh thành luồng byte cho nơi lưu đọc dần.
+        let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+            receiver.recv().await.map(|item| (item, receiver))
+        });
+        let key = key(id);
+        let producer = async move {
+            let result = tables.export(&database, tenant, &sender).await;
+            if let Err(error) = &result {
+                let _ = sender.send(Err(Error::internal(error.to_string()))).await;
+            }
+            // Đóng kênh: nơi lưu biết đã hết nội dung.
+            drop(sender);
+            result
+        };
+        let (stored, exported) = tokio::join!(store.put(&key, Box::pin(stream)), producer);
+        let exported = exported.map_err(|error| Error::internal(error.to_string()))?;
+        let size = stored?;
+        let tables = exported
+            .into_iter()
+            .map(|table| super::super::moves::TenantTableRows {
+                table: table.table,
+                rows: table.rows,
+            })
+            .collect();
+        Ok((tables, i64::try_from(size).unwrap_or(i64::MAX)))
+    }
+}
+
+/// Runner of the job `kernel.export_tenant`.
+pub(crate) struct ExportRunner(pub(crate) Arc<TenantExports>);
+
+#[async_trait::async_trait]
+impl JobHandler for ExportRunner {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let payload: ExportTenant =
+            serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
+        self.0.run(payload.export_id, job.attempt, payload.requested_by.map(Into::into)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nguoi_xin_qua_payload_giu_du_duong_vao_key_va_loai() {
+        let actor = Actor {
+            user_id: Some(Uuid::from_u128(1)),
+            api_key_id: Some(Uuid::from_u128(2)),
+            public: false,
+            access: crate::access::AccessPath::Support(Uuid::from_u128(3)),
+            kind: Some(crate::access::ActorKind::Agent),
+        };
+        let payload =
+            ExportTenant { export_id: Uuid::from_u128(4), requested_by: Some(actor.into()) };
+        let back: ExportTenant =
+            serde_json::from_value(serde_json::to_value(&payload).unwrap()).unwrap();
+        assert_eq!(back.requested_by.map(Actor::from), Some(actor));
+        // Payload xếp trước khi có trường này: không có người xin.
+        let old: ExportTenant =
+            serde_json::from_value(serde_json::json!({"export_id": Uuid::from_u128(4)})).unwrap();
+        assert!(old.requested_by.is_none());
+    }
+}

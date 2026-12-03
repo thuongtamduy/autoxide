@@ -114,9 +114,53 @@ pub struct SettingValue {
     /// The raw effective value. Access it through [`display_value`](Self::display_value)
     /// so that secrets are not exposed.
     raw: Option<String>,
+    /// The variable was renamed ([`Setting::renamed_from`]) and an old name is set.
+    pub renamed: Option<Renamed>,
+}
+
+/// A renamed variable ([`Setting::renamed_from`]) that is set under one of its old names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Renamed {
+    /// Only the old name is set: its value is used.
+    Read { old: &'static str },
+    /// The current name is set too, to the same value: the old name is redundant.
+    Duplicate { old: &'static str },
+    /// The current name is set too, to a different value: the current name wins and the old value is ignored.
+    Conflict { old: &'static str },
+}
+
+impl Renamed {
+    /// The old name that is set.
+    pub fn old_name(self) -> &'static str {
+        match self {
+            Renamed::Read { old } | Renamed::Duplicate { old } | Renamed::Conflict { old } => old,
+        }
+    }
 }
 
 impl SettingValue {
+    /// The warning to give when the variable is set under an old name ([`Setting::renamed_from`]): what happened
+    /// and what to change, never the value (it may be a secret). `None` when no old name is set.
+    pub fn rename_warning(&self) -> Option<String> {
+        let new = self.setting.name;
+        Some(match self.renamed? {
+            Renamed::Read { old } => format!(
+                "{old} is the old name of {new}: its value is used, but rename it to {new} in your environment \
+                 or `.env` before the next major release"
+            ),
+            Renamed::Duplicate { old } => {
+                format!(
+                    "{old} is the old name of {new}, which is set too (same value): remove {old}"
+                )
+            }
+            Renamed::Conflict { old } => format!(
+                "{old} (the old name of {new}) and {new} are both set, to different values: {new} is used and \
+                 {old} is ignored; keep the value you want under {new} and remove {old}"
+            ),
+        })
+    }
+
     /// The value to print for readers: a secret set by the installer is masked.
     pub fn display_value(&self) -> &str {
         match (&self.raw, self.origin, self.setting.secret) {
@@ -229,11 +273,11 @@ impl<'a> ConfigReader<'a> {
         }
     }
 
-    /// The value of `setting` as configured (no default), without recording it as read: for
+    /// The value of `setting` as configured (its name or an old name, no default), without recording it as read: for
     /// a default that depends on a variable another part of the configuration reads and records (such as HSTS
     /// turned on when `AUTOXIDE_HTTP_PUBLIC_URL` is `https`).
     pub(crate) fn configured(&self, setting: &Setting) -> Option<&'a str> {
-        self.source.get(setting.name)
+        self.source.get_setting(setting)
     }
 
     /// The list of variables read so far, including when there are errors.
@@ -243,12 +287,30 @@ impl<'a> ConfigReader<'a> {
 
     /// Gets the raw value (set, or default) and records the variable in the list of variables read.
     fn read(&mut self, setting: &Setting, optional: bool) -> Option<String> {
-        let (raw, origin) = match (self.source.get(setting.name), setting.default) {
+        // Tên cũ của biến đã đổi tên: chỉ dùng khi tên hiện tại không đặt (tên hiện tại luôn thắng).
+        let current = self.source.get(setting.name);
+        let old = self.source.old_name_set(setting);
+        let renamed = match (current, old) {
+            (None, Some((old, _))) => Some(Renamed::Read { old }),
+            (Some(current), Some((old, value))) if current == value => {
+                Some(Renamed::Duplicate { old })
+            }
+            (Some(_), Some((old, _))) => Some(Renamed::Conflict { old }),
+            (_, None) => None,
+        };
+        let configured = current.or(old.map(|(_, value)| value));
+        let (raw, origin) = match (configured, setting.default) {
             (Some(configured), _) => (Some(configured.to_owned()), Origin::Configured),
             (None, Some(default)) => (Some(default.to_owned()), Origin::Default),
             (None, None) => (None, Origin::Unset),
         };
-        self.values.push(SettingValue { setting: *setting, origin, optional, raw: raw.clone() });
+        self.values.push(SettingValue {
+            setting: *setting,
+            origin,
+            optional,
+            raw: raw.clone(),
+            renamed,
+        });
         raw
     }
 
@@ -270,7 +332,19 @@ impl<'a> ConfigReader<'a> {
     }
 
     fn fail<T>(&mut self, setting: &Setting, problem: String) -> Result<T, Invalid> {
-        self.errors.push(ConfigError { subject: setting.name.to_owned(), problem });
+        // Giá trị đọc từ tên cũ: nêu đúng tên người cài đã đặt, kèm tên hiện tại.
+        let from_old =
+            self.values.iter().rev().find(|value| value.setting.name == setting.name).and_then(
+                |value| match value.renamed {
+                    Some(Renamed::Read { old }) => Some(old),
+                    _ => None,
+                },
+            );
+        let subject = match from_old {
+            Some(old) => format!("{old} (the old name of {})", setting.name),
+            None => setting.name.to_owned(),
+        };
+        self.errors.push(ConfigError { subject, problem });
         Err(Invalid)
     }
 }
@@ -467,6 +541,61 @@ mod tests {
         assert_eq!((port, name.as_str()), (8080, "autoxide"));
         let names: Vec<&str> = values.iter().map(|value| value.setting.name).collect();
         assert_eq!(names, ["PORT", "NAME"]);
+    }
+
+    const RENAMED: Setting = Setting::new("AUTOXIDE_NEW_LIMIT", "Limit.")
+        .with_default("5")
+        .renamed_from(&["AUTOXIDE_MID_LIMIT", "AUTOXIDE_OLD_LIMIT"]);
+
+    fn read_renamed(pairs: &[(&str, &str)]) -> (u32, Option<Renamed>, Option<String>) {
+        let source = source(pairs);
+        let mut reader = ConfigReader::new(&source);
+        let value: u32 = reader.get(&RENAMED).unwrap();
+        let read = &reader.values()[0];
+        (value, read.renamed, read.rename_warning())
+    }
+
+    #[test]
+    fn ten_cu_doc_duoc_kem_canh_bao_ten_moi_thang() {
+        assert_eq!(read_renamed(&[]), (5, None, None));
+        assert_eq!(read_renamed(&[("AUTOXIDE_NEW_LIMIT", "7")]), (7, None, None));
+
+        let (value, renamed, warning) = read_renamed(&[("AUTOXIDE_OLD_LIMIT", "9")]);
+        assert_eq!((value, renamed), (9, Some(Renamed::Read { old: "AUTOXIDE_OLD_LIMIT" })));
+        let warning = warning.unwrap();
+        assert!(warning.contains("rename it to AUTOXIDE_NEW_LIMIT"), "{warning}");
+        assert!(!warning.contains('9'), "không in giá trị: {warning}");
+
+        // Nhiều tên cũ: tên mới hơn (đứng trước) thắng.
+        let (value, renamed, _) =
+            read_renamed(&[("AUTOXIDE_OLD_LIMIT", "9"), ("AUTOXIDE_MID_LIMIT", "8")]);
+        assert_eq!((value, renamed), (8, Some(Renamed::Read { old: "AUTOXIDE_MID_LIMIT" })));
+
+        let (value, renamed, warning) =
+            read_renamed(&[("AUTOXIDE_OLD_LIMIT", "7"), ("AUTOXIDE_NEW_LIMIT", "7")]);
+        assert_eq!((value, renamed), (7, Some(Renamed::Duplicate { old: "AUTOXIDE_OLD_LIMIT" })));
+        assert!(warning.unwrap().contains("remove AUTOXIDE_OLD_LIMIT"));
+
+        let (value, renamed, warning) =
+            read_renamed(&[("AUTOXIDE_OLD_LIMIT", "9"), ("AUTOXIDE_NEW_LIMIT", "7")]);
+        assert_eq!(value, 7, "tên mới thắng");
+        assert_eq!(renamed, Some(Renamed::Conflict { old: "AUTOXIDE_OLD_LIMIT" }));
+        let warning = warning.unwrap();
+        assert!(warning.contains("different values"), "{warning}");
+        assert!(!warning.contains('9') && !warning.contains('7'), "không in giá trị: {warning}");
+    }
+
+    #[test]
+    fn gia_tri_sai_dat_bang_ten_cu_bao_ten_cu() {
+        let source = source(&[("AUTOXIDE_OLD_LIMIT", "abc")]);
+        let mut reader = ConfigReader::new(&source);
+        assert!(reader.get::<u32>(&RENAMED).is_err());
+        assert_eq!(
+            reader.problems()[0].subject,
+            "AUTOXIDE_OLD_LIMIT (the old name of AUTOXIDE_NEW_LIMIT)"
+        );
+        // Tên cũ cũng tính là "đã đặt" cho giá trị mặc định phụ thuộc biến khác.
+        assert_eq!(reader.configured(&RENAMED), Some("abc"));
     }
 
     #[test]

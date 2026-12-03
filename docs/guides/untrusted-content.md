@@ -22,6 +22,11 @@ way round.
 
   The MCP specification (`2026-07-28`) has no standard field for untrusted content yet; `_meta` is its extension
   point, and the key may change to a standard one when the specification adds it.
+- **MCP tasks.** A finished background task (`tasks/get`, status `completed`) carries the same marks in its `result`
+  as the status tool's own `tools/call` result. A task whose work failed has an error `result`; its marks point
+  into the error body (the JSON text): `/message`, which quotes the work's error, and the work's last state under
+  `/state/…`. When `statusMessage` quotes the work's last error, the task itself carries
+  `_meta["autoxide/untrusted"]` = `{"paths": ["/statusMessage"]}`.
 - **REST / OpenAPI.** Each free-text string property in `docs/openapi.json` (and `/api/v1/openapi.json`) carries
   `x-autoxide-untrusted: true`. An agent that builds its tools from the OpenAPI document can carry the mark into
   its prompts.

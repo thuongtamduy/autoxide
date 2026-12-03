@@ -60,7 +60,9 @@ Các biến môi trường (`.env.example` liệt kê đủ), nghĩa và giá tr
 
 - Không bỏ hay đổi tên biến trong bản minor. Khi buộc phải đổi tên, tên mới được thêm và **tên cũ
   vẫn chạy**, kèm cảnh báo trong log khởi động nêu tên mới, ít nhất một bản minor và ít nhất sáu
-  tháng; tên cũ chỉ bị bỏ ở bản major.
+  tháng; tên cũ chỉ bị bỏ ở bản major. `autoxide config` và `autoxide doctor` hiện cùng cảnh báo,
+  `.env.example` ghi tên cũ cạnh tên mới. Đặt cả hai tên thì tên mới thắng (giá trị khác dưới tên cũ
+  được báo ra). Cảnh báo không bao giờ in giá trị.
 - Giá trị mặc định làm đổi hành vi (vd giới hạn chặt hơn) chỉ đổi ở bản major, trừ khi để vá lỗ hổng
   bảo mật; khi đó changelog ghi ở mục **Security**.
 - Biến mới luôn có mặc định, nên file `.env` sẵn có vẫn chạy.

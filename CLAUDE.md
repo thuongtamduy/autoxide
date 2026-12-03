@@ -38,7 +38,7 @@ cửa hàng, SaaS theo tính năng, chuỗi cha-con, sàn). Hệ quả:
 - **Phạm vi:** làm theo thứ tự `docs/ROADMAP.md`; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `STACK.md`
   (microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
 - **Đường tới 1.0** (chủ dự án): đóng băng tính năng nghiệp vụ mới, làm bước 71 của lộ trình theo hướng dài hạn. Không
-  dựng module mới trước 1.0, trừ bộ nối nhà cung cấp thật (SePay, MoMo, Giao Hàng Nhanh, eSMS, SePay eInvoice). Module
+  dựng module mới trước 1.0, kể cả bộ nối nhà cung cấp mới (năm bộ nối đã có giữ hạng thử nghiệm). Module
   nghiệp vụ hiện có là danh sách đóng (xem `crates/app/src/modules.rs`); thêm module cần chủ dự án giao.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
   khác đọc code và hợp đồng, không đọc kết luận của người viết); còn lại dựa CI xanh.

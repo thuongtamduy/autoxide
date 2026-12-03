@@ -9,7 +9,8 @@ repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
-publish.workspace = true
+# Module mẫu: không bao giờ đăng crates.io (người viết module chép nó, không phụ thuộc nó).
+publish = false
 
 [dependencies]
 autoxide-kernel = { workspace = true, features = ["unstable"] }

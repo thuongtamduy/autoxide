@@ -57,6 +57,7 @@ mod migration_lock;
 mod migration_rollback;
 mod module;
 mod module_catalog;
+mod module_webhooks;
 mod money;
 mod multi_server;
 mod navigation;

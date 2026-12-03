@@ -18118,7 +18118,7 @@ class Operations:
     ) -> NotificationUnreadCount:
         """`GET /api/v1/notifications/me/inbox/unread-count`: Count your unread notifications.
 
-        Any signed-in user. Cheap enough to poll for a badge.
+        Any signed-in user. Cheap enough to poll for a badge. Notifications marked done are not counted.
         """
         return cast(
             'NotificationUnreadCount',
@@ -18250,7 +18250,11 @@ class Operations:
     def notifications_list_my_notifications(
         self,
         *,
+        state: Literal["inbox", "done", "saved", "all"] | None = None,
         unread: bool | None = None,
+        kind: str | None = None,
+        category: Literal["security", "transactional", "marketing"] | None = None,
+        reason: Literal["security", "activity", "assigned", "mentioned", "subscribed", "role", "manual"] | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -18258,11 +18262,12 @@ class Operations:
     ) -> Page_NotificationInboxItem:
         """`GET /api/v1/notifications/me/inbox`: List your in-app notifications.
 
-        Any signed-in user; newest first.
+        Any signed-in user; newest first. Without `state`, notifications you marked done are left out. Save a
+        filter with `POST /api/v1/me/views` (resource `notifications.list_my_notifications`).
         """
         return cast(
             'Page_NotificationInboxItem',
-            self._call('get', '/api/v1/notifications/me/inbox', query={'unread': unread, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/notifications/me/inbox', query={'state': state, 'unread': unread, 'kind': kind, 'category': category, 'reason': reason, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def notifications_list_notification_kinds(
@@ -18579,6 +18584,22 @@ class Operations:
         return cast(
             'None',
             self._call('post', '/api/v1/notifications/public/unsubscribe', body=body, content_type='application/json'),
+        )
+
+    def notifications_update_my_notification(
+        self,
+        id: str,
+        *,
+        body: NotificationInboxItemUpdate,
+        idempotency_key: str | None = None,
+    ) -> NotificationInboxItem:
+        """`PATCH /api/v1/notifications/me/inbox/{id}`: Mark one of your notifications done or saved.
+
+        Any signed-in user, for their own notifications. Sending the same state again changes nothing.
+        """
+        return cast(
+            'NotificationInboxItem',
+            self._call('patch', '/api/v1/notifications/me/inbox/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def oauth_authorization_server(

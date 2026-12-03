@@ -132,6 +132,9 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     let Settings { config, mut modules, values, .. } = settings;
     let mut lines = vec![line("configuration", Some(Finding::ok("The configuration is valid.")))];
     lines.push(line("modules", Some(Finding::ok(crate::modules::summary(&modules)))));
+    if let Some(finding) = probe_renamed(&values) {
+        lines.push(line("renamed_settings", Some(finding)));
+    }
     if let Some(finding) = probe_hsts(&values, &config.http) {
         lines.push(line("hsts", Some(finding)));
     }
@@ -292,6 +295,17 @@ pub(crate) async fn probe_dormant(modules: &Modules, database: &Database) -> Opt
             "cannot check for data of modules that are turned off: {error}"
         ))),
     }
+}
+
+/// Biến đặt bằng tên cũ (`Setting::renamed_from`): vẫn chạy tới bản major sau, nên chỉ cảnh báo.
+fn probe_renamed(values: &[autoxide_kernel::config::SettingValue]) -> Option<Finding> {
+    let warnings: Vec<String> =
+        settings::rename_warnings(values).into_iter().map(|(_, _, warning)| warning).collect();
+    (!warnings.is_empty()).then(|| {
+        Finding::warning(warnings.join("; ")).with_hint(
+            "Rename each variable in your environment or `.env`; old names stop working in the next major release.",
+        )
+    })
 }
 
 /// API công khai qua `https` mà không gửi HSTS (bước 40 P1): gợi ý, không lỗi. Không có URL công
@@ -534,6 +548,26 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    /// Biến đặt bằng tên cũ: cảnh báo kèm cách sửa, không hỏng, không in giá trị.
+    #[test]
+    fn bao_bien_dat_bang_ten_cu() {
+        const RENAMED: autoxide_kernel::config::Setting =
+            autoxide_kernel::config::Setting::new("AUTOXIDE_NEW_NAME", "A renamed setting.")
+                .with_default("1")
+                .renamed_from(&["AUTOXIDE_OLD_NAME"]);
+        let probe = |pairs: &[(&str, &str)]| {
+            let source = ConfigSource::from_pairs(pairs.iter().copied());
+            let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
+            let _: u32 = reader.get(&RENAMED).unwrap();
+            probe_renamed(reader.values())
+        };
+        assert!(probe(&[("AUTOXIDE_NEW_NAME", "2")]).is_none());
+        let finding = probe(&[("AUTOXIDE_OLD_NAME", "4242")]).unwrap();
+        assert_eq!(finding.status, Status::Warning);
+        assert!(finding.message.contains("rename it to AUTOXIDE_NEW_NAME"), "{}", finding.message);
+        assert!(!finding.message.contains("4242"), "{}", finding.message);
     }
 
     #[test]

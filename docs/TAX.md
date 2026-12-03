@@ -21,10 +21,21 @@ invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 | `vat.exempt` | not subject | shown as "not subject to VAT", not as 0% |
 | `excise.beer` | 65% special consumption tax, then 10% VAT on the price including it | sample |
 
-Withholding by marketplaces with payment (Decree 117/2025/ND-CP; Decree 68/2026/ND-CP Article 11 — the 2026
-rates differ between sources, check the originals) for household businesses: goods 1% VAT
-+ 0.5% PIT, services 5% + 2%, production and transport 3% + 1.5%. Businesses declare themselves:
-nothing is withheld. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
+Withholding by marketplaces with ordering and payment, for household businesses (pack `vn` version 5; reviewed by
+AI, needs checking against the original document / a qualified legal professional). Until 2026-06-30 under Decree
+117/2025/ND-CP (kept by Decree 68/2026/ND-CP Article 11); from 2026-07-01 under Decree 252/2026/ND-CP Articles 43 and
+44 (which replace Decree 117/2025), at the rates of the Law on VAT and the Law on personal income tax 109/2025/QH15:
+
+| `business_line` | VAT | PIT | From |
+|---|---|---|---|
+| `goods` | 1% | 0.5% | 2025-07-01 |
+| `services` | 5% | 2% | 2025-07-01 |
+| `production_transport` (production, transport, services tied to goods) | 3% | 1.5% | 2025-07-01 |
+| `other` (other business) | 2% | 1% | 2026-07-01 |
+| `digital_content` (entertainment, games, films, photos, music, digital advertising) | 5% | 5% | 2026-07-01 |
+
+A business line not in the table withholds nothing; a platform that cannot tell the business line must withhold the
+highest rate — pass that line. Businesses declare themselves: nothing is withheld. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
 marketplace module, after 1.0): withhold by itself on every payout to a household seller, issue the
 withholding certificate (`withholding_certificate` exists as a document kind, nothing creates it), and
@@ -99,17 +110,25 @@ branch, or a 12-digit personal id), regime, business lines, estimated yearly rev
 address: `PUT /api/v1/tax/profiles/{org_id}` (`tax.profiles_manage` on the unit). A unit without its own
 profile uses the nearest one above it. The regime decides the invoice: `vat_credit` → VAT invoice;
 `vat_direct`, `household` → sales invoice without VAT per line; `exempt` → no tax. A household business
-with revenue from 1 billion VND a year must issue cash register invoices
-(`TaxEngine::invoice_requirements`, Decree 70/2025/ND-CP and Decree 68/2026/ND-CP — check the originals).
+with revenue above 1 billion VND a year issues cash register invoices at the counter until 2026-06-30
+(`TaxEngine::invoice_requirements`; Decree 70/2025/ND-CP, with the threshold of Decree 68/2026/ND-CP Article 8 clause 5
+as amended by Decree 141/2026/ND-CP from 2026-03-05 — "from 1 billion" before that day). From 2026-07-01 Decree
+254/2026/ND-CP replaces Decrees 123/2020 and 70/2025: such a household must still use e-invoices but chooses between
+invoices with the tax authority's code and cash register invoices (Article 6 clause 1 point d), so the pack no longer
+requires the cash register (reviewed by AI, needs checking against the original document / a qualified legal
+professional).
 
-Household businesses under Decree 68/2026/ND-CP (pack `vn` version 4; check the originals): revenue up to
-500 million VND a year pays no VAT or personal income tax (rule `household.tax_free_revenue`, counted once per
-household), and under 500 million VND e-invoices are not mandatory (rule `einvoice.not_required_below`, from
-2026-03-05). `TaxEngine::invoice_advice` turns the profile and these rules into what to issue for a sale;
+Household businesses under Decree 68/2026/ND-CP as amended by Decree 141/2026/ND-CP (in force 2026-01-01; pack `vn`
+version 5; reviewed by AI, needs checking against the original document / a qualified legal professional): revenue up
+to and including 1 billion VND a year pays no VAT or personal income tax for the whole 2026 tax year (rule
+`household.tax_free_revenue`, from 2026-01-01, counted once per household; tax already paid or withheld by a platform
+is offset or refunded — core does not do this yet), and up to 1 billion VND e-invoices are not mandatory (rule
+`einvoice.not_required_below`, from 2026-03-05; its value is 1 billion VND plus one đồng because the rule compares
+"below"). The 500 million VND threshold of pack version 4 was replaced from the start of the year by Decree
+141/2026/ND-CP. `TaxEngine::invoice_advice` turns the profile and these rules into what to issue for a sale;
 `orders` follows it: no automatic e-invoice when not required (the seller may still issue one by hand), a sales
 invoice for a seller outside the VAT credit method, a cash register invoice at the counter when required, and
-otherwise its own default (cash register invoice at the counter, `orders.invoice_kind` elsewhere). Between 500
-million and 1 billion VND the sources differ, so e-invoices count as required; unknown revenue too.
+otherwise its own default (cash register invoice at the counter, `orders.invoice_kind` elsewhere). Unknown revenue counts as required.
 
 ## Read the data
 
