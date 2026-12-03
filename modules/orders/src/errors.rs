@@ -85,8 +85,8 @@ pub(crate) fn idempotency_key_required() -> Error {
 pub(crate) fn quote_changed() -> Error {
     Error::conflict(
         "orders.quote_changed",
-        "Prices, discounts or fees changed: read the cart again and show it to the buyer before \
-         ordering.",
+        "Prices, discounts or fees changed: read the cart again (with `?buyer_kind=enterprise` when the \
+         `invoice_request` has `kind` `enterprise`) and show it to the buyer before ordering.",
     )
 }
 

@@ -13461,7 +13461,10 @@ type InvoicesBuyer {
 	address: String
 	email: String
 	"""
-	`consumer` or `business`.
+	`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+	agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+	code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+	declared, not paid" in Vietnam; mark a buyer so only when certain.
 	"""
 	kind: String
 	"""
@@ -13484,7 +13487,10 @@ input InvoicesBuyerInput {
 	address: String
 	email: String
 	"""
-	`consumer` or `business`.
+	`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+	agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+	code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+	declared, not paid" in Vietnam; mark a buyer so only when certain.
 	"""
 	kind: String
 	"""
@@ -13799,7 +13805,7 @@ type InvoicesLine {
 	prices_include_tax: Boolean
 	quantity: String
 	"""
-	VAT rate applied, e.g. `"8"`; `null` when not taxed.
+	VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
 	"""
 	rate_percent: String
 	tax: Money
@@ -13807,6 +13813,11 @@ type InvoicesLine {
 	total: Money
 	unit: String
 	unit_price: Money
+	"""
+	`true`: VAT "not declared, not paid" on this line (Vietnam: raw farm products resold by an enterprise to an
+	enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
+	"""
+	vat_not_declared: Boolean
 }
 
 """
@@ -14181,13 +14192,17 @@ type InvoicesVatSummaryRow {
 	net: Money
 	"""
 	VAT rate in percent as written on the lines, e.g. `"10"`; `null` for lines without a rate
-	(not subject to VAT).
+	(not subject to VAT, or not declared).
 	"""
 	rate_percent: String
 	"""
 	VAT: increases minus decrease adjustments.
 	"""
 	tax: Money
+	"""
+	`true`: lines with VAT "not declared, not paid" (raw farm products resold between enterprises in Vietnam).
+	"""
+	vat_not_declared: Boolean
 }
 
 """
@@ -34484,10 +34499,7 @@ input OrdersCheckoutRequestInput {
 	"""
 	custom_fields: JSON
 	installment: OrdersInstallmentRequestInput
-	"""
-	Company details for a VAT invoice (tax code, name, address).
-	"""
-	invoice_request: JSON
+	invoice_request: OrdersInvoiceRequestInput
 	note: String
 	"""
 	`cod`, `bank_transfer` (VietQR to the seller's account) or a method of the payment
@@ -34838,6 +34850,14 @@ Company details for a VAT invoice.
 input OrdersInvoiceRequestInput {
 	address: String
 	email: String
+	"""
+	`business` (default with a tax code: a household business, state agency or other buyer not known to be an
+	enterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit
+	tax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in
+	Vietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout
+	needs `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).
+	"""
+	kind: String
 	"""
 	Company name, required with `tax_code`.
 	"""
@@ -51327,7 +51347,14 @@ type Query {
 		"""
 		Token of a guest cart.
 		"""
-		cart_token: String
+		cart_token: String,
+		"""
+		Tax the quote for this kind of buyer: `consumer` (default), `business` or `enterprise`. Checking out with an
+		`invoice_request` of `kind` `enterprise` (and the enterprise's tax code) is priced for an enterprise, so get
+		the `quote_token` with `buyer_kind=enterprise` first: from 2026-01-01 raw farm products sold to an
+		enterprise carry no VAT in Vietnam.
+		"""
+		buyer_kind: String
 	): OrdersCart
 	"""
 	Status of a payment, for the QR code screen.
@@ -60331,6 +60358,12 @@ type TaxComponent {
 	"""
 	exempt: Boolean
 	"""
+	`true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale
+	(Vietnam: raw farm products resold between enterprises from 2026-01-01; "KKKNT" on the invoice). The
+	amount is 0 and `rate_percent` is `"0"`; it is neither `exempt` nor a 0% rate.
+	"""
+	not_declared: Boolean
+	"""
 	Rate in percent as a decimal string, e.g. `"8"`; `"0"` for a per-unit or exempt tax.
 	"""
 	rate_percent: String
@@ -60606,6 +60639,10 @@ type TaxTotal {
 	"""
 	base: Money
 	exempt: Boolean
+	"""
+	Not declared, not paid (see [`TaxComponent::not_declared`]).
+	"""
+	not_declared: Boolean
 	rate_percent: String
 	tax_kind: String
 }

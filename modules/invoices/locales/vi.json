@@ -9,7 +9,6 @@
   "field:must be 1 to 500 characters long": "phải dài 1 đến 500 ký tự",
   "field:must be 2000 to 2100": "phải từ 2000 đến 2100",
   "field:must be `active` or `inactive`": "phải là `active` hay `inactive`",
-  "field:must be `consumer` or `business`": "phải là `consumer` hay `business`",
   "field:must be `csv` or `xlsx`": "phải là `csv` hay `xlsx`",
   "field:must be `en` or `vi`": "phải là `en` hay `vi`",
   "field:must be `goods`, `service` or `note`": "phải là `goods`, `service` hay `note`",
@@ -72,5 +71,8 @@
   "text:See the documents, series and mandates of the units in your scope.": "Xem chứng từ, ký hiệu và uỷ nhiệm của các nút trong phạm vi của bạn.",
   "text:The tax authority accepted an e-invoice (`document_id`, `authority_code`).": "Cơ quan thuế đã chấp nhận một hoá đơn điện tử (`document_id`, `authority_code`).",
   "text:Write and change the print templates of documents for the units in your scope.": "Soạn và sửa mẫu in chứng từ cho các nút trong phạm vi của bạn.",
-  "text:Write, change and delete draft documents for the units in your scope.": "Lập, sửa và xoá chứng từ nháp cho các nút trong phạm vi của bạn."
+  "text:Write, change and delete draft documents for the units in your scope.": "Lập, sửa và xoá chứng từ nháp cho các nút trong phạm vi của bạn.",
+  "field:is required for an enterprise buyer": "là bắt buộc với người mua là doanh nghiệp",
+  "field:must be `consumer`, `business` or `enterprise`": "phải là `consumer`, `business` hoặc `enterprise`",
+  "field:must be the 10- or 13-digit tax code of an enterprise or cooperative, not a personal id": "phải là mã số thuế 10 hoặc 13 chữ số của doanh nghiệp, hợp tác xã, không phải số định danh cá nhân"
 }

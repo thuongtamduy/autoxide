@@ -77,8 +77,12 @@ fn adjustment_type(lines: &[EInvoiceLine]) -> &'static str {
     }
 }
 
-/// Thuế suất SePay nhận: `0`, `5`, `8`, `10`; `-2` là không chịu thuế.
-fn tax_rate(rate_percent: Option<&str>) -> Result<i64, Error> {
+/// Thuế suất SePay nhận: `0`, `5`, `8`, `10`; `-2` là không chịu thuế (KCT); `-1` là không kê khai, tính nộp
+/// (KKKNT — tài liệu "Create Electronic Invoice API" của SePay: `-1` "not declared / not subject to VAT calculation").
+fn tax_rate(rate_percent: Option<&str>, not_declared: bool) -> Result<i64, Error> {
+    if not_declared {
+        return Ok(-1);
+    }
     let Some(raw) = rate_percent else { return Ok(-2) };
     let raw = raw.trim();
     // `"8.00"` và `"8"` là một: bỏ số 0 thừa sau dấu chấm.
@@ -146,7 +150,10 @@ fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
     }
     // Hoá đơn bán hàng (mẫu 2): SePay bỏ qua thuế suất và tiền thuế, nên không gửi.
     if !sales {
-        item.insert("tax_rate".to_owned(), json!(tax_rate(line.rate_percent.as_deref())?));
+        item.insert(
+            "tax_rate".to_owned(),
+            json!(tax_rate(line.rate_percent.as_deref(), line.not_declared)?),
+        );
         item.insert("tax_amount".to_owned(), json!(line.tax.minor()));
     }
     Ok(Value::Object(item))
@@ -211,11 +218,17 @@ mod tests {
             (Some("10"), 10),
             (Some("10.00"), 10),
         ] {
-            assert_eq!(tax_rate(raw).unwrap(), wanted, "{raw:?}");
+            assert_eq!(tax_rate(raw, false).unwrap(), wanted, "{raw:?}");
         }
         for bad in ["3.5", "1", "100", "-2", "abc", ""] {
-            assert_eq!(tax_rate(Some(bad)).unwrap_err().code(), "einvoice.rejected", "{bad}");
+            assert_eq!(
+                tax_rate(Some(bad), false).unwrap_err().code(),
+                "einvoice.rejected",
+                "{bad}"
+            );
         }
+        // Không kê khai, tính nộp (nông sản thô bán giữa doanh nghiệp): `-1`, khác không chịu thuế `-2`.
+        assert_eq!(tax_rate(None, true).unwrap(), -1);
     }
 
     #[test]

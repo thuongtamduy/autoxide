@@ -9,6 +9,7 @@ fn rate(per_unit: bool) -> impl Strategy<Value = (Basis, i64, i64)> {
         4 => (0i64..=10_000).prop_map(|bp| (Basis::Percent, bp, 0)),
         u32::from(per_unit) => (0i64..=5_000).prop_map(|unit| (Basis::PerUnit, 0, unit)),
         1 => Just((Basis::Exempt, 0, 0)),
+        1 => Just((Basis::NotDeclared, 0, 0)),
     ]
 }
 
@@ -84,7 +85,7 @@ proptest! {
         for taxed in &computed.lines {
             prop_assert!(!taxed.net.is_negative(), "{:?}", taxed);
         }
-        let mut by_kind: BTreeMap<(String, bool), i128> = BTreeMap::new();
+        let mut by_kind: BTreeMap<(String, bool, bool), i128> = BTreeMap::new();
         for (taxed, (line, chain)) in computed.lines.iter().zip(&lines) {
             prop_assert_eq!(&taxed.line_id, &line.line_id);
             let taxes: i128 = taxed.taxes.iter().map(|tax| i128::from(tax.amount.minor())).sum();
@@ -98,16 +99,17 @@ proptest! {
                 if rate.basis == Basis::Percent && rate.rate_percent.is_zero() {
                     prop_assert!(tax.amount.is_zero(), "thuế suất 0% phải ra 0: {:?}", taxed);
                 }
-                if tax.exempt {
-                    prop_assert!(tax.amount.is_zero(), "thuế của dòng không chịu thuế: {:?}", taxed);
+                if tax.exempt || tax.not_declared {
+                    prop_assert!(tax.amount.is_zero(), "thuế của dòng không chịu thuế / không kê khai: {:?}", taxed);
                 }
+                prop_assert!(!(tax.exempt && tax.not_declared), "hai trạng thái cùng lúc: {:?}", taxed);
                 prop_assert!(!tax.amount.is_negative(), "thuế âm: {:?}", taxed);
-                *by_kind.entry((tax.tax_kind.clone(), tax.exempt)).or_default() += i128::from(tax.amount.minor());
+                *by_kind.entry((tax.tax_kind.clone(), tax.exempt, tax.not_declared)).or_default() += i128::from(tax.amount.minor());
             }
         }
-        let mut totals: BTreeMap<(String, bool), i128> = BTreeMap::new();
+        let mut totals: BTreeMap<(String, bool, bool), i128> = BTreeMap::new();
         for total in &computed.totals {
-            *totals.entry((total.tax_kind.clone(), total.exempt)).or_default() += i128::from(total.amount.minor());
+            *totals.entry((total.tax_kind.clone(), total.exempt, total.not_declared)).or_default() += i128::from(total.amount.minor());
         }
         prop_assert_eq!(by_kind, totals);
     }
@@ -429,7 +431,7 @@ pub(super) fn check_invariants(
             }
             // I2 ở dòng.
             let nominal_zero = match rate.basis {
-                Basis::Exempt => true,
+                Basis::Exempt | Basis::NotDeclared => true,
                 Basis::Percent => rate.rate_percent.is_zero(),
                 Basis::PerUnit => {
                     rate.per_unit.is_none_or(|unit| (unit.to_decimal() * quantity).is_zero())

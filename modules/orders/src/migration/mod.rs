@@ -13,6 +13,7 @@ mod m0015_warranty_fields;
 mod m0016_advance;
 mod m0017_list_indexes;
 mod m0018_refund_resend;
+mod m0019_line_tax_not_declared;
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -68,6 +69,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         ),
         // Gửi lại lượt hoàn an toàn: hạn nhận việc gửi, index cho job `orders.resend_refunds`.
         Box::new(m0018_refund_resend::Migration),
+        // Thuế dòng "không kê khai, tính nộp" (nông sản thô bán cho doanh nghiệp).
+        Box::new(m0019_line_tax_not_declared::Migration),
     ]
 }
 

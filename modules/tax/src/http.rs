@@ -433,9 +433,10 @@ pub(crate) struct QuoteRequest {
     /// The selling unit; default the tenant's root. Its tax profile (or the nearest above) decides
     /// the regime; without one the seller declares VAT by credit.
     seller_org_id: Option<Uuid>,
-    /// `consumer` (default) or `business`. Recorded in `snapshot`;
-    /// it does not change the rates or the invoice type yet (raw farm products resold between
-    /// enterprises, untaxed in Vietnam from 2026-01-01, have no category yet).
+    /// `consumer` (default), `business` or `enterprise`. Recorded in `snapshot`. A pack rule may depend on
+    /// it: in Vietnam from 2026-01-01, a line of category `vat.farm_produce_trade` sold by a VAT-credit seller to
+    /// an `enterprise` (enterprise, cooperative or union of cooperatives) carries VAT "not declared, not paid"
+    /// (`not_declared`, amount 0) instead of 5%. Use `enterprise` only when the buyer is certainly one.
     buyer_kind: Option<BuyerKind>,
     /// `exclusive`: amounts are before taxes; `inclusive`: they include them.
     price_mode: PriceMode,
@@ -479,8 +480,8 @@ async fn quote(
         currency,
         input.lines,
     );
-    if input.buyer_kind == Some(BuyerKind::Business) {
-        request = request.for_business();
+    if let Some(kind) = input.buyer_kind {
+        request = request.buyer(kind);
     }
     Ok(Data { data: service.quote(&tenant, request).await? })
 }

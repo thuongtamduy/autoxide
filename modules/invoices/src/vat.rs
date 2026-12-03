@@ -27,8 +27,8 @@ const COUNTED: [&str; 4] = ["issued", "submitting", "accepted", "adjusted"];
 /// Kỳ dài nhất (ngày).
 const MAX_DAYS: i64 = 366;
 
-/// (loại chứng từ, tiền tệ, thuế suất).
-type RowKey = (String, String, Option<String>);
+/// (loại chứng từ, tiền tệ, thuế suất, không kê khai).
+type RowKey = (String, String, Option<String>, bool);
 /// (trước thuế, thuế, số chứng từ) theo đơn vị nhỏ nhất.
 type Totals = (i64, i64, i64);
 
@@ -39,8 +39,10 @@ pub(crate) struct VatRow {
     /// Kind of document, e.g. `vat_invoice`.
     kind: String,
     /// VAT rate in percent as written on the lines, e.g. `"10"`; `null` for lines without a rate
-    /// (not subject to VAT).
+    /// (not subject to VAT, or not declared).
     rate_percent: Option<String>,
+    /// `true`: lines with VAT "not declared, not paid" (raw farm products resold between enterprises in Vietnam).
+    vat_not_declared: bool,
     /// Amount before tax: increases minus decrease adjustments.
     net: Money,
     /// VAT: increases minus decrease adjustments.
@@ -138,21 +140,24 @@ impl InvoicesService {
                         .with(document::Model::CURRENCY.eq(currency.clone())),
                 );
                 // `sum` / `count_distinct` của kernel ép về BIGINT trên cả hai database.
-                let sums: Vec<(Option<String>, i64, i64, i64)> = read
+                let sums: Vec<(Option<String>, bool, i64, i64, i64)> = read
                     .find::<line::Model>()
                     .filter(line::Model::DOCUMENT_ID.in_sub(ids))
                     .select((
                         line::Model::RATE_PERCENT,
+                        line::Model::VAT_NOT_DECLARED,
                         sum(line::Model::NET_MINOR),
                         sum(line::Model::TAX_MINOR),
                         count_distinct(line::Model::DOCUMENT_ID),
                     ))
                     .group_by(line::Model::RATE_PERCENT)
+                    .group_by(line::Model::VAT_NOT_DECLARED)
                     .all()
                     .await?;
                 let sign = if decrease { -1 } else { 1 };
-                for (rate, net, tax, count) in sums {
-                    let entry = rows.entry((kind.clone(), currency.clone(), rate)).or_default();
+                for (rate, not_declared, net, tax, count) in sums {
+                    let key = (kind.clone(), currency.clone(), rate, not_declared);
+                    let entry = rows.entry(key).or_default();
                     entry.0 += sign * net;
                     entry.1 += sign * tax;
                     entry.2 += count;
@@ -160,11 +165,12 @@ impl InvoicesService {
             }
         }
         rows.into_iter()
-            .map(|((kind, currency, rate_percent), (net, tax, documents))| {
+            .map(|((kind, currency, rate_percent, vat_not_declared), (net, tax, documents))| {
                 let currency = Currency::parse(&currency)?;
                 Ok(VatRow {
                     kind,
                     rate_percent,
+                    vat_not_declared,
                     net: Money::new(net, currency),
                     tax: Money::new(tax, currency),
                     documents,

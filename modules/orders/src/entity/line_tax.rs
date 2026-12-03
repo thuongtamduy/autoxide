@@ -11,6 +11,8 @@ pub struct Model {
     pub tax_code: String,
     pub rate: String,
     pub exempt: bool,
+    /// Thuế "không kê khai, tính nộp" (`TaxComponent::not_declared`): số thuế 0, khác `exempt`.
+    pub not_declared: bool,
     pub base_minor: i64,
     pub amount_minor: i64,
 }
