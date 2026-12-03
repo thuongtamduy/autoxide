@@ -78,31 +78,48 @@ fn host_uses(text: &str, names: &[String]) -> Vec<usize> {
         text.lines().map(|line| line.split("//").next().unwrap_or_default()).collect();
     let mut names = names.to_vec();
     let mut glob = false;
+    let mut in_group = false; // trong `use <tên>::{` nhiều dòng: `self as k` ở dòng sau cũng là bí danh
     for code in &lines {
-        for name in names.clone() {
-            let compact: String = code.split_whitespace().collect::<Vec<_>>().join(" ");
-            for head in [
-                format!("use {name} as "),
-                format!("crate {name} as "),
-                format!("use ::{name} as "),
-            ] {
-                if let Some(at) = compact.find(&head) {
-                    let alias: String = compact[at + head.len()..]
-                        .chars()
-                        .take_while(|c| c.is_alphanumeric() || *c == '_')
-                        .collect();
-                    if !alias.is_empty() && !names.contains(&alias) {
-                        names.push(alias);
-                    }
-                }
-            }
+        let compact: String = code.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut heads = Vec::new();
+        for name in &names {
+            heads.push(format!("use {name} as "));
+            heads.push(format!("crate {name} as "));
+            heads.push(format!("use ::{name} as "));
+            heads.push(format!("{name}::{{self as "));
             glob |= compact.contains(&format!("{name}::*"));
         }
+        let opens = names.iter().any(|name| compact.contains(&format!("{name}::{{")));
+        if in_group || opens {
+            heads.push("{self as ".to_owned());
+            heads.push(", self as ".to_owned());
+            if in_group {
+                heads.push("self as ".to_owned());
+            }
+        }
+        for head in heads {
+            for (at, _) in compact.match_indices(&head) {
+                let alias: String = compact[at + head.len()..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                if !alias.is_empty() && !names.contains(&alias) {
+                    names.push(alias);
+                }
+            }
+        }
+        in_group = (in_group || opens) && !compact.contains(';');
     }
     let mut found = Vec::new();
     let mut in_group = false; // đang trong `use <tên>::{` trải nhiều dòng
     for (index, code) in lines.iter().enumerate() {
-        let mut hit = names.iter().any(|name| path_at(code, &format!("{name}::host")));
+        let mut hit = names.iter().any(|name| {
+            let path = format!("{name}::host");
+            // Ranh giới phải: `autoxide_kernel::hostname` không phải mô-đun `host`.
+            path_positions(code, &path)
+                .iter()
+                .any(|at| !code[at + path.len()..].starts_with(is_ident))
+        });
         let opener = names.iter().find_map(|name| {
             let head = format!("{name}::{{");
             path_positions(code, &head).first().map(|at| at + head.len())
@@ -172,27 +189,74 @@ fn entries(manifest: &str) -> Vec<Entry> {
     let mut table = String::new();
     let mut depth = 0_i32;
     for (index, line) in manifest.lines().enumerate() {
-        let code = line.split('#').next().unwrap_or_default().trim();
+        let (code, delta) = toml_code(line);
+        let code = code.trim();
         if depth > 0 {
             if let Some(last) = found.last_mut() {
                 last.text.push(' ');
                 last.text.push_str(code);
             }
         } else if code.starts_with('[') {
-            table = code.trim_matches(|c| c == '[' || c == ']').trim().to_owned();
+            // Tên bảng có thể viết trong ngoặc kép: `[dependencies."autoxide-kernel"]`.
+            table = code
+                .trim_matches(|c| c == '[' || c == ']')
+                .chars()
+                .filter(|c| *c != '"' && *c != '\'')
+                .collect::<String>()
+                .trim()
+                .to_owned();
             continue;
         } else if code.is_empty() {
             continue;
         } else {
             found.push(Entry { line: index, table: table.clone(), text: code.to_owned() });
         }
-        depth += code
-            .chars()
-            .map(|c| i32::from(c == '[' || c == '{') - i32::from(c == ']' || c == '}'))
-            .sum::<i32>();
-        depth = depth.max(0);
+        depth = (depth + delta).max(0);
     }
     found
+}
+
+/// Phần mã của một dòng TOML (bỏ chú thích `#` nằm ngoài chuỗi) và số ngoặc `[`/`{` mở trừ đóng ngoài chuỗi — để
+/// `description = "a [b] # c"` không làm lệch các mục sau. Chuỗi nhiều dòng (`"""`) không xét: manifest phụ thuộc
+/// không dùng.
+fn toml_code(line: &str) -> (String, i32) {
+    let mut code = String::new();
+    let mut delta = 0;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for c in line.chars() {
+        match quote {
+            Some(open) => {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' && open == '"' {
+                    escaped = true;
+                } else if c == open {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '#' => break,
+                '"' | '\'' => quote = Some(c),
+                '[' | '{' => delta += 1,
+                ']' | '}' => delta -= 1,
+                _ => {}
+            },
+        }
+        code.push(c);
+    }
+    (code, delta)
+}
+
+/// Khoá của mục `khoá = …` (bỏ ngoặc kép): `"autoxide-kernel"` → `autoxide-kernel`.
+fn entry_key(compact: &str) -> String {
+    compact
+        .split('=')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| *c != '"' && *c != '\'')
+        .collect()
 }
 
 /// Phần đứng sau `dependencies.` của tên bảng (`dependencies.autoxide-kernel`, `target.x.dev-dependencies.k`).
@@ -244,10 +308,10 @@ fn enables_host(manifest: &str, testkit: bool) -> Vec<usize> {
         let passthrough = GATED.iter().any(|name| compact.contains(&format!("\"{name}/host\"")));
         let allowed_passthrough =
             testkit && entry.table == "features" && compact == "host=[\"autoxide-kernel/host\"]";
+        let key = entry_key(&compact);
         let inline_gated = is_dependency_list(&entry.table)
-            && (GATED.iter().any(|name| {
-                compact.starts_with(&format!("{name}=")) || compact.starts_with(&format!("{name}."))
-            }) || names_gated_package(&entry.text));
+            && (GATED.iter().any(|name| key == *name || key.starts_with(&format!("{name}.")))
+                || names_gated_package(&entry.text));
         let in_gated_table = gated_tables.contains(&entry.table.as_str());
         let enables = (passthrough && !allowed_passthrough)
             || ((inline_gated || in_gated_table) && lists_host(&entry.text));
@@ -268,7 +332,7 @@ fn renamed_kernel(manifest: &str) -> Vec<String> {
             continue;
         }
         let name = if is_dependency_list(&entry.table) {
-            compact.split('=').next().unwrap_or_default().to_owned()
+            entry_key(&compact)
         } else if let Some(name) = dependency_table(&entry.table) {
             name.to_owned()
         } else {
@@ -310,6 +374,11 @@ mod tests {
         let glob =
             "use autoxide_kernel::*;\nlet t = host::transfer::copy_modules;\nlet u = x::host::y;\n";
         assert_eq!(host_uses(glob, &kernel()), [1]);
+        let grouped = "use autoxide_kernel::{self as k, db};\nlet a = k::host::backup::read_file;\n\
+                       use autoxide_kernel::{\n    error,\n    self as kk,\n};\nlet b = kk::host::transfer::X;\n";
+        assert_eq!(host_uses(grouped, &kernel()), [1, 6]);
+        // Ranh giới phải: không phải mô-đun `host`.
+        assert!(host_uses("use autoxide_kernel::hostname::X;\n", &kernel()).is_empty());
         // Tên đổi trong Cargo.toml.
         let renamed = "use kern::host::backup;\n";
         assert_eq!(host_uses(renamed, &["autoxide_kernel".to_owned(), "kern".to_owned()]), [0]);
@@ -339,6 +408,11 @@ mod tests {
         let renamed_table = "[target.'cfg(unix)'.dependencies.kern]\npackage = \"autoxide-kernel\"\nfeatures = [\"host\"]\n";
         assert_eq!(enables_host(renamed_table, false), [2]);
         assert_eq!(renamed_kernel(renamed_table), ["kern"]);
+        // Chuỗi có ngoặc / `#` không làm lệch; khoá trong ngoặc kép vẫn bắt.
+        let strings = "[package]\ndescription = \"a [b] {c # d\"\n[dependencies]\n\
+                       \"autoxide-kernel\" = { workspace = true, features = [\"host\"] }\n\
+                       [dependencies.\"autoxide-testkit\"]\nfeatures = [\"host\"]\n";
+        assert_eq!(enables_host(strings, false), [3, 5]);
         // Không bật `host`: không báo.
         let fine = "[dependencies]\nautoxide-kernel = { workspace = true, features = [\"unstable\"] }\n\
                     [features]\nhost = []\n";
