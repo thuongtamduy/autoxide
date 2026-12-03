@@ -305,7 +305,7 @@ mod tests {
         let split_usd = split(&lines, usd_total, &rate(3000)).unwrap().unwrap();
         assert_eq!(split_usd.advance, Money::new(3_000, Currency::USD));
         // Cùng tiền tệ vẫn chạy.
-        let terms = Terms::parse(&json!({"fixed": {"amount": "20", "currency": "USD"}})).unwrap();
+        let terms = Terms::parse(&json!({"fixed": {"amount": "2000", "currency": "USD"}})).unwrap();
         assert_eq!(
             split(&lines, usd_total, &terms).unwrap().unwrap().advance,
             Money::new(2_000, Currency::USD)

@@ -338,7 +338,7 @@ async fn dieu_khoan_tra_truoc_khac_tien_te_cua_don_bi_tu_choi_luc_dat() {
         shop.orgs.set(
             shop.tree.a,
             "orders.preorder_advance",
-            json!({"fixed": {"amount": "20", "currency": "USD"}}),
+            json!({"fixed": {"amount": "2000", "currency": "USD"}}),
         );
         let shirt = shop.catalog.add(shop.tree.a, 100_000);
         shop.inventory.stock(shop.tree.a, shirt, 10);
@@ -367,8 +367,9 @@ async fn dieu_khoan_tra_truoc_khac_tien_te_cua_don_bi_tu_choi_luc_dat() {
         );
         let (_, seen) = buyer.send("GET", &format!("/carts/{cart}"), None).await;
         assert_eq!(minor(&seen["data"]["advance"]["lines"][0]["amount"]), 50_000, "{seen}");
-        let (id, paid) = place_paid(&shop, &[(phone, 1)]).await;
-        assert_eq!(paid, 50_000, "chỉ thu phần trả trước");
+        // Hàng sẵn 100.000 + phần phí giao 7.500, cộng trả trước cố định 50.000.
+        let (id, paid) = place_paid(&shop, &[(shirt, 1), (phone, 1)]).await;
+        assert_eq!(paid, 157_500, "hàng sẵn + phần trả trước");
         assert_eq!(mine(&shop, id).await["advance"]["status"], "advance_paid");
     })
     .await

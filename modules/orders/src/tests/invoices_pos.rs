@@ -669,7 +669,7 @@ async fn tien_te_cua_ca_la_tien_te_cua_cua_hang() {
         let (status, opened) = boss.send("POST", "/pos/shifts", Some(open("Q2", usd))).await;
         assert_eq!(status, StatusCode::CREATED, "{opened}");
         assert_eq!(opened["data"]["opening_cash"]["currency"], "USD", "{opened}");
-        assert_eq!(minor(&opened["data"]["opening_cash"]), 10_000);
+        assert_eq!(minor(&opened["data"]["opening_cash"]), 100);
     })
     .await
     .unwrap();
