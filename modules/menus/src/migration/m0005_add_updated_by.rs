@@ -1,31 +1,20 @@
 //! Cột `updated_by` của `menus_menus`: người tạo hay thay cây mục gần nhất (đề bài giao diện A6). Menu có sẵn để `NULL` (không biết ai sửa).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0005_add_updated_by"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("menus_menus")
-                    .add_column(schema::uuid_null("updated_by"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("menus_menus").add_column(schema::uuid_null("updated_by")));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(Table::alter().table("menus_menus").drop_column("updated_by").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("menus_menus").drop_column("updated_by"));
     }
 }

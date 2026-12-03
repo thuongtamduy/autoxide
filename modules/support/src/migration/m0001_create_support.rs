@@ -2,182 +2,138 @@
 //! đứng đầu mọi index; không foreign key sang bảng của module khác — chỉ giữ ID.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+pub(crate) fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: bool) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
+}
+
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0001_create_support"
     }
-}
 
-pub(crate) async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
-}
-
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("support_tickets")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::string_len("number", 32))
-                    // Người hỏi: tài khoản, hay email / số điện thoại của khách vãng lai.
-                    .col(schema::uuid_null("requester_user_id"))
-                    .col(schema::string_len_null("requester_email", 320))
-                    .col(schema::string_len_null("requester_phone", 32))
-                    .col(schema::string_len("requester_name", 200))
-                    .col(schema::string_len_null("locale", 16))
-                    .col(schema::timestamp_with_time_zone_null("verified_at"))
-                    // Token phiếu (chỉ bản băm) và mã xác thực một lần đang chờ (bản băm).
-                    .col(schema::string_len_null("token_hash", 64))
-                    .col(schema::string_len_null("otp_hash", 64))
-                    .col(schema::timestamp_with_time_zone_null("otp_expires_at"))
-                    .col(schema::integer("otp_attempts"))
-                    .col(schema::string_len("category", 64))
-                    .col(schema::string_len("priority", 16))
-                    .col(schema::string_len("status", 32))
-                    .col(schema::string_len_null("resolution", 32))
-                    .col(schema::string_len("subject", 200))
-                    .col(schema::string_len("channel", 32))
-                    .col(schema::uuid_null("assignee_user_id"))
-                    .col(schema::uuid_null("team_id"))
-                    .col(schema::timestamp_with_time_zone_null("first_response_due_at"))
-                    .col(schema::timestamp_with_time_zone_null("resolve_due_at"))
-                    .col(schema::timestamp_with_time_zone_null("first_responded_at"))
-                    // Đồng hồ hạn trả lời đang dừng (chờ người mua) từ lúc này.
-                    .col(schema::timestamp_with_time_zone_null("sla_paused_at"))
-                    .col(schema::timestamp_with_time_zone_null("solved_at"))
-                    .col(schema::timestamp_with_time_zone_null("closed_at"))
-                    .col(schema::boolean("breached"))
-                    .col(schema::uuid_null("case_id"))
-                    .col(schema::uuid_null("dispute_id"))
-                    .col(schema::uuid_null("follow_up_of"))
-                    .col(schema::boolean("escalated_to_platform"))
-                    .col(schema::small_integer_null("satisfaction"))
-                    .col(schema::string_len_null("satisfaction_note", 1000))
-                    // Trả lời tự động: người mua bấm "gặp nhân viên", số lần tự động liên tiếp.
-                    .col(schema::boolean("auto_reply_paused"))
-                    .col(schema::integer("auto_replies_in_row"))
-                    .col(schema::timestamp_with_time_zone("last_message_at"))
-                    .col(schema::string_len_null("reference", 300))
-                    .col(schema::string("search_key"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("support_tickets")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::string_len("number", 32))
+                // Người hỏi: tài khoản, hay email / số điện thoại của khách vãng lai.
+                .column(schema::uuid_null("requester_user_id"))
+                .column(schema::string_len_null("requester_email", 320))
+                .column(schema::string_len_null("requester_phone", 32))
+                .column(schema::string_len("requester_name", 200))
+                .column(schema::string_len_null("locale", 16))
+                .column(schema::timestamp_with_time_zone_null("verified_at"))
+                // Token phiếu (chỉ bản băm) và mã xác thực một lần đang chờ (bản băm).
+                .column(schema::string_len_null("token_hash", 64))
+                .column(schema::string_len_null("otp_hash", 64))
+                .column(schema::timestamp_with_time_zone_null("otp_expires_at"))
+                .column(schema::integer("otp_attempts"))
+                .column(schema::string_len("category", 64))
+                .column(schema::string_len("priority", 16))
+                .column(schema::string_len("status", 32))
+                .column(schema::string_len_null("resolution", 32))
+                .column(schema::string_len("subject", 200))
+                .column(schema::string_len("channel", 32))
+                .column(schema::uuid_null("assignee_user_id"))
+                .column(schema::uuid_null("team_id"))
+                .column(schema::timestamp_with_time_zone_null("first_response_due_at"))
+                .column(schema::timestamp_with_time_zone_null("resolve_due_at"))
+                .column(schema::timestamp_with_time_zone_null("first_responded_at"))
+                // Đồng hồ hạn trả lời đang dừng (chờ người mua) từ lúc này.
+                .column(schema::timestamp_with_time_zone_null("sla_paused_at"))
+                .column(schema::timestamp_with_time_zone_null("solved_at"))
+                .column(schema::timestamp_with_time_zone_null("closed_at"))
+                .column(schema::boolean("breached"))
+                .column(schema::uuid_null("case_id"))
+                .column(schema::uuid_null("dispute_id"))
+                .column(schema::uuid_null("follow_up_of"))
+                .column(schema::boolean("escalated_to_platform"))
+                .column(schema::small_integer_null("satisfaction"))
+                .column(schema::string_len_null("satisfaction_note", 1000))
+                // Trả lời tự động: người mua bấm "gặp nhân viên", số lần tự động liên tiếp.
+                .column(schema::boolean("auto_reply_paused"))
+                .column(schema::integer("auto_replies_in_row"))
+                .column(schema::timestamp_with_time_zone("last_message_at"))
+                .column(schema::string_len_null("reference", 300))
+                .column(schema::string("search_key"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         let t = "support_tickets";
-        index(manager, t, "support_tickets_number_unique", &["tenant_id", "number"], true).await?;
-        index(manager, t, "support_tickets_reference_unique", &["tenant_id", "reference"], true)
-            .await?;
+        index(plan, t, "support_tickets_number_unique", &["tenant_id", "number"], true);
+        index(plan, t, "support_tickets_reference_unique", &["tenant_id", "reference"], true);
+        index(plan, t, "support_tickets_org_idx", &["tenant_id", "org_id", "status", "id"], false);
         index(
-            manager,
-            t,
-            "support_tickets_org_idx",
-            &["tenant_id", "org_id", "status", "id"],
-            false,
-        )
-        .await?;
-        index(
-            manager,
+            plan,
             t,
             "support_tickets_assignee_idx",
             &["tenant_id", "assignee_user_id", "status", "id"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             t,
             "support_tickets_requester_idx",
             &["tenant_id", "requester_user_id", "id"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             t,
             "support_tickets_due_idx",
             &["tenant_id", "status", "resolve_due_at"],
             false,
-        )
-        .await?;
-        index(manager, t, "support_tickets_email_idx", &["tenant_id", "requester_email"], false)
-            .await?;
-        index(manager, t, "support_tickets_phone_idx", &["tenant_id", "requester_phone"], false)
-            .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("support_messages")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("ticket_id"))
-                    .col(schema::string_len("kind", 16))
-                    .col(schema::string_len("author_kind", 16))
-                    .col(schema::uuid_null("author_user_id"))
-                    .col(schema::text("body"))
-                    // Mảng JSON các ID của `media`, và người được nhắc tên trong ghi chú nội bộ.
-                    .col(schema::text("media_ids"))
-                    .col(schema::text("mentions"))
-                    .col(schema::timestamp_with_time_zone_null("hidden_at"))
-                    .col(schema::uuid_null("hidden_by"))
-                    .col(schema::string_len_null("hidden_reason", 500))
-                    .col(schema::boolean("ai_assisted"))
-                    .col(schema::boolean("auto_reply"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        index(plan, t, "support_tickets_email_idx", &["tenant_id", "requester_email"], false);
+        index(plan, t, "support_tickets_phone_idx", &["tenant_id", "requester_phone"], false);
+        plan.create_table(
+            Table::new("support_messages")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("ticket_id"))
+                .column(schema::string_len("kind", 16))
+                .column(schema::string_len("author_kind", 16))
+                .column(schema::uuid_null("author_user_id"))
+                .column(schema::text("body"))
+                // Mảng JSON các ID của `media`, và người được nhắc tên trong ghi chú nội bộ.
+                .column(schema::text("media_ids"))
+                .column(schema::text("mentions"))
+                .column(schema::timestamp_with_time_zone_null("hidden_at"))
+                .column(schema::uuid_null("hidden_by"))
+                .column(schema::string_len_null("hidden_reason", 500))
+                .column(schema::boolean("ai_assisted"))
+                .column(schema::boolean("auto_reply"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         index(
-            manager,
+            plan,
             "support_messages",
             "support_messages_ticket_idx",
             &["tenant_id", "ticket_id", "id"],
             false,
-        )
-        .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("support_links")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("ticket_id"))
-                    .col(schema::string_len("target", 300))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("ticket_id").col("target"))
-                    .to_owned(),
-            )
-            .await?;
-        index(manager, "support_links", "support_links_target_idx", &["tenant_id", "target"], false)
-            .await
+        );
+        plan.create_table(
+            Table::new("support_links")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("ticket_id"))
+                .column(schema::string_len("target", 300))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "ticket_id", "target"]),
+        );
+        index(plan, "support_links", "support_links_target_idx", &["tenant_id", "target"], false);
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in ["support_links", "support_messages", "support_tickets"] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

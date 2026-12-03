@@ -131,6 +131,12 @@ enum Command {
     /// Connects to the database (modules build their services) but does not need migrations.
     McpManifest,
 
+    /// Print the contract of the command line (commands, options, exit codes) as JSON.
+    ///
+    /// Kept in `docs/cli.json`; `cargo xtask api-diff` refuses breaking changes to it. Needs no
+    /// configuration and no database.
+    CliManifest,
+
     /// Print the GraphQL schema (SDL) projected from the OpenAPI document.
     ///
     /// The same schema is served at `/api/v1/graphql`; kept in `docs/schema.graphql`. Connects to
@@ -316,6 +322,11 @@ impl Autoxide {
     }
 }
 
+// Cây lệnh đầy đủ của chương trình chính thức (nguồn của `docs/cli.json`).
+fn cli_command() -> clap::Command {
+    Cli::command()
+}
+
 fn dispatch(command: Command) -> ExitCode {
     match command {
         Command::Ai(arguments) => commands::ai::run(&arguments),
@@ -333,6 +344,7 @@ fn dispatch(command: Command) -> ExitCode {
         Command::Modules(arguments) => commands::modules::run(&arguments),
         Command::Openapi => commands::openapi::run(),
         Command::McpManifest => commands::mcp_manifest::run(),
+        Command::CliManifest => commands::cli_manifest::run(cli_command()),
         Command::GraphqlSchema => commands::graphql_schema::run(),
         Command::Placement(arguments) => commands::placement::run(&arguments),
         Command::Restore(arguments) => commands::backup::restore(&arguments),

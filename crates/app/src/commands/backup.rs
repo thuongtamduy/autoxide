@@ -19,13 +19,13 @@ use autoxide_host::transfer::{CopiedTable, copy_modules};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::storage::Storage;
-use serde_json::Value;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
-use autoxide_host::backup::{self, FILES_DIR, FORMAT, MANIFEST, private_dir, read_file};
+pub(crate) use super::backup_format::read_manifest;
+use autoxide_host::backup::{self, FILES_DIR, MANIFEST, private_dir, read_file};
 
 use super::backup_checks::{open_checked, placements_to_restore};
 
@@ -408,23 +408,6 @@ fn same_device(_: &Path, _: &Path) -> Option<bool> {
     None
 }
 
-pub(crate) async fn read_manifest(directory: &Path) -> Result<Value, String> {
-    let path = directory.join(MANIFEST);
-    let text = tokio::fs::read_to_string(&path).await.map_err(|error| {
-        format!("{} is not a backup made by `autoxide backup`: {error}", directory.display())
-    })?;
-    let manifest: Value = serde_json::from_str(&text)
-        .map_err(|error| format!("{} is damaged: {error}", path.display()))?;
-    if manifest["format"].as_u64() != Some(FORMAT) {
-        return Err(format!(
-            "{} has backup format {}, this version reads format {FORMAT}",
-            path.display(),
-            manifest["format"]
-        ));
-    }
-    Ok(manifest)
-}
-
 /// Đưa mọi file trong `directory` (khoá = đường dẫn tương đối) vào nơi lưu.
 pub(crate) async fn load_files(storage: Arc<dyn Storage>, directory: &Path) -> Result<u64, String> {
     let mut files = 0;
@@ -480,6 +463,7 @@ mod tests {
     use autoxide_kernel::tenancy::TenantContext;
     use autoxide_testkit::TestDatabase;
     use futures_util::{StreamExt as _, TryStreamExt as _};
+    use serde_json::Value;
 
     /// Thư mục tạm của một bài test, xoá khi xong.
     struct Scratch(PathBuf);

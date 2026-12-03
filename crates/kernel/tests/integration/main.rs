@@ -91,6 +91,7 @@ mod setting_system;
 mod stack;
 mod statement_reuse;
 mod summary;
+mod sync_timeout;
 mod tags_access;
 mod tenancy;
 mod tenancy_adopt;

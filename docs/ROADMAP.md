@@ -135,7 +135,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
         - [x] Đợt 1–2: lớp `migration::{Migration, Plan, Table, Alter, Index, DataStep}` + gate `migration-legacy`;
               ~60 migration kernel / testkit chuyển sang `Plan`, ảnh chụp không đổi (effd950e); baseline 220 file
-        - [ ] Đợt 3: module (~205 file), theo cụm
+        - [ ] Đợt 3: module, theo cụm — cụm A (14 module, 79b14db1) và cụm B (7 module, 44a95eb6) xong, baseline 158
+              file; còn: gate `raw-sql` bỏ qua file migration (đúng ngoại lệ trong DECISIONS); module có hàm phụ dựng bảng
+              riêng (content, notifications, orders, plans, inventory, promotions, shipping); bước dữ liệu (media m0005,
+              compliance, audit m0004/m0008 — chuỗi băm, kiểm độc lập); auth, comments, forms, newsletter, notes.
+              Công cụ chuyển máy móc: nhánh `claude/g2-converter` (`xtask/scratch/to_plan.py`)
         - [ ] Đợt cuối: đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
@@ -281,11 +285,15 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       các module còn lại theo cụm; test cả SQLite và Postgres — xong (7c18881e): `POST /api/v1/graphql`, schema chiếu từ
       OpenAPI nên mọi module có sẵn, field chạy handler REST (permission, khách, idempotency, rate limit từng field),
       `Manifest::graphql` cho quan hệ, `docs/schema.graphql` qua `regen`; kiểm độc lập 4 vòng, không còn mục mở
-  - [ ] Lô ghi đồng bộ `/api/v1/kernel/sync/batch` (`sync_router`): không có timeout bên trong lớp idempotency → hết giờ
-        giữa chừng có thể chạy lệnh ghi hai lần khi gửi lại; dùng lại `field_deadline` của `http/graphql.rs` (lỗi có sẵn,
-        kiểm độc lập G7 nêu; chạm idempotency — kiểm độc lập)
-  - [ ] Tách `crates/kernel/src/http/mod.rs` (~899 dòng, >800) theo trách nhiệm
-  - [ ] Lỗi riêng của GraphQL (`graphql_invalid_query`, `too_deep`…) chưa qua lớp dịch (chỉ tiếng Anh)
+  - [x] Lô ghi đồng bộ `sync_router`: hạn từng lệnh bên trong lớp idempotency (`call_deadline`), lệnh bị cắt lưu "không
+        rõ kết quả", lưu hỏng thì thử lại tới sát hết khoá; kiểm độc lập 5 vòng (9b493668)
+    - [ ] Rủi ro còn lại: store idempotency không rào theo lần chạy (lọc thêm `locked_until` / run token) và tắt êm chưa
+          chờ task đã tách (`TaskTracker`) → còn khe ghi hai lần khi database không tới được tới lúc hết khoá; lệnh tách
+          ra chạy tiếp sau khi client ngắt, không qua `max_connections` (cân semaphore); lệnh bị cắt và lệnh chưa chạy
+          cùng mã `request_timeout`; `TestApp::statements` không đếm câu trong task tách ra
+  - [x] Tách `crates/kernel/src/http/mod.rs` theo trách nhiệm (a332ec1a, còn 641 dòng)
+  - [x] Lỗi riêng của GraphQL qua lớp dịch (`Accept-Language`, 8 khoá vi) (198d3b4e); còn `approval_required` của
+        GraphQL chỉ tiếng Anh
   - [ ] **(Sau 1.0)** Module khai quan hệ `Manifest::graphql` (bắt đầu từ `notes`); quan hệ `one` chỉ đọc trang đầu
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
