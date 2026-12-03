@@ -21,6 +21,7 @@ use std::fmt;
 use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{ConnectionTrait, DbErr};
 
+use super::started::Loaded;
 use super::{Module, ModuleError, Modules, module_name_problems};
 use crate::config::Setting;
 use crate::database::Database;
@@ -189,16 +190,16 @@ impl fmt::Display for SelectionError {
 impl std::error::Error for SelectionError {}
 
 pub(super) struct Selected {
-    pub(super) modules: Vec<Box<dyn Module>>,
+    pub(super) modules: Vec<Loaded>,
     pub(super) inactive: Vec<InactiveModule>,
     /// The turned-off modules themselves, in registration order (dormant mode).
-    pub(super) dormant: Vec<Box<dyn Module>>,
+    pub(super) dormant: Vec<Loaded>,
     /// `(module enabled along, module that needs it)`.
     pub(super) implied: Vec<(&'static str, &'static str)>,
 }
 
 /// An error in a module's declaration (the module author's error, not the installer's).
-fn declaration_problems(modules: &[Box<dyn Module>]) -> Vec<String> {
+fn declaration_problems(modules: &[Loaded]) -> Vec<String> {
     let names: Vec<&str> = modules.iter().map(|module| module.name()).collect();
     let mut problems = module_name_problems(&names);
     for (position, module) in modules.iter().enumerate() {
@@ -209,7 +210,7 @@ fn declaration_problems(modules: &[Box<dyn Module>]) -> Vec<String> {
                 MODULES.name
             ));
         }
-        for dependency in module.depends_on() {
+        for dependency in module.manifest().depends_on {
             let Some(found) = names.iter().position(|other| *other == dependency) else {
                 problems.push(format!(
                     "module `{name}` depends on `{dependency}`, which is not registered"
@@ -222,8 +223,8 @@ fn declaration_problems(modules: &[Box<dyn Module>]) -> Vec<String> {
                      `{name}`"
                 ));
             }
-            if module.stability() == Stability::Official
-                && modules[found].stability() == Stability::Experimental
+            if module.manifest().stability == Stability::Official
+                && modules[found].manifest().stability == Stability::Experimental
             {
                 problems.push(format!(
                     "official module `{name}` depends on experimental module `{dependency}`; an \
@@ -240,13 +241,14 @@ pub(super) fn select(
     modules: Vec<Box<dyn Module>>,
     selection: &Selection,
 ) -> Result<Selected, SelectionError> {
+    let modules: Vec<Loaded> = modules.into_iter().map(Loaded::new).collect();
     let problems = declaration_problems(&modules);
     if !problems.is_empty() {
         return Err(SelectionError::Modules(ModuleError::new(problems.join("; "))));
     }
     let names: Vec<&'static str> = modules.iter().map(|module| module.name()).collect();
     let dependencies: BTreeMap<&str, Vec<&'static str>> =
-        modules.iter().map(|module| (module.name(), module.depends_on())).collect();
+        modules.iter().map(|module| (module.name(), module.manifest().depends_on)).collect();
     let mut problems = Vec::new();
 
     // Tên gõ sai: nói rõ tên nào hợp lệ.
@@ -269,7 +271,7 @@ pub(super) fn select(
     // Module core buộc phải có: module tự khai `essential`, cùng mọi thứ chúng cần.
     let mut essential: BTreeMap<&str, Option<&str>> = modules
         .iter()
-        .filter(|module| module.essential())
+        .filter(|module| module.manifest().essential)
         .map(|module| (module.name(), None))
         .collect();
     let mut queue: Vec<&str> = essential.keys().copied().collect();
@@ -301,7 +303,7 @@ pub(super) fn select(
             let name = module.name();
             let in_base = match base {
                 Base::Core => false,
-                Base::Official => module.stability() == Stability::Official,
+                Base::Official => module.manifest().stability == Stability::Official,
                 Base::All => true,
             };
             essential.contains_key(name)
@@ -350,8 +352,8 @@ pub(super) fn select(
         } else {
             inactive.push(InactiveModule {
                 name: module.name(),
-                description: module.description(),
-                stability: module.stability(),
+                description: module.manifest().description,
+                stability: module.manifest().stability,
             });
             dormant.push(module);
         }
@@ -405,7 +407,7 @@ impl Modules {
         selection: &Selection,
     ) -> Result<Self, SelectionError> {
         let selected = select(modules, selection)?;
-        let mut registered = Modules::new(selected.modules).map_err(SelectionError::Modules)?;
+        let mut registered = Modules::build(selected.modules).map_err(SelectionError::Modules)?;
         registered.selection_text = selection.text.clone();
         registered.inactive = selected.inactive;
         registered.dormant = selected.dormant;
@@ -526,7 +528,7 @@ impl Modules {
         while index < needed.len() {
             let name = needed[index];
             if let Some(module) = self.dormant.iter().find(|module| module.name() == name) {
-                for dependency in module.depends_on() {
+                for dependency in module.manifest().depends_on {
                     if !needed.contains(&dependency) {
                         needed.push(dependency);
                     }

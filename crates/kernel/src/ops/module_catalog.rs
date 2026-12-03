@@ -33,7 +33,6 @@ use crate::error::Error;
 use crate::i18n::Language;
 use crate::mcp::Tool;
 use crate::migration::{Migrator, ModuleMigrations};
-use crate::module::Module;
 use crate::response::{Data, Problem};
 
 /// Permission to view the module registry.
@@ -109,7 +108,7 @@ impl ModuleCatalog {
     /// Fills the registry from the modules that have started. Call once; later calls are ignored.
     pub(crate) fn fill(
         &self,
-        modules: &[Box<dyn Module>],
+        modules: &[crate::module::Loaded],
         entitlements: &crate::entitlement::EntitlementCatalog,
     ) {
         let entries = modules
@@ -126,7 +125,7 @@ impl ModuleCatalog {
                 // trạng thái báo lỗi (module `auth`, `webhooks`).
                 let set = ModuleMigrations::new(name, migrations).with_upgrades(module.upgrades());
                 let migrator = Migrator::new(vec![set]).ok();
-                let mut info = ModuleInfo::describe(module.as_ref(), position, migration_names);
+                let mut info = ModuleInfo::describe(module, position, migration_names);
                 info.always_enabled = entitlements.is_always_enabled(name);
                 info.requires =
                     entitlements.requires(name).into_iter().map(str::to_owned).collect();
@@ -137,7 +136,9 @@ impl ModuleCatalog {
         let _ = self.entries.set(entries);
         let checks = modules
             .iter()
-            .flat_map(|module| module.checks().into_iter().map(|check| (module.name(), check)))
+            .flat_map(|module| {
+                module.registered().checks.into_iter().map(|check| (module.name(), check))
+            })
             .collect();
         let _ = self.checks.set(checks);
     }
@@ -320,18 +321,24 @@ pub(crate) struct ModuleInfo {
 }
 
 impl ModuleInfo {
-    fn describe(module: &dyn Module, position: usize, migrations: Vec<String>) -> Self {
+    fn describe(module: &crate::module::Loaded, position: usize, migrations: Vec<String>) -> Self {
         let name = module.name();
-        let mut languages: Vec<String> =
-            module.translations().into_iter().map(|(language, _)| language.to_owned()).collect();
+        let mut languages: Vec<String> = module
+            .manifest()
+            .translations
+            .into_iter()
+            .map(|(language, _)| language.to_owned())
+            .collect();
         languages.sort();
         languages.dedup();
-        let deprecations = module.deprecations();
+        let deprecations = module.manifest().deprecations;
         ModuleInfo {
             name: name.to_owned(),
-            description: module.description().to_owned(),
+            description: module.manifest().description.to_owned(),
             resources: module
-                .mcp_resources()
+                .registered()
+                .mcp_resources
+                .clone()
                 .into_iter()
                 .map(|resource| {
                     let resource = resource.qualify(name);
@@ -349,7 +356,9 @@ impl ModuleInfo {
                 })
                 .collect(),
             prompts: module
-                .prompts()
+                .registered()
+                .prompts
+                .clone()
                 .into_iter()
                 .map(|prompt| ModulePrompt {
                     name: format!("{name}.{}", prompt.name()),
@@ -373,7 +382,8 @@ impl ModuleInfo {
             internal: INTERNAL.contains(&name),
             position: u32::try_from(position).unwrap_or(u32::MAX),
             permissions: module
-                .permissions()
+                .manifest()
+                .permissions
                 .into_iter()
                 .map(|permission| ModulePermission {
                     name: permission.name().to_owned(),
@@ -382,7 +392,8 @@ impl ModuleInfo {
                 })
                 .collect(),
             events: module
-                .events()
+                .manifest()
+                .events
                 .into_iter()
                 .map(|event| ModuleEvent {
                     name: event.name().to_owned(),
@@ -394,13 +405,22 @@ impl ModuleInfo {
                 })
                 .collect(),
             subscriptions: module
-                .subscriptions()
+                .registered()
+                .subscriptions
+                .clone()
                 .iter()
                 .map(|subscription| subscription.event().to_owned())
                 .collect(),
-            jobs: module.jobs().iter().map(|job| job.kind().to_owned()).collect(),
+            jobs: module
+                .registered()
+                .jobs
+                .clone()
+                .iter()
+                .map(|job| job.kind().to_owned())
+                .collect(),
             schedules: module
-                .schedules()
+                .manifest()
+                .schedules
                 .into_iter()
                 .map(|schedule| ModuleSchedule {
                     name: schedule.name.to_owned(),
@@ -409,7 +429,9 @@ impl ModuleInfo {
                 })
                 .collect(),
             tools: module
-                .tools()
+                .registered()
+                .tools
+                .clone()
                 .into_iter()
                 .map(|tool| {
                     let tool = tool.qualify(name);
@@ -458,7 +480,8 @@ impl ModuleInfo {
                 .map(|name| ModuleMigration { name, applied: None })
                 .collect(),
             features: module
-                .features()
+                .manifest()
+                .features
                 .into_iter()
                 .map(|feature| ModuleFeature {
                     key: feature.key().to_owned(),
@@ -466,7 +489,8 @@ impl ModuleInfo {
                 })
                 .collect(),
             limits: module
-                .limits()
+                .manifest()
+                .limits
                 .into_iter()
                 .map(|limit| {
                     let kind = limit.kind();
@@ -490,7 +514,7 @@ impl ModuleInfo {
                 .collect(),
             always_enabled: false,
             requires: Vec::new(),
-            stability: module.stability().as_str().to_owned(),
+            stability: module.manifest().stability.as_str().to_owned(),
         }
     }
 }

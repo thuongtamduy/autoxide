@@ -46,6 +46,16 @@ pub fn index_source_table(table: &str) -> Option<&'static str> {
     database::TEXT_INDEXES.iter().find(|target| target.owns_table(table)).map(|target| target.table)
 }
 
+/// The FTS5 tables (SQLite) the kernel builds for its "contains" indexes, as a SQL list of quoted names (`'a','b'`)
+/// for `IN (...)`. Backup, relocation and rollback skip exactly these (rebuilt from the source table by triggers):
+/// a name pattern such as `*_text` would also skip a module's own virtual table that happens to end in `_text`.
+/// The names come from the kernel's constant list, never from input.
+pub(crate) fn text_index_tables_sql() -> String {
+    let names: Vec<String> =
+        database::TEXT_INDEXES.iter().map(|target| format!("'{}'", target.index_name())).collect();
+    names.join(",")
+}
+
 /// Whether `index` on `table` is a "contains" index the kernel builds (Postgres: the GIN trigram index
 /// `<table>_<column>_text`, exact name, on its source table only). It indexes a text column, not the tenant: every
 /// search through it keeps the caller's tenant condition on the same table. Schema checks skip it for that reason.

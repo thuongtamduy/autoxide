@@ -294,11 +294,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [ ] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
-      — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; còn: lần chạy CI đầu để đặt số gốc trong
-      `docs/quality/load-baseline.json` (đang `null`, chưa chặn được hồi quy nào)
-      - [ ] `scripts/loadtest.sh` gửi `POST /files` không kèm `Idempotency-Key`: từ khi POST cần quyền bắt buộc khoá
-            (G4) đo này nhận 400 thay vì ghi thật; `oha` không sinh khoá khác nhau mỗi request (cùng một khoá thì thành
-            phát lại, đo sai). Cần công cụ / cách đo ghi khác rồi chạy lại `load.yml` và sửa số gốc của các dòng ghi
+      — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; số gốc đã đặt (02–03/12/2026)
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
       tiên dưới 30 phút; nâng cấp trong CI 100% thành công kể cả nhiều khách; agent thật làm xong việc mẫu trên 90%; p95
       đường nóng không tệ đi giữa hai bản
@@ -475,9 +471,22 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
         60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
         hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
-- [ ] `POST /tax/quote` nhận `buyer_kind` (`business` / `consumer`) mà service thuế không dùng tới (không đổi
-      loại hoá đơn hay thuế) — mutation testing của `tax` thấy; cần người có chuyên môn xem có phải thiếu nghiệp vụ
-      (chạm thuế, không tự sửa)
+- [ ] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
+      cứ và phạm vi ở `docs/DECISIONS.md` mục engine thuế) — hiện `buyer_kind` của `POST /tax/quote` chỉ ghi vào
+      `snapshot`, người bán buôn nông sản thô cho doanh nghiệp đang không có nhóm thuế đúng. Thiết kế: (1) gói `vn` thêm
+      nhóm `vat.farm_produce_trade` 5% từ 01/7/2025 và một `rule` có ngày hiệu lực từ 01/01/2026 (nhóm áp dụng, chế độ
+      người bán `vat_credit`, loại người mua) — không viết cứng trong engine; người bán phải là doanh nghiệp / hợp tác
+      xã theo phương pháp khấu trừ (`vat_credit` gồm cả đơn vị sự nghiệp… — hồ sơ thuế cần biết loại người bán);
+      (2) ngoại lệ chỉ áp khi người mua được đánh dấu **rõ** là doanh nghiệp / hợp tác xã (loại mới, vd `enterprise`),
+      `business` chung chung hay không rõ vẫn 5% — vì thu thiếu thì người bán chịu; `orders` (`invoicing.rs` `buyer_of`)
+      đang coi "có mã số thuế" là `business`, gồm cả số định danh 12 số và cơ quan nhà nước — phải tách; (3) `orders`
+      (`pricing.rs`) tính thuế lúc thanh toán không truyền loại người mua — phải truyền, không thì tổng tiền đơn lệch hoá
+      đơn; (4) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác `exempt` và 0%) đi qua
+      `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice; (5) test SQLite + Postgres
+      hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn cần người có chuyên môn xác nhận trước
+- [ ] Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
+      thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
+      `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`

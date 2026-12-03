@@ -16,6 +16,7 @@ use crate::event::EventCatalog;
 use crate::i18n::Translations;
 use crate::privacy::PersonalDataExport;
 
+use super::started::Loaded;
 use super::{Apis, Module, StartContext, module_name_problems};
 
 mod runtime;
@@ -47,7 +48,7 @@ impl std::error::Error for ModuleError {}
 pub struct Modules {
     // `Box<dyn Module>`: mỗi module là một kiểu khác nhau; `dyn` cho phép để chung
     // một danh sách và gọi qua trait.
-    modules: Vec<Box<dyn Module>>,
+    modules: Vec<Loaded>,
     permissions: PermissionCatalog,
     events: EventCatalog,
     translations: Translations,
@@ -108,7 +109,7 @@ pub struct Modules {
     pub(super) inactive: Vec<super::InactiveModule>,
     /// The turned-off modules themselves (dormant mode, step 70 P9): their declarations (tables, migrations,
     /// split / merge policy) and [`Module::dormant`](super::Module::dormant).
-    pub(super) dormant: Vec<Box<dyn super::Module>>,
+    pub(super) dormant: Vec<Loaded>,
     /// The account-deletion handlers turned-off modules registered in `dormant`, filled at `start`.
     dormant_subscriptions: Vec<(&'static str, crate::event::Subscription)>,
     /// `(module enabled along, module that needs it)` (`Modules::select`).
@@ -125,6 +126,11 @@ impl Modules {
     /// tables, e.g. signing keys) and `antispam` (spam protection). Any module can `require` what
     /// they publish.
     pub fn new(modules: Vec<Box<dyn Module>>) -> Result<Self, ModuleError> {
+        Self::build(modules.into_iter().map(Loaded::new).collect())
+    }
+
+    /// [`new`](Self::new) for modules already wrapped for the registry.
+    pub(super) fn build(modules: Vec<Loaded>) -> Result<Self, ModuleError> {
         let mut problems = Vec::new();
         // `me`: tiền tố `/api/v1/me` của các endpoint "của tôi" do kernel phục vụ.
         for reserved in [crate::builtin::NAME, crate::antispam::module::NAME, crate::user_flags::ME]
@@ -135,7 +141,7 @@ impl Modules {
         }
         // Một khái niệm một đường: module có manifest mà còn cài hàm khai báo cũ thì hàm cũ âm thầm thắng manifest.
         for module in &modules {
-            let old = super::started::static_overrides(module.as_ref());
+            let old = super::started::static_overrides(module.module());
             if !old.is_empty() {
                 problems.push(super::started::mixed_message(module.name(), &old));
             }
@@ -144,7 +150,7 @@ impl Modules {
         // Danh sách lý do (bước 51 P18): kiểm khai báo, giữ trong sổ cho kernel và module đọc.
         let mut reason_lists = Vec::new();
         for module in &modules {
-            let lists = module.reason_lists();
+            let lists = module.manifest().reason_lists;
             crate::ops::reasons::check(module.name(), &lists, &mut problems);
             reason_lists.extend(lists);
         }
@@ -152,15 +158,18 @@ impl Modules {
         // Câu khách đổi được (bước 51 P21).
         let mut texts = Vec::new();
         for module in &modules {
-            let declared = module.overridable_texts();
+            let declared = module.manifest().overridable_texts;
             crate::ops::texts::check(module.name(), &declared, &mut problems);
             texts.extend(declared);
         }
         catalog.text_overrides().fill(texts);
         // Loại bản ghi nhận trường tự định nghĩa (bước 51 P19).
-        catalog
-            .custom_fields()
-            .fill(modules.iter().flat_map(|module| module.custom_field_targets()).collect());
+        catalog.custom_fields().fill(
+            modules
+                .iter()
+                .flat_map(|module| module.manifest().unstable.custom_field_targets)
+                .collect(),
+        );
         let client_configs = crate::ops::client_config::ClientConfigs::default();
         let user_flags = crate::user_flags::Handle::default();
         let keys = crate::secret::KeyConfig::default();
@@ -170,8 +179,8 @@ impl Modules {
         let orgs = crate::tenancy::domains::OrgSlot::default();
         let moves = crate::tenancy::moves::MoveSetup::default();
         let backlog = crate::job::backlog::BacklogModules::default();
-        let mut all: Vec<Box<dyn Module>> = vec![
-            Box::new(crate::builtin::KernelModule::new(
+        let mut all: Vec<Loaded> = vec![
+            Loaded::new(Box::new(crate::builtin::KernelModule::new(
                 catalog.clone(),
                 client_configs.clone(),
                 user_flags.clone(),
@@ -184,19 +193,21 @@ impl Modules {
                     moves: moves.clone(),
                 },
                 backlog.clone(),
-            )),
-            Box::new(crate::antispam::module::AntispamModule::default()),
+            ))),
+            Loaded::new(Box::new(crate::antispam::module::AntispamModule::default())),
         ];
         all.extend(modules);
         let modules = all;
         let names: Vec<&str> = modules.iter().map(|module| module.name()).collect();
         problems.extend(module_name_problems(&names));
-        let declared = modules.iter().map(|module| (module.name(), module.permissions())).collect();
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().permissions)).collect();
         let permissions = PermissionCatalog::new(declared).unwrap_or_else(|errors| {
             problems.extend(errors);
             PermissionCatalog::default()
         });
-        let declared = modules.iter().map(|module| (module.name(), module.events())).collect();
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().events)).collect();
         let events = EventCatalog::new(declared).unwrap_or_else(|errors| {
             problems.extend(errors);
             EventCatalog::default()
@@ -216,7 +227,10 @@ impl Modules {
         }
         let resource_events = checked_resource_events(&modules, &events, &mut problems);
         // Nguồn số liệu báo cáo (bước 38): chỉ event của chính module, đã khai.
-        let declared = modules.iter().map(|module| (module.name(), module.facts())).collect();
+        let declared = modules
+            .iter()
+            .map(|module| (module.name(), module.manifest().unstable.facts))
+            .collect();
         let facts = crate::report::FactCatalog::new(declared, &events).unwrap_or_else(|errors| {
             problems.extend(errors);
             crate::report::FactCatalog::default()
@@ -225,7 +239,13 @@ impl Modules {
         // module.
         let declared = modules
             .iter()
-            .map(|module| (module.name(), module.analytics_events(), module.funnels()))
+            .map(|module| {
+                (
+                    module.name(),
+                    module.manifest().unstable.analytics_events,
+                    module.manifest().unstable.funnels,
+                )
+            })
             .collect();
         let analytics =
             crate::analytics::AnalyticsCatalog::new(declared, &events).unwrap_or_else(|errors| {
@@ -235,7 +255,7 @@ impl Modules {
         let mut seen = Vec::new();
         let mut declared_settings = Vec::new();
         for module in &modules {
-            let declared = module.tenant_settings();
+            let declared = module.manifest().tenant_settings;
             problems.extend(crate::tenancy::settings::declaration_problems(
                 module.name(),
                 &declared,
@@ -251,7 +271,7 @@ impl Modules {
         let mut seen = tenant_names;
         let mut declared_org_settings = Vec::new();
         for module in &modules {
-            let declared = module.org_settings();
+            let declared = module.manifest().org_settings;
             problems.extend(crate::tenancy::org_settings::declaration_problems(
                 module.name(),
                 &declared,
@@ -263,7 +283,12 @@ impl Modules {
         let declared = modules
             .iter()
             .map(|module| {
-                (module.name(), module.always_enabled(), module.features(), module.limits())
+                (
+                    module.name(),
+                    module.manifest().always_enabled,
+                    module.manifest().features,
+                    module.manifest().limits,
+                )
             })
             .collect();
         let (entitlement_catalog, entitlement_problems) =
@@ -274,18 +299,20 @@ impl Modules {
         catalog.blocks().fill(
             modules
                 .iter()
-                .map(|module| (module.name(), module.features(), module.blocks()))
+                .map(|module| {
+                    (module.name(), module.manifest().features, module.manifest().unstable.blocks)
+                })
                 .collect(),
             entitlements.clone(),
             &mut problems,
         );
         for module in &modules {
-            for deprecation in module.deprecations() {
+            for deprecation in module.manifest().deprecations {
                 problems.extend(deprecation.problems(module.name()));
             }
         }
         let declared =
-            modules.iter().map(|module| (module.name(), module.translations())).collect();
+            modules.iter().map(|module| (module.name(), module.manifest().translations)).collect();
         let translations = Translations::new(declared).unwrap_or_else(|errors| {
             problems.extend(errors);
             Translations::default()
@@ -296,19 +323,20 @@ impl Modules {
         // không lọc theo khách (chốt `global` của `db`). Bảng có `tenant_id` vẫn được là control-plane
         // (sổ thuê bao, tên miền của khách), nhưng record `global` trên nó bị `check_records` chặn.
         for module in &modules {
-            for table in module.control_plane_tables() {
+            for table in module.manifest().control_plane_tables {
                 problems.extend(crate::db::control_plane_prefix_problem(module.name(), table));
             }
         }
         if problems.is_empty() {
             // Sổ bảng control-plane cho chốt lúc chạy của `db`: record `global` chỉ dùng được trên các bảng này.
             crate::db::register_control_plane(
-                modules.iter().flat_map(|module| module.control_plane_tables()),
+                modules.iter().flat_map(|module| module.manifest().control_plane_tables),
             );
             // Sổ bảng cấp khách cho chốt chặn lúc chạy của handle theo khách.
             crate::db::register_tenant_tables(modules.iter().flat_map(|module| {
                 module
-                    .records()
+                    .manifest()
+                    .records
                     .into_iter()
                     .filter(|record| record.tenant)
                     .map(|record| record.table)
@@ -362,7 +390,10 @@ impl Modules {
     /// tests and tools to compare against the number of schedules actually declared instead of a
     /// hand-written constant.
     pub fn schedule_counts(&self) -> Vec<(&'static str, usize)> {
-        self.modules.iter().map(|module| (module.name(), module.schedules().len())).collect()
+        self.modules
+            .iter()
+            .map(|module| (module.name(), module.manifest().schedules.len()))
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -375,7 +406,7 @@ impl Modules {
     pub fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         let mut result = crate::sync::read_retention(reader).map(|keep| self.sync_keep = keep);
         for module in &mut self.modules {
-            if module.configure(reader).is_err() {
+            if module.module_mut().configure(reader).is_err() {
                 result = Err(Invalid);
             }
         }
@@ -384,7 +415,7 @@ impl Modules {
         // động; phần "nghỉ" của nó tự xử lý khi thiếu cấu hình.
         for module in &mut self.dormant {
             let mut side = reader.sibling();
-            if module.configure(&mut side).is_err() {
+            if module.module_mut().configure(&mut side).is_err() {
                 let problems: Vec<String> =
                     side.problems().iter().map(ToString::to_string).collect();
                 tracing::warn!(
@@ -408,12 +439,12 @@ impl Modules {
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
         for module in &self.dormant {
-            for table in module.control_plane_tables() {
+            for table in module.manifest().control_plane_tables {
                 problems.extend(crate::db::control_plane_prefix_problem(module.name(), table));
             }
         }
         for module in &self.modules {
-            let records = module.records();
+            let records = module.manifest().records;
             if records.is_empty() {
                 continue;
             }
@@ -422,7 +453,7 @@ impl Modules {
                     database,
                     module.name(),
                     &records,
-                    &module.control_plane_tables(),
+                    &module.manifest().control_plane_tables,
                 )
                 .await
                 .map_err(ModuleError)?,
@@ -475,7 +506,7 @@ impl Modules {
                 .iter()
                 .flat_map(|module| {
                     let name = module.name();
-                    module.retention().into_iter().map(move |policy| (name, policy))
+                    module.manifest().retention.into_iter().map(move |policy| (name, policy))
                 })
                 .collect(),
         );
@@ -534,15 +565,13 @@ impl Modules {
                 partners: &partners,
                 sandbox: &self.sandbox,
             };
-            module.start(&mut context).map_err(|error| {
+            module.module_mut().start(&mut context).map_err(|error| {
                 ModuleError(format!("module `{name}` failed to start: {error}"))
             })?;
-            // Module khai bằng manifest: thứ nó đăng ký trong `start` được trả qua các hàm "gọi sau start" của
-            // trait mà kernel đọc (`started.rs`). `Box::new(Placeholder)` chỉ giữ chỗ trong lúc đổi vỏ.
+            // Thứ module đăng ký trong `start` giữ cạnh module; kernel đọc từ đó (`started.rs`).
             let registered = std::mem::take(&mut context.registered);
             drop(context);
-            let inner = std::mem::replace(module, Box::new(super::started::Placeholder));
-            *module = super::started::Started::wrap(inner, registered).map_err(ModuleError)?;
+            module.started(registered).map_err(ModuleError)?;
         }
         let missing = blocks.missing_sources();
         if !missing.is_empty() {
@@ -585,7 +614,10 @@ impl Modules {
         self.tenancy = Some(registry.clone());
         // Sổ điều hướng (bước 51 P1): nhóm trùng phải khai giống hệt, mục không trùng.
         let navigation = super::navigation::collect(
-            self.modules.iter().map(|module| (module.name(), module.navigation())).collect(),
+            self.modules
+                .iter()
+                .map(|module| (module.name(), module.manifest().navigation))
+                .collect(),
         )
         .map_err(|problems| ModuleError(problems.join("; ")))?;
         self.catalog.fill_navigation(navigation);
@@ -595,7 +627,7 @@ impl Modules {
         // sổ rỗng.
         let mut templates = Vec::new();
         for module in &self.modules {
-            for template in module.automation_templates() {
+            for template in module.manifest().unstable.automation_templates {
                 if !template.id.starts_with(&format!("{}.", module.name()))
                     || templates.iter().any(|known: &crate::automation::AutomationTemplate| {
                         known.id == template.id
@@ -616,12 +648,12 @@ impl Modules {
         self.fill_sandbox()?;
         self.client_configs.fill(&self.modules);
         let seeds = self.per_module::<dyn crate::tenancy::TenantSeed>("seed_tenant", |module| {
-            module.seed_tenant()
+            module.registered().legacy.seed_tenant
         })?;
         // Phần cấp khách chạy mọi thứ dưới dạng `TenantSeed`: hàm cũ trả sẵn dạng đó, đóng góp `dyn SampleData` được bọc.
         let samples = self
             .per_module::<dyn crate::tenancy::SampleData>("sample_data", |module| {
-                module.sample_data().map(|seed| {
+                module.registered().legacy.sample_data.map(|seed| {
                     Arc::new(crate::tenancy::SeedAsSample(seed))
                         as Arc<dyn crate::tenancy::SampleData>
                 })
@@ -644,12 +676,13 @@ impl Modules {
         // Module đang tắt vẫn thuộc vòng đời khách (chế độ "nghỉ", bước 70 P9): khai báo bảng của nó
         // đi cùng module đang bật.
         let every = || self.modules.iter().chain(&self.dormant);
-        let retained = every().flat_map(|module| module.retained_tables()).collect();
+        let retained = every().flat_map(|module| module.manifest().retained_tables).collect();
         let mut control_plane = self.control_plane_tables();
-        control_plane.extend(self.dormant.iter().flat_map(|module| module.control_plane_tables()));
+        control_plane
+            .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
         // Chính sách tách / gộp (bước 38): bảng thuộc chính module, không khai hai lần.
         let mut policies = crate::tenancy::relocate::Policies::collect(
-            every().map(|module| (module.name(), module.relocation())).collect(),
+            every().map(|module| (module.name(), module.manifest().relocation)).collect(),
         )
         .map_err(|problems| ModuleError(problems.join("; ")))?;
         // Hook của bước chuyển cần service nên đóng góp trong `start`; `Relocation::on_switch`
@@ -657,7 +690,7 @@ impl Modules {
         let hooks = self.apis.contributions_named::<dyn crate::tenancy::SwitchHook>();
         for (module, _) in &hooks {
             if self.modules.iter().any(|known| {
-                known.name() == *module && !known.relocation().switch_hooks().is_empty()
+                known.name() == *module && !known.manifest().relocation.switch_hooks().is_empty()
             }) {
                 return Err(ModuleError(format!(
                     "module `{module}` adds a switch hook with `Relocation::on_switch` and also contributes \
@@ -756,7 +789,7 @@ impl Modules {
 /// itself, the kind must belong to that module, and an event is declared only once. Errors are added to
 /// `problems`.
 fn checked_resource_events(
-    modules: &[Box<dyn Module>],
+    modules: &[Loaded],
     events: &EventCatalog,
     problems: &mut Vec<String>,
 ) -> Vec<crate::resource::ResourceEvent> {
@@ -771,7 +804,7 @@ fn checked_resource_events(
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
             })
         };
-        for declared in module.resource_events() {
+        for declared in module.manifest().resource_events {
             if !own(declared.kind) {
                 problems.push(format!(
                     "module `{name}` declares a lifecycle event for resource type `{}`; it must \

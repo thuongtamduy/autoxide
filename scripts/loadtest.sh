@@ -137,7 +137,9 @@ for _ in $(seq 1 1200); do curl -sf "$BASE/health/ready" >/dev/null && break; sl
 curl -sf "$BASE/health/ready" >/dev/null || { echo "loadtest: server not ready; log:" >&2; tail -20 serve.log >&2; exit 1; }
 
 json() { python3 -c "import sys,json; print(json.load(sys.stdin)$1)"; }
-post() { curl -sf "$BASE$1" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "$2"; }
+# Mọi POST đã đăng nhập cần `Idempotency-Key`; khoá mới cho mỗi lần gọi.
+new_key() { cat /proc/sys/kernel/random/uuid; }
+post() { curl -sf "$BASE$1" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(new_key)" -H 'content-type: application/json' -d "$2"; }
 
 # Chế độ multi: trước khi đăng nhập, request chọn khách bằng header (khách nền tảng tên `default`).
 TOKEN="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' -H 'autoxide-tenant: default' \
@@ -151,7 +153,7 @@ done
 BOB="$(post /api/v1/auth/users '{"email":"bob@example.com","name":"Bob"}' | json '["data"]["id"]')"
 head -c 16384 /dev/urandom >file.bin
 head -c 4096 /dev/urandom >small.bin
-FILE="$(curl -sf "$BASE/api/v1/files?name=seed.bin" -H "authorization: Bearer $TOKEN" \
+FILE="$(curl -sf "$BASE/api/v1/files?name=seed.bin" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(new_key)" \
   -H 'content-type: application/octet-stream' --data-binary @file.bin | json '["data"]["id"]')"
 sleep 2 # để bộ phát event ghi audit log
 
@@ -169,7 +171,13 @@ run() {
   shift 2
   local cpu_before cpu_after
   cpu_before="$(server_cpu_ticks)"
-  oha --no-tui -z "$DURATION" -c "$connections" --output-format json "$@" >result.json
+  # `--unique-key` (chỉ cho đường ghi POST): mỗi request một `Idempotency-Key` khác nhau, việc `oha` không làm được.
+  if [ "${1:-}" = --unique-key ]; then
+    shift
+    python3 "$REPO/scripts/load-write.py" -z "$DURATION" -c "$connections" "$@" >result.json
+  else
+    oha --no-tui -z "$DURATION" -c "$connections" --output-format json "$@" >result.json
+  fi
   cpu_after="$(server_cpu_ticks)"
   python3 - "$name" "$connections" "$((cpu_after - cpu_before))" "$(getconf CLK_TCK)" <<'PY'
 import json, os, sys
@@ -213,7 +221,7 @@ soak() {
   oha --no-tui -z "$duration" -c 8 --output-format json -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp" >soak-mcp.json & pids+=($!)
   oha --no-tui -z "$duration" -c 8 --output-format json -H "$AUTH" "$BASE/api/v1/files/$FILE/content" >soak-download.json & pids+=($!)
   oha --no-tui -z "$duration" -c 8 -q 200 --output-format json -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$BOB" >soak-write.json & pids+=($!)
-  oha --no-tui -z "$duration" -c 4 -q 20 --output-format json -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=soak.bin" >soak-upload.json & pids+=($!)
+  python3 "$REPO/scripts/load-write.py" -z "$duration" -c 4 -q 20 -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=soak.bin" >soak-upload.json & pids+=($!)
   echo "seconds,rss_mib,open_fds,db_connections" >"$samples"
   local start=$SECONDS
   while kill -0 "${pids[0]}" 2>/dev/null; do
@@ -305,7 +313,7 @@ if [ "${LOADTEST_ONLY:-}" = hot ]; then
   run "login"          8 -q 20 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
   run "read (auth/me)" "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/auth/me"
   run "list (page of 50)" "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50"
-  run "create (file, 4 KiB)" "$CONNECTIONS" -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
+  run "create (file, 4 KiB)" "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
   run "mcp tools/call" "$CONNECTIONS" -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
   curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
   exit 0
@@ -333,7 +341,7 @@ run "GET /audit?limit=50"                 "$CONNECTIONS" -H "$AUTH" "$BASE/api/v
 run "GET /files/{id}/content (16 KiB)"    "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/files/$FILE/content"
 run "MCP tools/call auth.whoami"          "$CONNECTIONS" -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
 run "PATCH /auth/users/{id} (ghi + event)" "$CONNECTIONS" -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$BOB"
-run "POST /files (4 KiB, ghi)"            "$CONNECTIONS" -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
+run "POST /files (4 KiB, ghi)"            "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/octet-stream -D small.bin "$BASE/api/v1/files?name=load.bin"
 run "POST /auth/login (Argon2id)"         16 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
 
 if [ -n "${LOADTEST_DATASET:-}" ]; then public_reads; fi

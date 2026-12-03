@@ -68,6 +68,11 @@ LOADTEST_DATABASE_URL=postgres://user:pass@host:5432/empty_db scripts/loadtest.s
 LOADTEST_BINARY=/path/to/autoxide-before scripts/loadtest.sh            # đo một binary có sẵn
 ```
 
+Các bài đo **ghi** bằng `POST` (`POST /files`, `create (file, 4 KiB)`, luồng upload của soak) dùng `scripts/load-write.py`
+thay cho `oha`: `POST` đã đăng nhập cần `Idempotency-Key`, mà `oha` không sinh khoá khác nhau cho mỗi request (không gửi
+khoá thì nhận 400, cùng một khoá thì thành phát lại và đo sai). Bộ này chỉ dùng thư viện chuẩn của Python, một thread
+asyncio, in JSON cùng khuôn với `oha` nên `run()` dùng chung; tải tối đa vài nghìn request/s, đủ cho đường ghi.
+
 So trước / sau một thay đổi: build bản trước, chép binary ra ngoài, build bản sau, rồi chạy
 xen kẽ hai binary (mỗi bản ít nhất hai lượt, database trống mới mỗi lượt) — máy tạo tải và máy
 chủ chung một máy nên một lượt riêng lẻ lệch tới ~15%.

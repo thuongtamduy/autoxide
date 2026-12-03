@@ -22,7 +22,6 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::error::Error;
-use crate::module::Module;
 use crate::response::{Data, Problem};
 
 /// Per-tenant values of a UI configuration section.
@@ -94,15 +93,15 @@ pub(crate) struct ClientConfigs(Arc<OnceLock<Vec<(&'static str, ClientSection)>>
 impl ClientConfigs {
     /// Filled from the modules that have started. A module that returns an error has no section (the error is
     /// logged).
-    pub(crate) fn fill(&self, modules: &[Box<dyn Module>]) {
+    pub(crate) fn fill(&self, modules: &[crate::module::Loaded]) {
         let sections = modules
             .iter()
-            .filter_map(|module| match module.client_config() {
-                Ok(section) => section.map(|section| (module.name(), section)),
-                Err(error) => {
+            .filter_map(|module| {
+                let registered = module.registered();
+                if let Some(error) = &registered.legacy.client_config_error {
                     tracing::error!(module = module.name(), %error, "client config left out");
-                    None
                 }
+                registered.client_config.clone().map(|section| (module.name(), section))
             })
             .collect();
         let _ = self.0.set(sections);

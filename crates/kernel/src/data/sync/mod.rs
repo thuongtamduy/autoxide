@@ -138,12 +138,12 @@ pub(crate) fn declaration_problems(module: &str, resources: &[SyncResource]) -> 
 
 /// Problems in the `sync_resources` declarations of every module, including a read permission nobody declares.
 pub(crate) fn module_problems(
-    modules: &[Box<dyn crate::module::Module>],
+    modules: &[crate::module::Loaded],
     permissions: &crate::access::PermissionCatalog,
 ) -> Vec<String> {
     let mut problems = Vec::new();
     for module in modules {
-        let declared = module.sync_resources();
+        let declared = module.manifest().unstable.sync_resources;
         problems.extend(declaration_problems(module.name(), &declared));
         for resource in declared {
             if !permissions.contains(resource.read.name()) {
@@ -160,26 +160,26 @@ pub(crate) fn module_problems(
 }
 
 /// `(module name, declaration)` of every module, in registration order.
-pub(crate) fn declared(
-    modules: &[Box<dyn crate::module::Module>],
-) -> Vec<(&'static str, SyncResource)> {
+pub(crate) fn declared(modules: &[crate::module::Loaded]) -> Vec<(&'static str, SyncResource)> {
     modules
         .iter()
         .flat_map(|module| {
             let name = module.name();
-            module.sync_resources().into_iter().map(move |resource| (name, resource))
+            module
+                .manifest()
+                .unstable
+                .sync_resources
+                .into_iter()
+                .map(move |resource| (name, resource))
         })
         .collect()
 }
 
 /// The change feeds of the modules that declare `sync_resources`, so a worker can clean up expired rows.
-pub(crate) fn logs(
-    modules: &[Box<dyn crate::module::Module>],
-    keep: SignedDuration,
-) -> Vec<SyncLog> {
+pub(crate) fn logs(modules: &[crate::module::Loaded], keep: SignedDuration) -> Vec<SyncLog> {
     modules
         .iter()
-        .filter(|module| !module.sync_resources().is_empty())
+        .filter(|module| !module.manifest().unstable.sync_resources.is_empty())
         .map(|module| SyncLog::new(module.name(), keep))
         .collect()
 }
