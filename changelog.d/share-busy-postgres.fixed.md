@@ -1,0 +1,1 @@
+- Sharing the same record with the same subject at the same moment on PostgreSQL now answers 409 `kernel.share_busy` (send again) instead of 500.

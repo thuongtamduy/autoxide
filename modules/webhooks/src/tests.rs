@@ -805,6 +805,83 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
     .unwrap();
 }
 
+/// Dòng giao lưu trước khi có trường `sandbox` (đang thử lại / giao lại): qua `Sender` thật, thân gửi đi được thêm
+/// `sandbox` theo khách của lần gửi (thật `false`, sandbox `true`) trước khi ký, và chữ ký khớp thân đã thêm.
+#[tokio::test]
+async fn dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let receiver = Receiver::default();
+        let url = receiver.start().await;
+        let input = NewEndpoint {
+            url: url.clone(),
+            description: "test".to_owned(),
+            events: vec![DEMO_EVENT.to_owned()],
+        };
+        let created = setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        let sandbox = setup
+            .tenant
+            .clone()
+            .with_sandbox_of(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()), None);
+        setup.settings.set(
+            setup.tenant.id(),
+            "kernel.sandbox.webhook_urls",
+            url.trim_end_matches("/hook"),
+        );
+
+        let mut sent = Vec::new();
+        for tenant in [setup.tenant.clone(), sandbox.clone()] {
+            let mut happened = event(&setup.database, DEMO_EVENT);
+            happened.id = Uuid::now_v7();
+            setup.fanout.handle(&happened).await.unwrap();
+            let id = deliveries(&setup.database)
+                .await
+                .into_iter()
+                .find(|row| row.event_id == happened.id)
+                .unwrap()
+                .id;
+            // Đưa thân về dạng cũ: bỏ trường `sandbox`.
+            let row = find_delivery(&setup.database, id).await.unwrap().unwrap();
+            let mut legacy: Value = serde_json::from_str(&row.body).unwrap();
+            assert!(legacy.as_object_mut().unwrap().remove("sandbox").is_some());
+            let transaction = setup.tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<DeliveryRow>()
+                .set(DeliveryRow::BODY, legacy.to_string())
+                .filter(DeliveryRow::ID.eq(id))
+                .exec()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+            let context = JobContext::for_tenant(
+                tenant,
+                crate::delivery::SEND_KIND,
+                json!({"delivery_id": id}),
+                1,
+            );
+            setup.sender.run(&context).await.unwrap();
+            sent.push(id);
+        }
+
+        let requests = receiver.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 2);
+        for ((headers, body), (expected, id)) in
+            requests.iter().zip([false, true].into_iter().zip(sent))
+        {
+            let parsed: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(parsed["sandbox"], expected, "{parsed}");
+            assert_eq!(headers.contains_key("autoxide-sandbox"), expected);
+            assert_eq!(headers["webhook-id"], id.to_string());
+            let timestamp: i64 = headers["webhook-timestamp"].parse().unwrap();
+            let signed =
+                crate::signature::sign(&created.secret, &id.to_string(), timestamp, body).unwrap();
+            assert_eq!(headers["webhook-signature"], signed);
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Đăng ký webhook cũng đòi `stream_permission` của event như luồng event (SSE / WebSocket).
 #[tokio::test]
 async fn dang_ky_event_can_quyen_xem_event() {
