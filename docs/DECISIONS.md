@@ -35,6 +35,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ## Kiến trúc module và kernel
 
 ### Ranh giới và bố cục
+- Kernel sạch nhất có thể, kể cả khi đổi giữa chừng (chủ dự án, 03/12/2026): thay cách làm thì gỡ cách cũ trong cùng đợt — không để hai đường song song, không giữ code chết, hàm "tạm" hay cầu nối quá một lô gộp vào `main`. Chỗ cũ chưa gỡ kịp phải nằm trong một baseline của `xtask/` (chỉ giảm) kèm mục lộ trình có người làm; file trên 800 dòng tách theo trách nhiệm khi đụng tới. Mỗi lô gộp `main` không được làm baseline nào dài ra.
 - Không foreign key xuyên module: service tự kiểm ID tồn tại (chủ dự án).
 - Crate module không xuất macro. Kernel và testkit không phụ thuộc module nào.
 - Tên module: chữ thường, số, `_`; không trùng, không là tiền tố `<tên>_` của module khác, không `sqlite`/`pg`. Tên là tiền tố của bảng, biến `AUTOXIDE_<TÊN>_`, permission, event, mã lỗi.
