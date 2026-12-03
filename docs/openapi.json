@@ -240654,7 +240654,13 @@
             "name": "buyer_kind",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/TaxBuyerKind"
+              "description": "Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled\n`vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT\n\"not declared, not paid\" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that\ntreatment: a `business` buyer of unknown kind pays the full rate.",
+              "enum": [
+                "consumer",
+                "business",
+                "enterprise"
+              ],
+              "type": "string"
             }
           },
           {

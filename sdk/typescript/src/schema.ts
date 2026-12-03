@@ -49512,7 +49512,7 @@ export interface paths {
   "/api/v1/orders/carts/{id}": {
     /** Read a cart with its quote. */
     get: {
-      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: TaxBuyerKind }; };
+      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: "consumer" | "business" | "enterprise" }; };
       responses: {
         200: Data_OrdersCart;
         400: Problem;

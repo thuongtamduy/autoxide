@@ -19168,7 +19168,7 @@ class Operations:
         id: str,
         *,
         cart_token: str | None = None,
-        buyer_kind: TaxBuyerKind | None = None,
+        buyer_kind: Literal["consumer", "business", "enterprise"] | None = None,
     ) -> OrdersCart:
         """`GET /api/v1/orders/carts/{id}`: Read a cart with its quote.
 
