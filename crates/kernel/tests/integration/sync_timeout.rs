@@ -29,6 +29,7 @@ static SAVED_RUNS: AtomicUsize = AtomicUsize::new(0);
 /// Số lần lệnh của bài lưu hỏng tạm thời và bài client bỏ đi chạy.
 static RETRY_RUNS: AtomicUsize = AtomicUsize::new(0);
 static DROP_RUNS: AtomicUsize = AtomicUsize::new(0);
+static DROP_STARTED: AtomicUsize = AtomicUsize::new(0);
 
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/items/slow", permission = "lot.write",
@@ -72,6 +73,7 @@ async fn run_retry(principal: Principal) -> Result<Data<bool>, Error> {
     responses((status = 200, description = "Done.", body = Data<bool>)))]
 async fn run_drop(principal: Principal) -> Result<Data<bool>, Error> {
     principal.require(&LOT_WRITE)?;
+    DROP_STARTED.fetch_add(1, Ordering::SeqCst);
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     DROP_RUNS.fetch_add(1, Ordering::SeqCst);
     Ok(Data { data: true })
@@ -288,23 +290,36 @@ async fn client_bo_di_lenh_van_chay_xong_va_luu() {
         let app = app_with(test, Arc::new(MemoryStore::default())).await;
         let key = Uuid::now_v7().to_string();
         let before = DROP_RUNS.load(Ordering::SeqCst);
-        // Client bỏ request (ngắt kết nối) khi lệnh đang chạy: future của request bị huỷ.
-        let dropped = tokio::time::timeout(
-            std::time::Duration::from_millis(200),
-            app.post("/api/v1/lot/items/drop").token("ann").header("idempotency-key", &key).send(),
-        )
-        .await;
-        assert!(dropped.is_err(), "the request should still be running");
-        // Lệnh vẫn chạy xong và kết quả được lưu: gửi lại cùng key nhận kết quả đó, lệnh không chạy lần hai.
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        assert_eq!(DROP_RUNS.load(Ordering::SeqCst) - before, 1);
-        let again = app
-            .post("/api/v1/lot/items/drop")
-            .token("ann")
-            .header("idempotency-key", &key)
-            .send()
-            .await
-            .unwrap();
+        let started = DROP_STARTED.load(Ordering::SeqCst);
+        // Client bỏ request (ngắt kết nối) khi lệnh đã bắt đầu: future của request bị huỷ.
+        let request =
+            app.post("/api/v1/lot/items/drop").token("ann").header("idempotency-key", &key).send();
+        tokio::select! {
+            _ = request => panic!("the request should still be running"),
+            () = async {
+                while DROP_STARTED.load(Ordering::SeqCst) == started {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            } => {}
+        }
+        // Lệnh vẫn chạy xong và kết quả được lưu: gửi lại cùng key (409 khi còn đang chạy) tới khi nhận kết quả đã
+        // lưu; lệnh không chạy lần hai.
+        let mut again = None;
+        for _ in 0..100 {
+            let answer = app
+                .post("/api/v1/lot/items/drop")
+                .token("ann")
+                .header("idempotency-key", &key)
+                .send()
+                .await
+                .unwrap();
+            if answer.status_code() != StatusCode::CONFLICT {
+                again = Some(answer);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let again = again.expect("the first run never finished");
         assert_eq!(again.status_code(), StatusCode::OK, "{}", again.text());
         assert_eq!(DROP_RUNS.load(Ordering::SeqCst) - before, 1);
     })

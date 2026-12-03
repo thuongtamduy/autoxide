@@ -6,5 +6,6 @@
 - Idempotency: once a write with an `Idempotency-Key` starts, it keeps running (up to the request timeout) and its
   result is saved even when the request around it is cut (the timeout of a sync batch or GraphQL request) or the
   client disconnects. A failed save is retried until shortly before the key's lock expires, then the key is kept
-  as `idempotency_result_unknown`. A resend no longer repeats the write in these cases; it still can if the
-  database stays unreachable until the lock expires or the server stops before the save.
+  as `idempotency_result_unknown` if that can still be saved. A resend no longer repeats the write in these
+  cases; it still can if the database stays unreachable or too slow until the lock expires, or the server stops
+  before the save.

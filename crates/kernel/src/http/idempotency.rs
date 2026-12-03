@@ -324,14 +324,15 @@ async fn settle(
         ));
         keep(settings, tenant, id, save_by, refusal).await
     } else {
-        match complete(settings, tenant, id, save_by, stored(&response_parts, &body)).await {
+        let stored = stored(&response_parts, &body);
+        match complete(settings, tenant, id, save_by - FALLBACK_BUDGET, stored).await {
             Ok(()) => Ok(()),
             // Lưu kết quả hỏng tới sát hạn khoá (database bận lâu, mất kết nối): việc đã xong, client vẫn nhận đúng
-            // response. Ghi ít nhất "không rõ kết quả" (cũng trong hạn) để lần gửi lại không làm lại; cả việc đó cũng
-            // hỏng thì dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log cả hai lỗi).
+            // response. Ghi ít nhất "không rõ kết quả" trong phần hạn chừa riêng cho nó, để lần gửi lại không làm
+            // lại; cả việc đó cũng hỏng thì dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
             Err(error) => {
                 tracing::error!(
-                    code = error.code(),
+                    error = %error,
                     "cannot save the idempotent result; keeping it as unknown"
                 );
                 keep(settings, tenant, id, save_by, unknown_result()).await
@@ -382,31 +383,46 @@ const LOCK_MARGIN: Duration = Duration::from_secs(30);
 /// Writes to the row of a run stop this long before its lock expires.
 const SAVE_MARGIN: Duration = Duration::from_secs(5);
 
-/// Stores the result of run `id`, retrying with growing pauses until `save_by` (each attempt is cut there too):
-/// a lost save lets a resend run the write again once the lock expires, and a save after `save_by` could
-/// overwrite the run that took the row over.
+/// The part of the time before `save_by` kept for storing "outcome unknown" when saving the result keeps failing.
+const FALLBACK_BUDGET: Duration = Duration::from_secs(3);
+
+/// Stores the result of run `id`, retrying until `until` (see [`retry_until`]): a lost save lets a resend run the
+/// write again once the lock expires, and a save after the lock could overwrite the run that took the row over.
 async fn complete(
     settings: &Settings,
     tenant: &crate::tenancy::TenantContext,
     id: uuid::Uuid,
-    save_by: tokio::time::Instant,
+    until: tokio::time::Instant,
     response: StoredResponse,
 ) -> Result<(), Error> {
+    retry_until(until, || settings.store.complete(tenant, id, response.clone())).await
+}
+
+/// Runs `attempt` until it succeeds, with growing pauses (0.1 s doubling up to 2 s); no attempt starts at or after
+/// `until`, and one still running at `until` is cut there.
+async fn retry_until<F, Fut>(until: tokio::time::Instant, mut attempt: F) -> Result<(), Error>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), Error>>,
+{
     let mut pause = Duration::from_millis(100);
-    loop {
-        let attempt = settings.store.complete(tenant, id, response.clone());
-        let error = match tokio::time::timeout_at(save_by, attempt).await {
+    for number in 1_u32.. {
+        if tokio::time::Instant::now() >= until {
+            break;
+        }
+        let error = match tokio::time::timeout_at(until, attempt()).await {
             Ok(Ok(())) => return Ok(()),
             Ok(Err(error)) => error,
-            Err(_) => return Err(Error::internal("saving the idempotent result ran out of time")),
+            Err(_) => break,
         };
-        if tokio::time::Instant::now() + pause >= save_by {
+        if tokio::time::Instant::now() + pause >= until {
             return Err(error);
         }
-        tracing::warn!(code = error.code(), "saving the idempotent result failed; retrying");
+        tracing::warn!(error = %error, attempt = number, "saving the idempotent result failed; retrying");
         tokio::time::sleep(pause).await;
         pause = (pause * 2).min(Duration::from_secs(2));
     }
+    Err(Error::internal("saving the idempotent result ran out of time"))
 }
 
 /// Gives up run `id` (the request may be sent again with the same key), if it can before `save_by`.
@@ -474,7 +490,47 @@ fn hash(parts: &[&[u8]]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::streams;
+    use super::*;
+
+    #[tokio::test]
+    async fn thu_lai_khong_bat_dau_lan_nao_sau_han() {
+        let until = tokio::time::Instant::now() + Duration::from_secs(1);
+        let mut starts = Vec::new();
+        let result = retry_until(until, || {
+            starts.push(tokio::time::Instant::now());
+            async { Err(Error::internal("busy")) }
+        })
+        .await;
+        assert!(result.is_err());
+        // 0,1 + 0,2 + 0,4 giây nghỉ: ít nhất 4 lần trong 1 giây.
+        assert!(starts.len() >= 4, "{}", starts.len());
+        assert!(starts.iter().all(|start| *start < until));
+    }
+
+    #[tokio::test]
+    async fn lan_thu_treo_bi_cat_dung_han() {
+        let until = tokio::time::Instant::now() + Duration::from_millis(300);
+        let result = retry_until(until, || std::future::pending::<Result<(), Error>>()).await;
+        assert!(result.is_err());
+        let now = tokio::time::Instant::now();
+        assert!(now >= until && now < until + Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn lan_thu_thanh_cong_thi_dung() {
+        let until = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut count = 0;
+        let result = retry_until(until, || {
+            count += 1;
+            let ok = count == 3;
+            async move { if ok { Ok(()) } else { Err(Error::internal("busy")) } }
+        })
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(count, 3);
+        // Phần hạn chừa cho "không rõ kết quả" nằm trong hạn ghi, trước khi khoá hết hạn.
+        assert!(FALLBACK_BUDGET < SAVE_MARGIN + LOCK_MARGIN);
+    }
 
     #[test]
     fn chi_than_lon_cua_route_than_lon_moi_khong_doc_truoc() {
