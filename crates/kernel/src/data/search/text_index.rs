@@ -312,7 +312,7 @@ impl Trigram {
     }
 }
 
-/// Bước dữ liệu tạo index trigram: phải hỏi database (extension có dùng được không) lúc chạy.
+// Bước dữ liệu tạo index trigram: phải hỏi database (extension có dùng được không) lúc chạy.
 struct CreateTrigram(TextColumn);
 
 #[async_trait::async_trait]

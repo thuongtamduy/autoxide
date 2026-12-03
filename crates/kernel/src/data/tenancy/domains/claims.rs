@@ -37,7 +37,7 @@ impl Migration for ShareClaims {
     }
 }
 
-/// Quay lại "một dòng mỗi tên miền" chỉ khi không tên miền nào có nhiều dòng: không xoá lượt chờ của khách.
+// Quay lại "một dòng mỗi tên miền" chỉ khi không tên miền nào có nhiều dòng: không xoá lượt chờ của khách.
 struct RefuseSharedDomains;
 
 #[async_trait::async_trait]

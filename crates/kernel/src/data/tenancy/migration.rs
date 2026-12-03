@@ -182,7 +182,7 @@ impl crate::migration::Migration for Adopt {
     }
 }
 
-/// Bước dữ liệu của `adopt`: đọc catalog rồi dựng lại bảng — phải hỏi database lúc chạy.
+// Bước dữ liệu của `adopt`: đọc catalog rồi dựng lại bảng — phải hỏi database lúc chạy.
 struct AdoptStep {
     tables: Vec<TenantTable>,
     up: bool,

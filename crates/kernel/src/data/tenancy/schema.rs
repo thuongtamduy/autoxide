@@ -120,7 +120,7 @@ impl Migration for CreateTenancy {
     }
 }
 
-/// Gieo placement `main` và khách mặc định (ID cố định).
+// Gieo placement `main` và khách mặc định (ID cố định).
 struct SeedMain;
 
 #[async_trait::async_trait]
