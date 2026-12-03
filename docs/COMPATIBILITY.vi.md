@@ -145,7 +145,7 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 | ---- | ----- | ------- |
 | **Ổn định** | `autoxide_kernel::<mô-đun>`, `autoxide_testkit`, `autoxide::Autoxide`, `api` của module core và official | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
 | **Thử nghiệm** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định) | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
-| **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace; backup, transfer và route của kernel chuyển sang khi chính kernel không còn gọi chúng) | Không cam kết: module không được phụ thuộc |
+| **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, transfer, migration}`: sao lưu và khôi phục, chép dữ liệu giữa các database, rollback migration). Ba phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
 Hạng thử nghiệm gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
 năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, các công cụ vận hành như

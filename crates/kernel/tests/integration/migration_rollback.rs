@@ -6,8 +6,9 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::host::migration::{DryRunLimits, LostData, rollback, rollback_plan};
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{DryRunLimits, LostData, Migrator, ModuleMigrations};
+use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 
@@ -165,7 +166,7 @@ async fn ke_hoach_neu_buoc_va_du_lieu_mat_roi_lui_that() {
         run(&db, "INSERT INTO shop_item (id) VALUES ('00000000-0000-7000-8000-000000000002')").await;
         run(&db, "INSERT INTO shop_order (id) VALUES ('00000000-0000-7000-8000-000000000003')").await;
 
-        let plan = migrator.rollback_plan(&db, &target, DryRunLimits::default()).await.unwrap();
+        let plan = rollback_plan(&migrator, &db, &target, DryRunLimits::default()).await.unwrap();
         let steps: Vec<String> = plan.steps.iter().map(|step| format!("{}/{}", step.module, step.name)).collect();
         assert_eq!(steps, ["shop/m0004_purge_on_down", "shop/m0003_create_order", "shop/m0002_add_title"]);
         let mut loss = plan.data_loss.clone();
@@ -186,14 +187,14 @@ async fn ke_hoach_neu_buoc_va_du_lieu_mat_roi_lui_that() {
         assert!(migrator.pending(&db).await.unwrap().is_empty());
         assert!(SchemaManager::new(db.read()).has_table("shop_order").await.unwrap());
 
-        let reverted = migrator.rollback(&db, &target).await.unwrap();
+        let reverted = rollback(&migrator, &db, &target).await.unwrap();
         assert_eq!(reverted.len(), 3);
         let pending: Vec<String> = migrator.pending(&db).await.unwrap().into_iter().map(|state| state.name).collect();
         assert_eq!(pending, ["m0002_add_title", "m0003_create_order", "m0004_purge_on_down"]);
         assert!(!SchemaManager::new(db.read()).has_table("shop_order").await.unwrap());
         // Lùi rồi tiến lại được.
         migrator.up(&db).await.unwrap();
-        assert!(migrator.rollback_plan(&db, &|_, _| true, DryRunLimits::default()).await.unwrap().steps.is_empty());
+        assert!(rollback_plan(&migrator, &db, &|_, _| true, DryRunLimits::default()).await.unwrap().steps.is_empty());
         db.close().await.unwrap();
     })
     .await
@@ -207,8 +208,7 @@ async fn tu_choi_khi_bo_giua_chung_hay_khong_lui_duoc() {
         let migrator = migrator(true);
         migrator.up(&db).await.unwrap();
 
-        let error = migrator
-            .rollback_plan(&db, &target, DryRunLimits::default())
+        let error = rollback_plan(&migrator, &db, &target, DryRunLimits::default())
             .await
             .unwrap_err()
             .to_string();
@@ -217,8 +217,7 @@ async fn tu_choi_khi_bo_giua_chung_hay_khong_lui_duoc() {
 
         // Giữ m0003 mà bỏ m0002 chạy trước nó: không đạt được bằng cách gỡ các migration mới nhất.
         let gap = |module: &str, name: &str| module != "shop" || name != "m0002_add_title";
-        let error = migrator
-            .rollback_plan(&db, &gap, DryRunLimits::default())
+        let error = rollback_plan(&migrator, &db, &gap, DryRunLimits::default())
             .await
             .unwrap_err()
             .to_string();
@@ -346,14 +345,14 @@ async fn chay_thu_khong_do_duoc_buoc_can_data_upgrade_lui_truoc() {
         run(&db, "UPDATE seal_t SET v = 'same'").await;
         let keep = |module: &str, name: &str| module == "seal" && name == "m0001_create_seal";
 
-        let plan = migrator.rollback_plan(&db, &keep, DryRunLimits::default()).await.unwrap();
+        let plan = rollback_plan(&migrator, &db, &keep, DryRunLimits::default()).await.unwrap();
         let steps: Vec<String> = plan.steps.iter().map(|step| step.name.clone()).collect();
         assert_eq!(steps, ["u0001_blur", "m0002_loose"]);
         let unmeasured: Vec<&str> = plan.unmeasured.iter().map(|step| step.name.as_str()).collect();
         assert_eq!(unmeasured, ["m0002_loose"]);
         assert!(migrator.pending(&db).await.unwrap().is_empty(), "chạy thử không đổi gì");
 
-        let reverted = migrator.rollback(&db, &keep).await.unwrap();
+        let reverted = rollback(&migrator, &db, &keep).await.unwrap();
         assert_eq!(reverted.len(), 2);
         db.close().await.unwrap();
     })
@@ -423,7 +422,7 @@ async fn chi_buoc_after_moi_thanh_khong_do_duoc() {
         .await;
         // Lùi cả m0003: `down` của nó hỏng vì dữ liệu nhưng không phải bước `after` → từ chối.
         let keep_base = |module: &str, name: &str| module == "seal" && name == "m0001_create_seal";
-        let refused = migrator.rollback_plan(&db, &keep_base, DryRunLimits::default()).await;
+        let refused = rollback_plan(&migrator, &db, &keep_base, DryRunLimits::default()).await;
         assert!(refused.is_err(), "{refused:?}");
         db.close().await.unwrap();
     })
@@ -454,7 +453,7 @@ async fn buoc_cu_hon_cua_module_bi_chan_cung_khong_do_duoc() {
         )
         .await;
         let plan =
-            migrator.rollback_plan(&db, &|_, _| false, DryRunLimits::default()).await.unwrap();
+            rollback_plan(&migrator, &db, &|_, _| false, DryRunLimits::default()).await.unwrap();
         let unmeasured: Vec<&str> = plan.unmeasured.iter().map(|step| step.name.as_str()).collect();
         assert_eq!(unmeasured, ["m0002_loose", "m0001_create_seal"]);
         // `m0001` không chạy trong chạy thử: bảng của nó không bị tính là mất.

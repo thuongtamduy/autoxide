@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use autoxide_kernel::backup::{DATABASE_FILE, FILES_DIR, open_sqlite};
+use autoxide_host::backup::{DATABASE_FILE, FILES_DIR, open_sqlite};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::Migrator;
 use autoxide_kernel::module::Modules;
