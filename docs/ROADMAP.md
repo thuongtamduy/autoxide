@@ -483,9 +483,10 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G14 — Vận hành và cam kết nền (chủ dự án duyệt ngày 26/11/2026)
 
-- [ ] Mở rộng danh sách hợp đồng được cam kết (bổ sung G13): tên lệnh, tham số và mã thoát của CLI `autoxide`; định dạng
-      file sao lưu và file xuất dữ liệu (bản 1.x đọc được file do mọi bản 1.y trước đó tạo, có số phiên bản định dạng trong
-      file); test giữ hợp đồng như api-diff
+- [x] Mở rộng danh sách hợp đồng được cam kết (bổ sung G13): `docs/cli.json` (lệnh, tham số, mã thoát) sinh qua `regen`,
+      `api-diff` so khác CLI; restore đọc mọi định dạng cũ, báo rõ bản mới hơn; fixture `backup-v1` và
+      `tenant-export-v1` có test hai database; `docs/COMPATIBILITY.md` (28904c59)
+  - [ ] `docs/cli.json` chưa ghi ArgGroup; so khác CLI chỉ có hiệu lực từ bản phát hành đầu có `docs/cli.json`
 - [ ] Đường chuyển từ 0.x lên 1.0 cho người viết module: hướng dẫn từng bước (EN + VI) và công cụ tự sửa code cũ sang hợp
       đồng mới (dùng chính nó để chuyển module trong repo); chạy thử trên `examples/external-module`
 
@@ -691,7 +692,12 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
     - [x] Module tắt: dọn dữ liệu theo thời hạn lưu (2e044e10): `DormantContext::retention_job`, worker chỉ nhận đúng kind
           đó ở database có bảng; mới đăng ký cho `forms`
     - [x] `conversations` tắt dọn theo hạn (`purge`, `purge_recordings`) (2432d2b3)
-    - [ ] Rà các module khác có hạn lưu mà chưa đăng ký `retention_job`
+    - [x] Rà các module khác có hạn lưu: thêm `retention_job` cho analytics, comments, newsletter, notifications, media,
+          customers, orders, mail, webhooks, automations, compliance; module tắt mà cấu hình hỏng thì bỏ qua kèm cảnh
+          báo, không dọn theo hạn mặc định; kiểm độc lập (f625bbff)
+      - [ ] Còn: media tắt — xoá file lỗi sau khi xoá dòng thì file mồ côi nằm lại (`media.clean_orphans` không chạy khi
+            tắt); compliance tắt chưa dọn bằng chứng đồng ý cookie (hạn theo kho quy tắc vùng); audit / invoices / ledger
+            chưa có `dormant` (xuất / xoá dữ liệu cá nhân khi tắt)
     - [x] Rút hàng đợi khi tách / gộp chỉ đếm kind dọn theo hạn của module tắt; job / event còn lại của khách nguồn vào
           dead-letter, kế hoạch cảnh báo `relocation_dormant_queue` (2432d2b3)
     - [ ] Rủi ro thấp (P9b): bảng module tắt có dòng mà không có lịch sử migration bị copy / backup bỏ qua im lặng;
