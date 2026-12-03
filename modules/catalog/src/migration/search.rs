@@ -1,66 +1,54 @@
 //! m0010: từ đồng nghĩa theo khách cho tìm và gợi ý tìm; index cho sắp theo điểm đánh giá
 //! và đếm theo người bán trên storefront.
 
+use autoxide_kernel::migration::Plan;
 use autoxide_kernel::migration::prelude::*;
 
 use super::{index, table};
 
 pub(super) struct CreateSearch;
 
-impl MigrationName for CreateSearch {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateSearch {
+    fn name(&self) -> &'static str {
         "m0010_search"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateSearch {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Một nhóm từ đồng nghĩa một dòng: `terms` là JSON danh sách từ đã bỏ dấu, chữ thường.
         let mut synonyms = table("catalog_synonyms");
-        synonyms
-            .col(schema::integer("position"))
-            .col(schema::text("terms"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(synonyms).await?;
+        synonyms = synonyms
+            .column(schema::integer("position"))
+            .column(schema::text("terms"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(synonyms);
         index(
-            manager,
+            plan,
             "catalog_synonyms",
             "catalog_synonyms_position_idx",
             &["tenant_id", "position"],
             false,
-        )
-        .await?;
+        );
         let t = "catalog_storefront_entries";
         index(
-            manager,
+            plan,
             t,
             "catalog_storefront_rating_idx",
             &["tenant_id", "org_id", "visible", "rating_x100", "product_id"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             t,
             "catalog_storefront_owner_idx",
             &["tenant_id", "org_id", "visible", "owner_org_id"],
             false,
-        )
-        .await
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for name in ["catalog_storefront_owner_idx", "catalog_storefront_rating_idx"] {
-            manager
-                .drop_index(
-                    Index::drop()
-                        .name(name)
-                        .table(Alias::new("catalog_storefront_entries"))
-                        .to_owned(),
-                )
-                .await?;
+            plan.drop_index(name, "catalog_storefront_entries");
         }
-        manager.drop_table(Table::drop().table(Alias::new("catalog_synonyms")).to_owned()).await
+        plan.drop_table("catalog_synonyms");
     }
 }

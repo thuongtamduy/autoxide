@@ -561,36 +561,40 @@ impl ComplianceService {
         &self,
         job: &autoxide_kernel::job::JobContext,
     ) -> Result<u64, Error> {
-        let before =
-            Timestamp::now() - autoxide_kernel::time::Duration::from_hours(CHALLENGE_KEEP_HOURS);
-        // Việc nền quét mọi khách của database (handle mọi khách, chủ ý không lọc khách).
-        let transaction =
-            job.all_tenants("expired phone codes are purged in every tenant").begin_write().await?;
-        let challenges = transaction
-            .delete::<Challenge>()
-            .filter(Challenge::CREATED_AT.lt(before))
-            .exec()
-            .await?;
-        // Client quen của số: giữ `KNOWN_CLIENT_DAYS` ngày kể từ lần đăng nhập đúng cuối.
-        let forgotten = Timestamp::now()
-            - autoxide_kernel::time::Duration::from_hours(
-                crate::sign_in_codes::KNOWN_CLIENT_DAYS * 24,
-            );
-        let clients = transaction
-            .delete::<phone_known_client::Model>()
-            .filter(phone_known_client::Model::LAST_SUCCESS_AT.lt(forgotten))
-            .exec()
-            .await?;
-        // Bộ đếm lần sai liên tiếp không đổi quá một năm: số đã thôi dùng, không giữ khoá của số mãi.
-        let stale = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(365 * 24);
-        let failures = transaction
-            .delete::<phone_failure::Model>()
-            .filter(phone_failure::Model::UPDATED_AT.lt(stale))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok(challenges + clients + failures)
+        purge_challenge_records(job).await
     }
+}
+
+/// Xoá mã xác thực điện thoại, dấu vết client quen và bộ đếm lần sai quá hạn giữ (mọi khách của database của job).
+/// Dùng chung cho module bật ([`ComplianceService::purge_challenges`]) và tắt
+/// (`kyc::jobs::DormantKycCleanup`).
+pub(crate) async fn purge_challenge_records(
+    job: &autoxide_kernel::job::JobContext,
+) -> Result<u64, Error> {
+    let before =
+        Timestamp::now() - autoxide_kernel::time::Duration::from_hours(CHALLENGE_KEEP_HOURS);
+    // Việc nền quét mọi khách của database (handle mọi khách, chủ ý không lọc khách).
+    let transaction =
+        job.all_tenants("expired phone codes are purged in every tenant").begin_write().await?;
+    let challenges =
+        transaction.delete::<Challenge>().filter(Challenge::CREATED_AT.lt(before)).exec().await?;
+    // Client quen của số: giữ `KNOWN_CLIENT_DAYS` ngày kể từ lần đăng nhập đúng cuối.
+    let forgotten = Timestamp::now()
+        - autoxide_kernel::time::Duration::from_hours(crate::sign_in_codes::KNOWN_CLIENT_DAYS * 24);
+    let clients = transaction
+        .delete::<phone_known_client::Model>()
+        .filter(phone_known_client::Model::LAST_SUCCESS_AT.lt(forgotten))
+        .exec()
+        .await?;
+    // Bộ đếm lần sai liên tiếp không đổi quá một năm: số đã thôi dùng, không giữ khoá của số mãi.
+    let stale = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(365 * 24);
+    let failures = transaction
+        .delete::<phone_failure::Model>()
+        .filter(phone_failure::Model::UPDATED_AT.lt(stale))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(challenges + clients + failures)
 }
 
 #[cfg(test)]

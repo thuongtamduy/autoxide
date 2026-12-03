@@ -168,9 +168,15 @@ While it is off, the module still takes part in personal data and in the tenant 
   `conversations` deletes call recordings still held by the voice provider, through the enabled voice
   connector; when that connector is off, the deletion stops before deleting anything and the tenant stays
   suspended, so it can be run again once the connector is on;
-- a module may keep its retention clean-up running while off: `forms` still deletes submissions past their
-  retention period, spent IP traces and CSV exports past their expiry, on its usual schedule and only on
-  databases that have its tables.
+- a module may keep its retention clean-up running while off, on its usual schedule and only on databases that
+  have its tables: `forms` deletes submissions past their retention period, spent IP traces and CSV exports past
+  their expiry; `conversations` its messages and call recordings; `analytics` raw events and totals; `comments`
+  unpublished comments and IP traces; `newsletter` unconfirmed subscribers; `notifications` recipient addresses and
+  inbox rows; `media` the expired trash, with the stored files; `customers` recently viewed products; `orders`
+  expired carts; `mail` bounce records; `webhooks` delivery history; `automations` run logs; `compliance`
+  identity-provider callbacks and phone verification codes. What needs the module's business logic stays off:
+  cookie consent proofs of `compliance` (the retention period is a legal rule the module reads), expiring KYC
+  profiles, loyalty points, abandoned-cart reminders.
 
 This is an obligation of personal data protection law (Vietnam: Law 91/2025/QH15, Decree
 356/2025/ND-CP), so it does not depend on whether you use the module any more. What it still does not

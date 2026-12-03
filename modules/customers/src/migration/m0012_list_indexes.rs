@@ -2,15 +2,9 @@
 //! có index cột lọc + cột sắp + id. Index cũ là tiền tố của index mới thì thừa: xoá (`down` tạo lại). Index theo
 //! `effective_from` của hai bảng quy tắc giữ: tìm quy tắc đang hiệu lực dùng nó.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0012_list_indexes"
-    }
-}
 
 /// `(bảng, tên index, cột)` thêm mới.
 const ADDED: [(&str, &str, &[&str]); 4] = [
@@ -38,43 +32,34 @@ const REPLACED: [(&str, &str, &[&str]); 2] = [
     ("customers_gift_cards", "customers_gift_cards_owner", &["tenant_id", "owner_profile_id"]),
 ];
 
-async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    for column in columns {
-        index.col(Alias::new(*column));
+fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str]) {
+    plan.create_index((Index::new(name)).on(table, columns));
+}
+
+fn drop(plan: &mut Plan, table: &str, name: &str) {
+    plan.drop_index(name, table);
+}
+
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0012_list_indexes"
     }
-    manager.create_index(index.to_owned()).await
-}
 
-async fn drop(manager: &SchemaManager<'_>, table: &str, name: &str) -> Result<(), DbErr> {
-    manager.drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned()).await
-}
-
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         for (table, name, columns) in ADDED {
-            index(manager, table, name, columns).await?;
+            index(plan, table, name, columns);
         }
         for (table, name, _) in REPLACED {
-            drop(manager, table, name).await?;
+            drop(plan, table, name);
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for (table, name, columns) in REPLACED {
-            index(manager, table, name, columns).await?;
+            index(plan, table, name, columns);
         }
         for (table, name, _) in ADDED {
-            drop(manager, table, name).await?;
+            drop(plan, table, name);
         }
-        Ok(())
     }
 }

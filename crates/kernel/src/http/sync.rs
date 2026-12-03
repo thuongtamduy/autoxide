@@ -56,6 +56,8 @@ pub(super) struct SyncState {
     pub(super) resources: Vec<(&'static str, SyncResource)>,
     /// The sub-router that runs the batch's commands; filled in at the end of `build`.
     pub(super) router: OnceLock<Router>,
+    /// The request timeout: the commands are cut a little before it, inside the idempotency layer.
+    pub(super) request_timeout: std::time::Duration,
 }
 
 pub(super) fn routes(state: Arc<SyncState>) -> OpenApiRouter {
@@ -224,9 +226,16 @@ async fn sync_batch(
 ) -> Result<Data<Vec<BatchResult>>, Error> {
     check(&state.resources, &input)?;
     let router = state.router.get().ok_or_else(|| Error::internal("sync router not ready"))?;
+    // Hạn chót của mọi lệnh, trước hạn của cả request lô một khoảng: lệnh đang chạy bị cắt BÊN TRONG lớp idempotency
+    // (lưu "không rõ kết quả", gửi lại cùng key không làm hai lần); lệnh chưa bắt đầu thì không chạy (gửi lại an toàn).
+    let deadline = super::timeout::inner_deadline(&parts.extensions, state.request_timeout);
     let mut results = Vec::with_capacity(input.operations.len());
     for operation in input.operations {
-        results.push(run(router, &parts, operation).await?);
+        if tokio::time::Instant::now() >= deadline {
+            results.push(failed(operation.id, &super::timed_out(state.request_timeout)));
+            continue;
+        }
+        results.push(run(router, &parts, operation, deadline).await?);
     }
     Ok(Data { data: results })
 }
@@ -288,6 +297,7 @@ async fn run(
     router: &Router,
     parts: &Parts,
     operation: BatchOperation,
+    deadline: tokio::time::Instant,
 ) -> Result<BatchResult, Error> {
     let body = match &operation.body {
         Some(value) => Body::from(serde_json::to_vec(value).map_err(Error::internal)?),
@@ -330,6 +340,7 @@ async fn run(
     }
     // Phần mở rộng (bộ xác thực, sổ database, địa chỉ client…) do các lớp ngoài gắn vào request lô.
     *request.extensions_mut() = parts.extensions.clone();
+    request.extensions_mut().insert(super::CallDeadline(deadline));
     let response = router.clone().oneshot(request).await.map_err(Error::internal)?;
     let status = response.status().as_u16();
     // Đọc header trước khi lấy thân: closure mượn response không được sống qua `await`
@@ -361,9 +372,9 @@ fn failed(id: String, error: &Error) -> BatchResult {
 
 /// Sub-router for the sync write batch (step 69 P2): the routes of modules that have syncable records under
 /// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
-/// language, error normalization, panic catching, body limit. The authenticator and database registry travel
-/// with the batch request's extensions; rate limiting and timeout have already been counted for the batch
-/// request.
+/// language, error normalization, panic catching, the command's deadline (inside idempotency: a command cut
+/// midway is stored as "outcome unknown"), body limit. The authenticator and database registry travel with the
+/// batch request's extensions; rate limiting has already been counted for the batch request.
 pub(super) fn sync_router(
     routes: Vec<(&'static str, OpenApiRouter)>,
     body_limits: Arc<super::body_limit::BodyLimits>,
@@ -379,6 +390,7 @@ pub(super) fn sync_router(
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
+        .layer(axum::middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
         .layer(axum::middleware::map_response(super::problem::normalize))
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {

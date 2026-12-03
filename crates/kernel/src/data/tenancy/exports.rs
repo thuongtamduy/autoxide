@@ -744,6 +744,7 @@ pub(crate) fn schedule() -> crate::job::Schedule {
         .on_control_only()
 }
 
+mod format;
 mod rest;
 mod run;
 pub(crate) use rest::{routes, tools};

@@ -141,4 +141,22 @@ impl Module for MailModule {
         let service = MailService::new(context.kernel()?, bounces);
         context.provide::<dyn Mailer>(Arc::new(service))
     }
+
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        // Sổ thư bị dội (địa chỉ email của người nhận) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
+        // `mail.bounces_cleanup`, chỉ ở database có bảng của `mail`. Hàng đợi gửi thư không chạy.
+        let Some(config) = &self.config else {
+            tracing::warn!(
+                "turned-off module `mail` has no readable configuration: its bounce clean-up does not run"
+            );
+            return Ok(());
+        };
+        context.retention_job(JobRegistration::new(
+            bounces::CLEANUP,
+            Arc::new(bounces::DormantCleanup(config.bounce_retention_days)),
+        ))
+    }
 }

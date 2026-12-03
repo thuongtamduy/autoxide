@@ -2,47 +2,33 @@
 //! `AUTOXIDE_AI_DAILY_TOKEN_LIMIT` chung cho mọi tiến trình.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0001_create_usage"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("ai_usage")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("day", 10))
-                    .col(schema::string_len("purpose", 64))
-                    .col(schema::big_integer("input_tokens"))
-                    .col(schema::big_integer("output_tokens"))
-                    .col(schema::big_integer("requests"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("ai_usage")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("day", 10))
+                .column(schema::string_len("purpose", 64))
+                .column(schema::big_integer("input_tokens"))
+                .column(schema::big_integer("output_tokens"))
+                .column(schema::big_integer("requests"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         // Một dòng mỗi (ngày, việc): thêm trùng bị chặn, tiến trình thua thì cộng vào dòng có sẵn.
-        manager
-            .create_index(
-                Index::create()
-                    .name("ai_usage_day_purpose_unique")
-                    .table("ai_usage")
-                    .col("day")
-                    .col("purpose")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::unique("ai_usage_day_purpose_unique").on("ai_usage", ["day", "purpose"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("ai_usage").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("ai_usage");
     }
 }

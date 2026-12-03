@@ -3,154 +3,118 @@
 //! xoá dòng con cùng transaction, nên hai database xử như nhau.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0001_create_forms"
-    }
-}
-
-async fn index(
-    manager: &SchemaManager<'_>,
+fn index(
+    plan: &mut Plan,
     table: &'static str,
     name: &'static str,
     columns: &[&'static str],
     unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(table);
-    for column in columns {
-        index.col(*column);
-    }
-    if unique {
-        index.unique();
-    }
-    manager.create_index(index.to_owned()).await
+) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
 }
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("forms_forms")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("key", 64))
-                    .col(schema::string_len("name", 200))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::text("fields"))
-                    .col(schema::integer("version"))
-                    .col(schema::text("allowed_origins"))
-                    .col(schema::text("success_message"))
-                    .col(schema::text("notify_emails"))
-                    .col(schema::string_len_null("reply_to_field", 64))
-                    .col(schema::integer_null("ip_limit_per_hour"))
-                    .col(schema::integer_null("email_limit_per_hour"))
-                    .col(schema::integer_null("retention_days"))
-                    .col(schema::uuid_null("created_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        index(manager, "forms_forms", "forms_forms_key_unique", &["key"], true).await?;
-        index(manager, "forms_forms", "forms_forms_status_idx", &["status", "id"], false).await?;
-        index(manager, "forms_forms", "forms_forms_created_by_idx", &["created_by"], false).await?;
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0001_create_forms"
+    }
 
-        manager
-            .create_table(
-                Table::create()
-                    .table("forms_form_versions")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("form_id"))
-                    .col(schema::integer("version"))
-                    .col(schema::text("fields"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("forms_forms")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("key", 64))
+                .column(schema::string_len("name", 200))
+                .column(schema::string_len("status", 16))
+                .column(schema::text("fields"))
+                .column(schema::integer("version"))
+                .column(schema::text("allowed_origins"))
+                .column(schema::text("success_message"))
+                .column(schema::text("notify_emails"))
+                .column(schema::string_len_null("reply_to_field", 64))
+                .column(schema::integer_null("ip_limit_per_hour"))
+                .column(schema::integer_null("email_limit_per_hour"))
+                .column(schema::integer_null("retention_days"))
+                .column(schema::uuid_null("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        index(plan, "forms_forms", "forms_forms_key_unique", &["key"], true);
+        index(plan, "forms_forms", "forms_forms_status_idx", &["status", "id"], false);
+        index(plan, "forms_forms", "forms_forms_created_by_idx", &["created_by"], false);
+        plan.create_table(
+            Table::new("forms_form_versions")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("form_id"))
+                .column(schema::integer("version"))
+                .column(schema::text("fields"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         index(
-            manager,
+            plan,
             "forms_form_versions",
             "forms_form_versions_unique",
             &["form_id", "version"],
             true,
-        )
-        .await?;
-
-        manager
-            .create_table(
-                Table::create()
-                    .table("forms_submissions")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("form_id"))
-                    .col(schema::integer("form_version"))
-                    .col(schema::text("data"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::string_len_null("spam_reason", 255))
-                    .col(schema::string_len_null("email", 320))
-                    .col(schema::string_len_null("locale", 8))
-                    .col(schema::text_null("page_url"))
-                    .col(schema::text_null("referrer"))
-                    .col(schema::text_null("user_agent"))
-                    .col(schema::string_len_null("ip_fingerprint", 64))
-                    .col(schema::text_null("consent"))
-                    .col(schema::string_len("content_hash", 64))
-                    .col(schema::text("search_key"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        plan.create_table(
+            Table::new("forms_submissions")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("form_id"))
+                .column(schema::integer("form_version"))
+                .column(schema::text("data"))
+                .column(schema::string_len("status", 16))
+                .column(schema::string_len_null("spam_reason", 255))
+                .column(schema::string_len_null("email", 320))
+                .column(schema::string_len_null("locale", 8))
+                .column(schema::text_null("page_url"))
+                .column(schema::text_null("referrer"))
+                .column(schema::text_null("user_agent"))
+                .column(schema::string_len_null("ip_fingerprint", 64))
+                .column(schema::text_null("consent"))
+                .column(schema::string_len("content_hash", 64))
+                .column(schema::text("search_key"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         // Hộp thư của một form (cursor theo ID, lọc trạng thái).
         index(
-            manager,
+            plan,
             "forms_submissions",
             "forms_submissions_inbox_idx",
             &["form_id", "status", "id"],
             false,
-        )
-        .await?;
-        index(
-            manager,
-            "forms_submissions",
-            "forms_submissions_form_idx",
-            &["form_id", "id"],
-            false,
-        )
-        .await?;
+        );
+        index(plan, "forms_submissions", "forms_submissions_form_idx", &["form_id", "id"], false);
         // Xuất / xoá theo email.
-        index(manager, "forms_submissions", "forms_submissions_email_idx", &["email"], false)
-            .await?;
+        index(plan, "forms_submissions", "forms_submissions_email_idx", &["email"], false);
         // Dò bài trùng.
         index(
-            manager,
+            plan,
             "forms_submissions",
             "forms_submissions_hash_idx",
             &["form_id", "content_hash", "created_at"],
             false,
-        )
-        .await?;
+        );
         // Job dọn theo thời hạn.
         index(
-            manager,
+            plan,
             "forms_submissions",
             "forms_submissions_retention_idx",
             &["status", "created_at"],
             false,
-        )
-        .await?;
-        index(manager, "forms_submissions", "forms_submissions_created_idx", &["created_at"], false)
-            .await
+        );
+        index(plan, "forms_submissions", "forms_submissions_created_idx", &["created_at"], false);
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in ["forms_submissions", "forms_form_versions", "forms_forms"] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

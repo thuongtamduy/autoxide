@@ -716,3 +716,47 @@ async fn het_gio_giua_chung_luu_ket_qua_khong_ro_nhu_rest() {
     .await
     .unwrap();
 }
+
+/// Gửi `query` với `Accept-Language: vi`.
+async fn graphql_vi(app: &TestApp, query: &str) -> Value {
+    let response = app
+        .post("/api/v1/graphql")
+        .without_idempotency_key()
+        .token("ann")
+        .header("accept-language", "vi")
+        .json(json!({"query": query}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status_code(), StatusCode::OK, "{}", response.text());
+    response.json()
+}
+
+#[tokio::test]
+async fn loi_rieng_cua_graphql_dich_theo_code() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
+        // Từ chối trước khi chạy, có tham số.
+        let many: String = (0..21)
+            .map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} "))
+            .collect();
+        let answer = graphql_vi(&app, &format!("{{ {many} }}")).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
+        assert_eq!(
+            answer["errors"][0]["message"],
+            "Truy vấn chọn hơn 20 field ở tầng gốc; hãy tách thành nhiều request.",
+            "{answer}"
+        );
+        // Lỗi thư viện báo (cú pháp): câu tiếng Việt, chi tiết của thư viện giữ nguyên.
+        let broken = graphql_vi(&app, "{ no_such_field }").await;
+        assert_eq!(first_code(&broken), "graphql_invalid_query", "{broken}");
+        let message = broken["errors"][0]["message"].as_str().unwrap();
+        assert!(message.starts_with("Truy vấn GraphQL không hợp lệ: "), "{message}");
+        // Không nêu ngôn ngữ: tiếng Anh.
+        let english = graphql(&app, "ann", "{ no_such_field }", json!({})).await;
+        let message = english["errors"][0]["message"].as_str().unwrap();
+        assert!(message.starts_with("The query is invalid: "), "{message}");
+    })
+    .await
+    .unwrap();
+}

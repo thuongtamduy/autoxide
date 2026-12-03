@@ -5,6 +5,7 @@
 //! (`big_integer`) + mã tiền tệ, JSON trong `text`, không `jsonb`, mảng hay enum của Postgres.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Index, Plan};
 
 mod line_releases;
 mod restock_alerts;
@@ -55,147 +56,114 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     ]
 }
 
-pub(crate) async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
+pub(crate) fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: bool) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
 }
 
 /// Bảng có khoá chính `id` (UUIDv7 sinh trong ứng dụng) và `tenant_id`.
-pub(crate) fn table(name: &str) -> TableCreateStatement {
-    Table::create()
-        .table(Alias::new(name))
-        .col(schema::pk_uuid("id"))
-        .col(schema::uuid("tenant_id"))
-        .to_owned()
+pub(crate) fn table(name: &str) -> autoxide_kernel::migration::Table {
+    autoxide_kernel::migration::Table::new(name)
+        .column(schema::pk_uuid("id"))
+        .column(schema::uuid("tenant_id"))
 }
 
 /// Xoá các bảng `tables` theo thứ tự ngược.
-pub(crate) async fn drop_all(manager: &SchemaManager<'_>, tables: &[&str]) -> Result<(), DbErr> {
+pub(crate) fn drop_all(plan: &mut Plan, tables: &[&str]) {
     for name in tables.iter().rev() {
-        manager.drop_table(Table::drop().table(Alias::new(*name)).to_owned()).await?;
+        plan.drop_table(*name);
     }
-    Ok(())
 }
 
 struct CreateStock;
 
-impl MigrationName for CreateStock {
-    fn name(&self) -> &str {
-        "m0001_create_stock"
-    }
-}
-
 const STOCK_TABLES: [&str; 3] =
     ["inventory_levels", "inventory_movements", "inventory_adjustments"];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateStock {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl autoxide_kernel::migration::Migration for CreateStock {
+    fn name(&self) -> &'static str {
+        "m0001_create_stock"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         // Tồn theo biến thể × kho. `on_hand`, `available` chỉ đổi bằng `rows::adjust`;
         // `reserved` = `on_hand − available`, không lưu.
         let mut levels = table("inventory_levels");
-        levels
-            .col(schema::uuid("org_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("on_hand"))
-            .col(schema::big_integer("available"))
-            .col(schema::big_integer("incoming"))
-            .col(schema::big_integer_null("reorder_point"))
-            .col(schema::boolean("allow_negative"))
-            .col(schema::big_integer("average_cost_minor"))
-            .col(schema::string_len_null("average_cost_currency", 3))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(levels).await?;
+        levels = levels
+            .column(schema::uuid("org_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("on_hand"))
+            .column(schema::big_integer("available"))
+            .column(schema::big_integer("incoming"))
+            .column(schema::big_integer_null("reorder_point"))
+            .column(schema::boolean("allow_negative"))
+            .column(schema::big_integer("average_cost_minor"))
+            .column(schema::string_len_null("average_cost_currency", 3))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(levels);
         let t = "inventory_levels";
-        index(manager, t, "inventory_levels_key", &["tenant_id", "org_id", "variant_id"], true)
-            .await?;
-        index(manager, t, "inventory_levels_variant_idx", &["tenant_id", "variant_id"], false)
-            .await?;
-
+        index(plan, t, "inventory_levels_key", &["tenant_id", "org_id", "variant_id"], true);
+        index(plan, t, "inventory_levels_variant_idx", &["tenant_id", "variant_id"], false);
         // Sổ biến động: CHỈ THÊM, không bao giờ sửa hay xoá (chứng từ kế toán).
         let mut movements = table("inventory_movements");
-        movements
-            .col(schema::uuid("org_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::uuid("level_id"))
-            .col(schema::string_len("kind", 24))
-            .col(schema::big_integer("quantity"))
-            .col(schema::big_integer_null("unit_cost_minor"))
-            .col(schema::string_len_null("unit_cost_currency", 3))
-            .col(schema::uuid_null("lot_id"))
-            .col(schema::string_len_null("reason_code", 64))
-            .col(schema::text("note"))
-            .col(schema::string_len("source_type", 32))
-            .col(schema::uuid("source_id"))
-            .col(schema::uuid_null("actor_id"))
-            .col(schema::timestamp_with_time_zone("created_at"));
-        manager.create_table(movements).await?;
+        movements = movements
+            .column(schema::uuid("org_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::uuid("level_id"))
+            .column(schema::string_len("kind", 24))
+            .column(schema::big_integer("quantity"))
+            .column(schema::big_integer_null("unit_cost_minor"))
+            .column(schema::string_len_null("unit_cost_currency", 3))
+            .column(schema::uuid_null("lot_id"))
+            .column(schema::string_len_null("reason_code", 64))
+            .column(schema::text("note"))
+            .column(schema::string_len("source_type", 32))
+            .column(schema::uuid("source_id"))
+            .column(schema::uuid_null("actor_id"))
+            .column(schema::timestamp_with_time_zone("created_at"));
+        plan.create_table(movements);
         let t = "inventory_movements";
-        index(manager, t, "inventory_movements_level_idx", &["tenant_id", "level_id", "id"], false)
-            .await?;
+        index(plan, t, "inventory_movements_level_idx", &["tenant_id", "level_id", "id"], false);
         index(
-            manager,
+            plan,
             t,
             "inventory_movements_source_idx",
             &["tenant_id", "source_type", "source_id"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             t,
             "inventory_movements_created_idx",
             &["tenant_id", "created_at", "id"],
             false,
-        )
-        .await?;
-
+        );
         // Lệnh điều chỉnh tồn: giữ `reference` của người gọi vĩnh viễn (chống trùng).
         let mut adjustments = table("inventory_adjustments");
-        adjustments
-            .col(schema::uuid("org_id"))
-            .col(schema::string_len("reference", 100))
-            .col(schema::string_len("reference_fingerprint", 64))
-            .col(schema::string_len("kind", 16))
-            .col(schema::uuid_null("actor_id"))
-            .col(schema::timestamp_with_time_zone("created_at"));
-        manager.create_table(adjustments).await?;
+        adjustments = adjustments
+            .column(schema::uuid("org_id"))
+            .column(schema::string_len("reference", 100))
+            .column(schema::string_len("reference_fingerprint", 64))
+            .column(schema::string_len("kind", 16))
+            .column(schema::uuid_null("actor_id"))
+            .column(schema::timestamp_with_time_zone("created_at"));
+        plan.create_table(adjustments);
         index(
-            manager,
+            plan,
             "inventory_adjustments",
             "inventory_adjustments_reference_key",
             &["tenant_id", "reference"],
             true,
-        )
-        .await?;
-        Ok(())
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        drop_all(manager, &STOCK_TABLES).await
+    fn down(&self, plan: &mut Plan) {
+        drop_all(plan, &STOCK_TABLES);
     }
 }
 
 struct CreateReservations;
-
-impl MigrationName for CreateReservations {
-    fn name(&self) -> &str {
-        "m0007_create_reservations"
-    }
-}
 
 const RESERVATION_TABLES: [&str; 6] = [
     "inventory_settings",
@@ -206,159 +174,123 @@ const RESERVATION_TABLES: [&str; 6] = [
     "inventory_restocks",
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateReservations {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl autoxide_kernel::migration::Migration for CreateReservations {
+    fn name(&self) -> &'static str {
+        "m0007_create_reservations"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         // Cài đặt theo nút: cách cửa hàng chọn kho, và tỉnh / nhận tại cửa hàng của nút (chép từ
         // event `organizations.public_profile_updated` — module không đọc bảng của `organizations`).
         let mut settings = table("inventory_settings");
-        settings
-            .col(schema::uuid("org_id"))
-            .col(schema::boolean("prefer_nearby"))
-            .col(schema::boolean("allow_split"))
-            .col(schema::string_len_null("province_code", 16))
-            .col(schema::boolean("pickup"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(settings).await?;
-        index(
-            manager,
-            "inventory_settings",
-            "inventory_settings_key",
-            &["tenant_id", "org_id"],
-            true,
-        )
-        .await?;
-
+        settings = settings
+            .column(schema::uuid("org_id"))
+            .column(schema::boolean("prefer_nearby"))
+            .column(schema::boolean("allow_split"))
+            .column(schema::string_len_null("province_code", 16))
+            .column(schema::boolean("pickup"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(settings);
+        index(plan, "inventory_settings", "inventory_settings_key", &["tenant_id", "org_id"], true);
         // Kho phục vụ một cửa hàng / kênh bán, theo thứ tự ưu tiên.
         let mut sources = table("inventory_sources");
-        sources
-            .col(schema::uuid("selling_org_id"))
-            .col(schema::uuid("warehouse_org_id"))
-            .col(schema::integer("priority"))
-            .col(schema::boolean("active"));
-        manager.create_table(sources).await?;
+        sources = sources
+            .column(schema::uuid("selling_org_id"))
+            .column(schema::uuid("warehouse_org_id"))
+            .column(schema::integer("priority"))
+            .column(schema::boolean("active"));
+        plan.create_table(sources);
         index(
-            manager,
+            plan,
             "inventory_sources",
             "inventory_sources_key",
             &["tenant_id", "selling_org_id", "warehouse_org_id"],
             true,
-        )
-        .await?;
-
+        );
         // Chỗ giữ hàng: một đơn một dòng.
         let mut reservations = table("inventory_reservations");
-        reservations
-            .col(schema::uuid("order_id"))
-            .col(schema::uuid("selling_org_id"))
-            .col(schema::string_len("status", 16))
-            .col(schema::timestamp_with_time_zone_null("expires_at"))
-            .col(schema::string_len("fingerprint", 64))
-            .col(schema::string_len_null("release_reason", 32))
-            .col(schema::timestamp_with_time_zone("created_at"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(reservations).await?;
+        reservations = reservations
+            .column(schema::uuid("order_id"))
+            .column(schema::uuid("selling_org_id"))
+            .column(schema::string_len("status", 16))
+            .column(schema::timestamp_with_time_zone_null("expires_at"))
+            .column(schema::string_len("fingerprint", 64))
+            .column(schema::string_len_null("release_reason", 32))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(reservations);
         let t = "inventory_reservations";
-        index(manager, t, "inventory_reservations_order_key", &["tenant_id", "order_id"], true)
-            .await?;
+        index(plan, t, "inventory_reservations_order_key", &["tenant_id", "order_id"], true);
         index(
-            manager,
+            plan,
             t,
             "inventory_reservations_due_idx",
             &["tenant_id", "status", "expires_at"],
             false,
-        )
-        .await?;
+        );
         // Job hết hạn quét cả database (mọi khách): index không bắt đầu bằng `tenant_id`.
-        index(manager, t, "inventory_reservations_sweep_idx", &["status", "expires_at"], false)
-            .await?;
-
+        index(plan, t, "inventory_reservations_sweep_idx", &["status", "expires_at"], false);
         // Phần đã giữ của từng dòng đơn ở một kho. `per_unit`: số đơn vị của biến thể này trong
         // một đơn vị của dòng đơn (thành phần combo; 1 với dòng thường).
         let mut lines = table("inventory_reservation_lines");
-        lines
-            .col(schema::uuid("reservation_id"))
-            .col(schema::string_len("line_key", 100))
-            .col(schema::uuid("variant_id"))
-            .col(schema::uuid_null("bundle_variant_id"))
-            .col(schema::big_integer("per_unit"))
-            .col(schema::uuid("level_id"))
-            .col(schema::uuid("org_id"))
-            .col(schema::big_integer("quantity"))
-            .col(schema::big_integer("fulfilled_quantity"))
-            .col(schema::big_integer("released_quantity"))
-            .col(schema::boolean("backordered"))
-            .col(schema::boolean("preordered"));
-        manager.create_table(lines).await?;
+        lines = lines
+            .column(schema::uuid("reservation_id"))
+            .column(schema::string_len("line_key", 100))
+            .column(schema::uuid("variant_id"))
+            .column(schema::uuid_null("bundle_variant_id"))
+            .column(schema::big_integer("per_unit"))
+            .column(schema::uuid("level_id"))
+            .column(schema::uuid("org_id"))
+            .column(schema::big_integer("quantity"))
+            .column(schema::big_integer("fulfilled_quantity"))
+            .column(schema::big_integer("released_quantity"))
+            .column(schema::boolean("backordered"))
+            .column(schema::boolean("preordered"));
+        plan.create_table(lines);
         let t = "inventory_reservation_lines";
-        index(
-            manager,
-            t,
-            "inventory_reservation_lines_idx",
-            &["tenant_id", "reservation_id"],
-            false,
-        )
-        .await?;
-        index(
-            manager,
-            t,
-            "inventory_reservation_lines_level_idx",
-            &["tenant_id", "level_id"],
-            false,
-        )
-        .await?;
-
+        index(plan, t, "inventory_reservation_lines_idx", &["tenant_id", "reservation_id"], false);
+        index(plan, t, "inventory_reservation_lines_level_idx", &["tenant_id", "level_id"], false);
         // Lần xuất kho theo chỗ giữ: chống xuất hai lần cùng `fulfilment_key`.
         let mut fulfilments = table("inventory_fulfilments");
-        fulfilments
-            .col(schema::uuid("reservation_id"))
-            .col(schema::string_len("fulfilment_key", 100))
-            .col(schema::string_len("fingerprint", 64))
-            .col(schema::timestamp_with_time_zone("created_at"));
-        manager.create_table(fulfilments).await?;
+        fulfilments = fulfilments
+            .column(schema::uuid("reservation_id"))
+            .column(schema::string_len("fulfilment_key", 100))
+            .column(schema::string_len("fingerprint", 64))
+            .column(schema::timestamp_with_time_zone("created_at"));
+        plan.create_table(fulfilments);
         index(
-            manager,
+            plan,
             "inventory_fulfilments",
             "inventory_fulfilments_key",
             &["tenant_id", "reservation_id", "fulfilment_key"],
             true,
-        )
-        .await?;
-
+        );
         // Lần nhập lại hàng trả về: `reference` vĩnh viễn; dòng không bán lại được chỉ ghi
         // nhận trong `lines` (JSON).
         let mut restocks = table("inventory_restocks");
-        restocks
-            .col(schema::string_len("reference", 100))
-            .col(schema::string_len("reference_fingerprint", 64))
-            .col(schema::uuid_null("order_id"))
-            .col(schema::uuid("org_id"))
-            .col(schema::text("lines"))
-            .col(schema::timestamp_with_time_zone("created_at"));
-        manager.create_table(restocks).await?;
+        restocks = restocks
+            .column(schema::string_len("reference", 100))
+            .column(schema::string_len("reference_fingerprint", 64))
+            .column(schema::uuid_null("order_id"))
+            .column(schema::uuid("org_id"))
+            .column(schema::text("lines"))
+            .column(schema::timestamp_with_time_zone("created_at"));
+        plan.create_table(restocks);
         index(
-            manager,
+            plan,
             "inventory_restocks",
             "inventory_restocks_reference_key",
             &["tenant_id", "reference"],
             true,
-        )
-        .await?;
-        Ok(())
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        drop_all(manager, &RESERVATION_TABLES).await
+    fn down(&self, plan: &mut Plan) {
+        drop_all(plan, &RESERVATION_TABLES);
     }
 }
 
 struct CreateDocuments;
-
-impl MigrationName for CreateDocuments {
-    fn name(&self) -> &str {
-        "m0008_create_transfers_counts"
-    }
-}
 
 const DOCUMENT_TABLES: [&str; 4] = [
     "inventory_transfers",
@@ -367,205 +299,164 @@ const DOCUMENT_TABLES: [&str; 4] = [
     "inventory_count_lines",
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateDocuments {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl autoxide_kernel::migration::Migration for CreateDocuments {
+    fn name(&self) -> &'static str {
+        "m0008_create_transfers_counts"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         // Phiếu chuyển kho. Số chứng từ `CK-<năm>-<số>` cấp bằng `numbering` theo khách và năm.
         let mut transfers = table("inventory_transfers");
-        transfers
-            .col(schema::string_len("number", 32))
-            .col(schema::uuid("from_org_id"))
-            .col(schema::uuid("to_org_id"))
-            .col(schema::string_len("status", 24))
-            .col(schema::timestamp_with_time_zone_null("shipped_at"))
-            .col(schema::string_len_null("reference", 100))
-            .col(schema::text("note"))
-            .col(schema::uuid_null("created_by"))
-            .col(schema::timestamp_with_time_zone("created_at"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(transfers).await?;
+        transfers = transfers
+            .column(schema::string_len("number", 32))
+            .column(schema::uuid("from_org_id"))
+            .column(schema::uuid("to_org_id"))
+            .column(schema::string_len("status", 24))
+            .column(schema::timestamp_with_time_zone_null("shipped_at"))
+            .column(schema::string_len_null("reference", 100))
+            .column(schema::text("note"))
+            .column(schema::uuid_null("created_by"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(transfers);
         let t = "inventory_transfers";
-        index(manager, t, "inventory_transfers_number_key", &["tenant_id", "number"], true).await?;
+        index(plan, t, "inventory_transfers_number_key", &["tenant_id", "number"], true);
+        index(plan, t, "inventory_transfers_to_idx", &["tenant_id", "to_org_id", "status"], false);
         index(
-            manager,
-            t,
-            "inventory_transfers_to_idx",
-            &["tenant_id", "to_org_id", "status"],
-            false,
-        )
-        .await?;
-        index(
-            manager,
+            plan,
             t,
             "inventory_transfers_from_idx",
             &["tenant_id", "from_org_id", "status"],
             false,
-        )
-        .await?;
-
+        );
         // Dòng chuyển: giá vốn ở kho đi lúc gửi, để kho đến tính giá vốn bình quân.
         let mut lines = table("inventory_transfer_lines");
-        lines
-            .col(schema::uuid("transfer_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("quantity"))
-            .col(schema::big_integer("received_quantity"))
-            .col(schema::big_integer_null("unit_cost_minor"))
-            .col(schema::string_len_null("unit_cost_currency", 3));
-        manager.create_table(lines).await?;
+        lines = lines
+            .column(schema::uuid("transfer_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("quantity"))
+            .column(schema::big_integer("received_quantity"))
+            .column(schema::big_integer_null("unit_cost_minor"))
+            .column(schema::string_len_null("unit_cost_currency", 3));
+        plan.create_table(lines);
         index(
-            manager,
+            plan,
             "inventory_transfer_lines",
             "inventory_transfer_lines_idx",
             &["tenant_id", "transfer_id"],
             false,
-        )
-        .await?;
-
+        );
         // Phiếu kiểm kê (`KK-<năm>-<số>`).
         let mut counts = table("inventory_counts");
-        counts
-            .col(schema::string_len("number", 32))
-            .col(schema::uuid("org_id"))
-            .col(schema::string_len("status", 16))
-            .col(schema::text("note"))
-            .col(schema::timestamp_with_time_zone_null("applied_at"))
-            .col(schema::uuid_null("created_by"))
-            .col(schema::timestamp_with_time_zone("created_at"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(counts).await?;
+        counts = counts
+            .column(schema::string_len("number", 32))
+            .column(schema::uuid("org_id"))
+            .column(schema::string_len("status", 16))
+            .column(schema::text("note"))
+            .column(schema::timestamp_with_time_zone_null("applied_at"))
+            .column(schema::uuid_null("created_by"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(counts);
         let t = "inventory_counts";
-        index(manager, t, "inventory_counts_number_key", &["tenant_id", "number"], true).await?;
-        index(manager, t, "inventory_counts_org_idx", &["tenant_id", "org_id", "status"], false)
-            .await?;
-
+        index(plan, t, "inventory_counts_number_key", &["tenant_id", "number"], true);
+        index(plan, t, "inventory_counts_org_idx", &["tenant_id", "org_id", "status"], false);
         // Số đếm: `expected_at_count` = `on_hand` lúc đếm dòng đó (kiểm kê khi đang bán).
         let mut count_lines = table("inventory_count_lines");
-        count_lines
-            .col(schema::uuid("count_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("counted"))
-            .col(schema::big_integer("expected_at_count"))
-            .col(schema::timestamp_with_time_zone("counted_at"))
-            .col(schema::string_len_null("reason_code", 64));
-        manager.create_table(count_lines).await?;
+        count_lines = count_lines
+            .column(schema::uuid("count_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("counted"))
+            .column(schema::big_integer("expected_at_count"))
+            .column(schema::timestamp_with_time_zone("counted_at"))
+            .column(schema::string_len_null("reason_code", 64));
+        plan.create_table(count_lines);
         index(
-            manager,
+            plan,
             "inventory_count_lines",
             "inventory_count_lines_key",
             &["tenant_id", "count_id", "variant_id"],
             true,
-        )
-        .await?;
-        Ok(())
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        drop_all(manager, &DOCUMENT_TABLES).await
+    fn down(&self, plan: &mut Plan) {
+        drop_all(plan, &DOCUMENT_TABLES);
     }
 }
 
 struct CreateLots;
 
-impl MigrationName for CreateLots {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateLots {
+    fn name(&self) -> &'static str {
         "m0009_create_lots_serials"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateLots {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Lô của một dòng tồn. `expiry_state` không lưu: tính lúc đọc từ `expires_on`.
         let mut lots = table("inventory_lots");
-        lots.col(schema::uuid("level_id"))
-            .col(schema::uuid("org_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::string_len("lot_code", 64))
-            .col(schema::date_null("expires_on"))
-            .col(schema::big_integer("on_hand"))
-            .col(schema::timestamp_with_time_zone("received_at"));
-        manager.create_table(lots).await?;
+        lots = lots
+            .column(schema::uuid("level_id"))
+            .column(schema::uuid("org_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::string_len("lot_code", 64))
+            .column(schema::date_null("expires_on"))
+            .column(schema::big_integer("on_hand"))
+            .column(schema::timestamp_with_time_zone("received_at"));
+        plan.create_table(lots);
         let t = "inventory_lots";
-        index(manager, t, "inventory_lots_key", &["tenant_id", "level_id", "lot_code"], true)
-            .await?;
+        index(plan, t, "inventory_lots_key", &["tenant_id", "level_id", "lot_code"], true);
         index(
-            manager,
+            plan,
             t,
             "inventory_lots_expiry_idx",
             &["tenant_id", "level_id", "expires_on"],
             false,
-        )
-        .await?;
-        index(manager, t, "inventory_lots_org_idx", &["tenant_id", "org_id", "expires_on"], false)
-            .await?;
+        );
+        index(plan, t, "inventory_lots_org_idx", &["tenant_id", "org_id", "expires_on"], false);
         // Job hằng ngày quét lô quá hạn của cả database.
-        index(manager, t, "inventory_lots_sweep_idx", &["expires_on", "on_hand"], false).await?;
-
+        index(plan, t, "inventory_lots_sweep_idx", &["expires_on", "on_hand"], false);
         let mut serials = table("inventory_serials");
-        serials
-            .col(schema::uuid("variant_id"))
-            .col(schema::string_len("serial", 100))
-            .col(schema::uuid_null("org_id"))
-            .col(schema::string_len("status", 16))
-            .col(schema::uuid_null("order_id"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(serials).await?;
+        serials = serials
+            .column(schema::uuid("variant_id"))
+            .column(schema::string_len("serial", 100))
+            .column(schema::uuid_null("org_id"))
+            .column(schema::string_len("status", 16))
+            .column(schema::uuid_null("order_id"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(serials);
         index(
-            manager,
+            plan,
             "inventory_serials",
             "inventory_serials_key",
             &["tenant_id", "variant_id", "serial"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "inventory_serials",
             "inventory_serials_org_idx",
             &["tenant_id", "org_id", "status"],
             false,
-        )
-        .await?;
-
+        );
         // Lô và serial đang đi đường của dòng chuyển kho (JSON), để kho nhận ghi lại đúng lô / serial.
         for column in ["lots", "serials"] {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(Alias::new("inventory_transfer_lines"))
-                        .add_column(
-                            ColumnDef::new(Alias::new(column)).text().not_null().default("[]"),
-                        )
-                        .to_owned(),
-                )
-                .await?;
+            plan.alter_table(
+                Alter::table("inventory_transfer_lines")
+                    .add_column(schema::text(column).default("[]")),
+            );
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for column in ["serials", "lots"] {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(Alias::new("inventory_transfer_lines"))
-                        .drop_column(Alias::new(column))
-                        .to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("inventory_transfer_lines").drop_column(column));
         }
-        drop_all(manager, &["inventory_lots", "inventory_serials"]).await
+        drop_all(plan, &["inventory_lots", "inventory_serials"]);
     }
 }
 
 struct CreatePurchasing;
-
-impl MigrationName for CreatePurchasing {
-    fn name(&self) -> &str {
-        "m0010_create_purchasing"
-    }
-}
 
 const PURCHASING_TABLES: [&str; 7] = [
     "inventory_suppliers",
@@ -578,237 +469,199 @@ const PURCHASING_TABLES: [&str; 7] = [
 ];
 
 /// Cột ghi sổ cái của phiếu.
-fn ledger_columns(table: &mut TableCreateStatement) {
+fn ledger_columns(table: autoxide_kernel::migration::Table) -> autoxide_kernel::migration::Table {
     table
-        .col(schema::string_len("ledger_status", 16))
-        .col(schema::uuid_null("ledger_entry_id"))
-        .col(schema::timestamp_with_time_zone_null("ledger_posted_at"))
-        .col(schema::string_len_null("ledger_error_code", 100));
+        .column(schema::string_len("ledger_status", 16))
+        .column(schema::uuid_null("ledger_entry_id"))
+        .column(schema::timestamp_with_time_zone_null("ledger_posted_at"))
+        .column(schema::string_len_null("ledger_error_code", 100))
 }
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreatePurchasing {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl autoxide_kernel::migration::Migration for CreatePurchasing {
+    fn name(&self) -> &'static str {
+        "m0010_create_purchasing"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         // Nhà cung cấp, thuộc một nút (đơn vị mua hàng — sổ cái ghi công nợ ở nút đó).
         let mut suppliers = table("inventory_suppliers");
-        suppliers
-            .col(schema::uuid("org_id"))
-            .col(schema::string_len("code", 64))
-            .col(schema::string_len("name", 200))
-            .col(schema::string_len("name_key", 200))
-            .col(schema::string_len_null("tax_code", 20))
-            .col(schema::string_len_null("contact_name", 200))
-            .col(schema::string_len_null("phone", 32))
-            .col(schema::string_len_null("email", 254))
-            .col(schema::text_null("address"))
-            .col(schema::integer("payment_terms_days"))
-            .col(schema::string_len("currency", 3))
-            .col(schema::boolean("active"))
-            .col(schema::timestamp_with_time_zone("created_at"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(suppliers).await?;
+        suppliers = suppliers
+            .column(schema::uuid("org_id"))
+            .column(schema::string_len("code", 64))
+            .column(schema::string_len("name", 200))
+            .column(schema::string_len("name_key", 200))
+            .column(schema::string_len_null("tax_code", 20))
+            .column(schema::string_len_null("contact_name", 200))
+            .column(schema::string_len_null("phone", 32))
+            .column(schema::string_len_null("email", 254))
+            .column(schema::text_null("address"))
+            .column(schema::integer("payment_terms_days"))
+            .column(schema::string_len("currency", 3))
+            .column(schema::boolean("active"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(suppliers);
         let t = "inventory_suppliers";
-        index(manager, t, "inventory_suppliers_code_key", &["tenant_id", "code"], true).await?;
-        index(
-            manager,
-            t,
-            "inventory_suppliers_org_idx",
-            &["tenant_id", "org_id", "name_key"],
-            false,
-        )
-        .await?;
-
+        index(plan, t, "inventory_suppliers_code_key", &["tenant_id", "code"], true);
+        index(plan, t, "inventory_suppliers_org_idx", &["tenant_id", "org_id", "name_key"], false);
         // Đơn đặt hàng nhà cung cấp (`PO-…`).
         let mut orders = table("inventory_purchase_orders");
-        orders
-            .col(schema::string_len("number", 32))
-            .col(schema::uuid("org_id"))
-            .col(schema::uuid("supplier_id"))
-            .col(schema::string_len("status", 24))
-            .col(schema::date_null("expected_on"))
-            .col(schema::big_integer("total_minor"))
-            .col(schema::string_len("currency", 3))
-            .col(schema::text("note"))
-            .col(schema::uuid_null("created_by"))
-            .col(schema::timestamp_with_time_zone("created_at"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(orders).await?;
+        orders = orders
+            .column(schema::string_len("number", 32))
+            .column(schema::uuid("org_id"))
+            .column(schema::uuid("supplier_id"))
+            .column(schema::string_len("status", 24))
+            .column(schema::date_null("expected_on"))
+            .column(schema::big_integer("total_minor"))
+            .column(schema::string_len("currency", 3))
+            .column(schema::text("note"))
+            .column(schema::uuid_null("created_by"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(orders);
         let t = "inventory_purchase_orders";
-        index(manager, t, "inventory_purchase_orders_number_key", &["tenant_id", "number"], true)
-            .await?;
+        index(plan, t, "inventory_purchase_orders_number_key", &["tenant_id", "number"], true);
         index(
-            manager,
+            plan,
             t,
             "inventory_purchase_orders_supplier_idx",
             &["tenant_id", "supplier_id", "status"],
             false,
-        )
-        .await?;
-
+        );
         let mut order_lines = table("inventory_purchase_order_lines");
-        order_lines
-            .col(schema::uuid("purchase_order_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("quantity"))
-            .col(schema::big_integer("received_quantity"))
-            .col(schema::big_integer("unit_cost_minor"))
-            .col(schema::string_len("unit_cost_currency", 3));
-        manager.create_table(order_lines).await?;
+        order_lines = order_lines
+            .column(schema::uuid("purchase_order_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("quantity"))
+            .column(schema::big_integer("received_quantity"))
+            .column(schema::big_integer("unit_cost_minor"))
+            .column(schema::string_len("unit_cost_currency", 3));
+        plan.create_table(order_lines);
         index(
-            manager,
+            plan,
             "inventory_purchase_order_lines",
             "inventory_purchase_order_lines_idx",
             &["tenant_id", "purchase_order_id"],
             false,
-        )
-        .await?;
-
+        );
         // Phiếu nhập (`PN-…`): `reference` vĩnh viễn.
         let mut receipts = table("inventory_receipts");
-        receipts
-            .col(schema::string_len("number", 32))
-            .col(schema::uuid("org_id"))
-            .col(schema::uuid_null("supplier_id"))
-            .col(schema::uuid_null("purchase_order_id"))
-            .col(schema::string_len("reference", 100))
-            .col(schema::string_len("reference_fingerprint", 64))
-            .col(schema::timestamp_with_time_zone("posted_at"))
-            .col(schema::big_integer("total_minor"))
-            .col(schema::string_len("currency", 3))
-            .col(schema::uuid_null("created_by"));
-        ledger_columns(&mut receipts);
-        manager.create_table(receipts).await?;
+        receipts = receipts
+            .column(schema::string_len("number", 32))
+            .column(schema::uuid("org_id"))
+            .column(schema::uuid_null("supplier_id"))
+            .column(schema::uuid_null("purchase_order_id"))
+            .column(schema::string_len("reference", 100))
+            .column(schema::string_len("reference_fingerprint", 64))
+            .column(schema::timestamp_with_time_zone("posted_at"))
+            .column(schema::big_integer("total_minor"))
+            .column(schema::string_len("currency", 3))
+            .column(schema::uuid_null("created_by"));
+        receipts = ledger_columns(receipts);
+        plan.create_table(receipts);
         let t = "inventory_receipts";
-        index(manager, t, "inventory_receipts_number_key", &["tenant_id", "number"], true).await?;
-        index(manager, t, "inventory_receipts_reference_key", &["tenant_id", "reference"], true)
-            .await?;
-        index(manager, t, "inventory_receipts_supplier_idx", &["tenant_id", "supplier_id"], false)
-            .await?;
-
+        index(plan, t, "inventory_receipts_number_key", &["tenant_id", "number"], true);
+        index(plan, t, "inventory_receipts_reference_key", &["tenant_id", "reference"], true);
+        index(plan, t, "inventory_receipts_supplier_idx", &["tenant_id", "supplier_id"], false);
         let mut receipt_lines = table("inventory_receipt_lines");
-        receipt_lines
-            .col(schema::uuid("receipt_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("quantity"))
-            .col(schema::big_integer("unit_cost_minor"))
-            .col(schema::string_len("unit_cost_currency", 3))
-            .col(schema::string_len_null("lot_code", 64))
-            .col(schema::date_null("expires_on"))
-            .col(schema::text("serials"));
-        manager.create_table(receipt_lines).await?;
+        receipt_lines = receipt_lines
+            .column(schema::uuid("receipt_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("quantity"))
+            .column(schema::big_integer("unit_cost_minor"))
+            .column(schema::string_len("unit_cost_currency", 3))
+            .column(schema::string_len_null("lot_code", 64))
+            .column(schema::date_null("expires_on"))
+            .column(schema::text("serials"));
+        plan.create_table(receipt_lines);
         index(
-            manager,
+            plan,
             "inventory_receipt_lines",
             "inventory_receipt_lines_idx",
             &["tenant_id", "receipt_id"],
             false,
-        )
-        .await?;
-
+        );
         // Trả hàng nhà cung cấp (`TH-…`).
         let mut returns = table("inventory_supplier_returns");
-        returns
-            .col(schema::string_len("number", 32))
-            .col(schema::uuid("org_id"))
-            .col(schema::uuid("supplier_id"))
-            .col(schema::uuid_null("receipt_id"))
-            .col(schema::string_len("reference", 100))
-            .col(schema::string_len("reference_fingerprint", 64))
-            .col(schema::timestamp_with_time_zone("posted_at"))
-            .col(schema::big_integer("total_minor"))
-            .col(schema::string_len("currency", 3))
-            .col(schema::uuid_null("created_by"));
-        ledger_columns(&mut returns);
-        manager.create_table(returns).await?;
+        returns = returns
+            .column(schema::string_len("number", 32))
+            .column(schema::uuid("org_id"))
+            .column(schema::uuid("supplier_id"))
+            .column(schema::uuid_null("receipt_id"))
+            .column(schema::string_len("reference", 100))
+            .column(schema::string_len("reference_fingerprint", 64))
+            .column(schema::timestamp_with_time_zone("posted_at"))
+            .column(schema::big_integer("total_minor"))
+            .column(schema::string_len("currency", 3))
+            .column(schema::uuid_null("created_by"));
+        returns = ledger_columns(returns);
+        plan.create_table(returns);
         let t = "inventory_supplier_returns";
-        index(manager, t, "inventory_supplier_returns_number_key", &["tenant_id", "number"], true)
-            .await?;
+        index(plan, t, "inventory_supplier_returns_number_key", &["tenant_id", "number"], true);
         index(
-            manager,
+            plan,
             t,
             "inventory_supplier_returns_reference_key",
             &["tenant_id", "reference"],
             true,
-        )
-        .await?;
-
+        );
         let mut return_lines = table("inventory_supplier_return_lines");
-        return_lines
-            .col(schema::uuid("supplier_return_id"))
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("quantity"))
-            .col(schema::big_integer("unit_cost_minor"))
-            .col(schema::string_len("unit_cost_currency", 3))
-            .col(schema::string_len_null("lot_code", 64))
-            .col(schema::text("serials"));
-        manager.create_table(return_lines).await?;
+        return_lines = return_lines
+            .column(schema::uuid("supplier_return_id"))
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("quantity"))
+            .column(schema::big_integer("unit_cost_minor"))
+            .column(schema::string_len("unit_cost_currency", 3))
+            .column(schema::string_len_null("lot_code", 64))
+            .column(schema::text("serials"));
+        plan.create_table(return_lines);
         index(
-            manager,
+            plan,
             "inventory_supplier_return_lines",
             "inventory_supplier_return_lines_idx",
             &["tenant_id", "supplier_return_id"],
             false,
-        )
-        .await?;
-        Ok(())
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        drop_all(manager, &PURCHASING_TABLES).await
+    fn down(&self, plan: &mut Plan) {
+        drop_all(plan, &PURCHASING_TABLES);
     }
 }
 
 struct CreatePreorders;
 
-impl MigrationName for CreatePreorders {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreatePreorders {
+    fn name(&self) -> &'static str {
         "m0011_create_preorders"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreatePreorders {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Suất đặt trước theo biến thể. `preorder_limit` chép từ `catalog` mỗi lần giữ.
         let mut counters = table("inventory_preorder_counters");
-        counters
-            .col(schema::uuid("variant_id"))
-            .col(schema::big_integer("reserved"))
-            .col(schema::big_integer("preorder_limit"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(counters).await?;
+        counters = counters
+            .column(schema::uuid("variant_id"))
+            .column(schema::big_integer("reserved"))
+            .column(schema::big_integer("preorder_limit"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(counters);
         index(
-            manager,
+            plan,
             "inventory_preorder_counters",
             "inventory_preorder_counters_key",
             &["tenant_id", "variant_id"],
             true,
-        )
-        .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(Alias::new("inventory_reservation_lines"))
-                    .add_column(
-                        ColumnDef::new(Alias::new("allocated_quantity"))
-                            .big_integer()
-                            .not_null()
-                            .default(0),
-                    )
-                    .to_owned(),
-            )
-            .await
+        );
+        plan.alter_table(
+            Alter::table("inventory_reservation_lines")
+                .add_column(schema::big_integer("allocated_quantity").default(0)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(Alias::new("inventory_reservation_lines"))
-                    .drop_column(Alias::new("allocated_quantity"))
-                    .to_owned(),
-            )
-            .await?;
-        drop_all(manager, &["inventory_preorder_counters"]).await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("inventory_reservation_lines").drop_column("allocated_quantity"),
+        );
+        drop_all(plan, &["inventory_preorder_counters"]);
     }
 }

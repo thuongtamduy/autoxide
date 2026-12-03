@@ -63,18 +63,43 @@ impl ComplianceService {
             expired += 1;
         }
         // Callback cũ quá hạn lưu: xoá.
-        let before: Timestamp =
-            Timestamp::now() - Duration::from_hours(24 * self.callback_retention_days);
-        // Việc nền quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11).
-        let transaction = every.begin_write().await?;
-        transaction
-            .delete::<Callback>()
-            .filter(Callback::RECEIVED_AT.lt(before))
-            .filter(Callback::PROCESSED_AT.is_not_null())
-            .exec()
-            .await?;
-        transaction.commit().await?;
+        purge_callbacks(self.callback_retention_days, every).await?;
         Ok(expired)
+    }
+}
+
+/// Xoá callback đã xử lý của nhà cung cấp định danh quá `callback_retention_days` ngày, ở mọi khách của database
+/// (`every`). Việc nền quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11). Dùng chung cho
+/// module bật (`expire_profiles`) và tắt ([`DormantKycCleanup`]).
+async fn purge_callbacks(
+    callback_retention_days: i64,
+    every: autoxide_kernel::db::AllTenants<'_>,
+) -> Result<(), Error> {
+    let before: Timestamp = Timestamp::now() - Duration::from_hours(24 * callback_retention_days);
+    let transaction = every.begin_write().await?;
+    transaction
+        .delete::<Callback>()
+        .filter(Callback::RECEIVED_AT.lt(before))
+        .filter(Callback::PROCESSED_AT.is_not_null())
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Lịch `compliance.kyc_expiry` khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): chỉ
+/// phần xoá theo hạn lưu — callback của nhà cung cấp định danh quá hạn, mã xác thực điện thoại và dấu vết đăng nhập
+/// bằng số điện thoại quá hạn. Hết hạn hồ sơ KYC là việc nghiệp vụ (đổi trạng thái, phát event), không chạy khi tắt.
+pub(crate) struct DormantKycCleanup {
+    pub callback_retention_days: i64,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantKycCleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let every = job.all_tenants("KYC callbacks past retention (module turned off)");
+        purge_callbacks(self.callback_retention_days, every).await?;
+        crate::verification::purge_challenge_records(job).await.map(|_| ())
     }
 }
 

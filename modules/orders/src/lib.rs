@@ -226,7 +226,13 @@ impl Module for OrdersModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::OrderPrivacy))?;
-        context.on_user_deleted(Arc::new(reviews::UserDeleted))
+        context.on_user_deleted(Arc::new(reviews::UserDeleted))?;
+        // Giỏ quá hạn vẫn được xoá khi module tắt, theo lịch `orders.purge_carts`, chỉ ở database có bảng của
+        // `orders`. Các job còn lại (huỷ đơn quá hạn thanh toán, hoàn tiền…) là nghiệp vụ, không chạy khi tắt.
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            jobs::PURGE_CARTS,
+            Arc::new(jobs::DormantPurge),
+        ))
     }
 }
 

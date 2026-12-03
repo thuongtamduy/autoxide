@@ -127,3 +127,40 @@ async fn lenh_import_pack_bao_da_nhap_hay_da_co() {
     .await
     .unwrap();
 }
+
+/// Gói đi kèm không có lỗ thời gian: mỗi (vùng, nhóm, tầng) có thuế suất liền mạch từ ngày đầu của gói tới không thời
+/// hạn. Lỗ làm dòng hàng bị tính thiếu một tầng thuế mà không báo gì (bia 01/7–31/12/2025 từng thiếu thuế TTĐB).
+#[test]
+fn goi_di_kem_khong_co_lo_thoi_gian() {
+    let pack = bundled();
+    let rates = pack["rates"].as_array().unwrap();
+    let start = rates.iter().map(|rate| rate["effective_from"].as_str().unwrap()).min().unwrap();
+    // (vùng, nhóm, tầng) → các khoảng (từ, tới) của thuế suất.
+    type Windows = Vec<(String, Option<String>)>;
+    let mut windows: std::collections::BTreeMap<(String, String, i64), Windows> =
+        std::collections::BTreeMap::new();
+    for rate in rates {
+        let key = (
+            rate["jurisdiction"].as_str().unwrap().to_owned(),
+            rate["category_code"].as_str().unwrap().to_owned(),
+            rate["stage"].as_i64().unwrap(),
+        );
+        let to = rate["effective_to"].as_str().map(str::to_owned);
+        windows
+            .entry(key)
+            .or_default()
+            .push((rate["effective_from"].as_str().unwrap().to_owned(), to));
+    }
+    for (key, mut list) in windows {
+        list.sort();
+        assert_eq!(list[0].0, start, "{key:?} không bắt đầu từ ngày đầu của gói");
+        for pair in list.windows(2) {
+            assert_eq!(
+                pair[0].1.as_deref(),
+                Some(pair[1].0.as_str()),
+                "{key:?} có lỗ hay chồng ngày"
+            );
+        }
+        assert_eq!(list.last().unwrap().1, None, "{key:?} hết hạn mà không có dòng tiếp");
+    }
+}

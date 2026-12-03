@@ -284,16 +284,7 @@ impl CustomersService {
 
     /// Xoá lần xem cũ hơn `RECENT_VIEWS_DAYS` của mọi khách trong database (job hằng ngày).
     pub(crate) async fn purge_recent_views(&self, all: AllTenants<'_>) -> Result<u64, Error> {
-        let cutoff = now() - Duration::from_hours(24 * self.config.recent_views_days);
-        // Job hằng ngày, xoá lượt xem cũ của mọi khách trên database (handle `all_tenants`).
-        let transaction = all.begin_write().await?;
-        let removed = transaction
-            .delete::<recent_view::Model>()
-            .filter(recent_view::Model::VIEWED_AT.lt(cutoff))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok(removed)
+        purge_recent_views(self.config.recent_views_days, all).await
     }
 
     // --- Nhắc giỏ bỏ dở ----------------------------------------------------------------------
@@ -565,6 +556,37 @@ impl JobHandler for SendCartReminderJob {
         let input: SendCartReminder =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
         self.0.send_cart_reminder(tenant, input.cart_id, input.step).await
+    }
+}
+
+/// Xoá lần xem cũ hơn `recent_views_days` ngày của mọi khách trong database. Dùng chung cho module bật (service) và
+/// tắt ([`DormantPurgeRecentViewsJob`]).
+async fn purge_recent_views(recent_views_days: i64, all: AllTenants<'_>) -> Result<u64, Error> {
+    let cutoff = now() - Duration::from_hours(24 * recent_views_days);
+    // Job hằng ngày, xoá lượt xem cũ của mọi khách trên database (handle `all_tenants`).
+    let transaction = all.begin_write().await?;
+    let removed = transaction
+        .delete::<recent_view::Model>()
+        .filter(recent_view::Model::VIEWED_AT.lt(cutoff))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(removed)
+}
+
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, chỉ cần số ngày giữ — lịch sử xem hàng của một người không được giữ quá hạn chỉ vì module tắt.
+pub(crate) struct DormantPurgeRecentViewsJob(pub i64);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantPurgeRecentViewsJob {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let all = job.all_tenants("recently viewed products past retention (module turned off)");
+        let removed = purge_recent_views(self.0, all).await?;
+        if removed > 0 {
+            tracing::info!(removed, "old recently viewed products removed (module turned off)");
+        }
+        Ok(())
     }
 }
 

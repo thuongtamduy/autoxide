@@ -9,6 +9,7 @@
 //! điều khiển**: dữ liệu luật dùng chung mọi khách, không có `tenant_id`.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 mod m0009_list_indexes;
 
@@ -47,47 +48,25 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     ]
 }
 
-async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
+fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: bool) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
 }
 
 /// Bảng cấp khách có khoá chính `id` (UUIDv7 sinh trong ứng dụng) và `tenant_id`.
-fn table(name: &str) -> TableCreateStatement {
-    Table::create()
-        .table(Alias::new(name))
-        .col(schema::pk_uuid("id"))
-        .col(schema::uuid("tenant_id"))
-        .to_owned()
+fn table(name: &str) -> autoxide_kernel::migration::Table {
+    autoxide_kernel::migration::Table::new(name)
+        .column(schema::pk_uuid("id"))
+        .column(schema::uuid("tenant_id"))
 }
 
 /// Bảng con của một chương trình: `id`, `tenant_id`, `promotion_id`.
-fn child(name: &str) -> TableCreateStatement {
-    let mut table = table(name);
-    table.col(schema::uuid("promotion_id"));
-    table
+fn child(name: &str) -> autoxide_kernel::migration::Table {
+    table(name).column(schema::uuid("promotion_id"))
 }
 
 struct CreatePromotions;
-
-impl MigrationName for CreatePromotions {
-    fn name(&self) -> &str {
-        "m0001_create_promotions"
-    }
-}
 
 /// Bảng của [`CreatePromotions`], theo thứ tự tạo (xoá theo thứ tự ngược).
 const TABLES: [&str; 26] = [
@@ -119,571 +98,500 @@ const TABLES: [&str; 26] = [
     "promotions_notice_rules",
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreatePromotions {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        create_programs(manager).await?;
-        create_rules(manager).await?;
-        create_access(manager).await?;
-        create_counters(manager).await?;
-        create_history(manager).await?;
-        create_legal(manager).await
+impl autoxide_kernel::migration::Migration for CreatePromotions {
+    fn name(&self) -> &'static str {
+        "m0001_create_promotions"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
+        create_programs(plan);
+        create_rules(plan);
+        create_access(plan);
+        create_counters(plan);
+        create_history(plan);
+        create_legal(plan);
+    }
+
+    fn down(&self, plan: &mut Plan) {
         for name in TABLES.iter().rev() {
-            manager.drop_table(Table::drop().table(Alias::new(*name)).to_owned()).await?;
+            plan.drop_table(*name);
         }
-        Ok(())
     }
 }
 
 /// Chương trình và bản dịch.
-async fn create_programs(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+fn create_programs(plan: &mut Plan) {
     // Chương trình là luật. Mọi số tiền của chương trình cùng `currency`. `version`: số
     // phiên bản hiện tại (`promotions_versions`).
     let mut promotions = table("promotions_promotions");
-    promotions
-        .col(schema::uuid("org_id"))
-        .col(schema::string_len("kind", 16))
-        .col(schema::string_len("scope", 16))
-        .col(schema::string_len("trigger", 16))
-        .col(schema::string_len("status", 16))
-        .col(schema::string_len("currency", 3))
-        .col(schema::integer_null("value_bp"))
-        .col(schema::big_integer_null("value_minor"))
-        .col(schema::big_integer_null("min_order_minor"))
-        .col(schema::integer_null("min_quantity"))
-        .col(schema::big_integer_null("max_discount_minor"))
-        .col(schema::integer_null("buy_quantity"))
-        .col(schema::integer_null("get_quantity"))
-        .col(schema::string_len_null("reward_selection", 16))
-        .col(schema::integer_null("reward_value_bp"))
-        .col(schema::integer_null("max_applications"))
-        .col(schema::integer_null("bundle_quantity"))
-        .col(schema::big_integer_null("bundle_price_minor"))
-        .col(schema::integer_null("max_add_on_quantity"))
-        .col(schema::integer_null("gift_quantity"))
-        .col(schema::boolean("first_order_only"))
-        .col(schema::timestamp_with_time_zone("starts_at"))
-        .col(schema::timestamp_with_time_zone("ends_at"))
-        .col(schema::integer("priority"))
-        .col(schema::string_len("exclusivity", 16))
-        .col(schema::string_len("combines_with", 64))
-        .col(schema::boolean("stop_after"))
-        .col(schema::big_integer_null("usage_limit"))
-        .col(schema::big_integer("usage_count"))
-        .col(schema::big_integer_null("per_customer_limit"))
-        .col(schema::string_len("per_customer_period", 16))
-        .col(schema::big_integer_null("daily_usage_limit"))
-        .col(schema::big_integer_null("budget_minor"))
-        .col(schema::big_integer("budget_used_minor"))
-        .col(schema::boolean("return_usage_on_cancel"))
-        .col(schema::string_len("gift_return_policy", 24))
-        .col(schema::string_len("program_kind", 24))
-        .col(schema::big_integer_null("voucher_quota"))
-        .col(schema::big_integer("issued_count"))
-        .col(schema::integer_null("per_user_claim_limit"))
-        .col(schema::integer_null("voucher_valid_days"))
-        .col(schema::boolean("claimable"))
-        .col(schema::boolean("claim_requires_verified_phone"))
-        .col(schema::boolean("public"))
-        .col(schema::integer("version"))
-        .col(schema::uuid_null("created_by"))
-        .col(schema::timestamp_with_time_zone("created_at"))
-        .col(schema::timestamp_with_time_zone("updated_at"))
-        .col(schema::timestamp_with_time_zone_null("activated_at"));
-    manager.create_table(promotions).await?;
+    promotions = promotions
+        .column(schema::uuid("org_id"))
+        .column(schema::string_len("kind", 16))
+        .column(schema::string_len("scope", 16))
+        .column(schema::string_len("trigger", 16))
+        .column(schema::string_len("status", 16))
+        .column(schema::string_len("currency", 3))
+        .column(schema::integer_null("value_bp"))
+        .column(schema::big_integer_null("value_minor"))
+        .column(schema::big_integer_null("min_order_minor"))
+        .column(schema::integer_null("min_quantity"))
+        .column(schema::big_integer_null("max_discount_minor"))
+        .column(schema::integer_null("buy_quantity"))
+        .column(schema::integer_null("get_quantity"))
+        .column(schema::string_len_null("reward_selection", 16))
+        .column(schema::integer_null("reward_value_bp"))
+        .column(schema::integer_null("max_applications"))
+        .column(schema::integer_null("bundle_quantity"))
+        .column(schema::big_integer_null("bundle_price_minor"))
+        .column(schema::integer_null("max_add_on_quantity"))
+        .column(schema::integer_null("gift_quantity"))
+        .column(schema::boolean("first_order_only"))
+        .column(schema::timestamp_with_time_zone("starts_at"))
+        .column(schema::timestamp_with_time_zone("ends_at"))
+        .column(schema::integer("priority"))
+        .column(schema::string_len("exclusivity", 16))
+        .column(schema::string_len("combines_with", 64))
+        .column(schema::boolean("stop_after"))
+        .column(schema::big_integer_null("usage_limit"))
+        .column(schema::big_integer("usage_count"))
+        .column(schema::big_integer_null("per_customer_limit"))
+        .column(schema::string_len("per_customer_period", 16))
+        .column(schema::big_integer_null("daily_usage_limit"))
+        .column(schema::big_integer_null("budget_minor"))
+        .column(schema::big_integer("budget_used_minor"))
+        .column(schema::boolean("return_usage_on_cancel"))
+        .column(schema::string_len("gift_return_policy", 24))
+        .column(schema::string_len("program_kind", 24))
+        .column(schema::big_integer_null("voucher_quota"))
+        .column(schema::big_integer("issued_count"))
+        .column(schema::integer_null("per_user_claim_limit"))
+        .column(schema::integer_null("voucher_valid_days"))
+        .column(schema::boolean("claimable"))
+        .column(schema::boolean("claim_requires_verified_phone"))
+        .column(schema::boolean("public"))
+        .column(schema::integer("version"))
+        .column(schema::uuid_null("created_by"))
+        .column(schema::timestamp_with_time_zone("created_at"))
+        .column(schema::timestamp_with_time_zone("updated_at"))
+        .column(schema::timestamp_with_time_zone_null("activated_at"));
+    plan.create_table(promotions);
     let t = "promotions_promotions";
-    index(manager, t, "promotions_status_idx", &["tenant_id", "status", "starts_at"], false)
-        .await?;
+    index(plan, t, "promotions_status_idx", &["tenant_id", "status", "starts_at"], false);
     // Job `promotions.tick` quét cả database (mọi khách) theo trạng thái và giờ.
-    index(manager, t, "promotions_promotions_sweep_idx", &["status", "starts_at"], false).await?;
-    index(manager, t, "promotions_org_idx", &["tenant_id", "org_id", "status", "id"], false)
-        .await?;
-
+    index(plan, t, "promotions_promotions_sweep_idx", &["status", "starts_at"], false);
+    index(plan, t, "promotions_org_idx", &["tenant_id", "org_id", "status", "id"], false);
     // Tiêu đề và điều kiện người mua đọc, theo ngôn ngữ.
     let mut translations = child("promotions_translations");
-    translations
-        .col(schema::string_len("locale", 16))
-        .col(schema::string_len("title", 200))
-        .col(schema::text("terms"));
-    manager.create_table(translations).await?;
+    translations = translations
+        .column(schema::string_len("locale", 16))
+        .column(schema::string_len("title", 200))
+        .column(schema::text("terms"));
+    plan.create_table(translations);
     index(
-        manager,
+        plan,
         "promotions_translations",
         "promotions_translations_unique",
         &["tenant_id", "promotion_id", "locale"],
         true,
-    )
-    .await
+    );
 }
 
 /// Mục tiêu, nhóm khách, kênh, điều kiện, khung giờ, bậc, quà, flash sale, người trả tiền.
-async fn create_rules(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+fn create_rules(plan: &mut Plan) {
     let mut targets = child("promotions_targets");
-    targets
-        .col(schema::string_len("target_type", 16))
-        .col(schema::uuid("target_id"))
-        .col(schema::string_len("role", 16));
-    manager.create_table(targets).await?;
+    targets = targets
+        .column(schema::string_len("target_type", 16))
+        .column(schema::uuid("target_id"))
+        .column(schema::string_len("role", 16));
+    plan.create_table(targets);
     let t = "promotions_targets";
-    index(manager, t, "promotions_targets_promotion_idx", &["tenant_id", "promotion_id"], false)
-        .await?;
+    index(plan, t, "promotions_targets_promotion_idx", &["tenant_id", "promotion_id"], false);
     index(
-        manager,
+        plan,
         t,
         "promotions_targets_target_idx",
         &["tenant_id", "target_type", "target_id"],
         false,
-    )
-    .await?;
-
+    );
     let mut groups = child("promotions_customer_groups");
-    groups.col(schema::uuid("group_id"));
-    manager.create_table(groups).await?;
+    groups = groups.column(schema::uuid("group_id"));
+    plan.create_table(groups);
     index(
-        manager,
+        plan,
         "promotions_customer_groups",
         "promotions_customer_groups_unique",
         &["tenant_id", "promotion_id", "group_id"],
         true,
-    )
-    .await?;
-
+    );
     let mut channels = child("promotions_channels");
-    channels.col(schema::string_len("channel", 64));
-    manager.create_table(channels).await?;
+    channels = channels.column(schema::string_len("channel", 64));
+    plan.create_table(channels);
     index(
-        manager,
+        plan,
         "promotions_channels",
         "promotions_channels_unique",
         &["tenant_id", "promotion_id", "channel"],
         true,
-    )
-    .await?;
-
+    );
     // Điều kiện mở rộng: `values` là mảng JSON; biên dịch thành struct khi nạp.
     let mut conditions = child("promotions_conditions");
-    conditions
-        .col(schema::string_len("kind", 32))
-        .col(schema::string_len("operator", 8))
-        .col(schema::text("values"));
-    manager.create_table(conditions).await?;
+    conditions = conditions
+        .column(schema::string_len("kind", 32))
+        .column(schema::string_len("operator", 8))
+        .column(schema::text("values"));
+    plan.create_table(conditions);
     index(
-        manager,
+        plan,
         "promotions_conditions",
         "promotions_conditions_promotion_idx",
         &["tenant_id", "promotion_id"],
         false,
-    )
-    .await?;
-
+    );
     // Khung giờ theo múi giờ cửa hàng: `weekdays` bitmask (bit 0 = thứ Hai), phút trong ngày.
     let mut schedules = child("promotions_schedules");
-    schedules
-        .col(schema::integer("weekdays"))
-        .col(schema::integer("start_minute"))
-        .col(schema::integer("end_minute"));
-    manager.create_table(schedules).await?;
+    schedules = schedules
+        .column(schema::integer("weekdays"))
+        .column(schema::integer("start_minute"))
+        .column(schema::integer("end_minute"));
+    plan.create_table(schedules);
     index(
-        manager,
+        plan,
         "promotions_schedules",
         "promotions_schedules_promotion_idx",
         &["tenant_id", "promotion_id"],
         false,
-    )
-    .await?;
-
+    );
     let mut tiers = child("promotions_tiers");
-    tiers
-        .col(schema::string_len("threshold_kind", 16))
-        .col(schema::big_integer("threshold"))
-        .col(schema::integer_null("value_bp"))
-        .col(schema::big_integer_null("value_minor"));
-    manager.create_table(tiers).await?;
+    tiers = tiers
+        .column(schema::string_len("threshold_kind", 16))
+        .column(schema::big_integer("threshold"))
+        .column(schema::integer_null("value_bp"))
+        .column(schema::big_integer_null("value_minor"));
+    plan.create_table(tiers);
     index(
-        manager,
+        plan,
         "promotions_tiers",
         "promotions_tiers_promotion_idx",
         &["tenant_id", "promotion_id"],
         false,
-    )
-    .await?;
-
+    );
     let mut gifts = child("promotions_gift_options");
-    gifts
-        .col(schema::uuid("variant_id"))
-        .col(schema::big_integer_null("stock_limit"))
-        .col(schema::big_integer("quantity_used"));
-    manager.create_table(gifts).await?;
+    gifts = gifts
+        .column(schema::uuid("variant_id"))
+        .column(schema::big_integer_null("stock_limit"))
+        .column(schema::big_integer("quantity_used"));
+    plan.create_table(gifts);
     index(
-        manager,
+        plan,
         "promotions_gift_options",
         "promotions_gift_options_unique",
         &["tenant_id", "promotion_id", "variant_id"],
         true,
-    )
-    .await?;
-
+    );
     // Giá / mức giảm theo biến thể của flash sale và món thưởng của `add_on`.
     let mut flash = child("promotions_flash_items");
-    flash
-        .col(schema::uuid("variant_id"))
-        .col(schema::big_integer_null("sale_price_minor"))
-        .col(schema::integer_null("value_bp"))
-        .col(schema::big_integer_null("quantity_limit"))
-        .col(schema::big_integer("quantity_used"))
-        .col(schema::big_integer_null("per_customer_quantity_limit"));
-    manager.create_table(flash).await?;
+    flash = flash
+        .column(schema::uuid("variant_id"))
+        .column(schema::big_integer_null("sale_price_minor"))
+        .column(schema::integer_null("value_bp"))
+        .column(schema::big_integer_null("quantity_limit"))
+        .column(schema::big_integer("quantity_used"))
+        .column(schema::big_integer_null("per_customer_quantity_limit"));
+    plan.create_table(flash);
     index(
-        manager,
+        plan,
         "promotions_flash_items",
         "promotions_flash_items_unique",
         &["tenant_id", "promotion_id", "variant_id"],
         true,
-    )
-    .await?;
-
+    );
     let mut funding = child("promotions_funding");
-    funding
-        .col(schema::string_len("payer_kind", 24))
-        .col(schema::uuid_null("payer_org_id"))
-        .col(schema::integer("share_bp"));
-    manager.create_table(funding).await?;
+    funding = funding
+        .column(schema::string_len("payer_kind", 24))
+        .column(schema::uuid_null("payer_org_id"))
+        .column(schema::integer("share_bp"));
+    plan.create_table(funding);
     index(
-        manager,
+        plan,
         "promotions_funding",
         "promotions_funding_promotion_idx",
         &["tenant_id", "promotion_id"],
         false,
-    )
-    .await?;
-
+    );
     let mut participations = child("promotions_participations");
-    participations
-        .col(schema::uuid("seller_org_id"))
-        .col(schema::string_len("status", 16))
-        .col(schema::text("items"))
-        .col(schema::uuid_null("reviewed_by"))
-        .col(schema::timestamp_with_time_zone_null("reviewed_at"))
-        .col(schema::timestamp_with_time_zone("created_at"))
-        .col(schema::timestamp_with_time_zone("updated_at"));
-    manager.create_table(participations).await?;
+    participations = participations
+        .column(schema::uuid("seller_org_id"))
+        .column(schema::string_len("status", 16))
+        .column(schema::text("items"))
+        .column(schema::uuid_null("reviewed_by"))
+        .column(schema::timestamp_with_time_zone_null("reviewed_at"))
+        .column(schema::timestamp_with_time_zone("created_at"))
+        .column(schema::timestamp_with_time_zone("updated_at"));
+    plan.create_table(participations);
     index(
-        manager,
+        plan,
         "promotions_participations",
         "promotions_participations_unique",
         &["tenant_id", "promotion_id", "seller_org_id"],
         true,
-    )
-    .await
+    );
 }
 
 /// Mã và voucher.
-async fn create_access(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+fn create_access(plan: &mut Plan) {
     // `code_key`: chữ hoa, bỏ khoảng trắng — unique trong khách quyết định trùng mã.
     let mut codes = child("promotions_codes");
-    codes
-        .col(schema::string_len("code", 64))
-        .col(schema::string_len("code_key", 64))
-        .col(schema::string_len("purpose", 8))
-        .col(schema::big_integer_null("usage_limit"))
-        .col(schema::big_integer("usage_count"))
-        .col(schema::timestamp_with_time_zone("created_at"));
-    manager.create_table(codes).await?;
+    codes = codes
+        .column(schema::string_len("code", 64))
+        .column(schema::string_len("code_key", 64))
+        .column(schema::string_len("purpose", 8))
+        .column(schema::big_integer_null("usage_limit"))
+        .column(schema::big_integer("usage_count"))
+        .column(schema::timestamp_with_time_zone("created_at"));
+    plan.create_table(codes);
     let t = "promotions_codes";
-    index(manager, t, "promotions_codes_key_unique", &["tenant_id", "code_key"], true).await?;
-    index(
-        manager,
-        t,
-        "promotions_codes_promotion_idx",
-        &["tenant_id", "promotion_id", "id"],
-        false,
-    )
-    .await?;
-
+    index(plan, t, "promotions_codes_key_unique", &["tenant_id", "code_key"], true);
+    index(plan, t, "promotions_codes_promotion_idx", &["tenant_id", "promotion_id", "id"], false);
     // Voucher: quyền dùng một lần trong ví của một tài khoản. `holder_user_id` NULL khi tài khoản
     // đã xoá (voucher đã dùng giữ cho chứng từ).
     let mut vouchers = child("promotions_vouchers");
-    vouchers
-        .col(schema::uuid_null("holder_user_id"))
-        .col(schema::string_len("status", 16))
-        .col(schema::string_len("source", 24))
-        .col(schema::string_len("source_ref", 200))
-        .col(schema::timestamp_with_time_zone("valid_from"))
-        .col(schema::timestamp_with_time_zone("expires_at"))
-        .col(schema::timestamp_with_time_zone("issued_at"))
-        .col(schema::uuid_null("used_order_id"))
-        .col(schema::timestamp_with_time_zone("updated_at"));
-    manager.create_table(vouchers).await?;
+    vouchers = vouchers
+        .column(schema::uuid_null("holder_user_id"))
+        .column(schema::string_len("status", 16))
+        .column(schema::string_len("source", 24))
+        .column(schema::string_len("source_ref", 200))
+        .column(schema::timestamp_with_time_zone("valid_from"))
+        .column(schema::timestamp_with_time_zone("expires_at"))
+        .column(schema::timestamp_with_time_zone("issued_at"))
+        .column(schema::uuid_null("used_order_id"))
+        .column(schema::timestamp_with_time_zone("updated_at"));
+    plan.create_table(vouchers);
     let t = "promotions_vouchers";
     index(
-        manager,
+        plan,
         t,
         "promotions_vouchers_source_unique",
         &["tenant_id", "promotion_id", "holder_user_id", "source", "source_ref"],
         true,
-    )
-    .await?;
+    );
     index(
-        manager,
+        plan,
         t,
         "promotions_vouchers_holder_idx",
         &["tenant_id", "holder_user_id", "status", "expires_at"],
         false,
-    )
-    .await?;
-    index(manager, t, "promotions_vouchers_sweep_idx", &["status", "expires_at"], false).await?;
-    index(
-        manager,
-        t,
-        "promotions_vouchers_expiry_idx",
-        &["tenant_id", "status", "expires_at"],
-        false,
-    )
-    .await
+    );
+    index(plan, t, "promotions_vouchers_sweep_idx", &["status", "expires_at"], false);
+    index(plan, t, "promotions_vouchers_expiry_idx", &["tenant_id", "status", "expires_at"], false);
 }
 
 /// Bộ đếm và lượt giữ.
-async fn create_counters(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+fn create_counters(plan: &mut Plan) {
     // Lượt mỗi khoá người mua: `subject` rỗng = cả chương trình, `<variant_id>` = suất flash sale
     // của biến thể; `period_key` = `lifetime`, ngày, tuần (`2026-W47`) hay tháng (`2026-11`).
     let mut usage = child("promotions_customer_usage");
-    usage
-        .col(schema::string_len("subject", 40))
-        .col(schema::string_len("buyer_key", 128))
-        .col(schema::string_len("period_key", 16))
-        .col(schema::big_integer("used"));
-    manager.create_table(usage).await?;
+    usage = usage
+        .column(schema::string_len("subject", 40))
+        .column(schema::string_len("buyer_key", 128))
+        .column(schema::string_len("period_key", 16))
+        .column(schema::big_integer("used"));
+    plan.create_table(usage);
     index(
-        manager,
+        plan,
         "promotions_customer_usage",
         "promotions_customer_usage_unique",
         &["tenant_id", "promotion_id", "subject", "buyer_key", "period_key"],
         true,
-    )
-    .await?;
-
+    );
     let mut daily = child("promotions_daily_usage");
-    daily.col(schema::string_len("day", 10)).col(schema::big_integer("used"));
-    manager.create_table(daily).await?;
+    daily = daily.column(schema::string_len("day", 10)).column(schema::big_integer("used"));
+    plan.create_table(daily);
     index(
-        manager,
+        plan,
         "promotions_daily_usage",
         "promotions_daily_usage_unique",
         &["tenant_id", "promotion_id", "day"],
         true,
-    )
-    .await?;
-
+    );
     // Lượt giữ của một đơn. `request_fingerprint`: dấu của giỏ gửi tới (gọi lại cùng đơn khác
     // giỏ → `reference_reused`); `fingerprint`: dấu của kết quả.
     let mut redemptions = table("promotions_redemptions");
-    redemptions
-        .col(schema::uuid("order_id"))
-        .col(schema::uuid("org_id"))
-        .col(schema::uuid_null("buyer_id"))
-        .col(schema::string_len("status", 16))
-        .col(schema::string_len("fingerprint", 64))
-        .col(schema::string_len("request_fingerprint", 64))
-        .col(schema::text("evaluation"))
-        .col(schema::big_integer("total_discount_minor"))
-        .col(schema::big_integer("order_value_minor"))
-        .col(schema::string_len("currency", 3))
-        .col(schema::string_len("day", 10))
-        .col(schema::timestamp_with_time_zone_null("expires_at"))
-        .col(schema::timestamp_with_time_zone("created_at"))
-        .col(schema::timestamp_with_time_zone("updated_at"));
-    manager.create_table(redemptions).await?;
+    redemptions = redemptions
+        .column(schema::uuid("order_id"))
+        .column(schema::uuid("org_id"))
+        .column(schema::uuid_null("buyer_id"))
+        .column(schema::string_len("status", 16))
+        .column(schema::string_len("fingerprint", 64))
+        .column(schema::string_len("request_fingerprint", 64))
+        .column(schema::text("evaluation"))
+        .column(schema::big_integer("total_discount_minor"))
+        .column(schema::big_integer("order_value_minor"))
+        .column(schema::string_len("currency", 3))
+        .column(schema::string_len("day", 10))
+        .column(schema::timestamp_with_time_zone_null("expires_at"))
+        .column(schema::timestamp_with_time_zone("created_at"))
+        .column(schema::timestamp_with_time_zone("updated_at"));
+    plan.create_table(redemptions);
     let t = "promotions_redemptions";
-    index(manager, t, "promotions_redemptions_sweep_idx", &["status", "expires_at"], false).await?;
-    index(manager, t, "promotions_redemptions_order_unique", &["tenant_id", "order_id"], true)
-        .await?;
+    index(plan, t, "promotions_redemptions_sweep_idx", &["status", "expires_at"], false);
+    index(plan, t, "promotions_redemptions_order_unique", &["tenant_id", "order_id"], true);
     index(
-        manager,
+        plan,
         t,
         "promotions_redemptions_expiry_idx",
         &["tenant_id", "status", "expires_at"],
         false,
-    )
-    .await?;
-
+    );
     // Mỗi bộ đếm một lần giữ đã cộng: trả lại đúng các dòng này.
     let mut holds = table("promotions_redemption_holds");
-    holds
-        .col(schema::uuid("redemption_id"))
-        .col(schema::string_len("counter", 16))
-        .col(schema::string_len("counter_id", 200))
-        .col(schema::big_integer("quantity"));
-    manager.create_table(holds).await?;
+    holds = holds
+        .column(schema::uuid("redemption_id"))
+        .column(schema::string_len("counter", 16))
+        .column(schema::string_len("counter_id", 200))
+        .column(schema::big_integer("quantity"));
+    plan.create_table(holds);
     index(
-        manager,
+        plan,
         "promotions_redemption_holds",
         "promotions_redemption_holds_idx",
         &["tenant_id", "redemption_id"],
         false,
-    )
-    .await?;
-
+    );
     let mut stats = child("promotions_stats_daily");
-    stats
-        .col(schema::string_len("day", 10))
-        .col(schema::big_integer("redemptions"))
-        .col(schema::big_integer("discount_minor"))
-        .col(schema::big_integer("order_value_minor"))
-        .col(schema::big_integer("platform_funded_minor"))
-        .col(schema::big_integer("seller_funded_minor"));
-    manager.create_table(stats).await?;
+    stats = stats
+        .column(schema::string_len("day", 10))
+        .column(schema::big_integer("redemptions"))
+        .column(schema::big_integer("discount_minor"))
+        .column(schema::big_integer("order_value_minor"))
+        .column(schema::big_integer("platform_funded_minor"))
+        .column(schema::big_integer("seller_funded_minor"));
+    plan.create_table(stats);
     index(
-        manager,
+        plan,
         "promotions_stats_daily",
         "promotions_stats_daily_unique",
         &["tenant_id", "promotion_id", "day"],
         true,
-    )
-    .await?;
-
+    );
     // Số phiên bản của bộ chương trình của khách: tăng trong cùng transaction với mọi lần đổi
     // chương trình; bộ nhớ `CompiledPromotions` nạp lại khi số đổi.
-    manager
-        .create_table(
-            Table::create()
-                .table(Alias::new("promotions_revisions"))
-                .col(schema::uuid("tenant_id"))
-                .col(schema::big_integer("revision"))
-                .primary_key(Index::create().col("tenant_id"))
-                .to_owned(),
-        )
-        .await
+    plan.create_table(
+        autoxide_kernel::migration::Table::new("promotions_revisions")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::big_integer("revision"))
+            .primary_key(["tenant_id"]),
+    );
 }
 
 /// Lưu vết, thông báo theo nơi nhận, lời nhắc.
-async fn create_history(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+fn create_history(plan: &mut Plan) {
     // Chỉ thêm: mỗi lần đổi sau khi bật một dòng.
     let mut versions = child("promotions_versions");
-    versions
-        .col(schema::integer("version"))
-        .col(schema::string_len("action", 32))
-        .col(schema::text("snapshot"))
-        .col(schema::uuid_null("changed_by"))
-        .col(schema::timestamp_with_time_zone("changed_at"));
-    manager.create_table(versions).await?;
+    versions = versions
+        .column(schema::integer("version"))
+        .column(schema::string_len("action", 32))
+        .column(schema::text("snapshot"))
+        .column(schema::uuid_null("changed_by"))
+        .column(schema::timestamp_with_time_zone("changed_at"));
+    plan.create_table(versions);
     index(
-        manager,
+        plan,
         "promotions_versions",
         "promotions_versions_unique",
         &["tenant_id", "promotion_id", "version"],
         true,
-    )
-    .await?;
-
+    );
     let mut notices = child("promotions_notices");
-    notices
-        .col(schema::string_len("authority_code", 32))
-        .col(schema::string_len("status", 16))
-        .col(schema::string_len_null("reference", 100))
-        .col(schema::timestamp_with_time_zone_null("submitted_at"))
-        .col(schema::uuid_null("submitted_by"))
-        .col(schema::timestamp_with_time_zone("updated_at"));
-    manager.create_table(notices).await?;
+    notices = notices
+        .column(schema::string_len("authority_code", 32))
+        .column(schema::string_len("status", 16))
+        .column(schema::string_len_null("reference", 100))
+        .column(schema::timestamp_with_time_zone_null("submitted_at"))
+        .column(schema::uuid_null("submitted_by"))
+        .column(schema::timestamp_with_time_zone("updated_at"));
+    plan.create_table(notices);
     index(
-        manager,
+        plan,
         "promotions_notices",
         "promotions_notices_unique",
         &["tenant_id", "promotion_id", "authority_code"],
         true,
-    )
-    .await?;
-
+    );
     let mut reminders = child("promotions_reminders");
-    reminders
-        .col(schema::uuid("user_id"))
-        .col(schema::string_len("channel", 16))
-        .col(schema::uuid_null("consent_id"))
-        .col(schema::timestamp_with_time_zone("remind_at"))
-        .col(schema::timestamp_with_time_zone_null("sent_at"))
-        .col(schema::timestamp_with_time_zone("created_at"));
-    manager.create_table(reminders).await?;
+    reminders = reminders
+        .column(schema::uuid("user_id"))
+        .column(schema::string_len("channel", 16))
+        .column(schema::uuid_null("consent_id"))
+        .column(schema::timestamp_with_time_zone("remind_at"))
+        .column(schema::timestamp_with_time_zone_null("sent_at"))
+        .column(schema::timestamp_with_time_zone("created_at"));
+    plan.create_table(reminders);
     let t = "promotions_reminders";
-    index(
-        manager,
-        t,
-        "promotions_reminders_unique",
-        &["tenant_id", "promotion_id", "user_id"],
-        true,
-    )
-    .await?;
-    index(manager, t, "promotions_reminders_due_idx", &["tenant_id", "sent_at", "remind_at"], false)
-        .await
+    index(plan, t, "promotions_reminders_unique", &["tenant_id", "promotion_id", "user_id"], true);
+    index(plan, t, "promotions_reminders_due_idx", &["tenant_id", "sent_at", "remind_at"], false);
 }
 
 /// Dữ liệu luật dùng chung (mặt điều khiển, không `tenant_id`).
-async fn create_legal(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+fn create_legal(plan: &mut Plan) {
     let plain =
-        |name: &str| Table::create().table(Alias::new(name)).col(schema::pk_uuid("id")).to_owned();
+        |name: &str| autoxide_kernel::migration::Table::new(name).column(schema::pk_uuid("id"));
     let mut packs = plain("promotions_legal_packs");
-    packs
-        .col(schema::string_len("code", 32))
-        .col(schema::big_integer("version"))
-        .col(schema::string_len("checked_on", 10))
-        .col(schema::text("source_note"))
-        .col(schema::string_len("content_sha256", 64))
-        .col(schema::timestamp_with_time_zone("imported_at"));
-    manager.create_table(packs).await?;
+    packs = packs
+        .column(schema::string_len("code", 32))
+        .column(schema::big_integer("version"))
+        .column(schema::string_len("checked_on", 10))
+        .column(schema::text("source_note"))
+        .column(schema::string_len("content_sha256", 64))
+        .column(schema::timestamp_with_time_zone("imported_at"));
+    plan.create_table(packs);
     index(
-        manager,
+        plan,
         "promotions_legal_packs",
         "promotions_legal_packs_unique",
         &["code", "version"],
         true,
-    )
-    .await?;
-
+    );
     // Ngày hiệu lực là ngày theo giờ Việt Nam, chuỗi `YYYY-MM-DD`; `effective_to` không gồm.
     let mut limits = plain("promotions_legal_limits");
-    limits
-        .col(schema::string_len("jurisdiction", 8))
-        .col(schema::string_len("promotion_kind", 32))
-        .col(schema::string_len("program_kind", 24))
-        .col(schema::integer("max_bp"))
-        .col(schema::integer_null("max_days_per_program"))
-        .col(schema::integer_null("max_days_per_year"))
-        .col(schema::string_len("effective_from", 10))
-        .col(schema::string_len_null("effective_to", 10))
-        .col(schema::text("legal_basis"))
-        .col(schema::text("source_url"))
-        .col(schema::text("note"))
-        .col(schema::big_integer("pack_version"));
-    manager.create_table(limits).await?;
+    limits = limits
+        .column(schema::string_len("jurisdiction", 8))
+        .column(schema::string_len("promotion_kind", 32))
+        .column(schema::string_len("program_kind", 24))
+        .column(schema::integer("max_bp"))
+        .column(schema::integer_null("max_days_per_program"))
+        .column(schema::integer_null("max_days_per_year"))
+        .column(schema::string_len("effective_from", 10))
+        .column(schema::string_len_null("effective_to", 10))
+        .column(schema::text("legal_basis"))
+        .column(schema::text("source_url"))
+        .column(schema::text("note"))
+        .column(schema::big_integer("pack_version"));
+    plan.create_table(limits);
     index(
-        manager,
+        plan,
         "promotions_legal_limits",
         "promotions_legal_limits_unique",
         &["jurisdiction", "promotion_kind", "program_kind", "effective_from"],
         true,
-    )
-    .await?;
-
+    );
     let mut rules = plain("promotions_notice_rules");
-    rules
-        .col(schema::string_len("jurisdiction", 8))
-        .col(schema::string_len("promotion_kind", 32))
-        .col(schema::boolean("notice_required"))
-        .col(schema::integer("days_before"))
-        .col(schema::string_len("authority", 32))
-        .col(schema::string_len("effective_from", 10))
-        .col(schema::string_len_null("effective_to", 10))
-        .col(schema::text("legal_basis"))
-        .col(schema::text("note"))
-        .col(schema::big_integer("pack_version"));
-    manager.create_table(rules).await?;
+    rules = rules
+        .column(schema::string_len("jurisdiction", 8))
+        .column(schema::string_len("promotion_kind", 32))
+        .column(schema::boolean("notice_required"))
+        .column(schema::integer("days_before"))
+        .column(schema::string_len("authority", 32))
+        .column(schema::string_len("effective_from", 10))
+        .column(schema::string_len_null("effective_to", 10))
+        .column(schema::text("legal_basis"))
+        .column(schema::text("note"))
+        .column(schema::big_integer("pack_version"));
+    plan.create_table(rules);
     index(
-        manager,
+        plan,
         "promotions_notice_rules",
         "promotions_notice_rules_unique",
         &["jurisdiction", "promotion_kind", "effective_from"],
         true,
-    )
-    .await
+    );
 }

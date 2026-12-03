@@ -1,0 +1,1012 @@
+{
+  "commands": [
+    {
+      "arguments": [],
+      "path": "",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [],
+      "path": "ai",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [],
+      "path": "ai check"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--all",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<directory>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "backup"
+    },
+    {
+      "arguments": [],
+      "path": "cli-manifest"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--env-example",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "config"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--to",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--to-stdin",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "copy"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--database-url",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "default": [
+            "autoxide-demo"
+          ],
+          "multiple": false,
+          "name": "--dir",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--keep-external-services",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "demo"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--json",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "doctor"
+    },
+    {
+      "arguments": [],
+      "path": "graphql-schema"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--live",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "default": [
+            "3"
+          ],
+          "multiple": false,
+          "name": "--timeout",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "healthcheck"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--remove",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "initial-password"
+    },
+    {
+      "arguments": [],
+      "path": "jobs",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [
+        {
+          "default": [
+            "50"
+          ],
+          "multiple": false,
+          "name": "--limit",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--module",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "jobs failed"
+    },
+    {
+      "arguments": [
+        {
+          "index": 2,
+          "multiple": false,
+          "name": "<id>",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<module>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "jobs retry"
+    },
+    {
+      "arguments": [],
+      "path": "keys",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [],
+      "path": "keys init"
+    },
+    {
+      "arguments": [],
+      "path": "keys rotate-kek"
+    },
+    {
+      "arguments": [],
+      "path": "keys status"
+    },
+    {
+      "arguments": [],
+      "path": "mcp-manifest"
+    },
+    {
+      "arguments": [],
+      "path": "migrate",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [
+        {
+          "default": [
+            "1"
+          ],
+          "multiple": false,
+          "name": "--steps",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<module>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "migrate down"
+    },
+    {
+      "arguments": [],
+      "path": "migrate manifest"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--all",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "migrate status"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--all",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "migrate up"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--json",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "modules"
+    },
+    {
+      "arguments": [],
+      "path": "openapi"
+    },
+    {
+      "arguments": [],
+      "path": "placement",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [
+        {
+          "default": [
+            "shared"
+          ],
+          "multiple": false,
+          "name": "--kind",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--read-url",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--url",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<name>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "placement add"
+    },
+    {
+      "arguments": [],
+      "path": "placement check"
+    },
+    {
+      "arguments": [
+        {
+          "index": 2,
+          "multiple": false,
+          "name": "<country>",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<name>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "placement country"
+    },
+    {
+      "arguments": [],
+      "path": "placement list"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--clear",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--dir",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--force",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--s3-access-key-id",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--s3-bucket",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--s3-endpoint",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--s3-prefix",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "default": [
+            "us-east-1"
+          ],
+          "multiple": false,
+          "name": "--s3-region",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--s3-secret-access-key",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<name>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "placement storage"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--placement",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<directory>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "restore"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--accept-data-loss",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--dry-run",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "default": [
+            "2"
+          ],
+          "multiple": false,
+          "name": "--lock-timeout-seconds",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--revert-untracked",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "default": [
+            "60"
+          ],
+          "multiple": false,
+          "name": "--statement-timeout-seconds",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--to",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--yes",
+          "required": false,
+          "takes_value": false
+        }
+      ],
+      "path": "rollback"
+    },
+    {
+      "arguments": [],
+      "path": "secrets",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [],
+      "path": "secrets reseal"
+    },
+    {
+      "arguments": [],
+      "path": "serve"
+    },
+    {
+      "arguments": [
+        {
+          "index": 2,
+          "multiple": true,
+          "name": "<arguments>",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<name>",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "task"
+    },
+    {
+      "arguments": [],
+      "path": "tenant",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--admin-email",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--admin-name",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--name",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--no-trial",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--parent",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--placement",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--plan",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--price",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--sample-data",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--slug",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant create"
+    },
+    {
+      "arguments": [],
+      "path": "tenant list"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--dry-run",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--into",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--reason",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--resume",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--under-org",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant merge"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--abort",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--dry-run",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--keep-source",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--to",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant move"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant provision"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--placement",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant purge-copy"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant read-only"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<id>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant relocation-status"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant resume"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant show"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--dry-run",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--name",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--no-keep-parent",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--org",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--placement",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--reason",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--resume",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--slug",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant split"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant suspend"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant writable"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--backup",
+          "required": false,
+          "takes_value": true,
+          "values": [
+            "now",
+            "recent"
+          ]
+        },
+        {
+          "multiple": false,
+          "name": "--backup-dir",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--backup-max-age-hours",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": true,
+          "name": "--confirm",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--dry-run",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--json",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--no-backup",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--parallel",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "upgrade"
+    },
+    {
+      "arguments": [],
+      "path": "user",
+      "subcommand_required": true
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--admin",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--email",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--name",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--password-stdin",
+          "required": false,
+          "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--tenant",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "user create"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--email",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--org",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": true,
+          "name": "--role",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--tenant",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "user invite"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--email",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--tenant",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "user remove-passkeys"
+    },
+    {
+      "arguments": [
+        {
+          "multiple": false,
+          "name": "--email",
+          "required": true,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
+          "name": "--tenant",
+          "required": false,
+          "takes_value": true
+        }
+      ],
+      "path": "user reset-mfa"
+    }
+  ],
+  "exit_codes": [
+    {
+      "code": 0,
+      "meaning": "the command succeeded"
+    },
+    {
+      "code": 1,
+      "meaning": "the command failed while running (database unreachable, a check failed, the server is not healthy…)"
+    },
+    {
+      "code": 2,
+      "meaning": "the configuration is invalid, or the command line is wrong (unknown command or option, missing value)"
+    },
+    {
+      "code": 3,
+      "commands": [
+        "upgrade"
+      ],
+      "meaning": "the main database was upgraded but some tenant databases were not; run the command again"
+    },
+    {
+      "code": 64,
+      "commands": [
+        "task"
+      ],
+      "meaning": "the task or one of its arguments is wrong"
+    }
+  ],
+  "name": "autoxide"
+}
