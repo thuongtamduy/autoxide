@@ -520,7 +520,7 @@ impl TenantTables {
     /// Deletes the rows of tenant `tenant` in every table whose name satisfies `only`, through `connection`
     /// (usually the caller's transaction): referencing tables before referenced tables (reverse creation
     /// order). Returns the number of rows deleted.
-    pub async fn delete<C: ConnectionTrait>(
+    pub(crate) async fn delete<C: ConnectionTrait>(
         &self,
         connection: &C,
         tenant: TenantId,
@@ -541,7 +541,7 @@ impl TenantTables {
     /// target database): first deletes the tenant's rows already at the target (an earlier copy that was
     /// interrupted, a copy kept from an earlier move), then copies each table in creation order. Returns
     /// the number of rows copied per table.
-    pub async fn copy<C: ConnectionTrait>(
+    pub(crate) async fn copy<C: ConnectionTrait>(
         &self,
         source: &Database,
         target: &C,

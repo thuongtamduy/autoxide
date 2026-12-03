@@ -24,9 +24,8 @@
 //!
 //! Spans and the civil calendar have kernel types too: [`Duration`]
 //! (signed, microseconds), [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`]. Module code uses these, not
-//! `jiff`: the library stays inside the kernel. The re-export [`SignedDuration`] and the functions [`zone`],
-//! [`from_local`], [`parse_clock`] (which take or return `jiff` types) are the old path, kept until the last
-//! module has moved.
+//! `jiff`: the library stays inside the kernel. The re-export [`SignedDuration`] is the old path, kept until the test
+//! kit and the remaining tests have moved to [`Duration`].
 //!
 //! `chrono` / `chrono-tz` have been removed entirely; tests compare against `chrono` values recorded in `time/golden.json`.
 
@@ -48,34 +47,6 @@ pub use duration::Duration;
 /// Old path: `jiff`'s signed duration. Use [`Duration`]; kept until the last module has moved.
 pub use jiff::SignedDuration;
 pub use timestamp::Timestamp;
-
-/// Old path: use [`TimeZone::get`]. An IANA time zone by name (`Asia/Ho_Chi_Minh`, `UTC`), taken from the time zone data packaged in the
-/// binary (independent of the server). The name must use the same casing as in the data — as `chrono-tz` did
-/// before; `jiff` itself also accepts `asia/ho_chi_minh`, but a stored name is read back and matched
-/// elsewhere, so keep one form.
-pub fn zone(name: &str) -> Option<jiff::tz::TimeZone> {
-    let zone = jiff::tz::TimeZone::get(name).ok()?;
-    (zone.iana_name() == Some(name)).then_some(zone)
-}
-
-/// Old path: use [`TimeZone::to_timestamp`]. The point in time of local time `local` in zone `zone` — like `chrono`
-/// `from_local_datetime(…).earliest()`: a local time that does not exist (daylight saving jump) gives `None`,
-/// a repeated time (clocks set back) takes the earlier one.
-pub fn from_local(zone: &jiff::tz::TimeZone, local: jiff::civil::DateTime) -> Option<Timestamp> {
-    use jiff::tz::AmbiguousOffset;
-    let offset = match zone.to_ambiguous_timestamp(local).offset() {
-        AmbiguousOffset::Unambiguous { offset } => offset,
-        // Hai lần cùng giờ: lần đầu còn mang độ lệch trước khi đổi giờ.
-        AmbiguousOffset::Fold { before, .. } => before,
-        AmbiguousOffset::Gap { .. } => return None,
-    };
-    offset.to_timestamp(local).ok().map(Timestamp::from)
-}
-
-/// Old path: use [`TimeOfDay::parse_hm`]. A time of day written `HH:MM` (`09:00`, `9:00` is also accepted), like opening hours. Seconds and `24:00` are not accepted.
-pub fn parse_clock(raw: &str) -> Option<jiff::civil::Time> {
-    jiff::civil::Time::strptime("%H:%M", raw).ok()
-}
 
 /// Number of fractional digits of the seconds when writing RFC 3339 (like `chrono::SecondsFormat`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

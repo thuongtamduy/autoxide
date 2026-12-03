@@ -42,11 +42,6 @@ impl Timestamp {
         Timestamp(inner)
     }
 
-    /// The inner `jiff` value, for computation (time zones, rounding…).
-    pub fn to_jiff(self) -> jiff::Timestamp {
-        self.0
-    }
-
     /// From microseconds since 1970-01-01T00:00:00Z. `None` when outside the range `jiff` can represent (year ±9999).
     pub fn from_unix_micros(micros: i64) -> Option<Self> {
         jiff::Timestamp::from_microsecond(micros).ok().map(Timestamp)
@@ -124,7 +119,7 @@ impl Timestamp {
     }
 
     /// Old path: use [`Timestamp::since`]. `self - earlier` (negative when `earlier` is later).
-    pub fn duration_since(self, earlier: Timestamp) -> SignedDuration {
+    pub(crate) fn duration_since(self, earlier: Timestamp) -> SignedDuration {
         self.0.duration_since(earlier.0)
     }
 
@@ -143,7 +138,7 @@ impl Timestamp {
 
     /// Old path: use [`truncate_to`](Self::truncate_to) (a kernel unit, not `jiff`'s). Truncates to unit `unit`
     /// (seconds, minutes…), without rounding up.
-    pub fn truncate(self, unit: Unit) -> Self {
+    pub(crate) fn truncate(self, unit: Unit) -> Self {
         let round = TimestampRound::new().smallest(unit).mode(RoundMode::Trunc);
         // Làm tròn chỉ lỗi khi `unit` lớn hơn giờ hay kết quả ra ngoài khoảng: giữ nguyên giá trị khi đó.
         self.0.round(round).map(Timestamp).unwrap_or(self)
@@ -188,11 +183,6 @@ impl Timestamp {
     /// The calendar date in UTC.
     pub fn date_utc(self) -> Date {
         self.date_in(&super::TimeZone::UTC)
-    }
-
-    /// Old path: use [`Timestamp::to_local`]. This instant in time zone `zone` (to get local time, weekday…).
-    pub fn in_zone(self, zone: &impl Zone) -> jiff::ZonedDateTime {
-        self.0.to_zoned_datetime(zone.jiff_zone().clone())
     }
 
     /// From milliseconds since 1970-01-01T00:00:00Z.

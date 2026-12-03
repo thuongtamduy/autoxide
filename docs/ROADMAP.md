@@ -146,7 +146,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
             chặn thêm ký tự định dạng (Cf) ở `email::is_valid` — xong: `http::check::email` gọi
             `email::is_valid` trên dạng chuẩn hoá; chặn ký tự vô hình / giả dạng, tên miền Unicode phải ở dạng chuẩn IDNA
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 email): `auth` còn luật email HTML5 riêng (`html5_email`,
+      - [x] Rủi ro nhỏ (kiểm độc lập G2 email): `auth` còn luật email HTML5 riêng (xong: `auth` dùng `email::is_valid`) (`html5_email`,
             `modules/auth/src/user/service.rs`) — chuyển sang `email::is_valid` (đổi luật đăng ký tài khoản: cần kiểm
             độc lập); tên miền IDN trông giống chữ Latin (Cyrillic `е`) vẫn hợp lệ — việc của nhà đăng ký tên miền;
             dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`normalize` chưa đưa về một dạng), `İ`

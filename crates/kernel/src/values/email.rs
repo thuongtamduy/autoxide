@@ -6,7 +6,8 @@
 //! is at most [`MAX_LENGTH`] bytes, the part before `@` is 1-64 bytes, the domain has at least one dot, and
 //! each label is 1-63 bytes of letters, digits or `-` (not at the start or end of a label). A domain with letters
 //! outside ASCII (`ví-dụ.vn`) must be in the canonical IDNA form (UTS 46: lowercase, NFC, no fullwidth or
-//! compatibility letters), and its ASCII form (`xn--…`) must fit the same limits. The part before `@` has no
+//! compatibility letters), and its ASCII form (`xn--…`) must fit the same limits. Outside ASCII, the part before `@`
+//! takes letters and digits only (no lone combining mark, symbol or emoji), and it has no
 //! whitespace, no control character, no invisible character (Unicode `Cf` and `Default_Ignorable_Code_Point`, such as
 //! U+202E, U+200D, variation selectors, Hangul fillers; private-use characters and U+FFFD too), no look-alike of `@`
 //! or `.`, and none of `<>()[]\\,;:"@`.
@@ -39,7 +40,11 @@ pub fn is_valid(email: &str) -> bool {
         && !local.ends_with('.')
         && !local.contains("..")
         && local.chars().all(|c| {
-            !c.is_whitespace() && !c.is_control() && !is_hidden(c) && !LOCAL_FORBIDDEN.contains(c)
+            // Ngoài ASCII chỉ nhận chữ / số (như bên gửi thư `lettre`): dấu kết hợp đứng riêng (dạng NFD — hai địa
+            // chỉ trông giống hệt nhau), ký hiệu, emoji bị từ chối.
+            let shape =
+                if c.is_ascii() { !LOCAL_FORBIDDEN.contains(c) } else { c.is_alphanumeric() };
+            shape && !c.is_whitespace() && !c.is_control() && !is_hidden(c)
         });
     local_ok && domain_ok(local.len(), domain)
 }
@@ -298,6 +303,21 @@ mod tests {
         assert!(!is_valid(&format!("a@{}ệ.com", "a".repeat(60))));
         // Dạng `xn--` ngắn nhưng dạng Unicode quá 63 byte: vẫn từ chối như luật cũ.
         assert!(!is_valid(&format!("a@{}.com", "é".repeat(32))));
+    }
+
+    // Ngoài ASCII chỉ chữ / số trước `@`: dạng NFD (dấu kết hợp đứng riêng), ký hiệu, emoji, `i̇` bị từ chối.
+    #[test]
+    fn ngoai_ascii_chi_chu_va_so_truoc_a_cong() {
+        assert!(is_valid("nguyễn@example.com"));
+        assert!(is_valid("mário@example.com"));
+        for email in [
+            "nguye\u{0302}\u{0303}n@example.com",
+            "a\u{2122}b@example.com",
+            "\u{1F600}@example.com",
+            "i\u{0307}@example.com",
+        ] {
+            assert!(!is_valid(email), "{email:?}");
+        }
     }
 
     #[test]

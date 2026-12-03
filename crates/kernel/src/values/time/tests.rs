@@ -142,7 +142,7 @@ fn ngay_theo_mau_va_gio_trong_ngay_doc_nhu_chrono() {
         assert_eq!(found.ok().map(|day| day.to_string()).as_deref(), text(&row["date"]), "{row}");
     }
     for row in rows("clock") {
-        let ours = super::parse_clock(row["input"].as_str().unwrap())
+        let ours = super::TimeOfDay::parse_hm(row["input"].as_str().unwrap())
             .map(|time| Value::from(vec![i64::from(time.hour()), i64::from(time.minute())]));
         assert_eq!(ours.unwrap_or(Value::Null), row["hm"], "{row}");
     }
@@ -167,17 +167,23 @@ fn openapi_giong_het_chrono() {
 
 #[test]
 fn gio_dia_phuong_doi_ra_thoi_diem_nhu_chrono_earliest() {
+    // Giờ địa phương dạng `YYYY-MM-DDTHH:MM[:SS]` thành `DateTime` của kernel.
+    fn local(raw: &str) -> super::DateTime {
+        let parsed = raw.parse::<jiff::civil::DateTime>().unwrap();
+        let time = super::TimeOfDay::new(parsed.hour(), parsed.minute(), parsed.second()).unwrap();
+        super::DateTime::new(Date::from(parsed.date()), time)
+    }
     // Giờ nhảy mùa hè: không có; giờ lặp lại: lần sớm hơn.
-    let new_york = super::zone("America/New_York").unwrap();
+    let new_york = super::TimeZone::get("America/New_York").unwrap();
     for row in rows("new_york_earliest") {
-        let local = row["local"].as_str().unwrap().parse::<jiff::civil::DateTime>().unwrap();
-        let ours = super::from_local(&new_york, local).map(Timestamp::to_json_string);
+        let ours = new_york
+            .to_timestamp(local(row["local"].as_str().unwrap()))
+            .map(Timestamp::to_json_string);
         assert_eq!(ours.as_deref(), text(&row["utc"]), "{row}");
     }
-    let vietnam = super::zone("Asia/Ho_Chi_Minh").unwrap();
-    let local = "2026-11-16T08:00".parse::<jiff::civil::DateTime>().unwrap();
+    let vietnam = super::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
     assert_eq!(
-        super::from_local(&vietnam, local).map(Timestamp::to_json_string).as_deref(),
+        vietnam.to_timestamp(local("2026-11-16T08:00")).map(Timestamp::to_json_string).as_deref(),
         Some("2026-11-16T01:00:00Z")
     );
 }
@@ -187,7 +193,7 @@ fn rfc3339_theo_gio_dia_phuong_nhu_chrono() {
     for row in rows("local_rfc3339") {
         let ours = Timestamp::from_unix_micros(row["micros"].as_i64().unwrap()).unwrap();
         for zone in ["Asia/Ho_Chi_Minh", "America/New_York", "UTC"] {
-            let found = ours.to_rfc3339_in(&super::zone(zone).unwrap());
+            let found = ours.to_rfc3339_in(&super::TimeZone::get(zone).unwrap());
             assert_eq!(found, row[zone].as_str().unwrap(), "{zone} {row}");
         }
     }
@@ -234,8 +240,10 @@ fn doc_moi_dang_sqlite_chrono_doc_duoc() {
 
 #[test]
 fn now_cat_ve_micro_giay() {
-    let now = Timestamp::now();
-    assert_eq!(now.to_jiff().subsec_nanosecond() % 1_000, 0);
+    // Phần lẻ của giây tối đa 6 chữ số (micro giây).
+    let now = Timestamp::now().to_json_string();
+    let fraction = now.split('.').nth(1).map_or(0, |rest| rest.trim_end_matches('Z').len());
+    assert!(fraction <= 6, "{now}");
     let from_jiff = Timestamp::from(jiff::Timestamp::new(10, 123_456_789).unwrap());
     assert_eq!(from_jiff.to_json_string(), "1970-01-01T00:00:10.123456Z");
 }
@@ -259,12 +267,12 @@ fn tinh_toan_co_ban() {
 fn mui_gio_theo_ten_phan_biet_hoa_thuong_nhu_chrono_tz() {
     for name in ["Asia/Ho_Chi_Minh", "UTC", "Asia/Saigon", "Etc/GMT+7", "US/Pacific"] {
         assert_eq!(
-            super::zone(name).and_then(|zone| zone.iana_name().map(str::to_owned)).as_deref(),
+            super::TimeZone::get(name).map(|zone| zone.name().to_owned()).as_deref(),
             Some(name)
         );
     }
     for name in ["asia/ho_chi_minh", "utc", "Local", "", "Asia/Nowhere"] {
-        assert!(super::zone(name).is_none(), "{name}");
+        assert!(super::TimeZone::get(name).is_none(), "{name}");
     }
 }
 

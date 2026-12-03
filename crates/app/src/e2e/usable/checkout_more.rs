@@ -252,7 +252,7 @@ async fn khach_vang_lai_tra_don_bang_ma_sms_roi_xem_va_tai_hoa_don() {
         }
         esms.reply("POST", ESMS_SEND, 200, json!({"CodeResult": "100", "CountRegenerate": 0, "SMSID": "sms-1"}));
         // Người bán vùng thuế `VN`: năm của dãy số theo giờ Việt Nam như ngày lập hoá đơn.
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let year = i32::from(autoxide_kernel::time::Timestamp::now().date_in(&vietnam).year());
         let series = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": year});
         expect(&app, "POST", "/api/v1/invoices/series", ADMIN, Some(series), 201).await;

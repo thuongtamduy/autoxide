@@ -12,7 +12,7 @@ use super::kit::{ADMIN, call_tool, drain, expect, get, id};
 
 /// Dãy số hoá đơn của năm nay (giờ Việt Nam).
 async fn series(app: &TestApp) {
-    let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+    let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
     let year = i32::from(autoxide_kernel::time::Timestamp::now().date_in(&vietnam).year());
     let series = json!({"kind": "vat_invoice", "symbol": "1C26TAA", "year": year});
     expect(app, "POST", "/api/v1/invoices/series", ADMIN, Some(series), 201).await;
