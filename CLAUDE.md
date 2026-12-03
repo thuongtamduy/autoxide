@@ -190,6 +190,9 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 - Cấu hình: mỗi biến khai một lần bằng `Setting`, đọc qua `ConfigReader`; không `std::env::var`. Tên chuẩn ngành nếu có
   (`DATABASE_URL`), còn lại tiền tố `AUTOXIDE_`. Chỉ có `.env.example`, không có `.env`.
 - Không thêm thư viện khi vài chục dòng tự viết là đủ; thêm thì ghi `STACK.md`.
+- **Kernel sạch nhất có thể** (chủ dự án): đổi cách làm thì gỡ cách cũ trong cùng đợt — không để hai đường song song,
+  code chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm mục lộ trình. Đụng file trên 800
+  dòng thì tách theo trách nhiệm.
 - AI: chỉ qua trait `TextModel` / `Embedder` (`autoxide_kernel::ai`), không gọi nhà cung cấp trực tiếp, không gọi trong
   transaction ghi. Luật cho mô hình ở `instructions`, dữ liệu người dùng ở `input`; kết quả theo JSON Schema, chỉ thành gợi
   ý hay bản nháp — không tự đăng. Test dùng `FakeTextModel` / `FakeEmbedder`.
