@@ -1,0 +1,524 @@
+//! Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12), qua REST với module `auth` thật (khách nền tảng
+//! + khách `shop`), cả SQLite và Postgres: chế độ mặc định `per_request` chặn cấp thẳng; xin → khách duyệt → vào được;
+//! từ chối, huỷ, tắt hẳn; lần cấp chỉ đọc; lần cấp giữ kín theo văn bản của cơ quan có thẩm quyền; nhận lại kết quả
+//! duyệt đồng thời chỉ cấp một lần.
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::{Value, json};
+
+use crate::role::RoleInput;
+use crate::support_tests::{Setup, call, set_mode, setup_in};
+
+/// Chạy hết event và job đang chờ.
+async fn settle(app: &TestApp) {
+    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let dispatcher = app.modules().dispatcher().unwrap();
+    for _ in 0..10 {
+        let events = dispatcher.run_once().await.unwrap();
+        if worker.run_once().await.unwrap() + events == 0 {
+            break;
+        }
+    }
+}
+
+fn request_body(setup: &Setup, scope: &str, hours: u32) -> Value {
+    json!({
+        "tenant_id": setup.shop.id().as_uuid(),
+        "role_id": setup.role_id,
+        "scope": scope,
+        "hours": hours,
+        "reason": "Customer cannot see their orders",
+        "ticket_reference": "HD-1042",
+    })
+}
+
+/// `boss` (nhân sự nền tảng có `auth.support.request`) xin vào `shop`; chạy job mở yêu cầu duyệt. Trả id yêu cầu.
+async fn requested(setup: &Setup) -> String {
+    let body = request_body(setup, "write", 2);
+    let (status, created) =
+        call(setup, "POST", "/support-requests", &setup.platform_admin, None, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["data"]["status"], "pending");
+    settle(&setup.app).await;
+    created["data"]["id"].as_str().unwrap().to_owned()
+}
+
+async fn decide(
+    setup: &Setup,
+    id: &str,
+    verdict: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let path = format!("/api/v1/kernel/approvals/{id}/{verdict}");
+    let mut request = setup.app.post(&path).token(&setup.shop_admin);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status_code();
+    (status, if response.body().is_empty() { Value::Null } else { response.json() })
+}
+
+async fn shop_events(setup: &Setup) -> Vec<String> {
+    setup
+        .shop
+        .db()
+        .read()
+        .sql("SELECT name FROM auth_events WHERE tenant_id = :tenant ORDER BY id")
+        .all::<(String,)>()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(name,)| name)
+        .collect()
+}
+
+#[tokio::test]
+async fn mac_dinh_xin_roi_khach_duyet_moi_vao_duoc() {
+    TestDatabase::run(async |test| {
+        let (setup, _) = setup_in(test).await;
+        let (status, mode) =
+            call(&setup, "GET", "/support-access/mode", &setup.shop_admin, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{mode}");
+        assert_eq!(mode["data"]["mode"], "per_request");
+
+        // Cấp thẳng `support` không được ở `per_request`.
+        let grant = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "staff_user_id": setup.agent_id,
+            "role_id": setup.role_id,
+            "basis": "support",
+            "reason": "Customer asked for help with their accounts",
+            "hours": 2,
+        });
+        let (status, refused) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["code"], "auth.support_request_required");
+
+        // Trần cố định 4 giờ.
+        let body = request_body(&setup, "write", 5);
+        let (status, long) =
+            call(&setup, "POST", "/support-requests", &setup.platform_admin, None, Some(body))
+                .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{long}");
+        assert_eq!(long["code"], "auth.support_duration_exceeded");
+
+        let id = requested(&setup).await;
+        let (status, _) =
+            call(&setup, "GET", "/customers", &setup.platform_admin, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "chưa duyệt thì chưa vào");
+
+        // Khách thấy yêu cầu duyệt trong hộp việc, mang đúng id yêu cầu vào.
+        let path = format!("/support-requests/{id}");
+        let (_, pending) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(pending["data"]["approval_id"], id.as_str(), "{pending}");
+        let inbox = setup
+            .app
+            .get("/api/v1/kernel/approvals")
+            .token(&setup.shop_admin)
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(inbox["data"][0]["id"], id.as_str(), "{inbox}");
+        assert!(shop_events(&setup).await.contains(&"auth.support_access_requested".to_owned()));
+
+        let (status, answer) = decide(&setup, &id, "approve", None).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        settle(&setup.app).await;
+        let (_, approved) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(approved["data"]["status"], "approved", "{approved}");
+        assert!(approved["data"]["grant_id"].is_string());
+
+        let (status, listed) =
+            call(&setup, "GET", "/customers", &setup.platform_admin, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
+        assert_eq!(seen["data"][0]["request_id"], id.as_str(), "{seen}");
+        assert_eq!(seen["data"][0]["scope"], "write");
+        assert!(shop_events(&setup).await.contains(&"auth.support_access_granted".to_owned()));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khach_tu_choi_va_nguoi_xin_huy() {
+    TestDatabase::run(async |test| {
+        let (setup, _) = setup_in(test).await;
+        let id = requested(&setup).await;
+        let (status, answer) =
+            decide(&setup, &id, "reject", Some(json!({"reason": "Not now, please"}))).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        settle(&setup.app).await;
+        let path = format!("/support-requests/{id}");
+        let (_, rejected) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(rejected["data"]["status"], "rejected", "{rejected}");
+        assert_eq!(rejected["data"]["reject_reason"], "Not now, please");
+        assert!(rejected["data"]["grant_id"].is_null());
+
+        let id = requested(&setup).await;
+        let cancel = format!("/support-requests/{id}/cancel");
+        let (status, cancelled) =
+            call(&setup, "POST", &cancel, &setup.platform_admin, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        assert_eq!(cancelled["data"]["status"], "cancelled");
+        let (status, again) =
+            call(&setup, "POST", &cancel, &setup.platform_admin, None, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{again}");
+        assert_eq!(again["code"], "auth.support_request_closed");
+        // Yêu cầu duyệt ở khách thôi chờ: duyệt không được nữa.
+        let (status, late) = decide(&setup, &id, "approve", None).await;
+        assert_ne!(status, StatusCode::OK, "{late}");
+        let (_, filtered) = call(
+            &setup,
+            "GET",
+            "/support-requests?status=cancelled",
+            &setup.platform_admin,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(filtered["data"].as_array().unwrap().len(), 1, "{filtered}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tat_ho_tro_thu_hoi_lan_cap_va_huy_yeu_cau() {
+    TestDatabase::run(async |test| {
+        let (setup, _) = setup_in(test).await;
+        set_mode(&setup, "standing").await;
+        let grant = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "staff_user_id": setup.agent_id,
+            "role_id": setup.role_id,
+            "basis": "support",
+            "reason": "Customer asked for help with their accounts",
+            "hours": 2,
+        });
+        let (status, granted) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let id = requested(&setup).await;
+        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        set_mode(&setup, "disabled").await;
+        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "tắt thì mất quyền ngay");
+        let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
+        assert!(seen["data"][0]["revoked_at"].is_string(), "{seen}");
+        let path = format!("/support-requests/{id}");
+        let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(request["data"]["status"], "cancelled", "{request}");
+        let body = request_body(&setup, "read", 1);
+        let (status, refused) =
+            call(&setup, "POST", "/support-requests", &setup.platform_admin, None, Some(body))
+                .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "auth.support_access_disabled");
+        assert!(shop_events(&setup).await.contains(&"auth.support_access_mode_changed".to_owned()));
+
+        // Nhân sự nền tảng không đổi chế độ hộ khách (không phải người của khách).
+        let body = json!({"mode": "standing"});
+        let (status, _) =
+            call(&setup, "PUT", "/support-access/mode", &setup.agent, Some("shop"), Some(body))
+                .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn lan_cap_chi_doc_va_giu_kin_voi_khach() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let platform = services.tenant.clone();
+        let role = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "support_write".to_owned(),
+            description: String::new(),
+            permissions: vec![
+                "auth.roles.read".to_owned(),
+                "auth.customers.read".to_owned(),
+                "auth.customers.manage".to_owned(),
+            ],
+            grants: Vec::new(),
+        };
+        let role_id = services.roles.create(&platform, Actor::system(), role).await.unwrap().id;
+        let shop = setup.shop.id().as_uuid();
+        let grant = json!({
+            "tenant_id": shop,
+            "staff_user_id": setup.agent_id,
+            "role_id": role_id,
+            "basis": "legal_request",
+            "legal_reference": "45/YC-CA",
+            "reason": "Investigation of a reported fraud",
+            "hours": 2,
+            "scope": "read",
+            "withhold_notice": true,
+        });
+        let (status, granted) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let id = granted["data"]["id"].as_str().unwrap().to_owned();
+
+        // Chỉ đọc: chỉ còn permission `risk = read` (bỏ cả ghi lẫn xem dữ liệu cá nhân), lý do `read_only`.
+        let (status, me) = call(&setup, "GET", "/me", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        assert_eq!(me["data"]["permissions"], json!(["auth.roles.read"]), "{me}");
+        let (status, refused) =
+            call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["reason"], "read_only", "{refused}");
+        // Mọi lệnh ghi bị từ chối trước handler, kể cả khi permission đòi hỏi còn giữ.
+        let body = json!({"name": "x", "permissions": []});
+        let (status, refused) =
+            call(&setup, "POST", "/roles", &setup.agent, Some("shop"), Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "read_only_access", "{refused}");
+
+        // Giữ kín: khách không thấy lần cấp, không có event; không tự thu hồi được.
+        let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
+        assert_eq!(seen["data"], json!([]), "{seen}");
+        let events = shop_events(&setup).await;
+        assert!(!events.iter().any(|name| name.starts_with("auth.support_access")), "{events:?}");
+        let (status, _) =
+            call(&setup, "DELETE", &format!("/support-access/{id}"), &setup.shop_admin, None, None)
+                .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Giữ kín chỉ với phạm vi `read`.
+        let write = json!({
+            "tenant_id": shop,
+            "staff_user_id": setup.agent_id,
+            "role_id": role_id,
+            "basis": "legal_request",
+            "legal_reference": "45/YC-CA",
+            "reason": "Investigation of a reported fraud",
+            "hours": 2,
+            "scope": "write",
+            "withhold_notice": true,
+        });
+        let (status, _) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(write)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        // `withhold_notice` chỉ cho `legal_request`.
+        let bad = json!({
+            "tenant_id": shop,
+            "staff_user_id": setup.agent_id,
+            "role_id": role_id,
+            "basis": "support",
+            "reason": "Customer asked for help with their accounts",
+            "hours": 2,
+            "withhold_notice": true,
+        });
+        let (status, _) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Gỡ cờ: khách thấy, có event.
+        let path = format!("/support-grants/{id}/disclose?tenant_id={shop}");
+        let (status, disclosed) =
+            call(&setup, "POST", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{disclosed}");
+        let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
+        assert_eq!(seen["data"][0]["id"], id.as_str(), "{seen}");
+        assert!(shop_events(&setup).await.contains(&"auth.support_access_granted".to_owned()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Kết quả duyệt đến hai lần cùng lúc (event nhận lại): chỉ một lần cấp.
+#[tokio::test]
+async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let id = requested(&setup).await;
+        let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
+        let owner = me["data"]["id"].as_str().unwrap().to_owned();
+        let support = crate::support::SupportService {
+            databases: setup.app.modules().tenancy().unwrap(),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+            max_hours: 8,
+            catalog: services.roles.catalog().clone(),
+            jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            roles: services.roles.clone(),
+        };
+        let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
+            serde_json::from_value(json!({
+                "approval_id": id,
+                "status": "approved",
+                "requested_by": uuid::Uuid::now_v7(),
+                "kind": "auth.support_access",
+                "reference": id,
+                "decided_by": owner,
+            }))
+            .unwrap();
+        let (first, second) = tokio::join!(
+            support.decided(&setup.shop, &decision),
+            support.decided(&setup.shop, &decision)
+        );
+        // Một bên có thể vấp khoá / unique; không bên nào được cấp thêm.
+        assert!(first.is_ok() || second.is_ok(), "{first:?} {second:?}");
+        let count = autoxide_testkit::all_tenants(setup.app.database())
+            .read()
+            .sql("SELECT id FROM auth_support_grant WHERE request_id = :id")
+            .bind("id", uuid::Uuid::parse_str(&id).unwrap())
+            .all::<(uuid::Uuid,)>()
+            .await
+            .unwrap()
+            .len();
+        assert_eq!(count, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt quét: yêu cầu chờ quá hạn thành `expired`; lần cấp vừa hết hạn có event ở khách, một lần.
+#[tokio::test]
+async fn luot_quet_ghi_het_han() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let id = requested(&setup).await;
+        set_mode(&setup, "standing").await;
+        let grant = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "staff_user_id": setup.agent_id,
+            "role_id": setup.role_id,
+            "basis": "support",
+            "reason": "Customer asked for help with their accounts",
+            "hours": 1,
+        });
+        let (status, granted) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let past =
+            autoxide_kernel::time::Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1);
+        let write =
+            autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE auth_support_grant SET expires_at = :past")
+            .bind("past", past)
+            .execute()
+            .await
+            .unwrap();
+        write
+            .sql("UPDATE auth_support_requests SET expires_at = :past")
+            .bind("past", past)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let support = crate::support::SupportService {
+            databases: setup.app.modules().tenancy().unwrap(),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+            max_hours: 8,
+            catalog: services.roles.catalog().clone(),
+            jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            roles: services.roles.clone(),
+        };
+        support.sweep().await.unwrap();
+        support.sweep().await.unwrap();
+        let path = format!("/support-requests/{id}");
+        let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(request["data"]["status"], "expired", "{request}");
+        let expired = shop_events(&setup)
+            .await
+            .into_iter()
+            .filter(|name| name == "auth.support_access_expired")
+            .count();
+        assert_eq!(expired, 1);
+    })
+    .await
+    .unwrap();
+}
+
+fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support::SupportService {
+    crate::support::SupportService {
+        databases: setup.app.modules().tenancy().unwrap(),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+        max_hours: 8,
+        catalog: services.roles.catalog().clone(),
+        jobs: autoxide_kernel::job::JobQueue::new("auth"),
+        roles: services.roles.clone(),
+    }
+}
+
+/// Người xin không xin role vượt quyền của mình; người "duyệt" không phải người của khách có quyền ở gốc thì yêu cầu
+/// thành `rejected`; lần cấp thẳng cũ không dùng được khi khách chuyển sang `per_request`.
+#[tokio::test]
+async fn khong_xin_vuot_quyen_va_nguoi_duyet_phai_co_quyen_o_goc() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let support = service(&setup, &services);
+        let platform = services.tenant.id();
+        let only_request = autoxide_kernel::access::Principal::with_grants(
+            setup.agent_id,
+            [(
+                "auth.support.request".to_owned(),
+                autoxide_kernel::access::Grant::new(
+                    autoxide_kernel::tenancy::root_of(platform),
+                    autoxide_kernel::access::Scope::Tenant,
+                ),
+            )],
+        )
+        .in_tenant(platform);
+        let input = crate::support::requests::NewSupportRequest {
+            tenant_id: setup.shop.id().as_uuid(),
+            role_id: setup.role_id,
+            scope: "read".to_owned(),
+            hours: 1,
+            reason: "Customer cannot see their orders".to_owned(),
+            ticket_reference: None,
+        };
+        let refused = support.request(&only_request, input).await.unwrap_err();
+        assert_eq!(refused.code(), "validation_failed", "{refused:?}");
+
+        let id = requested(&setup).await;
+        let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
+            serde_json::from_value(json!({
+                "approval_id": id,
+                "status": "approved",
+                "requested_by": uuid::Uuid::now_v7(),
+                "kind": "auth.support_access",
+                "reference": id,
+                "decided_by": setup.agent_id,
+            }))
+            .unwrap();
+        support.decided(&setup.shop, &decision).await.unwrap();
+        let path = format!("/support-requests/{id}");
+        let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(request["data"]["status"], "rejected", "{request}");
+        assert_eq!(request["data"]["reject_reason"], "approver_out_of_scope");
+
+        set_mode(&setup, "standing").await;
+        let grant = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "staff_user_id": setup.agent_id,
+            "role_id": setup.role_id,
+            "basis": "support",
+            "reason": "Customer asked for help with their accounts",
+            "hours": 2,
+        });
+        let (status, granted) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        set_mode(&setup, "per_request").await;
+        let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "lần cấp thẳng không dùng được ở `per_request`");
+    })
+    .await
+    .unwrap();
+}

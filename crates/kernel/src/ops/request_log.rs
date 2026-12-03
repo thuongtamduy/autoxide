@@ -115,6 +115,8 @@ struct Caller {
     tenant_of_user: Option<TenantId>,
     api_key_id: Option<Uuid>,
     actor_kind: Option<ActorKind>,
+    /// Access kept from the tenant (step 54): not logged.
+    concealed: bool,
 }
 
 /// A cell shared between the logging layer (placed into the request) and the extractor (fills it in). `Arc`
@@ -132,6 +134,7 @@ impl CallerSlot {
             // Credential uỷ quyền (API key hay grant OAuth; loại người gọi phân biệt).
             caller.api_key_id = principal.credential_id();
             caller.actor_kind = Some(principal.actor_kind());
+            caller.concealed = principal.is_concealed();
         }
     }
 
@@ -221,7 +224,9 @@ impl RequestLog {
     pub(crate) fn record(&self, slot: &CallerSlot, finished: Finished) {
         let read = matches!(finished.method.as_str(), "GET" | "HEAD" | "OPTIONS");
         let Some(entry) = slot.0.lock().ok().and_then(|caller| {
-            if read && finished.status < 400 && !self.keeps_reads(caller.tenant.as_ref()) {
+            if caller.concealed
+                || (read && finished.status < 400 && !self.keeps_reads(caller.tenant.as_ref()))
+            {
                 return None;
             }
             Some(Entry {

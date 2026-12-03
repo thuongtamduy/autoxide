@@ -17680,6 +17680,24 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
+	Cancel your support access request while it waits (platform).
+	
+	Requires `auth.support.request`, in the platform tenant; only the staff member who asked. The tenant's
+	approval request stops waiting.
+	
+	REST: `POST /api/v1/auth/support-requests/{id}/cancel`. Permission: `auth.support.request`.
+	"""
+	auth_cancel_support_request(
+		"""
+		Id of the request.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): SupportRequestResponse
+	"""
 	Change your email address.
 	
 	Needs the current password and a session signed in with a password (an API key
@@ -18080,6 +18098,29 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: CodeRequestInput!
 	): MfaStatusResponse
+	"""
+	Disclose a support access grant kept from the tenant (platform).
+	
+	Requires `auth.support.grant`, in the platform tenant. For a `legal_request` granted with
+	`withhold_notice`, once the authority's document no longer forbids telling the tenant: the tenant then sees
+	the grant and gets its event. A grant not kept from the tenant is returned unchanged.
+	
+	REST: `POST /api/v1/auth/support-grants/{id}/disclose`. Permission: `auth.support.grant`.
+	"""
+	auth_disclose_support_grant(
+		"""
+		Id of the grant.
+		"""
+		id: ID!,
+		"""
+		The tenant the grants are for.
+		"""
+		tenant_id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): SupportGrantResponse
 	"""
 	End one of your role activations early.
 	
@@ -18670,6 +18711,22 @@ type Mutation {
 		idempotency_key: String,		input: RegisterRequestInput!
 	): RegistrationResponse
 	"""
+	Ask a tenant to let you into its data for support (platform).
+	
+	Requires `auth.support.request`, in the platform tenant. The tenant gets an approval request
+	(`GET /api/v1/kernel/approvals` there); a person with `auth.support_access.approve` at its root decides
+	within 24 hours. Once approved you get a grant for exactly the role, scope and hours asked, and enter
+	with your own credentials and the header `Autoxide-Tenant: <tenant id>`.
+	
+	REST: `POST /api/v1/auth/support-requests`. Permission: `auth.support.request`.
+	"""
+	auth_request_support_access(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: SupportRequestInputInput!
+	): SupportRequestResponse
+	"""
 	Send the verification mail for your email address again.
 	
 	The mail (in the language of `Accept-Language`) carries a token valid 24 hours;
@@ -19036,6 +19093,21 @@ type Mutation {
 		"""
 		approval: ID,		input: ActivationRuleRequestInput!
 	): ActivationRuleResponse
+	"""
+	Choose how platform staff may enter this tenant's data.
+	
+	Requires `auth.support_access.manage` at the root unit, by a person of this tenant signed in themselves
+	(not platform staff entering it), with a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`).
+	`disabled` also revokes at once every running `support` grant and cancels the pending requests.
+	
+	REST: `PUT /api/v1/auth/support-access/mode`. Permission: `auth.support_access.manage`.
+	"""
+	auth_set_support_access_mode(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: SupportModeRequestInput!
+	): SupportModeResponse
 	"""
 	Set the password of an account created without one.
 	
@@ -41637,10 +41709,18 @@ type Query {
 		id: ID!
 	): ActivationRuleResponse
 	"""
-	Tell whether a tenant lets platform staff in for support (platform).
+	Show how platform staff may enter this tenant's data.
 	
-	Requires `auth.support.grant`, in the platform tenant. Read it before granting: a tenant that
-	turned the setting `auth.support_access` off accepts only `legal_request` grants.
+	Requires `auth.support_access.read`. `per_request` when the tenant never chose.
+	
+	REST: `GET /api/v1/auth/support-access/mode`. Permission: `auth.support_access.read`.
+	"""
+	auth_get_support_access_mode: SupportModeResponse
+	"""
+	Tell how a tenant lets platform staff in for support (platform).
+	
+	Requires `auth.support.grant`, in the platform tenant. Read it before granting: `standing` accepts a
+	`support` grant, `per_request` only a request the tenant approves, `disabled` only `legal_request`.
 	
 	REST: `GET /api/v1/auth/support-grants/allowed`. Permission: `auth.support.grant`.
 	"""
@@ -41650,6 +41730,19 @@ type Query {
 		"""
 		tenant_id: ID!
 	): SupportAllowedResponse
+	"""
+	Show a support access request (platform).
+	
+	Requires `auth.support.request`, in the platform tenant.
+	
+	REST: `GET /api/v1/auth/support-requests/{id}`. Permission: `auth.support.request`.
+	"""
+	auth_get_support_request(
+		"""
+		Id of the request.
+		"""
+		id: ID!
+	): SupportRequestResponse
 	"""
 	Get a user account.
 	
@@ -42451,6 +42544,40 @@ type Query {
 		"""
 		count: Boolean
 	): SupportGrantResponseConnection
+	"""
+	List the support access requests (platform).
+	
+	Requires `auth.support.request`, in the platform tenant. Newest first unless `order=asc`; paged with
+	`limit` / `cursor`.
+	
+	REST: `GET /api/v1/auth/support-requests`. Permission: `auth.support.request`.
+	"""
+	auth_list_support_requests(
+		"""
+		Only the requests to this tenant.
+		"""
+		tenant_id: ID,
+		"""
+		Only the requests with this status: `pending`, `approved`, `rejected`, `cancelled` or `expired`.
+		"""
+		status: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): SupportRequestResponseConnection
 	"""
 	List the passkeys of a user.
 	
@@ -59952,14 +60079,14 @@ type SummaryView {
 }
 
 """
-Whether a tenant lets platform staff in for support.
+How a tenant lets platform staff in for support.
 """
 type SupportAllowedResponse {
 	"""
-	The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can
-	be made (a `support` one is refused with `auth.support_access_disabled`).
+	The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`
+	(send a request the tenant approves) or `standing` (a `support` grant may be made directly).
 	"""
-	support_access: Boolean
+	mode: String
 	tenant_id: ID
 }
 
@@ -60054,8 +60181,9 @@ A new support access grant.
 """
 input SupportGrantRequestInput {
 	"""
-	`support` (the tenant must allow it with the setting `auth.support_access`) or
-	`legal_request` (a request of a competent authority; needs `legal_reference`).
+	`support` (only for a tenant whose support access mode is `standing`; otherwise send a request,
+	`POST /api/v1/auth/support-requests`) or `legal_request` (a request of a competent authority;
+	needs `legal_reference`; allowed whatever the mode).
 	"""
 	basis: String!
 	"""
@@ -60075,6 +60203,10 @@ input SupportGrantRequestInput {
 	"""
 	role_id: ID!
 	"""
+	`read` (only permissions that view) or `write` (default: every permission of the role).
+	"""
+	scope: String
+	"""
 	A staff account of the platform tenant.
 	"""
 	staff_user_id: ID!
@@ -60082,6 +60214,11 @@ input SupportGrantRequestInput {
 	The tenant to enter.
 	"""
 	tenant_id: ID!
+	"""
+	Only for `legal_request`: the authority's document forbids telling the tenant, so the tenant does not
+	see the grant or its events until it is disclosed (`POST /support-grants/{id}/disclose`).
+	"""
+	withhold_notice: Boolean
 }
 
 """
@@ -60106,6 +60243,10 @@ type SupportGrantResponse {
 	"""
 	legal_reference: String
 	reason: String
+	"""
+	The request the tenant approved that made this grant; `null` when granted directly.
+	"""
+	request_id: ID
 	revoked_at: String
 	"""
 	`true` when the tenant revoked it.
@@ -60115,6 +60256,10 @@ type SupportGrantResponse {
 	The role of the platform tenant whose permissions they get.
 	"""
 	role_id: ID
+	"""
+	`read` (only permissions that view) or `write` (every permission of the role).
+	"""
+	scope: String
 	"""
 	Display name of that staff member, so the tenant knows who may enter; `null` when the
 	account no longer exists.
@@ -60129,6 +60274,11 @@ type SupportGrantResponse {
 	The tenant the staff may enter.
 	"""
 	tenant_id: ID
+	"""
+	`legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees
+	such a grant.
+	"""
+	withhold_notice: Boolean
 }
 
 """
@@ -60262,6 +60412,33 @@ type SupportMessage {
 }
 
 """
+The new support access mode.
+"""
+input SupportModeRequestInput {
+	"""
+	`disabled`, `per_request` or `standing`.
+	"""
+	mode: String!
+}
+
+"""
+How platform staff may enter this tenant's data for support.
+"""
+type SupportModeResponse {
+	"""
+	`disabled` (never, except a request of a competent authority), `per_request` (default: only after a
+	person of this tenant approves each request) or `standing` (whenever the platform grants it, for a
+	limited time).
+	"""
+	mode: String
+	updated_at: String
+	"""
+	Who set it last; `null` when never set (the default applies).
+	"""
+	updated_by: ID
+}
+
+"""
 Support policy of an organization unit. Units without their own policy use the nearest unit
 above that has one, else the defaults.
 """
@@ -60391,6 +60568,115 @@ type SupportReport {
 	Tickets created in the period.
 	"""
 	tickets: Int64
+}
+
+"""
+A new request to enter a tenant's data.
+"""
+input SupportRequestInputInput {
+	"""
+	How long once approved, 1 to 4 hours.
+	"""
+	hours: Int!
+	"""
+	Why, 10 to 500 characters; the tenant sees it.
+	"""
+	reason: String!
+	"""
+	A role of the platform tenant: its permissions apply in the tenant, at its root unit.
+	"""
+	role_id: ID!
+	"""
+	`read` (only permissions that view) or `write` (every permission of the role).
+	"""
+	scope: String!
+	"""
+	The tenant to enter.
+	"""
+	tenant_id: ID!
+	"""
+	Number of the support ticket, at most 64 characters.
+	"""
+	ticket_reference: String
+}
+
+"""
+A platform staff request to enter a tenant's data.
+"""
+type SupportRequestResponse {
+	"""
+	The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there).
+	"""
+	approval_id: ID
+	created_at: String
+	"""
+	The person of the tenant who decided.
+	"""
+	decided_by: ID
+	"""
+	Until when it waits for a decision.
+	"""
+	expires_at: String
+	"""
+	The grant made when approved.
+	"""
+	grant_id: ID
+	hours: Int
+	id: ID
+	reason: String
+	"""
+	Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the
+	tenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).
+	"""
+	reject_reason: String
+	"""
+	The role of the platform tenant whose permissions they would get.
+	"""
+	role_id: ID
+	"""
+	`read` or `write`.
+	"""
+	scope: String
+	"""
+	The staff account that asked.
+	"""
+	staff_user_id: ID
+	"""
+	`pending`, `approved`, `rejected`, `cancelled` or `expired`.
+	"""
+	status: String
+	"""
+	The tenant asked.
+	"""
+	tenant_id: ID
+	"""
+	Number of the support ticket.
+	"""
+	ticket_reference: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type SupportRequestResponseConnection {
+	edges: [SupportRequestResponseEdge!]!
+	nodes: [SupportRequestResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type SupportRequestResponseEdge {
+	node: SupportRequestResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """

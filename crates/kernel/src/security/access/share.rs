@@ -182,6 +182,25 @@ pub(super) struct Sharing {
     /// `scope`, `require_at`…) refuse these, so a forgotten `*_on` call fails closed instead of opening the fence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fenced: Vec<String>,
+    /// Part of the caller's permissions ends at this moment (an activated eligible role): a share the caller gives
+    /// to themselves, a role they hold or a unit of theirs ends no later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    temporary_until: Option<Timestamp>,
+    /// Part of the caller's permissions holds only from some addresses or at some hours (conditions on a
+    /// membership): the caller gives no share to themselves, a role they hold or a unit of theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    conditional: bool,
+}
+
+/// What a caller with temporary permissions may give to themselves by sharing a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelfShare {
+    /// No limit.
+    Free,
+    /// A share to themselves ends no later than this.
+    Until(Timestamp),
+    /// No share to themselves.
+    Refused,
 }
 
 impl Principal {
@@ -189,6 +208,28 @@ impl Principal {
     pub fn with_roles(mut self, roles: impl IntoIterator<Item = Uuid>) -> Self {
         self.sharing.roles = roles.into_iter().collect();
         self
+    }
+
+    /// Marks permissions that do not last (the authenticator sets it): `until` — the earliest end of an activated
+    /// eligible role the caller holds now; `conditional` — a membership with address or hour conditions gives some of
+    /// them. Sharing a record with themselves then cannot outlive them: a share to the caller, a role they hold or a
+    /// unit of theirs ends at `until`, and is refused when `conditional`.
+    #[must_use]
+    pub fn with_temporary_access(mut self, until: Option<Timestamp>, conditional: bool) -> Self {
+        self.sharing.temporary_until = until;
+        self.sharing.conditional = conditional;
+        self
+    }
+
+    /// How far the caller may share a record with themselves ([`with_temporary_access`](Self::with_temporary_access)).
+    pub(crate) fn self_share(&self) -> SelfShare {
+        if self.sharing.conditional {
+            SelfShare::Refused
+        } else if let Some(until) = self.sharing.temporary_until {
+            SelfShare::Until(until)
+        } else {
+            SelfShare::Free
+        }
     }
 
     /// The roles set by [`with_roles`](Self::with_roles).

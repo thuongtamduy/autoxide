@@ -18,14 +18,14 @@ use crate::user::NewUser;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-struct Setup {
-    app: TestApp,
-    shop: TenantContext,
-    platform_admin: String,
-    shop_admin: String,
-    agent: String,
-    agent_id: uuid::Uuid,
-    role_id: uuid::Uuid,
+pub(crate) struct Setup {
+    pub(crate) app: TestApp,
+    pub(crate) shop: TenantContext,
+    pub(crate) platform_admin: String,
+    pub(crate) shop_admin: String,
+    pub(crate) agent: String,
+    pub(crate) agent_id: uuid::Uuid,
+    pub(crate) role_id: uuid::Uuid,
 }
 
 async fn person(
@@ -52,7 +52,24 @@ async fn sign_in(app: &TestApp, slug: Option<&str>, email: &str) -> String {
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 
+/// Như [`setup_in`], khách `shop` ở chế độ `standing` (cấp thẳng được, như bước 34).
 async fn setup(test: &TestDatabase) -> (Setup, crate::testing::Services) {
+    let (setup, services) = setup_in(test).await;
+    set_mode(&setup, "standing").await;
+    (setup, services)
+}
+
+/// Chủ khách `shop` đặt chế độ vào hỗ trợ.
+pub(crate) async fn set_mode(setup: &Setup, mode: &str) {
+    let body = json!({ "mode": mode });
+    let (status, answer) =
+        call(setup, "PUT", "/support-access/mode", &setup.shop_admin, None, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// Khách nền tảng (`boss` quản trị, `agent` nhân sự) và khách `shop` (`owner` quản trị) ở chế độ mặc định
+/// (`per_request`); role `support` của khách nền tảng chỉ có `auth.customers.read`.
+pub(crate) async fn setup_in(test: &TestDatabase) -> (Setup, crate::testing::Services) {
     let services = crate::testing::services(test).await;
     let mailer: Arc<dyn Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
@@ -93,7 +110,7 @@ async fn setup(test: &TestDatabase) -> (Setup, crate::testing::Services) {
     (setup, services)
 }
 
-async fn call(
+pub(crate) async fn call(
     setup: &Setup,
     method: &str,
     path: &str,
@@ -272,61 +289,18 @@ async fn khach_tu_thu_hoi_tru_yeu_cau_co_tham_quyen() {
     .unwrap();
 }
 
-/// `OrgDirectory` giả: khách tắt `auth.support_access`.
-struct SupportOff;
-
-#[autoxide_kernel::async_trait]
-impl autoxide_organizations::api::OrgDirectory for SupportOff {
-    async fn unit(
-        &self,
-        _: &TenantContext,
-        _: autoxide_kernel::tenancy::OrgId,
-    ) -> Result<Option<autoxide_organizations::api::Unit>, autoxide_kernel::error::Error> {
-        Ok(None)
-    }
-    async fn root(
-        &self,
-        _: &TenantContext,
-    ) -> Result<autoxide_organizations::api::Unit, autoxide_kernel::error::Error> {
-        Err(autoxide_kernel::error::Error::internal("not used"))
-    }
-    async fn ancestors(
-        &self,
-        _: &TenantContext,
-        _: autoxide_kernel::tenancy::OrgId,
-    ) -> Result<Vec<autoxide_organizations::api::Unit>, autoxide_kernel::error::Error> {
-        Ok(Vec::new())
-    }
-    async fn is_within(
-        &self,
-        _: &TenantContext,
-        _: autoxide_kernel::tenancy::OrgId,
-        _: autoxide_kernel::tenancy::OrgId,
-    ) -> Result<bool, autoxide_kernel::error::Error> {
-        Ok(false)
-    }
-    async fn setting(
-        &self,
-        _: &TenantContext,
-        id: autoxide_kernel::tenancy::OrgId,
-        key: &str,
-    ) -> Result<Option<autoxide_organizations::api::EffectiveSetting>, autoxide_kernel::error::Error>
-    {
-        let value = (key == "auth.support_access").then_some(json!(false));
-        Ok(Some(autoxide_organizations::api::EffectiveSetting::new(key, value, Some(id), false)))
-    }
-}
-
 #[tokio::test]
 async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
     TestDatabase::run(async |test| {
         let (setup, services) = setup(test).await;
+        set_mode(&setup, "disabled").await;
         let support = crate::support::SupportService {
             databases: setup.app.modules().tenancy().unwrap(),
             outbox: autoxide_kernel::event::Outbox::standalone("auth"),
-            orgs: Some(Arc::new(SupportOff)),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
+            jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            roles: services.roles.clone(),
         };
         let boss = autoxide_kernel::access::Principal::with_all_permissions(uuid::Uuid::now_v7())
             .in_tenant(services.tenant.id());
@@ -338,6 +312,8 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
             reason: "Investigation of a reported fraud".to_owned(),
             legal_reference: Some("45/YC-CA".to_owned()),
             hours: 2,
+            scope: "write".to_owned(),
+            withhold_notice: false,
         };
         let refused = support.grant(&boss, input("support")).await.unwrap_err();
         assert_eq!(refused.code(), "auth.support_access_disabled");
@@ -391,7 +367,7 @@ async fn chi_nhan_su_nen_tang_xem_va_thu_hoi_lan_cap() {
         let path = format!("/support-grants/allowed?tenant_id={shop}");
         let (status, allowed) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
         assert_eq!(status, StatusCode::OK, "{allowed}");
-        assert_eq!(allowed["data"], json!({"tenant_id": shop, "support_access": true}));
+        assert_eq!(allowed["data"], json!({"tenant_id": shop, "mode": "standing"}));
         let unknown = uuid::Uuid::now_v7();
         let path = format!("/support-grants/allowed?tenant_id={unknown}");
         let (status, _) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;

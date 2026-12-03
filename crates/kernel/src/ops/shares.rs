@@ -388,6 +388,25 @@ impl Shares {
         };
         let target = self.require_manage(tenant, principal, &kind, input.object_id).await?;
         self.require_relation(tenant, principal, target, relation).await?;
+        // Quyền tạm (role đang kích hoạt, membership có điều kiện IP / giờ) không tự kéo dài bằng chia sẻ cho chính
+        // mình, role mình giữ hay nút của mình: hạn chia sẻ không vượt hạn kích hoạt; có điều kiện thì không chia.
+        let mut expires_at = input.expires_at;
+        if principal.share_subjects().contains(&subject) {
+            match principal.self_share() {
+                crate::access::SelfShare::Free => {}
+                crate::access::SelfShare::Until(until) => {
+                    expires_at = Some(expires_at.map_or(until, |at| Ord::min(at, until)));
+                }
+                crate::access::SelfShare::Refused => {
+                    return Err(Error::forbidden(
+                        "kernel.share_self_temporary",
+                        "Part of your permissions holds only from some addresses or at some hours; you cannot \
+                         share a record with yourself, a role you hold or a unit of yours. Ask someone else \
+                         to share it.",
+                    ));
+                }
+            }
+        }
         // Nút chỉ kiểm sau khi biết người gọi quản lý được bản ghi: không dò được nút nào có trong cây.
         if let ShareSubject::Org(org) = subject
             && !OrgTree::contains(&tenant.db().read(), tenant.id(), org).await?
@@ -406,7 +425,7 @@ impl Shares {
             input.object_id,
             subject,
             relation.name(),
-            input.expires_at,
+            expires_at,
             principal.user_id(),
         )
         .await?;

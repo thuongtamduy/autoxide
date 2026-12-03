@@ -26,6 +26,7 @@ mod scim_groups;
 pub(crate) mod session;
 mod sessions;
 mod support;
+mod support_requests;
 pub(crate) mod users;
 
 use std::sync::Arc;
@@ -107,6 +108,7 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(oidc::routes())
         .merge(invitations::routes())
         .merge(support::routes())
+        .merge(support_requests::routes())
         .merge(scim::routes())
         .merge(scim_admin::routes())
         .merge(scim_groups::routes())

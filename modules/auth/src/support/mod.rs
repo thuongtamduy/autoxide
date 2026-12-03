@@ -4,9 +4,12 @@
 //! nền tảng cấp cho một nhân sự nền tảng, một role của khách nền tảng, ở một khách, trong tối đa
 //! `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` giờ, kèm lý do (và số văn bản khi là yêu cầu của cơ quan
 //! có thẩm quyền). Nhân sự đó gọi API bằng credential của mình kèm `Autoxide-Tenant`; kernel hỏi
-//! [`SupportService::enter`] mỗi request. Khách tắt cài đặt `auth.support_access` thì chỉ lần cấp
-//! `legal_request` còn hiệu lực; khách tự thu hồi lần cấp `support` còn hạn. Mọi việc (cấp, lần
-//! vào đầu, thu hồi) ghi event vào outbox CỦA KHÁCH để audit của khách thấy.
+//! [`SupportService::enter`] mỗi request. Khách chọn chế độ ([`policy`], bước 54 P12): `per_request`
+//! (mặc định) — lần cấp `support` chỉ sinh ra khi khách duyệt yêu cầu vào ([`requests`]); `standing` — cấp
+//! thẳng được; `disabled` — chỉ lần cấp `legal_request` còn hiệu lực. Lần cấp `read` chỉ giữ permission
+//! `risk = read`. Khách tự thu hồi lần cấp `support` còn hạn. Mọi việc (cấp, lần vào đầu, thu hồi, hết hạn)
+//! ghi event vào outbox CỦA KHÁCH để audit của khách thấy — trừ lần cấp `legal_request` giữ kín
+//! (`withhold_notice`) tới khi nền tảng gỡ cờ.
 //!
 //! Dòng nằm ở database của khách nền tảng (`tenant_id` = khách nền tảng, `target_tenant_id` = khách
 //! được vào): một chỗ tra cho mọi request vào, mọi danh sách.
@@ -51,6 +54,14 @@ pub(crate) struct SupportGrantRow {
     /// Khách tự thu hồi.
     pub revoked_by_tenant: bool,
     pub created_at: Timestamp,
+    /// `read` (chỉ permission `risk = read`) hay `write` (đủ quyền của role) — bước 54 P12.
+    pub scope: String,
+    /// Yêu cầu vào đã được khách duyệt sinh ra lần cấp này; `None`: cấp thẳng.
+    pub request_id: Option<Uuid>,
+    /// Lần cấp `legal_request` giữ kín với khách (văn bản cấm thông báo).
+    pub withhold_notice: bool,
+    /// Lượt quét đã ghi event hết hạn cho lần cấp này.
+    pub expiry_recorded: bool,
 }
 
 pub(crate) type SupportGrant = SupportGrantRow;
@@ -64,33 +75,42 @@ pub(crate) struct NewSupportGrant {
     pub reason: String,
     pub legal_reference: Option<String>,
     pub hours: u32,
+    /// `read` hay `write`.
+    pub scope: String,
+    /// Chỉ với `legal_request`: giữ kín với khách.
+    pub withhold_notice: bool,
 }
 
+pub(crate) mod policy;
+pub(crate) mod requests;
+
 pub(crate) const SUPPORT: &str = "support";
+/// Phạm vi lần cấp: chỉ permission `risk = read`.
+pub(crate) const READ: &str = "read";
+/// Phạm vi lần cấp: đủ permission của role.
+pub(crate) const WRITE: &str = "write";
 pub(crate) const LEGAL_REQUEST: &str = "legal_request";
 
 pub(crate) struct SupportService {
     pub databases: DatabaseRegistry,
     pub outbox: Outbox,
-    pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`.
     pub max_hours: u32,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
     pub catalog: autoxide_kernel::access::PermissionCatalog,
+    /// Hàng job của `auth`: mở yêu cầu duyệt ở khách (bước 54 P12).
+    pub jobs: autoxide_kernel::job::JobQueue,
+    /// Quyền của người duyệt ở khách.
+    pub roles: Arc<crate::role::RoleService>,
 }
 
-fn now() -> Timestamp {
+pub(super) fn now() -> Timestamp {
     Timestamp::now()
 }
 
 impl SupportService {
     fn platform(&self) -> TenantContext {
         self.databases.default_tenant()
-    }
-
-    /// Khách `target` có cho nhân sự nền tảng vào để hỗ trợ không (cài đặt `auth.support_access`).
-    async fn allows_support(&self, target: &TenantContext) -> Result<bool, Error> {
-        crate::settings::enabled(self.orgs.as_ref(), target, &crate::settings::SUPPORT_ACCESS).await
     }
 
     /// Ghi event vào outbox của khách được vào (audit của khách thấy). Database của khách có thể
@@ -121,11 +141,10 @@ impl SupportService {
         Ok(())
     }
 
-    /// Khách `target` có cho nhân sự nền tảng vào để hỗ trợ không — để màn cấp quyền biết trước,
-    /// thay vì chỉ biết khi bị từ chối `auth.support_access_disabled`.
-    pub(crate) async fn allowed(&self, target: TenantId) -> Result<bool, Error> {
+    /// Chế độ của khách `target` — để màn cấp quyền biết trước, thay vì chỉ biết khi bị từ chối.
+    pub(crate) async fn mode_of(&self, target: TenantId) -> Result<policy::Mode, Error> {
         let target = self.databases.tenant(target).await?;
-        self.allows_support(&target).await
+        self.mode(&target).await
     }
 
     /// Cấp quyền vào (người gọi ở khách nền tảng, đã có `auth.support.grant`).
@@ -138,14 +157,24 @@ impl SupportService {
         self.require_platform(principal)?;
         let reason = input.reason.trim().to_owned();
         let mut problems = Vec::new();
-        if !(10..=500).contains(&reason.chars().count()) {
-            problems.push(
-                FieldError::new("reason", "length", "must be {min} to {max} characters")
-                    .with_param("min", 10)
-                    .with_param("max", 500),
-            );
-        }
+        requests::check_reason(&reason, &mut problems);
+        requests::check_scope(&input.scope, &mut problems);
         let legal = input.basis == LEGAL_REQUEST;
+        if input.withhold_notice && !legal {
+            problems.push(FieldError::new(
+                "withhold_notice",
+                "invalid",
+                "can only be set for a request of a competent authority (`legal_request`)",
+            ));
+        }
+        // Giữ kín chỉ với lần cấp chỉ đọc: không ghi được thì không sinh event nghiệp vụ mang tên nhân sự ở khách.
+        if input.withhold_notice && input.scope != READ {
+            problems.push(FieldError::new(
+                "scope",
+                "invalid",
+                "must be `read` when the grant is kept from the tenant (`withhold_notice`)",
+            ));
+        }
         if !legal && input.basis != SUPPORT {
             problems.push(FieldError::new(
                 "basis",
@@ -198,12 +227,18 @@ impl SupportService {
             .with_param("max", self.max_hours));
         }
         let target = self.databases.tenant(target_id).await?;
-        if !legal && !self.allows_support(&target).await? {
-            return Err(Error::forbidden(
-                "auth.support_access_disabled",
-                "This tenant turned support access off; only a request of a competent authority \\
-                 can be granted.",
-            ));
+        if !legal {
+            match self.mode(&target).await? {
+                policy::Mode::Disabled => return Err(requests::disabled()),
+                policy::Mode::PerRequest => {
+                    return Err(Error::conflict(
+                        "auth.support_request_required",
+                        "This tenant approves each support access itself: send a request \
+                         (`POST /api/v1/auth/support-requests`) and wait for its approval.",
+                    ));
+                }
+                policy::Mode::Standing => {}
+            }
         }
         let now = now();
         let row = SupportGrantRow {
@@ -223,6 +258,10 @@ impl SupportService {
             revoked_by: None,
             revoked_by_tenant: false,
             created_at: now,
+            scope: input.scope,
+            request_id: None,
+            withhold_notice: input.withhold_notice,
+            expiry_recorded: false,
         };
         let transaction = platform.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
@@ -231,7 +270,9 @@ impl SupportService {
             .record(&transaction, &platform, Actor::from(principal), subject(row.id), &event)
             .await?;
         transaction.commit().await?;
-        self.record_at_target(&target, Actor::from(principal), row.id, &event).await?;
+        if !row.withhold_notice {
+            self.record_at_target(&target, Actor::from(principal), row.id, &event).await?;
+        }
         tracing::info!(grant_id = %row.id, tenant_id = %row.target_tenant_id, "support access granted");
         Ok(row)
     }
@@ -271,6 +312,7 @@ impl SupportService {
     pub(crate) async fn grants_page(
         &self,
         target: Option<TenantId>,
+        for_tenant: bool,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<SupportGrant>, Error> {
         let platform = self.platform();
@@ -278,6 +320,10 @@ impl SupportService {
         let mut select = read.find::<SupportGrantRow>();
         if let Some(target) = target {
             select = select.filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()));
+        }
+        // Khách không thấy lần cấp giữ kín theo văn bản của cơ quan có thẩm quyền.
+        if for_tenant {
+            select = select.filter(SupportGrantRow::WITHHOLD_NOTICE.eq(false));
         }
         select.page_keyed(SupportGrantRow::ID, |row| row.id, page).await
     }
@@ -300,6 +346,7 @@ impl SupportService {
             .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()))
             .one()
             .await?
+            .filter(|row| !(by_tenant && row.withhold_notice))
             .ok_or_else(|| not_found(id))?;
         if current.revoked_at.is_some() {
             return Ok(current);
@@ -307,7 +354,7 @@ impl SupportService {
         if by_tenant && current.basis == LEGAL_REQUEST {
             return Err(Error::forbidden(
                 "auth.support_grant_legal_request",
-                "Access granted for a request of a competent authority cannot be revoked by the \\
+                "Access granted for a request of a competent authority cannot be revoked by the \
                  tenant.",
             ));
         }
@@ -335,7 +382,46 @@ impl SupportService {
             .record(&transaction, &platform, Actor::from(principal), subject(id), &event)
             .await?;
         transaction.commit().await?;
+        if !after.withhold_notice {
+            let target = self.databases.tenant(target).await?;
+            self.record_at_target(&target, Actor::from(principal), id, &event).await?;
+        }
+        Ok(after)
+    }
+
+    /// Gỡ cờ giữ kín của lần cấp `legal_request` (văn bản hết cấm thông báo): từ nay khách thấy lần cấp và nhận event
+    /// cấp quyền. Không giữ kín: giữ nguyên.
+    pub(crate) async fn disclose(
+        &self,
+        target: TenantId,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<SupportGrant, Error> {
+        self.require_platform(principal)?;
+        let platform = self.platform();
+        let transaction = platform.db().begin_write().await?;
+        let current = transaction
+            .find::<SupportGrantRow>()
+            .filter(SupportGrantRow::ID.eq(id))
+            .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| not_found(id))?;
+        if !current.withhold_notice {
+            transaction.rollback().await?;
+            return Ok(current);
+        }
+        transaction
+            .update::<SupportGrantRow>()
+            .set(SupportGrantRow::WITHHOLD_NOTICE, false)
+            .filter(SupportGrantRow::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        let after = SupportGrantRow { withhold_notice: false, ..current };
         let target = self.databases.tenant(target).await?;
+        let event = events::SupportAccessGranted { before: None, after: Some(describe(&after)) };
         self.record_at_target(&target, Actor::from(principal), id, &event).await?;
         Ok(after)
     }
@@ -380,10 +466,8 @@ impl SupportService {
         if grants.is_empty() {
             return Ok(None);
         }
-        let support_allowed = self.allows_support(target).await?;
-        let Some(grant) =
-            grants.into_iter().find(|grant| grant.basis == LEGAL_REQUEST || support_allowed)
-        else {
+        let policy = self.policy(target).await?;
+        let Some(grant) = grants.into_iter().find(|grant| policy.admits(grant)) else {
             return Ok(None);
         };
         if grant.first_used_at.is_none() {
@@ -396,7 +480,7 @@ impl SupportService {
                 .exec()
                 .await?;
             transaction.commit().await?;
-            if claimed == 1 {
+            if claimed == 1 && !grant.withhold_notice {
                 let event =
                     events::SupportAccessStarted { before: None, after: Some(describe(&grant)) };
                 let actor =
@@ -429,15 +513,19 @@ impl SupportService {
             .in_tenant(platform.id())
             .operating(target.id())
             .without(rules.denies.iter().cloned(), &self.catalog);
+        // Lần cấp `read`: chỉ permission xem; lệnh ghi bị từ chối với lý do `read_only`.
+        let entered = if grant.scope == WRITE { entered } else { entered.read_only(&self.catalog) };
+        // Lần cấp giữ kín: nhật ký request của khách không ghi.
+        let entered = if grant.withhold_notice { entered.concealed() } else { entered };
         Ok(Some(entered.with_access(access)))
     }
 }
 
-fn subject(id: Uuid) -> Option<String> {
+pub(super) fn subject(id: Uuid) -> Option<String> {
     Some(format!("auth.support_grant:{id}"))
 }
 
-fn describe(row: &SupportGrant) -> serde_json::Value {
+pub(super) fn describe(row: &SupportGrant) -> serde_json::Value {
     json!({
         "tenant_id": row.target_tenant_id,
         "staff_user_id": row.staff_user_id,
@@ -449,6 +537,8 @@ fn describe(row: &SupportGrant) -> serde_json::Value {
         "expires_at": row.expires_at,
         "revoked_at": row.revoked_at,
         "revoked_by_tenant": row.revoked_by_tenant,
+        "scope": row.scope,
+        "request_id": row.request_id,
     })
 }
 

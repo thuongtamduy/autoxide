@@ -32,6 +32,7 @@ pub use crate::ops::{
 pub mod approvals {
     pub use crate::ops::approvals::{
         ApprovalDecided, NewApproval, SecondPerson, SecondPersonCheck, raise, second_person,
+        withdraw,
     };
 }
 

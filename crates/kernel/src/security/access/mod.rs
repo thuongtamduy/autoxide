@@ -31,6 +31,7 @@ mod authenticator;
 mod bound;
 mod catalog;
 mod decision;
+mod limits;
 mod oauth;
 mod posting;
 #[cfg(test)]
@@ -43,8 +44,10 @@ pub use crate::ops::shares::{KeyShares, Shares};
 pub use authenticator::Authenticator;
 pub use catalog::{DualControl, PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
+pub(crate) use limits::read_only_access;
 pub use oauth::{AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows};
 pub use posting::{PostingVerification, PostingVerifier};
+pub(crate) use share::SelfShare;
 pub use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
 pub use step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
 
@@ -377,6 +380,10 @@ pub struct Principal {
     /// What record shares (step 54) apply to: the caller's roles, and whether an API key may reach only the records
     /// shared with it.
     sharing: share::Sharing,
+    /// Read-only access (platform staff under a read-only support grant): every change is refused.
+    read_only: bool,
+    /// Access kept from the tenant: its request log skips the caller.
+    concealed: bool,
     /// The OAuth grant when the request arrived with an OAuth access token (step 71 G4).
     oauth: Option<Arc<OAuthAccess>>,
 }
@@ -414,6 +421,11 @@ pub struct PrincipalSnapshot {
     /// Roles and the record fence of the caller (record shares, step 54).
     #[serde(default)]
     sharing: share::Sharing,
+    /// Read-only access: every change is refused (`Principal::read_only`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    read_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    concealed: bool,
 }
 
 impl PrincipalSnapshot {
@@ -450,6 +462,8 @@ impl PrincipalSnapshot {
             step_up: None,
             known_units: decision::KnownUnits::default(),
             sharing: self.sharing.clone(),
+            read_only: self.read_only,
+            concealed: self.concealed,
             // Job không qua HTTP nên không có resource để kiểm audience: chỉ giữ loại credential.
             oauth: self.oauth.as_ref().map(|(grant, client)| {
                 Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
@@ -494,6 +508,8 @@ impl Principal {
                 .as_ref()
                 .map(|access| (access.grant_id(), access.client_id().to_owned())),
             sharing: self.sharing.clone(),
+            read_only: self.read_only,
+            concealed: self.concealed,
         }
     }
 }
@@ -563,6 +579,8 @@ impl Principal {
             step_up: None,
             known_units: decision::KnownUnits::default(),
             sharing: share::Sharing::default(),
+            read_only: false,
+            concealed: false,
             oauth: None,
         }
     }
@@ -725,7 +743,7 @@ impl Principal {
     }
 
     /// Error 403 `permission_denied` for `permission`, with the `reason` `denied_by_role`,
-    /// `outside_guardrail` hay `missing`.
+    /// `outside_guardrail`, `read_only` or `missing`.
     fn refuse(&self, permission: &Permission) -> Error {
         let reason = self.denied.get(permission.name).copied().unwrap_or("missing");
         oauth::challenge_scope(
@@ -914,7 +932,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Principal {
         // Xác thực và kiểm khách của credential với tên miền / header (bước 33). `Box::pin`: future
         // này lồng nhiều tầng (bộ xác thực, sổ database); đóng hộp để future của mọi handler nhận
         // `Principal` không phình theo, tránh vượt giới hạn độ sâu của trình biên dịch.
-        Box::pin(crate::tenancy::request::authenticate(&authenticator, parts)).await
+        let principal =
+            Box::pin(crate::tenancy::request::authenticate(&authenticator, parts)).await?;
+        // Vào bằng quyền chỉ đọc (bước 54): mọi lệnh ghi bị từ chối trước handler, kể cả endpoint chỉ đòi quyền đọc.
+        principal.ensure_may_write(&parts.method)?;
+        Ok(principal)
     }
 }
 

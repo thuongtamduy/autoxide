@@ -56,7 +56,7 @@ pub(crate) use migration::{
     AddApprovalKind, AddApprovalRequester, CreateApprovalRequests, CreateDualControlThresholds,
 };
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub use raise::{NewApproval, raise};
+pub use raise::{NewApproval, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};
 use store::*;
 #[allow(unused_imports)]
