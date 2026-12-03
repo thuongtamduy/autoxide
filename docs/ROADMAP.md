@@ -133,6 +133,12 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
             (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
             module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
+        - [x] Đợt 1–2: lớp `migration::{Migration, Plan, Table, Alter, Index, DataStep}` + gate `migration-legacy`;
+              ~60 migration kernel / testkit chuyển sang `Plan`, ảnh chụp không đổi (effd950e); baseline 220 file
+        - [ ] Đợt 3: module (~205 file), theo cụm
+        - [ ] Đợt cuối: đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
+              `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
+              `manager.rs` khỏi baseline
       - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
