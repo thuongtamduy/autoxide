@@ -923,6 +923,7 @@ pub(crate) fn alt_missing() -> Cond<Item> {
 
 pub(crate) fn snapshot(item: &Item) -> Value {
     json!({
+        "org_id": item.org_id,
         "name": item.name,
         "folder_id": api_folder(item.folder_id),
         "content_type": item.content_type,

@@ -16,7 +16,7 @@ pub(crate) struct Change {
 
 /// Một loại event: tên, mô tả, và kiểu dữ liệu `Change`.
 macro_rules! events {
-    ($(($kind:ident, $name:literal, $description:literal)),* $(,)?) => {
+    ($(($kind:ident, $scope:ident, $name:literal, $description:literal)),* $(,)?) => {
         $(
             #[derive(Debug, Serialize)]
             #[serde(transparent)]
@@ -28,23 +28,23 @@ macro_rules! events {
         )*
 
         pub(crate) fn all() -> Vec<EventInfo> {
-            vec![$(EventInfo::new($name, $description)),*]
+            vec![$(EventInfo::new($name, $description).$scope()),*]
         }
     };
 }
 
 events! {
-    (ItemUploaded, "media.item_uploaded", "A media item was uploaded."),
-    (ItemUpdated, "media.item_updated", "The details of a media item (name, texts, folder, visibility) changed."),
-    (ItemContentReplaced, "media.item_content_replaced", "The content of a media item was replaced; its id stayed."),
-    (ItemTrashed, "media.item_trashed", "A media item was moved to the trash."),
-    (ItemRestored, "media.item_restored", "A media item was restored from the trash."),
-    (ItemPurged, "media.item_purged", "A media item was deleted for good."),
-    (FolderCreated, "media.folder_created", "A media folder was created."),
-    (FolderUpdated, "media.folder_updated", "A media folder was renamed or moved."),
-    (FolderDeleted, "media.folder_deleted", "An empty media folder was deleted."),
-    (TagUpdated, "media.tag_updated", "A media tag was renamed."),
-    (TagDeleted, "media.tag_deleted", "A media tag was deleted and removed from every item."),
+    (ItemUploaded, about_unit, "media.item_uploaded", "A media item was uploaded."),
+    (ItemUpdated, about_unit, "media.item_updated", "The details of a media item (name, texts, folder, visibility) changed."),
+    (ItemContentReplaced, about_unit, "media.item_content_replaced", "The content of a media item was replaced; its id stayed."),
+    (ItemTrashed, about_unit, "media.item_trashed", "A media item was moved to the trash."),
+    (ItemRestored, about_unit, "media.item_restored", "A media item was restored from the trash."),
+    (ItemPurged, about_unit, "media.item_purged", "A media item was deleted for good."),
+    (FolderCreated, about_tenant, "media.folder_created", "A media folder was created."),
+    (FolderUpdated, about_tenant, "media.folder_updated", "A media folder was renamed or moved."),
+    (FolderDeleted, about_tenant, "media.folder_deleted", "An empty media folder was deleted."),
+    (TagUpdated, about_tenant, "media.tag_updated", "A media tag was renamed."),
+    (TagDeleted, about_tenant, "media.tag_deleted", "A media tag was deleted and removed from every item."),
 }
 
 /// Chủ thể (subject) của event về item `id`.

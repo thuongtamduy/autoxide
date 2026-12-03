@@ -31,13 +31,24 @@ impl Principal {
         }
     }
 
-    /// "Has at least one of `names`", by name, for the HTTP permission layer only: it does not ask for step-up —
-    /// the service's own `require` of the permission it uses does.
+    /// "Has at least one of `names`", by name, for the HTTP permission layer only. It does not ask for the step-up of
+    /// high-risk permissions — the service's own `require` of the permission it uses does — but it does for the
+    /// permissions the tenant marked sensitive (`auth.step_up_permissions`, step 54 P5), since services often decide
+    /// those with `has`: refused only when every listed permission the caller has is marked and the sign-in is old.
     pub(crate) fn require_any_named(&self, names: &[String]) -> Result<(), Error> {
-        if names.iter().any(|name| self.allows(name)) {
-            return Ok(());
+        let mut refusal = None;
+        for name in names.iter().filter(|name| self.allows(name)) {
+            match self.fresh_if_marked(name) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    refusal.get_or_insert(error);
+                }
+            }
         }
-        Err(self.refuse_any(names.iter().map(String::as_str)))
+        match refusal {
+            Some(error) => Err(error),
+            None => Err(self.refuse_any(names.iter().map(String::as_str))),
+        }
     }
 
     fn refuse_any<'a>(&self, mut names: impl Iterator<Item = &'a str>) -> Error {

@@ -79,8 +79,10 @@ impl ContentService {
             .await?;
         for row in &rows {
             let event = events::BannerChanged(Change {
-                before: Some(json!({"status": row.status})),
-                after: Some(json!({"status": "archived", "reason": "link_target_ended"})),
+                before: Some(json!({"org_id": row.org_id, "status": row.status})),
+                after: Some(
+                    json!({"org_id": row.org_id, "status": "archived", "reason": "link_target_ended"}),
+                ),
                 published: None,
             });
             self.outbox

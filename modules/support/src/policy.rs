@@ -277,7 +277,7 @@ impl SupportService {
             };
             transaction.insert(row).exec().await?;
         }
-        self.settings_event(&transaction, tenant, principal, json!({"policy": org})).await?;
+        self.settings_event(&transaction, tenant, principal, org, json!({"policy": org})).await?;
         transaction.commit().await?;
         Ok(Effective { policy, from: Some(org) })
     }
@@ -293,8 +293,14 @@ impl SupportService {
         let target = OrgTarget::new(OrgId::from_uuid(org), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction.delete::<policy::Model>().filter(policy::Model::ORG_ID.eq(org)).exec().await?;
-        self.settings_event(&transaction, tenant, principal, json!({"policy": org, "reset": true}))
-            .await?;
+        self.settings_event(
+            &transaction,
+            tenant,
+            principal,
+            org,
+            json!({"policy": org, "reset": true}),
+        )
+        .await?;
         transaction.commit().await?;
         self.policy(tenant, org).await
     }

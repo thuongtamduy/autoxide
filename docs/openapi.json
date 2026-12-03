@@ -124698,7 +124698,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -198010,7 +198010,7 @@
         "x-stability": "experimental"
       },
       "post": {
-        "description": "Requires `inventory.receive` covering the warehouse (and the plan feature\n`inventory.purchasing` when a supplier or purchase order is given). Each line updates the\naverage cost; a purchase order can be received in parts, never beyond what was ordered. With\na supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the\nsame `reference` and content again to get the receipt already made (`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `inventory.receive` covering the warehouse (and the plan feature\n`inventory.purchasing` when a supplier or purchase order is given); naming a supplier directly\nalso requires `inventory.purchasing.read` covering the supplier. Each line updates the\naverage cost; a purchase order can be received in parts, never beyond what was ordered. With\na supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the\nsame `reference` and content again to get the receipt already made (`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "inventory_create_inventory_receipt",
         "parameters": [
           {
@@ -198096,7 +198096,7 @@
                 }
               }
             },
-            "description": "Missing `inventory.receive` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `inventory.receive`, or `inventory.purchasing.read` when naming a supplier (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -199352,7 +199352,7 @@
         "x-stability": "experimental"
       },
       "post": {
-        "description": "Requires `inventory.purchasing.manage` covering the warehouse. Takes only stock not reserved\nfor orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /\nCredit inventory). Send the same `reference` and content again to get the return already made\n(`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `inventory.purchasing.manage` covering the warehouse and `inventory.purchasing.read`\ncovering the supplier. Takes only stock not reserved\nfor orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /\nCredit inventory). Send the same `reference` and content again to get the return already made\n(`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "inventory_create_inventory_supplier_return",
         "parameters": [
           {
@@ -199438,7 +199438,7 @@
                 }
               }
             },
-            "description": "Missing `inventory.purchasing.manage` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan lacks purchasing (`feature_not_enabled`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `inventory.purchasing.manage` or `inventory.purchasing.read` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan lacks purchasing (`feature_not_enabled`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -199448,7 +199448,7 @@
                 }
               }
             },
-            "description": "No such supplier (`inventory.supplier_not_found`) or variant (`inventory.variant_not_found`)."
+            "description": "No such supplier (`inventory.supplier_not_found`), variant (`inventory.variant_not_found`), or goods receipt of the same warehouse and supplier (`inventory.receipt_not_found`)."
           },
           "409": {
             "content": {

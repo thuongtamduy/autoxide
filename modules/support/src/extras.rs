@@ -111,7 +111,7 @@ impl SupportService {
             transaction.insert(link).exec().await?;
             let event = events::TicketLinked(Change {
                 before: None,
-                after: Some(json!({"ticket_id": id, "target": target_ref})),
+                after: Some(json!({"ticket_id": id, "org_id": row.org_id, "target": target_ref})),
             });
             let actor = Actor::from(principal);
             self.parts
@@ -148,7 +148,7 @@ impl SupportService {
             .await?;
         if removed > 0 {
             let event = events::TicketLinked(Change {
-                before: Some(json!({"ticket_id": id, "target": target_ref})),
+                before: Some(json!({"ticket_id": id, "org_id": row.org_id, "target": target_ref})),
                 after: None,
             });
             let actor = Actor::from(principal);
@@ -310,7 +310,9 @@ impl SupportService {
         };
         let event = events::SatisfactionRecorded(Change {
             before: None,
-            after: Some(json!({"ticket_id": id, "satisfaction": rating})),
+            after: Some(json!({
+                "ticket_id": id, "org_id": after.org_id, "satisfaction": rating,
+            })),
         });
         self.parts
             .outbox
@@ -474,8 +476,14 @@ impl SupportService {
                 update.returning().await?.pop().ok_or_else(|| saved_reply_not_found(id))?
             }
         };
-        self.settings_event(&transaction, tenant, principal, json!({"saved_reply": saved.id}))
-            .await?;
+        self.settings_event(
+            &transaction,
+            tenant,
+            principal,
+            saved.org_id,
+            json!({"saved_reply": saved.id}),
+        )
+        .await?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -501,6 +509,7 @@ impl SupportService {
             &transaction,
             tenant,
             principal,
+            current.org_id,
             json!({"saved_reply": id, "deleted": true}),
         )
         .await?;

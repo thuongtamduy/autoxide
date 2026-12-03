@@ -278,3 +278,102 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Phiếu nhập trực tiếp và trả hàng nêu thẳng nhà cung cấp: người nhập phải xem được nhà cung cấp đó
+/// (`inventory.purchasing.read` ở nút của nhà cung cấp). Thiếu permission → 403; nhà cung cấp ở nhánh khác → 404
+/// như khi tra thẳng (không lộ có hay không). Nhập theo đơn đặt hàng chỉ cần `inventory.receive`.
+#[tokio::test]
+async fn nhap_truc_tiep_can_quyen_xem_nha_cung_cap() {
+    TestDatabase::run(async |test| {
+        let (shop, _) = {
+            let ledger = Arc::new(FakeLedger::new());
+            let provided = ledger.clone();
+            let shop = shop_with(test, move |builder, tree| {
+                builder.provide::<dyn Ledger>(provided).member(
+                    "clerk_a",
+                    4,
+                    tree.a,
+                    &[("inventory.read", autoxide_kernel::access::Scope::Unit), ("inventory.receive", autoxide_kernel::access::Scope::Unit)],
+                )
+            })
+            .await;
+            (shop, ledger)
+        };
+        let tea = shop.catalog.item();
+        let (a, b) = (shop.tree.a.as_uuid(), shop.tree.b.as_uuid());
+        // Nhà cung cấp riêng của kho B.
+        let (status, made) = call(&shop, "POST", "/suppliers", "boss",
+            Some(json!({"org_id": b, "code": "S-B", "name": "Nhà cung cấp của kho B"}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let of_b = made["data"]["id"].as_str().unwrap().to_owned();
+        let receipt = |reference: &str, supplier: &str| {
+            json!({"org_id": a, "supplier_id": supplier, "reference": reference,
+                "lines": [{"variant_id": tea, "quantity": 2, "unit_cost": vnd(1_000)}]})
+        };
+
+        // keeper_a có `purchasing.read` chỉ ở kho A: nhà cung cấp kho B như không tồn tại.
+        let (status, problem) = call(&shop, "POST", "/receipts", "keeper_a", Some(receipt("GRN-B", &of_b))).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("inventory.supplier_not_found")), "{problem}");
+        let (status, problem) = call(&shop, "GET", &format!("/suppliers/{of_b}"), "keeper_a", None).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("inventory.supplier_not_found")), "{problem}");
+        let back = json!({"org_id": a, "supplier_id": of_b, "reference": "RET-B",
+            "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(1_000)}]});
+        let (status, problem) = call(&shop, "POST", "/supplier-returns", "keeper_a", Some(back)).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("inventory.supplier_not_found")), "{problem}");
+
+        // clerk_a chỉ có `inventory.receive`: nêu thẳng nhà cung cấp → 403, kể cả nhà cung cấp của kho A.
+        let (status, made) = call(&shop, "POST", "/suppliers", "boss",
+            Some(json!({"org_id": a, "code": "S-A", "name": "Nhà cung cấp của kho A"}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let of_a = made["data"]["id"].as_str().unwrap().to_owned();
+        let (status, problem) = call(&shop, "POST", "/receipts", "clerk_a", Some(receipt("GRN-A1", &of_a))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"].as_i64().unwrap_or(0), 0, "không nhập gì");
+        // ID không tồn tại cũng 403 (không dò được ID nào có thật); trả hàng nhà cung cấp cũng vậy.
+        let unknown = uuid::Uuid::now_v7().to_string();
+        let (status, problem) = call(&shop, "POST", "/receipts", "clerk_a", Some(receipt("GRN-X", &unknown))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        let back_a = json!({"org_id": a, "supplier_id": of_a, "reference": "RET-A",
+            "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(1_000)}]});
+        let (status, problem) = call(&shop, "POST", "/supplier-returns", "clerk_a", Some(back_a)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+
+        // Người có quyền xem nhà cung cấp kho A thì nhập được; clerk_a nhập theo đơn đặt hàng được.
+        let (status, made) = call(&shop, "POST", "/receipts", "keeper_a", Some(receipt("GRN-A2", &of_a))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let order = json!({"org_id": a, "supplier_id": of_a, "lines": [{"variant_id": tea, "quantity": 3, "unit_cost": vnd(1_000)}]});
+        let (status, po) = call(&shop, "POST", "/purchase-orders", "boss", Some(order)).await;
+        assert_eq!(status, StatusCode::CREATED, "{po}");
+        let po = po["data"]["id"].as_str().unwrap().to_owned();
+        let (status, _) = call(&shop, "POST", &format!("/purchase-orders/{po}/order"), "boss", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let by_order = json!({"org_id": a, "purchase_order_id": po, "reference": "GRN-PO",
+            "lines": [{"variant_id": tea, "quantity": 3, "unit_cost": vnd(1_000)}]});
+        let (status, made) = call(&shop, "POST", "/receipts", "clerk_a", Some(by_order)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 5);
+
+        // Đơn đặt hàng của kho B nhập vào kho A: như không có đơn (404), không lộ trạng thái của nó.
+        let order = json!({"org_id": b, "supplier_id": of_b, "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(1_000)}]});
+        let (status, po_b) = call(&shop, "POST", "/purchase-orders", "boss", Some(order)).await;
+        assert_eq!(status, StatusCode::CREATED, "{po_b}");
+        let po_b = po_b["data"]["id"].as_str().unwrap().to_owned();
+        let into_a = json!({"org_id": a, "purchase_order_id": po_b, "reference": "GRN-POB",
+            "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(1_000)}]});
+        let (status, problem) = call(&shop, "POST", "/receipts", "boss", Some(into_a)).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("inventory.purchase_order_not_found")), "{problem}");
+
+        // Trả hàng nêu phiếu nhập gốc: phiếu phải cùng kho và cùng nhà cung cấp.
+        let (status, grn_b) = call(&shop, "POST", "/receipts", "boss", Some(json!({"org_id": b, "supplier_id": of_b,
+            "reference": "GRN-B2", "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(1_000)}]}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{grn_b}");
+        let grn_b = grn_b["data"]["id"].as_str().unwrap().to_owned();
+        let back = json!({"org_id": a, "supplier_id": of_a, "receipt_id": grn_b, "reference": "RET-WRONG",
+            "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(1_000)}]});
+        let (status, problem) = call(&shop, "POST", "/supplier-returns", "boss", Some(back)).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("inventory.receipt_not_found")), "{problem}");
+        assert_consistent(&shop).await;
+    })
+    .await
+    .unwrap();
+}

@@ -83,8 +83,12 @@ impl CustomersService {
                 Actor::system(),
                 Some(subject(profile_id)),
                 &TierChanged(Change {
-                    before: Some(json!({"profile_id": profile_id, "tier": row.tier_code})),
-                    after: Some(json!({"profile_id": profile_id, "tier": chosen})),
+                    before: Some(json!({
+                        "profile_id": profile_id, "org_id": row.org_id, "tier": row.tier_code,
+                    })),
+                    after: Some(json!({
+                        "profile_id": profile_id, "org_id": row.org_id, "tier": chosen,
+                    })),
                 }),
             )
             .await?;

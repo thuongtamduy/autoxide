@@ -347,10 +347,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       5+5%), ngưỡng hộ kinh doanh 1 tỷ theo NĐ 141/2026 (từ 01/01/2026), máy tính tiền tới 30/6/2026 (NĐ 254/2026); kiểm
       độc lập 2 vòng; nhãn "Do AI rà" (2bc36058). Phần dùng `household.tax_free_revenue` (hoàn thuế, tờ khai) đi cùng
       LG-8 sau 1.0
-  - [ ] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
-        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn
-  - [ ] Đối chiếu nguyên văn NĐ 254 Đ6.1.d, NĐ 141, NĐ 68 (Đ8, 11, 12), tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025
-        (nhóm "khác" trước 01/7/2026?) — hiện đọc qua bài tổng hợp
+  - [x] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
+        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn — xong (gói `vn` bản 6, 025bc23f): dòng mới từ 01/7/2026, giá trị
+        không đổi
+    - [ ] TT 91 Đ10: hoá đơn có mã chưa gửi người mua còn được huỷ không — nguồn không thống nhất, cần đối chiếu nguyên văn
+    - [ ] NĐ 254 Đ9 khoản 5 (giao dịch ban đêm: lập hoá đơn chậm nhất ngày làm việc tiếp theo) engine chưa dùng
+  - [ ] Đối chiếu nguyên văn tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025 (nhóm "khác" trước 01/7/2026?) — NĐ 68
+        (Đ8, 11, 12) đã đọc bản gốc; NĐ 254 Đ6.1.d, NĐ 141 mới đọc toàn văn qua trang trung gian (025bc23f)
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
@@ -549,7 +552,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
         60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
         hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
-- [ ] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
+- [x] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
       cứ và phạm vi ở `docs/DECISIONS.md` mục engine thuế) — hiện `buyer_kind` của `POST /tax/quote` chỉ ghi vào
       `snapshot`, người bán buôn nông sản thô cho doanh nghiệp đang không có nhóm thuế đúng. Thiết kế: (1) gói `vn` thêm
       nhóm `vat.farm_produce_trade` 5% từ 01/7/2025 và một `rule` có ngày hiệu lực từ 01/01/2026 (nhóm áp dụng, chế độ
@@ -562,6 +565,15 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đơn; (4) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác `exempt` và 0%) đi qua
       `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice; (5) test SQLite + Postgres
       hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn cần người có chuyên môn xác nhận trước
+  - Xong (025bc23f, gói `vn` bản 6): `vat.farm_produce_trade`, quy tắc `vat.not_declared` từ 01/01/2026, trạng thái
+    `not_declared` (KKKNT) qua engine / orders / invoices / SePay, `invoice_request.kind = enterprise`, cài đặt
+    `orders.enterprise_buyers` mặc định tắt; kiểm độc lập 2 vòng đã sửa, vòng 3 trên phần sửa đang chạy
+  - [ ] Ký hiệu KKKNT cho nông sản theo Luật 149 là suy luận; danh mục thuế suất hiện hành chưa đọc — cần người có chuyên
+        môn xác nhận
+  - [ ] Hồ sơ thuế chưa có loại pháp nhân người bán: đơn vị sự nghiệp khấu trừ chọn nhầm `vat.farm_produce_trade` sẽ
+        không kê khai sai; POS chưa nhận người mua doanh nghiệp
+  - [ ] Tách `orders` checkout.rs (1000 dòng), carts.rs (869), `invoices` issue.rs (1129); gộp `valid_tax_code` riêng
+        của `tax/service.rs` vào hàm chung
 - [ ] **(Sau 1.0, 03/12)** Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
       thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
       `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
@@ -694,9 +706,10 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         duyệt hiểu) — không tìm ra lỗi
 
 - [ ] P16 — Nợ còn mở sau khi trả nợ bảo mật mức thấp của rà soát 2026-11 (#505, #508, #512):
-  - [ ] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
-        Đã bổ sung: `automations.run_failed`, `compliance.website_*`. Còn lại: mọi event có dữ liệu theo đơn vị
-        trừ hai mục trên
+  - [x] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
+        Xong (32598bc6): `EventInfo::about_unit()` / `about_tenant()`, Outbox từ chối event theo đơn vị thiếu `org_id`,
+        test chặn event chưa phân loại; mọi module đã thêm `org_id`; kiểm độc lập 2 lượt đã sửa
+    - [ ] Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
   - [x] L-11: `return_url` của xác minh danh tính (`compliance`, `POST /api/v1/compliance/kyc`) chưa qua danh sách
         địa chỉ hợp lệ như thanh toán (P-5) — phát hiện khi sửa P-5, để cho lượt rà soát luồng xác minh danh tính.
         Xong: kiểm chung ở kernel (`tenancy::check_return_url`), cấu hình `compliance.kyc.return_origins`
@@ -774,7 +787,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         evaluate.rs, `redemption.rs` `.sum()` không kiểm tràn); sandbox nhận `role_id` không có vẫn 201; giỏ lệch tiền tệ
         trả trước chỉ log warn mỗi lần xem (cần metric / giới hạn tần suất); index `inventory_supplier_returns`
         (tenant_id, supplier_id)
-  - [ ] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
+  - [x] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` — xong (32598bc6), cả trả hàng NCC (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
         của nhà cung cấp)
   - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).

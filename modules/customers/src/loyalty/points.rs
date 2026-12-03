@@ -29,6 +29,24 @@ pub(crate) struct Taken {
     pub value: i64,
 }
 
+/// Đơn vị của hồ sơ `profile_id` (đọc trong cùng transaction) cho payload event điểm: lô điểm không
+/// giữ đơn vị. Hồ sơ không còn → `None` (payload ghi `null`).
+pub(crate) async fn profile_org(
+    transaction: &TenantTx,
+    profile_id: Uuid,
+) -> Result<Option<Uuid>, Error> {
+    Ok(transaction
+        .find::<profile::Model>()
+        .filter(profile::Model::ID.eq(profile_id))
+        .select((profile::Model::ORG_ID,))
+        .limit(1)
+        .all()
+        .await?
+        .into_iter()
+        .next()
+        .map(|(org_id,)| org_id))
+}
+
 /// Lô mới.
 pub(crate) struct NewLot<'a> {
     pub profile_id: Uuid,
@@ -216,8 +234,10 @@ impl CustomersService {
             vec![Line::debit(EXPENSE, value), Line::credit(LIABILITY, value)],
         )
         .await?;
-        let payload =
-            json!({"profile_id": lot.profile_id, "points": lot.points, "source": lot.kind});
+        let org_id = profile_org(transaction, lot.profile_id).await?;
+        let payload = json!({
+            "profile_id": lot.profile_id, "org_id": org_id, "points": lot.points, "source": lot.kind,
+        });
         if lot.kind == "adjust" {
             self.outbox
                 .record(
@@ -469,6 +489,7 @@ impl CustomersService {
             vec![Line::debit(LIABILITY, value), Line::credit(EXPENSE, value)],
         )
         .await?;
+        let org_id = profile_org(transaction, lot.profile_id).await?;
         self.outbox
             .record(
                 transaction,
@@ -476,7 +497,8 @@ impl CustomersService {
                 Actor::system(),
                 Some(subject(lot.profile_id)),
                 &PointsAdjusted(Change::after(json!({
-                    "profile_id": lot.profile_id, "points": -take, "source": "refund",
+                    "profile_id": lot.profile_id, "org_id": org_id, "points": -take,
+                    "source": "refund",
                 }))),
             )
             .await
@@ -561,6 +583,7 @@ impl CustomersService {
                 vec![Line::debit(LIABILITY, value), Line::credit(BREAKAGE, value)],
             )
             .await?;
+            let org_id = profile_org(&transaction, lot.profile_id).await?;
             self.outbox
                 .record(
                     &transaction,
@@ -568,7 +591,8 @@ impl CustomersService {
                     Actor::system(),
                     Some(subject(lot.profile_id)),
                     &PointsExpired(Change::after(json!({
-                        "profile_id": lot.profile_id, "points": expired, "lot_id": lot.id,
+                        "profile_id": lot.profile_id, "org_id": org_id, "points": expired,
+                        "lot_id": lot.id,
                     }))),
                 )
                 .await?;
