@@ -199,7 +199,7 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     }
     // Như `Runtime::close`: `upgrade` gọi `doctor` trong cùng tiến trình, nên pool placement phải đóng thật.
     if let Some(registry) = modules.tenancy() {
-        registry.close_placements().await;
+        autoxide_host::tenancy::close_placements(&registry).await;
     }
     let _ = database.close().await;
     lines

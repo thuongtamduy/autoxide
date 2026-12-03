@@ -50,4 +50,6 @@ pub(crate) struct UserRoleRow {
     /// Nút của membership (bước 34); nút gốc = ID của khách. Luôn có giá trị.
     pub org_id: Option<Uuid>,
     pub created_at: Timestamp,
+    /// Điều kiện theo ngữ cảnh (bước 54 P5): JSON của `role::conditions::Conditions`; `None`: luôn hiệu lực.
+    pub conditions: Option<String>,
 }

@@ -147,7 +147,7 @@ async fn started(
     let config = reader.finish(config.and_then(|config| configured.map(|()| config))).unwrap().0;
     let database = Database::connect(&config.database).await.unwrap();
     modules.migrator().unwrap().up(&database).await.unwrap();
-    let registry = DatabaseRegistry::new(
+    let registry = autoxide_kernel::host::tenancy::registry(
         database,
         config.database,
         TenancyConfig::with_mode(TenancyMode::Multi),

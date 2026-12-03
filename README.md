@@ -210,9 +210,9 @@ never share foreign keys. These rules are checked automatically by the gate.
   settings, migrations, the Rust API for modules) and what may change
 - [`docs/guides/`](docs/guides/README.md) — task-by-task guides to the API, with `curl` and
   TypeScript examples that run as tests: a website, signing in, API keys, retries,
-  pagination, errors, connecting an AI agent over MCP
+  pagination, errors, connecting an AI agent over MCP, querying with GraphQL
 - [`sdk/typescript/`](sdk/typescript/README.md) — a typed TypeScript client generated from
-  `docs/openapi.json` (building a web app with it: [`docs/guides/web-app.md`](docs/guides/web-app.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — the contract of every MCP tool
+  `docs/openapi.json` (building a web app with it: [`docs/guides/web-app.md`](docs/guides/web-app.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — the contract of every MCP tool; [`docs/schema.graphql`](docs/schema.graphql) — the GraphQL schema projected from `docs/openapi.json`
 - [`sdk/python/`](sdk/python/README.md) — a typed Python client (standard library only) generated from
   `docs/openapi.json`: one method per operation
 - [`docs/DEPLOY.md`](docs/DEPLOY.md) — installing and deploying: Docker Compose with

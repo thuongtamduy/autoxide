@@ -474,7 +474,8 @@ impl Invitations {
                 Some(NewUser { email: invitation.email.clone(), name, password })
             }
         };
-        self.inviter_still_covers(&tenant, &invitation).await?;
+        self.inviter_still_covers(&tenant, &invitation, existing.as_ref().map(|user| user.id))
+            .await?;
         // Chỉ một request thắng (16 request cùng token: một thành công).
         let consumed = crate::token::consume_once(&tokens(), &tenant, PURPOSE, raw).await?;
         if consumed.is_none() {
@@ -515,14 +516,22 @@ impl Invitations {
 
     /// Người mời VẪN được cấp các role của lời mời ở nút của nó (kiểm lại lúc chấp nhận, như lúc
     /// mời): từ lúc mời tới lúc nhận, người mời có thể đã mất quyền, bị khoá, hay role đã được sửa
-    /// rộng hơn. Lời mời do lệnh CLI của người vận hành tạo (`invited_by` rỗng) không kiểm.
+    /// rộng hơn. Lời mời do lệnh CLI của người vận hành tạo (`invited_by` rỗng) không kiểm. `accepter`: tài khoản
+    /// đang nhận (đã có).
     async fn inviter_still_covers(
         &self,
         tenant: &TenantContext,
         invitation: &Invitation,
+        accepter: Option<Uuid>,
     ) -> Result<(), Error> {
         let Some(inviter) = invitation.invited_by else { return Ok(()) };
         let refused = || invalid().with_reason("inviter_not_allowed");
+        // Tự mời mình mà đang có membership có điều kiện (bước 54 P5): như tự cấp role — đường vòng qua điều kiện.
+        if accepter == Some(inviter)
+            && crate::role::conditions::holds_conditions(&tenant.db().read(), inviter).await?
+        {
+            return Err(refused());
+        }
         let Some((user, actor)) = self.roles.user_principal(tenant, inviter).await? else {
             return Err(refused());
         };

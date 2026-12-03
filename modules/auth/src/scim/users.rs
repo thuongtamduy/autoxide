@@ -409,7 +409,7 @@ impl ScimService {
         &self,
         caller: &ScimCaller,
     ) -> Result<autoxide_kernel::access::Principal, ScimError> {
-        Ok(self.authority_of(&caller.tenant, Some(caller.created_by)).await?)
+        Ok(self.authority_at(&caller.tenant, Some(caller.created_by), Some(&caller.facts)).await?)
     }
 
     /// Quyền của người `user_id` khi chịu trách nhiệm cho dữ liệu SCIM (tạo token, đưa người vào nhóm, tạo liên
@@ -420,10 +420,24 @@ impl ScimService {
         tenant: &TenantContext,
         user_id: Option<Uuid>,
     ) -> Result<autoxide_kernel::access::Principal, autoxide_kernel::error::Error> {
+        self.authority_at(tenant, user_id, None).await
+    }
+
+    /// Như [`Self::authority_of`], trong request có địa chỉ và giờ `facts`: điều kiện membership của người đó áp.
+    pub(crate) async fn authority_at(
+        &self,
+        tenant: &TenantContext,
+        user_id: Option<Uuid>,
+        facts: Option<&crate::role::conditions::RequestFacts>,
+    ) -> Result<autoxide_kernel::access::Principal, autoxide_kernel::error::Error> {
         let nobody =
             |id: Uuid| autoxide_kernel::access::Principal::new(id, []).in_tenant(tenant.id());
         let Some(user_id) = user_id else { return Ok(nobody(Uuid::nil())) };
-        Ok(match self.roles.user_principal(tenant, user_id).await? {
+        let found = match facts {
+            Some(facts) => self.roles.user_principal_at(tenant, user_id, facts).await?,
+            None => self.roles.user_principal(tenant, user_id).await?,
+        };
+        Ok(match found {
             Some((user, principal))
                 if user.is_active()
                     && user.realm == Realm::Staff

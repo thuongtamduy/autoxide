@@ -46,6 +46,7 @@ pub(crate) mod m0047_list_page_indexes;
 pub(crate) mod m0048_oauth;
 mod m0049_scim_owners;
 mod m0050_oauth_exchange;
+mod m0051_step_up_conditions;
 pub(crate) mod u0001_seal_totp;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
@@ -147,6 +148,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0049_scim_owners::Migration),
         // Đổi token cho agent (RFC 8693).
         Box::new(m0050_oauth_exchange::Migration),
+        // Xác thực lại mạnh (acr) và điều kiện IP / khung giờ trên membership (bước 54 P5).
+        Box::new(m0051_step_up_conditions::Migration),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

@@ -14574,6 +14574,79 @@
         ],
         "type": "object"
       },
+      "Conditions": {
+        "additionalProperties": false,
+        "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+        "properties": {
+          "allowed_ips": {
+            "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+            "example": [
+              "203.0.113.0/24"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "hours": {
+            "description": "Only during these working hours.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                "properties": {
+                  "days": {
+                    "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                    "example": [
+                      1,
+                      2,
+                      3,
+                      4,
+                      5
+                    ],
+                    "items": {
+                      "format": "int32",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "from": {
+                    "description": "Start, `HH:MM`, inclusive.",
+                    "example": "08:00",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "time_zone": {
+                    "description": "IANA time zone the hours are in.",
+                    "example": "Asia/Ho_Chi_Minh",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "to": {
+                    "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                    "example": "18:00",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "days",
+                  "from",
+                  "to",
+                  "time_zone"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ConfirmBody": {
         "additionalProperties": false,
         "description": "The token of a confirmation link.",
@@ -46018,6 +46091,17 @@
             "items": {
               "description": "The roles a user has in one organization unit.",
               "properties": {
+                "conditions": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conditions",
+                      "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -49394,6 +49478,130 @@
         "required": [
           "code"
         ],
+        "type": "object"
+      },
+      "GraphqlError": {
+        "description": "One error of a GraphQL response.",
+        "properties": {
+          "extensions": {
+            "description": "`code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of\nthe REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "locations": {
+            "description": "Where in the query (line, column).",
+            "items": {
+              "$ref": "#/components/schemas/GraphqlLocation"
+            },
+            "type": "array"
+          },
+          "message": {
+            "description": "What went wrong and what to change, in the language of `Accept-Language` for REST errors.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "path": {
+            "description": "Which field failed: names and list indexes from the root.",
+            "items": {
+              "$ref": "#/components/schemas/GraphqlPathSegment"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "GraphqlLocation": {
+        "description": "A position in a GraphQL document.",
+        "properties": {
+          "column": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "line": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "line",
+          "column"
+        ],
+        "type": "object"
+      },
+      "GraphqlPathSegment": {
+        "description": "One step of an error path: a field name (or alias), or an index in a list.",
+        "oneOf": [
+          {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          {
+            "minimum": 0,
+            "type": "integer"
+          }
+        ]
+      },
+      "GraphqlRequest": {
+        "additionalProperties": false,
+        "description": "A GraphQL request (GraphQL over HTTP, `application/json`).",
+        "properties": {
+          "extensions": {
+            "description": "Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "operationName": {
+            "description": "Which operation of `query` to run, when it holds several.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "query": {
+            "description": "The query or mutation document.",
+            "example": "{ kernel_list_record_notes(kind: \"content.entry\", id: \"0190f5c2-7b1a-7cde-8f00-123456789abc\", first: 10) { nodes { body } pageInfo { endCursor } } }",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "variables": {
+            "additionalProperties": {},
+            "description": "Values of the variables the operation declares.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "GraphqlResponse": {
+        "description": "A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that\nfailed.",
+        "properties": {
+          "data": {
+            "description": "The selected fields; a field that failed is `null`. Absent when the request failed before running."
+          },
+          "errors": {
+            "description": "What failed.",
+            "items": {
+              "$ref": "#/components/schemas/GraphqlError"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "GroupMemberResponse": {
@@ -56821,6 +57029,17 @@
         "additionalProperties": false,
         "description": "The roles to give in one unit.",
         "properties": {
+          "conditions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Conditions",
+                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. Leave out (or `null`) for always. Banned permissions of the roles\nalways apply."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "org_id": {
             "description": "The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.",
             "format": "uuid",
@@ -56844,6 +57063,17 @@
       "MembershipResponse": {
         "description": "The roles a user has in one organization unit.",
         "properties": {
+          "conditions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Conditions",
+                "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "org_id": {
             "description": "The unit; the root unit has the id of the tenant.",
             "format": "uuid",
@@ -76968,6 +77198,17 @@
             "items": {
               "description": "The roles a user has in one organization unit.",
               "properties": {
+                "conditions": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conditions",
+                      "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -128174,7 +128415,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it)."
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -128204,7 +128445,7 @@
                 }
               }
             },
-            "description": "A unit or role is unknown, outside your scope, or listed twice; see `errors`. Checked before the 403 for a role beyond you."
+            "description": "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -194056,6 +194297,151 @@
         ]
       }
     },
+    "/api/v1/graphql": {
+      "post": {
+        "description": "The schema mirrors the REST API: each `GET` operation is a `Query` field and each other JSON operation a\n`Mutation` field, named by its `operationId`, with its path, query and body (`input`) as arguments. Lists are\nRelay connections (`first` / `after`). Each field runs the REST endpoint with your credentials (send them as\nfor REST): the same permissions, tenant, rate limits (one request per root field), idempotency\n(`idempotency_key`) and agent approval (`approval`). A failed field is `null` with an error whose\n`extensions.code` is the REST `code`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;\nno batching, no subscriptions. The schema is at `docs/schema.graphql`, or ask for it (introspection).",
+        "operationId": "graphql",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GraphqlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphqlResponse"
+                }
+              }
+            },
+            "description": "The result: `data` and, when something failed, `errors` (each with `extensions.code`)."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not JSON (`invalid_json`) or is a batch (`graphql_batch_unsupported`: send one request at a time)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The credentials sent do not hold (expired, revoked…); the same codes as REST: refresh them and send again."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The credentials may not be used here (another tenant's: `tenant_mismatch`, an address the API key does not allow…); the same codes as REST."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GraphQL is turned off on this server; code `graphql_disabled`."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is larger than the limit; code `payload_too_large`."
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not `application/json`; code `unsupported_media_type`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not a GraphQL request (`invalid_body`: unknown member, wrong type)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Run a GraphQL query or mutation.",
+        "tags": [
+          "graphql"
+        ],
+        "x-public": true
+      }
+    },
     "/api/v1/inventory/adjustments": {
       "post": {
         "description": "Requires `inventory.adjust` covering the warehouse. Every line needs a `reason_code` from the\ntenant's reason list `inventory.adjustment`. On hand never goes below 0. Send the same\n`reference` and content again to get the adjustment already made (`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
@@ -212325,7 +212711,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -212439,7 +212825,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -216315,7 +216701,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -216458,7 +216844,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

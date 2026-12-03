@@ -24,11 +24,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,
 };
+use autoxide_kernel::host::migration::MigrationLock;
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, JobStatus, Schedule,
     jobs_migration,
 };
-use autoxide_kernel::migration::MigrationLock;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;

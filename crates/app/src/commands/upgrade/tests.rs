@@ -180,16 +180,16 @@ async fn nhieu_khach_nang_ca_placement() {
 
         let setup = settings_in(test.url(), &dir, "multi");
         let database = Database::connect(&setup.config.database).await.unwrap();
-        let registry = DatabaseRegistry::new(
+        let registry = autoxide_host::tenancy::registry(
             database.clone(),
             setup.config.database.clone(),
             setup.config.tenancy.clone(),
         );
-        let placements = setup.modules.placements(&registry).unwrap();
+        let placements = autoxide_host::tenancy::placements(&setup.modules, &registry).unwrap();
         let add = async |name: &str| {
             let url = test.extra_database().await.unwrap();
             placements
-                .add(autoxide_kernel::tenancy::NewPlacement::new(
+                .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
                     autoxide_kernel::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
@@ -493,17 +493,17 @@ async fn mot_placement_hong() {
         let database = Database::connect(&setup.config.database).await.unwrap();
         let migrator = setup.modules.migrator().unwrap();
         migrator.up(&database).await.unwrap();
-        let registry = DatabaseRegistry::new(
+        let registry = autoxide_host::tenancy::registry(
             database.clone(),
             setup.config.database.clone(),
             setup.config.tenancy.clone(),
         );
-        let placements = setup.modules.placements(&registry).unwrap();
+        let placements = autoxide_host::tenancy::placements(&setup.modules, &registry).unwrap();
         let mut urls = Vec::new();
         for name in ["p1", "p2"] {
             let url = test.extra_database().await.unwrap();
             placements
-                .add(autoxide_kernel::tenancy::NewPlacement::new(
+                .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
                     autoxide_kernel::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
@@ -551,17 +551,17 @@ async fn nhieu_khach_song_song_luot_upgrade() {
         assert_eq!(first.outcome, Outcome::Done, "{first:?}");
         let setup = settings_in(test.url(), &dir, "multi");
         let database = Database::connect(&setup.config.database).await.unwrap();
-        let registry = DatabaseRegistry::new(
+        let registry = autoxide_host::tenancy::registry(
             database.clone(),
             setup.config.database.clone(),
             setup.config.tenancy.clone(),
         );
-        let placements = setup.modules.placements(&registry).unwrap();
+        let placements = autoxide_host::tenancy::placements(&setup.modules, &registry).unwrap();
         let mut urls = Vec::new();
         for name in ["p1", "p2"] {
             let url = test.extra_database().await.unwrap();
             placements
-                .add(autoxide_kernel::tenancy::NewPlacement::new(
+                .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
                     autoxide_kernel::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
@@ -579,7 +579,7 @@ async fn nhieu_khach_song_song_luot_upgrade() {
         }
         p1.close().await.unwrap();
         // Như một tiến trình khác: pool placement mở để dựng dữ liệu không giữ kết nối trong lúc nâng cấp.
-        registry.close_placements().await;
+        autoxide_host::tenancy::close_placements(&registry).await;
 
         let backup = dir.join("backup");
         let arguments = Arguments {
