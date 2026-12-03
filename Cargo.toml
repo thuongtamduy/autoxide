@@ -130,6 +130,8 @@ sea-orm = { version = "2.0", default-features = false, features = [
 utoipa = { version = "6.0", features = ["axum_extras", "jiff_0_2", "uuid"] }
 utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
+# GraphQL (bước 71 G7): chỉ API `dynamic` — schema chiếu từ OpenAPI lúc chạy, không macro, không GraphiQL.
+async-graphql = { version = "7.2", default-features = false, features = ["dynamic-schema"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 validator = { version = "0.21", features = ["derive"] }

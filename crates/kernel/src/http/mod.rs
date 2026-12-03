@@ -50,6 +50,7 @@ mod disposition;
 mod endpoint;
 mod entitlement;
 mod extract;
+mod graphql;
 mod headers;
 mod health;
 mod home;
@@ -145,6 +146,7 @@ pub(crate) use endpoint::route_collisions;
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
 pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};
+pub use graphql::GRAPHQL_PATH;
 pub use headers::Headers;
 pub use health::{Draining, Health, health_routes};
 pub use input::{Body, Path, Query, State, Validate};
@@ -211,6 +213,9 @@ pub struct Api {
     /// described wrongly. Empty means pass; the `autoxide openapi` command (and the test keeping
     /// `docs/openapi.json` in sync with the code) treats this as an error.
     pub schema_conflicts: Vec<String>,
+    // Endpoint GraphQL (bước 71 G7): giữ để lệnh `autoxide graphql-schema` in schema đã chiếu.
+    graphql: Arc<graphql::GraphqlState>,
+    graphql_problems: Vec<String>,
 }
 
 /// Assembles the routes of the modules (module name, router) under [`API_PREFIX`], adds the
@@ -265,6 +270,8 @@ pub struct Extras {
     sync: Vec<(&'static str, crate::sync::SyncResource)>,
     // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
     without_permission_gate: bool,
+    // Cấu hình và quan hệ của GraphQL (bước 71 G7), đặt qua `graphql`.
+    graphql: crate::graphql::GraphqlSetup,
 }
 
 impl Extras {
@@ -357,6 +364,12 @@ impl Extras {
         self
     }
 
+    /// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
+    pub fn graphql(mut self, setup: crate::graphql::GraphqlSetup) -> Self {
+        self.graphql = setup;
+        self
+    }
+
     /// Sets the translations of error messages.
     pub fn translations(mut self, translations: Translations) -> Self {
         self.translations = translations;
@@ -430,6 +443,16 @@ pub fn build(
     let llms_base = llms_text.clone();
     let module_documents = openapi_modules::ModuleDocuments::default();
     let mut root = root;
+    // GraphQL (bước 71 G7): route có mặt luôn (hợp đồng OpenAPI không đổi theo cấu hình); schema và router con điền
+    // sau khi có tài liệu OpenAPI.
+    let graphql_setup = std::mem::take(&mut extras.graphql);
+    let graphql_state = Arc::new(graphql::GraphqlState {
+        config: graphql_setup.config.clone(),
+        schema: std::sync::OnceLock::new(),
+        router: std::sync::OnceLock::new(),
+    });
+    root = root.merge(graphql::routes(graphql_state.clone()));
+    let mut graphql_routes = Vec::new();
     if extras.authenticator.is_some() {
         root = root.merge(oauth::routes(protected.clone()));
     }
@@ -516,6 +539,7 @@ pub fn build(
         if sync_state.resources.iter().any(|(module, _)| *module == name) {
             sync_routes.push((name, routes.clone()));
         }
+        graphql_routes.push((name, routes.clone()));
         api = api.nest(&format!("/{name}"), routes);
     }
     let (router, mut openapi) = OpenApiRouter::with_openapi(openapi::base_document())
@@ -538,6 +562,8 @@ pub fn build(
         let full = discovery::render_full(&llms_base, &value, &extras.tools);
         let _ = discovery.full.set(full.into());
     }
+    let graphql_problems =
+        graphql::build(&graphql_state, &graphql_setup, &openapi, &graphql_routes);
     let document = axum::body::Bytes::from(json);
     let mut router = router.route(
         OPENAPI_PATH,
@@ -640,6 +666,19 @@ pub fn build(
         idempotency.clone(),
     ));
     let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
+    // Router con của GraphQL: route của module với các lớp của lô đồng bộ, thêm giới hạn theo địa chỉ và log — mỗi
+    // field là một request REST đầy đủ (đếm, ghi log như REST).
+    let graphql_limiter = limiter.clone();
+    let graphql_log = request_log.clone();
+    let _ = graphql_state.router.set(
+        sync_router(graphql_routes, body_limits.clone(), translations.clone(), idempotency.clone())
+            .layer(middleware::from_fn(move |request: Request, next: Next| {
+                rate_limit::limit(graphql_limiter.clone(), request, next)
+            }))
+            .layer(middleware::from_fn(move |request: Request, next: Next| {
+                log::log_requests(graphql_log.clone(), request, next)
+            })),
+    );
     // SECURITY.md hứa: các cấu hình mở rộng tay này đều có cảnh báo lúc khởi động (rà soát bảo mật
     // 2026-11 thấy chỉ có cảnh báo cho header IP).
     if limiter.is_none() {
@@ -747,7 +786,13 @@ pub fn build(
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, request_id::MakeUuidV7))
         .layer(middleware::from_fn(request_id::drop_untrusted));
 
-    Api { router: AppRouter(router), openapi, schema_conflicts }
+    Api {
+        router: AppRouter(router),
+        openapi,
+        schema_conflicts,
+        graphql: graphql_state,
+        graphql_problems,
+    }
 }
 
 /// The kernel's two resources: `/llms.txt` and the OpenAPI document, readable by anyone logged in (the same

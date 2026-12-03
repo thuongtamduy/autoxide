@@ -172,6 +172,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         .body_limits(modules.body_limits())
         .entitlements(modules.entitlements())
         .sync(modules.sync_resources())
+        .graphql(modules.graphql())
         .tools(tools)
         .resources(resources)
         .prompts(prompts)

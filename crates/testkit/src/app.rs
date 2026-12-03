@@ -674,6 +674,7 @@ impl<'a> TestAppBuilder<'a> {
             )
             .entitlements(modules.entitlements())
             .sync(modules.sync_resources())
+            .graphql(modules.graphql())
             .translations(modules.translations().clone());
         if let Some(registry) = modules.tenancy() {
             extras = extras.tenancy(registry);

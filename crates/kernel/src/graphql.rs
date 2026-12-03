@@ -1,0 +1,40 @@
+//! GraphQL (step 71 G7): a second way into the same REST API, at `POST /api/v1/graphql`.
+//!
+//! The schema is projected from the OpenAPI document when the server starts: every JSON operation of a module
+//! becomes one field (`GET` → `Query`, any other method → `Mutation`) named after its `operationId`, and the field
+//! runs the very REST handler in the same process - permissions, tenant, rate limits, idempotency and agent
+//! approval are those of REST. A module declares nothing for this; [`Relation`] (through
+//! [`Manifest::graphql`](crate::module::Manifest::graphql)) optionally adds fields that follow an id to another
+//! record, loaded in batches.
+//!
+//! A list (`Page<T>`) becomes a Relay connection that only pages forward (`first` / `after`). An error carries the
+//! REST `code` in `extensions.code`. Limits (`AUTOXIDE_GRAPHQL_*`): depth 10, complexity 1000, 20 root fields, a
+//! 64 KiB body, no batching, no subscriptions. Guide: `docs/guides/graphql.md`.
+
+mod execute;
+mod limits;
+mod project;
+mod relation;
+mod settings;
+mod shape;
+
+pub(crate) use execute::Caller;
+pub(crate) use limits::{classify_errors, root_fields};
+pub(crate) use project::project;
+pub use relation::Relation;
+pub(crate) use settings::{GraphqlConfig, read_settings};
+
+/// What the GraphQL endpoint is built from: the configuration the `kernel` module read and the relations modules
+/// declared. Opaque: the binary passes [`Modules::graphql`](crate::module::Modules::graphql) to
+/// [`Extras::graphql`](crate::http::Extras::graphql).
+#[derive(Clone, Default)]
+pub struct GraphqlSetup {
+    pub(crate) config: GraphqlConfig,
+    pub(crate) relations: Vec<(&'static str, Relation)>,
+}
+
+impl std::fmt::Debug for GraphqlSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraphqlSetup").field("relations", &self.relations.len()).finish()
+    }
+}
