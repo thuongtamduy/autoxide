@@ -31,6 +31,7 @@ impl MigrationTrait for Migration {
             .and_where(Expr::col("sandbox").eq(true))
             .to_owned();
         manager.exec_stmt(backfill).await?;
+        // migration-safety: cột cũ đã chuyển hết sang `environment`; trước 1.0 không giữ bản chạy song song.
         manager.alter_table(Table::alter().table(TABLE).drop_column("sandbox").to_owned()).await
     }
 
@@ -49,6 +50,7 @@ impl MigrationTrait for Migration {
             .and_where(Expr::col("environment").eq("sandbox"))
             .to_owned();
         manager.exec_stmt(restore).await?;
+        // migration-safety: đường lùi, cột `sandbox` đã được khôi phục ở trên.
         manager.alter_table(Table::alter().table(TABLE).drop_column("environment").to_owned()).await
     }
 }
